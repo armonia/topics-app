@@ -4445,6 +4445,25 @@ html.native-frost:not(.dark) .chrome-glass {
     backdrop-filter: blur(14px) saturate(150%);
   }
   .under-chrome-headed > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+  /* The board. Its row of columns and its lists start at the top of the pane
+   * and give the bar back as padding; a column's cards go behind its own head
+   * (the same one the row above describes), through the row's padding, and on
+   * behind the bar. A panel beside them stays still, below the bar. */
+  .under-chrome-pad { padding-top: calc(var(--chat-gutter, 0px) + 0.75rem); }
+  .under-chrome-pad::before { display: none !important; }
+  .under-chrome-column { --head-h: 2.25rem; --headed-gutter: calc(var(--chat-gutter, 0px) + 0.75rem + 1px + var(--head-h)); }
+  .under-chrome-column > .under-chrome-column-head {
+    position: relative;
+    z-index: 2;
+    border-radius: 7px 7px 0 0;
+    background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #000) 84%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+  }
+  .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 84%, transparent); }
+  .under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+  .under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
+  .under-chrome-aside > * { --chat-gutter: 0px; }
   /* An editor gives the room inside its own text: CodeMirror reads this padding
    * for its line numbers and its clicks, and stops a jump at the same line
    * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */

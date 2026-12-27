@@ -80,7 +80,7 @@ export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
 const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
 
 /** The columns row in the kanban grid (snap classes are added by the board). */
-export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
+export const COLUMNS_ROW_GRID = `under-chrome-pad flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /**
  * The columns row inside a project lane. It reaches the page edge (the negative
@@ -91,7 +91,7 @@ export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 
 export const COLUMNS_LANE_ROW = `flex min-w-0 gap-2 overflow-x-auto -mx-2 sm:-mx-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /** The columns stack in the list view. */
-export const COLUMNS_ROW_LIST = 'scroll-under-chrome flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
+export const COLUMNS_ROW_LIST = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
 
 /** Where the board's grouping preference is kept: one flat board, or one lane per project. */
 export const BOARD_GROUP_BY_STORAGE_KEY = 'topics.board.groupBy';
