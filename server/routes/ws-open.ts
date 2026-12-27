@@ -49,6 +49,8 @@ export function createWsOpen(scope: Pick<AfterHttp, "browserService" | "browserW
         console.log(`[WS][browser] Open: ${ws.data.id} -> ctx ${ctxId}`);
         // Arrival order decides the viewport until somebody uses the page.
         viewportWiring.onOpen(ctxId, ws.data);
+        // Before anything below creates the context: it decides the engine.
+        if (ws.data.urlHint) browserService.expectUrl(ctxId, ws.data.urlHint);
         // Phase 30 BROWSER-CHAT-03 — register this WS in the broadcast set
         // so broadcastToBrowserWs(ctxId, msg) reaches it.
         let bset = browserWsClients.get(ctxId);
@@ -175,6 +177,9 @@ export function createWsOpen(scope: Pick<AfterHttp, "browserService" | "browserW
               console.warn(`[WS][browser] pause stopScreencast failed for ${ctxId}:`, err.message)
             );
           }
+        };
+        ws.data._browserRestartStream = () => {
+          if (!screencastCancelled && streamActive && screencastStart) startScreencastForViewer();
         };
         ws.data._browserCleanup = async () => {
           screencastCancelled = true;
