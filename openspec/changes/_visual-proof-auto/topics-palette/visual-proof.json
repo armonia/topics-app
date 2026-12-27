@@ -98,5 +98,15 @@
       "3440": "after-palette-3440.jpg"
     },
     "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabKeys.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
   }
 ]

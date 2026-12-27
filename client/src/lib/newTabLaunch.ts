@@ -53,7 +53,8 @@ export interface NewTabDeps {
   sendMessage: (sessionKey: string, content: string, options?: SendMessageOptions) => unknown;
   promoteDraft: (draftId: string, firstMessage: string, options?: SendMessageOptions) => Promise<void>;
   openProject: (projectPath: string) => void;
-  openNewChat: (picks?: ChatPicks) => Promise<Topic | string | null>;
+  /** `seed` runs on the draft's id before its composer reads its memory. */
+  openNewChat: (seed?: (draftId: string) => void) => Promise<Topic | string | null>;
   reopenClosedTab: (record: ClosedTabRecord) => Promise<unknown> | void;
   settleOtherEmptyChats: (keepId?: string) => void;
   terminalOps: TerminalOps;

@@ -146,7 +146,6 @@ import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { apiFetch } from '../lib/shell/net';
 import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
 import { useNewTabLauncher } from './useNewTabLauncher';
-import { draftBornWith, safeStore, writeDraftPicks, type ChatPicks } from '../lib/composerMemory';
 import { holdArrivals } from '../state/tabArrivals';
 import { appToast } from '../state/appToast';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
@@ -2315,7 +2314,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // App-level quick-create returns the new DRAFT pane id (string) so the
   // caller — e.g. a split cell's "+ New Chat" — can re-target the pane into
   // its own cell; project-level returns the created Topic.
-  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean; picks?: ChatPicks }): Promise<Topic | string | null> => {
+  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean; seed?: (draftId: string) => void }): Promise<Topic | string | null> => {
     // Chiedere una chat nuova è dire dove si vuole stare: nessun intento
     // rimasto in giro deve poter riportare la scena altrove mentre la chat
     // nasce (la creazione muta lo store, e ogni mutazione risveglia Effect A).
@@ -2388,11 +2387,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Every OTHER empty new chat (project ones, drafts in other spaces) closes.
     settleOtherEmptyChats(alreadyOpen ?? undefined);
     if (alreadyOpen) {
-      if (opts?.picks) {
-        writeDraftPicks(safeStore(), alreadyOpen, opts.picks);
-        // Its composer is mounted and read its memory at birth.
-        window.dispatchEvent(new CustomEvent('topics:draft-picks', { detail: { topicId: alreadyOpen } }));
-      }
+      opts?.seed?.(alreadyOpen);
       // Already in openPanels: openPanel duplicates nothing here, it just
       // restores focus (and an empty chat's composer takes it by itself). No
       // synchronous FOCUS_PANE on this path: the draft stamped it at birth,
@@ -2411,7 +2406,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
     const draftId = createDraftPaneId();
     // Before its pane: the composer reads it on its first render.
-    if (opts?.picks) writeDraftPicks(safeStore(), draftId, opts.picks);
+    opts?.seed?.(draftId);
     setDraftMeta(prev => ({ ...prev, [draftId]: { createdAt: new Date().toISOString() } }));
     // Plant the focus in the pane store SYNCHRONOUSLY, not just in React
     // state. A draft is device-local: no server round-trip will ever stamp
@@ -2521,6 +2516,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // The chat is announced to every window: here it waits for the draft to
     // take its name, or the column shows both for a moment.
     const release = holdArrivals();
+    // The model and effort of the draft: written after the first message, that
+    // turn could start before them. Its composer has this module already; not
+    // imported above, or the app would download it on opening.
+    const born = await import('../lib/composerMemory').then((m) => m.draftBornWith(m.safeStore(), draftId), () => ({}));
     const topic = await createTopic({
       // Born with its first words: the AI's name comes after the first answer.
       name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
@@ -2528,9 +2527,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
-      // With the draft's model and effort: written after the first message, that
-      // turn could start before them.
-      ...draftBornWith(safeStore(), draftId),
+      ...born,
     });
     // After the rename below, which is synchronous from here on.
     queueMicrotask(release);
@@ -3081,7 +3078,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     createTopic, sendMessage, promoteDraft, terminalOps, focusedPanelIdRef, settleOtherEmptyChats,
     setOpenPanels, setFocusedPanelId, setDraftMeta,
     openProject: handleProjectClick,
-    openNewChat: (picks) => handleQuickCreateTopic(undefined, undefined, { picks }),
+    openNewChat: (seed) => handleQuickCreateTopic(undefined, undefined, { seed }),
     reopenClosedTab: handleReopenClosedTab,
     focusChatInProject: (projectPath, topicId) => setPendingProjectFocus({ projectPath, topicId }),
     showTerminalInProject: (projectPath, sessionId) => setPendingProjectPane({ projectPath, type: 'terminal', terminalSessionId: sessionId }),

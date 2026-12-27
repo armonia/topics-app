@@ -92,7 +92,11 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
   if (!projectPath) {
     let draftId: string;
     if (!fits(seat, undefined)) {
-      const opened = await at().openNewChat(picks);
+      const opened = await at().openNewChat(picks && ((id) => {
+        writeDraftPicks(safeStore(), id, picks);
+        // An empty chat already open read its memory at birth: this one tells it.
+        window.dispatchEvent(new CustomEvent('topics:draft-picks', { detail: { topicId: id } }));
+      }));
       if (typeof opened !== 'string') return false;
       draftId = opened;
       vacate(seat);
