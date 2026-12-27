@@ -17,3 +17,12 @@ restored by the sentinel.
 - **GIVEN** a Rust server that stops answering and ignores the request to stop
 - **WHEN** three probes in a row get no answer
 - **THEN** Bun SHALL be selected and the process SHALL be killed
+
+A server the boot check found healthy SHALL NOT get the boot window a second
+time: three failed probes in a row count from the sentinel's first one. A server
+never found healthy SHALL keep the whole window.
+
+#### Scenario: the server hangs right after it was found healthy
+- **GIVEN** a Rust server the boot check has just found healthy
+- **WHEN** it answers none of the sentinel's first three probes
+- **THEN** Bun SHALL be selected without waiting for the boot window
