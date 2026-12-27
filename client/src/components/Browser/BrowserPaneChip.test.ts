@@ -57,9 +57,9 @@ describe('BrowserPaneChip tones', () => {
   it('active is the shade that clears the threshold over the primary tint', () => {
     // blue-800 measures 7,12:1 over bg-primary/15 in light theme (blue-700
     // already clears at 5,51 but blue-800 matches the /800 step its siblings
-    // landed on). Dark keeps text-primary: index.css already retints it via
-    // `.dark .text-primary`, which measures 5,68 on these chips.
-    expect(ACTIVE_TEXT).toBe('text-blue-800 dark:text-primary');
+    // landed on). Dark names primary-dark, 5.68 on these chips: index.css
+    // retints the bare `text-primary` only, never `dark:text-primary`.
+    expect(ACTIVE_TEXT).toBe('text-blue-800 dark:text-primary-dark');
   });
 
   it('every colour token names a shade for BOTH themes', () => {

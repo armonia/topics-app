@@ -13,7 +13,7 @@
  * Effect declaration order is significant — see PLAN §"Effect ordering".
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   isBrowserPaneId,
   isProjectPaneId,
@@ -756,8 +756,10 @@ export function usePaneOrdering(args: UsePaneOrderingArgs): UsePaneOrderingRetur
     }
   }, [panelInitialTab, onPanelInitialTabConsumed, ensureBrowserPane]);
 
-  // 10. Pending browser pane request (from sidebar — contextId string).
-  useEffect(() => {
+  // 10. Pending browser pane request (⌘T, the sidebar — contextId string). In
+  // the layout phase: a passive effect runs in a later task, and the letter
+  // typed right after ⌘T fell into the pane being left.
+  useLayoutEffect(() => {
     if (pendingBrowserPane) {
       // Notify parent that we have utility panes BEFORE consuming the
       // pending request, so PanelGrid keeps the standalone group alive
