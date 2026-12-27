@@ -48,7 +48,6 @@ const NO_HANDLER = new Set([
   "PUT /api/notifications/test", "PUT /api/notifications/test/abc/answer",
 ]);
 
-
 /** Does `key` (`<METHOD> <path as the router tests it>`) name this request? */
 function names(key: string, method: string, path: string): boolean {
   const space = key.indexOf(" ");
