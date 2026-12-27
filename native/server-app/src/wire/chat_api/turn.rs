@@ -367,7 +367,7 @@ async fn abort_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     abort(app, head.headers, internal, device, bytes).await
 }
 
-async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, device: Option<String>, bytes: Bytes) -> Response {
+pub(super) async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, device: Option<String>, bytes: Bytes) -> Response {
     let done = tokio::task::spawn_blocking(move || {
         let ports = Ports::new(app, headers.clone(), device, false, internal)?;
         topics_server_chat_api::sessions::abort::abort(&ports, "POST", "/api/chat/abort", &headers, &bytes)

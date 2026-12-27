@@ -231,6 +231,12 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != ? AND rowid > ? ORDER BY rowid LIMIT ?",
     [chat.sessionKey],
   );
+  // The long output of a tool is not in its message (`tool-output-store.ts`).
+  await scan(
+    `SELECT rowid AS _row, body FROM message_tool_outputs AS o
+     WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = ?) AND rowid > ? ORDER BY rowid LIMIT ?`,
+    [chat.sessionKey],
+  );
   for (const { table, where, byTopic } of ELSEWHERE) {
     await scan(
       `SELECT rowid AS _row, * FROM ${table} WHERE ${where ? `${where} AND ` : ""}rowid > ? ORDER BY rowid LIMIT ?`,

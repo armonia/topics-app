@@ -188,6 +188,22 @@ describe("delete a chat forever", () => {
     for (const path of [written, f.mine]) expect([path, existsSync(path)]).toEqual([path, false]);
   });
 
+  test("a file only the long output of another chat's tool names stays", async () => {
+    const f = await fixture("9");
+    const shot = file(join(f.ctx.UPLOADS_DIR, `${Date.now()}-named-in-a-long-output.txt`));
+    f.ctx.appendLocalMessage(f.chat.sessionKey, "user", `[Attached file: ${shot}]`);
+    // Long enough to be moved out of the message, into `message_tool_outputs`.
+    const output = `${"a line of output\n".repeat(2000)}${shot}\n`;
+    f.ctx.appendLocalMessage(f.other.sessionKey, "assistant", "done", undefined, [
+      { kind: "tool", toolCall: { id: "t9", name: "Bash", status: "success", detail: { type: "shell", command: "ls", output } } },
+    ] as never);
+    expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM message_tool_outputs").get()).toEqual({ n: 1 });
+    const shown = await preview(f.ctx, f.chat.id);
+    expect(shown.sharedFiles.sort()).toEqual(["named-in-a-long-output.txt", "shared-9.txt"]);
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    expect(existsSync(shot)).toBe(true);
+  });
+
   test("the files are listed before anything can be confirmed, and no other file goes", async () => {
     const f = await fixture("5");
     const shown = (await call(f.ctx, `/api/topics/${f.chat.id}/deletion`, { headers: PERSON })).body as DeletionPreview;
