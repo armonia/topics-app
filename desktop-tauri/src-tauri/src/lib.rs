@@ -88,6 +88,7 @@ mod chords_win;
 mod browser_eval;
 #[cfg(target_os = "macos")]
 mod browser_identity;
+mod browser_profile;
 #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 mod browser_linux;
 #[cfg(target_os = "windows")]
