@@ -45,6 +45,7 @@ import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
+import { chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
 export interface ToolSpec {
   name: string;
@@ -456,7 +457,10 @@ async function runCommand(
     // TOPICS_SESSION_KEY: the chat that runs the command, so a tool it starts
     // (`delegate`, a script) can hand work back to THIS chat on the engine
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
-    const env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
+    let env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
+    // A chat's command is marked, so what it leaves running is recorded as the chat's.
+    const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
+    if (chat) env = { ...env, ...chatEnv(chat.mark, ownedProcesses(chat.key)) };
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
@@ -520,6 +524,11 @@ async function runCommand(
       if (closed) return;
       closed = true;
       forgetCommand?.();
+      if (chat) {
+        // Before the answer: the next command must already find them.
+        try { recordProcesses(chat.key, leftBehind(chat.mark)); }
+        catch (error) { console.error("[chat-processes] record failed", error); }
+      }
       if (timer) clearTimeout(timer);
       if (drainTimer) clearTimeout(drainTimer);
       // The result travels on `onToolResult`: a tail still queued would land after it.

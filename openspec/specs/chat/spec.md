@@ -6354,7 +6354,8 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
 dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo

@@ -64,6 +64,9 @@ const BOOT_COMMIT: string | null = (() => {
 // owned yet (no provider children attached, no clients), so a clean exit(0)
 // is the correct response; once init finishes, `onTermSignal` is repointed
 // to gracefulShutdown below.
+// Started by a chat's command (a restart), this server is not that chat's
+// process, and what it starts later must not be either (`lib/chat-processes.ts`).
+delete process.env.TOPICS_PROC_CALL;
 // Under a systemd unit with WatchdogSec (MACHINE-18). Read here, before anything spawns a child.
 const watchdog = serviceWatchdog(process.env);
 
