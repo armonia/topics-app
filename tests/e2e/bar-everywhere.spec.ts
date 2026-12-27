@@ -311,16 +311,20 @@ for (const dark of [true, false]) {
           await page.keyboard.type("for i in $(seq 1 200); do echo \"riga $i del registro delle consegne di oggi\"; done");
           await page.keyboard.press("Enter");
           await expect(page.locator(".xterm-rows")).toContainText("riga 200 ", { timeout: 20_000 });
-        } else await expect.poll(async () => (await behindTheBar(page, 300)).scrolled, { timeout: 20_000 }).toBeGreaterThan(100);
+        } else {
+          // From the top in small steps: a short table ends soon, and at its end nothing moves any more.
+          await expect.poll(async () => (await behindTheBar(page, 100)).scrolled, { timeout: 20_000 }).toBeGreaterThan(90);
+          await behindTheBar(page, 0);
+        }
         await setTheme(page, dark);
         const sweep = await sweepChromeLabels(page, {
           bar: page.locator(".pane-chrome-bar").first(), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
-          offsets: 8, wheelStep: name === "terminal" ? 45 : -45, labels: '.pane-chrome-bar [data-testid="pane-tab-label"]:visible',
+          offsets: 8, wheelStep: name === "terminal" ? 45 : -18, labels: '.pane-chrome-bar [data-testid="pane-tab-label"]:visible',
         });
         const words: string[] = [];
         for (const word of await page.locator(COMMAND_WORDS).all()) {
           const box = await word.boundingBox();
-          if (!box || box.width < 8 || !(await word.textContent())?.trim()) continue;
+          if (!box || box.width < 8 || box.x + box.width > page.viewportSize()!.width || !(await word.textContent())?.trim()) continue;
           words.push(`${(await word.textContent())!.trim().slice(0, 14)} ${(await readLabel(page, word, box)).ratio.toFixed(2)}`);
         }
         console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
