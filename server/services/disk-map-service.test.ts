@@ -57,7 +57,7 @@ describe("disk map", () => {
     const [volume] = (await map.state()).volumes;
     expect(skipped["/lib"]).toEqual(["/lib/caches"]);
     expect(volume!.uses.map((u) => [u.use, u.bytes])).toEqual([["apps", 10 * GB], ["cache", 4 * GB]]);
-    expect(volume!.uses.reduce((s, u) => s + u.bytes, 0) + volume!.unmeasuredBytes).toBe(volume!.usedBytes);
+    expect(volume!.uses.reduce((s, u) => s + (u.bytes ?? 0), 0) + volume!.unmeasuredBytes).toBe(volume!.usedBytes);
     expect(volume!.overcountBytes).toBe(0);
   });
 
