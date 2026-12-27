@@ -164,3 +164,45 @@ async fn the_board_says_how_many_cards_reached_done_on_their_own() {
     let totals: serde_json::Value = serde_json::from_slice(&said).unwrap();
     assert_eq!((totals["total"].as_u64(), totals["aloneNoReview"].as_u64()), (Some(1), Some(1)), "{totals}");
 }
+
+/// Green CI evidence at delivery brings the pictures of the run onto the card.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_pictures_of_the_ci_run_land_on_the_card() {
+    use topics_server_landing::ports::flow::FlowChecks;
+
+    let folder = Folder::new("pictures");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let bin = folder.0.join("bin");
+    program(&bin, "gh", "case \"$2\" in\nlist) echo 55 ;;\ndownload) [ \"$5\" = 'card-evidence-*' ] && [ ! -e \"$0.empty\" ] || exit 1; mkdir -p \"$7/card-evidence-1\" && printf png > \"$7/card-evidence-1/shot.png\" ;;\nesac");
+    fake_path(&desk(&app), &bin);
+    let sha = git(&repo, &["rev-parse", "topics/card"]);
+
+    desk(&app).flow_host().attach_card_evidence("t1", &sha, &repo.to_string_lossy());
+
+    // Under `~/.topics`, or the `TOPICS_HOME` another test of this process set.
+    let tail = format!("media/ci-evidence/t1/{}/shot.png", &sha[..12]);
+    let media = || value(&app, "SELECT group_concat(media) FROM task_comments WHERE task_id = 't1'");
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while media().is_none() && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let listed: Vec<String> = serde_json::from_str(&media().expect("a comment with the pictures")).unwrap();
+    let kept = PathBuf::from(&listed[0]);
+    assert!(kept.to_string_lossy().ends_with(&tail), "{listed:?}");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "png");
+
+    // A later commit with no shot: the card says the preview it shows is of an earlier one.
+    sql(&app, format!("UPDATE tasks SET preview_image = '{}' WHERE id = 't1';", kept.display()));
+    std::fs::write(bin.join("gh.empty"), "").unwrap();
+    let later = git(&repo, &["rev-parse", "main"]);
+    desk(&app).flow_host().attach_card_evidence("t1", &later, &repo.to_string_lossy());
+    let said = || value(&app, "SELECT group_concat(content, ' | ') FROM task_comments WHERE task_id = 't1'").unwrap_or_default();
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !said().contains("commit precedente") && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(said().contains("è di un commit precedente"), "{}", said()); // allow-italian: note the board writes
+}
