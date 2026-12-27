@@ -15,7 +15,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
+import { pinSubagentLocal, endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -23,6 +23,7 @@ import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent
 import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { loadWaitOf } from "../lib/load-wait";
+import { machineFullReason } from "../services/turn-ceiling";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -815,11 +816,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
         const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });
         if (refusal) return errorResponse(429, refusal);
-        const localMemoryGate = (): Response | null => {
-          const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
-          return memoryRefusal ? errorResponse(429, memoryRefusal) : null;
-        };
-        let machineBudgetRefusal: Response | null = null;
+        // The board's cap and the machine budget: refused only if no paired node takes the child either.
+        let capRefusal: string | null = null;
         // Il governo della board, e vale SOLO per chi appartiene a un task: una
         // chat dell'umano passa di qui senza che questo blocco la veda. Chi
         // invece è la sessione di un task dispatchato spende il tetto di
@@ -829,8 +827,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const boardRefusal = boardSpawnRefusal(getDatabase(), { parentSessionKey: parentKey, cap: boardAgentCap(), ...boardSpawnMode() });
           if (!boardRefusal.ok) {
             if (boardRefusal.code === "depth") return errorResponse(429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own");
-            if (boardRefusal.code === "machine") machineBudgetRefusal = errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
-            else return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
+            capRefusal = boardRefusal.code === "machine"
+              ? `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`
+              : `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`;
           }
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
@@ -852,34 +851,49 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The caller's isolation request must only ever answer with a real
         // worktree or an error, so it skips this fast path entirely and falls
         // through to the worktree creation below, which already holds that bar.
-        // Asked together with machine "node" it is refused there, never run here.
-        if (isolation !== "worktree" || body.machine === "node") {
-          const chosenNameForRemote = typeof body.name === "string" && body.name ? body.name : null;
+        // Asked together with machine "node" it runs there from origin's base branch.
+        const remoteName = typeof body.name === "string" && body.name ? body.name : `agent ${crypto.randomUUID().slice(0, 8)}`;
+        let stayedLocal = "";
+        const startOnNode = async (macBlocked: string | null): Promise<Response | null> => {
           const remote = await remoteChildren.trySpawnRemote({
-            cwd, prompt, name: chosenNameForRemote ?? `agent ${crypto.randomUUID().slice(0, 8)}`,
+            cwd, prompt, name: remoteName,
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
-            runtime: body.runtime, isolation,
+            runtime: body.runtime, isolation, macBlocked,
             machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
+            onStayLocal: (why) => { stayedLocal = why; },
           });
-          if (remote) {
-            if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
-            broadcastTerminalSessions();
-            return json({
-              agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics",
-              model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
-              agentType: launch.agent, effort: launch.effort,
-              // A node run is one-shot and polled, never waited on like a local PTY.
-              notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
-              runInBackground: true,
-            });
-          }
+          if (!remote) return null;
+          if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
+          broadcastTerminalSessions();
+          return json({
+            agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics", machine: remote.machine,
+            model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
+            agentType: launch.agent, effort: launch.effort,
+            // A node run is one-shot and polled, never waited on like a local PTY.
+            notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
+            runInBackground: true,
+          });
+        };
+        if (isolation !== "worktree" || body.machine === "node") {
+          const answer = await startOnNode(null);
+          if (answer) return answer;
         }
-        // From here the child runs on this machine: its memory is what the gates price.
-        const localGate = machineBudgetRefusal ?? localMemoryGate();
-        if (localGate) return localGate;
+        // From here the child runs on this machine, unless this machine cannot start it
+        // now (SUBAGENT-42): then a node is asked again, on the mandate alone.
+        const full = capRefusal ?? machineFullReason();
+        if (full && !body.machine) {
+          const answer = await startOnNode(full);
+          if (answer) return answer;
+        }
+        if (capRefusal) return errorResponse(429, capRefusal);
+        const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
+        if (memoryRefusal) {
+          const answer = full || body.machine ? null : await startOnNode(memoryRefusal);
+          return answer ?? errorResponse(429, memoryRefusal);
+        }
         // subagent-nativi: the engine, and the CLI only when the call asks for it.
         const choice = childRuntimeFor(body.runtime, () => isolation === "worktree"
           ? { ok: true, projectPath: null, worktreeId: null } // decided once the worktree exists
@@ -938,8 +952,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               promptSnippet: normalizePromptSnippet(prompt),
               runtimeReason: body.runtime === "topics" ? "asked" : "default",
             });
+            if (body.machine === "local") pinSubagentLocal(getDatabase(), id);
+            // The first turn asks for its place before `spawnNativeChild` returns.
+            const waiting = loadWaitOf(child.sessionKey);
             return json({
-              agentId: id, name, cwd, branch, runtime: "topics", sessionKey: child.sessionKey, topicId: child.topic.id,
+              agentId: id, name, cwd, branch, runtime: "topics", sessionKey: child.sessionKey, topicId: child.topic.id, machine: "local",
+              ...(waiting ? { waiting: stayedLocal ? `${waiting} (not moved to a node: ${stayedLocal})` : waiting } : {}),
               model: engine.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
               agentType: launch.agent, effort: launch.effort,
               notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
@@ -983,7 +1001,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           scheduleClaudeSubAgentIdCapture(id);
           return json({
             agentId: id, name: session.name, cwd: session.cwd, branch,
-            runtime: "claude-code",
+            runtime: "claude-code", machine: "local",
             model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
             agentType: launch.agent, effort: launch.effort,
             // How the parent hears of the result: a chat is woken, a terminal reads.
