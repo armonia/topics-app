@@ -35,6 +35,7 @@ use topics_server_chat::resume::permission_bridge::PERMISSION_TTL_MS;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_files::paths;
+use topics_server_providers::openai::ports::CommandWork;
 use topics_server_providers::registry::Registry;
 use topics_server_providers::Provider;
 use topics_server_shared::services::retirement;
@@ -533,7 +534,16 @@ impl TopicsPorts for Ports<'_> {
         waiting_ask::waiting_ask_started_at(tool_calls.as_deref(), blocks.as_deref(), Some(now as f64), false).map(|at| at as i64)
     }
     fn with_background_work(&self, sessions: Vec<Value>) -> Vec<Value> {
-        sessions
+        let topic_of = |key: &str| {
+            let topic = self.0.topic_by_session_key(key)?;
+            Some((topic["id"].as_str()?.to_string(), topic["sessionKey"].as_str().map(str::to_string)))
+        };
+        let commands = crate::wire::fleet::processes::running_commands(&self.0.app);
+        if commands.is_none() {
+            self.0.skipped("server-fleet::Commands (the background line does not name commands)");
+        }
+        let commands = commands.as_ref().map(|c| c as &dyn CommandWork);
+        crate::wire::chat_api::background_work::with_background_work(&self.0.app, sessions, &topic_of, commands)
     }
     fn command_services(&self) -> Value {
         crate::wire::fleet::processes::command_services(&self.0.app).unwrap_or_else(|| {
