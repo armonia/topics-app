@@ -591,6 +591,8 @@ pub trait StreamPorts: Send + Sync {
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value>;
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value>;
     fn record_session_context(&self, row: Value);
+    /// The prompt size of the latest call of the Topics engine (`recordPromptSize`).
+    fn record_prompt_size(&self, _topic_id: &str, _tokens: f64) {}
 
     // Topic and its side effects.
     fn finalize_turn_activity(&self, topic: &Value, visible: Option<bool>);

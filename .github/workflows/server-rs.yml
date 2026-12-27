@@ -177,6 +177,10 @@ jobs:
           cargo build --release --locked --manifest-path server-rs/Cargo.toml
           mkdir -p bin && cp server-rs/target/release/topics-server-rs bin/
 
+      # A contract file runs native turns, and a Rust server has no other place for them.
+      - name: Build the turn host
+        run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'without-bun'
         with:

@@ -160,6 +160,7 @@ const EN = {
   'topic.settings.modelHint': 'Who answers in this chat: the same selector as the composer.',
   'ai.selector.engineInTopics': '{engine} · in Topics',
   'ai.selector.auto': 'Automatic',
+  'ai.selector.auto.running': 'Automatic · {model}',
   'ai.selector.auto.followsBoard': 'follows the board',
   'ai.selector.auto.topicsPicks': 'Topics picks',
   'ai.selector.auto.usesDefault': 'Uses the default: {name}',
