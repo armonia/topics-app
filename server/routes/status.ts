@@ -16,6 +16,7 @@ import { getProvider } from "../providers";
 import { detectAgents } from "../lib/detect-agents";
 import { computePresenceCounts } from "../services/profile-stats";
 import { countBusyAgentTerminals, getPtyBridgeRuntimeStatus } from "./terminal";
+import { getRustFrontState, rustFrontHealth } from "../lib/rust-front";
 import { inspectHealth, ProbeTimeoutError, type HealthProbes, type HealthReading } from "../../shared/system-health";
 import { registeredFleetSocketPath } from "../lib/fleet-usage";
 import { fileWatcherLastError, watchedProjectPaths } from "../file-watcher";
@@ -28,7 +29,6 @@ import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
 import { createCpuBusyReader } from "../lib/cpu-busy";
 import { createStaleCache } from "../lib/stale-cache";
-import { rustFrontHealth } from "../lib/rust-front";
 
 /** One reader per process: its delta spans the primary's heartbeat probes. */
 const readNodeCpuBusy = createCpuBusyReader();
@@ -402,6 +402,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
           // tariffato.
           unpricedModels: unknownPricedModels(),
           ptyBridge: getPtyBridgeRuntimeStatus(),
+          rustFront: getRustFrontState(),
         },
         cpu: {
           cores,

@@ -8,7 +8,7 @@ description = "The access gate of server/routes/access-gate.ts as a library: no 
 
 [dependencies]
 # Bundled: the same SQL must run on the three systems, whatever SQLite they carry.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 # The WHATWG parser, the one behind `new URL()`: origins and paths must be read as Bun reads them.

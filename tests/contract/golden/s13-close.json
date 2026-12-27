@@ -1,0 +1,825 @@
+{
+ "GET no chat, no state": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "states": {}
+  }
+ },
+ "POST a chat: one": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "GET a chat with no words has no state": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "states": {}
+  }
+ },
+ "POST one says: It listens on 3001.": {
+  "request": "POST /api/topics/<uuid>/system-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "message",
+   "ok"
+  ]
+ },
+ "GET a chat that said nothing about closing": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "states": {
+    "<uuid>": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    }
+   }
+  }
+ },
+ "PUT one declares that it can be closed": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": null,
+    "phase": "closable",
+    "waits": []
+   }
+  }
+ },
+ "PUT one declares a pull request": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": null,
+    "phase": "waiting",
+    "waits": [
+     {
+      "key": "pr:acme/widgets#12",
+      "kind": "pr",
+      "label": "the second one",
+      "prNumber": 12,
+      "repo": "Acme/widgets"
+     }
+    ]
+   }
+  }
+ },
+ "PUT one declares a person and a moment": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": null,
+    "phase": "waiting",
+    "waits": [
+     {
+      "key": "person:the client: approves",
+      "kind": "person",
+      "label": "the client: approves"
+     },
+     {
+      "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "key": "time:<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "kind": "time",
+      "label": ""
+     }
+    ]
+   }
+  }
+ },
+ "GET the states after the declaration": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "states": {
+    "<uuid>": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "person:the client: approves",
+       "kind": "person",
+       "label": "the client: approves"
+      },
+      {
+       "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "key": "time:<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "kind": "time",
+       "label": ""
+      }
+     ]
+    }
+   }
+  }
+ },
+ "PUT one declares a number written as text": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": null,
+    "phase": "waiting",
+    "waits": [
+     {
+      "key": "pr:acme/widgets#7",
+      "kind": "pr",
+      "label": "",
+      "prNumber": 7,
+      "repo": "Acme/widgets"
+     }
+    ]
+   }
+  }
+ },
+ "PUT one declares nothing": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "'state' must be 'closable' or 'waiting'"
+  }
+ },
+ "PUT one declares a body that is not one": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "'state' must be 'closable' or 'waiting'"
+  }
+ },
+ "PUT one declares another state": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "'state' must be 'closable' or 'waiting'"
+  }
+ },
+ "PUT one declares closable with waits": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "'closable' waits for nothing: declare 'waiting' with these waits, or drop them"
+  }
+ },
+ "PUT one declares waiting for nothing": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "'waiting' needs 'waits': say what the chat waits for"
+  }
+ },
+ "PUT one declares too many waits": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "at most 10 waits"
+  }
+ },
+ "PUT one declares a wait with no kind": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "each wait needs 'kind': pr, card, person or time"
+  }
+ },
+ "PUT one declares a wait that is null": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "each wait needs 'kind': pr, card, person or time"
+  }
+ },
+ "PUT one declares a kind the server reads by itself": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "each wait needs 'kind': pr, card, person or time"
+  }
+ },
+ "PUT one declares a repository with three parts": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "a 'pr' wait needs 'repo' (owner/name) and 'number'"
+  }
+ },
+ "PUT one declares a pull request number that is not whole": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "a 'pr' wait needs 'repo' (owner/name) and 'number'"
+  }
+ },
+ "PUT one declares a card nobody has": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "no card '<uuid>': give its full id"
+  }
+ },
+ "PUT one declares nobody in particular": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "a 'person' wait needs 'who'"
+  }
+ },
+ "PUT one declares a moment already past": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "a 'time' wait needs 'at', a future ISO time"
+  }
+ },
+ "PUT one declares a moment that is not one": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "a 'time' wait needs 'at', a future ISO time"
+  }
+ },
+ "PUT a declaration for no chat": {
+  "request": "PUT /api/sessions/topic:nobody/close-state",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ },
+ "GET a declaration read with GET": {
+  "request": "GET /api/sessions/topic:nobody/close-state",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "POST a chat: two": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "POST two says: Opened.": {
+  "request": "POST /api/topics/<uuid>/system-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "message",
+   "ok"
+  ]
+ },
+ "POST a card": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "PUT one waits for the card": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": null,
+    "phase": "waiting",
+    "waits": [
+     {
+      "key": "card:<uuid>",
+      "kind": "card",
+      "label": "Contract card",
+      "taskId": "<uuid>"
+     },
+     {
+      "key": "pr:acme/widgets#12",
+      "kind": "pr",
+      "label": "",
+      "prNumber": 12,
+      "repo": "Acme/widgets"
+     }
+    ]
+   }
+  }
+ },
+ "PUT two waits for the card, by its short id": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": {
+    "handoff": {
+     "name": "Close one",
+     "topicId": "<uuid>"
+    },
+    "phase": "waiting",
+    "waits": [
+     {
+      "key": "card:<uuid>",
+      "kind": "card",
+      "label": "Contract card",
+      "taskId": "<uuid>"
+     },
+     {
+      "key": "pr:acme/widgets#12",
+      "kind": "pr",
+      "label": "",
+      "prNumber": 12,
+      "repo": "Acme/widgets"
+     }
+    ]
+   }
+  }
+ },
+ "POST hand over with no receiver": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "toTopicId required"
+  }
+ },
+ "POST hand over to a chat that is not there": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ },
+ "POST hand over to itself": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "stale",
+   "error": "that chat does not follow what this one waits for any more"
+  }
+ },
+ "POST hand over": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoffId": "<uuid>"
+  }
+ },
+ "GET the card after the hand-over": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "children": [],
+   "comments": [],
+   "task": {
+    "agentCacheReadTokens": "number",
+    "agentCostCents": "number",
+    "agentMs": "number",
+    "agentTokens": "number",
+    "archived": "boolean",
+    "assignedTo": "null",
+    "assignedTopicId": "null",
+    "autoMergeIntent": "string",
+    "awaitingAnswer": "boolean",
+    "blockedBy": "null",
+    "blockedByTaskId": "null",
+    "checks": "null",
+    "checksAt": "null",
+    "checksCommit": "null",
+    "checksState": "null",
+    "createdAt": "string",
+    "createdBy": "string",
+    "createdMissing": [
+     "string"
+    ],
+    "deliveredBy": "null",
+    "deliveredReason": "null",
+    "deliveryBranch": "null",
+    "deliveryCommit": "null",
+    "deliveryDeletions": "null",
+    "deliveryFilesChanged": "null",
+    "deliveryInsertions": "null",
+    "deliveryUncommittedFiles": "null",
+    "deployState": "null",
+    "description": "null",
+    "descriptionPreview": "null",
+    "dispatchAttempts": "number",
+    "dispatchDeferredUntil": "null",
+    "dispatchError": "null",
+    "dispatchState": "null",
+    "dispatchWeight": "null",
+    "doneActor": "null",
+    "effort": "null",
+    "id": "string",
+    "kanbanOrder": "number",
+    "labels": [],
+    "landingState": "null",
+    "lastActorDeviceName": "null",
+    "lastActorPersonName": "null",
+    "machineId": "null",
+    "model": "null",
+    "openerName": "string",
+    "openerTopicId": "string",
+    "parentTaskId": "null",
+    "planFirst": "boolean",
+    "previewImage": "null",
+    "previewRejected": [],
+    "previewRetiredAt": "null",
+    "previewRetiredReason": "null",
+    "priority": "number",
+    "priorityAuto": "boolean",
+    "projectId": "string",
+    "queueReason": "null",
+    "recentComments": [],
+    "reopenedActor": "null",
+    "reopenedAt": "null",
+    "reopenedBy": "null",
+    "reuseBlockerContext": "boolean",
+    "reviewAt": "null",
+    "status": "string",
+    "stayLocal": "boolean",
+    "subtaskCount": "number",
+    "subtaskDoneCount": "number",
+    "subtaskWork": "null",
+    "text": "string",
+    "topicId": "null",
+    "topicsRouting": "null",
+    "updatedAt": "string",
+    "urlProbeStatus": "null",
+    "userCommentCount": "number",
+    "waitReason": "null",
+    "waitSince": "null",
+    "waitStreak": "number",
+    "waitingOnCount": "number"
+   }
+  }
+ },
+ "DELETE undo from the other chat": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no such hand-over"
+  }
+ },
+ "DELETE undo": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "missed": 0,
+   "restored": 1
+  }
+ },
+ "DELETE undo it again": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "missed": 0,
+   "restored": 0
+  }
+ },
+ "DELETE undo nothing": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no such hand-over"
+  }
+ },
+ "DELETE undo of no chat": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no such hand-over"
+  }
+ },
+ "DELETE archive one": {
+  "request": "DELETE /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "autonomyLevel",
+   "color",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "updatedAt"
+  ]
+ },
+ "PUT one declares after its archive": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ },
+ "POST hand over from an archived chat": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ }
+}

@@ -63,7 +63,7 @@ export const SLICES: Slice[] = [
   {
     id: "S9",
     title: "Projects, worktrees and nodes",
-    routers: ["projectsRouter", "worktreesRouter", "machineWorktreesRouter", "machinesRouter", "nodePrimaryRouter", "nodeWorktreesRouter", "nodesRouter", "checkpointsRouter"],
+    routers: ["projectsRouter", "projectLinksRouter", "worktreesRouter", "machineWorktreesRouter", "machinesRouter", "nodePrimaryRouter", "nodeWorktreesRouter", "nodesRouter", "checkpointsRouter"],
     modules: [],
   },
   {
