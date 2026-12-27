@@ -177,6 +177,9 @@ fn a_cut_turn_waits_for_the_providers_of_the_boot() {
         while let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(&stored) {
             std::thread::sleep(Duration::from_secs(2));
             let _ = pipe.write_all(b"{}");
+            drop(pipe);
+            // Opened again at once, the reader would never see the end.
+            std::thread::sleep(Duration::from_millis(500));
         }
     });
     server.restart("-KILL");
