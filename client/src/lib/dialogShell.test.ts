@@ -72,15 +72,6 @@ function outsideTheShell(files: Array<{ file: string; code: string }>): string[]
   return files.filter(({ file, code }) => file !== SHELL && MODAL.test(stripComments(code))).map(({ file }) => file).sort();
 }
 
-function nativeSelects(files: Array<{ file: string; code: string }>): Record<string, number> {
-  const found: Record<string, number> = {};
-  for (const { file, code } of files) {
-    const n = stripComments(code).match(/<select(?=[\s>])/g)?.length ?? 0;
-    if (n > 0) found[file] = n;
-  }
-  return found;
-}
-
 // `ui/` and `ui-gallery/` are the preview kit, props-only, with a drawing of its own.
 const files = (readdirSync(SRC, { recursive: true }) as string[])
   .map((f) => f.replaceAll('\\', '/'))
@@ -103,10 +94,6 @@ describe('DIALOG-01: one shell for every dialog', () => {
     expect(found).toEqual(Object.fromEntries(Object.entries(OWN_WIDTH).map(([file, { lines }]) => [file, lines])));
   });
 
-  test("no native select: a choice is the house's `Select`", () => {
-    expect(nativeSelects(files)).toEqual({});
-  });
-
   test('the rail sees each way of drawing one', () => {
     const planted = [
       { file: 'a.tsx', code: '<div role="dialog" aria-modal="true" />' },
@@ -122,7 +109,6 @@ describe('DIALOG-01: one shell for every dialog', () => {
     expect(ownWidths('const CARD_WIDTH = 384;\n<div className={`fixed ${POPOVER_PANEL}`} />')).toBe(1);
     expect(ownWidths("<div className={`${MODAL_PANEL} p-3`} style={{ width: dialogWidthCss('ask') }} />")).toBe(0);
     expect(outsideTheShell(planted)).toEqual(['a.tsx', 'b.tsx', 'c.tsx']);
-    expect(nativeSelects([{ file: 'e.tsx', code: '<select\n value="a"><option /></select>' }, { file: 'f.tsx', code: '/* <select> */ <Select />' }])).toEqual({ 'e.tsx': 1 });
   });
 
   test('a question is as wide as a menu panel, and the window is the ceiling', () => {

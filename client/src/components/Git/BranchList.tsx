@@ -123,11 +123,11 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     if (!onRemoveRemote) return;
     try {
       await onRemoveRemote(name);
-      toast.success(`Remote "${name}" removed`);
+      toast.success(tr('surface.git.remoteRemoved', { name }));
     } catch (err) {
       toast.error(errMessage(err) || tr('surface.git.removeRemoteFailed'));
     }
-  }, [onRemoveRemote, toast]);
+  }, [onRemoveRemote, toast, tr]);
 
   /**
    * IL DIALOGO DI CONFERMA NON DEVE MORIRE COL PANNELLO CHE L'HA APERTO.
@@ -178,7 +178,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     } finally {
       setDeleting(null);
     }
-  }, [projectPath, loadBranches, confirm, toast]);
+  }, [projectPath, loadBranches, confirm, toast, tr]);
 
   const handleAddRemoteSubmit = async () => {
     const name = newRemoteName.trim();
@@ -190,7 +190,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       setNewRemoteName('origin');
       setNewRemoteUrl('');
       setShowRemoteInput(false);
-      toast.success(`Remote "${name}" added`);
+      toast.success(tr('surface.git.remoteAdded', { name }));
     } catch (err) {
       toast.error(errMessage(err) || tr('surface.git.addRemoteFailed'));
     } finally {
@@ -234,7 +234,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             disabled={creating || !newBranchName.trim()}
             className="px-1.5 h-5.5 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 transition-colors"
           >
-            {creating ? <Spinner size="xs" tone="current" /> : 'Create'}
+            {creating ? <Spinner size="xs" tone="current" /> : tr('surface.git.create')}
           </button>
         </div>
       )}
@@ -243,7 +243,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       <div className="px-2 py-1 flex items-center justify-between">
         <div className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
           <Monitor size={10} />
-          Local ({localBranches.length})
+          {tr('surface.git.localBranches')} ({localBranches.length})
         </div>
         <div className="flex items-center gap-0.5">
           <button
@@ -279,7 +279,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
         <>
           <div className="px-2 py-1 mt-1 flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
             <Globe size={10} />
-            Remote ({remoteBranches.length})
+            {tr('surface.git.remoteBranches')} ({remoteBranches.length})
           </div>
           {remoteBranches.map(branch => {
             // Checkout runs on the STRIPPED name — `switching` holds that, so
@@ -314,7 +314,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           <div className="px-2 py-1 mt-1 flex items-center justify-between">
             <div className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
               <Link size={10} />
-              Remotes{remotes.length > 0 ? ` (${remotes.length})` : ''}
+              {tr('surface.git.remotes')}{remotes.length > 0 ? ` (${remotes.length})` : ''}
             </div>
             {onAddRemote && (
               <button
@@ -353,7 +353,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
                   disabled={addingRemote || !newRemoteName.trim() || !newRemoteUrl.trim()}
                   className="px-1.5 h-5 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 transition-colors"
                 >
-                  {addingRemote ? <Spinner size="xs" tone="current" /> : 'Add'}
+                  {addingRemote ? <Spinner size="xs" tone="current" /> : tr('surface.git.add')}
                 </button>
               </div>
             </div>
@@ -401,7 +401,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <GitBranch size={14} className="text-app-text-tertiary" /> Checkout
+            <GitBranch size={14} className="text-app-text-tertiary" /> {tr('surface.git.checkout')}
           </button>
           <div className="border-t border-app-border my-1" />
           <button

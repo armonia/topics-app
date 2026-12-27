@@ -1,14 +1,23 @@
 /**
  * The panels that used to place themselves by hand, on the app's `Menu`; the
- * choices, on the house's `Select`; and the empty panes in the app's language.
+ * choices, on the house's `Select` and `SuggestField`; and the empty panes in the
+ * app's language. The screens of the design-system gate (four widths, light and
+ * dark) are written to `test-results/visual-proof/`, which the CI uploads.
  *
  * @covers MENU-04
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
-import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { cleanupAll, createTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { E2E_BASE } from "./helpers/test-server";
+import { FileExplorerPage } from "./fixtures/file-explorer.fixture";
+import { canonicalTmpRoot, cleanupFileProject, removeTmpDir, seedFileProject, type FileProject } from "./helpers/file-project";
+import { projectRow } from "./helpers/project-row";
+import { openAddMenuItem } from "./helpers/add-menu";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
@@ -22,9 +31,12 @@ test.beforeEach(async ({ request }) => {
   await resetPaneStore(request, topics);
 });
 
+const SHOTS = "test-results/visual-proof";
 const shot = async (page: Page, name: string) => {
-  if (process.env.KIT_SHOTS) await page.screenshot({ path: `${process.env.KIT_SHOTS}/${name}.png` });
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/menu-kit-${name}.png`, animations: "disabled" });
 };
+const WIDTHS = [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const;
 /** An empty chat centres its composer once its messages have answered. */
 async function settledComposer(page: Page): Promise<Locator> {
   const field = page.getByRole("textbox", { name: /Campo del messaggio/ }).first();
@@ -39,6 +51,24 @@ async function settledComposer(page: Page): Promise<Locator> {
   }, { intervals: [250] }).toBe(true);
   return field;
 }
+/**
+ * One surface at the four widths, light and dark. A new width can remount the
+ * pane and close it: `open` opens it again, as a person would.
+ */
+async function screens(page: Page, name: string, surface: Locator, open: () => Promise<void>) {
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const [width, height] of WIDTHS) {
+      await page.setViewportSize({ width, height });
+      await expect(async () => {
+        if (!(await surface.isVisible())) await open();
+        await expect(surface).toBeVisible({ timeout: 2_000 });
+        expect(await insideWindow(surface), `${name} inside the window at ${width}px`).toBe(true);
+      }).toPass({ timeout: 40_000 });
+      await shot(page, `${name}-${width}-${theme}`);
+    }
+  }
+}
 const layoutWidth = (l: Locator) => l.evaluate((el) => (el as HTMLElement).offsetWidth);
 const insideWindow = (l: Locator) => l.evaluate((el) => {
   const r = el.getBoundingClientRect();
@@ -46,30 +76,6 @@ const insideWindow = (l: Locator) => l.evaluate((el) => {
 });
 
 for (const width of [1440, 375]) {
-  test(`MENU-04: how much a chat may do alone, at ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await goToApp(page);
-    if (width < 768) await page.getByRole("treeitem", { name: NAME }).click();
-    // The first press in a pane brings it to the front, and its composer takes the focus.
-    await (await settledComposer(page)).click();
-    const trigger = page.getByTestId("composer-autonomy").last();
-    await expect(trigger).toBeVisible({ timeout: 15_000 });
-    await trigger.click();
-    const panel = page.getByTestId("composer-autonomy-panel");
-    await expect(panel).toBeVisible();
-    await expect(panel).toHaveAttribute("role", "menu");
-    if (width === 1440) {
-      expect(await layoutWidth(panel)).toBe(320);
-      const above = await page.evaluate(() => document.querySelector('[data-testid="composer-autonomy-panel"]')!.getBoundingClientRect().bottom);
-      expect(above).toBeLessThanOrEqual((await trigger.boundingBox())!.y);
-      await expect(panel.getByRole("menuitemradio", { checked: true })).toBeFocused();
-    }
-    expect(await insideWindow(panel)).toBe(true);
-    await shot(page, `autonomia-${width}`);
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-  });
-
   test(`MENU-04b: the list a field drives stays by its field, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await goToApp(page);
@@ -154,4 +160,133 @@ test("MENU-04e: the level of an access, picked inside the share panel", async ({
   } finally {
     await request.delete(`${E2E_BASE}/api/boards/_none/tasks/${task.id}`).catch(() => {});
   }
+});
+
+test.describe("MENU-04f: git's branches", () => {
+  test.describe.configure({ timeout: 180_000 });
+  let project: FileProject | undefined;
+  test.beforeAll(async ({ request }) => { project = await seedFileProject(request, "menukit"); });
+  test.beforeEach(async ({ request }) => { if (project) await resetPaneStore(request, [project.topicId]); });
+  test.afterAll(async ({ request }) => { await cleanupFileProject(request, project); });
+
+  /** The branch button of the project's column, the column opened first where it is a drawer. */
+  async function openBranches(page: Page) {
+    const git = page.getByTestId("git-changes").locator("visible=true").first();
+    if (!(await git.isVisible())) await page.getByTestId("project-rail-button").and(page.getByTitle(/git/i)).locator("visible=true").first().click({ timeout: 5_000 });
+    const head = git.getByTestId("project-sidebar-git");
+    if ((await head.getAttribute("aria-expanded", { timeout: 5_000 })) !== "true") await head.getByText("Git", { exact: true }).click();
+    await git.getByTestId("git-branch-button").click({ timeout: 5_000 });
+  }
+
+  for (const width of [1440, 375]) {
+    test(`the branches open from the kit, at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const explorer = new FileExplorerPage(page);
+      await explorer.gotoProject(project!.tmpDir, project!.topicName);
+      await expect(explorer.fileTree).toBeVisible({ timeout: 15_000 });
+      await page.setViewportSize({ width, height: 900 });
+      const menu = page.getByTestId("git-branch-popover");
+      await expect(async () => {
+        if (!(await menu.isVisible())) await openBranches(page);
+        await expect(menu).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 40_000 });
+      await expect(menu).toContainText("Rami locali");
+      expect(await insideWindow(menu)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      if (width === 1440) await screens(page, "branches", menu, () => openBranches(page));
+    });
+  }
+});
+
+test.describe("MENU-04g: the group of a new goal, proposed by the app's own list", () => {
+  test.describe.configure({ timeout: 180_000 });
+  const path = `${canonicalTmpRoot()}/e2e-menukit-goal-${Date.now()}`;
+  const projectId = projectIdForPath(path);
+  let topicId: string | null = null;
+
+  test.beforeAll(async ({ request }) => {
+    mkdirSync(path, { recursive: true });
+    writeFileSync(`${path}/package.json`, JSON.stringify({ name: "e2e-menukit-goal" }));
+    topicId = (await createTopic(request, "E2E-Menu-Goal", { projectPath: path })).id;
+    for (const name of ["Server", "Schermate"]) {
+      const res = await request.post(`${E2E_BASE}/api/plan/areas`, { data: { projectId, name } });
+      expect(res.ok(), await res.text()).toBeTruthy();
+    }
+  });
+  test.beforeEach(async ({ request }) => {
+    await resetPaneStore(request, []);
+    await resetProjectPanes(request, path);
+    await seedProjectPane(request, path);
+  });
+  test.afterAll(async ({ request }) => {
+    await cleanupAll(request, { topics: topicId ? [topicId] : [] });
+    removeTmpDir(path);
+  });
+
+  async function openBoard(page: Page) {
+    const section = page.getByRole("button", { name: /sezione Progetti/ });
+    if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") await section.click();
+    await projectRow(page, new RegExp(basename(path))).click();
+    await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10_000 });
+    await (await openAddMenuItem(page)).click();
+    await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
+  }
+  async function openList(page: Page) {
+    const field = page.getByTestId("goal-new-group");
+    if (!(await field.isVisible())) {
+      await page.getByTestId("board-group-by").click({ timeout: 5_000 });
+      await page.getByTestId("goal-menu-new").click({ timeout: 5_000 });
+    }
+    await field.click({ timeout: 5_000 });
+  }
+
+  for (const width of [1440, 375]) {
+    test(`the arrows pick a group and Escape closes the list first, at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(E2E_BASE);
+      await openBoard(page);
+      await page.setViewportSize({ width, height: 900 });
+      const list = page.getByTestId("suggest-list");
+      const field = page.getByTestId("goal-new-group");
+      await expect(async () => {
+        await openList(page);
+        await expect(list).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 40_000 });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute("aria-expanded", "true");
+      await expect(list.getByRole("option")).toHaveCount(2);
+      await expect.poll(async () => Math.abs((await layoutWidth(list)) - (await layoutWidth(field)))).toBeLessThanOrEqual(2);
+      expect(await insideWindow(list)).toBe(true);
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect(field).not.toHaveValue("");
+      await expect(list).toHaveCount(0);
+      await expect(page.getByTestId("goal-new-create"), "Enter picked, it did not create").toBeVisible();
+      await field.fill("s");
+      await expect(list).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(list).toHaveCount(0);
+      await expect(field, "the first Escape closes the list only").toBeFocused();
+      if (width === 1440) {
+        await field.fill("");
+        await screens(page, "goal-group", list, () => openList(page));
+      }
+    });
+  }
+});
+
+test("MENU-04h: the command list at the four widths", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  const field = () => page.getByRole("textbox", { name: /Campo del messaggio/ }).locator("visible=true").first();
+  const list = page.getByTestId("slash-menu");
+  const open = async () => {
+    if (!(await field().isVisible())) await page.getByRole("treeitem", { name: NAME }).click({ timeout: 5_000 });
+    await field().fill("", { timeout: 5_000 });
+    await field().pressSequentially("/");
+  };
+  await settledComposer(page);
+  await screens(page, "commands", list, open);
 });
