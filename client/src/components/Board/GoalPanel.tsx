@@ -5,7 +5,7 @@
  * keyboard). Same slot and same sheet as the task drawer.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, Hourglass, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -308,7 +308,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
         {goal.technical.length > 0 && (
           <section aria-label={tr('board.goal.technicalTitle')} data-testid="goal-technical-list">
             <h3 className="flex items-center gap-1 text-compact font-semibold text-app-text">
-              <Hourglass className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technicalTitle')} · {goal.technical.length}
+              <Wrench className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technicalTitle')} · {goal.technical.length}
             </h3>
             <ul className="mt-1">
               {goal.technical.filter(waitsOnMachine).map((t) => cardRow({

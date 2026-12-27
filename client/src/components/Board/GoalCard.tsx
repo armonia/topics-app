@@ -4,7 +4,7 @@
  * It opens in the right panel (`GoalPanel`).
  */
 import { useEffect, useRef } from 'react';
-import { Hourglass } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
@@ -53,7 +53,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       )}
       {technical > 0 && (
         <span data-testid="goal-technical" className={`mt-2 inline-flex items-center gap-1 rounded-xs bg-black/5 px-1.5 py-0.5 text-compact text-app-text-secondary dark:bg-white/10 ${waiting > 0 ? 'ml-1' : ''}`}>
-          <Hourglass className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technical', { count: technical })}
+          <Wrench className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technical', { count: technical })}
         </span>
       )}
       </>}
