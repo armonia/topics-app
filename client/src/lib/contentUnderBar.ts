@@ -44,7 +44,9 @@ export function syncContentUnder(el: Element): void {
   const card = barCard(el);
   if (!card) return;
   const under = Array.from(card.querySelectorAll<HTMLElement>(SCROLLERS))
-    .find((scroller) => isUnder(scroller) && barCard(scroller) === card);
+    .find((scroller) => isUnder(scroller) && barCard(scroller) === card)
+    // A terminal has no scroller of the page: its strip says it has rows up there.
+    ?? Array.from(card.querySelectorAll<HTMLElement>('[data-rows-under-bar]')).find((rows) => rows.offsetHeight > 0 && barCard(rows) === card);
   if (under) card.setAttribute(UNDER, under.closest('.bg-app-bg, .bg-surface, [data-pane-shell]')?.matches('.bg-app-bg') ? 'app' : 'surface');
   else card.removeAttribute(UNDER);
   card.toggleAttribute(LINE_UNDER, Array.from(card.querySelectorAll(LINES))
