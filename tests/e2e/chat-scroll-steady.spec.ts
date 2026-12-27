@@ -104,8 +104,11 @@ async function stopPainted(page: Page): Promise<Painted[]> {
   });
 }
 
-/** The steps of a series that go the wrong way, with where and by how much. */
-function backwards(frames: Painted[], of: (f: Painted) => number | null, wrong: 1 | -1, slack = 0.5) {
+/**
+ * The steps of a series that go the wrong way, with where and by how much. One whole pixel is not a step: WebKit rounds
+ * `scrollTop` and `scrollHeight` to it, and a last row 0.65 px shorter reads as 1.
+ */
+function backwards(frames: Painted[], of: (f: Painted) => number | null, wrong: 1 | -1, slack = 1) {
   const steps: Array<{ t: number; px: number }> = [];
   let prev: number | null = null;
   for (const f of frames) {
