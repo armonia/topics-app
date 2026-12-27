@@ -28,7 +28,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync, writeFileSync, rmSync, unlinkSync } from "fs";
-import { join } from "path";
+import { basename, dirname, join } from "path";
 import { createTopic, deleteTopic } from "./api-fixtures";
 import { canonicalTmpRoot } from "./test-server";
 
@@ -60,6 +60,16 @@ export function canonicalTmpDir(prefix: string): string {
   // random suffix matches the one `topicName` already carries below.
   const suffix = Math.random().toString(36).slice(2, 8);
   return join(canonicalTmpRoot(), `${prefix}-${Date.now()}-${suffix}`);
+}
+
+/**
+ * A scratch folder whose last segment is `name`, for the screens where a person
+ * reads it: the unique part stays in the parent. Delete the parent afterwards.
+ */
+export function namedTmpDir(prefix: string, name: string): string {
+  const dir = join(canonicalTmpDir(prefix), name);
+  mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 /**
@@ -144,17 +154,19 @@ export function initGitRepo(dir: string, message = "init"): void {
  * Crea il repo di prova e la topic che lo punta.
  *
  * @param label discriminante per file di spec (es. "tree", "git", "proc") — vedi sopra.
+ * @param shownName name of folder and topic for a spec that takes pictures of them.
  */
 export async function seedFileProject(
   request: APIRequestContext,
   label: string,
+  shownName?: string,
 ): Promise<FileProject> {
-  const tmpDir = canonicalTmpDir(`e2e-files-${label}`);
+  const tmpDir = shownName ? namedTmpDir(`e2e-files-${label}`, shownName) : canonicalTmpDir(`e2e-files-${label}`);
   // Unique per call, not just per label: callers now seed one project PER
   // TEST (not once per file in `beforeAll`), so two tests in the same file
   // each need their own topic name — a shared static name would make the
   // tree lookup in `gotoProject` ambiguous the moment both exist at once.
-  const topicName = `e2e-file-explorer-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const topicName = shownName ?? `e2e-file-explorer-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   mkdirSync(`${tmpDir}/src`, { recursive: true });
 
@@ -190,5 +202,6 @@ export async function cleanupFileProject(
 ): Promise<void> {
   if (!project) return;
   if (project.topicId) await deleteTopic(request, project.topicId).catch(() => {});
-  removeTmpDir(project.tmpDir);
+  const parent = dirname(project.tmpDir);
+  removeTmpDir(basename(parent).startsWith("e2e-files-") ? parent : project.tmpDir);
 }
