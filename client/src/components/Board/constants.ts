@@ -4,6 +4,7 @@ import { MAX_FANOUT, PARKED_STOPPED, PARKED_WAITED_OUT } from '../../lib/board';
 import type { TaskLabel, TaskStatus } from '../../lib/board';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
 import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
+import type { ShellReading } from '../../../../shared/shell-reading';
 
 /** Compact prose for the shared ChatMarkdown renderer inside small board
  *  surfaces (session slices, comments, task description): small text, tight
@@ -203,7 +204,8 @@ export type TaskSurface =
   | { id: 'browser'; kind: 'browser'; label: string };
 
 /** The tool the session is running RIGHT NOW: name, its input cut to one line, since when. */
-export interface LiveTool { name: string; input: string | null; since: number }
+/** `reading`: what a command cut in `input` does, read by the server from the whole of it. */
+export interface LiveTool { name: string; input: string | null; since: number; reading?: ShellReading }
 
 /**
  * The wait before the dispatcher retries a turn that died (usually the

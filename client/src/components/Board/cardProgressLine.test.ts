@@ -8,17 +8,24 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { cardProgressLine } from './cardProgressLine';
+import { t } from '../../lib/i18n';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
+
+const tr = (key: string, vars?: Record<string, string>) => t(key, 'it', vars);
 
 const tool = { name: 'Bash', input: 'bun run test:unit', since: 0 };
-const working = { lastTool: tool, retry: undefined, working: true, showsQuestion: true, bodyText: 'Ho letto il brief.' };
+const working = { tr, lastTool: tool, retry: undefined, working: true, showsQuestion: true, bodyText: 'Ho letto il brief.' };
 
 describe('cardProgressLine', () => {
-  test('il passo del tool in corso è la riga: nome · input', () => {
-    expect(cardProgressLine(working)).toBe('Bash · bun run test:unit');
+  test('il passo del tool in corso è la riga, detto a parole', () => {
+    expect(cardProgressLine(working)).toBe('Lancia i test');
   });
 
-  test('un tool senza input è solo il nome, senza separatore vuoto', () => {
-    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: null } })).toBe('Bash');
+  test('un tool senza input dice comunque cosa fa', () => {
+    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: null } })).toBe('Lancia un comando');
+    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: 'cd x; echo…', reading: { key: 'push', what: 'topics/column' } } })).toBe('Pubblica il ramo topics/column');
   });
 
   test('senza tool in corso la riga è la PRIMA riga dell\'agente, mai il testo intero', () => {

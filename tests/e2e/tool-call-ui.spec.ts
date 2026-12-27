@@ -150,11 +150,9 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const readRow = assistant.locator('[data-testid="tool-call-row-tc-read-1"]');
     await expect(bashRow).toBeVisible();
     await expect(readRow).toBeVisible();
-    // A Bash tool call renders under its canonical display label "Shell"
-    // (buildToolDisplayLabel → { name: 'Shell' } for a shell detail, toolDetail.ts:195),
-    // not the raw tool name "Bash".
-    await expect(bashRow).toContainText("Comando");
-    await expect(readRow).toContainText("Lettura");
+    // Each says what it does, never the tool's own name (CHAT-DOING-01).
+    await expect(bashRow.getByTestId("tool-call-name")).not.toContainText("Bash");
+    await expect(readRow.getByTestId("tool-call-name")).toHaveText("Legge example.txt");
 
     // Lo stato è una proprietà della RIGA: da quando l'esito buono non ha più
     // un simbolo (la spunta verde confermava la norma su ogni riga riuscita),
@@ -354,10 +352,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const row = page.locator('[data-testid="tool-call-row-tc-bash-label"]');
       await row.waitFor({ state: "visible", timeout: RENDER });
 
-      // CLOSED (CHAT-USAB-02): the command, without its leading cd, is the
-      // main text and the description sits beside it as secondary text.
-      await expect(row).toContainText("(echo labelled-by-description)");
-      await expect(row.getByTestId("shell-description")).toHaveText("Print the label marker");
+      // CLOSED (CHAT-DOING-01): what the model wrote the command is for leads,
+      // and the command, without its leading cd, sits quieter beside it.
+      await expect(row.getByTestId("tool-call-name")).toHaveText("Print the label marker");
+      await expect(row).toContainText("echo labelled-by-description");
 
       // OPEN: the whole command is in the card.
       await row.locator("button").first().click();
