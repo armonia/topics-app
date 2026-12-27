@@ -186,6 +186,9 @@ impl ArchiveHost for &Host {
     fn stop_processes(&self, topic_id: &str) {
         Ports(self).stop_topic_processes(topic_id);
     }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        crate::wire::shared::stop_chat_processes(&self.app, topic_id);
+    }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         Ports(self).record_retirement(topic_id, at, self.retirement_reason);
     }

@@ -544,6 +544,31 @@ pub(crate) async fn run_command(
 
 /// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
 #[allow(clippy::too_many_arguments)]
+/// What this host saw each chat leave running: the spec's list is from the
+/// start of the turn, so a later command of the same turn reads this one too.
+static STARTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember(session: &str, left: &[crate::chat_procs::ChatProcess]) {
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    started.extend(left.iter().map(|p| (session.to_string(), p.key())));
+}
+
+/// The server's list (`spec.processes.owned`) plus this host's, space separated.
+fn owned(session: &str, listed: &Value) -> String {
+    let started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let mine = started.iter().filter(|(s, _)| s == session).map(|(_, key)| key.as_str());
+    listed.as_array().into_iter().flatten().filter_map(Value::as_str).chain(mine).collect::<Vec<_>>().join(" ")
+}
+
+/// What marks a command's processes, and what its signal guard reads.
+fn chat_env(mark: &str, server_pid: u32, owned: &str) -> [(String, String); 3] {
+    [
+        (crate::chat_procs::MARK_ENV.into(), mark.into()),
+        ("TOPICS_SIGNAL_GUARD_OWNED".into(), owned.into()),
+        ("TOPICS_SIGNAL_GUARD_PROTECT".into(), server_pid.to_string()),
+    ]
+}
+
 pub async fn run(
     call: &str,
     input: &Value,
@@ -565,17 +590,28 @@ pub async fn run(
     let Some(shell) = crate::platform::bash_program() else {
         return Outcome { content: NO_BASH.into(), is_error: true };
     };
+    let session = spec["sessionKey"].as_str().unwrap_or("unknown");
+    let server_pid = spec["processes"]["serverPid"].as_u64().unwrap_or(0) as u32;
+    let mark = crate::chat_procs::new_mark();
+    let mut env = agent_env(Some(session), home);
+    env.extend(chat_env(&mark, server_pid, &owned(session, &spec["processes"]["owned"])));
     let job = Job {
         argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &crate::tools::normalized(workspace))]),
         cwd: &cwd,
         timeout: timeout_ms(&input["timeout"]),
-        env: agent_env(Some(spec["sessionKey"].as_str().unwrap_or("unknown")), home),
+        env,
         announce: Some(command),
         line: spec["server"]["baseUrl"].as_str(),
         live: Some(call),
         kill_note: Some(TIMEOUT_HINT),
     };
     let ran = run_command(job, abort, ctl, emit).await;
+    let left = tokio::task::spawn_blocking(move || crate::chat_procs::left_behind(&mark, server_pid)).await.unwrap_or_default();
+    if !left.is_empty() {
+        remember(session, &left);
+        let list: Vec<Value> = left.iter().map(|p| json!({"pid": p.pid, "started": p.started, "keep": p.keep})).collect();
+        emit(json!({"e": "procs_started", "list": list, "at": crate::turn::now_ms()}));
+    }
     let trimmed = ran.out.trim();
     let body = truncate(if trimmed.is_empty() { "(nessun output)" } else { trimmed }, MAX_OUTPUT_CHARS);
     // A cancelled command did not fail: `[exit null]` would send the model looking for a fault that never was.
@@ -721,3 +757,8 @@ mod windows_guard_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// `server/lib/chat-processes.test.ts` on the road every native turn takes.
+#[cfg(all(test, unix))]
+#[path = "bash_chat_tests.rs"]
+mod chat_process_tests;

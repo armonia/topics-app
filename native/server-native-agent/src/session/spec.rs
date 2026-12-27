@@ -29,6 +29,15 @@ pub struct ServerRef {
     pub topics_home: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatProcesses {
+    /// The host refuses it, and what it runs, even when listed.
+    pub server_pid: u32,
+    /// `pid:start` left running by earlier turns of this chat and its sub-agents.
+    pub owned: Vec<String>,
+}
+
 /// The spec of a chat turn. The history is kept as JSON: its key order is the
 /// one the host wrote, and the next request's cached prefix depends on it.
 #[derive(Debug, Clone, Serialize)]
@@ -64,6 +73,8 @@ pub struct TurnSpec {
     pub hold: Value,
     /// What the host's permission gate reads from the server (`host-guards.ts`).
     pub guards: Value,
+    /// What the signal guard reads about the chat's own processes.
+    pub processes: ChatProcesses,
 }
 
 impl TurnSpec {
