@@ -235,7 +235,7 @@ impl RunPorts for Board {
 
     fn claude_model_generations(&self, models: &[String]) -> HashMap<String, bool> {
         let read = topics_server_claude_code::provider::models::claude_model_generations(models);
-        read.into_iter().filter_map(|(model, current)| Some((model, current.as_bool()?))).collect()
+        read.into_iter().map(|(model, read)| (model, read["generation"] == "current")).collect()
     }
 
     fn claude_family(&self, model: &str) -> Option<String> {
