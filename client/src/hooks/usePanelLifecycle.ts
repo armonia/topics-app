@@ -2519,7 +2519,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // The model and effort of the draft: written after the first message, that
     // turn could start before them. Its composer has this module already; not
     // imported above, or the app would download it on opening.
-    const born = await import('../lib/composerMemory').then((m) => m.draftBornWith(m.safeStore(), draftId), () => ({}));
+    let born = {};
+    try {
+      const { draftBornWith, safeStore } = await import('../lib/composerMemory');
+      born = draftBornWith(safeStore(), draftId);
+    } catch { /* not reachable: born as any other, and its composer writes them */ }
     const topic = await createTopic({
       // Born with its first words: the AI's name comes after the first answer.
       name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
