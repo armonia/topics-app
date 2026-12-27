@@ -9,6 +9,7 @@
 //! command just runs. The place is tied to this process's pid, so the broker
 //! frees it if the host dies first.
 
+use crate::command_text::without_quoted_data;
 use regex::RegexSet;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
@@ -46,10 +47,11 @@ fn patterns() -> &'static RegexSet {
 }
 
 /// `isHeavyCommand`. A language server is not a check: `tsc --lsp` stays light.
+/// A command only named in a quoted text is not run.
 pub fn is_heavy(command: &str) -> bool {
     static LSP: OnceLock<regex::Regex> = OnceLock::new();
     let lsp = LSP.get_or_init(|| regex::Regex::new(r"(tsgo|tsc)\s+--lsp").expect("lsp pattern"));
-    patterns().is_match(&lsp.replace_all(command, ""))
+    patterns().is_match(&lsp.replace_all(&without_quoted_data(command), ""))
 }
 
 /// `heavyLabel`: one line for the queue, 80 characters at most.
@@ -185,6 +187,84 @@ pub(crate) mod tests {
         for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
             assert!(!is_heavy(c), "{c}");
         }
+        // A heavy command named in a text the program only reads or writes.
+        for c in [
+            r##"git grep "cargo test""##,
+            "rg 'cargo test' .",
+            r##"git commit -m "fix cargo test""##,
+            r##"cd app && git grep -n "bun test" -- .github | head -20"##,
+            r##"board-card "cargo test waits in the line""##,
+            r##"echo "run bun test later" > notes.md"##,
+            r##"x=$(grep -c "bun test" package.json)"##,
+            r##"sed -i "s/bun test/bun run test/" README.md"##,
+            "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
+            r##"git commit -m "$(cat <<'EOF'
+fix: cargo test waits
+EOF
+)""##,
+        ] {
+            assert!(!is_heavy(c), "{c}");
+        }
+        // The same text where something runs it.
+        for c in [
+            r##"bash -c "cargo test""##,
+            r##"ssh host "cargo test""##,
+            r##"offload "cargo test""##,
+            r##"node -e "require('child_process').execSync('bun test')""##,
+            r##"echo "bun test" | sh"##,
+            r##"git rebase -x "bun test" main"##,
+            r##"echo "$(bun test)""##,
+            r##"bash -c "$(echo 'bun test')""##,
+            "bash <<'EOF'\ncargo test\nEOF",
+            "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
+            r##"git grep "x" && cargo test"##,
+        ] {
+            assert!(is_heavy(c), "{c}");
+        }
+    }
+
+    /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.
+    pub(crate) fn fake_line(answers: Vec<(u64, Value)>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut answers = answers.into_iter();
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let (mut line, mut length) = (String::new(), 0);
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let (delay, body) = answers.next().unwrap_or((0, json!({})));
+                std::thread::sleep(Duration::from_millis(delay));
+                let body = body.to_string();
+                let _ = write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn a_wait_past_its_ceiling_is_told_with_its_reason() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let waiting = json!({"state": "waiting", "id": "w1", "position": 1, "reason": "cpu busy (92%)"});
+        let base = fake_line(vec![(1_100, waiting)]);
+        let line = Line { http: crate::mcp::client().unwrap(), base };
+        let (_tx, abort) = watch::channel(None);
+        let got = rt.block_on(stand(line, "cargo test".into(), Duration::from_secs(1), abort));
+        assert!(got.place.is_none());
+        assert_eq!(got.note.as_deref(), Some("[heavy commands queue: waited 1s (cpu busy (92%)), gave up and ran without a place]"));
+    }
+
+    #[test]
+    fn a_command_that_did_not_stand_in_line_says_nothing() {
+        assert_eq!(waited_note(Duration::from_secs(5), None, true), None);
+        assert_eq!(waited_note(Duration::from_millis(400), Some("cpu busy (92%)"), true), None);
     }
 
     /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.
