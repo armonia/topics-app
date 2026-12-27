@@ -23,7 +23,7 @@ export function ReceivedMessages({ msg, fontSize, answers, pinned = false, onTog
     ...(onTogglePin ? [{ id: 'pin', label: tr(pinned ? 'sessionMessage.unpin' : 'chat.message.pin'), icon: Pin, run: () => onTogglePin(msg) }] : []),
   ];
   return (
-    <div data-testid="session-messages" data-message-id={msg.id} className="my-1.5" style={fontSize ? { fontSize: `${fontSize}px` } : undefined}>
+    <div data-testid="session-messages" data-message-id={msg.id} className="my-1.5" style={{ fontSize }}>
       <SessionMessages
         entries={entries}
         actions={actions}

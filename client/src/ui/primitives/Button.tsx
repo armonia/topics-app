@@ -148,3 +148,16 @@ export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'
     />
   );
 }
+
+const TEXT_TONE = {
+  link: 'text-primary hover:underline',
+  quiet: 'text-mini text-app-text-secondary hover:text-app-text',
+} as const;
+
+/**
+ * A command written as words in a line of text: the name that opens a place
+ * (`link`), «Show all» after a text (`quiet`). No box, so it keeps the line's height.
+ */
+export function TextButton({ tone, className, ...rest }: ComponentPropsWithRef<'button'> & { tone: keyof typeof TEXT_TONE }) {
+  return <button type="button" {...rest} className={clsx('rounded-xs font-medium', TEXT_TONE[tone], className)} />;
+}
