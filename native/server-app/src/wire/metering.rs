@@ -7,8 +7,9 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-pub(in crate::wire) mod money;
-pub(in crate::wire) mod schedule;
+pub(super) mod money;
+pub(crate) mod schedule;
+pub(super) use money::heat;
 pub(super) use schedule::test_advance;
 
 pub fn install(app: &Arc<App>) {

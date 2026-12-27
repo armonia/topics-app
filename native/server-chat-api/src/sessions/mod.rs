@@ -15,6 +15,7 @@ pub mod commands;
 pub mod edit;
 pub mod fork;
 pub mod history;
+pub mod history_prompts;
 pub mod orchestrator;
 pub mod session_control;
 

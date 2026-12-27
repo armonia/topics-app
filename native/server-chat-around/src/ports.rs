@@ -135,7 +135,7 @@ pub trait RelayHost: Send + Sync {
 /// The door back into the chat route for a `turn-end` hook
 /// (`GoalContinuation::resend` is one implementation).
 pub trait HookResend: Send + Sync {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a serde_json::Value>) -> PortFuture<'a, Result<(), String>>;
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>>;
     fn log(&self, line: &str);
 }
 
@@ -594,6 +594,10 @@ pub struct OpenPaneRequest {
     pub surface: Option<&'static str>,
     pub force_open: Option<bool>,
     pub navigation_fatal: Option<bool>,
+    /// The chat a forced pane is shown in, when it is not the caller's.
+    pub host_topic_id: Option<String>,
+    /// A page already on this address is not navigated again.
+    pub keep_page: bool,
     pub announce: Announce,
 }
 
@@ -625,7 +629,7 @@ pub trait BrowserHost: Send + Sync {
     fn broadcast(&self, frame: Value);
     fn now_ms(&self) -> i64;
     fn pane_attached(&self, context_id: &str) -> bool;
-    /// The native delegate registry knows a pane for it.
+    /// A native pane serves it, or one that dropped is expected back.
     fn native_pane(&self, context_id: &str) -> bool;
     /// `resolveAgentNavUrl(url, "open_browser_pane", "relative")`.
     fn resolve_agent_url(&self, url: &str) -> Result<String, String>;

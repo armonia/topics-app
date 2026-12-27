@@ -4,9 +4,9 @@
 use serde_json::{json, Map, Value};
 
 use super::task_lines::{filter_listed_tasks, format_task_list};
-use crate::http::{OutageClock, Tool};
+use crate::http::Tool;
 use crate::js;
-use crate::server::{fail, Bridge, Progress};
+use crate::server::{fail, Bridge};
 
 fn need<'a>(tool: &str, key: &str, args: &'a Value) -> Tool<&'a str> {
     match js::filled(args, key) {
@@ -94,9 +94,9 @@ impl Bridge {
         Ok(format_task_list(&matching, all, topics_server_core::js::now_ms()))
     }
 
-    /// A delivery runs the pre-review checks, which last minutes: the call is
-    /// asked again, leg after leg, until they answer.
-    pub(crate) async fn update_task(&self, args: &Value, endpoint: Option<String>, progress: &Progress<'_>) -> Tool {
+    /// A delivery runs the pre-review checks, which last minutes: it waits for a
+    /// verdict only the port's short leg, then leaves it to the server.
+    pub(crate) async fn update_task(&self, args: &Value, endpoint: Option<String>) -> Tool {
         let id = need("update_task", "task_id", args)?;
         let mut patch = Map::new();
         copy(&mut patch, args, "status", "status", has_text);
@@ -129,38 +129,16 @@ impl Bridge {
             patch.insert("legMs".into(), json!(leg_ms));
         }
         let payload = Value::Object(patch);
-        let t = &self.timings;
-        let mut failures = 0;
-        let mut outage = OutageClock::new(t.request + std::time::Duration::from_secs(10));
-        for leg in 0..t.checks_max_legs {
-            let body = match self.call("PATCH", &path, Some(&payload)).await {
-                Ok(body) => body,
-                Err(e) => {
-                    let spoke = e.message.strip_prefix("HTTP ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
-                    if spoke || leg == 0 {
-                        return Err(e);
-                    }
-                    failures += 1;
-                    let down = outage.fail(topics_server_core::js::now_ms());
-                    if down > t.ask_grace.as_millis() as i64 {
-                        return fail(format!("update_task: lost contact with topics-app for {}s over {failures} attempts ({})", (down as f64 / 1000.0).round(), e.message));
-                    }
-                    self.pause(failures).await;
-                    continue;
-                }
-            };
-            failures = 0;
-            outage.reset();
-            if js::truthy(js::field(&body, "pending")) {
-                progress.beat(leg + 1, "i check pre-review stanno girando");
-                continue;
-            }
-            let title = js::field(&body, "text").filter(|t| js::truthy(Some(t))).map_or_else(String::new, |t| format!(" «{}»", js::text(Some(t))));
-            let status = or_value(&body, "status", asked.as_deref().unwrap_or("updated"));
-            return Ok(format!("task {id} → {status}{title}"));
+        let body = self.call("PATCH", &path, Some(&payload)).await?;
+        // The gates are still running: the server finishes the delivery by
+        // itself, so the agent is answered now instead of being held for them.
+        if js::truthy(js::field(&body, "pending")) {
+            let woken = if js::truthy(js::field(&body, "wakes")) { " and you are woken with it. " } else { ". Nothing will wake you for this card. " };
+            return Ok(format!("task {id}: delivery accepted, checks and preview are running in the background. The card moves to review by itself when they are green; if they fail, the reason is written on the card{woken}Do NOT wait, poll or call update_task again: end your turn now."));
         }
-        let minutes = (t.checks_max_legs as f64 * leg_ms as f64 / 60_000.0).round();
-        fail(format!("update_task: i check pre-review girano da oltre {minutes} minuti e non hanno ancora un esito. La consegna si completa DA SOLA quando finiscono: la card passa in review se sono verdi, resta in lavorazione con il rosso nel thread se no. Non richiamare update_task e non consegnare di nuovo: chiudi il turno."))
+        let title = js::field(&body, "text").filter(|t| js::truthy(Some(t))).map_or_else(String::new, |t| format!(" «{}»", js::text(Some(t))));
+        let status = or_value(&body, "status", asked.as_deref().unwrap_or("updated"));
+        Ok(format!("task {id} → {status}{title}"))
     }
 
     /// The wait before attempt `failures` is repeated.
@@ -195,6 +173,8 @@ impl Bridge {
         if js::field(args, "allow_duplicate") == Some(&Value::Bool(true)) {
             body.insert("allow_duplicate".into(), json!(true));
         }
+        copy(&mut body, args, "cure_repo", "cure_repo", has_words);
+        copy(&mut body, args, "cure_repo", "cure_repo", has_words);
         copy(&mut body, args, "wait_reason", "wait_reason", has_words);
         copy(&mut body, args, "wait_minutes", "wait_minutes", is_number);
         let res = self.call("POST", &self.session_path("/tasks"), Some(&Value::Object(body))).await?;
@@ -267,47 +247,6 @@ impl Bridge {
         }
         let until = js::field(&res, "dispatchDeferredUntil").filter(|u| js::truthy(Some(u))).map_or_else(String::new, |u| format!(" until {}", js::text(Some(u))));
         Ok(format!("task {id} released to the queue, waiting{until}. It will be re-dispatched automatically. Your turn is done — do not move it to review."))
-    }
-
-    /// "I'll do this one": the chat hands the card, or one step, to the person with their words.
-    pub(crate) async fn hand_card_to_person(&self, args: &Value) -> Tool {
-        let id = need("hand_card_to_person", "task_id", args)?;
-        let Some(quote) = js::string(args, "quote").filter(|q| !js::trim(q).is_empty()) else {
-            return fail("hand_card_to_person: 'quote' (the person's own words) is required");
-        };
-        let mut body = Map::new();
-        body.insert("quote".into(), json!(quote));
-        let step = js::filled(args, "step");
-        if let Some(step) = step {
-            body.insert("step".into(), json!(step));
-        }
-        self.call("POST", &self.task_path(id, "/person"), Some(&Value::Object(body))).await?;
-        Ok(match step {
-            Some(step) => format!("the {step} step of task {id} is now the person's. Only they can give it back to the AI, from the card."),
-            None => format!("task {id} is now in the person's hands: no automation touches it. Only they can give it back, from the card."),
-        })
-    }
-
-    /// Big cards of the Plan: read, create and edit on the session's board.
-    pub(crate) async fn big_card(&self, args: &Value) -> Tool {
-        let base = self.session_path("/big-cards");
-        let title = js::string(args, "title").map_or("", js::trim);
-        if args.get("branches").is_none() && !js::truthy(args.get("new_title")) {
-            let path = if title.is_empty() { base } else { format!("{base}?title={}", js::encode(title)) };
-            let res = self.call("GET", &path, None).await?;
-            let cards: Vec<String> = res["bigCards"].as_array().into_iter().flatten().map(big_card_lines).collect();
-            return Ok(if cards.is_empty() { "No big card found on this board.".into() } else { cards.join("\n\n") });
-        }
-        if title.is_empty() {
-            return fail("big_card: 'title' (string) is required to create or edit");
-        }
-        let mut body = Map::new();
-        body.insert("title".into(), json!(title));
-        copy(&mut body, args, "new_title", "newTitle", |_| true);
-        copy(&mut body, args, "branches", "branches", |_| true);
-        let res = self.call("PUT", &base, Some(&Value::Object(body))).await?;
-        let card = &res["bigCard"];
-        Ok(if card.is_object() { big_card_lines(card) } else { format!("Big card «{title}» has no branches left.") })
     }
 
     pub(crate) async fn wait_for_mail(&self, args: &Value) -> Tool {
@@ -467,7 +406,7 @@ impl Bridge {
         Ok(format!("created task {} [{}] on board {raw_board}: {text}", or_value(&res, "id", "?"), or_value(&res, "status", "backlog")))
     }
 
-    pub(crate) async fn update_global_task(&self, args: &Value, progress: &Progress<'_>) -> Tool {
+    pub(crate) async fn update_global_task(&self, args: &Value) -> Tool {
         let id = need("update_global_task", "task_id", args)?;
         let mut allowed = Map::new();
         allowed.insert("task_id".into(), json!(id));
@@ -476,7 +415,7 @@ impl Bridge {
         for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class", "bar", "source"] {
             copy(&mut allowed, args, key, key, is_text);
         }
-        let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id)), progress).await?;
+        let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id))).await?;
         Ok(match out.strip_prefix("task ") {
             Some(rest) => format!("global task {rest}"),
             None => out,
@@ -569,18 +508,4 @@ impl Bridge {
             format!("{head}: approved, but the card is still in {}: read its thread with get_task", or_value(&after, "status", "review"))
         })
     }
-}
-
-fn big_card_lines(card: &Value) -> String {
-    let mut lines = vec![format!("Big card «{}»", js::text(card.get("title")))];
-    for branch in card["branches"].as_array().into_iter().flatten() {
-        let cards = branch["cards"].as_array().map_or(&[][..], Vec::as_slice);
-        let done = cards.iter().filter(|c| c["status"] == "done").count();
-        lines.push(format!("  {}: {done}/{} done", js::string(branch, "area").unwrap_or("(no area)"), cards.len()));
-        for c in cards {
-            let id: String = js::text(c.get("id")).chars().take(8).collect();
-            lines.push(format!("    - {id} [{}] {}", js::text(c.get("status")), js::text(c.get("text"))));
-        }
-    }
-    lines.join("\n")
 }

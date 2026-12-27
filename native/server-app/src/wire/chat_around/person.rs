@@ -13,7 +13,6 @@ use topics_server_metering::machine::session_token::{session_proof, SessionProof
 use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort};
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
 use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
-use topics_server_shared::shared::comment_author::{agent_author, UNKNOWN_AGENT_ID};
 use topics_server_system_around::security::passkey::{passkey_assertion_nonce, read_passkeys};
 use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, NOT_WRITTEN};
 
@@ -89,14 +88,6 @@ impl Person {
         read.unwrap_or(false)
     }
 
-    /// Who signs the request; an unidentified agent when in doubt.
-    pub fn signer_author(&self, headers: &HeaderMap) -> String {
-        let headers = headers_of(headers);
-        let home = Self::home();
-        let read = self.app.ctx.db.read_blocking(|db| Ok(resolve_request_signer(&headers, Some(db), &home, self).author().to_string()));
-        read.unwrap_or_else(|_| agent_author(Some(UNKNOWN_AGENT_ID)))
-    }
-
     /// Blocking: call it from a blocking thread or inside `block_in_place`. False when in doubt.
     pub fn verified(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
         let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
@@ -107,6 +98,20 @@ impl Person {
         let verdict = self.app.ctx.db.read_blocking(|db| {
             let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: required.as_deref() };
             Ok(handle.block_on(person_signature::is_verified_person(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
+    /// `isSignedByThisApp`: the key of the app of this machine signed this very
+    /// request; no passkey and no missing key stands in. Blocking, as `verified`.
+    pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(handle.block_on(person_signature::is_signed_by_this_app(&request, &context, self)))
         });
         verdict.unwrap_or(false)
     }

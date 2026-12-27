@@ -94,11 +94,14 @@ describe.skipIf(!lanNeeded)("the real caller, behind whatever is in front", () =
   });
 
   test("the paired device is answered compressed, this computer is not", async () => {
-    // Until the boot probe ends the snapshot is a few placeholder rows, under the size
-    // worth compressing: a server that listens sooner would be asked for those.
-    const loading = async () => (await (await fetch(`${target.base}/api/providers/snapshot`)).text()).includes('"status":"loading"');
-    const giveUp = Date.now() + 30_000;
-    while (Date.now() < giveUp && (await loading())) await Bun.sleep(100);
+    // Only a body past one packet is compressed: the snapshot is that long once no provider is still loading.
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      const { providers } = (await (await fetch(`${target.base}/api/providers/snapshot`)).json()) as { providers: Array<{ status: string }> };
+      if (!providers.some((p) => p.status === "loading")) break;
+      expect(Date.now()).toBeLessThan(deadline);
+      await Bun.sleep(100);
+    }
     const res = await fetch(`${target.lanBase}/api/providers/snapshot`, { headers: { cookie, "accept-encoding": "gzip" }, decompress: false } as RequestInit);
     expect(res.headers.get("content-encoding")).toBe("gzip");
     expect(res.headers.get("vary")).toContain("Accept-Encoding");

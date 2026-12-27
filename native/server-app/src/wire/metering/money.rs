@@ -4,9 +4,7 @@
 
 pub(in crate::wire) mod alerts;
 mod governor;
-
-pub(crate) use governor::{record_frozen_tree, release_frozen_tree, start_times};
-pub(crate) use machine::Descendants;
+pub(in crate::wire) mod heat;
 pub(in crate::wire) mod host;
 mod machine;
 #[cfg(test)]
@@ -28,15 +26,17 @@ pub(in crate::wire) use services::MoneyServices;
 pub fn install(app: &Arc<App>) {
     services::install(app);
     machine::install(app);
+    heat::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    routes::router(app)
+    routes::router(app).merge(heat::router(app))
 }
 
 pub fn start(app: &Arc<App>) {
     services::start(app);
     machine::start(app);
+    heat::start(app);
 }
 
 /// Whether this process runs under the test bench.

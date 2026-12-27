@@ -2,7 +2,7 @@
 
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_landing::api::{LandRunOpts, LandingTicket};
-use topics_server_landing::ports::flow::FlowCiPhase;
+use topics_server_landing::ports::flow::{CiReturn, FlowCiPhase};
 use topics_server_landing::ports::Card;
 use topics_server_review::api::ci as ci_api;
 use topics_server_review::ports::ci;
@@ -89,6 +89,15 @@ impl FlowCiPhase for Host {
         if let Err(error) = self.wait(async move { phase.return_to_ci_phase(&project, &task).await }) {
             eprintln!("[ci-phase] {task_id}: {error}");
         }
+    }
+    fn return_or_land(&self, project_id: &str, task_id: &str) -> Result<CiReturn, String> {
+        let phase = self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired(NOT_CI_PHASE))?;
+        let (project, task) = (project_id.to_string(), task_id.to_string());
+        Ok(match self.wait(async move { phase.return_or_land(&project, &task).await })? {
+            None => CiReturn::Land,
+            Some(ci_api::Returned::No) => CiReturn::No,
+            Some(_) => CiReturn::Taken,
+        })
     }
     fn red_comment_of(&self, task_id: &str) -> Result<Option<String>, String> {
         let phase = self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired(NOT_CI_PHASE))?;

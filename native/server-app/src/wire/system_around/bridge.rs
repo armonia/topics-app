@@ -109,6 +109,10 @@ async fn forward(app: Arc<App>, ctx: Ctx, upstream: Upstream, method: Method, ur
         Ok(Ok(answered)) => answered,
     };
     let status = answered.status();
+    // A write the hub accepted is read back before the answer leaves.
+    if matches!(upstream, Upstream::Hub) && method != Method::GET && method != Method::HEAD && status.is_success() {
+        super::hub_live::Feed::read_back(&app).await;
+    }
     // A redirect points at the upstream's own host: the browser would leave.
     if status.is_redirection() {
         return refused(StatusCode::BAD_GATEWAY, upstream, format!("{name} answered a redirect ({})", status.as_u16()));

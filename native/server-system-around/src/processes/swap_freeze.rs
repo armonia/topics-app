@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use topics_server_core::js::iso_time;
 
+use super::freeze_screen::passes_screen;
 use super::agent_tool_children::{
     allowed_groups, contains_agent_cli, descendant_pids, guard_set, parse_lstart, record_claims_process, tool_roots, Group, GuardRoles,
     Pids, PsRow, ToolRoot, ToolRootKind,
@@ -128,15 +129,6 @@ impl FrozenTree {
             n: self.n,
         }
     }
-}
-
-/// Nothing guarded or an agent's CLI in the tree or its groups, and no peer outside it.
-fn may_stop(world: &mut dyn FreezerWorld, table: &[PsRow], guard: &Pids, root: i64) -> bool {
-    let tree = descendant_pids(table, root);
-    !(contains_agent_cli(table, &tree).is_some()
-        || tree.iter().any(|p| guard.contains(p))
-        || allowed_groups(table, &tree, guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p))))
-        && world.outside_peers(&tree).is_some_and(|p| p.is_empty())
 }
 
 /// The freezer. One beat at a time: `tick` takes `&mut self`.
@@ -380,13 +372,6 @@ impl SwapFreezer {
         (candidates, foreground)
     }
 
-    /// The same screen for one tree that is not a command of an agent. False on any doubt.
-    pub fn stoppable(&mut self, world: &mut dyn FreezerWorld, pid: i64) -> bool {
-        let Some(table) = world.process_table().filter(|_| !self.disabled) else { return false };
-        let guard = guard_set(&table, &guard_roles_for(world, &table));
-        may_stop(world, &table, &guard, pid)
-    }
-
     /// The background and native commands safe to pause for the CPU budget.
     /// Empty on any doubt.
     pub fn freezable_commands(&mut self, world: &mut dyn FreezerWorld) -> Vec<FreezableCommand> {
@@ -402,12 +387,22 @@ impl SwapFreezer {
             if root.kind == ToolRootKind::ClaudeBackground && !record_claims_process(root.recorded_at, Some(lstart)) {
                 continue;
             }
-            if !may_stop(world, &table, &guard, root.pid) {
+            let tree = descendant_pids(&table, root.pid);
+            if !passes_screen(world, &table, &guard, &tree) {
                 continue;
             }
             out.push(FreezableCommand { started_at: parse_lstart(lstart).unwrap_or(0), root });
         }
         out
+    }
+
+    /// The same screen for a tree that is not one of the commands (a detached
+    /// job). False when in doubt.
+    pub fn stoppable(&mut self, world: &mut dyn FreezerWorld, pid: i64) -> bool {
+        let Some(table) = world.process_table().filter(|_| !self.disabled) else { return false };
+        let guard = guard_set(&table, &guard_roles_for(world, &table));
+        let tree = descendant_pids(&table, pid);
+        passes_screen(world, &table, &guard, &tree)
     }
 
     fn freeze(&mut self, world: &mut dyn FreezerWorld, candidate: &FreezeCandidate, swap: &SwapVerdict, held: &HeldMemory) -> bool {

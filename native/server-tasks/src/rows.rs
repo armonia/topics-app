@@ -20,8 +20,19 @@ pub fn touch(db: &Connection, task_id: &str, at: &str) -> rusqlite::Result<usize
     db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [at, task_id])
 }
 
+/// Who approves the card: `board`, `yes`, `no` or `ai_ask`.
+pub fn set_auto_merge_intent(db: &Connection, task_id: &str, intent: &str) -> rusqlite::Result<usize> {
+    db.execute("UPDATE tasks SET auto_merge_intent = ? WHERE id = ?", [intent, task_id])
+}
+
 pub fn set_wait(db: &Connection, task_id: &str, reason: &str, since: &str) -> rusqlite::Result<usize> {
     db.execute("UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?", [reason, since, task_id])
+}
+
+/// The delivery's wait on the pull request CI: its key and deadline, or none.
+pub fn set_review_wait(db: &Connection, task_id: &str, wait: Option<(&str, &str)>) -> rusqlite::Result<usize> {
+    let (key, until) = wait.map_or((None, None), |(key, until)| (Some(key), Some(until)));
+    db.execute("UPDATE tasks SET review_wait_key = ?2, review_wait_until = ?3 WHERE id = ?1", params![task_id, key, until])
 }
 
 pub fn clear_wait_and_checks(db: &Connection, task_id: &str) -> rusqlite::Result<usize> {
@@ -65,6 +76,14 @@ pub fn clear_land_intent(db: &Connection, task_id: &str, at: &str) -> rusqlite::
         "UPDATE tasks SET land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, \
          stage = CASE WHEN stage = 'ci' THEN NULL ELSE stage END, updated_at = ? WHERE id = ?",
         [at, task_id],
+    )
+}
+
+/// The next round runs on another model, so in a new session.
+pub fn switch_model(db: &Connection, task_id: &str, model: &str, at: &str) -> rusqlite::Result<usize> {
+    db.execute(
+        "UPDATE tasks SET model = ?, model_effort = NULL, assigned_topic_id = NULL, assigned_agent_id = NULL, updated_at = ? WHERE id = ?",
+        [model, at, task_id],
     )
 }
 

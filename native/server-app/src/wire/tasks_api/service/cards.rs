@@ -142,15 +142,15 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let patch = arg(args, 1).clone();
             write(env, move |s| s.update_board_settings(&id, &patch))
         }
+        "set_dispatch_state" => {
+            let state = arg(args, 1).as_str().map(String::from);
+            write(env, move |s| shaped!(s.set_dispatch_state(&id, state.as_deref(), None)?))
+        }
         "defer_for_wait" => write(env, move |s| shaped!(s.defer_for_wait(&first)?)),
         "record_checks" => write(env, move |s| shaped!(s.record_checks(&first)?)),
         "restore" => {
             let (task, project) = (field("taskId"), project());
             write(env, move |s| shaped!(s.restore(&task, project.as_deref())?))
-        }
-        "set_dispatch_state" => {
-            let (task, state) = (arg(args, 0).as_str().unwrap_or_default().to_string(), arg(args, 1).as_str().map(String::from));
-            write(env, move |s| shaped!(s.set_dispatch_state(&task, state.as_deref(), None)?))
         }
         "release" => {
             write(env, move |s| shaped!(s.release(&first)?))

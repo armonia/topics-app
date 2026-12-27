@@ -8,6 +8,7 @@
 //! is built on (`runtime`).
 
 mod board;
+mod remote_children;
 mod waits;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -24,7 +25,7 @@ use axum::Router;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_agents_around::agents::subagent_births::ChildRoom;
-use topics_server_subagents::{authorized, Answer, Call, Checkout, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
+use topics_server_subagents::{authorized, Answer, Call, Checkout, Gate, Launcher, Pending, Refusal, RemoteChildren, Server, Subagents, Term, Terminals, Verb};
 use topics_server_chat::checks::session_defaults::resolve_subagent_model_for;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::external::claude_transcript_path::{claude_transcript_path, find_claude_transcript};
@@ -44,13 +45,15 @@ use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
 use topics_server_worktrees::api::{self as worktrees, WorktreeManager};
 
+use crate::wire::fleet::machines::road::NodeRoad;
 use crate::App;
+use remote_children::Children;
 
 /// A line of the log once per process.
 fn say_once(line: &str) {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SAID.lock().unwrap_or_else(|p| p.into_inner()).insert(line.to_string()) {
-        eprintln!("[solo] not ported: {line}");
+        crate::say_not_ported(line);
     }
 }
 
@@ -373,6 +376,10 @@ impl Server for Neighbours {
         board::machine_room(&*self.app.upgrade()?)
     }
 
+    fn load_wait(&self, session_key: &str) -> Option<String> {
+        crate::wire::metering::heat::load_wait(&*self.app.upgrade()?, session_key)
+    }
+
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
         self.app.upgrade()?.services.find::<NativeSubagents>()
     }
@@ -409,6 +416,13 @@ impl Server for Neighbours {
                 waits::sync(&app, &key);
             }
         });
+    }
+
+    fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
+        let app = self.app.upgrade()?;
+        // Without the machines area there is no client to reach a node with.
+        NodeRoad::of(&app)?;
+        Some(app.services.find::<Children>()?)
     }
 }
 
@@ -497,6 +511,7 @@ pub fn install(app: &Arc<App>) {
     let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards, runtime: Handle::current() });
     let ptys = Arc::new(Ptys(Arc::downgrade(app)));
     app.services.put(Arc::new(TopicsPtys { app: Arc::downgrade(app), runtime: Handle::current() }));
+    app.services.put(Arc::new(Children::new(app, remote_children::UNREACHABLE_GIVE_UP_MS)));
     app.services.put(Subagents::new(app.ctx.db.clone(), app.ctx.home.clone(), ptys, server, Handle::current()));
 }
 
@@ -525,6 +540,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     let Some(subagents) = app.services.find::<Subagents>() else { return };
     subagents.start();
+    if let Some(children) = app.services.find::<Children>() {
+        children.start_watch(remote_children::WATCH);
+    }
     let Some(terminals) = app.services.find::<TerminalsHandle>() else {
         say_once("not wired: server-terminals::TerminalsHandle (no sub-agent can run)");
         return;

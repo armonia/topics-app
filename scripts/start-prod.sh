@@ -521,6 +521,10 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # Re-check in case the SIGTERM raced in after `wait` returned but before the
   # trap set the flag — never relaunch once we're tearing down.
   [ "$SHUTTING_DOWN" = 1 ] && break
+  # Before the next launch reads the switch: an unasked end is one of the signals that bring Bun back.
+  if [ "$ENGINE" = rust ]; then
+    env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" exited --code "$code"
+  fi
 
   _exit_t="$(date +%s)"
   _lived=$(( _exit_t - _boot_t ))

@@ -12,11 +12,13 @@ use topics_server_tasks_api::{Answer, PortError};
 
 use super::{app_setting, arg, failed, first, missing, object, read, task_error, text, write, Env};
 use crate::wire::capacity::BoardDispatchDefaults;
+use crate::wire::system_around::session_big_cards_route;
 
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     Some(match name {
         "parse_review_checks" => Ok(Value::Array(review_checks(args.first().and_then(Value::as_str)))),
         "reconciler_view" => reconciler_view(env, first(args)),
+        "reconciler_pulls" => read(env, |c| Ledger(c).pulls(None)).and_then(|pulls| value!(pulls)),
         "reconciler_set_mode" => reconciler_set_mode(env, first(args), arg(args, 1)),
         "read_workflow_rules" => read_rules(env, first(args)),
         "read_own_workflow_rules" => read_own_rules(env, first(args)),
@@ -29,6 +31,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "dispatch_brakes" => dispatch_brakes(env),
         "lift_claude_early_stop" => lift_claude_early_stop(env),
         "claude_five_hour_utilization" => claude_five_hour_utilization(env),
+        "session_big_cards" => session_big_cards(env, first(args), text(arg(args, 1)), arg(args, 2).as_str(), arg(args, 3)),
         "dispatch_capacity" => dispatch_capacity(env, arg(args, 0), arg(args, 1)),
         _ => return None,
     })
@@ -57,6 +60,16 @@ pub(super) fn review_checks(raw: Option<&str>) -> Vec<Value> {
         })
         .take(MAX_CHECKS)
         .collect()
+}
+
+fn session_big_cards(env: &Env, project: &str, method: &str, title: Option<&str>, body: &Value) -> Answer {
+    let (project, verb, title, body) = (project.to_string(), method.to_string(), title.map(str::to_string), body.clone());
+    let ask = move |db: &topics_server_core::rusqlite::Connection| Ok(session_big_cards_route(db, &project, &verb, title.as_deref(), &body));
+    match if method == "GET" { read(env, ask)? } else { write(env, ask)? } {
+        None => Ok(Value::Null),
+        Some(Ok((status, body))) => Ok(json!({ "status": status, "body": body })),
+        Some(Err(error)) => Err(PortError::new(error)),
+    }
 }
 
 fn reconciler_view(env: &Env, board: &str) -> Answer {

@@ -157,6 +157,13 @@ impl ReviewDoors for Script {
         self.trace.push(json!(["turnIsLive"]));
         self.script["turnIsLive"].as_bool().unwrap_or(false)
     }
+    fn pr_ci(&mut self, _: &ScheduledReviewCard) -> Option<PrCi> {
+        let said = &self.script["prCi"];
+        if let Some(name) = said["red"].as_str() {
+            return Some(PrCi::Red(name.to_string()));
+        }
+        said["held"].as_str().map(|why| PrCi::Held(why.to_string()))
+    }
     fn decided_since(&mut self, _: &ScheduledReviewCard) -> bool {
         self.decided_calls += 1;
         self.script["decidedAfter"].as_u64().is_some_and(|n| self.decided_calls > n)

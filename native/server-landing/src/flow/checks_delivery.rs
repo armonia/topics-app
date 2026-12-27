@@ -123,6 +123,13 @@ impl Flow {
         out
     }
 
+    /// The same for a write.
+    fn change_store<T: Default>(&self, work: impl Fn(&topics_server_core::rusqlite::Connection) -> T) -> T {
+        let mut out = T::default();
+        self.ports.store.write(&mut |db| out = work(db));
+        out
+    }
+
     /// A delivery answered 202: remembered here and in `pending_deliveries`, so
     /// that it outlives the process.
     pub fn remember_delivery(&self, task_id: &str, pathname: &str, body: Map<String, Value>) {
@@ -133,7 +140,7 @@ impl Flow {
             delivery.round_commit.get(task_id).cloned().flatten()
         };
         let entry = PendingDelivery { task_id: task_id.to_owned(), pathname: pathname.to_owned(), body, commit };
-        self.with_store(|db| save_pending_delivery(db, &entry));
+        self.change_store(|db| save_pending_delivery(db, &entry));
     }
 
     pub fn forget_delivery_memo(&self, task_id: &str) {
@@ -142,7 +149,7 @@ impl Flow {
             delivery.pending.remove(task_id);
             delivery.round_commit.remove(task_id);
         }
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
     }
 
     /// One line in the running tool call of the agent's stream while a leg waits.
@@ -217,7 +224,8 @@ impl Flow {
         body.insert("legMs".into(), 1_000.into());
         let (router, host) = (self.ports.router.clone(), self.ports.host.clone());
         let (pathname, task, why) = (pathname.to_owned(), head(task_id, 8), why.to_owned());
-        self.ports.host.spawn(Box::new(move || match router.patch(&pathname, &Value::Object(body), &headers) {
+        let card = task_id.to_owned();
+        self.ports.host.spawn(Box::new(move || match router.patch(&card, &pathname, &Value::Object(body), &headers) {
             Ok(status) => {
                 let status = status.map_or_else(|| "nessuna risposta".to_owned(), |s| s.to_string()); // allow-italian: line of the server log
                 host.log(&format!("[Tasks] consegna di {task} completata dal server ({why}): HTTP {status}")); // allow-italian: line of the server log
@@ -228,7 +236,7 @@ impl Flow {
 
     /// The round is not restarted a fourth time: the card is told, once.
     pub fn give_up_on_delivery(&self, task_id: &str, rounds: i64) {
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
         self.log(&format!("[Tasks] consegna di {}: {rounds} giri di check ripartiti da zero senza verdetto, il giro non riparte", head(task_id, 8))); // allow-italian: line of the server log
         if self.task(task_id, None).is_none() {
             return;
@@ -273,7 +281,7 @@ impl Flow {
     }
 
     fn dropped(&self, task_id: &str, line: &str) {
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
         self.log(&format!("[Tasks] consegna di {} dimenticata{line}: la card non è più in lavorazione, nessun check lanciato", head(task_id, 8))); // allow-italian: line of the server log
     }
 
@@ -287,8 +295,10 @@ impl Flow {
                 continue;
             }
             // Counted before it restarts, but a round that was only waiting on GitHub costs nothing.
-            let wait_only = entry.commit.as_deref().is_some_and(|c| !c.is_empty() && self.awaiting_ci_on(&entry.task_id, c));
-            let round = if wait_only { 0 } else { self.with_store(|db| bump_pending_delivery_round(db, &entry.task_id)) };
+            // Same for a board with no commands, whose whole round is that wait.
+            let wait_only = entry.commit.as_deref().is_some_and(|c| !c.is_empty() && self.awaiting_ci_on(&entry.task_id, c))
+                || self.with_store(|db| db.query_row("SELECT review_wait_key LIKE 'pr:%' FROM tasks WHERE id = ?1", [&entry.task_id], |r| r.get::<_, Option<bool>>(0)).ok().flatten() == Some(true));
+            let round = if wait_only { 0 } else { self.change_store(|db| bump_pending_delivery_round(db, &entry.task_id)) };
             if round > MAX_DELIVERY_ROUNDS {
                 self.give_up_on_delivery(&entry.task_id, round);
                 continue;
@@ -331,8 +341,17 @@ impl Flow {
         self.ports.gate.running_count()
     }
 
+    /// A delivery is on its way for this card, with or without a turn open on it.
+    pub fn is_delivering(&self, task_id: &str) -> bool {
+        self.delivery_still_running(task_id) || lock(&self.delivery).pending.contains_key(task_id)
+    }
+
     pub fn cancel_checks(&self, task_id: &str) -> bool {
-        lock(&self.delivery).round_commit.remove(task_id);
+        {
+            let mut delivery = lock(&self.delivery);
+            delivery.round_commit.remove(task_id);
+            delivery.pending.remove(task_id);
+        }
         self.ports.gate.cancel(task_id)
     }
 

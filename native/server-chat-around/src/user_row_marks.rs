@@ -62,14 +62,15 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
         blocks.push(json!({ "kind": "goal-nudge", "attempt": floored(n) }));
     }
     if let Some(n) = positive(&origin["hookNudge"]) {
-        let mut nudge = json!({ "kind": "hook-nudge", "attempt": floored(n) });
-        if let Some(hook) = filled(&origin["hookAsker"]["hook"]) {
-            nudge["hook"] = hook.chars().take(80).collect::<String>().into();
+        let mut mark = json!({ "kind": "hook-nudge", "attempt": floored(n) });
+        let by = &origin["hookAsker"];
+        if let Some(hook) = filled(&by["hook"]) {
+            mark["hook"] = hook.chars().take(80).collect::<String>().into();
         }
-        if origin["hookAsker"]["endOfWork"] == true {
-            nudge["endOfWork"] = true.into();
+        if by["endOfWork"] == true {
+            mark["endOfWork"] = true.into();
         }
-        blocks.push(nudge);
+        blocks.push(mark);
     }
     if positive(&origin["toolBudgetResume"]).is_some() {
         blocks.push(json!({ "kind": "tool-budget-resume" }));

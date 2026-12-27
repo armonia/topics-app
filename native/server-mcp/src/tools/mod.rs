@@ -1,6 +1,7 @@
 //! One module per tool family, as in `server/mcp`.
 
 mod agent;
+mod big_card;
 mod board;
 mod browser;
 mod chat;

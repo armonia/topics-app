@@ -27,7 +27,7 @@ fn absent(method: &str, args: &[Value]) -> Answer {
             Ok(Value::Null)
         }
         // `dispatcher?.x?.() ?? null`: Bun's own answer without a dispatcher.
-        "on_leave_todo" | "on_blocker_done" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "start_anyway" => {
+        "on_leave_todo" | "on_blocker_done" | "on_enter_review" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "heat_holds" | "start_anyway" => {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle ({method})");
             Ok(Value::Null)
         }
@@ -46,8 +46,17 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
             dispatcher.on_leave_todo(text(0));
             Value::Null
         }
+        "on_enter_review" => {
+            dispatcher.on_enter_review(text(0));
+            Value::Null
+        }
         "on_blocker_done" => {
             dispatcher.on_blocker_done(text(0));
+            Value::Null
+        }
+        "cancel_remote_run" => {
+            // Posted at the call, as `resume`.
+            drop(dispatcher.cancel_taken_run(text(0)));
             Value::Null
         }
         "resume" => {
@@ -63,6 +72,7 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
         "memory_queue_snapshot" => dispatcher.memory_queue_snapshot(),
         "night_status" => serde_json::to_value(dispatcher.night_status(text(0))).map_err(|e| PortError::new(e.to_string()))?,
         "admission_holds" => serde_json::to_value(dispatcher.admission_holds()).map_err(|e| PortError::new(e.to_string()))?,
+        "heat_holds" => json!(dispatcher.heat_holds()),
         "start_anyway" => {
             let runtime = tokio::runtime::Handle::try_current().map_err(|e| PortError::new(e.to_string()))?;
             let answer = runtime.block_on(dispatcher.start_anyway(text(0), text(1)));

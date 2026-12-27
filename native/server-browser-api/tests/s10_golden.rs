@@ -52,6 +52,12 @@ impl BrowserEngine for NoBrowser {
     fn console_messages(&self, _: &str) -> Value {
         json!([])
     }
+    fn network_entries(&self, _: &str) -> Vec<Value> {
+        Vec::new()
+    }
+    fn last_dialog(&self, _: &str) -> Option<Value> {
+        None
+    }
     fn broadcast_agent_active(&self, _: &str, _: bool) {}
     fn set_agent_action(&self, _: &str, _: &str) {}
     fn release_engine(&self, _: &str) {}

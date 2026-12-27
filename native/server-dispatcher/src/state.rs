@@ -65,9 +65,6 @@ pub struct Shared {
     pub resume_stagger: u64,
     pub last_admission_at: f64,
     pub last_admission_block: Option<String>,
-    /// What held the whole queue at the last tick.
-    pub floor_block_now: Option<String>,
-    pub heat_gate: crate::heat_card_gate::HeatCardGate,
     pub floor_exempt_pending: bool,
     pub budget_exempt_pending: bool,
     pub admission_hold_episodes: u64,
@@ -125,6 +122,7 @@ pub struct Core {
     /// The human-hold subscription was dropped (`shutdown`).
     pub human_hold_off: Cell<bool>,
     pub shared: RefCell<Shared>,
+    pub heat_gate: RefCell<crate::heat_card_gate::HeatCardGate>,
 }
 
 /// A card whose turn just ended is not an orphan for this long.
@@ -167,13 +165,12 @@ impl Core {
             live_turns: Default::default(),
             recently_ended: Default::default(),
             human_hold_off: Cell::new(false),
+            heat_gate: Default::default(),
             shared: RefCell::new(Shared {
                 board_cursor: 0,
                 resume_stagger: 0,
                 last_admission_at: f64::NEG_INFINITY,
                 last_admission_block: None,
-                floor_block_now: None,
-                heat_gate: Default::default(),
                 floor_exempt_pending: false,
                 budget_exempt_pending: false,
                 admission_hold_episodes: 0,

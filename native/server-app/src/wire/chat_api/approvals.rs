@@ -17,7 +17,7 @@ use axum::routing::{delete, get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_chat::external::chat_move::{has_move_grant, set_move_grant};
-use topics_server_chat_api::approvals::{permission, tool_response, Answer};
+use topics_server_chat_api::approvals::{job_switch, permission, tool_response, Answer};
 use topics_server_chat_api::ports::RequestInfo;
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::{Ctx, Reply};
@@ -92,7 +92,7 @@ async fn askable_jobs(app: Arc<App>, ctx: Ctx, uri: Uri) -> Response {
     let get = |name: &str| query_value(query, name);
     let (session_key, tool, ids) = (get("sessionKey"), get("toolCallId"), get("ids"));
     let ports = Ports::new(&app, ctx);
-    let answered = tool_response::askable_jobs(&ports, session_key.as_deref(), tool.as_deref(), ids.as_deref());
+    let answered = job_switch::askable_jobs(&ports, session_key.as_deref(), tool.as_deref(), ids.as_deref());
     finish(&ports, answered, answer)
 }
 

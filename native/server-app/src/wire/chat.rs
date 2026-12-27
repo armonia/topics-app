@@ -1,10 +1,15 @@
 //! `native/server-chat` in the server without Bun.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
-use topics_server_chat::api::TurnBodyFlushers;
+use topics_server_chat::api::{TurnBodyFlushers, TurnLedger};
 use topics_server_core::Ctx;
+use topics_server_prompt::service::PromptService;
+use topics_server_providers::registry::Registry;
+use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 
 use crate::App;
 
@@ -20,8 +25,12 @@ mod state;
 mod sweeps;
 mod turns;
 
+pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
 pub(crate) use state::TurnEnds;
+
+/// Within the shutdown's limit for one step.
+const STOP_GRACE: Duration = Duration::from_millis(3500);
 
 pub fn install(app: &Arc<App>) {
     state::install(app);
@@ -46,6 +55,37 @@ impl Drop for FlushOnStop {
     }
 }
 
+/// Set once the shutdown has begun.
+#[derive(Default)]
+pub(crate) struct Stopping(pub(crate) AtomicBool);
+
+/// Bun's `stopAllProviders` of the shutdown: a turn that cannot outlive the
+/// process is ended and says so, one in a process of its own is let go. Then
+/// what the live turns still hold is written.
+fn register_shutdown(app: &Arc<App>) {
+    app.services.put(Arc::new(Stopping::default()));
+    let Some(hooks) = app.services.find::<ShutdownHooks>() else { return };
+    let weak = Arc::downgrade(app);
+    hooks.register("chat turns", move || async move {
+        let Some(app) = weak.upgrade() else { return };
+        app.services.get::<Stopping>().0.store(true, Ordering::SeqCst);
+        if let Some(flushers) = app.services.find::<TurnBodyFlushers>() {
+            flushers.flush_all();
+        }
+        if let Some(registry) = app.services.find::<Registry>() {
+            registry.stop_all(STOP_GRACE).await;
+        }
+        // An aborted turn closes its row on its own task.
+        if let Some(prompt) = app.services.find::<PromptService>() {
+            let until = tokio::time::Instant::now() + STOP_GRACE / 2;
+            let open = |app: &App| app.services.find::<std::sync::Mutex<TurnLedger>>().is_some_and(|l| state::lock(&l).snapshot().open.iter().any(|s| prompt.streams().is_streaming(&s.session_key).is_some()));
+            while open(&app) && tokio::time::Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+    });
+}
+
 pub fn start(app: &Arc<App>) {
     let flush = FlushOnStop(app.services.get::<TurnBodyFlushers>());
     tokio::spawn(async move {
@@ -63,6 +103,7 @@ pub fn start(app: &Arc<App>) {
         Err(error) => eprintln!("[ripresa] boot sweep failed: {error}"),
     }
     app.services.put(resume);
+    register_shutdown(app);
     sweeps::start(app.clone(), tokio::runtime::Handle::current());
     stale::start(app.clone(), tokio::runtime::Handle::current());
 }

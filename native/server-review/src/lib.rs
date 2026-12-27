@@ -10,8 +10,6 @@ pub mod ports;
 pub mod checks;
 #[cfg(feature = "ci")]
 pub mod ci;
-#[cfg(feature = "ci")]
-pub mod conflict;
 #[cfg(feature = "evidence")]
 pub mod evidence;
 #[cfg(feature = "preview")]

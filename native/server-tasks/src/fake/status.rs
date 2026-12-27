@@ -22,7 +22,7 @@ impl StatusPorts for FakePorts {
         self.record(json!(["openReviewThread", card]));
     }
 
-    fn cap_review_bounce(&self, _db: &Connection, task_id: &str, _row: &Value, status: &str, _description: &str, actor: &str, by: &str) -> Option<BounceCap> {
+    fn cap_review_bounce(&self, _db: &Connection, task_id: &str, _row: &Value, status: &str, _description: &str, actor: &str, by: &str, _reason: Option<&str>) -> Option<BounceCap> {
         let verdict = self.answer("bounce");
         if verdict.is_null() {
             return None;

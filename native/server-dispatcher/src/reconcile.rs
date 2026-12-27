@@ -227,6 +227,8 @@ impl Engine {
         }
         running.retain(|t| !self.ports.runs_on_another_computer(t));
         let mut recovered = Recovered::default();
+        // A delivery being gated with no turn open is no orphan.
+        running.retain(|t| !self.ports.delivery_in_flight(t.id()));
         for t in &running {
             self.recover_orphan(t, boot, why, &just_buried, &mut recovered).await?;
         }
@@ -268,6 +270,10 @@ impl Engine {
     async fn recover_orphan(self: &Rc<Self>, t: &Task, boot: bool, why: &str, just_buried: &HashSet<String>, recovered: &mut Recovered) -> PortResult<()> {
         let task_id = t.id();
         if self.core.in_flight.borrow().contains_key(task_id) {
+            return Ok(());
+        }
+        // A person's card: in progress with no turn is exactly how it must stay.
+        if self.held_by_a_person(task_id) {
             return Ok(());
         }
         if !boot {

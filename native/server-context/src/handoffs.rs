@@ -97,6 +97,15 @@ pub fn handle<H: Host>(host: &H, req: &Request) -> Option<Reply> {
                 return Some(fail(400, "body required"));
             };
             let field = |name: &str| body[name].as_str().filter(|v| !v.is_empty());
+            // A handoff to a card that does not exist waits for nobody.
+            if let Some(card) = field("toCard") {
+                match host.read(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1)", [card], |row| row.get::<_, bool>(0))) {
+                    Some(Ok(true)) => {}
+                    Some(Ok(false)) => return Some(fail(404, "unknown card")),
+                    Some(Err(e)) => return Some(fail(500, e.to_string())),
+                    None => return Some(fail(500, "database unavailable")),
+                }
+            }
             answer(host.write(|db| create(db, field("fromSession"), field("toSession"), field("toCard"), text, &now)))
         }
         ("GET", "/api/handoffs/next") => {

@@ -144,6 +144,23 @@ impl Engine {
         self.preview_then_slim(task_id);
     }
 
+    /// A card entering review through an agent's PATCH. With a turn open, its end
+    /// settles the review; a delivery gated in the background lands after that
+    /// turn is gone. Only a card wearing a dispatch chip: a chat delivering its
+    /// own card keeps its worktree.
+    pub fn on_enter_review(self: &Rc<Self>, task_id: &str) {
+        if self.core.in_flight.borrow().contains_key(task_id) {
+            return;
+        }
+        let Ok(found) = self.ports.get(task_id, None) else { return };
+        let Some(card) = found.and_then(|f| f.get("task").cloned()) else { return };
+        if card.status() != "review" || card.dispatch_state().is_none_or(str::is_empty) {
+            return;
+        }
+        self.core.provider_errors.borrow_mut().shift_remove(task_id);
+        self.settle_review(task_id);
+    }
+
     fn service_note(self: &Rc<Self>, task_id: &str, content: &str) {
         let _ = self.ports.add_comment(json!({ "taskId": task_id, "author": "system", "kind": "service", "content": content }));
     }
@@ -159,6 +176,14 @@ impl Engine {
             let comment_ids = Some(engine.queued_comment_ids(&queued));
             engine.resume_in_background(task_id, message, ResumeOpts { continuation: false, comment_ids, from_person: false });
         });
+    }
+
+    /// `agentBarred`: a person took the card, or does its work.
+    pub(crate) fn held_by_a_person(self: &Rc<Self>, task_id: &str) -> bool {
+        self.ports.agent_barred(task_id).unwrap_or_else(|err| {
+            self.log_error(&format!("owners of {task_id} unreadable: left alone"), &err);
+            true
+        })
     }
 
     /// `after_command_wait`: the wait is over and must not start again.
@@ -178,6 +203,14 @@ impl Engine {
         // Input buffered mid-turn continues on the same tab. A delivery is not
         // rejected by a message that never saw it, unless the card asked.
         let queued = self.core.pending_resume.borrow_mut().shift_remove(task_id).unwrap_or_default();
+        // Taken mid-turn (the take cut it): the card stays as it is, with its topic and
+        // worktree. Unreadable owners count as taken: nothing resumes on a guess.
+        if cur.status() == "in_progress" && self.held_by_a_person(task_id) {
+            if let Ok(card) = self.ports.set_dispatch_state(json!({ "taskId": task_id, "state": null })) {
+                self.emit(&card);
+            }
+            return;
+        }
         if !queued.is_empty() && cur.assigned_topic_id().is_some() {
             if cur.status() == "review" {
                 let mut reopened = None;
@@ -223,6 +256,11 @@ impl Engine {
         }
         if cur.status() == "review" {
             return self.settle_review(task_id);
+        }
+        // Delivered, gates still running: the agent was told to stop. The pass
+        // moves the card, a refusal wakes it. Nothing to nudge or count.
+        if cur.status() == "in_progress" && self.ports.delivery_in_flight(task_id) {
+            return;
         }
         if cur.status() == "in_progress" {
             // The conversation is still there: CONTINUE it instead of re-kicking.
@@ -473,6 +511,34 @@ mod tests {
                 assert_eq!(fake.card(id)["dispatchState"], chip);
             }
             assert!(fake.state().comments.is_empty());
+        });
+    }
+
+    /// The take cuts the turn: its end must not start the agent again.
+    #[test]
+    fn a_card_taken_mid_turn_stays_where_it_is() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress", "assignedTopicId": "abcdefgh-1", "dispatchState": "working", "dispatchAttempts": 1, "agentBarred": true }));
+            let message = crate::types::Pending { text: "and also".into(), at: 0, comment_ids: Vec::new() };
+            engine.core.pending_resume.borrow_mut().insert("c1".into(), vec![message]);
+            engine.on_turn_end("c1", Some(5), Some(json!({ "end": "cancelled", "cause": "user" })), false);
+            let card = fake.card("c1");
+            assert_eq!((&card["status"], &card["assignedTopicId"], &card["dispatchState"]), (&json!("in_progress"), &json!("abcdefgh-1"), &json!(null)));
+            assert!(engine.core.retry_waits.borrow().is_empty() && fake.state().comments.is_empty());
+        });
+    }
+
+    /// In progress with no turn, or in Todo: a person's card is left as it is.
+    #[test]
+    fn the_rounds_leave_a_persons_card_alone() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            for (id, status, chip) in [("c1", "in_progress", json!("working")), ("c2", "todo", json!(null)), ("c3", "todo", json!(null))] {
+                fake.add_card(id, "p", json!({ "status": status, "dispatchState": chip, "assignedTopicId": if id == "c1" { json!("abcdefgh-1") } else { json!(null) }, "dispatchAttempts": if id == "c3" { 99 } else { 0 }, "agentBarred": true }));
+            }
+            let before: Vec<_> = ["c1", "c2", "c3"].map(|id| fake.card(id)).into();
+            engine.reconcile(true).await;
+            assert_eq!(["c1", "c2", "c3"].map(|id| fake.card(id)).to_vec(), before);
+            assert!(fake.state().comments.is_empty() && engine.core.retry_waits.borrow().is_empty());
         });
     }
 

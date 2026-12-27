@@ -130,6 +130,8 @@ impl<B: IntegrationBoard> IntegrationQueue<B> {
         let (running, ended) = watch::channel(());
         state.running.insert(project_id.to_string(), ended);
         let run = Run { inner: self.0.clone(), project_id: project_id.to_string(), stopped: false, _running: running };
+        // A closing runtime drops the run here, and its end takes the state.
+        drop(state);
         tokio::spawn(run.go());
     }
 

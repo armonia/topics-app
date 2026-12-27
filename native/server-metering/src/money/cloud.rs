@@ -2,11 +2,12 @@
 //! (`cloud-quota.ts`) and its weekly-limit sentence (`cloud-weekly-limit.ts`).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use chrono::{Datelike, TimeZone, Timelike, Utc};
 use serde_json::{Map, Value};
 
+use super::cloud_memory::{CloudPaceMemory, EndedSession};
 use super::history::{accounts_from_history, live_weeks, points_per_hour, read_history, QuotaSample, HOUR_MS};
 use super::js::{self, num, number, opt_num};
 use super::ports::{CloudAccountRow, DeviceClock, ACCOUNT_QUOTA_THRESHOLD};
@@ -17,11 +18,29 @@ pub const STALE_READING_HOURS: f64 = 2.0;
 pub const PACE_BYPASS_PRIORITY: f64 = 3.0;
 pub const YOUNG_SESSION_MS: f64 = 30.0 * 60_000.0;
 const WEEK_HOURS: f64 = 168.0;
-/// Weekly points an hour one session is priced at while nothing measures it: on the dear side.
-pub const PRUDENT_SESSION_COST: f64 = 1.0;
+/// Weekly points an hour one session is priced at before any was ever measured:
+/// within the observed 0.35-0.74.
+pub const PRUDENT_SESSION_COST: f64 = 0.5;
 /// A measure outside these bounds says more about who else spends the account
 /// (or about sessions that ended inside the window) than about one session.
 const SESSION_COST_BOUNDS: (f64, f64) = (0.25, 3.0);
+/// The plan the pool's points are counted in: one percent of a 20x week.
+const REFERENCE_PLAN_MULTIPLE: f64 = 20.0;
+
+/// What one percent of an account's week is worth in the pool, from its
+/// profile's `rateLimitTier` (`..._5x` = 0.25). A tier that names no multiple
+/// is unknown and weighs 1.
+pub fn plan_weight(tier: Option<&str>) -> f64 {
+    let multiple = tier
+        .and_then(|t| t.strip_suffix(['x', 'X']))
+        .and_then(|head| {
+            let digits = head.len() - head.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            let (before, multiple) = head.split_at(head.len() - digits);
+            before.ends_with('_').then(|| multiple.parse::<f64>().ok()).flatten()
+        })
+        .unwrap_or(0.0);
+    if multiple > 0.0 { multiple / REFERENCE_PLAN_MULTIPLE } else { 1.0 }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Burn {
@@ -105,6 +124,8 @@ struct PoolAccount {
     account: String,
     used_pct: f64,
     resets_at_ms: Option<f64>,
+    /// Its plan's size ([`plan_weight`]).
+    weight: f64,
     /// It may take a session now; otherwise its quota still counts as supply to come.
     can_spend: bool,
 }
@@ -112,6 +133,8 @@ struct PoolAccount {
 #[derive(Debug, Clone, Copy)]
 struct WeekLeft {
     left: f64,
+    /// What a renewal brings back.
+    full: f64,
     ends_at: f64,
 }
 
@@ -145,7 +168,7 @@ fn drain(week: &[WeekLeft], rate: f64) -> Option<Vec<f64>> {
             return None;
         }
         t = buckets[next].ends_at;
-        buckets[next] = WeekLeft { left: 100.0, ends_at: t + WEEK_HOURS };
+        buckets[next] = WeekLeft { left: buckets[next].full, full: buckets[next].full, ends_at: t + WEEK_HOURS };
         renewed[next] = true;
     }
     Some(drawn)
@@ -180,12 +203,13 @@ fn pool_shares(pool: &[PoolAccount], now_ms: f64) -> Shares {
     let week: Vec<WeekLeft> = pool
         .iter()
         .map(|a| WeekLeft {
-            left: (100.0 - a.used_pct).max(0.0),
+            left: (100.0 - a.used_pct).max(0.0) * a.weight,
+            full: 100.0 * a.weight,
             ends_at: a.resets_at_ms.filter(|r| *r > now_ms).map_or(WEEK_HOURS, |r| ((r - now_ms) / HOUR_MS).max(1.0)),
         })
         .collect();
     let mut rate = 0.0;
-    let mut too_much = 100.0 * pool.len() as f64 + 1.0;
+    let mut too_much = week.iter().fold(1.0, |sum, w| sum + w.full);
     for _ in 0..50 {
         let mid = (rate + too_much) / 2.0;
         if drain(&week, mid).is_some() {
@@ -235,6 +259,11 @@ fn judge_pace(account: &str, used_pct: f64, burn: Option<Burn>, resets_at_ms: Op
 }
 
 pub fn cloud_pace(samples: &[QuotaSample], now_ms: f64) -> CloudPace {
+    cloud_pace_with_tiers(samples, now_ms, &|_| None)
+}
+
+/// [`cloud_pace`] with each account's plan, in whose own percent it is judged.
+pub fn cloud_pace_with_tiers(samples: &[QuotaSample], now_ms: f64, tier_of: &dyn Fn(&str) -> Option<String>) -> CloudPace {
     let weeks = accounts_from_history(samples, now_ms);
     // Same filter as `accounts_from_history`: rows and weeks line up by index.
     let readings = live_weeks(samples, now_ms);
@@ -248,6 +277,7 @@ pub fn cloud_pace(samples: &[QuotaSample], now_ms: f64) -> CloudPace {
             account: r.account.clone(),
             used_pct: w.used_pct,
             resets_at_ms: w.resets_at_ms,
+            weight: plan_weight(tier_of(&r.account).as_deref()),
             can_spend: fresh(&r.account) && w.used_pct < 100.0,
         })
         .collect();
@@ -255,9 +285,10 @@ pub fn cloud_pace(samples: &[QuotaSample], now_ms: f64) -> CloudPace {
     let rows: Vec<AccountPace> = readings
         .iter()
         .zip(&weeks)
-        .map(|((r, _), week)| {
+        .zip(&pool)
+        .map(|(((r, _), week), account)| {
             let burn = window_burn(samples, &format!("claude|{}|7d", r.account), now_ms);
-            judge_pace(&r.account, week.used_pct, burn, week.resets_at_ms, shares.get(&r.account).unwrap_or(0.0), now_ms)
+            judge_pace(&r.account, week.used_pct, burn, week.resets_at_ms, shares.get(&r.account).unwrap_or(0.0) / account.weight, now_ms)
         })
         .collect();
     let open: Vec<AccountPace> = rows.iter().filter(|r| r.used_pct < 100.0 && fresh(&r.account)).cloned().collect();
@@ -283,9 +314,13 @@ pub struct Block {
 pub struct CloudSeat {
     pub name: String,
     pub account: String,
+    /// The plan tier its profile names; `None` = unknown.
+    pub tier: Option<String>,
     pub blocked: Option<Block>,
     pub live: f64,
     pub young: f64,
+    /// Sessions of it that ended lately: their burn is the cloud's, not the Mac's.
+    pub ended: Vec<EndedSession>,
     pub seven_day: Option<f64>,
     pub week_resets_at_ms: Option<f64>,
 }
@@ -305,15 +340,21 @@ impl CloudSeat {
             }
             Value::Object(o)
         });
-        Value::Object(js::object([
+        let mut out = js::object([
             ("name", self.name.as_str().into()),
             ("account", self.account.as_str().into()),
+            ("tier", self.tier.as_deref().map_or(Value::Null, Value::from)),
             ("blocked", blocked),
             ("live", num(self.live)),
             ("young", num(self.young)),
-            ("sevenDay", opt_num(self.seven_day)),
-            ("weekResetsAtMs", opt_num(self.week_resets_at_ms)),
-        ]))
+        ]);
+        if !self.ended.is_empty() {
+            let ended = self.ended.iter().map(|e| Value::Object(js::object([("startedAt", num(e.started_at)), ("endedAt", num(e.ended_at))]))).collect::<Vec<_>>();
+            out.insert("ended".into(), ended.into());
+        }
+        out.insert("sevenDay".into(), opt_num(self.seven_day));
+        out.insert("weekResetsAtMs".into(), opt_num(self.week_resets_at_ms));
+        Value::Object(out)
     }
 }
 
@@ -354,9 +395,11 @@ pub fn cloud_seats(
             CloudSeat {
                 name: r.account.clone(),
                 account: r.label.clone().unwrap_or_else(|| r.account.clone()),
+                tier: r.tier.clone(),
                 blocked,
                 live,
                 young,
+                ended: Vec::new(),
                 seven_day: r.seven_day,
                 week_resets_at_ms: r.week_resets_at_ms,
             }
@@ -382,7 +425,8 @@ fn rows_with_read_resets(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: 
             }
             let used_pct = past.map_or(0.0, |p| p.used_pct).max(s.seven_day.unwrap_or(0.0));
             let resets_at_ms = s.week_resets_at_ms.filter(|at| *at > now_ms).or_else(|| past.and_then(|p| p.resets_at_ms));
-            Some(PoolAccount { account: s.account.clone(), used_pct, resets_at_ms, can_spend: s.blocked.is_none() && used_pct < 100.0 })
+            let weight = plan_weight(s.tier.as_deref());
+            Some(PoolAccount { account: s.account.clone(), used_pct, resets_at_ms, weight, can_spend: s.blocked.is_none() && used_pct < 100.0 })
         })
         .collect();
     let shares = pool_shares(&pool, now_ms);
@@ -392,7 +436,7 @@ fn rows_with_read_resets(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: 
         .flat_map(|p| &p.open)
         .filter_map(|a| {
             let now = in_pool.get(a.account.as_str())?;
-            let share = shares.get(&a.account).unwrap_or(0.0);
+            let share = shares.get(&a.account).unwrap_or(0.0) / now.weight;
             Some((a.account.clone(), judge_pace(&a.account, a.used_pct, a.burn, now.resets_at_ms, share, now_ms)))
         })
         .collect();
@@ -419,37 +463,85 @@ impl CloudSessionLimit {
     }
 }
 
+/// An account's burn in pool points an hour, not rounded: a session's third of a
+/// point would lose a tenth.
+fn pool_burn(rows: &HashMap<String, AccountPace>, s: &CloudSeat) -> f64 {
+    rows.get(&s.account).and_then(|r| r.burn).map_or(0.0, |b| b.points / b.hours * plan_weight(s.tier.as_deref()))
+}
+
+/// Sessions of an account over its burn window: the old live ones whole, the
+/// ended ones for the part they ran.
+fn sessions_in_burn(rows: &HashMap<String, AccountPace>, s: &CloudSeat) -> (f64, f64) {
+    let ended = rows.get(&s.account).and_then(|r| r.burn).map_or(0.0, |burn| {
+        let to = burn.from_ms + burn.hours * HOUR_MS;
+        let ran = s.ended.iter().fold(0.0, |sum, e| sum + (e.ended_at.min(to) - e.started_at.max(burn.from_ms)).max(0.0));
+        ran / (burn.hours * HOUR_MS)
+    });
+    (s.live - s.young, ended)
+}
+
+/// What one cloud session burns in an hour, in pool points: the cheapest account
+/// observed, and whether it was measured now. An account the Mac and people also
+/// spend shows their burn too, so its average overprices a session. With no
+/// session old enough to measure it, the last measure stands; `None` = never.
+fn session_cost(rows: &HashMap<String, AccountPace>, seats: &[CloudSeat], memory: &CloudPaceMemory) -> Option<(f64, bool)> {
+    let observed = seats
+        .iter()
+        .filter_map(|s| {
+            let rate = pool_burn(rows, s);
+            let (old, ended) = sessions_in_burn(rows, s);
+            (old > 0.0 && rate > 0.0).then(|| rate / (old + ended))
+        })
+        .reduce(f64::min);
+    let Some(observed) = observed else { return memory.session_cost().map(|kept| (kept, false)) };
+    let cost = observed.clamp(SESSION_COST_BOUNDS.0, SESSION_COST_BOUNDS.1);
+    memory.remember_session_cost(cost);
+    Some((cost, true))
+}
+
 /// The sessions the accounts' pace holds together: what they may all burn (a
-/// full 5-hour window included, its sessions are still alive), over what one
-/// session burns. At least one while there is something to spend: the
-/// per-account pace stops it in time.
-fn session_limit(rows: &HashMap<String, AccountPace>, pool: &[PoolAccount], seats: &[CloudSeat], now_ms: f64) -> Option<CloudSessionLimit> {
+/// full 5-hour window included, its sessions are still alive), less what the Mac
+/// and people burn, over what one session burns. When the burn now running would
+/// leave quota unused, the old sessions plus what the unused pace pays for, if
+/// that is more. At least one while there is something to spend: the per-account
+/// pace stops it in time.
+fn session_limit(rows: &HashMap<String, AccountPace>, pool: &[PoolAccount], seats: &[CloudSeat], now_ms: f64, memory: &CloudPaceMemory) -> Option<CloudSessionLimit> {
     if !pool.iter().any(|a| a.can_spend) {
         return None;
     }
     let all: Vec<PoolAccount> = pool.iter().map(|a| PoolAccount { can_spend: true, ..a.clone() }).collect();
     let total = pool_shares(&all, now_ms).total();
-    let (mut burnt, mut burners) = (0.0, 0.0);
-    for s in seats {
-        let rate = rows.get(&s.account).map_or(0.0, |r| r.rate_per_hour);
-        let old = s.live - s.young;
-        if old > 0.0 && rate > 0.0 {
-            burnt += rate;
-            burners += old;
-        }
+    let known = session_cost(rows, seats, memory);
+    let cost = known.map_or(PRUDENT_SESSION_COST, |(cost, _)| cost);
+    let pooled: Vec<&CloudSeat> = seats.iter().filter(|s| pool.iter().any(|a| a.account == s.account)).collect();
+    let (mut others, mut running, mut old) = (0.0, 0.0, 0.0);
+    // A burn nobody sampled is not an unused one.
+    let sampled = |s: &CloudSeat| rows.get(&s.account).is_some_and(|r| r.burn.is_some());
+    let mut blind = !pooled.iter().any(|s| sampled(s));
+    for s in &pooled {
+        let (alive, ended) = sessions_in_burn(rows, s);
+        old += alive;
+        blind = blind || (alive > 0.0 && !sampled(s));
+        others += (pool_burn(rows, s) - (alive + ended) * cost).max(0.0);
+        running += (pool_burn(rows, s) - ended * cost).max(0.0);
     }
-    let cost = if burners > 0.0 {
-        (burnt / burners).clamp(SESSION_COST_BOUNDS.0, SESSION_COST_BOUNDS.1)
-    } else {
-        PRUDENT_SESSION_COST
+    let fit = |points: f64| (points / cost + 1e-6).floor();
+    let held = if total > 0.0 { fit(total - others).max(1.0) } else { 0.0 };
+    let unused = if blind || running >= total { 0.0 } else { old + fit(total - running) };
+    let sessions = if total > 0.0 { held.max(unused) } else { 0.0 };
+    let spent = js::round1(others);
+    let elsewhere = if spent > 0.0 { format!(", {} li spendono già il Mac e le persone", number(spent)) } else { String::new() }; // allow-italian: text a person reads
+    let source = match known {
+        None => "valore prudente", // allow-italian: text a person reads
+        Some((_, true)) => "misurati", // allow-italian: text a person reads
+        Some((_, false)) => "ultimo misurato", // allow-italian: text a person reads
     };
-    let sessions = if total > 0.0 { (total / cost + 1e-6).floor().max(1.0) } else { 0.0 };
+    let raised = if sessions > held { format!(", alzato per usare la quota che al ritmo di ora ({} punti all'ora) andrebbe persa", number(js::round1(running))) } else { String::new() }; // allow-italian: text a person reads
     let reason = format!(
-        "il ritmo regge {} sessioni: {} punti all'ora su tutti gli account, {} a sessione ({})", // allow-italian: text a person reads
+        "il ritmo regge {} sessioni: {} punti all'ora su tutti gli account{elsewhere}, {} a sessione ({source}){raised}", // allow-italian: text a person reads
         number(sessions),
         number(js::round1(total)),
-        number(js::round1(cost)),
-        if burners > 0.0 { "misurati" } else { "valore prudente" },
+        number((cost * 100.0 + 0.5).floor() / 100.0),
     );
     let live = seats.iter().fold(0.0, |sum, s| sum + s.live);
     Some(CloudSessionLimit { sessions, live, reason })
@@ -532,16 +624,10 @@ fn ranks_before(a: &Candidate<'_>, b: &Candidate<'_>) -> bool {
 /// (so who expires first goes first), over the sessions already alive on it plus
 /// one; then weekly points left per hour to its own renewal, then the
 /// rotation's order.
-pub fn choose_cloud_seats(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: f64) -> CloudChoice {
+pub fn choose_cloud_seats(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: f64, memory: &CloudPaceMemory) -> CloudChoice {
     let (rows, shares, pool) = rows_with_read_resets(pace, seats, now_ms);
-    let cost = seats
-        .iter()
-        .filter_map(|s| {
-            let rate = rows.get(&s.account).map_or(0.0, |r| r.rate_per_hour);
-            let old = s.live - s.young;
-            (old > 0.0 && rate > 0.0).then(|| rate / old)
-        })
-        .reduce(f64::min);
+    // The cheapest observed, so the projection holds only what clearly will not fit.
+    let cost = session_cost(&rows, seats, memory).map(|(cost, _)| cost);
     let mut usable: Vec<Candidate<'_>> = seats
         .iter()
         .filter(|s| s.blocked.is_none())
@@ -551,7 +637,8 @@ pub fn choose_cloud_seats(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms:
             let used = row.map_or(0.0, |r| r.used_pct).max(seat.seven_day.unwrap_or(0.0));
             let reset = seat.week_resets_at_ms.or_else(|| row.and_then(|r| r.resets_at_ms));
             let hours = reset.filter(|r| *r > now_ms).map_or(WEEK_HOURS, |r| ((r - now_ms) / HOUR_MS).max(1.0));
-            let room = if known > 0 { (100.0 - used).max(0.0) / hours / (1.0 + seat.live) } else { 0.0 };
+            let weight = plan_weight(seat.tier.as_deref());
+            let room = if known > 0 { (100.0 - used).max(0.0) * weight / hours / (1.0 + seat.live) } else { 0.0 };
             let share = if known > 0 { shares.get(&seat.account).unwrap_or(0.0) / (1.0 + seat.live) } else { 0.0 };
             let mut why = None;
             let mut reopens = None;
@@ -565,7 +652,7 @@ pub fn choose_cloud_seats(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms:
                     reopens = row.reopens_at_ms;
                 } else if let Some(cost) = cost {
                     if seat.young > 0.0
-                        && row.rate_per_hour + (seat.young + 1.0) * cost > row.allowed_per_hour + PACE_SLACK
+                        && row.rate_per_hour + (seat.young + 1.0) * cost / weight > row.allowed_per_hour + PACE_SLACK
                     {
                         why = Some(format!("al limite del ritmo con {} sessioni appena partite", number(seat.young)));
                         reopens = Some(now_ms + YOUNG_SESSION_MS);
@@ -592,12 +679,12 @@ pub fn choose_cloud_seats(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms:
             reopens_at_ms: if b.unpaid { None } else { b.until_ms.or(s.week_resets_at_ms) },
         })
     }));
-    CloudChoice { open: names(false), over: names(true), held, limit: session_limit(&rows, &pool, seats, now_ms) }
+    CloudChoice { open: names(false), over: names(true), held, limit: session_limit(&rows, &pool, seats, now_ms, memory) }
 }
 
 /// The accounts a launch may try, best first.
-pub fn cloud_launch_accounts(pace: Option<&CloudPace>, seats: &[CloudSeat], priority: Option<f64>, is_client: bool, now_ms: f64) -> Vec<String> {
-    let mut c = choose_cloud_seats(pace, seats, now_ms);
+pub fn cloud_launch_accounts(pace: Option<&CloudPace>, seats: &[CloudSeat], priority: Option<f64>, is_client: bool, now_ms: f64, memory: &CloudPaceMemory) -> Vec<String> {
+    let mut c = choose_cloud_seats(pace, seats, now_ms, memory);
     if is_client || pace_bypass(priority) {
         c.open.append(&mut c.over);
     } else if is_full(c.limit.as_ref()) {
@@ -616,7 +703,7 @@ fn clock_label(ms: f64, zone: &str) -> String {
 }
 
 /// Why the cloud takes no normal card now, or `None` when some account may.
-pub fn cloud_hold_reason(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: f64, clock: &dyn DeviceClock) -> Option<String> {
+pub fn cloud_hold_reason(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: f64, clock: &dyn DeviceClock, memory: &CloudPaceMemory) -> Option<String> {
     if seats.is_empty() {
         return pace.filter(|p| p.over).map(pace_wait_reason);
     }
@@ -624,7 +711,7 @@ pub fn cloud_hold_reason(pace: Option<&CloudPace>, seats: &[CloudSeat], now_ms: 
     if !usable.is_empty() && usable.iter().all(|s| s.blocked.as_ref().is_some_and(|b| b.repo)) {
         return None;
     }
-    let c = choose_cloud_seats(pace, seats, now_ms);
+    let c = choose_cloud_seats(pace, seats, now_ms, memory);
     if !c.open.is_empty() {
         return c.limit.as_ref().filter(|l| is_full(Some(l))).map(|l| format!("Il cloud aspetta: {} sessioni vive, {}.", number(l.live), l.reason)); // allow-italian: text a person reads
     }
@@ -654,72 +741,8 @@ pub fn pace_wait_reason(p: &CloudPace) -> String {
     )
 }
 
-pub fn read_cloud_pace(now_ms: f64, file: &Path) -> Option<CloudPace> {
-    read_history(file).map(|samples| cloud_pace(&samples, now_ms))
-}
-
-type SeatsNow = Box<dyn Fn(Option<&str>) -> Vec<CloudSeat> + Send>;
-
-/// The brake with its short caches: the pace for a minute, the seats for two seconds.
-pub struct CloudPaceBrake {
-    file: PathBuf,
-    cached: Option<(f64, Option<CloudPace>)>,
-    seats_now: SeatsNow,
-    seats: HashMap<Option<String>, (f64, Vec<CloudSeat>)>,
-}
-
-impl CloudPaceBrake {
-    pub fn new(file: PathBuf) -> Self {
-        Self { file, cached: None, seats_now: Box::new(|_| Vec::new()), seats: HashMap::new() }
-    }
-
-    pub fn set_seats(&mut self, seats: impl Fn(Option<&str>) -> Vec<CloudSeat> + Send + 'static) {
-        self.seats_now = Box::new(seats);
-        self.reset();
-    }
-
-    pub fn reset(&mut self) {
-        self.cached = None;
-        self.seats.clear();
-    }
-
-    pub fn current(&mut self, now_ms: f64) -> Option<CloudPace> {
-        match &self.cached {
-            Some((at, pace)) if now_ms - at < 60_000.0 => pace.clone(),
-            _ => {
-                let pace = read_cloud_pace(now_ms, &self.file);
-                self.cached = Some((now_ms, pace.clone()));
-                pace
-            }
-        }
-    }
-
-    /// The session limit of the accounts as they stand, for the cloud row;
-    /// `None` without a rotation.
-    pub fn session_limit(&mut self, now_ms: f64) -> Option<CloudSessionLimit> {
-        let seats = (self.seats_now)(None);
-        if seats.is_empty() {
-            return None;
-        }
-        let pace = self.current(now_ms);
-        choose_cloud_seats(pace.as_ref(), &seats, now_ms).limit
-    }
-
-    /// The reason a card of this priority waits on the cloud, or `None`.
-    pub fn hold_reason(&mut self, priority: Option<f64>, now_ms: f64, is_client: bool, slug: Option<&str>, clock: &dyn DeviceClock) -> Option<String> {
-        if is_client || pace_bypass(priority) {
-            return None;
-        }
-        let key = slug.map(str::to_string);
-        let stale = self.seats.get(&key).is_none_or(|(at, _)| now_ms - at >= 2_000.0);
-        if stale {
-            let seats = (self.seats_now)(slug);
-            self.seats.insert(key.clone(), (now_ms, seats));
-        }
-        let pace = self.current(now_ms);
-        let seats = self.seats.get(&key).map(|(_, s)| s.as_slice()).unwrap_or_default();
-        cloud_hold_reason(pace.as_ref(), seats, now_ms, clock)
-    }
+pub fn read_cloud_pace(now_ms: f64, file: &Path, tier_of: &dyn Fn(&str) -> Option<String>) -> Option<CloudPace> {
+    read_history(file).map(|samples| cloud_pace_with_tiers(&samples, now_ms, tier_of))
 }
 
 /// Rises of the quota between two instants (shared with the points per person).
@@ -727,6 +750,7 @@ pub fn quota_points(samples: &[QuotaSample], since_ms: f64, until_ms: f64) -> Ma
     points_per_hour(samples, since_ms, until_ms).entries().iter().map(|(h, p)| (number(*h), num(*p))).collect()
 }
 
+pub use super::cloud_brake::CloudPaceBrake;
 pub use super::cloud_quota::*;
 
 #[cfg(test)]

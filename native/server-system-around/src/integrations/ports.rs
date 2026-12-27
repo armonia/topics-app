@@ -169,7 +169,7 @@ pub trait GoalsStore {
     fn all_open_questions(&self) -> Result<Value, String>;
     fn open_questions(&self, topic: &str) -> Result<Value, String>;
     /// `images` and `options` raw: `cleanImageRefs` and `normalizeOptions` are the owner's.
-    fn ask_open_question(&self, topic: &str, question: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String>;
+    fn ask_open_question(&self, topic: &str, question: &str, class: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String>;
     fn close_open_question(&self, topic: &str, id: &str, reason: &str) -> Result<bool, String>;
     fn is_coordinator_topic(&self, topic: &str) -> Result<bool, String>;
     fn is_coordinator_session(&self, session_key: &str) -> Result<bool, String>;

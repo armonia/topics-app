@@ -542,12 +542,26 @@ fn list_of(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
 }
 
+/// The pull requests the chats of the case name; an end is an event.
+struct Named(Arc<Host>, Vec<(String, i64)>);
+
+impl NamedPulls for Named {
+    fn watched(&self) -> Vec<(String, i64)> {
+        self.1.clone()
+    }
+    fn ended(&self, repo: &str, number: i64, state: &str) {
+        self.0.event("ended", json!([repo, number, state]));
+    }
+}
+
 async fn pr_waits(a: &Value, host: Arc<Host>) -> Result<Value, String> {
     let remote = Remote::new(host.clone(), a);
     let db = Db::new(Some(PathBuf::from(s(a, "db"))), [PR_WAITS_TABLE.to_string()]);
     let (clock, changed) = (host.clone(), host.clone());
     let reader: Arc<dyn PrReader> = if a["gh"] == true { Arc::new(GhPrReader { spawn: remote.clone(), cwd: "/".into() }) } else { remote.clone() };
     let waits = PrWaits::at(db, reader, remote, Arc::new(move |id| changed.event("changed", json!([id]))), Arc::new(move || clock.now.load(Ordering::Relaxed)));
+    let named = a["named"].as_array().into_iter().flatten().map(|n| (s(n, "repo").to_string(), n["prNumber"].as_i64().unwrap_or(0))).collect();
+    waits.name_pulls(Arc::new(Named(host.clone(), named)));
     let (mut ids, mut out): (Vec<String>, Vec<Value>) = (Vec::new(), Vec::new());
     for (i, step) in a["steps"].as_array().into_iter().flatten().enumerate() {
         host.unit("step", json!([i])).await?;

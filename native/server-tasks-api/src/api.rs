@@ -63,14 +63,16 @@ pub(crate) struct PublishCache {
 }
 
 /// The task and board routes, over the neighbours in [`Ports`].
+#[derive(Clone)]
 pub struct TasksApi {
+    pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), deliveries: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).
@@ -109,6 +111,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/all-boards/tasks/{taskId}/peek"),
     ("GET", "/api/all-boards/tasks/{taskId}"),
     ("GET", "/api/all-boards/publish-status"),
+    ("GET", "/api/all-boards/to-merge"),
     ("GET", "/api/all-boards/settings"),
     ("PATCH", "/api/all-boards/settings"),
     ("GET", "/api/all-boards/projects"),
@@ -126,14 +129,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/boards/{projectId}/night-status"),
     ("GET", "/api/boards/{projectId}/workflow"),
     ("PUT", "/api/boards/{projectId}/workflow"),
-    ("GET", "/api/boards/{projectId}/reconciler"),
-    ("PUT", "/api/boards/{projectId}/reconciler"),
     ("GET", "/api/boards/{projectId}/step-owners"),
     ("PUT", "/api/boards/{projectId}/step-owners"),
-    ("PUT", "/api/boards/{projectId}/tasks/{taskId}/step-owners"),
-    ("POST", "/api/boards/{projectId}/tasks/{taskId}/take"),
-    ("POST", "/api/boards/{projectId}/tasks/{taskId}/give-back"),
-    ("POST", "/api/boards/{projectId}/tasks/{taskId}/review-ok"),
+    ("GET", "/api/boards/{projectId}/reconciler"),
+    ("PUT", "/api/boards/{projectId}/reconciler"),
     ("GET", "/api/boards/{projectId}/delegated-sight-oks"),
     ("GET", "/api/boards/{projectId}/settings"),
     ("PATCH", "/api/boards/{projectId}/settings"),
@@ -154,6 +153,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/restore"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/start-anyway"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/stop"),
+    ("PUT", "/api/boards/{projectId}/tasks/{taskId}/step-owners"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/take"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/give-back"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/review-ok"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/move"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/merge"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/review"),
@@ -178,9 +181,9 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sessions/{sessionKey}/mail/{op}"),
     ("DELETE", "/api/sessions/{sessionKey}/mail-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/defer"),
+    ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/person"),
     ("GET", "/api/sessions/{sessionKey}/big-cards"),
     ("PUT", "/api/sessions/{sessionKey}/big-cards"),
-    ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/person"),
     ("GET", "/api/sessions/{sessionKey}/tasks/{taskId}"),
     ("PATCH", "/api/sessions/{sessionKey}/tasks/{taskId}"),
 ];

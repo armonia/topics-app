@@ -358,7 +358,6 @@
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
 
 
-
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
 
     "client/src/components/Sidebar/TopicTree.tsx": 3290,
@@ -467,7 +466,7 @@
 
     "native/server-app/src/wire/providers.rs": 899,
 
-    "native/server-app/src/wire/review.rs": 2494,
+    "native/server-app/src/wire/review.rs": 2663,
 
     "native/server-attention/src/attention/store.rs": 1400,
 
@@ -524,6 +523,8 @@
     "native/server-landing/src/records/report_probe.rs": 1072,
 
     "native/server-landing/src/testing/flow.rs": 865,
+
+    "native/server-metering/parity_money.test.ts": 801,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -942,11 +943,10 @@
   },
 
   "exceptions": {
-    "client/src/components/Shared/CommandPalette.tsx": {
-      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
+    "native/server-metering/parity_money.test.ts": {
+      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
-
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"

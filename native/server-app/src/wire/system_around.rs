@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use topics_server_agents_around::api::load_family_rows;
 use topics_server_agents_around::ports::MergeModes;
 use topics_server_chat::api::open_questions as questions;
+use topics_server_shared::shared::ask_class::parse_person_ask_class;
 use topics_server_chat::ports::AskImages;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -34,9 +35,10 @@ use topics_server_shared::shared::project_family::{family_links, format_project_
 use topics_server_shared::shared::project_order::{self, ProjectOrderKey};
 use topics_server_shared::shared::{ask_images, project_name, waits_on_person, workflow};
 use topics_server_tasks::pure::board_questions::{pending_question_comment, ThreadRow};
+use topics_server_tasks::side::cards::task_id_prefix::{resolve_task_id_ref, TaskIdRef};
 use topics_server_system_around::api::{LicenseService, PlanRequest};
 use topics_server_system_around::integrations::ports::GoalsStore;
-use topics_server_system_around::product::plan_store;
+use topics_server_system_around::product::{big_cards, plan_store};
 use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
@@ -48,17 +50,14 @@ use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 use super::shared::SharedPorts;
 use crate::App;
 
-mod big_cards;
 mod bridge;
 mod forecast;
-mod forecast_cards;
-mod forecast_math;
 mod health;
-mod heat;
-mod reads;
+mod hub_live;
 mod jobs;
 mod status;
-pub(crate) use heat::level as heat_level;
+#[cfg(test)]
+pub(crate) use jobs::Probes;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
@@ -72,6 +71,11 @@ pub struct DiscordPresence {
 }
 
 const DISCORD_LEVELS: [&str; 3] = ["minimal", "activity", "detailed"];
+
+/// See [`hub_live::Feed::read_back`].
+pub(crate) async fn read_back_hub(app: &Arc<App>) {
+    hub_live::Feed::read_back(app).await;
+}
 
 /// `GET /api/profile/discord` (`routes/profile.ts`). Reads only.
 async fn discord_route(app: Arc<App>, method: Method) -> Response {
@@ -246,8 +250,9 @@ impl GoalsStore for Goals<'_> {
     fn open_questions(&self, topic: &str) -> Result<Value, String> {
         sql(questions::list_open_questions(self.db, &Pictures, topic)).map(Value::Array)
     }
-    fn ask_open_question(&self, topic: &str, question: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
+    fn ask_open_question(&self, topic: &str, question: &str, class: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
         let body = questions::QuestionBody {
+            class: parse_person_ask_class(&Value::from(class)),
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
         };
@@ -336,6 +341,16 @@ impl PlanRules for Rules<'_> {
         let parents: HashMap<String, String> = merged_parent_map(&family_links(&SharedPorts, &rows)).into_iter().collect();
         ids.iter().map(|id| format_project_family_label(&project_family_label(id, &parents, name_of))).collect()
     }
+    fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String> {
+        match resolve_task_id_ref(self.0, reference, Some(project_id)) {
+            Ok(TaskIdRef::Id(id)) => Ok(id),
+            Ok(TaskIdRef::Conflict(conflict)) => Err(conflict.error),
+            Err(error) => Err(error.message),
+        }
+    }
+    fn parse_status_event(&self, content: &str) -> Option<(String, String)> {
+        topics_server_tasks::pure::board_base::parse_status_event(content).map(|e| (e.from, e.to))
+    }
     fn unregistered_project_name(&self, id: &str) -> String {
         project_name::unregistered_project_name(id)
     }
@@ -420,7 +435,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ModelTokens::new(installation.state_dir.clone())));
     app.services.put(Arc::new(installation));
     jobs::install(app);
-    heat::install(app);
+    hub_live::install(app);
 }
 
 // ---- routes ----
@@ -541,10 +556,17 @@ fn search_param(query: Option<&str>, name: &str) -> Option<String> {
     pairs.into_iter().find(|(k, _)| decode(k) == name).map(|(_, v)| decode(v))
 }
 
+/// The agent's door to the big cards of ITS board; the tasks router proves the
+/// session and names the project.
+pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Option<Result<(u16, Value), String>> {
+    big_cards::big_cards_route(db, &Rules(db), project_id, method, title, body)
+}
+
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
+    let (view, title) = (search_param(uri.query(), "view"), search_param(uri.query(), "title"));
     let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
@@ -556,6 +578,8 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
             pathname: &path,
             project_id: project_id.as_deref(),
             include_done: include_done.as_deref(),
+            view: view.as_deref(),
+            title: title.as_deref(),
             body: &body,
             known_dirs,
         };
@@ -568,51 +592,6 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
         Ok(Some(Err(error))) => Reply::error(500, &error),
         Err(error) => Reply::error(500, &error.to_string()),
     }
-}
-
-/// `/api/plan/big-cards` and `/api/plan/forecast`: the Plan's big cards, for the person.
-async fn big_card_route(app: Arc<App>, method: Method, uri: Uri, body: Bytes) -> Response {
-    let done = tokio::task::spawn_blocking(move || {
-        let query = |name: &str| search_param(uri.query(), name).filter(|v| !v.is_empty());
-        let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
-        if uri.path() == "/api/plan/forecast" {
-            if method != Method::GET {
-                return not_found();
-            }
-            let (Some(project), Some(title)) = (query("projectId"), query("title")) else {
-                return Reply::json_status(400, json!({ "error": "projectId and title are required", "code": "invalid_input" }));
-            };
-            return match forecast::read(&app, &project, &title) {
-                Ok(Some(forecast)) => Reply::json_status(200, forecast),
-                Ok(None) => Reply::json_status(404, json!({ "error": "big card not found", "code": "not_found" })),
-                Err(error) => Reply::error(500, &error),
-            };
-        }
-        let put = method == Method::PUT;
-        let named = query("projectId").or_else(|| body["projectId"].as_str().filter(|_| put).map(String::from));
-        let Some(project) = named.filter(|p| !p.is_empty()) else {
-            return Reply::json_status(400, json!({ "error": "projectId is required", "code": "invalid_input" }));
-        };
-        if !put && method != Method::GET {
-            return not_found();
-        }
-        let title = search_param(uri.query(), "title");
-        let answer = |db: &Connection| Ok(big_cards::answer(db, &project, method.as_str(), title.as_deref(), &body));
-        let answered = if put { app.ctx.db.write_blocking(answer) } else { app.ctx.db.read_blocking(answer) };
-        match answered {
-            Ok((status, body)) => Reply::json_status(status, body),
-            Err(error) => Reply::error(500, &error.to_string()),
-        }
-    })
-    .await;
-    done.unwrap_or_else(|e| Reply::error(500, &e.to_string()))
-}
-
-/// The big cards of one board, for the agent's session route.
-pub(super) fn session_big_cards(app: &App, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Result<(u16, Value), String> {
-    let answer = |db: &Connection| Ok(big_cards::answer(db, project_id, method, title, body));
-    let answered = if method == "GET" { app.ctx.db.read_blocking(answer) } else { app.ctx.db.write_blocking(answer) };
-    answered.map_err(|e| e.to_string())
 }
 
 const GOAL_PATHS: [&str; 11] = [
@@ -629,8 +608,9 @@ const GOAL_PATHS: [&str; 11] = [
     "/api/goals/{id}/steps",
 ];
 
-const PLAN_PATHS: [&str; 8] = [
+const PLAN_PATHS: [&str; 9] = [
     "/api/plan",
+    "/api/plan/big-cards",
     "/api/plan/areas",
     "/api/plan/areas/{id}",
     "/api/plan/milestones",
@@ -660,21 +640,17 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
-    for path in ["/api/plan/big-cards", "/api/plan/forecast"] {
-        let app = app.clone();
-        router = router.route(path, any(move |method: Method, uri: Uri, body: Bytes| big_card_route(app.clone(), method, uri, body)));
-    }
+    router = router.route("/api/plan/forecast", any(forecast::route));
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
     router
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
         .merge(jobs::router(app))
-        .merge(heat::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
         .merge(health::router(app))
-        .merge(reads::router(app))
+        .merge(hub_live::router(app))
 }
 
 // ---- start ----
@@ -725,9 +701,8 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
 
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
-    reads::start(app);
     jobs::start(app);
-    heat::start(app);
+    hub_live::start(app);
     forecast::start(app);
 }
 

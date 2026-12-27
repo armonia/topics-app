@@ -5,6 +5,7 @@ pub(in crate::wire::chat_api) mod host;
 mod extra;
 mod ports;
 mod respawn;
+pub(crate) use respawn::post_closed_work;
 mod seed;
 mod slash;
 

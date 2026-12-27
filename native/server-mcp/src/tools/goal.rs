@@ -143,6 +143,9 @@ impl Bridge {
         if !images.is_empty() {
             body["images"] = json!(images);
         }
+        if let Some(class) = js::field(args, "class") {
+            body["class"] = class.clone();
+        }
         if let Some(options) = js::field(args, "options") {
             body["options"] = options.clone();
         }

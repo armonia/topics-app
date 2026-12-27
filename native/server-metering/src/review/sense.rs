@@ -86,6 +86,9 @@ pub struct SenseInput {
     pub diff: String,
     pub nonce: String,
     pub options: Option<SenseOptions>,
+    /// The repositories of the card's `dir:` lines: named to the reviewer when
+    /// the delivery brings no diff.
+    pub work_dirs: Vec<String>,
 }
 
 /// A fresh, unguessable token for one pass. `None` when the system gives no randomness.
@@ -169,6 +172,11 @@ pub fn build_sense_prompt(input: &SenseInput, policy: &(impl ReviewPolicy + ?Siz
     lines.push(if input.human_ask.is_empty() { String::new() } else { fence("AGENT-ASK", &input.human_ask) });
     lines.push(fence("THREAD", &thread));
     lines.push(fence("DIFF", &diff));
+    lines.push(if js::trim(&input.diff).is_empty() && !input.work_dirs.is_empty() {
+        format!(r#"Il ramo consegnato non porta diff, e la card dichiara "dir:" {}: il lavoro può stare lì, in un repository che da qui non puoi leggere. Un diff vuoto da solo non è lavoro mancante: se non puoi giudicare, rispondi "person" e nomina quella cartella."#, input.work_dirs.join(", "))
+    } else {
+        String::new()
+    });
     lines.join("\n")
 }
 

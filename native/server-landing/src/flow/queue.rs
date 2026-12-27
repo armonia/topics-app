@@ -29,6 +29,12 @@ impl Flow {
     /// session resumes; with none it goes back to the queue.
     pub(super) fn send_back_after_land(&self, project_id: &str, task_id: &str, message: &str) {
         let Some(dispatcher) = &self.ports.dispatcher else { return };
+        // Taken, or its work is a person's: the card stays where the land left it, with the note already on it.
+        match self.agent_barred(task_id) {
+            Ok(false) => {}
+            Ok(true) => return,
+            Err(error) => return self.log(&format!("[land] {task_id}: not sent back: {error}")),
+        }
         let sessionless = self.task(task_id, Some(project_id)).is_some_and(|c| text(&c, "status") == Some("in_progress") && filled(&c, "assignedTopicId").is_none());
         if sessionless {
             match self.ports.cards.retract(&Retraction { task_id, project_id, status: "todo", status_reason: None }) {

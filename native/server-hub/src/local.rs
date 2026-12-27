@@ -155,6 +155,8 @@ pub trait World: Send + Sync + 'static {
     fn with_media_sizes(&self, message: Value) -> Value;
     fn observe_card_frame(&self, card: &Value);
     fn note_external_wait_frame(&self, message: &Value);
+    /// Every `broadcast` and `broadcastToAll`: it may move a chat's close verdict. Never blocks.
+    fn note_close_state_frame(&self, _message: &Value) {}
     /// The stream-action feed; the payload of a `stream:action` to send.
     fn observe_stream_action(&self, observation: &Value) -> Option<Value>;
     fn observer_of_device(&self, device_id: Option<&str>) -> Value;
@@ -458,6 +460,7 @@ impl LocalHub {
 
     /// `broadcast`: every window but `exclude`; a guest gets none of these types.
     pub fn broadcast(&self, message: Value, exclude: Option<&str>) {
+        self.inner.world.note_close_state_frame(&message);
         self.fan(exclude, |rules, clients, excluded| fanout::broadcast(rules, clients, message, excluded));
     }
 
@@ -468,13 +471,17 @@ impl LocalHub {
                 let own = std::sync::Mutex::new(own);
                 self.broadcast_to_all_with(message, |device| Some(own.lock().unwrap_or_else(std::sync::PoisonError::into_inner)(device)));
             }
-            None => self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message)),
+            None => {
+                self.inner.world.note_close_state_frame(&message);
+                self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message));
+            }
         }
     }
 
     /// `broadcastToAll` with an `ownFrame`: the frame as the person behind a device gets it
     /// (their notice preferences). Same type, never for guests; `None` keeps the shared one.
     pub fn broadcast_to_all_with(&self, message: Value, own: impl Fn(Option<&str>) -> Option<Value>) {
+        self.inner.world.note_close_state_frame(&message);
         self.fan(None, |rules, clients, _| {
             let mut deliveries = fanout::broadcast_to_all(rules, clients, message);
             for delivery in &mut deliveries {

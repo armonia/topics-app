@@ -1,174 +1,204 @@
-//! `GET /api/system/health` (`server/routes/status.ts` over
-//! `shared/system-health.ts`): one reading per subsystem, in a fixed order. A
-//! probe reads what the server already holds; only the bridges are dialled.
+//! `GET /api/system/health` (`server/routes/status.ts`, `shared/system-health.ts`):
+//! one reading per subsystem, each read at the request.
 
-use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Value};
-use topics_server_browser::{BrowserEngine as _, ChromiumEngine};
-use topics_server_core::{js, Reply};
+use topics_server_claude_code::bridge::client::AiBridgeClient;
+use topics_server_core::js::{iso_time, now_ms};
+use topics_server_core::{Ctx, Reply};
+use topics_server_files::watch::Watchers;
 use topics_server_metering::machine::fleet::Fleet;
-use topics_server_native_agent::access::{self, login_source::claude_login_source};
+use topics_server_native_agent::access::login_source::claude_login_source;
+use topics_server_native_agent::access::Access;
 use topics_server_relay::service::RelayService;
+use topics_server_usage::agents::{detect, Machine};
 
-use crate::{App, Ctx};
+use crate::App;
 
-const SOCKET_TIMEOUT_MS: u64 = 200;
-const LOGIN_TTL_MS: i64 = 10 * 60_000;
+/// How long a bridge has to take a connection.
+const CONNECT_LIMIT: Duration = Duration::from_millis(200);
+/// The login is looked for at most this often: one `security` call on a Mac.
+const LOGIN_TTL: Duration = Duration::from_secs(600);
 
-/// The Claude login, read when someone asks and at most every ten minutes.
-type Login = Arc<Mutex<(Option<&'static str>, i64)>>;
-
-fn reading(state: &str, reason: &str) -> Value {
-    json!({ "state": state, "reason": reason })
+fn reading(id: &str, state: &str, reason: &str) -> Value {
+    json!({ "id": id, "state": state, "reason": reason })
 }
 
-fn with(state: &str, reason: &str, params: Value) -> Value {
-    json!({ "state": state, "reason": reason, "params": params })
+fn with(mut reading: Value, key: &str, value: Value) -> Value {
+    reading[key] = value;
+    reading
 }
 
-fn failed(message: &str) -> Value {
-    json!({
-        "state": "error", "reason": "probe-failed", "params": { "message": message },
-        "lastError": { "message": message, "at": js::iso_time(js::now_ms()) },
-    })
+fn failed(id: &str, message: &str) -> Value {
+    let said = with(reading(id, "error", "probe-failed"), "params", json!({ "message": message }));
+    with(said, "lastError", json!({ "message": message, "at": iso_time(now_ms()) }))
+}
+
+fn timed_out(id: &str) -> Value {
+    let message = format!("Probe exceeded {} ms", CONNECT_LIMIT.as_millis());
+    let said = with(reading(id, "warn", "timeout"), "params", json!({ "timeoutMs": CONNECT_LIMIT.as_millis() as u64 }));
+    with(said, "lastError", json!({ "message": message, "at": iso_time(now_ms()) }))
 }
 
 #[cfg(unix)]
-async fn dial(path: &str) -> std::io::Result<()> {
+async fn connect(path: &str) -> std::io::Result<()> {
     tokio::net::UnixStream::connect(path).await.map(drop)
 }
 
 #[cfg(windows)]
-async fn dial(path: &str) -> std::io::Result<()> {
+async fn connect(path: &str) -> std::io::Result<()> {
     tokio::net::windows::named_pipe::ClientOptions::new().open(path).map(drop)
 }
 
-async fn bridge(path: &str) -> Value {
-    match tokio::time::timeout(Duration::from_millis(SOCKET_TIMEOUT_MS), dial(path)).await {
-        Ok(Ok(())) => reading("ok", "socket-ready"),
-        Ok(Err(error)) => failed(&error.to_string()),
-        Err(_) => {
-            let message = format!("Probe exceeded {SOCKET_TIMEOUT_MS} ms");
-            json!({
-                "state": "warn", "reason": "timeout", "params": { "timeoutMs": SOCKET_TIMEOUT_MS },
-                "lastError": { "message": message, "at": js::iso_time(js::now_ms()) },
-            })
-        }
+/// A bridge answers when its socket takes a connection.
+async fn bridge(id: &str, socket: &str) -> Value {
+    match tokio::time::timeout(CONNECT_LIMIT, connect(socket)).await {
+        Ok(Ok(())) => reading(id, "ok", "socket-ready"),
+        Ok(Err(error)) => failed(id, &error.to_string()),
+        Err(_) => timed_out(id),
     }
+}
+
+/// A named pipe is not a file of its folder.
+fn socket_there(path: &str) -> bool {
+    cfg!(windows) || std::path::Path::new(path).exists()
 }
 
 /// The socket a test points the pty bridge probe at, in place of the real one.
 #[derive(Default)]
-pub(super) struct PtyBridgeSocket(pub(super) std::sync::Mutex<Option<String>>);
+pub(super) struct PtyBridgeSocket(pub(super) Mutex<Option<String>>);
 
-async fn pty_bridge(app: &App) -> Value {
-    let staged = app.services.find::<PtyBridgeSocket>().and_then(|s| s.0.lock().unwrap_or_else(|p| p.into_inner()).clone());
-    let socket = staged.or_else(|| app.services.find::<Fleet>().and_then(|f| f.socket_path("pty-bridge"))).unwrap_or_default();
-    if !Path::new(&socket).exists() {
-        return with("error", "socket-missing", json!({ "path": socket }));
+async fn pty_bridge(socket: Option<String>) -> Value {
+    match socket {
+        Some(socket) if socket_there(&socket) => bridge("pty-bridge", &socket).await,
+        missing => with(reading("pty-bridge", "error", "socket-missing"), "params", json!({ "path": missing.unwrap_or_default() })),
     }
-    bridge(&socket).await
 }
 
-async fn ai_bridge(app: &App) -> Value {
-    let Some(socket) = app.services.find::<Fleet>().and_then(|f| f.socket_path("ai-bridge")) else { return reading("off", "not-configured") };
-    if !Path::new(&socket).exists() {
-        return with("error", "socket-missing", json!({ "path": socket }));
+/// `used`: the server has talked to the broker since it started.
+async fn ai_bridge(socket: Option<String>, used: bool) -> Value {
+    match socket {
+        Some(socket) if socket_there(&socket) => bridge("ai-bridge", &socket).await,
+        Some(socket) if used => with(reading("ai-bridge", "error", "socket-missing"), "params", json!({ "path": socket })),
+        _ => reading("ai-bridge", "off", "not-configured"),
     }
-    bridge(&socket).await
 }
 
-fn browser(app: &App) -> Value {
-    let engine = app.services.find::<ChromiumEngine>();
-    if let Some((message, at)) = engine.as_ref().and_then(|e| e.last_launch_failure()) {
-        let failure = json!({ "message": message, "at": at });
-        return json!({ "state": "error", "reason": "browser-launch-failed", "params": failure, "lastError": failure });
-    }
-    if engine.is_some_and(|e| e.is_launched()) {
-        reading("ok", "browser-running")
-    } else {
-        reading("off", "browser-never-started")
+fn browser() -> Value {
+    let (running, failure) = topics_server_browser::slice::engine_registry().sidecar.status();
+    match failure {
+        Some((message, at)) => {
+            let failure = json!({ "message": message, "at": at });
+            with(with(reading("browser-engines", "error", "browser-launch-failed"), "params", failure.clone()), "lastError", failure)
+        }
+        None if running => reading("browser-engines", "ok", "browser-running"),
+        None => reading("browser-engines", "off", "browser-never-started"),
     }
 }
 
 fn relay(app: &App) -> Value {
     match app.services.find::<RelayService>() {
-        Some(relay) if relay.configured_url().is_some_and(|u| !u.is_empty()) => {
-            if relay.connected() {
-                reading("ok", "connected")
-            } else {
-                reading("warn", "not-connected")
-            }
-        }
-        _ => reading("off", "not-configured"),
+        Some(relay) if relay.configured_url().is_some_and(|u| !u.is_empty()) => match relay.connected() {
+            true => reading("relay", "ok", "connected"),
+            false => reading("relay", "warn", "not-connected"),
+        },
+        _ => reading("relay", "off", "not-configured"),
     }
 }
 
 fn watcher(app: &App) -> Value {
-    let (watched, error) = app.services.find::<crate::wire::files::WatcherReport>().map_or((0, None), |w| w.read());
+    let (watched, error) = app.services.find::<Watchers>().map(|w| w.tree_health()).unwrap_or_default();
     match error {
-        Some(error) => json!({
-            "state": "error", "reason": "watcher-failed",
-            "params": { "project": error["projectPath"], "message": error["message"] },
-            "lastError": error,
-        }),
-        None => with("ok", "watching", json!({ "projects": watched })),
+        Some(error) => {
+            let params = json!({ "project": error["projectPath"], "message": error["message"] });
+            with(with(reading("watcher", "error", "watcher-failed"), "params", params), "lastError", error)
+        }
+        None => with(reading("watcher", "ok", "watching"), "params", json!({ "projects": watched })),
     }
 }
 
-fn claude_cli(app: &Arc<App>, login: &Login) -> Value {
-    if !crate::wire::mcp::claude_installed(app) {
-        return reading("off", "not-installed");
+fn claude_login(app: &App) -> Option<&'static str> {
+    static LAST: Mutex<Option<(Instant, Option<&'static str>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, source)) = last.filter(|(at, _)| at.elapsed() < LOGIN_TTL) {
+        return source;
     }
-    let mut cached = login.lock().unwrap_or_else(PoisonError::into_inner);
-    if cached.1 <= js::now_ms() {
-        *cached = (access::installed().and_then(|a| claude_login_source(&a.auth)), js::now_ms() + LOGIN_TTL_MS);
+    let source = app.services.find::<Access>().and_then(|access| claude_login_source(&access.auth));
+    *last = Some((Instant::now(), source));
+    source
+}
+
+/// Blocking: it looks for the programs on disk.
+fn claude_cli(app: &App) -> Value {
+    let var = |name: &str| std::env::var(name).ok();
+    let found = app.ctx.db.read_blocking(|db| Ok(detect(db, &Machine { home: &app.ctx.home, windows: cfg!(windows), var: &var })));
+    let found = match found {
+        Ok(found) => found,
+        Err(error) => return failed("claude-cli", &error.to_string()),
+    };
+    let installed = found.as_array().is_some_and(|all| all.iter().any(|a| a["id"] == "claude-code" && a["installed"] == true));
+    if !installed {
+        return reading("claude-cli", "off", "not-installed");
     }
-    match cached.0 {
-        Some("keychain") => reading("ok", "login-found-keychain"),
-        Some(_) => reading("ok", "login-found-file"),
-        None => reading("error", "login-missing"),
+    match claude_login(app) {
+        Some("keychain") => reading("claude-cli", "ok", "login-found-keychain"),
+        Some(_) => reading("claude-cli", "ok", "login-found-file"),
+        None => reading("claude-cli", "error", "login-missing"),
     }
 }
 
 fn database(app: &App) -> Value {
-    match std::fs::metadata(topics_server_db::database_file_path(&app.ctx.data_dir, false)) {
-        Ok(meta) => with("ok", "database-readable", json!({ "sizeKb": meta.len().div_ceil(1024) })),
-        Err(error) => failed(&error.to_string()),
+    let path = app.ctx.db.read_blocking(|db| db.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0)));
+    match path.map_err(|e| e.to_string()).and_then(|p| std::fs::metadata(p).map_err(|e| e.to_string())) {
+        Ok(file) => with(reading("database", "ok", "database-readable"), "params", json!({ "sizeKb": file.len().div_ceil(1024) })),
+        Err(error) => failed("database", &error),
     }
 }
 
-async fn health(app: Arc<App>, started_at: i64, login: Login) -> Response {
-    let (pty, ai) = tokio::join!(pty_bridge(&app), ai_bridge(&app));
-    // The claude binary and its login are looked up on disk: off the async workers.
-    let looking = app.clone();
-    let claude = tokio::task::spawn_blocking(move || claude_cli(&looking, &login)).await.unwrap_or_else(|e| failed(&e.to_string()));
-    let subsystems: Vec<Value> = [
-        ("server", with("ok", "ready", json!({ "seconds": (js::now_ms() - started_at) / 1000 }))),
-        ("pty-bridge", pty),
-        ("ai-bridge", ai),
-        ("browser-engines", browser(&app)),
-        ("relay", relay(&app)),
-        ("watcher", watcher(&app)),
-        ("claude-cli", claude),
-        ("database", database(&app)),
-    ]
-    .into_iter()
-    .map(|(id, mut entry)| {
-        entry["id"] = json!(id);
-        entry
-    })
-    .collect();
-    Reply::json_status(200, json!({ "checkedAt": js::iso_time(js::now_ms()), "subsystems": subsystems }))
+async fn health(app: Arc<App>, started: Instant) -> Response {
+    let fleet = app.services.find::<Fleet>();
+    let socket = |kind: &str| fleet.as_ref().and_then(|f| f.socket_path(kind));
+    let staged = app.services.find::<PtyBridgeSocket>().and_then(|s| s.0.lock().unwrap_or_else(PoisonError::into_inner).clone());
+    let used = app.services.find::<AiBridgeClient>().is_some_and(|c| c.daemon_pid().is_some());
+    let (pty, ai) = tokio::join!(pty_bridge(staged.or_else(|| socket("pty-bridge"))), ai_bridge(socket("ai-bridge"), used));
+    let asked = app.clone();
+    let slow = tokio::task::spawn_blocking(move || (claude_cli(&asked), database(&asked))).await;
+    let Ok((claude, database)) = slow else { return Reply::error(500, "health could not be read") };
+    let server = with(reading("server", "ok", "ready"), "params", json!({ "seconds": started.elapsed().as_secs() }));
+    let subsystems = [server, pty, ai, browser(), relay(&app), watcher(&app), claude, database];
+    Reply::json(json!({ "checkedAt": iso_time(now_ms()), "subsystems": subsystems }))
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
-    let (started_at, login, app) = (js::now_ms(), Login::default(), app.clone());
-    Router::new().route("/api/system/health", get(move || health(app.clone(), started_at, login.clone())))
+    static STARTED: OnceLock<Instant> = OnceLock::new();
+    let (app, started) = (app.clone(), *STARTED.get_or_init(Instant::now));
+    Router::new().route("/api/system/health", get(move || health(app.clone(), started)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_bridge_is_read_by_whether_its_socket_takes_a_connection() {
+        let path = std::env::temp_dir().join(format!("health-{}.sock", std::process::id()));
+        let at = path.to_string_lossy().into_owned();
+        let _ = std::fs::remove_file(&path);
+        let missing = pty_bridge(Some(at.clone())).await;
+        assert_eq!((&missing["reason"], &missing["params"]["path"]), (&json!("socket-missing"), &json!(at)));
+        assert_eq!(ai_bridge(Some(at.clone()), false).await["reason"], "not-configured");
+        assert_eq!(ai_bridge(Some(at.clone()), true).await["reason"], "socket-missing");
+        let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");
+        assert_eq!(pty_bridge(Some(at.clone())).await["state"], "ok");
+        // The file of a bridge that died stays behind: a connection is refused.
+        drop(listener);
+        assert_eq!(ai_bridge(Some(at), false).await["reason"], "probe-failed");
+        let _ = std::fs::remove_file(&path);
+    }
 }

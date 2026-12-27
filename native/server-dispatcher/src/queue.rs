@@ -243,20 +243,15 @@ impl Engine {
     /// A person starts a card that waits for memory. One at a time, and two
     /// presses on the same card share one answer.
     pub async fn start_anyway(self: &Rc<Self>, project_id: &str, task_id: &str) -> StartAnyway {
+        if self.core.heat_gate.borrow().holds_queue {
+            let ok = self.start_despite_heat(project_id, task_id).await;
+            return started(ok, (!ok).then_some("start_rejected"));
+        }
         let pending = self.queue.memory_start.borrow().pending.get(task_id).cloned();
         if let Some(pending) = pending {
             return answer_of(pending).await;
         }
         let Some(task) = self.read_card(task_id, project_id) else { return started(false, Some("not_found")) };
-        // Held because the computer is hot: this card alone passes, for one round.
-        let queue_block = self.core.shared.borrow().floor_block_now.clone();
-        if self.heat_held(queue_block.as_deref()) {
-            self.core.shared.borrow_mut().heat_gate.allow(task_id);
-            self.tick(project_id).await;
-            self.core.shared.borrow_mut().heat_gate.revoke(task_id);
-            let runs = self.read_card(task_id, project_id).is_some_and(|c| c.status() == "in_progress");
-            return if runs { started(true, None) } else { started(false, Some("start_rejected")) };
-        }
         let in_flight = self.core.in_flight.borrow().contains_key(task_id);
         if task.status() == "in_progress" && in_flight {
             return if self.queue.memory_start.borrow().admitted.contains(task_id) { started(true, None) } else { started(false, Some("not_memory_queued")) };

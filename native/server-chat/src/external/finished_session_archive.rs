@@ -1,42 +1,17 @@
-//! `server/services/finished-session-archive.ts`: a chat whose close verdict says
-//! it is done, and has been quiet since, gets archived.
+//! `server/services/finished-session-archive.ts`: a chat that said it is done,
+//! and has been quiet since, gets archived. Whether it said so, and whether
+//! anything is still pending, is its close verdict (`close_state`).
 
 use std::collections::HashSet;
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, Connection};
 
-use super::util::{is_js_space, js_trim, parse_iso_ms, JS_WS};
+use super::util::{is_js_space, js_trim, parse_iso_ms};
 use crate::ports::ToolDetails;
 
 /// How long a finished chat must sit untouched.
 pub const FINISHED_IDLE_MS: i64 = 30 * 60_000;
-
-/// Used while the install has not written its own list.
-pub const DEFAULT_FINISHED_PHRASES: [&str; 2] = ["you can close this", "puoi chiuderla"]; // allow-italian: a phrase chats really end with
-
-/// One phrase per line or comma separated, lowercase.
-pub fn parse_phrases(raw: Option<&str>) -> Vec<String> {
-    raw.unwrap_or("").split(['\n', ',']).map(|p| js_trim(p).to_lowercase()).filter(|p| !p.is_empty()).collect()
-}
-
-/// Lowercase, no code, one space between words, one "\n" between lines.
-pub fn normalize_message(text: &str) -> String {
-    let patterns = [
-        (r"```(?s:.*?)(?:```|\z)".to_string(), "\n"),
-        (r"`[^`\n]*`".to_string(), " "),
-        (r"(?-u:\b)https?://(?:[^\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}])+".to_string(), " "),
-        (r"[ \t]+".to_string(), " "),
-        (format!(r" ?\n{JS_WS}*"), "\n"),
-    ];
-    let mut out = text.to_lowercase();
-    for (pattern, with) in patterns {
-        if let Ok(re) = regex::Regex::new(&pattern) {
-            out = re.replace_all(&out, with).into_owned();
-        }
-    }
-    js_trim(&out).to_string()
-}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,8 +22,8 @@ pub struct FinishedCandidate {
     pub last_at: String,
 }
 
-/// The topics to archive now: the close verdict calls the chat archivable, its
-/// last word is an assistant one and it is old enough.
+/// The topics to archive now: the last word is an assistant one, the verdict
+/// lets the automatic archive take the chat, and it is old enough.
 pub fn pick_finished(candidates: &[FinishedCandidate], archivable: &HashSet<String>, now: i64, idle_ms: i64) -> Vec<String> {
     candidates
         .iter()
@@ -129,15 +104,20 @@ pub fn has_open_todos(db: &Connection, session_key: &str, details: &dyn ToolDeta
             .is_some_and(|items| items.iter().any(|i| i.get("status").and_then(Value::as_str) != Some("completed"))))
 }
 
-/// One pass; returns the ids archived. A failure on one topic never stops the others.
+/// One pass; returns the ids archived. A failure on one topic never stops the
+/// others. No phrases (`off`) switches the whole sweep off, declared chats included.
 pub fn sweep_finished_sessions(
     db: &Connection,
+    phrases: &[String],
     archivable: &HashSet<String>,
     now: i64,
     is_live: &dyn Fn(&str) -> bool,
     archive: &dyn Fn(&str) -> Result<(), String>,
     log: &dyn Fn(String),
 ) -> rusqlite::Result<Vec<String>> {
+    if phrases.is_empty() {
+        return Ok(Vec::new());
+    }
     let candidates = last_assistant_messages(db)?;
     let picked: HashSet<String> = pick_finished(&candidates, archivable, now, FINISHED_IDLE_MS).into_iter().collect();
     let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key)).map(|c| &c.topic_id).collect();

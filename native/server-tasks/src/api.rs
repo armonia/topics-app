@@ -818,12 +818,26 @@ fn machine_noun() -> &'static str {
     }
 }
 
-/// The card says which machine is full (`withMachine`).
+/// The card says which machine is full, or that the heat holds it (`namedBlock`).
 pub(crate) fn with_machine(mut block: Value) -> Value {
     if block["reason"].as_str() == Some(machine_hot_reason().as_str()) {
         block["heat"] = true.into();
-    } else if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
+    }
+    if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
         block["machine"] = machine_noun().into();
     }
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers TURN-CEILING-05
+    #[test]
+    fn a_card_held_by_the_heat_says_so_and_a_full_machine_is_named() {
+        let named = |reason: String| with_machine(serde_json::json!({ "kind": "pressure", "reason": reason }));
+        assert_eq!((&named(machine_hot_reason())["heat"], &named(machine_hot_reason())["machine"]), (&Value::Bool(true), &Value::Null));
+        assert_eq!((&named(machine_turns_full_reason())["machine"], &named(machine_turns_full_reason())["heat"]), (&machine_noun().into(), &Value::Null));
+    }
 }

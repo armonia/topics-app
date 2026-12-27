@@ -38,10 +38,15 @@ pub enum StayLocalVerdict {
     Drop,
 }
 
+/// The word of this Mac's own features the text names (`stayLocalMatch`, after the paths).
+pub fn mac_only_word(text: &str) -> Option<String> {
+    MAC_ONLY_WORK.as_ref()?.find(text).map(|m| m.as_str().to_string())
+}
+
 /// `names_mac_only_paths` is the dispatcher's own test on the text.
 pub fn classify_stay_local(text: &str, description: &str, names_mac_only_paths: bool) -> StayLocalVerdict {
     let haystack = format!("{text}\n{description}");
-    if names_mac_only_paths || MAC_ONLY_WORK.as_ref().is_some_and(|r| r.is_match(&haystack)) {
+    if names_mac_only_paths || mac_only_word(&haystack).is_some() {
         StayLocalVerdict::Keep
     } else {
         StayLocalVerdict::Drop

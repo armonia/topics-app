@@ -145,8 +145,6 @@ pub struct ChromiumEngine {
     inner: Mutex<Registry>,
     browser: tokio::sync::Mutex<Option<Arc<Launched>>>,
     launched: AtomicBool,
-    /// Why the last launch failed, and when; cleared by one that works.
-    launch_failure: Mutex<Option<(String, String)>>,
     next_viewer: AtomicU64,
     closed: AtomicBool,
     me: Weak<ChromiumEngine>,
@@ -425,7 +423,6 @@ impl ChromiumEngine {
             inner: Mutex::new(Registry { last_activity: now_ms(), ..Registry::default() }),
             browser: Default::default(),
             launched: AtomicBool::new(false),
-            launch_failure: Mutex::default(),
             next_viewer: AtomicU64::new(1),
             closed: AtomicBool::new(false),
             me: me.clone(),
@@ -458,19 +455,7 @@ impl ChromiumEngine {
 
     // ── Browser ──
 
-    /// `browserEngineLastLaunchFailure`: the message and its ISO time.
-    pub fn last_launch_failure(&self) -> Option<(String, String)> {
-        lock(&self.launch_failure).clone()
-    }
-
     async fn ensure_browser(&self) -> EngineResult<Arc<Launched>> {
-        let launched = self.launch_browser().await;
-        let failure = launched.as_ref().err().map(|e| (e.to_string(), topics_server_core::js::iso_time(now_ms() as i64)));
-        *lock(&self.launch_failure) = failure;
-        launched
-    }
-
-    async fn launch_browser(&self) -> EngineResult<Arc<Launched>> {
         let mut slot = self.browser.lock().await;
         if let Some(b) = slot.as_ref().filter(|b| b.is_connected()) {
             return Ok(b.clone());
@@ -818,7 +803,8 @@ impl ChromiumEngine {
                     data.request_done(id, Some(status), None);
                 }
                 let url = p.pointer("/request/url").and_then(Value::as_str).unwrap_or("");
-                if !url.starts_with("data:") {
+                // Chromium asks for the icon by itself: Playwright, which Bun reads, hides it.
+                if !url.starts_with("data:") && !url.ends_with("/favicon.ico") {
                     let method = p.pointer("/request/method").and_then(Value::as_str).unwrap_or("GET");
                     data.request_started(id, method, url, &resource_type(p["type"].as_str().unwrap_or("other")));
                 }

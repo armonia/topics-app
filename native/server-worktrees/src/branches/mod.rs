@@ -22,7 +22,7 @@ mod work_probe;
 pub use base_ref::*;
 pub use custody::{custody_ref_name, guard_branch_delete, worktree_has_uncommitted, BranchCustody, CUSTODY_REF_PREFIX};
 pub use finished::*;
-pub use integration::integration_branch;
+pub use integration::{integration_branch, landed_ref};
 pub use inventory::*;
 pub(crate) use merged_pr_files::short;
 pub use merged_pr_files::{check_merged_pr, difference_note, MergedBranchReader, MergedPrDifference, MergedPrVerdict, MergedPull};

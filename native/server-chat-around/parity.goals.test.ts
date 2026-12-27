@@ -205,6 +205,7 @@ test("userRowMarks", async () => {
   const repeats = [{ kind: "goal-nudge", attempt: 2 }, { kind: "process-exit", processId: "p", wake: true }, { kind: "dispatched-envelope", commentIds: ["c"], wake: true }, { kind: "tool-budget-resume" }];
   const origins = [
     {}, { goalNudge: 2.7 }, { goalNudge: 0 }, { goalNudge: "2" }, { hookNudge: 1, toolBudgetResume: 3 },
+    { hookNudge: 1, hookAsker: { hook: "look-back.sh", endOfWork: true } }, { hookNudge: 1, hookAsker: { hook: "", endOfWork: "yes" } }, { hookAsker: { hook: "x" } },
     { dispatched: true }, { dispatched: true, commentIds: ["a", "", 3, "b"] }, { cardOutcome: true }, { dispatched: true, cardOutcome: true },
     { processExit: { processId: "p1", exitCode: 0, label: "build" } }, { processExit: { processId: "p1", exitCode: "1" } }, { processExit: { processId: "" } },
     { scheduledJob: { jobId: "j", runId: "r" } }, { scheduledJob: { jobId: "j" } },

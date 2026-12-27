@@ -122,8 +122,8 @@ async fn viewers_downloads_mirror_and_state() {
 
     // A download lands in the media folder and the viewers get its link.
     engine.click_selector("a", "#d", None).await.unwrap();
-    // The Intel Mac of the CI takes over ten times as long on this test as a Linux box.
-    let done = t.event_within(Duration::from_secs(30), |v| v["type"] == "download" && v["state"] != "started").await;
+    // The Intel Mac of the CI takes over ten times as long on this test as a Linux box: 30 s were not enough.
+    let done = t.event_within(Duration::from_secs(80), |v| v["type"] == "download" && v["state"] != "started").await;
     let done = done.unwrap_or_else(|| panic!("no finished download, seen: {:?}", t.seen.lock().unwrap().iter().filter(|v| v["type"] == "download").collect::<Vec<_>>()));
     assert_eq!(done["state"], "completed", "{done}");
     assert_eq!((done["filename"].as_str(), done["size"].as_u64()), (Some("rep ort.txt"), Some(5)));

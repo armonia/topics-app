@@ -654,6 +654,18 @@ impl HostPorts for Fake {
     fn capacity(&self) -> Option<Value> {
         self.machine().readings().capacity.clone()
     }
+    fn machine_hot(&self) -> Option<String> {
+        self.rule("machineHot", json!([])).and_then(|v| v.as_str().map(str::to_string))
+    }
+    fn release_place(&self, session_key: &str) {
+        self.rule("releasePlace", json!([session_key]));
+    }
+    fn machine_turns_full(&self) -> Option<String> {
+        self.rule("machineTurnsFull", json!([])).and_then(|v| v.as_str().map(str::to_string))
+    }
+    fn delivery_in_flight(&self, task_id: &str) -> bool {
+        self.rule("deliveryInFlight", json!([task_id])).is_some_and(|v| v == Value::Bool(true))
+    }
     fn checks_running(&self) -> Option<PortResult<u32>> {
         self.machine().readings().checks_running.map(Ok)
     }
