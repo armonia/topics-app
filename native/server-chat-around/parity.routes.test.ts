@@ -487,6 +487,9 @@ describe("live work", () => {
     { leanMessages: [{ id: "m1", role: "assistant", content: "  ", toolCalls: [{ name: "Read", args: {} }] }], summarize: "file.ts" },
     { leanMessages: [{ id: "m1", role: "assistant", content: "done", partial: true, toolCalls: [{ name: "Read" }] }], phase: "working" },
     { leanMessages: [{ id: "m1", role: "assistant", content: "", toolCalls: [] }], unreportedTurn: { at: 1 } },
+    // A command keeps its lines and travels up to 1024 characters; a blank one is summarized.
+    { cliChildren: [{ id: "c1", name: "n", tool: { name: "Bash", input: { command: `  cd /w\n${"echo step; ".repeat(120)}git push  ` } } }, { id: "c2", tool: { name: "Bash", input: { command: "   " } } }], summarize: "cut" },
+    { leanMessages: [{ id: "m1", role: "assistant", content: "", toolCalls: [{ name: "Bash", args: { command: "a\nb" } }] }] },
     { leanMessages: { __throw: "db" } }, { leanMessages: [] }, { leanMessages: [{ id: "m1", role: "assistant", content: "x" }], hydrate: { __throw: "bad" } },
   ];
   test("the strip and the children of every chat", async () => {

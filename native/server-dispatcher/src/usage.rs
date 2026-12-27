@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Value};
+use topics_server_shared::shared::shell_reading::read_shell;
 
 use crate::api::Task;
 use crate::core::parse_iso;
@@ -264,10 +265,7 @@ impl Engine {
 
     /// The running tool of a session as the card prints it.
     fn live_tool(self: &Rc<Self>, session_key: &str) -> Value {
-        let Some(activity) = self.ports.session_activity(session_key) else { return Value::Null };
-        let Some(name) = text(&activity, "name") else { return Value::Null };
-        let input = support::summarize_tool_input(name, activity.get("input").unwrap_or(&Value::Null));
-        json!({ "name": name, "input": input, "since": activity.get("since") })
+        self.ports.session_activity(session_key).map_or(Value::Null, |activity| live_tool_of(&activity))
     }
 
     fn broadcast_live_usage(self: &Rc<Self>) {
@@ -426,5 +424,36 @@ mod tests {
             assert!(calls.iter().any(|c| c[0] == "bookWork" && c[1]["taskId"] == "c1"));
             assert!(calls.iter().any(|c| c[0] == "stopForgottenWork" && c[1]["running"] == json!(["c1"])));
         });
+    }
+}
+
+fn live_tool_of(activity: &Value) -> Value {
+    let Some(name) = text(activity, "name") else { return Value::Null };
+    let given = activity.get("input").unwrap_or(&Value::Null);
+    let input = support::summarize_tool_input(name, given);
+    let mut tool = json!({ "name": name, "input": input, "since": activity.get("since") });
+    // The card says what the command does in words, and what counts in a chain is often past the cut line:
+    // read whole, here.
+    let command = given.get("command").and_then(Value::as_str).filter(|c| input.as_deref() != Some(*c));
+    if let Some(reading) = command.and_then(read_shell).and_then(|r| serde_json::to_value(r).ok()) {
+        put(&mut tool, "reading", Some(reading));
+    }
+    tool
+}
+
+#[cfg(test)]
+mod live_tool_tests {
+    use super::*;
+
+    #[test]
+    fn a_command_cut_for_the_card_is_read_whole() {
+        let command = format!("cd /w/app; {}git push origin topics/column", "echo step; ".repeat(80));
+        let cut = live_tool_of(&json!({ "name": "Bash", "input": { "command": command }, "since": 1 }));
+        assert_eq!(cut["reading"], json!({ "key": "push", "what": "topics/column" }));
+        assert_eq!(cut["since"], 1);
+        // Shown whole, the client reads it itself.
+        let whole = live_tool_of(&json!({ "name": "Bash", "input": { "command": "git status" }, "since": 1 }));
+        assert_eq!(whole, json!({ "name": "Bash", "input": "git status", "since": 1 }));
+        assert_eq!(live_tool_of(&json!({ "input": {} })), Value::Null);
     }
 }

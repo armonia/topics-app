@@ -4226,6 +4226,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]

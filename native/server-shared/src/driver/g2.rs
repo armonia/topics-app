@@ -108,6 +108,7 @@ fn dispatch(name: &str, args: &[Value]) -> Option<Result<Value, String>> {
         ("lean", "stripArgsText") => shared_ref(lean_tool_call::strip_args_text(arg(0))),
         ("lean", "leanToolCallForHistory") => shared_ref(lean_tool_call::lean_tool_call_for_history(arg(0))),
         ("lean", "leanMessagesForHistory") => shared_ref(lean_tool_call::lean_messages_for_history(items(0))),
+        ("shell", "readShell") => json!(shell_reading::read_shell(text(0))),
         ("detail", "parseToolCallDetail") => match tool_call_detail::parse_tool_call_detail(arg(0)) {
             Ok(data) => json!({ "ok": true, "data": data }),
             Err(error) => json!({ "ok": false, "error": error }),

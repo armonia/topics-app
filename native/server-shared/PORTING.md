@@ -1,6 +1,6 @@
 # server-shared: what was translated
 
-The 158 files of the `shared` entry of `openspec/changes/server-on-rust/ownership.json`.
+The 162 files of the `shared` entry of `openspec/changes/server-on-rust/ownership.json`.
 No file is dead code. 27181 lines of TypeScript, 22811 lines of Rust in the modules
 (ports, parity drivers and tests not counted). Exports only tests use (reset hooks) are not ported.
 
@@ -144,6 +144,10 @@ What waits for another card is declared in `src/ports/`.
 | `shared/relay-identita.ts` | `shared::relay_identita` | 89 | 82 | ported |
 | `shared/relay-ws.ts` | `shared::relay_ws` | 237 | 142 | ported |
 | `shared/screen-work.ts` | `shared::screen_work` | 25 | 24 | ported |
+| `shared/shell-act.ts` | `shared::shell_act` | 97 | 197 | ported |
+| `shared/shell-programs.ts` | `shared::shell_programs` | 215 | 405 | ported |
+| `shared/shell-reading.ts` | `shared::shell_reading` | 295 | 570 | ported |
+| `shared/shell-split.ts` | `shared::shell_split` | 118 | 234 | ported |
 | `shared/shortcuts.ts` | `shared::shortcuts` | 269 | 3 | left: only the client and `scripts/gen-shortcuts.ts` |
 | `shared/slash-invocation.ts` | `shared::slash_invocation` | 44 | 2 | left: only the client |
 | `shared/spec-duplicate-ids.ts` | `shared::spec_duplicate_ids` | 141 | 161 | ported |
