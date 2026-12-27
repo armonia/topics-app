@@ -270,4 +270,24 @@ mod tests {
         let (base, _) = hub(200, json!({ "ok": true }), Duration::from_secs(2)).await;
         assert_eq!(ask(&base, "codex", "two@example.test", Duration::from_millis(100)).await.1["code"], "unknown");
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_the_person_reaches_the_command() {
+        use tower::ServiceExt;
+        use topics_server_core::{Caller, Role};
+
+        let app = crate::wire::nodes::test_app("account-resets-person");
+        // No interface header and no signature: an agent's call. Refused before any hub is asked.
+        for (role, expected) in [(Role::Owner, "person_only"), (Role::Guest, "owner only")] {
+            let mut caller = Caller::unknown();
+            caller.role = Some(role);
+            let mut request = axum::http::Request::post("/api/account-resets/use")
+                .body(axum::body::Body::from(json!({ "provider": "codex", "account": "two@example.test" }).to_string()))
+                .unwrap();
+            request.extensions_mut().insert(caller);
+            let (status, body) = said(router(&app).with_state(app.ctx.clone()).oneshot(request).await.unwrap()).await;
+            assert_eq!(status, 403);
+            assert!(body["code"] == expected || body["error"] == expected, "{body}");
+        }
+    }
 }
