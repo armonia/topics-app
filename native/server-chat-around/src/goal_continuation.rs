@@ -367,6 +367,11 @@ impl GoalContinuation {
         }
     }
 
+    /// Is the goal of this chat waiting for background work?
+    pub fn is_waiting(&self, session: &str) -> bool {
+        self.state().deferred.contains_key(session)
+    }
+
     /// The person stopped the background work the goal was waiting for.
     pub fn stop_waiting(&self, session: &str) {
         let mut state = self.state();
