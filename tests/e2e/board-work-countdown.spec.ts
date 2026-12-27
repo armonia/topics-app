@@ -408,13 +408,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
         await openTopic(page, new RegExp(chatTopic.name));
         const strip = page.getByTestId("subagents-strip");
         await expect(strip).toBeVisible({ timeout: 15_000 });
-        // On the phone the row keeps the name and the time left: no line, no preview.
-        if (width < 768) {
-          await expect(strip.getByTestId("work-time-left")).toHaveAttribute("title", /^4 min di 12 min/);
-          await expect(strip.getByTestId("work-line")).toHaveCount(0);
-        } else {
-          await expect(strip.getByTestId("work-line")).toHaveAttribute("aria-label", /^4 min di 12 min/);
-        }
+        await expect(strip.getByTestId("work-line")).toHaveAttribute("aria-label", /^4 min di 12 min/);
         await expect(strip.getByTestId("context-share")).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/chat-subagents-${width}-${scheme}.png` });
         await deleteTopic(page.request, chatTopicId).catch(() => {});
