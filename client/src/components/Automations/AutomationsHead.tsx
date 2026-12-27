@@ -17,26 +17,19 @@ import { ArrowUpDown, CircleDashed, EyeOff, RefreshCw, TriangleAlert } from 'luc
 import { useLocale, useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { silentSources } from '../../lib/automationsHead';
+import { DataFreshness } from '../Shared/DataFreshness';
 import type { AutomationsData } from './useAutomationsData';
 import { providerName, tokenWords, type Clock } from './automationsUi';
 
 const PILL = 'inline-flex h-5.5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-app-border-subtle bg-app-inset px-2 text-mini tabular-nums text-app-text-secondary';
 
 /** How fresh the hub's answer is, and what each provider spent: the foot of the list. */
-export function HubState({ data, clock }: { data: AutomationsData; clock: Clock }) {
+export function HubState({ data }: { data: AutomationsData }) {
   const tr = useT();
-  const at = data.model?.checkedAt ?? data.readAt;
-  const fresh = data.readAt === null ? tr('auto.reading')
-    : data.hubDown ? tr('auto.readAt', { time: clock.time(data.readAt) })
-      : data.model?.stale && at !== null ? tr('auto.stale', { time: clock.time(at) })
-        : tr('auto.live', { time: clock.time(at ?? data.readAt) });
-  const amber = data.hubDown || !!data.model?.stale;
   return (
     <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="automations-hub-state">
-      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-mini tabular-nums ${amber ? WARNING_TEXT : 'text-app-text-muted'}`} data-testid="automations-freshness">
-        <span className={`h-1.5 w-1.5 rounded-full ${amber ? 'bg-amber-500' : 'bg-emerald-500 dark:bg-emerald-400'}`} />
-        {fresh}{data.model ? ` · ${tr('auto.verdict.runs', { n: data.model.runsToday })}` : ''}
-      </span>
+      <DataFreshness testId="automations-freshness" at={data.model?.checkedAt ?? data.readAt} stale={data.hubDown || !!data.model?.stale} />
+      {data.model && <span className="whitespace-nowrap text-mini tabular-nums text-app-text-secondary" data-testid="automations-runs-today">{tr('auto.verdict.runs', { n: data.model.runsToday })}</span>}
       {data.model && <Pills data={data} />}
     </div>
   );
