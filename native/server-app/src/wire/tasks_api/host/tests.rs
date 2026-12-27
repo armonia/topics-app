@@ -166,3 +166,48 @@ async fn a_live_card_is_cut_and_its_attempt_closed() {
     .await
     .expect("ports");
 }
+
+/// Bun: `del` with `toTrash`. A folder the Trash refuses stays, with its row.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_worktree_of_a_card_goes_to_the_trash_or_stays() {
+    let folder = Folder::new();
+    let env = Env { app: app(&folder) };
+    let (repo, trees, bin) = (folder.0.join("repo"), folder.0.join("trees"), folder.0.join("bin"));
+    for dir in [&repo, &trees, &bin] {
+        std::fs::create_dir_all(dir).expect("folder");
+    }
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]).args(args).current_dir(&repo).output().expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+    // The setting is refused under the temp folder; the variable is not.
+    std::env::set_var("TOPICS_WORKTREES_DIR", &trees);
+    let tree = trees.join("r/one");
+    git(&["worktree", "add", "-q", "-b", "topics/card", &tree.to_string_lossy()]);
+    let rows = format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p1','r','r','{}','x','x');
+         INSERT INTO worktrees (id, project_id, name, branch_name, mode, abs_path, status, created_at, updated_at) VALUES ('w1','p1','one','topics/card','branch','{}','ready','x','x');
+         INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','a','done','x','x');
+         INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1','t1',0,'w1','done','x');",
+        repo.display(),
+        tree.display()
+    );
+    env.app.ctx.db.write(move |db| db.execute_batch(&rows)).await.expect("rows");
+    let moved = bin.join("one");
+    let (at, into) = (tree.clone(), moved.clone());
+    tokio::task::spawn_blocking(move || {
+        let no: topics_server_worktrees::api::TrashDoor = Arc::new(|_| Err("full".into()));
+        let refused = super::card::delete_through(&env, "t1", Some(no)).expect_err("refused");
+        assert_eq!((refused.message.as_str(), at.exists()), ("Cestino: full", true));
+        let yes: topics_server_worktrees::api::TrashDoor = Arc::new(move |path| std::fs::rename(path, &into).map_err(|e| e.to_string()));
+        assert_eq!(super::card::delete_through(&env, "t1", Some(yes)).expect("moved"), json!(true));
+        assert!(!at.exists());
+    })
+    .await
+    .expect("done");
+    assert!(moved.join(".git").exists());
+    assert_eq!(git(&["branch", "--list", "topics/card"]), "");
+}

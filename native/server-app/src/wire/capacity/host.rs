@@ -13,7 +13,7 @@ use topics_server_metering::machine::governor::freezable_runs;
 use topics_server_review::checks::brakes::Brakes;
 use topics_server_tasks::side::cards::live_weight::CardLiveWeights;
 
-use super::{not_wired_once, PEAKS};
+use super::{not_wired_once, Peaks};
 use crate::App;
 
 const FLEET: &str = "server-metering::machine::fleet::Fleet";
@@ -100,14 +100,11 @@ impl CapacityMachine for Host {
     }
 
     fn recent_card_peaks_gb(&self) -> Result<Vec<f64>, PortError> {
-        not_wired_once(PEAKS);
-        Err(format!("not wired: {PEAKS}"))
+        Ok(self.app.services.get::<Peaks>().recent_gb())
     }
 
-    fn card_peak_gb(&self, _task_id: &str) -> Option<f64> {
-        // `None` is "never measured": the check weighs nothing in the queue line.
-        not_wired_once(PEAKS);
-        None
+    fn card_peak_gb(&self, task_id: &str) -> Option<f64> {
+        self.app.services.get::<Peaks>().peak_gb(task_id)
     }
 
     fn cpu_pct(&self, fallback: Option<f64>) -> Result<Option<f64>, PortError> {

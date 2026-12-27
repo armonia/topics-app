@@ -16,6 +16,7 @@
 mod defaults;
 mod heavy;
 mod host;
+mod peaks;
 mod rules;
 mod sources;
 pub(super) use sources::stage_mac_reading;
@@ -36,13 +37,12 @@ use crate::App;
 
 pub(crate) use defaults::BoardDispatchDefaults;
 pub(crate) use heavy::HeavySlots;
+#[cfg(test)]
+pub(crate) use peaks::ledger as peaks_ledger;
+pub(crate) use peaks::Peaks;
 pub(crate) use sources::ResourceBlock;
 use host::Host;
 use rules::Rules;
-
-/// `server-prompt` keeps the peaks in `CardPeaks<P>`, whose `P` only its wiring
-/// can name: nothing here can find it.
-const PEAKS: &str = "server-prompt::memory_gate::CardPeaks";
 
 /// The beat of `server/boot/governor.ts` that feeds the memory window.
 const MEMORY_BEAT: Duration = Duration::from_secs(10);
@@ -74,6 +74,7 @@ fn sample(reading: MemReading) -> MemSample {
 }
 
 pub fn install(app: &Arc<App>) {
+    peaks::install(app);
     let host = Host::new(app.clone());
     let meter = CapacityMeter::new(Arc::new(host.clone()), Arc::new(Rules));
     // `memSignal.latestAvailGB() ?? availableMemGB()`: the sample the server

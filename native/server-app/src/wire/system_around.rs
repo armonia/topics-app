@@ -48,6 +48,7 @@ pub use topics_server_system_around::security::services::{ModelTokens, OutboundC
 use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 
 use super::shared::SharedPorts;
+use crate::wire::chat_around::person::Person;
 use crate::App;
 
 mod bridge;
@@ -484,6 +485,9 @@ async fn billing_route(app: Arc<App>, method: Method, path: &str, headers: Heade
     match (method, path) {
         (Method::GET, "/api/billing") => Reply::json(config.public_state(&installation.id)),
         (Method::POST, "/api/billing/checkout") => {
+            if !Person::new(&app, &app.ctx).may_start_payment("POST", path, &headers, &body) {
+                return Reply::json_status(403, Person::only_body("starting the subscription payment"));
+            }
             let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
             let clear_port = std::env::var("TOPICS_TUNNEL_HTTP_PORT").ok().filter(|p| !p.is_empty());
             let clear = clear_port.is_some_and(|p| host.ends_with(&format!(":{p}")));
@@ -709,6 +713,9 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 #[path = "system_around/plan_tests.rs"]
 mod plan_tests;
+#[cfg(test)]
+#[path = "system_around/billing_tests.rs"]
+mod billing_tests;
 
 /// The socket the health probe of the pty bridge asks, `None` for the real one.
 pub(super) fn set_pty_bridge_socket(app: &App, path: Option<String>) {
