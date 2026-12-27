@@ -5,6 +5,7 @@ import { Bot, MessageSquarePlus, Pencil } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { STATUS_LABEL, isProjectlessId } from '../../lib/board';
 import type { TaskStatus } from '../../../../shared/board';
+import { projectNameFromId } from '../../../../shared/project-name';
 import { canGuestStart, guestStartRequest } from './guestStart';
 import { apiFetch } from '../../lib/shell/net';
 import { Spinner } from '../Shared/Spinner';
@@ -222,7 +223,7 @@ export function GuestCard({ task, onChanged }: {
             only screen where they were printed raw. Same two helpers the board
             card uses. */}
         <span>{STATUS_LABEL[task.status as TaskStatus] ?? task.status}</span>
-        {task.project_id && !isProjectlessId(task.project_id) && <span>· {task.project_id}</span>}
+        {task.project_id && !isProjectlessId(task.project_id) && projectNameFromId(task.project_id) && <span>· {projectNameFromId(task.project_id)}</span>}
         {/* WHAT YOU MAY DO, on the card it applies to. A single line at the
             bottom of the page cannot say it: two cards can be shared at two
             different levels, and the page-wide sentence was wrong for at

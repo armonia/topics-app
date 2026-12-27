@@ -336,6 +336,23 @@ pub fn restore_from_store(db: &Connection, ports: OutputPorts<'_>, message_id: &
     Ok(())
 }
 
+/// The window read: only the calls whose output is drawn by a closed row (`holds`)
+/// get their text back, and the wire then ships its beginning. A page without one
+/// costs no query.
+pub fn restore_session_answers(db: &Connection, ports: OutputPorts<'_>, message_id: &str, blocks: &mut [Value], holds: &dyn Fn(&Value) -> bool) -> Result<(), StoreError> {
+    let only: HashSet<String> = blocks
+        .iter()
+        .map(|block| &block["toolCall"])
+        .filter(|tc| tc.get("movedOutput").is_some() && holds(tc))
+        .filter_map(|tc| tc["id"].as_str().map(str::to_string))
+        .collect();
+    if !only.is_empty() {
+        let stored = read_tool_outputs(db, ports.codec, message_id)?;
+        restore_tool_outputs(blocks, &stored, Some(&only));
+    }
+    Ok(())
+}
+
 /// The same on the JSON text of a `blocks` column; unchanged when it carries no mark.
 pub fn restore_blocks_json(db: &Connection, ports: OutputPorts<'_>, message_id: &str, json: Option<String>) -> Result<Option<String>, StoreError> {
     let Some(text) = json.as_deref().filter(|t| t.contains(MOVED_OUTPUT_MARK)) else { return Ok(json) };
