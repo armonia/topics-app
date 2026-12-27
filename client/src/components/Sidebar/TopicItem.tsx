@@ -35,7 +35,7 @@ import { useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
-import { RowSubline } from './RowSubline';
+import { RowSecondLine } from './RowSecondLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { RowEnd } from './RowEnd';
 import type { TopicPagesChipState } from './TopicPagesNest';
@@ -556,7 +556,7 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : <RowSubline topicId={topic.id} state={state} asking={here} />}
+          : <RowSecondLine topicId={topic.id} state={state} asking={here} />}
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}

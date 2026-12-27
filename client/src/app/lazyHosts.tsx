@@ -30,7 +30,6 @@ export const InAppBanners = lazy(retryingNamed('InAppBanners', async () => {
   const { InAppBanners } = await import('../components/Notifications/InAppBanners');
   return { InAppBanners };
 }, 'InAppBanners'));
-// The boot wait of this server as primary: shown only while writes are held.
 export const PushEnrollPrompt = lazy(retryingNamed('PushEnrollPrompt', async () => {
   const { PushEnrollPrompt } = await import('../components/Notifications/PushEnrollPrompt');
   return { PushEnrollPrompt };
@@ -39,3 +38,20 @@ export const TopicContextMenu = lazy(retryingNamed('ContextMenu', async () => {
   const { ContextMenu } = await import('../components/Modals/ContextMenu');
   return { ContextMenu };
 }, 'ContextMenu'));
+
+/** The computer's notice and its words arrive with the first heat. */
+export const HeatNotice = lazy(retryingNamed('HeatNotice', async () => {
+  const { HeatNotice } = await import('../components/System/HeatNotice');
+  return { HeatNotice };
+}, 'HeatNotice'));
+
+/** The boot wait of this server as primary: shown only while writes are held. */
+export const PrimaryHoldNotice = lazy(retryingNamed('PrimaryHoldNotice', async () => {
+  const { PrimaryHoldNotice } = await import('../components/System/PrimaryHoldNotice');
+  return { PrimaryHoldNotice };
+}, 'PrimaryHoldNotice'));
+
+export const PlanNotice = lazy(retryingNamed('PlanNotice', async () => {
+  const { PlanNotice } = await import('../components/System/PlanNotice');
+  return { PlanNotice };
+}, 'PlanNotice'));

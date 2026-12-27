@@ -4,6 +4,8 @@ import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { noticeActions, useNotices } from '../../state/notices';
 import { Menu } from '../Shared/Menu';
 
+const { setLine, setPanel } = noticeActions;
+
 /**
  * THE ONE PLACE OF THE SYSTEM NOTICES: at the foot of the column, right over the
  * person's own button, outside the scroll. At rest there is nothing and no gap.
@@ -35,11 +37,11 @@ export function SystemNoticeBar({ floating = false }: { /** Over a list with no 
         onClick={() => noticeActions.setOpen(!open)}
         className="system-notice edge-lit"
       >
-        <span ref={noticeActions.setLine} className="contents" />
+        <span ref={setLine} className="contents" />
         {more > 0 && <span data-testid="system-notice-more" title={tr('notices.more', { n: more })} className="flex-none rounded-full bg-app-text/10 px-1.5 text-mini font-semibold tabular-nums">+{more}</span>}
       </button>
       <Menu open={open} anchorRef={anchorRef} onClose={() => noticeActions.setOpen(false)} role="dialog" width="list" testId="system-notice-panel" ariaLabel={tr('notices.title')}>
-        <div ref={noticeActions.setPanel} className="flex flex-col" />
+        <div ref={setPanel} className="flex flex-col" />
       </Menu>
     </>
   );

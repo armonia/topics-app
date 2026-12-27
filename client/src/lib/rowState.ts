@@ -37,6 +37,9 @@ export function rowState({ tier, working = false, asks = false, news = 0 }: RowS
   return tier === 'done' || news > 0 ? 'unread' : 'still';
 }
 
+/** The two states whose words take the place of the last message. */
+export const wantsPerson = (state: RowState): boolean => state === 'needs-you' || state === 'error';
+
 /** What a folded row says for the ones it hides. */
 export function mostUrgent(states: Iterable<RowState>): RowState {
   let best = URGENCY.length - 1;
