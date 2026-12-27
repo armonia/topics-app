@@ -1399,7 +1399,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         ) : <>{tier > 1 && shownDiff}{commands}</>}
       </PaneCommands>
       {/* Left: status panel */}
-      <div className="w-70 flex-shrink-0 border-r border-app-border flex flex-col overflow-hidden">
+      <div className="w-70 flex-shrink-0 rule-below-bar border-r border-app-border flex flex-col overflow-hidden">
         {/* Changed files list */}
         <div className="under-chrome-scroll flex-1 min-h-0 overflow-y-auto">
           <div className="space-y-1.5 px-3 py-2">
