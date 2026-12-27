@@ -12,6 +12,7 @@ import { RangeSelector } from './RangeSelector';
 import { Gauge } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Spinner } from '../Shared/Spinner';
+import { atTopAttrs } from '../../lib/doorSheet';
 import { TitleCommands } from '../Layout/TitleCommands';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadPeopleUsageBox, loadProjectUsagePanel } from '../../state/pane/panePreload';
@@ -103,7 +104,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // board's numbers in one compact box, then the two cards above.
   if (hubPresent) {
     return (
-      <div data-testid="dashboard-pane" className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
+      <div data-testid="dashboard-pane" {...atTopAttrs} className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
         {bodyReady && (
           <Suspense fallback={null}>
             <HubUsageSection kpis={kpis}>
@@ -127,7 +128,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // never moved. `useDashboard` seeds them from the local snapshot, so on a
   // return they are there on the first frame.
   return (
-    <div data-testid="dashboard-pane" className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
+    <div data-testid="dashboard-pane" {...atTopAttrs} className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
       <h1 className="sr-only">{tr('usage.open')}</h1>
       <TitleCommands className="flex flex-shrink-0 items-center justify-end gap-1.5 px-4 pt-3">
         {() => (

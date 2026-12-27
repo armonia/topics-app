@@ -5597,7 +5597,7 @@ details[open] > :not(summary) {
   /* The defaults: a plain scroller fades into its own edges. */
   .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column { --edge-t0: 0px; --edge-b0: 100%; }
   /* A door sheet's list at rest sits below its header: no top fade until it scrolls (lib/doorSheet atTopAttrs). */
-  .edge-fade[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
+  :is(.edge-fade, .scroll-under-chrome)[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
 
   /* The chat transcript rises under the pane's header (`.chat-under-chrome`):
    * hidden under the header row, so the title has nothing behind it, and the

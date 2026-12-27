@@ -114,14 +114,17 @@ test("the message being answered stays on one line at the top, and changes with 
         height: box.height,
         // A message of the person partly behind the line, with its body still readable below it.
         covered: rows.some((r) => r.top < box.bottom - 1 && r.bottom > box.bottom + 8),
+        // The message it quotes, still on screen: read twice. It comes only once that one is past the top of the window.
+        twice: rows.some((r) => r.bottom > list.getBoundingClientRect().top + 1 && r.bottom <= box.bottom),
       };
     }, { line: LINE, sel: '[data-testid="chat-message-list"]' });
     let state = await read();
     // WebKit may deliver the wheel after the call has returned: judged once the frame it moves is drawn.
-    if (state?.covered) { await wheel(page, 0); state = await read(); }
+    if (state?.covered || state?.twice) { await wheel(page, 0); state = await read(); }
     if (state) {
       seen.add(state.n!);
       expect(state.covered, `the line covers the message it should stand for (#${state.n})`).toBe(false);
+      expect(state.twice, `#${state.n} is read twice`).toBe(false);
       expect(state.height).toBeLessThanOrEqual(30);
     }
   }
@@ -130,7 +133,7 @@ test("the message being answered stays on one line at the top, and changes with 
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
-test("the chat goes on above the line, under the title bar, and a wheel over it moves it once", async ({ page, request }) => {
+test("the chat goes on above the line, behind the title bar, and a wheel over it moves it once", async ({ page, request }) => {
   const chat = await longChat(request, "Fatture di dicembre", 30);
   await openChat(page, chat.name);
   await wheelUntil(page, false);
