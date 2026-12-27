@@ -33,6 +33,8 @@
  * pannello non veniva da una richiesta nuova.
  */
 
+import { expireGoogleConfirm } from '../../shared/outbound-confirm';
+
 /** Una riga di tool letta dal JSON persistito: forma libera, per definizione. */
 export type RawToolCall = Record<string, unknown> | undefined | null;
 
@@ -70,6 +72,7 @@ export function finalizeOrphanTool(tc: RawToolCall, opts: OrphanSweepOptions = {
   // L'unico ramo che gira anche su una sessione viva.
   if (tc.status === 'awaiting_permission') return close(ORPHAN_ERRORS.permission);
   if (alive) return false;
+  if (expireGoogleConfirm(tc, now)) return true;
   // AN ANSWER NOBODY COLLECTED IS STILL THE PERSON'S ANSWER. A question answered
   // and still `running` (the answer sat in the in-memory buffer for a leg that
   // never came) was closed here as "interrupted" and the answer was lost with

@@ -312,7 +312,7 @@ function QuestionsForm({
           disabled={submitting}
         />
         <div className="flex flex-1 min-w-0 items-center gap-2">
-          <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
+          <div className="text-app-text">{tr(q.confirmation ? 'ask.confirm.other' : OTHER_LABEL_KEY)}</div>
           <textarea
             value={otherText[q.question] || ''}
             onChange={(e) => writeOther(q, e.target.value)}
