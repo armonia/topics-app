@@ -24,7 +24,7 @@ import { BrowserFavicon } from './BrowserFavicon';
 import { NewTabKeys, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
 import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
-import { NewTabWho, type WhoAnswers } from './NewTabWho';
+import { NewTabWho, picksOf, type WhoAnswers } from './NewTabWho';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
@@ -78,6 +78,11 @@ addCatalogue('en', NEW_TAB_EN);
 
 const ICON = 16;
 const SITES_MAX = 3;
+/** Choices of one or two words, side by side. */
+const WORDS = 'grid grid-cols-2 gap-x-1.5 @xl/newtab:grid-cols-3';
+/** The same three columns, but a name that does not fit takes the room it needs, or a line of
+ *  its own: cut short it is another site. Narrow, one a line. */
+const NAMES = 'flex flex-wrap gap-x-1.5 *:basis-full @xl/newtab:*:min-w-max @xl/newtab:*:basis-[calc(33.333%-0.25rem)]';
 const RESUME_MAX = 4;
 const SCRIPTS_MAX = 3;
 /** One box for all of them: five side by side weigh more than the field. */
@@ -160,7 +165,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentBox = useRef<HTMLDivElement>(null);
   /** Who answers the chat born from here, and how hard: for that chat alone, never the usual one. */
-  const [who, setWho] = useState<WhoAnswers>({ override: null, effort: null });
+  const [who, setWho] = useState<WhoAnswers>({});
   const openWho = useRef<(() => void) | null>(null);
   const openPicker = useRef<(() => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -244,7 +249,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const launch = (target: NewTabTarget) => {
     if (!seat) return;
     closeTabSheet();
-    void once(() => launchNewTab(target, seat));
+    // The one place every chat leaves from: what was chosen beside the field goes with it.
+    void once(() => launchNewTab(target.kind === 'chat' ? { ...target, picks: picksOf(who, projectPath) } : target, seat));
   };
   const navigate = (url: string) => { closeTabSheet(); setText(''); dropDraft(seatId); onNavigate(url); };
   const emit = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -647,7 +653,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     <NewTabOption
       key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} tall={isMobile} optionRef={row.key === 'create:agent' ? agentBox : undefined}
       forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)}
-      who={canConvert && row.key === whoOn && <NewTabWho value={who} onChange={setWho} projectPath={projectPath} openRef={openWho} />}
+      who={canConvert && row.key === whoOn && <NewTabWho value={who} onChange={setWho} projectPath={projectPath} openRef={openWho} fieldRef={inputRef} />}
     />
   );
   const heading = 'flex h-7 items-end px-2 pb-1 text-mini font-semibold text-app-text-muted';
@@ -663,11 +669,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       {list.map(option)}
     </div>
   );
-  /** A group of the empty page; one-word choices stand side by side, on the same row as any other. */
-  const part = (id: string, title: string, list: ReactNode, columns?: string) => (
+  /** A group of the empty page; short choices stand side by side, on the same row as any other. */
+  const part = (id: string, title: string, list: ReactNode, side?: string) => (
     <div role="group" aria-label={title} data-testid={`new-tab-${id}`}>
       <p className={heading}>{title}</p>
-      {columns ? <div className={`grid gap-x-1.5 @xl/newtab:grid-cols-3 ${columns}`}>{list}</div> : list}
+      {side ? <div className={side}>{list}</div> : list}
     </div>
   );
   /** The line of keys: what Enter does on the row chosen, and the two other keys. */
@@ -769,12 +775,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         {empty && (
           <div id={listId} role="listbox" aria-label={tr('newTab.results')} className={`flex flex-col gap-1 px-1.5 ${over ? '' : 'mt-2'}`} data-testid="new-tab-empty">
             {resume.length > 0 && part('resume', tr('newTab.resume'), resume.map(({ key, row }) => (row ? option(row) : <NewTabSpace key={key} tall={isMobile} />)))}
-            {create.length > 0 && part('create', tr('newTab.create'), create.map(option), 'grid-cols-2')}
+            {create.length > 0 && part('create', tr('newTab.create'), create.map(option), WORDS)}
             {agentsOpen && <NewTabAgentMenu anchorRef={agentBox} items={agentItems} label={tr('newTab.create.agent')} onClose={() => { setAgentsOpen(false); focusField(); }} />}
-            {toOpen.length > 0 && part('goto', tr('newTab.goto'), toOpen.map(option), 'grid-cols-2')}
+            {toOpen.length > 0 && part('goto', tr('newTab.goto'), toOpen.map(option), WORDS)}
             {scripts.length > 0 && part('scripts', tr('newTab.run'), scripts.map(option))}
-            {/* One a line where the pane is narrow: a name cut short is another site. */}
-            {topSites.length > 0 && part('sites', tr('newTab.sites'), topSites.map(option), 'grid-cols-1')}
+            {topSites.length > 0 && part('sites', tr('newTab.sites'), topSites.map(option), NAMES)}
           </div>
         )}
     </NewTabFrame>

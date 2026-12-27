@@ -56,7 +56,7 @@ export function NewTabFrame({ rootRef, listRef, testId, busy, over, tall, onPast
       <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col bg-app-bg @container/newtab" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
         <div className="flex-shrink-0 border-b border-app-border bg-surface contrast-more:border-app-text-muted">{line}{box}</div>
         <div className="popover-more flex min-h-0 flex-1 flex-col">
-          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1.5">{children}</div>
+          <div ref={listRef} data-testid="new-tab-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1.5">{children}</div>
         </div>
         {keys}
       </div>
