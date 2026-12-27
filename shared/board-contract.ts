@@ -1,5 +1,6 @@
 import type { GlobalDispatchCapExtras } from './dispatch-pressure';
 import { TaskStatus } from './board-base';
+import type { MessageParty } from './types';
 
 
 export const TASK_ACTION_ORIGINS = ['interface', 'mcp', 'api', 'system'] as const;
@@ -107,6 +108,12 @@ export interface TaskComment {
    */
   actorPersonName?: string | null;
   actorDeviceName?: string | null;
+  /**
+   * Resolved at READ time from `author` (`agent:<topicId>`), never stored: the
+   * session that wrote, with the name it has today. Absent when the signature
+   * names no chat of this machine: the reader is told the sender is unknown.
+   */
+  sender?: MessageParty;
 }
 
 /**

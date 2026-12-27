@@ -45,7 +45,7 @@ import {
   type MessaggioRelay, type Rifiutato, type RuoloSessione,
 } from "../../shared/relay-protocol";
 import {
-  creaPonte, macchinaSpenta, PERCORSO_PONTE, SID_PONTE, upgradeRifiutato,
+  creaPonte, isReplayable, macchinaSpenta, PERCORSO_PONTE, REPLAY_HEADER, SID_PONTE, upgradeRifiutato,
   WS_PONTE_GIU, WS_PONTE_RIPARTITO, type SocketPonte,
 } from "./ponte";
 
@@ -59,6 +59,13 @@ const MAX_GUEST_SOCKETS = 5;
 // open host look closed, turning remote access off entirely. `relay-client.ts`
 // compares against 1 for the same reason.
 const SOCKET_OPEN = 1;
+
+/** How long a replayable request waits for a dropped machine to come back.
+ *  The client reconnects after 1 s on the first attempt. */
+const REJOIN_WAIT_MS = 3_000;
+/** How long after a drop the machine still counts as "coming back". Past this
+ *  it is off, and saying so at once beats waiting for it. */
+const RECENT_DROP_MS = 10_000;
 
 /**
  * Il tag dei socket del PONTE, e quello che porta il loro nome.
@@ -135,7 +142,29 @@ interface Stato {
 }
 
 export class SessioneRelay {
-  constructor(private state: Stato) {}
+  // The runtime passes `env` as the second argument: `timing` is for tests.
+  constructor(
+    private state: Stato,
+    _env?: unknown,
+    private timing: { rejoinWaitMs?: number; silentWireMs?: number } = {},
+  ) {}
+
+  /** When the machine wire last dropped, and who is waiting for it to return.
+   *  Both only matter while a request is in flight, so eviction loses nothing. */
+  private droppedAt = 0;
+  private rejoinWaiters = new Set<() => void>();
+
+  private waitForMachine(): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.rejoinWaiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, this.timing.rejoinWaitMs ?? REJOIN_WAIT_MS);
+      this.rejoinWaiters.add(done);
+    });
+  }
 
   /**
    * Il capo ospite del PONTE, uno per istanza.
@@ -284,6 +313,7 @@ export class SessioneRelay {
     this.ponte = {
       gen: nuovaGenerazione(),
       capo: creaPonte({
+        ...(this.timing.silentWireMs !== undefined ? { silentWireMs: this.timing.silentWireMs } : {}),
         invia: (payload) => {
           // Si rilegge la macchina a ogni frame invece di tenersela: fra una
           // richiesta e l'altra può essere stata sostituita, e scrivere sulla
@@ -356,8 +386,13 @@ export class SessioneRelay {
     // giusto e qui sarebbe esattamente ciò che tiene fuori un browser.
     const ponte = url.pathname.match(PERCORSO_PONTE);
     if (ponte) {
-      const host = this.macchina();
-      if (!host) return macchinaSpenta();
+      // A player asks for its next slice during the second the machine takes
+      // to reconnect: that request waits instead of failing.
+      if (!this.macchina() && isReplayable(req)
+        && (req.headers.has(REPLAY_HEADER) || Date.now() - this.droppedAt < RECENT_DROP_MS)) {
+        await this.waitForMachine();
+      }
+      if (!this.macchina()) return macchinaSpenta();
       // Il percorso che la macchina rigioca è ciò che resta DOPO
       // l'installazione, con la query di chi ha chiesto attaccata intatta. Il
       // tratto d'ingresso serve solo a rimettere in piedi i rimandi relativi.
@@ -413,6 +448,7 @@ export class SessioneRelay {
       await this.state.storage.put(SHARE_REFS_KEY, []);
       this.state.acceptWebSocket(mio, [TAG_MACCHINA]);
       SessioneRelay.dilloA(mio, { t: "ready", v: RELAY_PROTOCOL_VERSION });
+      for (const wake of [...this.rejoinWaiters]) wake();
     } else {
       const host = this.state.getWebSockets(TAG_MACCHINA);
       if (host.length === 0) {
@@ -568,6 +604,13 @@ export class SessioneRelay {
     }
   }
 
+  /** A socket that fails with something other than a plain disconnect gets this
+   *  event and no `webSocketClose`: without it nothing fails what was waiting. */
+  async webSocketError(ws: WebSocket): Promise<void> {
+    try { ws.close(1011, "socket error"); } catch { /* already closed */ }
+    await this.webSocketClose(ws);
+  }
+
   async webSocketClose(ws: WebSocket, codice?: number, motivo?: string): Promise<void> {
     // Un socket del ponte porta il proprio codice fino alla macchina: senza,
     // da fuori rete ogni chiusura si leggerebbe uguale, e chi si riconnette non
@@ -629,6 +672,7 @@ export class SessioneRelay {
       if (this.state.getWebSockets(TAG_MACCHINA).some(
         (host) => host !== ws && host.readyState === SOCKET_OPEN,
       )) return;
+      this.droppedAt = Date.now();
       // Chi stava aspettando una risposta tradotta non l'avrà: meglio dirlo
       // adesso che lasciare girare una scheda del browser fino alla scadenza.
       this.scollegaPonte();

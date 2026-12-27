@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
+import { useSessionActivity, useSubjectLastActivity, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { minutesText } from '../../lib/minutesText';
@@ -25,7 +25,7 @@ import type { MeterWork } from '../../lib/meterReading';
 import { useSharedNow, useSharedNowSelect } from '../../state/useSharedNow';
 import { useSubjectWork } from '../../state/subjectWork';
 import { WorkMeter } from '../Board/WorkMeter';
-import { deriveSubjectTime, formatElapsedShort, formatElapsedCompact, WORK_ELAPSED_AFTER_MS } from '../../state/workLongevity';
+import { deriveSubjectTime, formatElapsedShort } from '../../state/workLongevity';
 import { useTopicPreview, usePreviewsSettled } from '../../state/topicPreviews';
 import type { WaitingOn } from '../../state/backgroundWork';
 import { agentsAtWorkText, useAgentsAtWorkBreakdown } from '../../state/childWork';
@@ -258,6 +258,7 @@ function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
   className?: string;
   timed: boolean;
 }) {
+  const tr = useT();
   const preview = useTopicPreview(topicId);
   const settled = usePreviewsSettled();
   // NIENTE DA DIRE ≠ NIENTE SPAZIO. Rendendo `null` il blocco nome+subline si
@@ -292,7 +293,9 @@ function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
         // E2E anchor: the preview text is the last message, so it cannot be found by string.
         data-testid="topic-preview"
       >
-        {preview.role === 'user' && <span className="opacity-70">Tu: </span>}
+        {preview.from
+          ? <span className="opacity-70" data-testid="topic-preview-from">{preview.from.kind === 'unknown' ? `${tr('sessionMessage.unknown')}: ` : tr('sessionMessage.fromName', { name: preview.from.name ?? tr(`sessionMessage.untitled.${preview.from.kind}`) })}</span>
+          : preview.role === 'user' && <span className="opacity-70">Tu: </span>}
         {preview.text}
       </span>
       {timed && <FinishedAgo topicId={topicId} />}
@@ -319,59 +322,6 @@ function FinishedAgoText({ at }: { at: number }) {
   // `leading-3`, the preview's own line box: the inherited 20px made the line
   // taller than the row holds, and the name above lost the top of its letters.
   return <span className="shrink-0 whitespace-pre leading-3" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
-}
-
-/**
- * ProjectElapsed — the same time voice, for a FOLDER.
- *
- * A project has no session of its own: its number is the roll-up, "the oldest
- * turn still running in here" (useProjectWorkStart). It exists for exactly the
- * case the child numbers cannot cover — the folder is CLOSED, so none of the
- * children that own a clock is on screen — which is why both call sites gate it
- * on the folder being collapsed, exactly like the project loader next to it.
- *
- * Only the LIVE branch: when nothing is running there is no aggregate worth a
- * digit (the sidebar row already carries its "agg. X fa" receipt), and a folder
- * that has been quiet for three days would just add noise to every tab.
- */
-export function ProjectElapsed({ projectPath, onFill, className = '' }: {
-  projectPath: string | undefined;
-  onFill?: boolean;
-  className?: string;
-}) {
-  // Gate BEFORE the clock: a quiet project must not
-  // subscribe to the shared tick just to render nothing every 10s.
-  const startedAt = useProjectWorkStart(projectPath);
-  if (!startedAt) return null;
-  return <ProjectElapsedTicking startedAt={startedAt} onFill={onFill} className={className} />;
-}
-
-function ProjectElapsedTicking({ startedAt, onFill, className = '' }: {
-  startedAt: number;
-  onFill?: boolean;
-  className?: string;
-}) {
-  const tr = useT();
-  const now = useSharedNow();
-  const ms = Math.max(0, now - startedAt);
-  // Same threshold as a tab: a turn that just started does not deserve a digit
-  // dancing on a narrow surface.
-  if (ms < WORK_ELAPSED_AFTER_MS) return null;
-  const label = formatElapsedCompact(ms);
-  if (!label) return null;
-  const tone = timeToneClass('live', onFill);
-  return (
-    <span
-      className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${
-        tone ?? (onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-faint/70')
-      } ${className}`}
-      data-time-voice="live"
-      data-testid="project-elapsed"
-      title={tr('activity.runningFor', { label, approx: '' })}
-    >
-      {label}
-    </span>
-  );
 }
 
 /**

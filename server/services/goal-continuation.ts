@@ -26,9 +26,12 @@
  * we wanted to do AFTER it.
  */
 
+import { internalRequest } from "../lib/abort-cause";
+import { parkWhenFull } from "../lib/turn-ceiling-door";
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
 import { hasOpenCardOf } from "../lib/open-cards-of-chat";
 import { prWaitState } from "../pr-waits/service";
+import { localWaitState } from "../local-waits/service";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import type { Topic } from "../types";
@@ -249,10 +252,14 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
   });
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
 
-  /** `wait_for_pr` is a database row, not work of a process: the loop reads it itself. */
-  const prWait = (sessionKey: string) => prWaitState(deps.db, sessionKey, new Date(now()));
+  /** `wait_for_pr` and `wait_for_local` are database rows, not work of a process: the loop reads them itself. */
+  const prWait = (sessionKey: string) => {
+    const at = new Date(now());
+    const states = [prWaitState(deps.db, sessionKey, at), localWaitState(deps.db, sessionKey, at)];
+    return states.includes("running") ? "running" : states.includes("wake-queued") ? "wake-queued" : "none";
+  };
 
-  /** A turn's background work, with the chat's open cards and pull request waits counted in. */
+  /** A turn's background work, with the chat's open cards and server-side waits counted in. */
   function withOwedWakes(turn: TurnEndInfo): TurnEndInfo {
     // A card still running is work that will wake the chat, like a task of its own.
     const info = hasOpenCardOf(deps.db, turn.topicId) ? { ...turn, backgroundWork: true, backgroundWakeOnly: false } : turn;
@@ -613,15 +620,14 @@ export function goalContinuationForChatRoute(deps: {
     // uses, because a turn cut by our tool budget IS a resume, not a goal;
     // `hookNudge` draws the line of the hook that asked for the turn.
     const marks = continuationMarkFields(mark, attempt);
-    // Deliberately NOT `internalRequest`: over the machine ceiling the route
-    // then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
+    // `parkWhenFull`: over the machine ceiling the route then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
     // finds it. Waiting in memory, a spent attempt left the goal mute for good.
     const resp = await route(
-      new Request(url, {
+      parkWhenFull(internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks, ...(goalId ? { goalId } : {}), ...(askedBy ? { hookAsker: askedBy } : {}) }),
-      }),
+      })),
       url, "/api/chat", "POST",
     );
     // Refused (a 409: a wake took the session while the judge thought) is not

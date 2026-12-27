@@ -32,7 +32,7 @@ const CONSUMPTION_EN: Dict = {
   'consumption.stop': 'Stop',
   'consumption.stopTitle': 'Stop {title}',
   'consumption.stopAskCard': 'Stop «{title}»? The turn ends and the card goes back to Backlog.',
-  'consumption.stopAskChat': 'Stop «{title}»? The running turn ends, the chat stays.',
+  'consumption.stopAskChat': 'Stop «{title}»? Its running turn ends, and so do its sub-agents. The chat stays.',
   'consumption.stopCancel': 'Cancel',
   'consumption.stopFailed': 'Did not stop: {why}',
   'consumption.procsCount': '{name} ×{n}',
@@ -105,6 +105,8 @@ const CONSUMPTION_EN: Dict = {
   'consumption.state.notHere': "Not in the Mac's total",
   'consumption.state.cloud': 'In the cloud',
   'consumption.state.pc': 'On the PC',
+  'task.usage.memoryShared': 'Memory, Topics services included',
+  'task.usage.cpuShared': 'Processor, Topics services included',
 };
 
 export default CONSUMPTION_EN;

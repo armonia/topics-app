@@ -103,9 +103,3 @@ export function boxUnderKeyboard(
 ): { w: number; h: number } {
   return keyboardUp && last.w === box.w && box.h < last.h ? { w: box.w, h: last.h } : box;
 }
-
-/** The on-screen keyboard is up: the threshold the app's own layout uses (useSidebarAndLayout). */
-export function onScreenKeyboardUp(): boolean {
-  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-  return !!vv && vv.height < window.innerHeight * 0.85;
-}

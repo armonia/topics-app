@@ -53,23 +53,28 @@ const REPO_ROOT = resolve(import.meta.dir, "..");
 type PwSuite = { file?: string; suites?: PwSuite[]; specs?: Array<{ file?: string }> };
 
 /** I file che il config di Playwright eseguirebbe ADESSO (tier compreso). */
-export function listSpecFiles(): string[] {
+export function listSpecFiles(root = REPO_ROOT): string[] {
   const raw = execFileSync("npx", ["playwright", "test", "--list", "--reporter=json"], {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const json = JSON.parse(raw) as { suites?: PwSuite[] };
+  return specFilesFromList(JSON.parse(raw) as { suites?: PwSuite[] });
+}
+
+/**
+ * The files of a `--list` report: the ROOT suite of each, never `spec.file`. That one is where
+ * `test()` is written, a helper when a spec calls a function that declares tests, and no project
+ * takes a helper: its shard line matched nothing and the run stayed green (PR #5902, 12 tests of
+ * phone-page.spec.ts). Anything listed that is still not a spec stops the plan for the same reason.
+ */
+export function specFilesFromList(report: { suites?: PwSuite[] }): string[] {
+  const hasTests = (s: PwSuite): boolean => !!s.specs?.length || !!s.suites?.some(hasTests);
   const files = new Set<string>();
-  const walk = (s: PwSuite) => {
-    for (const child of s.suites ?? []) walk(child);
-    for (const spec of s.specs ?? []) {
-      const f = spec.file ?? s.file;
-      if (f) files.add(f);
-    }
-  };
-  for (const s of json.suites ?? []) walk(s);
+  for (const s of report.suites ?? []) if (s.file && hasTests(s)) files.add(s.file);
+  const strays = [...files].filter((f) => !f.endsWith(".spec.ts"));
+  if (strays.length) throw new Error(`listed files that are not specs, no shard would run them: ${strays.join(", ")}`);
   return [...files].sort();
 }
 

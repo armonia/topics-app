@@ -4,6 +4,7 @@
  * against a fake door, proved again where the door is the one the boot builds.
  * @covers SCHED-05
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
@@ -82,7 +83,7 @@ async function endTurns(text: string, end: "end_turn" | "refusal" | "max_tokens"
 
 async function post(sessionKey: string, extra: Record<string, unknown>): Promise<void> {
   const url = new URL("http://topics.test/api/chat");
-  const resp = (await chat(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "go" }], ...extra }) }), url, url.pathname, "POST"))!;
+  const resp = (await chat(chatRequest(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "go" }], ...extra }) }), url, url.pathname, "POST"))!;
   expect(resp.status).toBe(200);
   resp.body?.cancel().catch(() => {});
   await endTurns("done");

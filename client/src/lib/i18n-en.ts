@@ -15,6 +15,7 @@
  * degraded state is one the app was always able to be in.
  */
 import type { Dict } from './i18n-types';
+import BOARD_SETTINGS_EN from './i18n-board-settings-en';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
@@ -427,11 +428,7 @@ const EN = {
   'activity.updatedAgo': '{label} ago',
   'activity.finishedAgo': 'Finished {label} ago',
 
-  'board.settings.oneCmdPerLine': '(one command per line)',
-  'board.settings.saveOnBlur': 'Saves when you leave the field (or ⌘↵).',
-  'board.settings.kickoffRules': 'Rules for the agents',
-  'board.settings.kickoffRulesHint': '(one per line)',
-  'board.settings.kickoffRulesTitle': 'Added to the instructions of every agent this board starts. Empty = only the generic ones.',
+  ...BOARD_SETTINGS_EN,
   'notice.dismiss': 'Dismiss the notice',
   'cobrowse.textSelect': 'Text selection · ⌥ to go back',
   'parked.checkedAt': 'Checked at {when}. The page was not loaded.',
@@ -477,10 +474,6 @@ const EN = {
   'ctxInspector.compact': 'Summarises the conversation history and frees room in the context',
   'ctxInspector.removeSource': 'Remove the source from the context',
   'woken.arrived': 'Landed while you were away: an answer from a background watch.',
-  'woken.arrivedFor': 'Landed: {what}',
-  'woken.monitorEvent': 'Monitor event: {what}',
-  'woken.monitorEnded': 'Monitor ended: {what} ({how})',
-  'woken.taskReport': 'Background task reported: {what}',
   'woken.commandEnded': 'Command ended: {what} (exit {code})',
   'woken.commandEndedUnknown': 'Command ended: {what} (exit code unknown)',
   'ripreso.banner': 'The server restarted and picked this up on its own: this is the redone answer.',
@@ -666,6 +659,7 @@ const EN = {
   'pair.screenOpen': 'Open the screen',
   'pair.requestsAccess': '{name} requests access',
   'pair.deny': 'Deny',
+  'pair.approveFailed': 'Approval failed: the device is not paired. Try again, or use the new code it shows.',
   'pair.choosePerson': 'Choose an existing person',
   'pair.createPerson': 'Create a new person',
   'pair.chooseExisting': 'Choose an existing person',
@@ -2088,8 +2082,6 @@ const EN = {
   'task.usage.model': 'Model',
   'task.usage.tokens': 'Tokens',
   'task.usage.memory': 'Memory',
-  'task.usage.memoryShared': 'Memory, Topics services included',
-  'task.usage.cpuShared': 'Processor, Topics services included',
   'task.usage.quota': 'Weekly quota',
   'task.usage.started': 'Started',
   'task.usage.speed': '{n} tokens per second',
@@ -2462,6 +2454,14 @@ const EN = {
   'chat.cachedHistory.notice': 'From the local copy: the server did not answer',
   'chat.cachedHistory.retry': 'Try again',
   'chat.noAnswer.detail': 'The connection may have dropped',
+  'chat.netError.reply': 'The reply was cut off: the connection dropped.',
+  'chat.netError.history': 'Conversation not loaded: the server did not answer.',
+  'chat.netError.edit': 'Edit not sent: the server did not answer.',
+  'chat.netError.regenerate': 'Reply not regenerated: the server did not answer.',
+  'chat.netError.delete': 'Message not deleted: the server did not answer.',
+  'chat.netError.switch': 'Branch not switched: the server did not answer.',
+  'chat.netError.answer': 'Answer to the question not delivered: the server did not answer.',
+  'chat.netError.retry': 'Retry',
   'chat.turnInterrupted': 'Response interrupted',
   'chat.turnInterrupted.retry': 'Retry',
   'chat.turnInterrupted.resuming': 'Resuming',
@@ -2800,7 +2800,13 @@ const EN = {
   'perf.rustGate.setting': 'Access check in Rust',
   'perf.rustGate.hint': 'Experimental. The Rust front server decides who may come in, in place of Bun. Applies from the next server start.',
   'perf.rustFront.setting': 'Rust front server',
-  'perf.rustFront.hint': 'Experimental. A Rust server answers in place of Bun, which keeps working behind it. Uses more memory. Applies from the next server start.',
+  'perf.rustFront.hint': 'Experimental, uses more memory. Applies from the next server start.',
+  'perf.rustFront.state': 'Experimental, uses more memory. Responding: {name}. Reason: {reason}. Applies from the next server start.',
+  'perf.rustFront.reason.off': 'Rust is off',
+  'perf.rustFront.reason.serving': 'it is in front, Bun works behind it',
+  'perf.rustFront.reason.notBuilt': 'the Rust program is missing',
+  'perf.rustFront.reason.notStarted': 'Rust did not start',
+  'perf.rustFront.reason.gaveUp': 'Rust did not stay up',
   'perf.ptyBridge.state': 'Responding: {name}. Reason: {reason}. {next}',
   'perf.ptyBridge.since': 'started {date}',
   'perf.ptyBridge.nextStart': 'Changes apply the next time the bridge starts.',

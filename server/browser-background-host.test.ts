@@ -231,3 +231,41 @@ describe("two desktop apps on one Mac", () => {
     expect(join({ backgroundHost: "card", clientId: "app-1" })).toBe(false);
   });
 });
+
+/** @covers NATDEL-07 */
+describe("a native page that exists is woken, never navigated", () => {
+  test("a page at rest after its turn is asked back before anything else happens", async () => {
+    const { registry, pages, ops } = setup({ restMaxMs: 60_000 });
+    await pages.ensure(CHAT);
+    pages.restSession(`session-${CHAT}`);
+    expect(registry.isDelegated(CHAT)).toBe(false);
+    expect(await pages.reclaim(CHAT)).toBe(true);
+    expect(registry.isDelegated(CHAT)).toBe(true);
+    expect(ops().slice(-1)).toEqual([`host ${CHAT}`]);
+    pages.release(CHAT);
+  });
+
+  test("a resting page that does not answer in time still counts as there", async () => {
+    const mute: string[] = [];
+    const { pages } = setup({ restMaxMs: 60_000, mute });
+    await pages.ensure(CHAT);
+    pages.restSession(`session-${CHAT}`);
+    mute.push(CHAT);
+    expect(await pages.reclaim(CHAT)).toBe(true);
+    pages.release(CHAT);
+  });
+
+  test("a pane that dropped is woken while its agent works", async () => {
+    const { registry, pages, ops } = setup({ background: false, working: () => true });
+    registry.register(CHAT, () => {}, "pane");
+    registry.drop(CHAT, "pane");
+    expect(await pages.reclaim(CHAT)).toBe(true);
+    expect(ops()).toEqual([`hold ${CHAT}`]);
+    registry.unregister(CHAT);
+  });
+
+  test("with no page anywhere there is nothing to protect", async () => {
+    expect(await setup({ connected: false }).pages.reclaim(CHAT)).toBe(false);
+    expect(await setup({ mute: [CHAT] }).pages.reclaim(CHAT)).toBe(false);
+  });
+});

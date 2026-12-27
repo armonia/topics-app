@@ -1,6 +1,7 @@
 /**
  * The first batch of API routers (topics, files, browser, terminal, auth, billing, ...) and the guest/identity wiring they share.
  */
+import { topicSheetUrl } from "../services/topic-browser-teardown";
 import { backgroundShellLink, createBackgroundPages, setBackgroundPages } from "../browser-background-host";
 import { nativeDelegateRegistry } from "../browser-native-delegate";
 import { findTaskTabOwner } from "../services/task-tab-persist";
@@ -16,6 +17,7 @@ import type { WSData } from "../types";
 import { createTopicsRouter, purgeTopicFromUiState, reopenDepsFor } from "../routes/topics";
 import { createOrchestratorSessionsRouter } from "../routes/orchestrator-sessions";
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";
@@ -115,7 +117,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const paneAttachedTo = (contextId: string): boolean => hasAttachedPane(browserWsClients.get(contextId));
 
   // Before any route can start a turn: self-started turns wait their place on the machine.
-  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame) });
+  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame), db: ctx.db });
 
   const topicsRouter = createTopicsRouter(ctx, browserService, paneAttachedTo, {
     hooks: defaultLifecycleHooks(),
@@ -129,24 +131,29 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // app of this Mac instead of the headless Chromium (browser-background-host.ts).
   const chatOfContext = (contextId: string) => resolveContextTopic(
     { db: ctx.db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
+  // A sub-agent's page goes to its parent's window (`filingChatOf`).
+  const windowOfChat = (topic: NonNullable<ReturnType<typeof chatOfContext>>) => filingChatOf(topic, (child) => {
+    const root = rootSessionKeyOf(ctx.db, child.sessionKey);
+    return root === child.sessionKey ? null : ctx.getTopicBySessionKey(root)?.id;
+  });
+  const sheetUrlOfChat = (contextId: string) => {
+    const topic = chatOfContext(contextId);
+    return topic ? topicSheetUrl(ctx.db, windowOfChat(topic), contextId) : null;
+  };
   const backgroundPages = createBackgroundPages({
     registry: nativeDelegateRegistry,
     link: backgroundShellLink,
     isBackground: (contextId) => [...(browserWsClients.get(contextId) ?? [])].some((ws) => ws.data._nativeDelegate && ws.data.backgroundHost),
     urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
       || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || sheetUrlOfChat(contextId)
       || chatOfContext(contextId)?.browserState?.url
       || "about:blank",
     hasPane: paneAttachedTo,
     chatOf: (contextId) => {
       const topic = chatOfContext(contextId);
       if (!topic || topic.archived) return null;
-      // A sub-agent's page goes to its parent's window (`filingChatOf`).
-      const windowTopicId = filingChatOf(topic, (child) => {
-        const root = rootSessionKeyOf(ctx.db, child.sessionKey);
-        return root === child.sessionKey ? null : ctx.getTopicBySessionKey(root)?.id;
-      });
-      return { windowTopicId, sessionKey: topic.sessionKey };
+      return { windowTopicId: windowOfChat(topic), sessionKey: topic.sessionKey };
     },
     isWorking: (sessionKey) => activeStreams.has(sessionKey),
     agentOf: (contextId) => {
@@ -563,6 +570,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
           purgeTopicFromUiState(ctx.db, ctx.broadcastToAll, id, (c) => browserService.destroyContext(c)),
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
+        cancelPendingAsk: (sk, why) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sk, why),
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);

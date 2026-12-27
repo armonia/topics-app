@@ -134,6 +134,8 @@ export interface SendMessageOptions {
   fastMode?: boolean;
   provider?: string;
   model?: string;
+  /** Retry: the words of the last message sent again, whoever wrote them. Words typed anew never say it. */
+  retry?: boolean;
   /**
    * La chiave con cui il server riconosce che questo invio è LO STESSO di prima.
    *

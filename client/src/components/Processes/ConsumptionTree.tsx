@@ -11,12 +11,13 @@
  * aborted as its own Stop does).
  */
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
+import { useDrawn } from '../../hooks/useOnScreen';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
@@ -32,6 +33,7 @@ import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useChildren } from '../../state/childWork';
 import { useSubjectWork } from '../../state/subjectWork';
 import { useSharedNowSelect } from '../../state/useSharedNow';
+import { Button } from '../../ui/primitives/Button';
 import { WorkCell } from '../Board/WorkMeter';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { SECTION, SECTION_HEAD } from './processesStyles';
@@ -117,10 +119,8 @@ function Bar({ row }: { row: TreeRow }) {
   );
 }
 
-const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] pointer-coarse:h-9 pointer-coarse:px-3';
-
-/** A command of the tree: in a row it follows the row's own tab stop. */
-const RowAction = (props: ComponentProps<'button'>) => <button type="button" className={ACTION} {...props} />;
+/** A finger needs a taller command than a row of the list. */
+const ACTION = 'pointer-coarse:h-9 pointer-coarse:px-3';
 
 function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
   row: TreeRow; active: boolean; subject: Subject; branch: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
@@ -179,9 +179,14 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{treeMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
-        <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
-          {show && <RowAction tabIndex={active ? 0 : -1} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></RowAction>}
-          {stop && <RowAction tabIndex={active ? 0 : -1} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</RowAction>}
+        // A press on a command is not a press on the row, which opens and closes it.
+        <span role="gridcell" onClick={(e) => e.stopPropagation()} className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
+          {show && (
+            <Button size="compact" icon={ArrowUpRight} tabIndex={active ? 0 : -1} className={ACTION} label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={show} testId="consumption-open">
+              <span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span>
+            </Button>
+          )}
+          {stop && <Button size="compact" icon={Square} tabIndex={active ? 0 : -1} className={ACTION} label={tr('consumption.stopTitle', { title })} onClick={() => onAsk(n.id)} testId="session-stop">{tr('consumption.stop')}</Button>}
         </span>
       )}
       {menu.menu}
@@ -213,9 +218,9 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
           {ask}
           {failure && <span role="alert" className={`block text-mini ${DANGER_TEXT}`} data-testid="session-stop-failed">{tr('consumption.stopFailed', { why: failure })}</span>}
         </span>
-        <RowAction disabled={busy} onClick={() => void stop()} data-testid="session-stop-confirm-yes">{tr('consumption.stop')}</RowAction>
+        <Button size="compact" className={ACTION} onClick={busy ? false : () => void stop()} testId="session-stop-confirm-yes">{tr('consumption.stop')}</Button>
         {/* The question is what one came for: the focus goes to the answer that changes nothing. */}
-        <RowAction autoFocus disabled={busy} onClick={onClose} data-testid="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</RowAction>
+        <Button size="compact" autoFocus className={ACTION} onClick={busy ? false : onClose} testId="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</Button>
       </div>
     </div>
   );
@@ -226,7 +231,8 @@ export type TreeFigures = { memMB: number | null } | null | undefined;
 
 export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (figures: TreeFigures) => void }) {
   const tr = useT();
-  const { state, dispatch, failing, read } = useConsumptionTree(session);
+  const [shown, surface] = useDrawn();
+  const { state, dispatch, failing, read } = useConsumptionTree(session, shown);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
   const answered = read || failing;
@@ -275,7 +281,7 @@ export function ConsumptionTree({ session = null, className = '', onFigures }: {
   const title = tr(session === null ? 'consumption.tree' : 'consumption.branch');
   const HeadIcon = session === null ? Monitor : Zap;
   return (
-    <section aria-label={title} className={`${SECTION} @container/consumption ${className}`} data-testid="consumption-tree">
+    <section ref={surface} aria-label={title} className={`${SECTION} @container/consumption ${className}`} data-testid="consumption-tree">
       <div className={SECTION_HEAD}>
         <HeadIcon size={15} className={`flex-none ${QUIET}`} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text-heading">{title}</span>

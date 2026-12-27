@@ -4778,43 +4778,38 @@ numero.
   conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
   nessuna riga esce dalla card del progetto
 
-### Requirement: LAYOUT-46 — Il nome del progetto vince la riga
+### Requirement: LAYOUT-44 — Only main writes screen baselines, and a PR declares the screens it changes
 
-Sulla riga di un progetto il nome SHALL leggersi intero finché c'è spazio da
-cedergli. SHALL cedere per prima la quota con i segni del programma esterno, poi
-l'ora; ciascuna SHALL esserci intera o non esserci, mai tagliata. SHALL restare
-sempre il tastino Board, le domande e i non letti. Ciò che ha ceduto SHALL
-leggersi nel suggerimento del nome e nel menu del progetto. Decide il CSS, senza
-misure in JavaScript, e al passaggio del puntatore il nome e il tastino NON SHALL
-spostarsi; né SHALL spostarsi quando un numero arriva o viene letto: il nome tiene
-sempre la larghezza di quando è acceso. I nomi letti ad alta voce della riga SHALL essere nella lingua dell'app.
+A pull request SHALL NOT commit files under `tests/visual/__screenshots__`: its `screens` job SHALL be red when it does. When its screens differ from the committed baselines, the job SHALL compare the branch with main rendered in the same job, and SHALL be green only if every screen that differs from main is declared in a `tests/visual/expected/*.txt` file added or changed by that pull request (or the pull request carries `aggiorna-screenshot`). The before, after and diff of the branch's change SHALL be posted on the pull request. After a merge the CI SHALL rewrite on main only the declared baselines, SHALL leave an undeclared one untouched with a red run. The `aggiorna-screenshot` label SHALL declare on main only the screens its own pull request changed, as recorded by that pull request's `screens` job (none when there is no record); accepting every screen SHALL take a manual run. It SHALL push to main directly only while the merge queue is empty; with groups in the queue it SHALL enter the baselines as a pull request from `visual-baselines/main` through that queue (when a token whose pull requests start CI is configured), and SHALL NOT open a second one while it is open. That pull request, authored by the refresh bot, is the only one allowed to commit baselines: its `screens` job SHALL be green only if it changes nothing but baselines and consumed declarations, and every committed picture is what the code draws.
 
-In coda a ogni riga (progetto, chat, terminale, pagina) SHALL esserci il conto e
-poi l'ora, con l'ora a filo destro; senza l'ora il conto SHALL prendere il suo
-posto. Sul telefono la coda SHALL avere una larghezza sola, così i comandi stanno
-in una colonna su tutte le righe. Un'età SHALL scriversi con lo spazio («5 min
-fa», «3 h fa»), da una funzione sola (`ageText`).
+#### Scenario: Two pull requests change the same screen
+- **GIVEN** two branches that change `visual-desktop/chat.png`, each with its own declaration file
+- **WHEN** they are merged one after the other
+- **THEN** git merges both without a conflict, and the refresh on main writes a baseline that carries both changes
 
-#### Scenario: sette nomi veri, a 256 e a 390 px
-- **GIVEN** sette progetti con quota, ora, una card in review e due non letti
-- **THEN** ogni nome è intero, e quota e ora sono ciascuna intera o assente
-- **AND** un nome corto le mostra entrambe
+#### Scenario: An undeclared change behind a stale baseline
+- **GIVEN** main already draws a screen differently from its committed baseline
+- **AND** a PR that changes another screen without declaring it
+- **WHEN** the `screens` job runs
+- **THEN** it is red and names only the screen the PR changed
 
-#### Scenario: il numero va e viene
-- **GIVEN** una riga di progetto col suo numero, e il nome in grassetto
-- **WHEN** la chat viene letta, o ne finisce un'altra
-- **THEN** nome e tastino Board restano dov'erano, al decimo di pixel
+#### Scenario: A branch behind nothing but stale baselines
+- **GIVEN** committed baselines older than main and a PR that changes no screen
+- **WHEN** the `screens` job runs
+- **THEN** it is green
 
-### Requirement: LAYOUT-44 — The CI regenerates only the screen baselines a PR declared
+#### Scenario: A labelled pull request beside an undeclared change
+- **GIVEN** a merged PR that changed `home.png` without declaring it, and a merged labelled PR that changed only `chat.png`
+- **WHEN** the refresh runs on main
+- **THEN** it rewrites `chat.png`, leaves `home.png` as it was and is red
 
-A card branch whose `screens` job is red for pixel differences SHALL have its baselines rewritten by the CI only when every changed screen is listed in `tests/visual/expected-changes.txt`. A changed screen outside the list SHALL leave `screens` red and every baseline untouched.
+#### Scenario: A busy merge queue
+- **GIVEN** merge groups in flight
+- **WHEN** the refresh has baselines to push
+- **THEN** nothing is pushed to main: the baselines enter the queue as a pull request and reach main when it merges
 
-#### Scenario: A diff outside the declared list
-- **GIVEN** a PR that declares `visual-phone/board.png` and also changes `visual-phone/chat.png`
-- **WHEN** the regeneration classifies the changed screens
-- **THEN** nothing is regenerated and `screens` stays red
+#### Scenario: A hand-made change in the baseline pull request
+- **GIVEN** a pull request from `visual-baselines/main` whose picture is not what the code draws, or that changes code
+- **WHEN** the `screens` job runs
+- **THEN** it is red
 
-#### Scenario: Only declared screens differ
-- **GIVEN** a PR that declares `visual-phone/board.png` and only that screen changes
-- **WHEN** the regeneration classifies the changed screens
-- **THEN** that baseline is rewritten, committed on the branch, and the comparison restarts

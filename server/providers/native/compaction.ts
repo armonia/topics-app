@@ -53,7 +53,7 @@ import { droppedNotice, recentUserWords } from "./compaction-user-words";
 import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
-import { pathFromImageCaption } from "./image-normalize";
+import { imagePlaceholder, isImagePlaceholder, wasSent } from "./image-views";
 import { headUnits, tailUnits } from "../../lib/code-points";
 
 /**
@@ -127,34 +127,6 @@ export const DROPPED = "[risultato rimosso per fare spazio: la conversazione era
 
 function hasImageBlock(blocks: unknown[]): boolean {
   return blocks.some((b) => (b as { type?: string })?.type === "image");
-}
-
-/**
- * What replaces a pruned image: the path `read_file` / `browser_screenshot`
- * already wrote into the sibling text block, pulled back out of `read_file`'s
- * own caption (`imageCaption`), or a generic notice when no path can be
- * recovered.
- */
-function pathFromCaption(text: string | undefined): string | undefined {
-  if (!text) return undefined;
-  const plain = pathFromImageCaption(text);
-  if (plain) return plain;
-  // `browser_screenshot inline:true` does not write a prose caption: its
-  // caption is the raw JSON the handler already produced (`{"path":...}`),
-  // which the regex above never matches. Without this branch the path was
-  // lost every time the block being pruned was exactly a screenshot.
-  try {
-    const parsed = JSON.parse(text) as { path?: unknown };
-    return typeof parsed.path === "string" ? parsed.path : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function imagePlaceholder(blocks: unknown[]): string {
-  const caption = blocks.find((b) => (b as { type?: string })?.type === "text") as { text?: string } | undefined;
-  const path = pathFromCaption(caption?.text);
-  return path ? `[immagine rimossa per fare spazio: ${path}]` : "[immagine rimossa per fare spazio]"; // allow-italian: testo che legge il modello, non UI
 }
 
 /**
@@ -556,7 +528,7 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
   const tail = messages.slice(-KEEP_RECENT); // la coda recente: intatta
   const middle = messages.slice(1, -KEEP_RECENT);
 
-  const lightened = middle.map((m) => {
+  const lightened = middle.map((m, mi) => {
     if (typeof m.content === "string") return m;
     const blocks = m.content.map((b): Block => {
       // Si svuota SOLO il contenuto dei risultati. Il blocco resta, con il suo
@@ -564,7 +536,8 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
       // fra ogni `tool_use` e il suo `tool_result`, e la richiesta verrebbe
       // rifiutata — un modo molto efficace di trasformare una compattazione in
       // un guasto.
-      if (b.type === "tool_result" && typeof b.content === "string" && b.content.length > DROPPED.length) {
+      // An image placeholder stays: it is short, and it is what counts the looks.
+      if (b.type === "tool_result" && typeof b.content === "string" && b.content.length > DROPPED.length && !isImagePlaceholder(b.content)) {
         return { ...b, content: DROPPED };
       }
       // AN IMAGE NEVER LEAVES ON ITS OWN, one prune at a time is not enough:
@@ -576,7 +549,7 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
       // the caption `read_file` / `browser_screenshot` already wrote alongside
       // it, so the model still knows WHAT was there even after the pixels go.
       if (b.type === "tool_result" && Array.isArray(b.content) && hasImageBlock(b.content)) {
-        return { ...b, content: imagePlaceholder(b.content) };
+        return { ...b, content: imagePlaceholder(b.content, wasSent(messages, mi + 1)) };
       }
       // THE ARGUMENTS WEIGH MORE THAN THE RESULTS, and this file never acted
       // like it until now.
@@ -742,7 +715,7 @@ function replaceImageBlocks(messages: AgentMessage[], targets: Set<string>): Age
     const blocks = m.content.map((b, bi): Block => {
       if (targets.has(`${mi}:${bi}`) && b.type === "tool_result" && Array.isArray(b.content) && hasImageBlock(b.content)) {
         touched = true;
-        return { ...b, content: imagePlaceholder(b.content) };
+        return { ...b, content: imagePlaceholder(b.content, wasSent(messages, mi)) };
       }
       return b;
     });

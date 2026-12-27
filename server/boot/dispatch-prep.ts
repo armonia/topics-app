@@ -40,6 +40,7 @@ import { startMailInbox } from "../mail/inbox/wiring";
 import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
 import { createPrWaits, ghPrReader } from "../pr-waits/service";
+import { createLocalWaits } from "../local-waits/service";
 import { recordSubjectNotice } from "../attention/owner-notices";
 import { noteExternalWaitChanged } from "../attention/external-waits";
 import { jobSubject } from "../../shared/attention";
@@ -253,6 +254,15 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   });
   late.prWaits = prWaits;
   if (!quietSkip("pull request waits")) prWaits.start();
+  // A chat that waits for a file, a process or a launchd job: same single wake, looked at on this machine (card e502d020).
+  const localWaits = createLocalWaits({
+    db: ctx.db, now: scheduleNow,
+    wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
+    chatOpen: (sessionKey) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sessionKey), sessionKey),
+    onChanged: (waitId) => { ctx.broadcastToAll({ type: "local-wait:changed", waitId }); late.closeStates?.schedule(); },
+  });
+  late.localWaits = localWaits;
+  if (!quietSkip("local waits")) localWaits.start();
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
   const mailRules = startMailRules({
     db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow, wakeChat: () => late.mailWakeChat,
@@ -730,7 +740,6 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     localMachineId: () => (localMachineId ??= ctx.machineStore.upsertLocal().id),
   });
 
-
   // ── La potatura dei worktree: il cablaggio ─────────────────────────────────
   // Built in this stage, ahead of `taskAutoMerge`, the preview manager and the dispatcher:
   // whatever it needs from them it reads through `late` inside a closure, so it is resolved
@@ -741,6 +750,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     db: ctx.db,
     reportDir: sweepReportDir(),
     trash: folderTrash(ctx.db),
+    landPending: (taskId) => ["queued", "running"].includes(landingQueue.status(taskId)?.phase ?? ""),
     // The e2e server never tells, so it never gets past the first round.
     announce: process.env.TOPICS_E2E === "1" ? undefined
       : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: usesSystemTrash() ? "system" : "topics", notify: recordSystemNotice }),
