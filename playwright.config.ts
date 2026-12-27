@@ -854,6 +854,7 @@ export default defineConfig({
         "**/window-title.spec.ts",
         // What passes under the title bar, and the scroll bar inset there: the desktop shell is WebKit.
         "**/top-bar-inline.spec.ts",
+        "**/bar-everywhere.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",
