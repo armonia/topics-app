@@ -167,6 +167,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         .map(|a| a.iter().filter_map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect())
         .unwrap_or_default();
     let matched_topic = port.topic_by_session_key(&session_key);
+    // A deleted chat stays deleted: a resend queued before must not open a turn for it.
+    if matched_topic.is_none() && port.chat_deleted(&session_key) {
+        return refuse(Answer::error(410, "this chat was deleted", "chat_deleted"));
+    }
     let topic = matched_topic.clone().unwrap_or(Value::Null);
     let topic_id = matched_topic.as_ref().map(|t| js::display_opt(t.get("id")));
     if let Some(worktree) = topic["worktreeId"].as_str().filter(|w| !w.is_empty()) {

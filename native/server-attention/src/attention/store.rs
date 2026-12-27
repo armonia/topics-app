@@ -1064,6 +1064,20 @@ impl AttentionStore {
         self.recompose(subject, LIVE)
     }
 
+    /// A subject deleted for good: seen and idle for every window, then its memory
+    /// goes too. The caller removes its row of `subject_attention`.
+    pub fn forget(&mut self, subject: &str) {
+        self.set_closed(subject, None, Some(true), None);
+        let Some(gone) = self.entries.at.remove(subject) else { return };
+        self.entries.list.remove(gone);
+        self.entries.at.values_mut().filter(|i| **i > gone).for_each(|i| *i -= 1);
+        if let Some(news) = &mut self.boot_news {
+            news.retain(|i| *i != gone);
+            news.iter_mut().filter(|i| **i > gone).for_each(|i| *i -= 1);
+        }
+        self.memory.retain(|row| row.subject != subject);
+    }
+
     /// The process of a subject is gone: its tasks go with it.
     pub fn process_ended(&mut self, subject: &str, end: &ProcessEnd) -> Value {
         let i = self.entry_of(subject);

@@ -12,6 +12,7 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(crate) mod approvals;
+mod deletion;
 mod sessions;
 mod topics;
 pub(crate) mod turn;
@@ -24,6 +25,7 @@ pub(super) fn effective_policy(db: &Connection, topic: &Value) -> Option<&'stati
 
 pub fn install(app: &Arc<App>) {
     approvals::install(app);
+    deletion::install(app);
     sessions::install(app);
     topics::install(app);
     turn::install(app);
@@ -32,6 +34,7 @@ pub fn install(app: &Arc<App>) {
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     Router::new()
         .merge(approvals::router(app))
+        .merge(deletion::router(app))
         .merge(sessions::router(app))
         .merge(topics::router(app))
         .merge(turn::router(app))

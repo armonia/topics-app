@@ -166,6 +166,12 @@ async fn session_row(Extension(app): Wired, Path(topic): Path<String>, body: Byt
         .write(move |db| {
             let session: Option<String> = db.query_row("SELECT session_key FROM topics WHERE id = ?1", [&topic], |r| r.get(0)).optional()?;
             let Some(session) = session else { return Ok(None) };
+            // The engine session the row came from: what a real turn records, and what names its transcript.
+            if let Some(claude) = body["claudeSessionId"].as_str().filter(|id| !id.is_empty()) {
+                let at = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+                let sql = "INSERT OR REPLACE INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)";
+                db.execute(sql, [session.as_str(), claude, &at])?;
+            }
             let role = if body["role"] == "user" { "user" } else { "assistant" };
             let blocks = body.get("blocks").filter(|b| b.as_array().is_some_and(|a| !a.is_empty()));
             let author = Author { person_id: None, device_id: None };

@@ -151,6 +151,10 @@ impl IntakePort for Ports {
         }
     }
 
+    fn chat_deleted(&self, session_key: &str) -> bool {
+        self.db("deleted chat", |db| Ok(topics_server_chat_api::deletion::is_deleted_chat(db, session_key))).unwrap_or(false)
+    }
+
     fn worktree_archived(&self, worktree_id: &str) -> bool {
         self.db("worktree", |db| {
             db.query_row("SELECT status FROM worktrees WHERE id = ?", [worktree_id], |r| r.get::<_, Option<String>>(0)).optional()

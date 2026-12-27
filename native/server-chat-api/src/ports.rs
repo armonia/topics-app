@@ -62,6 +62,10 @@ pub trait IntakePort {
     fn touch_topic_activity(&self, id: &str, updated_at: &str) -> Option<Value>;
     fn update_unread_count(&self, id: &str);
     fn worktree_archived(&self, worktree_id: &str) -> bool;
+    /// `isDeletedChat`: the chat of this session was deleted for good.
+    fn chat_deleted(&self, _session_key: &str) -> bool {
+        false
+    }
     fn running_task_owns_topic(&self, topic_id: &str) -> bool;
     fn is_global_orchestrator_topic(&self, topic_id: &str) -> bool;
     fn is_eligible_orchestrator_session(&self, key: &str) -> bool;
