@@ -705,7 +705,11 @@ export default defineConfig({
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         "**/chat-plain-reasoning-and-questions.spec.ts",
+        // The page a chat points at, from a phone: the phone is Safari.
+        "**/phone-page.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
+        "**/phone-clips-in-chat.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
@@ -956,6 +960,7 @@ export default defineConfig({
         // focus against the auto-opened sheet, sections, classification and
         // the note in the project folder. Read on the engine that ships.
         "**/newtab-arc.spec.ts",
+        "**/newtab-arc-focus.spec.ts",
         // The phone chrome feedback loop (05/10/2026, msg
         // 3862): reveal-on-scroll, two-level sheet, row geometry,
         // Search in the design system, waiting always alive, pencil. Readings

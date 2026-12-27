@@ -2,6 +2,16 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.174 — 2026-12-26
+
+### Correzioni
+- **ci** · two pull requests no longer meet on the lists every branch appends to (#5822)
+
+### Sotto il cofano
+- claude/card-15c7d14a-d620-utspzv (card 15c7d14a) (#5825)
+- claude/card-437c6c43-8ee7-t2jhrv (card 437c6c43) (#5775)
+- New tab: the page sits in the middle of its pane (#5891)
+
 ## 2.5.173 — 2026-12-26
 
 ### Correzioni
@@ -9,6 +19,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Stop warning "NOT merged" on branches their merged pull request holds (#5787)
+- claude/card-3a7436d2-dd9d (card 3a7436d2) (#5816)
+- Bundle budget: follow the measure on main, and hold the opening shell where it is (#5893)
+- a reply to the owner can be sent back before it leaves (#5802)
 
 ## 2.5.172 — 2026-12-26
 
