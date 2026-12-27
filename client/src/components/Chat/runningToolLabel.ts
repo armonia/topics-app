@@ -9,7 +9,8 @@ export function runningToolLabel(msg: Pick<ChatMessage, 'blocks' | 'toolCalls'>,
   if (calls.length === 0) calls.push(...(msg.toolCalls ?? []));
   for (let i = calls.length - 1; i >= 0; i--) {
     const call = calls[i]!;
-    if (call.status === 'running' || call.status === 'pending') return sayCall(tr, call.name, call.args);
+    // Not `pending`: that call is queued or still being written, and its own row says so.
+    if (call.status === 'running') return sayCall(tr, call.name, call.args);
   }
   return null;
 }

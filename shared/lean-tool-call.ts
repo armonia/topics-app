@@ -339,6 +339,23 @@ export const STRIP_FIELDS = ['output', 'content', 'result'] as const;
 export const WIRE_STRING_PREVIEW_CHARS = 512;
 
 /**
+ * How much of another session's answer travels with the page. The row that
+ * draws it shows three lines without a click (CHAT-AGENTMSG-03), and the answer
+ * of a foreground `spawn_agent` opens with up to 300 characters of heading.
+ */
+export const ANSWER_PREVIEW_CHARS = 1024;
+
+/**
+ * Does the `result` of this call hold the words of another session, or what
+ * became of a message sent to one (held, not sent)? That is the one output a
+ * CLOSED row draws, so it keeps its beginning on the wire.
+ */
+export function holdsSessionAnswer(tc: { detail?: unknown }): boolean {
+  const d = tc.detail as { type?: unknown; via?: unknown } | null | undefined;
+  return (d?.type === 'agent_message' && d.via !== undefined) || (d?.type === 'sub_agent' && d.via === 'spawn_agent');
+}
+
+/**
  * How deep the preview walk goes. The long strings sit at most a few levels
  * down: `args.edits[i].new_string` (MultiEdit) is depth 3, `detail.raw.args.x`
  * (an unknown tool) is depth 3, `detail.actions[i].summary` is depth 3. Six is
@@ -393,6 +410,7 @@ type StrippableToolCall = {
   argsBytes?: number;
   detail?: unknown;
   detailBytes?: number;
+  cutFields?: readonly string[];
   movedOutput?: MovedOutputMark;
 };
 
@@ -410,7 +428,8 @@ export type MovedOutputMark = { detail?: Record<string, number>; result?: number
 
 /**
  * `detail` as the history wire carries it: the three large text fields
- * replaced with `''`, every other string longer than the threshold cut to its
+ * replaced with `''` (another session's answer keeps its beginning, see
+ * `holdsSessionAnswer`), every other string longer than the threshold cut to its
  * preview, and the characters removed summed into `detailBytes` on the
  * toolCall (NOT inside detail — Zod would discard any unknown field there).
  *
@@ -431,7 +450,13 @@ export function stripDetailText<T extends StrippableToolCall>(tc: T): T {
   const rec = det as Record<string, unknown>;
   let bytes = 0;
   const newDet: Record<string, unknown> = {};
+  const answers = holdsSessionAnswer(tc);
   for (const [k, v] of Object.entries(rec)) {
+    if (answers && k === 'result' && typeof v === 'string' && v.length > 0) {
+      newDet[k] = v.slice(0, ANSWER_PREVIEW_CHARS);
+      bytes += Math.max(0, v.length - ANSWER_PREVIEW_CHARS);
+      continue;
+    }
     if ((STRIP_FIELDS as readonly string[]).includes(k) && typeof v === 'string' && v.length > 0) {
       bytes += v.length;
       newDet[k] = '';
@@ -504,8 +529,26 @@ export function stripArgsText<T extends StrippableToolCall>(tc: T): T {
  * One thing in those `args` IS read by the closed row: a Bash `description`,
  * its label. Rows stored before the shell detail carried that field have it
  * only in `args`, so it moves into `detail` before `args` go empty.
+ *
+ * A call that writes to another session is drawn as the message it is, with its
+ * first lines and the answer's in sight. Its `cutFields` name the texts that
+ * travel as their beginning: the counters add up every field, and the row has
+ * to offer «Show all» only on the text that has more to show.
  */
 export function leanToolCallForHistory<T extends StrippableToolCall>(tc: T): T {
+  const lean = leanCall(tc);
+  const d = tc.detail as Record<string, unknown> | null | undefined;
+  if (!d || (d.type !== 'agent_message' && !holdsSessionAnswer(tc))) return lean;
+  const cut = ['message', 'result'].filter((k) => d[k] !== (lean.detail as Record<string, unknown>)[k]);
+  if (d.type === 'agent_message') return cut.length ? { ...lean, cutFields: cut } as T : lean;
+  // The task given to a sub-agent is in its `args` alone.
+  const prompt = (tc.args as { prompt?: unknown } | undefined)?.prompt;
+  if (typeof prompt !== 'string') return lean;
+  if (prompt.length > WIRE_STRING_PREVIEW_CHARS) cut.push('prompt');
+  return { ...lean, args: { prompt: prompt.slice(0, WIRE_STRING_PREVIEW_CHARS) }, ...(cut.length ? { cutFields: cut } : {}) } as T;
+}
+
+function leanCall<T extends StrippableToolCall>(tc: T): T {
   const lean = stripArgsText(stripDetailText(tc));
   const d = lean.detail;
   if (d && typeof d === 'object' && typeof (d as { type?: unknown }).type === 'string'

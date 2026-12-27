@@ -21,7 +21,7 @@ export function createTasksShared(db: Database, opts: ServiceOpts) {
   const deliveryClaims = createSharedDeliveryClaims(db, opts, core);
   const children = createSharedChildren(db, core);
   const cardRead = createSharedCardRead(db, core);
-  const previews = createSharedPreviews(db, core, cardRead);
+  const previews = createSharedPreviews(db, core, cardRead, deliveryClaims);
   const taskMapping = createSharedTaskMapping(db, opts, core, previews, cardRead);
 
   const merged = { ...core, ...deliveryClaims, ...previews, ...children, ...cardRead, ...taskMapping };

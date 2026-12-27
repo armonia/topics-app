@@ -60,11 +60,11 @@ const SORGENTI = join(RADICE, "client", "src");
  */
 const CHROME_LEGITTIMO = new Map<string, string>([
   [
-    "client/src/App.tsx :: fixed inset-0 bg-black/50 z-40 sidebar-scrim",
+    "client/src/App.tsx :: fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) bg-black/50 z-40 sidebar-scrim",
     "velo della sidebar su mobile, sotto la sidebar stessa",
   ],
   [
-    "client/src/components/Project/ProjectSidebar.tsx :: fixed inset-0 bg-black/50 z-40 modal-backdrop-enter",
+    "client/src/components/Project/ProjectSidebar.tsx :: fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) bg-black/50 z-40 modal-backdrop-enter",
     "velo del drawer di progetto su mobile, sotto il drawer stesso",
   ],
 ]);
@@ -99,9 +99,9 @@ function corseDiClassi(testo: string): string[] {
   return testo.split(/['"`{}]/).map((c) => c.replace(/\s+/g, " ").trim());
 }
 
-/** Copre tutta la finestra: `fixed` + `inset-0` nella stessa corsa di classi. */
+/** Covers the whole window: `fixed` with `inset-0`, or with the two edges the on-screen keyboard leaves (KEYBOARD-01). */
 function eSuperficieASchermoIntero(corsa: string): boolean {
-  return /(?:^| )fixed(?: |$)/.test(corsa) && /(?:^| )inset-0(?: |$)/.test(corsa);
+  return /(?:^| )fixed(?: |$)/.test(corsa) && /(?:^| )(?:inset-0|inset-x-0 top-\(--visible-top\) bottom-\(--visible-bottom\))(?: |$)/.test(corsa);
 }
 
 /** Un piano scritto a mano: sia la scala Tailwind (`z-50`) sia l'arbitraria. */
@@ -172,6 +172,13 @@ describe("il piano di una superficie a schermo intero si dichiara, non si indovi
       testo: `<div className="fixed inset-0 z-50 flex items-center justify-center" />`,
     }];
     expect(scan(scala).colpevoli).toHaveLength(1);
+
+    // The same defect on a surface that ends at the on-screen keyboard.
+    const overKeyboard = [{
+      rel: "finto.tsx",
+      testo: `<div className="fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) z-50 flex" />`,
+    }];
+    expect(scan(overKeyboard).colpevoli).toHaveLength(1);
 
     // NON grida su ciò che è legittimo: uno z-index piccolo interno a un
     // componente, e una card ancorata a un angolo.

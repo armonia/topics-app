@@ -145,7 +145,7 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
   test.info().annotations.push({ type: "spec", description: "CHAT-TASK-CARD-01" });
   const stamp = Date.now();
 
-  // The reference: a chat with a `spawn_agent` card.
+  // The reference: a chat with a `spawn_agent` call.
   const refTopic = await createTopic(request, `Reference chat ${stamp}`);
   const refKey = await sessionKeyOf(request, refTopic.id);
   await seedMessage(request, {
@@ -173,7 +173,7 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
   });
 
   await resetPaneStore(request, [refTopic.id, cardTopic.id]);
-  await shootAt(page, refTopic.id, '[data-testid="spawn-agent-card"]', "sottoagente");
+  await shootAt(page, refTopic.id, '[data-testid="session-message"][data-direction="to"]', "sottoagente");
   await resetPaneStore(request, [cardTopic.id]);
   await shootAt(page, cardTopic.id, `[data-testid="task-tool-card"][data-task-id="${id}"]`, "card");
 });

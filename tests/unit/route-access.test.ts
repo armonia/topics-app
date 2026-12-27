@@ -1,12 +1,15 @@
 /**
  * Every route that writes says who may call it, in route-access.list.ts. The
  * routes are read off the sources (scripts/route-inventory.ts), of the Bun
- * server and of the Rust front, so a new one cannot arrive undeclared.
+ * server and of the Rust front, so a new one cannot arrive undeclared. The Rust
+ * server mounts Bun's routes in its crates: each write mounted there has to be
+ * one the list declares.
  *
  * @covers ROUTE-ACCESS-01
  */
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { inventoryOf } from "../../scripts/route-inventory";
 import { isIdentityExemptPath } from "../../server/lib/device-auth";
 import { isGuestAllowedMethod, isGuestAllowedPath } from "../../server/lib/grants";
@@ -93,5 +96,61 @@ describe("a route nobody declared turns the check red", () => {
 
   test("a route mounted on the Rust front", () => {
     expect(added("server-rs/src/fake.rs", `let r = Router::new().route("/api/fake", get(list).post(create));`)).toEqual(["POST /api/fake"]);
+  });
+});
+
+/** Mounted writes whose path the list holds in another shape. */
+const RUST_MOUNTS_DECLARED_ELSEWHERE = [
+  // INDIRECT_ACCESS: server/routes/agent-config.ts tests the four paths after one method guard.
+  "POST /api/agent-config/chat", "POST /api/agent-config/job", "POST /api/agent-config/persona", "POST /api/agent-config/route",
+  // Declared as `PATCH /api/mail-rules` and `DELETE /api/mail-rules`: the Bun router guards the prefix.
+  "DELETE /api/mail-rules/{id}", "PATCH /api/mail-rules/{id}",
+  // Declared verb by verb; mounted only when the server runs for a test (`test_surface.rs`, `enabled`).
+  "POST /api/test/tasks/{task_id}/{verb}",
+];
+
+/** What follows `from` up to the parenthesis that closes the call it is inside. */
+function handlersFrom(code: string, from: number): string {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    if (code[i] === "(") depth++;
+    if (code[i] === ")" && depth-- === 0) return code.slice(from, i);
+  }
+  return code.slice(from);
+}
+
+/**
+ * `<METHOD> <path>` of every `.route("…", post(…))` of a Rust source that no
+ * declared route answers to. `any(…)` and computed paths are not read: those
+ * doors are held by the contract (tests/contract), against Bun's.
+ */
+function undeclaredMounts(source: string): string[] {
+  const code = source.replace(/\/\/.*$/gm, "");
+  return [...code.matchAll(/\.route\s*\(\s*"([^"]*)"\s*,/g)].flatMap((mount) => {
+    const path = mount[1]!;
+    const sample = path.replace(/\{\*?\w+\}/g, "x");
+    return [...handlersFrom(code, mount.index + mount[0].length).matchAll(/\b(post|put|patch|delete)\s*\(/g)]
+      .map((m) => m[1]!.toUpperCase())
+      .filter((method) => !Object.keys(ROUTE_ACCESS).some((key) => {
+        const wanted = sampleRequest(key);
+        const pattern = key.slice(key.indexOf(" ") + 1);
+        if (!key.startsWith("ANY ") && !key.startsWith(`${method} `)) return false;
+        return pattern.startsWith("/^") ? new RegExp(pattern.slice(1, pattern.lastIndexOf("/"))).test(sample) : wanted.path === sample;
+      }))
+      .map((method) => `${method} ${path}`);
+  });
+}
+
+describe("the writes the Rust server mounts", () => {
+  test("each is one the list declares", () => {
+    const dirs = ["server-rs/src", ...readdirSync(join(ROOT, "native")).filter((n) => n.startsWith("server-")).map((n) => `native/${n}/src`)];
+    const sources = dirs.flatMap((dir) => (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+      .filter((n) => n.endsWith(".rs"))
+      .map((n) => readFileSync(join(ROOT, dir, n), "utf8")));
+    expect([...new Set(sources.flatMap(undeclaredMounts))].sort()).toEqual([...RUST_MOUNTS_DECLARED_ELSEWHERE].sort());
+  });
+
+  test("one nobody declared is named", () => {
+    expect(undeclaredMounts(`Router::new().route("/api/fake/{id}", get(read).delete(remove));`)).toEqual(["DELETE /api/fake/{id}"]);
   });
 });

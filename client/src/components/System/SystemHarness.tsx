@@ -17,6 +17,7 @@ import { useAgentRegistry } from '../../state/agentRegistry';
 import { HUB_CONTEXT_DOC, useHubDoc } from '../../state/hubDocs';
 import { contextView } from '../../lib/hubContext';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
+import { LinkButton } from '../../ui/primitives/Button';
 import { BTN } from '../Agents/AgentConfigPieces';
 import { harnessLayers, memoryIndexTokens, type PersonaWeights } from './harnessLayers';
 import { HarnessLayer } from './HarnessLayer';
@@ -68,7 +69,7 @@ export function SystemHarness() {
   if (!reg || !personas) return <p className="text-prose text-app-text-muted">{tr('system.reading')}</p>;
   const layers = harnessLayers(personas, tools, memory);
   const link = (label: string, go: () => void, id: string) => (
-    <button type="button" data-testid={`harness-where-link-${id}`} onClick={go} className="underline hover:text-primary">{label}</button>
+    <LinkButton testId={`harness-where-link-${id}`} onClick={go}>{label}</LinkButton>
   );
   const contradictions = reg.issues.filter((i) => i.type === 'source-contradiction');
   return (

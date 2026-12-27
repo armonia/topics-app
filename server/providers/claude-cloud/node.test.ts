@@ -1,12 +1,14 @@
 /**
  * @covers KANBAN-76
  * @covers KANBAN-77
+ * @covers KANBAN-CLOUD-ROUND-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
+import type { CloudAccountRotation } from "./accounts";
 import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
 import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "../../services/node-run-stall";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
@@ -38,7 +40,7 @@ beforeAll(() => {
 afterAll(() => { setCloudApiBase(null); rmSync(root, { recursive: true, force: true }); });
 
 /** The fake cloud: creates the session, and when the test says "work" pushes a branch to origin. */
-function fakeCloud() {
+function fakeCloud({ distinctIds = false } = {}) {
   const events: CloudEvent[] = [];
   let created: {
     session_context: { sources: Array<{ url: string; revision: string }>; outcomes: Array<{ git_info: { branches: string[] } }>; model: string };
@@ -51,7 +53,12 @@ function fakeCloud() {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (path === "/v1/environment_providers") return json({ environments: [{ environment_id: "env_x", kind: "anthropic_cloud", state: "active" }] });
-    if (path === "/v1/sessions" && init?.method === "POST") { created = JSON.parse(String(init.body)); creates.push("session_n"); return json({ id: "session_n" }); }
+    if (path === "/v1/sessions" && init?.method === "POST") {
+      created = JSON.parse(String(init.body));
+      const id = distinctIds && creates.length > 0 ? `session_n${creates.length + 1}` : "session_n";
+      creates.push(id);
+      return json({ id });
+    }
     if (init?.method === "POST") {
       const b = init.body ? JSON.parse(String(init.body)) : {};
       bodies.push(b);
@@ -511,6 +518,46 @@ describe("nodo cloud", () => {
     await b.createRun({ body: { ...body, originUrl: origin } });
     expect(cloud.creates).toEqual(["session_n", "session_n"]);
   });
+
+  // 27/12, card 5d46ee3e: the card went to the PC, was delivered there and sent back, and on its return the
+  // cloud handed over the session started before all that. The send-back text never reached an agent.
+  for (const login of ["single login", "rotation"] as const) {
+    test(`a restart, a delivery from another node and a send-back start a new session (${login})`, async () => {
+      const statePath = join(root, `state-sent-back-${login.replace(" ", "-")}`, "runs.json");
+      const cloud = fakeCloud({ distinctIds: true });
+      let clock = Date.parse("2026-12-26T22:04:00Z");
+      const rotation: CloudAccountRotation | undefined = login === "rotation"
+        ? { refresh: async () => {}, order: () => ["a"], rows: () => [], block: () => {} }
+        : undefined;
+      const client = () => createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath, now: () => clock, rotation });
+      const first = await client().createRun({ body: { ...body, originUrl: origin } });
+      // Restart; the PC delivers and the card is sent back before it comes to the cloud again.
+      clock = Date.parse("2026-12-27T02:54:29Z");
+      const second = await client().createRun({
+        body: { ...body, originUrl: origin, description: "SEND-BACK: add the missing test", roundAt: "2026-12-27T02:50:00Z" },
+      });
+
+      expect(second.runId).not.toBe(first.runId);
+      expect(cloud.posts).toContain(`/v1/sessions/${first.runId}/archive`);
+      expect(cloud.prompt()).toContain("SEND-BACK: add the missing test");
+      expect(Object.keys(JSON.parse(readFileSync(statePath, "utf8")))).toEqual([second.runId]);
+    });
+
+    test(`a restart after the send-back that started the session resumes it (${login})`, async () => {
+      const statePath = join(root, `state-same-round-${login.replace(" ", "-")}`, "runs.json");
+      const cloud = fakeCloud({ distinctIds: true });
+      const rotation: CloudAccountRotation | undefined = login === "rotation"
+        ? { refresh: async () => {}, order: () => ["a"], rows: () => [], block: () => {} }
+        : undefined;
+      const now = () => Date.parse("2026-12-27T03:00:00Z");
+      const client = () => createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath, now, rotation });
+      const launch = { body: { ...body, originUrl: origin, roundAt: "2026-12-27T02:50:00Z" } };
+      const first = await client().createRun(launch);
+      expect((await client().createRun(launch)).runId).toBe(first.runId);
+      expect(cloud.creates).toEqual(["session_n"]);
+      expect(cloud.posts).toEqual([]);
+    });
+  }
 
   // The lane that goes back to reading a run never calls `createRun`: 24/12, 18 sessions stayed «working» for ever.
   test("dopo un riavvio chi legge soltanto raccoglie la consegna finita nel frattempo", async () => {
