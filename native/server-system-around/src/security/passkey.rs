@@ -109,34 +109,52 @@ pub fn register_passkey(keys: &PersonKeys, input: &Value) -> Value {
     parse_passkey_registration(input).map_or_else(|refused| refused, |passkey| install_passkey(keys, &passkey))
 }
 
+/// One WebAuthn assertion, its binary fields base64url as they travel.
+pub struct Assertion<'a> {
+    pub credential_id: &'a str,
+    pub authenticator_data: &'a str,
+    pub client_data: &'a str,
+    pub signature: &'a str,
+}
+
+/// Did one of `passkeys` sign `challenge`, with the person present and verified,
+/// on the site it was registered for?
+pub fn assertion_is_signed(passkeys: &[Passkey], assertion: &Assertion, challenge: &[u8]) -> bool {
+    let check = || {
+        let Assertion { credential_id, authenticator_data, client_data, signature } = *assertion;
+        if ![credential_id, authenticator_data, client_data, signature].iter().all(|p| js::is_base64url(p)) {
+            return None;
+        }
+        let entry = passkeys.iter().find(|k| k.credential_id == credential_id)?;
+        let key = to_key(&entry.public_key)?;
+        let auth = js::base64_lenient(authenticator_data);
+        // rpIdHash (32), flags (1), signCount (4): user present and user verified.
+        if auth.len() < 37 || auth[..32] != Sha256::digest(&entry.rp_id)[..] || auth[32] & 0x05 != 0x05 {
+            return None;
+        }
+        let client = js::base64_lenient(client_data);
+        let data = json_of(client_data)?;
+        if data["type"] != "webauthn.get" || data["challenge"].as_str()? != URL_SAFE_NO_PAD.encode(challenge) {
+            return None;
+        }
+        if hostname(data["origin"].as_str()?)? != entry.rp_id {
+            return None;
+        }
+        let signature = Signature::from_der(&js::base64_lenient(signature)).ok()?;
+        let signed = [&auth[..], &Sha256::digest(&client)].concat();
+        key.verify(&signed, &signature).ok()
+    };
+    check().is_some()
+}
+
 /// A valid passkey signature over exactly this request; answers the nonce, which
 /// the caller spends.
 pub fn passkey_assertion_nonce(keys: &PersonKeys, header: &str, payload: &str, ts: f64, now_ms: f64) -> Option<String> {
     let parts: Vec<&str> = js::trim(header).split('.').collect();
-    let [ts_text, nonce, credential_id, auth_data, client_data, signature] = parts.as_slice() else { return None };
+    let [ts_text, nonce, credential_id, authenticator_data, client_data, signature] = parts.as_slice() else { return None };
     if js::trim(ts_text).parse::<f64>().ok()? != ts || (now_ms - ts).abs() > WINDOW_MS {
         return None;
     }
-    if ![credential_id, auth_data, client_data, signature].iter().all(|p| js::is_base64url(p)) {
-        return None;
-    }
-    let entry = read_passkeys(keys).into_iter().find(|k| k.credential_id == *credential_id)?;
-    let key = to_key(&entry.public_key)?;
-    let auth = js::base64_lenient(auth_data);
-    // rpIdHash (32), flags (1), signCount (4): user present and user verified.
-    if auth.len() < 37 || auth[..32] != Sha256::digest(&entry.rp_id)[..] || auth[32] & 0x05 != 0x05 {
-        return None;
-    }
-    let client = js::base64_lenient(client_data);
-    let data = json_of(client_data)?;
-    if data["type"] != "webauthn.get" || data["challenge"].as_str()? != URL_SAFE_NO_PAD.encode(Sha256::digest(payload)) {
-        return None;
-    }
-    if hostname(data["origin"].as_str()?)? != entry.rp_id {
-        return None;
-    }
-    let signature = Signature::from_der(&js::base64_lenient(signature)).ok()?;
-    let signed = [&auth[..], &Sha256::digest(&client)].concat();
-    key.verify(&signed, &signature).ok()?;
-    Some(nonce.to_string())
+    let assertion = Assertion { credential_id, authenticator_data, client_data, signature };
+    assertion_is_signed(&read_passkeys(keys), &assertion, &Sha256::digest(payload)).then(|| nonce.to_string())
 }

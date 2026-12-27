@@ -107,6 +107,10 @@ const RUST_MOUNTS_DECLARED_ELSEWHERE = [
   "DELETE /api/mail-rules/{id}", "PATCH /api/mail-rules/{id}",
   // Declared verb by verb; mounted only when the server runs for a test (`test_surface.rs`, `enabled`).
   "POST /api/test/tasks/{task_id}/{verb}",
+  // The server without Bun only (CHAT-RUN-06), no Bun route to declare them from:
+  // the person in the window that pressed Run; a guest and an agent are refused in the route.
+  "POST /api/sessions/{sessionKey}/command-runs/{runId}/confirm",
+  "POST /api/sessions/{sessionKey}/command-runs/{runId}/password",
 ];
 
 /** What follows `from` up to the parenthesis that closes the call it is inside. */

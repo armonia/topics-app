@@ -3,10 +3,15 @@
 // here: `topics-admin.swift` gives the flow those, the tests give it stand-ins.
 //
 // Wire, after the service has accepted the caller: it sends a frame C with 16
-// random bytes; the caller answers with those bytes, the working directory and
-// the command, each of the last two ended by a NUL. The service answers frames
-// of one type byte, a 4 byte big endian length and the data: A approved, R
-// refused, O output, X exit code.
+// random bytes; the caller answers with those bytes, who is to be asked
+// (`window` or `phone`), the working directory and the command, each of the last
+// three ended by a NUL. The service answers frames of one type byte, a 4 byte
+// big endian length and the data: A approved, R refused, O output, X exit code.
+//
+// For a phone there is no window: the service sends N with 16 random bytes and
+// waits for the credential id, the authenticator data, the client data and the
+// signature of a passkey, each ended by a NUL. It verifies them itself
+// (`passkey.swift`), for this one request only.
 
 #if canImport(Darwin)
 import Darwin
@@ -28,6 +33,11 @@ let windowLimit = windowRowLength * windowRows
 let refusalLine = "The confirmation window cannot show all of this command: open it in the terminal.\n"
 /// How long a caller has to send the whole request.
 let requestSeconds = 5.0
+/// How long a phone has to sign.
+let phoneSeconds = 60.0
+let assertionFieldLimit = 4096
+let lateLine = "Not confirmed within 60 seconds: nothing ran.\n"
+let unsignedLine = "The signature does not confirm this command: nothing ran.\n"
 
 func readAll(_ fd: Int32, _ count: Int, until deadline: Date? = nil) -> [UInt8]? {
     var data = [UInt8](repeating: 0, count: count)
@@ -158,6 +168,38 @@ func windowRequest(_ fd: Int32, withdrawn: @escaping () -> Void) -> String? {
     return shown
 }
 
+/// The passkeys that may confirm from a phone, and how long one is waited for.
+struct PhoneRules {
+    var passkeys: () -> [Passkey] = { [] }
+    var seconds = phoneSeconds
+}
+
+/// Asks the caller for a signature of this command and verifies it. The nonce
+/// lives in this call alone, so a signature counts once and for nothing else.
+private func phoneApproves(_ client: Int32, cwd: String, command: String, rules: PhoneRules) -> Bool {
+    var random = SystemRandomNumberGenerator()
+    let nonce = (0..<challengeLength).map { _ in UInt8.random(in: 0...255, using: &random) }
+    let deadline = Date(timeIntervalSinceNow: rules.seconds)
+    guard send(client, "N", nonce) else { return false }
+    var fields: [String] = []
+    while fields.count < 4 {
+        guard let field = readText(client, limit: assertionFieldLimit, until: deadline) else {
+            // Late, or the server hung up: then nobody reads this.
+            send(client, "O", Array(lateLine.utf8))
+            return false
+        }
+        fields.append(field)
+    }
+    let assertion = Assertion(credentialId: fields[0], authenticatorData: fields[1], clientData: fields[2], signature: fields[3])
+    guard deadline.timeIntervalSinceNow > 0,
+          assertionIsSigned(assertion, by: rules.passkeys(), challenge: adminChallenge(nonce: nonce, cwd: cwd, command: command))
+    else {
+        send(client, "O", Array(unsignedLine.utf8))
+        return false
+    }
+    return true
+}
+
 struct Request {
     let command: String
     let cwd: String
@@ -165,9 +207,10 @@ struct Request {
 
 /// Serves one connection up to the person's answer. `identify` names the process
 /// at the other end when it is the Topics server, `nil` for anybody else, who
-/// gets nothing: no byte and no window. `approve` shows the window.
+/// gets nothing: no byte and no window. `approve` shows the window, `rules` say
+/// which passkeys may confirm from a phone instead.
 /// Returns the request to run, or `nil`.
-func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (String) -> Bool) -> Request? {
+func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (String) -> Bool, rules: PhoneRules = PhoneRules()) -> Request? {
     guard let caller = identify(client) else { return nil }
     var random = SystemRandomNumberGenerator()
     let challenge = (0..<challengeLength).map { _ in UInt8.random(in: 0...255, using: &random) }
@@ -176,6 +219,7 @@ func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (St
     // Asked again once the challenge came back: whoever wrote it in advance and
     // then became the server, or passed the socket on, is not the same caller.
     guard readAll(client, challengeLength, until: deadline) == challenge, identify(client) == caller,
+          let asked = readText(client, limit: 16, until: deadline), asked == "window" || asked == "phone",
           let cwd = readText(client, limit: cwdLimit, until: deadline),
           let command = readText(client, limit: commandLimit, until: deadline)
     else { return nil }
@@ -189,7 +233,7 @@ func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (St
         send(client, "R")
         return nil
     }
-    guard approve(shown) else {
+    guard asked == "phone" ? phoneApproves(client, cwd: cwd, command: command, rules: rules) : approve(shown) else {
         send(client, "R")
         return nil
     }

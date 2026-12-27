@@ -11,6 +11,7 @@ import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { commandRunsApi, apiErrorCode, type PasswordPrompt } from '../../lib/api';
 import { useT } from '../../hooks/useT';
+import { isComposingKey } from '../../lib/isComposingKey';
 
 /** Is the person typing somewhere else? Then the field must not take the focus. */
 function typingElsewhere(): boolean {
@@ -69,7 +70,7 @@ export function CommandPasswordPrompt({ prompt, sessionKey, runId, onAnswered }:
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    if (e.nativeEvent.isComposing) return;
+    if (isComposingKey(e)) return;
     // Esc would otherwise reach the chat and stop the turn.
     e.preventDefault();
     e.stopPropagation();

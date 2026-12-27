@@ -23,6 +23,7 @@ import { useDisclosureToggle } from './transcriptDisclosure';
 import { DisclosureBody } from './DisclosureBody';
 import { StableToggleLabel } from './StableToggleLabel';
 import { CommandPasswordPrompt } from './CommandPasswordPrompt';
+import { CommandConfirmPrompt } from './CommandConfirmPrompt';
 
 /** A finished output longer than this shows its last lines and a «Show all». */
 const FINISHED_TAIL_LINES = 20;
@@ -120,7 +121,8 @@ export const CommandRunBlock = memo(function CommandRunBlock({ run, sessionKey, 
   const durationMs = runDurationMs(run, now);
   const duration = durationMs === null ? tr('run.durationUnknown') : formatRunDuration(durationMs);
   const prompt = running ? run.password : undefined;
-  const waiting = !running ? null : run.waitingMac ? 'run.waitingMac' : prompt || run.waitingPassword ? 'run.waitingPassword' : null;
+  const confirm = running ? run.confirm : undefined;
+  const waiting = !running ? null : run.waitingMac ? 'run.waitingMac' : confirm || run.waitingPhone ? 'run.waitingPhone' : prompt || run.waitingPassword ? 'run.waitingPassword' : null;
   const outcome = run.status === 'running' ? tr(waiting ?? 'run.running')
     : run.status === 'cancelled' ? tr(run.exitCode === null ? 'run.cancelled' : 'run.cancelledMac')
     : run.status === 'stopped' ? tr('run.stopped')
@@ -186,6 +188,9 @@ export const CommandRunBlock = memo(function CommandRunBlock({ run, sessionKey, 
       </div>
       {prompt && (
         <CommandPasswordPrompt prompt={prompt} sessionKey={sessionKey} runId={run.runId} onAnswered={() => refreshMessageRuns(sessionKey, messageId)} />
+      )}
+      {confirm && (
+        <CommandConfirmPrompt key={confirm.nonce} asked={confirm} command={run.command} sessionKey={sessionKey} runId={run.runId} onAnswered={() => refreshMessageRuns(sessionKey, messageId)} />
       )}
       {running && run.waitingPassword && (
         <div className="px-2.5 py-1 border-b border-white/5 text-mini text-gray-400" data-testid="command-run-password-elsewhere">{tr('pass.elsewhere')}</div>
