@@ -8,14 +8,26 @@ mod browser_dialogs;
 
 #[cfg(target_os = "macos")]
 fn main() {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
+    use objc2::runtime::{AnyClass, AnyObject, Sel};
+    use objc2::{msg_send, sel};
     use objc2_foundation::NSString;
+    use std::ffi::c_void;
     use std::time::Duration;
     use tauri::{LogicalPosition, LogicalSize, Manager, WebviewUrl};
 
     type Id = *mut AnyObject;
     const PANE: &str = "browserpane-check";
+
+    extern "C" {
+        fn class_getInstanceMethod(cls: *const AnyClass, name: Sel) -> *mut c_void;
+        fn method_setImplementation(method: *mut c_void, imp: *const c_void) -> *const c_void;
+    }
+
+    /// Stands in for `-[NSWorkspace iconForFile:]`. The image is never released:
+    /// a handful of them in a process that exits.
+    extern "C" fn blank_icon(_: Id, _: Sel, _: Id) -> Id {
+        unsafe { msg_send![objc2::class!(NSImage), new] }
+    }
 
     fn run(view: &tauri::Webview, script: &str) -> String {
         let (tx, rx) = std::sync::mpsc::channel::<String>();
@@ -90,37 +102,30 @@ fn main() {
     }
 
     // A stall must name its stage and fail the step: left alone it eats the whole
-    // job's time limit and prints nothing. Two limits, one after the other: the
-    // icon service has taken from 113 s to 330 s on a fresh CI runner, and that
-    // wait must not come out of the time the checks have (they take about 30 s).
-    let (icon_answered, icon) = std::sync::mpsc::channel::<()>();
-    std::thread::spawn(move || {
-        if icon.recv_timeout(Duration::from_secs(420)).is_err() {
-            println!("stalled: the icon service did not answer in 420 s");
-            std::process::exit(2);
-        }
-        std::thread::sleep(Duration::from_secs(120));
-        println!("stalled: no verdict 120 s after the icon service, the last stage above is where it stopped");
+    // job's time limit and prints nothing.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(180));
+        println!("stalled: no verdict after 180 s, the last stage above is where it stopped");
         std::process::exit(2);
     });
+
+    // Every NSAlert asks the icon service for the app icon and waits for it. On a
+    // fresh CI runner that answer has taken from 113 s to over 420 s, and the
+    // checks read nothing from the icon: give AppKit a blank one instead.
+    unsafe {
+        let method = class_getInstanceMethod(objc2::class!(NSWorkspace), sel!(iconForFile:));
+        assert!(!method.is_null(), "NSWorkspace has no iconForFile:");
+        let blank: extern "C" fn(Id, Sel, Id) -> Id = blank_icon;
+        method_setImplementation(method, blank as *const c_void);
+    }
 
     println!("stage: building the app");
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = "io.armonia.topics.dialogs-check".into();
     tauri::Builder::default()
-        .setup(move |app| {
+        .setup(|app| {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            // The first NSAlert asks the icon service for the app icon and waits:
-            // ask once here, before the checks are timed.
-            println!("stage: asking the icon service");
-            let asked = std::time::Instant::now();
-            unsafe {
-                let workspace: Id = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
-                let _: Id = msg_send![workspace, iconForFile: &*NSString::from_str("/Applications")];
-            }
-            println!("icon service answered in {} s", asked.elapsed().as_secs());
-            let _ = icon_answered.send(());
             println!("stage: opening the window");
             let main = tauri::window::WindowBuilder::new(app, "main").inner_size(500.0, 400.0).focused(false).build()?;
             main.add_child(
