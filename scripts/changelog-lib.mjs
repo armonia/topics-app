@@ -54,6 +54,8 @@ export function isNoise(subject) {
   if (/^chore\s*:\s*bump\s+v?(?:ersione)?/i.test(s)) return true;
   if (/Cargo\.lock/i.test(s)) return true;
   if (/ci probe|throwaway/i.test(s)) return true;
+  // The visual bot's commit on main (visual-refresh.sh): pictures of the tests only.
+  if (/^screen baselines refreshed on main/i.test(s)) return true;
   // A bump commit that carried NO other work, once its bump tail is stripped.
   if (/\bbump\s+v?(?:ersione\s+)?\d+\.\d+\.\d+/i.test(s) && !stripBumpTail(s)) return true;
   return false;

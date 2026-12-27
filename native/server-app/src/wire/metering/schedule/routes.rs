@@ -10,11 +10,11 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::{Ctx, Reply};
 use topics_server_metering::schedule::cron_cli::{sync_cron_runs, SpawnCronCli};
-use topics_server_metering::schedule::ports::{CronCli, CronCliError};
+use topics_server_metering::schedule::ports::{CronCli, CronCliError, ScheduleRouteHost};
 use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 
 use super::ports::{connected_models, RouteHost};
-use super::{lock, process_env, Schedule};
+use super::{lock, process_env, unsigned, Schedule};
 
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -135,6 +135,41 @@ fn revalidated(body: &Value, if_none_match: Option<&str>) -> Response {
     (status, headers, body).into_response()
 }
 
+/// Where the person let agents start jobs (`agentJobs: auto`), what this
+/// request would start without their signature is judged here.
+async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[(String, String)]) -> RouteHost {
+    let (me, path, query) = (schedule.clone(), path.to_owned(), query.to_vec());
+    let prepared = tokio::task::spawn_blocking(move || {
+        if me.jobs.hooks.agent_job_mode() != "auto" || host.verified_person() {
+            return (host, None);
+        }
+        let author = host.author();
+        let production = me.app.upgrade().and_then(|app| crate::wire::fleet::processes::refusal::production_root(&app.root));
+        let request = RouteRequest { method: &host.method, path: &path, query: &query, body: &host.body };
+        let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host, board: me.board.as_ref() };
+        let prepared = me.db.run(|db| {
+            Ok(router.pending_start(db, &request).map(|subject| {
+                let policy = author.as_deref().and_then(|a| unsigned::author_policy(db, a));
+                unsigned::prepare(db, subject, policy, production.clone())
+            }))
+        });
+        let prepared = prepared.unwrap_or_else(|error| {
+            eprintln!("[schedule] a start could not be judged: {error}");
+            None
+        });
+        (host, prepared)
+    })
+    .await;
+    let (mut host, prepared) = match prepared {
+        Ok(done) => done,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    };
+    if let (Some(prepared), Some(app)) = (prepared, schedule.app.upgrade()) {
+        host.start = Some(unsigned::judge(prepared, |prompt| async move { crate::wire::chat_api::approvals::ask_reviewer(&app, prompt).await }).await);
+    }
+    host
+}
+
 async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let method = req.method().as_str().to_owned();
     let path = req.uri().path().to_owned();
@@ -145,13 +180,21 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let me = schedule.clone();
     let conditional = method == "GET" && path == "/api/scheduled-jobs";
     let if_none_match = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let jobs = !path.starts_with("/api/cron/");
+    // Asked only when a model is named.
+    let named = serde_json::from_slice::<Value>(&body).is_ok_and(|b| b["action"]["model"].as_str().is_some_and(|m| !m.trim().is_empty()));
+    let models_wanted = jobs && named && (method == "POST" || method == "PATCH");
+    let mut host = RouteHost { app: me.app.clone(), method: method.clone(), target, headers, body: body.to_vec(), verdict: OnceLock::new(), models: Vec::new(), start: None };
+    // The judgement of an unsigned start asks a model: before the database is taken.
+    if jobs && method != "GET" {
+        host = judged(&me, host, &path, &query).await;
+    }
     let done = tokio::task::spawn_blocking(move || {
         let request = RouteRequest { method: &method, path: &path, query: &query, body: &body };
-        if !path.starts_with("/api/cron/") {
-            // Asked only when a model is named.
-            let named = serde_json::from_slice::<Value>(&body).is_ok_and(|b| b["action"]["model"].as_str().is_some_and(|m| !m.trim().is_empty()));
-            let models = if named && (method == "POST" || method == "PATCH") { connected_models(&me.app) } else { Vec::new() };
-            let host = RouteHost { app: me.app.clone(), method: method.clone(), target, headers, body: body.to_vec(), verdict: OnceLock::new(), models };
+        if jobs {
+            if models_wanted {
+                host.models = connected_models(&me.app);
+            }
             let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host, board: me.board.as_ref() };
             return me.db.run(|db| router.handle(db, &request));
         }

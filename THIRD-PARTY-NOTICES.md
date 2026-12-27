@@ -17,9 +17,7 @@ The installers also carry four compiled sidecar binaries, listed under `bundle.e
 - **topics-server**: the Bun server compiled to a standalone binary with `bun build --compile`. **Bun** itself is MIT, but that build statically embeds Bun's JavaScript engine, **JavaScriptCore** (part of WebKit), into the binary: LGPL-2.1-or-later, with BSD-2-Clause and Apache-2.0 parts. This applies to the macOS, Windows and Linux installers alike, and it is a *static* link, so it is the notice obligation that travels furthest. WebKit's sources, including the exact revision Bun builds, are published at [github.com/oven-sh/webkit](https://github.com/oven-sh/webkit).
 - **pty-bridge**: a Rust daemon that spawns the shell and agent PTYs. Built on **portable-pty** (MIT).
 - **webrtc-bridge**: a Rust daemon that shares one server-side browser pane over WebRTC. Built on **webrtc-rs** (MIT or Apache-2.0), **zune-jpeg** (MIT or Apache-2.0 or Zlib, at your option), and Cisco's **OpenH264** (BSD-2-Clause). H.264 itself is patent-encumbered: the applicable patent terms are Cisco's, published at openh264.org.
-- **turn-host**: a Rust process that runs the native agent turns. Built on **tokio** (MIT), **reqwest** (MIT or Apache-2.0), **rustls** (Apache-2.0 or ISC or MIT) with **AWS-LC** for cryptography (ISC and Apache-2.0, with MIT and BSD-3-Clause parts), **regex** (MIT or Apache-2.0) and **serde_json** (MIT or Apache-2.0).
-
-A checkout can also build **topics-server-rs**, the server written in Rust (`server-rs/`, off by default, in no installer). Built on **tokio** and **axum** (MIT), **rustls** with **ring** and **AWS-LC** (Apache-2.0, ISC, MIT and BSD parts), **rusqlite** with SQLite (MIT, public domain) and **gix** (MIT or Apache-2.0); its other crates are under permissive licences too (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0). `native/server-landing/bun-glob` carries **Bun**'s glob matcher (MIT), with its notice in that folder.
+- **turn-host**: a Rust process that runs the native agent turns. Built on **tokio** (MIT), **reqwest** (MIT or Apache-2.0), **rustls** (Apache-2.0 or ISC or MIT) with **AWS-LC** for cryptography (ISC and Apache-2.0, with MIT and BSD-3-Clause parts), **regex** (MIT or Apache-2.0) and **serde_json** (MIT or Apache-2.0). A new worktree is filled with clones of the main checkout through **gitoxide** (its gix-index, gix-hash and gix-object crates; MIT or Apache-2.0) and **reflink-copy** (MIT or Apache-2.0).
 
 At runtime and build time Topics also uses, among others:
 
@@ -40,6 +38,8 @@ Client:
 - `zustand`, `immer`, `react-virtuoso`, `react-markdown`, `mermaid`, `katex`, `rrweb`: MIT
 - `highlight.js`: BSD-3-Clause
 - `lucide-react`: ISC
+
+A checkout can also build **topics-server-rs**, the server written in Rust (`server-rs/`, off by default, in no installer). Built on **tokio** and **axum** (MIT), **rustls** with **ring** and **AWS-LC** (Apache-2.0, ISC, MIT and BSD parts), **rusqlite** with SQLite (MIT, public domain) and **gix** (MIT or Apache-2.0); its other crates are under permissive licences too (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0). `native/server-landing/bun-glob` carries **Bun**'s glob matcher (MIT), with its notice in that folder.
 
 Each package is © its respective authors and provided under its own license. Refer to each project's repository for the authoritative license text.
 

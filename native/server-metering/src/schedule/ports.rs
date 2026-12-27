@@ -187,6 +187,11 @@ pub trait ScheduleRouteHost: Send + Sync {
     fn carries_signature(&self) -> bool {
         false
     }
+    /// The judgement of what this request would start, made before it is served
+    /// (PERMPOL-08); `None` when nothing was judged.
+    fn start_verdict(&self) -> Option<crate::schedule::jobs::StartVerdict> {
+        None
+    }
     /// Every model id the providers list; empty means nothing can be checked.
     fn known_models(&self) -> Vec<String> {
         Vec::new()
