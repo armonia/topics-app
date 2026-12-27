@@ -1349,8 +1349,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
       ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
     )}
-    {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
-    <span className="hidden sm:contents"><BrakeChip /></span>
   </>;
   const gear = (named: boolean) => <>
     {/* On EVERY board, project or not. Without a project there are no
@@ -1382,7 +1380,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         scope={scopeControls} view={viewSelector} draw={drawControls} group={groupControls}
         goals={goalCommands && <GoalToolbar {...goalCommands} />} load={loadControls} more={moreControls} gear={gear}
       />
-      <div className="shrink-0 px-2 pb-1.5 empty:hidden sm:hidden"><BrakeChip band /></div>
+      <div className="shrink-0 px-2 pb-1.5 empty:hidden md:hidden"><BrakeChip band /></div>
       <div className="under-chrome-strips shrink-0">
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta

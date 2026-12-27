@@ -4,11 +4,9 @@
  *
  * They follow the rule of the project chips (`ProjectFilterPicker`): the menu
  * («Group by») always holds them all, and the board bar shows them as buttons
- * only in the room its other controls leave free. At 1440px with the sidebar
- * and the file pane open that room is 3px, and the buttons pushed the bar past
- * its right edge.
+ * only in the room its other controls leave free.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Layers, Plus, Target } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { useT } from '../../hooks/useT';
@@ -25,33 +23,9 @@ export interface GoalCommands {
 const BUTTON = `${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} rounded-sm! px-0!`;
 const ITEM = 'flex items-start gap-2 px-3 py-1.5 text-compact text-app-text';
 
-/** The room the buttons ask for: each one's width plus the bar's gap before it. */
-const SLOT = { one: 'max-w-7 coarse:max-w-12', two: 'max-w-14 coarse:max-w-24' } as const;
-
-/**
- * The slot takes the bar's free room before the project chips do, up to the
- * width of its buttons, and adds nothing when there is none: its basis is zero
- * and the negative margin gives back the gap it causes (the buttons sit at the
- * end, so that gap needs no padding, which would be a width of its own). Its width does not
- * depend on what it draws, so showing the buttons cannot change the answer.
- */
+/** The two buttons of the bar; `BoardCommands` draws them only where the search is whole and there is still room. */
 export function GoalToolbar(props: GoalCommands) {
-  const slot = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState(false);
-  useLayoutEffect(() => {
-    const el = slot.current;
-    if (!el) return;
-    const measure = () => setFits(el.offsetWidth >= parseFloat(getComputedStyle(el).maxWidth) - 0.5);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [props.hasGoals]);
-  return (
-    <div ref={slot} data-testid="board-goal-slot" className={`-ml-1 flex min-w-0 grow-999 basis-0 items-center justify-end gap-1 ${props.hasGoals ? SLOT.two : SLOT.one}`}>
-      {fits && <GoalButtons {...props} />}
-    </div>
-  );
+  return <div data-testid="board-goal-slot" className="flex items-center gap-1"><GoalButtons {...props} /></div>;
 }
 
 function GoalButtons({ hasGoals, others, showProject, gathering, onGathering, onNew, onOpen }: GoalCommands) {
