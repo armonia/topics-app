@@ -10,6 +10,7 @@ import { FriendsTab } from './FriendsTab';
 import { PrivacySection } from './PrivacySection';
 import { ProfileStatsSection } from '../Settings/ProfileStatsSection';
 import { DiscordSection } from '../Settings/DiscordSection';
+import { NotRead } from '../Shared/NotRead';
 import { useSelf } from './useSelf';
 
 /**
@@ -54,7 +55,7 @@ export function SelfProfile({ open, onOpen }: {
   onOpen: (panel: ProfilePanel) => void;
 }) {
   const t = useT();
-  const { me, directory, ready, update } = useSelf();
+  const { me, directory, ready, error, reload, update } = useSelf();
   // The list carries the panel it belongs to: between one panel and the next
   // the answer of the previous request must not be drawn under the new title.
   const [listed, setListed] = useState<{ panel: ProfilePanel; people: PersonSummary[] } | null>(null);
@@ -83,6 +84,13 @@ export function SelfProfile({ open, onOpen }: {
         <div className="h-6 w-48 max-w-full rounded bg-black/10 dark:bg-white/10" />
         <div className="h-4 w-32 rounded bg-black/10 dark:bg-white/10" />
         <div className="h-4 w-64 max-w-full rounded bg-black/10 dark:bg-white/10" />
+      </div>
+    );
+  }
+  if (error !== null) {
+    return (
+      <div data-testid="self-profile-error">
+        <NotRead source={{ state: 'failed', reread: reload }} title={t('profile.failed')} body={t('profile.failedWhy', { why: error })} testId="self-profile-again" />
       </div>
     );
   }

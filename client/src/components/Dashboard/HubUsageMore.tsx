@@ -13,6 +13,7 @@ import { apiFetch } from '../../lib/shell/net';
 import { Select } from '../Shared/Select';
 import { sharePct, type HubUsage, type HubUsageDays, type HubUsageFilter, type MuseFolder, type ProxyAttribution } from '../../lib/hubUsage';
 import { usageFilterQuery } from '../../../../shared/hub-usage';
+import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BUTTON, Bar, Box, CARD, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
@@ -68,7 +69,7 @@ export function UsageFilters({ usage, filter, days, onChange, tr }: { usage: Hub
         onChange={(v) => onChange({ ...filter, account: v === '' ? null : v })} />
       <span className="flex-1 @max-2xl:hidden" />
       {note && <span role="status" data-testid="hub-usage-csv-note" className="text-mini text-app-text-muted">{note}</span>}
-      <button type="button" data-testid="hub-usage-csv" disabled={busy} className={BUTTON} onClick={() => void exportCsv()}>
+      <button type="button" data-testid="hub-usage-csv" disabled={busy} className={`${BUTTON} @max-2xl:h-auto! @max-2xl:self-stretch`} onClick={() => void exportCsv()}>
         <Download size={12} aria-hidden="true" />{tr('hubUsage.csv')}
       </button>
     </div>
@@ -119,12 +120,12 @@ function RepoRow({ repo, usage, tr }: { repo: HubUsage['repos'][number]; usage: 
 }
 
 /** The Claude tokens of the window per git folder, its branches one click away. No share of the week: the project's own is READ in the box above. */
-export function ByRepo({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
+export function ByRepo({ usage, tr, source }: { source?: ReadSource; usage: HubUsage | null; tr: Tr }) {
   const locale = useLocale();
   const repos = usage?.repos ?? [];
   const tail = repos.slice(KEEP);
   return (
-    <Box testId="hub-usage-repos" icon={<FolderGit2 size={13} />} title={tr('hubUsage.byRepo')} meta={tr('hubUsage.byRepoMeta')}>
+    <Box testId="hub-usage-repos" icon={<FolderGit2 size={13} />} title={tr('hubUsage.byRepo')} meta={tr('hubUsage.byRepoMeta')} source={source}>
       {usage && repos.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noData')}</p>}
       {usage && repos.slice(0, KEEP).map((r) => <RepoRow key={r.key} repo={r} usage={usage} tr={tr} />)}
       {usage && tail.length > 0 && (
@@ -151,10 +152,10 @@ function MuseRow({ f, tr }: { f: MuseFolder; tr: Tr }) {
 }
 
 /** Muse this week per folder: its share of Muse's week, requests, tokens and last activity. */
-export function MuseByFolder({ folders, tr }: { folders: MuseFolder[] | null; tr: Tr }) {
+export function MuseByFolder({ folders, tr, source }: { source?: ReadSource; folders: MuseFolder[] | null; tr: Tr }) {
   const list = folders ?? [];
   return (
-    <Box testId="hub-usage-muse-folders" icon={<Bot size={13} />} title={tr('hubUsage.museFolders')} meta={tr('hubUsage.museFoldersMeta')}>
+    <Box testId="hub-usage-muse-folders" icon={<Bot size={13} />} title={tr('hubUsage.museFolders')} meta={tr('hubUsage.museFoldersMeta')} source={source}>
       {folders === null && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.museNone')}</p>}
       {folders !== null && list.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.museIdle')}</p>}
       {list.slice(0, KEEP).map((f) => <MuseRow key={f.name} f={f} tr={tr} />)}
@@ -171,8 +172,9 @@ function ProxyFolderRow({ f, tr }: { f: ProxyAttribution['folders'][number]; tr:
   const locale = useLocale();
   return (
     <div data-testid="hub-usage-proxy-row" data-source={f.fromLogs ? 'logs' : 'proxy'} className={`${LINE} tabular-nums`}>
-      <span className={`${NAME_COL} flex-1 text-app-text`}>{f.name}</span>
-      <span className="w-16 flex-none text-right text-mini text-app-text">{tr('hubUsage.proxy.requests', { n: numText(f.requests, locale) })}</span>
+      {/* The name gives way, not NAME_COL: the figures and the source are of fixed width, and on a phone the four did not fit. */}
+      <span className="min-w-0 flex-1 truncate text-mini text-app-text" title={f.name}>{f.name}</span>
+      <span className="w-18 flex-none whitespace-nowrap text-right text-mini text-app-text">{tr('hubUsage.proxy.requests', { n: numText(f.requests, locale) })}</span>
       <span className="w-12 flex-none text-right text-mini text-app-text-muted">{tokensShort(f.tokens, locale)}</span>
       <span className={`${CHIP} w-26 justify-center ${f.fromLogs ? `bg-amber-500/15 ${WARNING_TEXT}` : 'bg-app-hover text-app-text-secondary'}`}>
         {tr(f.fromLogs ? 'hubUsage.proxy.fromLogs' : 'hubUsage.proxy.fromProxy')}
@@ -182,11 +184,11 @@ function ProxyFolderRow({ f, tr }: { f: ProxyAttribution['folders'][number]; tr:
 }
 
 /** How the proxy put its requests in folders: its period, the sessions and requests left without one, and per folder the source. */
-export function ProxyAttributionBox({ data, tr }: { data: ProxyAttribution | { note: string } | null; tr: Tr }) {
+export function ProxyAttributionBox({ data, tr, source }: { source?: ReadSource; data: ProxyAttribution | { note: string } | null; tr: Tr }) {
   const locale = useLocale();
   const ok = data !== null && !('note' in data) ? data : null;
   return (
-    <Box testId="hub-usage-proxy" icon={<ScanSearch size={13} />} title={tr('hubUsage.proxy')} meta={tr('hubUsage.proxyMeta')}>
+    <Box testId="hub-usage-proxy" icon={<ScanSearch size={13} />} title={tr('hubUsage.proxy')} meta={tr('hubUsage.proxyMeta')} source={source}>
       {data === null && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.proxy.none')}</p>}
       {data !== null && 'note' in data && <p className="px-3 py-2 text-mini text-app-text-muted">{data.note || tr('hubUsage.proxy.none')}</p>}
       {ok && (

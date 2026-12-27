@@ -12,7 +12,9 @@ import {
   accountShares, headAndRest, projectShares, savingCurve, sharePct, tokenParts,
   type HubUsage, type PlanCost, type ProjectDetail, type ProjectShare, type QuotaReadingRow,
 } from '../../lib/hubUsage';
-import { WARNING_TEXT } from '../../lib/popoverStyles';
+import type { ReadSource } from '../../lib/readState';
+import { ACTIVE_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { PartialRead } from '../Shared/NotRead';
 import { Bar, Box, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { HOT_AT, modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
@@ -20,12 +22,13 @@ type QuotaOf = (usd: number) => string;
 
 const SHARE_COL = 'w-14 flex-none text-right text-mini text-app-text-muted';
 
-export function ByModel({ usage, quotaOf, tr }: { usage: HubUsage | null; quotaOf: QuotaOf; tr: Tr }) {
+export function ByModel({ usage, quotaOf, tr, source }: { source?: ReadSource; usage: HubUsage | null; quotaOf: QuotaOf; tr: Tr }) {
   const locale = useLocale();
   // Every model, as the hub listed them: the ones past the fourth share the chart's last tone.
   const rows = usage ? usage.models : [];
   return (
-    <Box testId="hub-usage-models" icon={<Cpu size={13} />} title={tr('hubUsage.byModel')} meta={tr('hubUsage.byModelMeta')}>
+    <Box testId="hub-usage-models" icon={<Cpu size={13} />} title={tr('hubUsage.byModel')} meta={tr('hubUsage.byModelMeta')} source={source}>
+      {usage && rows.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noData')}</p>}
       {rows.map((m, i) => (
         <div key={m.key} data-testid="hub-usage-model-row" data-model={m.key} className={`${LINE} tabular-nums`}>
           <span className={`${NAME_COL} flex items-center gap-1.5 text-app-text`}>
@@ -56,7 +59,7 @@ function QuotaRow({ label, pct }: { label: string; pct: number | null }) {
 const windowPct = (w: QuotaWindow | null) => (w ? w.pct : null);
 
 /** What an account carried is said in tokens: its week is READ right below, and an estimate beside a reading contradicts it. */
-export function ByAccount({ profiles, usage, pace, gates, tr, readings = null }: { readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; tr: Tr }) {
+export function ByAccount({ profiles, usage, pace, gates, tr, readings = null, source }: { source?: ReadSource; readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; tr: Tr }) {
   const locale = useLocale();
   // Switched-off and removed accounts stay: what they carried is part of the window's whole.
   const accounts = accountShares(profiles, usage, readings).filter((a) => !a.disabled || a.tokens > 0);
@@ -65,6 +68,7 @@ export function ByAccount({ profiles, usage, pace, gates, tr, readings = null }:
   return (
     <Box
       testId="hub-usage-accounts" icon={<UserRound size={13} />} title={tr('hubUsage.byAccount')} meta={tr('hubUsage.byAccountMeta')}
+      source={accounts.length + metered.length === 0 ? source : undefined}
       foot={<>
         <span>{tr('hubUsage.rulesIn')}</span>
         <button type="button" data-testid="hub-usage-accounts-link" className={`${CHIP} bg-app-hover text-app-text-secondary hover:text-app-text`}
@@ -74,11 +78,13 @@ export function ByAccount({ profiles, usage, pace, gates, tr, readings = null }:
       </>}
     >
       {accounts.length === 0 && metered.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noAccounts')}</p>}
+      {/* Codex and Muse come from the hub: alone here, they would say that Claude has no accounts. */}
+      {source && accounts.length + metered.length > 0 && <PartialRead source={source} />}
       {accounts.map((a) => (
         <div key={a.label} data-testid="hub-usage-account-row" data-account={a.label} data-state={a.removed ? 'removed' : a.disabled ? 'off' : 'on'} className="border-t border-app-border-subtle px-3 py-2 first:border-t-0">
           <div className="flex items-center gap-1.5">
             <span className={`min-w-0 flex-1 truncate text-compact ${a.removed || a.disabled ? 'text-app-text-muted' : 'text-app-text'}`}>{a.label}</span>
-            {a.inUse && <span className={`${CHIP} bg-primary/10 text-blue-800 dark:text-primary`}>{tr('hubUsage.inUse')}</span>}
+            {a.inUse && <span className={`${CHIP} bg-primary/10 ${ACTIVE_TEXT}`}>{tr('hubUsage.inUse')}</span>}
             {a.disabled && <span className={`${CHIP} bg-app-hover text-app-text-secondary`}>{tr('hubUsage.off')}</span>}
             {a.removed && <span className={`${CHIP} bg-app-hover text-app-text-secondary`} title={tr('hubUsage.removedTitle')}>{tr('hubUsage.removed')}</span>}
             {a.share !== null && <span className="text-mini tabular-nums text-app-text-muted" title={tr('hubUsage.shareTitle', { pct: `${a.share}%` })}>{a.share}%</span>}
@@ -150,12 +156,12 @@ function ProjectRow({ row: r, detail, tr }: { row: ProjectShare; detail: Project
   );
 }
 
-export function ByProject({ live, details, tr }: { live: unknown; details: Map<string, ProjectDetail>; tr: Tr }) {
+export function ByProject({ live, details, tr, source }: { source?: ReadSource; live: unknown; details: Map<string, ProjectDetail>; tr: Tr }) {
   const locale = useLocale();
   const { head, rest } = headAndRest(projectShares(live));
   return (
     <Box
-      testId="hub-usage-projects" icon={<FolderOpen size={13} />} title={tr('hubUsage.byProject')} meta={tr('hubUsage.byProjectMeta')}
+      testId="hub-usage-projects" icon={<FolderOpen size={13} />} title={tr('hubUsage.byProject')} meta={tr('hubUsage.byProjectMeta')} source={source}
       foot={[...head, ...(rest?.rows ?? [])].some((r) => r.budgetPct !== null) ? <><span className="inline-block h-3 w-0.5 rounded-[1px] bg-app-text-secondary" aria-hidden="true" /><span>{tr('hubUsage.capLegend')}</span></> : undefined}
     >
       {head.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noProjects')}</p>}
@@ -193,8 +199,8 @@ function SavingCurve({ usage, planUsd, tr }: { usage: HubUsage; planUsd: number;
   );
 }
 
-export function Saving({ usage, planCost, ratio, museTokens, quotaOf, tr }: {
-  usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; quotaOf: QuotaOf; tr: Tr;
+export function Saving({ usage, planCost, ratio, museTokens, reading = false, quotaOf, tr }: {
+  usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; reading?: boolean; quotaOf: QuotaOf; tr: Tr;
 }) {
   const locale = useLocale();
   const m = museTokens === null ? null : tokenParts(museTokens, locale);
@@ -216,7 +222,7 @@ export function Saving({ usage, planCost, ratio, museTokens, quotaOf, tr }: {
               <div className="text-title font-semibold text-app-text">{m.value}{m.unit} <span className="text-mini font-normal text-app-text-muted">{tr('hubUsage.museTokens')}</span></div>
               <div className="text-mini text-app-text-muted">{tr('hubUsage.museLine')}</div>
             </>
-          ) : <div className="text-mini text-app-text-muted">{tr('hubUsage.museNone')}</div>}
+          ) : <div className="text-mini text-app-text-muted">{tr(reading ? 'freshness.reading' : 'hubUsage.museNone')}</div>}
         </div>
       </div>
       {curve}

@@ -15,8 +15,6 @@ const FEATURES_IT: Dict = {
   'feat.verdict.systems': '{n} sistemi a confronto',
   'feat.verdict.ours': 'Jarvis copre il {pct}%, {rank}° posto',
   'feat.verdict.updated': 'mappa del {date}',
-  'feat.live': 'letta alle {time}',
-  'feat.reading': 'lettura della mappa',
   'feat.hubDown': 'Hub non raggiungibile · dati delle {time}',
   'feat.hubDownNever': 'Hub non raggiungibile: la mappa non si legge',
   'feat.retry': 'Riprova',

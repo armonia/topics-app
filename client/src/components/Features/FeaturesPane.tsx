@@ -30,6 +30,8 @@ import { BOX, Decided, Pyramid, SECTION, SECTION_COUNT, SECTION_REST } from './F
 import { PLAN_CHIP } from './featureStyles';
 import { HUB_FEATURES_DOC, useHubDoc } from '../../state/hubDocs';
 import { useHubEverRead } from '../../state/hubLive';
+import { DataFreshness } from '../Shared/DataFreshness';
+import { LoadingState } from '../../ui/primitives/States';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
@@ -103,7 +105,7 @@ export function FeaturesPane() {
             <button type="button" className="inline-flex h-6.5 items-center rounded-sm border border-app-border bg-elevated px-2.5 text-mini text-app-text-body hover:bg-app-hover" onClick={() => { void doc.reread(); }}>{tr('feat.retry')}</button>
           </div>
         )}
-        {!view && !down && <p className="mt-4 text-compact text-app-text-secondary">{tr('feat.reading')}</p>}
+        {!view && !down && <div className={`mt-4 ${BOX}`} data-testid="features-reading"><LoadingState compact title={tr('freshness.reading')} /></div>}
         {view && (
           <>
             {pyramid && <Pyramid pyramid={pyramid} tr={tr} day={fmt.day} />}
@@ -168,10 +170,7 @@ function Verdict({ view, tr, fmt, okAt, down }: { view: FeaturesView | null; tr:
         {parts.length > 0 && <p className="m-0 mt-1 text-compact tabular-nums text-app-text-secondary">{parts.join(' · ')}</p>}
       </div>
       {okAt !== null && (
-        <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap pt-1.5 text-mini tabular-nums text-app-text-muted @max-2xl:hidden" data-testid="features-live">
-          <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-amber-500' : 'bg-emerald-500 dark:bg-emerald-400'}`} />
-          {tr('feat.live', { time: fmt.time(okAt) })}
-        </span>
+        <DataFreshness testId="features-live" className="ml-auto pt-1.5 @max-2xl:hidden" at={okAt} stale={down} />
       )}
     </div>
   );

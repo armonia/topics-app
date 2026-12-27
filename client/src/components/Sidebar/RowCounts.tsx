@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-/** One count of a row: its sub-agents, its cards, its pages, its questions. */
+/** One count of a row: its sub-agents, its cards, its pages, its servers, its questions. */
 export interface RowSegment {
   id: string;
   icon: LucideIcon;
@@ -13,6 +13,8 @@ export interface RowSegment {
   urgent?: boolean;
   /** Something of it is running: told to the tests and to a screen reader's label, never with an ink. */
   working?: boolean;
+  /** A server other devices can open: told to the tests, said by the label. */
+  lan?: boolean;
   onPress?: () => void;
   /** For a segment that opens something under the row. */
   expanded?: boolean;
@@ -63,6 +65,7 @@ export function RowCounts({ segments, name, lead = 0 }: { segments: readonly Row
             data-testid={s.testId}
             data-urgent={s.urgent || undefined}
             data-signal={s.urgent ? 'needs-you' : s.working ? 'working' : undefined}
+            data-lan={s.lan || undefined}
             data-fold={i === 0 ? undefined : ''}
             style={fold}
             className={cn('row-count', s.onPress && 'tap-expand-y')}

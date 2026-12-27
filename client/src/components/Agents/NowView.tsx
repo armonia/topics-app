@@ -12,6 +12,7 @@ import { silentSources } from '../../lib/automationsHead';
 import { openAgentsJobs } from '../../lib/agentsJobsLink';
 import type { JobRow } from '../../lib/agentsJobs';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { joinSources, type ReadSource } from '../../lib/readState';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
 import { openAutomation, takeCalendarTarget, AUTOMATION_TARGET_EVENT } from '../../state/automationTarget';
 import { Button, RowButton } from '../../ui/primitives/Button';
@@ -19,6 +20,7 @@ import { AutomationsCalendar } from '../Automations/AutomationsCalendar';
 import { useItemActions } from '../Automations/useItemActions';
 import { sentence, useItemWhen } from '../Automations/itemWords';
 import { lastRunWords } from '../Automations/automationsUi';
+import { NotRead, PartialRead } from '../Shared/NotRead';
 import { AgentMeter } from '../Board/WorkMeter';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { jobRowTitle, openJobRow } from '../Sidebar/jobRowWords';
@@ -36,16 +38,26 @@ const DAY = 86_400_000;
 /** What starts next: today, and at least this many when the day is almost over. */
 const NEXT_MIN = 8;
 
-function Box({ title, count, testId, action, empty, children }: { title: string; count: number; testId: string; action?: ReactNode; empty: string; children: ReactNode }) {
+/** `source`: everything the box draws from. It says «nothing» only once all of it was read. */
+function Box({ title, count, testId, action, empty, source, children }: { title: string; count: number; testId: string; action?: ReactNode; empty: string; source: ReadSource; children: ReactNode }) {
+  const body = count > 0 ? (
+    <ul className="m-0 list-none p-0">
+      {children}
+      {source.state === 'failed' && (
+        <li data-testid="now-partial" className="border-t border-app-border-subtle"><PartialRead source={source} testId="now-read-again" /></li>
+      )}
+    </ul>
+  ) : source.state !== 'ok' ? <NotRead source={source} testId="now-read-again" />
+    : <p className="m-0 px-3 py-3 text-compact text-app-text-secondary">{empty}</p>;
   return (
-    <section data-testid={testId} data-count={count} className="min-w-0">
+    <section data-testid={testId} data-count={count} data-read={source.state} className="min-w-0">
       <div className="mb-2 flex min-h-7 items-center gap-2">
         <h2 className="m-0 text-body font-semibold text-app-text">{title}</h2>
         {count > 0 && <span className="tabular-nums text-app-text-muted">{count}</span>}
         <span className="ml-auto">{action}</span>
       </div>
       <div className="overflow-hidden rounded border border-app-border bg-surface">
-        {count === 0 ? <p className="m-0 px-3 py-3 text-compact text-app-text-secondary">{empty}</p> : <ul className="m-0 list-none p-0">{children}</ul>}
+        {body}
       </div>
     </section>
   );
@@ -75,9 +87,14 @@ export function NowView({ page }: { page: AgentsPageData }) {
   const words = useItemWhen();
   const when = (item: AutomationItem) => sentence(words(item));
   const actions = useItemActions(page);
-  const { now, clock, hub, hubPresent, items, check, reg, activity, channels, channelsDown } = page;
-  const { view } = useAgentsJobsView();
-  const problems = useAgentsHealth();
+  const { now, clock, hub, hubPresent, items, check, reg, activity, channels, channelsDown, sources } = page;
+  const { view, hub: work } = useAgentsJobsView();
+  const health = useAgentsHealth();
+  const { problems } = health;
+  // Who works and who waits outside Topics: the hub's, when there is one.
+  const workSource: ReadSource = { state: !hubPresent ? 'ok' : work.state === 'down' ? 'failed' : work.state, reread: work.reread };
+  // A hub that does not answer is already a row of «Stopped», with its own retry.
+  const stoppedSources = [...(hub.hubDown ? [] : [sources.hub]), sources.jobs, sources.registry, sources.check, health];
   // «Agents and jobs» and the tray open the week.
   const [week, setWeek] = useState(() => takeCalendarTarget());
   useEffect(() => {
@@ -119,7 +136,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
       <h1 className="m-0 text-headline font-semibold text-app-text">{tr('agents.now')}</h1>
       <ActionNotices page={page} />
       <div className="mt-4 grid grid-cols-2 items-start gap-x-6 gap-y-6 @max-3xl:grid-cols-1">
-        <Box title={tr('ag.now.waits')} count={asked.length + waits.length} testId="now-waits" empty={tr('ag.now.waitsNone')}>
+        <Box title={tr('ag.now.waits')} count={asked.length + waits.length} testId="now-waits" source={joinSources([sources.hub, sources.jobs, workSource])} empty={tr('ag.now.waitsNone')}>
           {asked.map((row) => <Line key={row.key} icon={<Hand size={15} className={WARNING_TEXT} />} title={jobRowTitle(tr, row)} detail={row.question} onOpen={row.target ? () => openJobRow(row) : row.automationKey ? () => openAutomation(row.automationKey!) : undefined} />)}
           {waits.map((item) => (
             <Line key={item.id} icon={<Repeat size={15} className={WARNING_TEXT} />} title={item.title} detail={why(item)} onOpen={() => open(item)}>
@@ -130,7 +147,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
           ))}
         </Box>
 
-        <Box title={tr('ag.now.stopped')} count={stopped} testId="now-stopped" empty={tr('ag.now.stoppedNone')}>
+        <Box title={tr('ag.now.stopped')} count={stopped} testId="now-stopped" source={joinSources(stoppedSources)} empty={tr('ag.now.stoppedNone')}>
           {channelsDown && <Line icon={<Plug size={15} className={WARNING_TEXT} />} title={tr('ag.channelsDownTitle')} detail={channelsDown} />}
           {hub.hubDown && (
             <Line icon={<Plug size={15} className={WARNING_TEXT} />} title={hub.readAt === null ? tr('auto.hubDownNever') : tr('auto.hubDown', { time: clock.time(hub.readAt) })}>
@@ -156,7 +173,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
         </Box>
 
         <Box
-          title={tr('ag.now.work')} count={running.length + answering.length + rounds.length} testId="now-work" empty={tr('ag.now.workNone')}
+          title={tr('ag.now.work')} count={running.length + answering.length + rounds.length} testId="now-work" source={joinSources([sources.hub, sources.jobs, sources.activity, workSource])} empty={tr('ag.now.workNone')}
           action={<Button variant="ghost" size="compact" testId="now-all-jobs" className="coarse:min-h-11" onClick={() => openAgentsJobs()}>{tr('ag.now.allJobs')}</Button>}
         >
           {running.map((row) => (
@@ -169,7 +186,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
         </Box>
 
         <Box
-          title={tr('ag.now.next')} count={next.length + held.length} testId="now-next" empty={tr('ag.now.nextNone')}
+          title={tr('ag.now.next')} count={next.length + held.length} testId="now-next" source={joinSources([sources.hub, sources.jobs, workSource])} empty={tr('ag.now.nextNone')}
           action={<Button variant="ghost" size="compact" testId="now-week" expanded={week} className="coarse:min-h-11" onClick={() => setWeek((v) => !v)}>{tr(week ? 'ag.now.lessWeek' : 'ag.now.week')}</Button>}
         >
           {held.map((row) => <Line key={row.key} icon={row.tone === 'quota' ? <Pause size={15} className="text-app-text-secondary" /> : <Clock3 size={15} className="text-app-text-secondary" />} title={jobRowTitle(tr, row)} detail={row.pausedWhy ?? tr(row.tone === 'quota' ? 'ag.now.quota' : 'ag.now.line')} />)}
