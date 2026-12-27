@@ -184,10 +184,13 @@ test.describe("at 1440", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the bar is the search and one button; the sheet holds the rest, and more cards fit", async ({ page }) => {
+  test("one button on the bar and the search in its row; the sheet holds the rest, and more cards fit", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "gallery")).toBeVisible();
+    const search = (await page.getByTestId("board-phone-search").getByTestId("filter-token-field").boundingBox())!;
+    expect(search.width, "the search is a row").toBeGreaterThanOrEqual(390 * 0.75);
+    expect(search.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
     expect((await card(page, "gallery").boundingBox())!.y, "the first card starts higher (it was 199)").toBeLessThan(160);

@@ -26,6 +26,7 @@ import { Archive, Music4, Settings } from 'lucide-react';
 import type { Topic, WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
 import { BrakeChip } from './BrakeChip';
+import { InlineFilters } from './InlineFilters';
 import { useTaskModelCatalog } from '../../hooks/useTaskModelCatalog';
 import { currentTaskTarget, reflectTaskOpen, reflectTaskClose, reflectTaskFocus, subscribePopstateTask } from '../../lib/openTaskLink';
 import { useTaskDeepLink } from './useTaskDeepLink';
@@ -1380,6 +1381,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         scope={scopeControls} view={viewSelector} draw={drawControls} group={groupControls}
         goals={goalCommands && <GoalToolbar {...goalCommands} />} load={loadControls} more={moreControls} gear={gear}
       />
+      {/* On a phone the search keeps a row of its own, a finger high and nearly as
+          wide as the screen (KANBAN-MOBILE-02): the title's row has no room for it,
+          and there nothing passes behind the bar. */}
+      {narrow && <div data-testid="board-phone-search" className="flex shrink-0 px-2 py-1.5"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div>}
       <div className="shrink-0 px-2 pb-1.5 empty:hidden md:hidden"><BrakeChip band /></div>
       <div className="under-chrome-strips shrink-0">
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
