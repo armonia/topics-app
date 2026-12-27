@@ -48,6 +48,8 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   const text = (key: string, label: string, type: 'text' | 'date' = 'text') => (
     <TextField label={label} type={type} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: v })} testId={`triage-correct-${key}`} />
   );
+  // The areas the board's versions already have: a branch is one of them.
+  const areas = [...new Map(versions.filter((v) => v.projectId === d.projectId).flatMap((v) => v.groups).flatMap((g) => (g.areaId ? [[g.areaId, g.areaName] as const] : [])))];
   const candidates = cards.filter((c) => c.id !== d.taskId && c.status !== 'done');
   const picked = (value.waitFor as { id: string; text: string }[] | undefined) ?? [];
 
@@ -56,11 +58,17 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
       {(d.kind === 'version' || d.kind === 'branch' || d.kind === 'close_version') && (
         <Select<string>
           testId="triage-correct-version" ariaLabel={tr('board.triage.pickVersion')} value={String(value.version ?? '')}
-          onChange={(version) => set(d.kind === 'branch' ? { version, areaId: null } : { version })}
+          onChange={(version) => set({ version })}
           options={versions.filter((v) => !v.closed && v.projectId === d.projectId).map((v) => ({ value: v.title, label: v.title }))} className={PICK}
         />
       )}
-      {d.kind === 'branch' && <TextField label={tr('board.goal.groupName')} value={String(value.area ?? '')} onChange={(area) => set({ area, areaId: null })} />}
+      {d.kind === 'branch' && (
+        <Select<string>
+          testId="triage-correct-area" ariaLabel={tr('board.goal.groupName')} value={String(value.areaId ?? '')} className={PICK}
+          onChange={(areaId) => set({ areaId, area: areas.find(([id]) => id === areaId)?.[1] ?? '' })}
+          options={areas.map(([value, label]) => ({ value, label }))}
+        />
+      )}
       {d.kind === 'duplicate' && (
         <Select<string>
           ariaLabel={tr('board.triage.pickCard')} value={(value.of as { id: string }).id} className={PICK}

@@ -49,8 +49,7 @@ export type TriageState = "proposed" | "applied" | "rejected" | "undone" | "stal
 export interface TriageCardRef { id: string; text: string }
 
 export interface TriageVersionValue { version: string }
-/** `areaId` null = an area that does not exist yet, created when accepted. */
-export interface TriageBranchValue { version: string; areaId: string | null; area: string }
+export interface TriageBranchValue { version: string; areaId: string; area: string }
 export interface TriageDependencyValue { waitFor: TriageCardRef[] }
 export interface TriageDuplicateValue { of: TriageCardRef }
 export interface TriageNewVersionValue {
