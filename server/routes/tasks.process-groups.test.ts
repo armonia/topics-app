@@ -9,8 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const stateDir = mkdtempSync(join(tmpdir(), "topics-card-process-"));
-const previousDataDir = process.env.DATA_DIR;
+// Both names: an inherited TOPICS_DATA_DIR wins over DATA_DIR (the scheduled review sets one).
+const previousEnv = { DATA_DIR: process.env.DATA_DIR, TOPICS_DATA_DIR: process.env.TOPICS_DATA_DIR };
 process.env.DATA_DIR = stateDir;
+process.env.TOPICS_DATA_DIR = stateDir;
 const { freshDb, makeCtx, call } = await import("./tasks-test-support");
 const { createTasksRouter } = await import("./tasks");
 const { stopCardCommandProcesses, stopTopicCommandProcesses } = await import("./processes");
@@ -23,8 +25,10 @@ afterAll(async () => {
   for (const { proc } of owned) { try { proc.kill("SIGKILL"); } catch { /* test cleanup: the process may already be gone */ } }
   await Promise.all(owned.map(({ proc }) => Promise.race([proc.exited, Bun.sleep(1000)])));
   flushState(); // a pending registry save must land before DATA_DIR moves back
-  if (previousDataDir === undefined) delete process.env.DATA_DIR;
-  else process.env.DATA_DIR = previousDataDir;
+  for (const [key, value] of Object.entries(previousEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   rmSync(stateDir, { recursive: true, force: true });
 });
 
@@ -100,7 +104,7 @@ test("archiving a topic stops its registered command groups", async () => {
     loadUnread: () => ({}),
     saveUnreadEntries: () => {},
     broadcastToAll: () => {},
-    purgeFromUiState: () => ({ ok: true }),
+    cancelPendingAsk: () => {}, purgeFromUiState: () => ({ ok: true }),
     stopProcesses: stopTopicCommandProcesses,
   }, topicId);
 

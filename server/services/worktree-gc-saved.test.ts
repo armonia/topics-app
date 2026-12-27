@@ -3,7 +3,7 @@
  * real git with a remote: the folder that has nothing to lose goes, and each single thing it could
  * lose, or each read that fails, keeps it. Then the four timed roads, asked for real.
  *
- * @covers WORKTREE-09, WORKTREE-21
+ * @covers WORKTREE-09, WORKTREE-22
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";

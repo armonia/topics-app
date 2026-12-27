@@ -28,6 +28,7 @@
  * of the card.
  * @covers CHAT-COMPACT-04
  */
+import { imagePlaceholderText } from "./image-views";
 import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -315,7 +316,7 @@ describe("una chat col contesto pieno si rimette in moto da sola", () => {
     expect(s.calls()).toBe(3);
     expect(s.bodies[1]).toContain('"type":"image"');
     expect(s.bodies[2]).not.toContain('"type":"image"');
-    expect(s.bodies[2]).toContain("[immagine rimossa per fare spazio: foto.png]");
+    expect(s.bodies[2]).toContain(imagePlaceholderText("foto.png", undefined, false));
     expect(reg.retries.map((r) => r.reason)).toContain("immagine rifiutata dall'API: tolgo le immagini e riprovo");
   });
 });

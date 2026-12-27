@@ -1,35 +1,27 @@
-### Requirement: WORKTREE-21 — A closed card takes its folders with it
+### Requirement: WORKTREE-21 — A new worktree shares its blocks with the main checkout
 
-Every card SHALL have an evidence folder of its own, named to the agent in the kickoff of a card that runs on
-this machine. When a card becomes `done` or is archived the system SHALL remove, within a minute and without
-any timed job, the checkouts the card worked in and its evidence folder, through the Trash and never by a
-plain deletion. The branch SHALL stay. A checkout SHALL stay whole when its work is not on the remote, merged locally
-or not, when it holds an unsaved change or a file only it has, when a process is inside it, or when it
-contains another checkout registered in git. An evidence folder SHALL stay while a checkout of the card
-stays. The evidence folder SHALL also stay while cleanup is set to list only, or while it contains a checkout
-registered in git, and its removal SHALL be written to the removal register like a checkout's. Right before a
-folder goes, also after waiting in a queue, the system SHALL ask again that the card is still closed, that no
-agent turn runs and that the checkout is still saved. A folder that stays SHALL be named on the card with the reason. Files the card's thread or fields
-point at, and prompt or text files, SHALL be copied to the card's attachments before the evidence folder
-leaves, and the references rewritten.
+Where the disk clones files (APFS, btrfs, XFS) a new worktree made by Topics or
+by the worktree hook SHALL take each tracked file whose bytes equal the starting
+commit's blob as a clone of the main checkout's file, and let git write the rest.
+An uncommitted change, an untracked file or an ignored file of the main checkout
+SHALL NOT reach the worktree. Where the disk does not clone, the worktree SHALL
+be born as `git worktree add` makes it. Sparse checkout patterns and the
+`post-checkout` hook SHALL apply as with `git worktree add`.
 
-#### Scenario: Published work leaves nothing behind
-- **WHEN** a card whose checkout is fully on the remote becomes done or is archived
-- **THEN** the checkout and the evidence folder SHALL be gone within a minute, the branch SHALL stay
-- **AND** every attachment of the card SHALL still open
+#### Scenario: A dirty main checkout
 
-#### Scenario: A doubt keeps the folders
-- **WHEN** the checkout has an unsaved file, a live process, a registered checkout inside, or a commit merged locally and never published
-- **THEN** checkout and evidence folder SHALL stay intact and the card SHALL say why
+- GIVEN a main checkout with a modified, a staged, a deleted and an untracked file
+- WHEN a worktree is born from its `main`
+- THEN `git status` in the worktree is empty and every file holds the commit's content
 
-#### Scenario: A card taken back while the removal waits keeps its checkout
-- **WHEN** the card is reopened, a turn starts or a commit is made while the removal waits in the queue
-- **THEN** the checkout SHALL stay
+#### Scenario: A disk that does not clone
 
-#### Scenario: The evidence folder passes the same checks
-- **WHEN** cleanup is set to list only, or the evidence folder contains a checkout registered in git
-- **THEN** the evidence folder SHALL stay intact and the card SHALL say why
+- GIVEN a repository on a file system without reflinks
+- WHEN a worktree is born
+- THEN git alone checks it out
 
-#### Scenario: Reopening brings the checkout back
-- **WHEN** a card whose checkout was removed is reopened and dispatched again
-- **THEN** a new checkout SHALL be created on the card's own branch
+#### Scenario: A worktree of Topics on APFS
+
+- GIVEN a checkout of this repository on macOS
+- WHEN a worktree is born from it
+- THEN, once the command is over, its files and index own less than 20 MB of disk, and at least one file is a clone

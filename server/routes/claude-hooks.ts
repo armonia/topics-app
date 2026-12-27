@@ -8,8 +8,10 @@ import { type HookPayload } from "../lib/claude-session-state";
 import { topicsHome } from "../services/daemon-state";
 import { autoNameClaudeSession, noteClaudeHookSession, noteSubAgentStopHook } from "./terminal";
 import { endBashToolCall, forgetBashRecords, noteBashToolCall } from "../lib/background-bash-record";
-import { delegationHookPath, hookScriptPath, worktreeHookPath, WORKTREE_HOOK_SCRIPT, writeHookScript } from "../lib/topics-hook-script";
+import { delegationHookPath, hookScriptPath, worktreeBinPath, worktreeHookPath, WORKTREE_HOOK_SCRIPT, writeHookScript } from "../lib/topics-hook-script";
 import { delegationHookScript } from "../lib/delegation-policy";
+import { writeFileAtomic } from "../lib/atomic-write";
+import { turnHostBinary } from "../providers/native/turn-host-binary";
 import { hookEventTime } from "../lib/hook-order";
 import { bearerMatches, isLoopbackHostRequest } from "../lib/hook-auth";
 
@@ -98,6 +100,8 @@ export function getOrCreateHookToken(): string {
     // The worktree hook rides it too: `--settings` names it, and the tools
     // outside Topics (`topics-worktree`, the post-checkout hook) find it here.
     writeHookScript(worktreeHookPath(), WORKTREE_HOOK_SCRIPT);
+    // And which binary it makes a checkout with.
+    writeFileAtomic(worktreeBinPath(), `${turnHostBinary()}\n`);
   } catch (err) {
     // Without the script every hook of a Topics session exits 127: no phases,
     // no end-of-turn notifications. The turn itself goes on (only exit 2

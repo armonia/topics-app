@@ -6,6 +6,7 @@ name: Re-run jobs that never got a runner
 # verdict on the code and a re-run pressed by hand. This re-runs the failed jobs of such
 # a run, and only of such a run: scripts/ci-rerun-starved.sh reads GitHub's own
 # annotation, so a real red or a human cancel stays as it is.
+# The same script re-runs a job whose checkout hung until the job's time limit.
 #
 # On its own workflow, like ci-release-runners.yml: it is no check of the pull request.
 

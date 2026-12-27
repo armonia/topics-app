@@ -549,6 +549,14 @@ function watchSpend(id: string): () => void {
   return () => clearInterval(timer);
 }
 
+/** The spend watch of a turn the chat opened by itself (a wake, a resume): a driven one has its own in `runDrivenTurn`. */
+const turnWatches = new Map<string, () => void>();
+
+function stopTurnWatch(id: string): void {
+  turnWatches.get(id)?.();
+  turnWatches.delete(id);
+}
+
 function driveTurn(id: string, text: string, opts: DriveOpts): Promise<RouteAnswer> {
   let answered!: (a: RouteAnswer) => void;
   const answer = new Promise<RouteAnswer>((r) => { answered = r; });
@@ -970,6 +978,12 @@ function onNativeChildChatTurnStart(sessionKey: string, turnId: string, meta: Tu
   if (driven) { startedKeys.add(meta.key!); taskInLine.delete(row.id); setQueuedPrompt(db, row.id, null); }
   openTurn.set(row.id, { turnId, driven });
   recordTurnStarted(db, row.id, turnId);
+  stopTurnWatch(row.id);
+  // The ceiling holds mid-turn for the turns nobody drives too. A person's own message is theirs to spend.
+  if (!driven && !meta.byPerson && row.state !== "stopped") {
+    capHits.delete(row.id);
+    turnWatches.set(row.id, watchSpend(row.id));
+  }
   if (row.state === "stopped") {
     // A driven turn a Stop reached before the route opened it: its result is the Stop's.
     if (driven) {
@@ -1014,6 +1028,7 @@ export function onNativeChildChatTurnEnd(sessionKey: string, info: TurnEndInfo):
     d.log?.(`${row.id}: an end of turn ${info.turnId} while ${open.turnId} is open, ignored`);
     return;
   }
+  stopTurnWatch(row.id);
   // The engine was removed under it, not the process stopped: no resume comes.
   const engineGone = removedEngineTurns.delete(row.id) && info.cause === "server-shutdown";
   if (info.cause === "server-shutdown" && !engineGone) { open.suspended = true; return; }
@@ -1225,6 +1240,7 @@ export function _resetNativeSubagents(): void {
   openTurn.clear();
   stopTurns.clear();
   adopting.clear();
+  for (const id of [...turnWatches.keys()]) stopTurnWatch(id);
   for (const id of [...waitWatches.keys()]) stopWatchingChild(id);
   reportChains.clear();
   stopListening?.();

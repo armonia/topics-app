@@ -188,6 +188,60 @@ fn path_from_caption(text: &str) -> Option<String> {
     re.captures(text).map(|c| c[1].to_string())
 }
 
+// `image-views.ts`: how many times a chat has looked at an image, counted in
+// the history, and what is left when it goes. The strings match to the byte.
+
+/// Above this many looks the read is refused (healthy chats reach 8).
+pub const MAX_IMAGE_VIEWS: usize = 8;
+const VIEWED: &str = "[image already viewed, no longer in context";
+const NOT_SHOWN: &str = "[image not shown: the request could not carry it";
+
+/// CRC32 (the zlib one) and length of the file's bytes.
+pub fn content_id(bytes: &[u8]) -> String {
+    let crc = !bytes.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ u32::from(b), |c, _| (c >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(c & 1))));
+    format!("{crc:08x}-{:x}", bytes.len())
+}
+
+/// The lines `read_file` writes under the caption. `views`: looks before this one.
+pub fn view_note(id: &str, views: usize) -> String {
+    let count = if views > 0 { format!(" Opened {} of {MAX_IMAGE_VIEWS} times in this chat.", views + 1) } else { String::new() };
+    format!("[image id {id}] Write down what you see now: older images leave the context.{count}")
+}
+
+pub fn refusal(path: &str) -> String {
+    format!("refused: you have already opened this image {MAX_IMAGE_VIEWS} times in this chat ({path}). It will not be shown again: conclude with what you have.")
+}
+
+pub fn is_placeholder(text: &str) -> bool {
+    text.starts_with(VIEWED) || text.starts_with(NOT_SHOWN)
+}
+
+fn viewed_id(content: &Value) -> Option<&str> {
+    static IN_CAPTION: OnceLock<Regex> = OnceLock::new();
+    static ANYWHERE: OnceLock<Regex> = OnceLock::new();
+    let text = match content.as_array() {
+        Some(blocks) => blocks.iter().find(|b| b["type"] == "text")?["text"].as_str()?,
+        None => content.as_str()?,
+    };
+    let re = if text.starts_with(VIEWED) {
+        ANYWHERE.get_or_init(|| Regex::new(r"\[image id ([0-9a-f]+-[0-9a-f]+)\]").unwrap())
+    } else {
+        IN_CAPTION.get_or_init(|| Regex::new(r"^.+ \(\d+x\d+, image attached\)\n\[image id ([0-9a-f]+-[0-9a-f]+)\]").unwrap())
+    };
+    re.captures(text).and_then(|c| c.get(1)).map(|m| m.as_str())
+}
+
+/// How many tool results, in the history and in the round under way, were a look at image `id`.
+pub fn count_views(history: &[Value], round: &[Value], id: &str) -> usize {
+    let past = history.iter().filter_map(|m| m["content"].as_array()).flatten();
+    past.chain(round).filter(|b| b["type"] == "tool_result" && viewed_id(&b["content"]) == Some(id)).count()
+}
+
+/// A reply after message `index` means a request carried it.
+pub fn was_sent(history: &[Value], index: usize) -> bool {
+    history.iter().skip(index + 1).any(|m| m["role"] == "assistant")
+}
+
 enum Normalized {
     Image { media_type: String, data: String },
     Text(String),
@@ -298,15 +352,19 @@ fn has_image(blocks: &[Value]) -> bool {
     blocks.iter().any(|b| b["type"] == "image")
 }
 
-/// What replaces a pruned image: the path its caption carries, or a generic notice.
-fn placeholder(blocks: &[Value]) -> String {
-    let path = blocks.iter().find(|b| b["type"] == "text").and_then(|b| b["text"].as_str()).and_then(|t| {
+/// What replaces a pruned image. `seen` false: it was dropped before any
+/// request carried it, so it is not a look and carries no id.
+fn placeholder(blocks: &[Value], seen: bool) -> String {
+    let caption = blocks.iter().find(|b| b["type"] == "text").and_then(|b| b["text"].as_str());
+    let path = caption.and_then(|t| {
         path_from_caption(t).or_else(|| serde_json::from_str::<Value>(t).ok().and_then(|v| v["path"].as_str().map(str::to_string)))
     });
-    match path {
-        Some(p) => format!("[immagine rimossa per fare spazio: {p}]"),
-        None => "[immagine rimossa per fare spazio]".to_string(),
+    let at = path.map(|p| format!(": {p}")).unwrap_or_default();
+    if !seen {
+        return format!("{NOT_SHOWN}{at}. Read it again, a few images at a time]");
     }
+    let id = caption.and_then(|t| viewed_id(&Value::String(t.to_string())).map(|i| format!(" [image id {i}]"))).unwrap_or_default();
+    format!("{VIEWED}{at}{id}. What you concluded about it above still holds]")
 }
 
 /// How many base64 characters cover the header `shape_of` reads.
@@ -332,9 +390,9 @@ pub fn message_tokens(m: &Value) -> usize {
 }
 
 /// The content that replaces a tool result with images; none when it has no image.
-pub fn placeholder_of(block: &Value) -> Option<Value> {
+pub fn placeholder_of(block: &Value, seen: bool) -> Option<Value> {
     let inner = block["content"].as_array().filter(|a| block["type"] == "tool_result" && has_image(a))?;
-    Some(Value::String(placeholder(inner)))
+    Some(Value::String(placeholder(inner, seen)))
 }
 
 /// `(message index, block index, count, bytes)` of every tool_result that carries an image.
@@ -355,8 +413,9 @@ fn image_refs(history: &[Value]) -> Vec<(usize, usize, usize, usize)> {
 
 fn replace_blocks(history: &mut [Value], targets: &HashSet<(usize, usize)>) {
     for &(mi, bi) in targets {
+        let seen = was_sent(history, mi);
         let Some(block) = history.get_mut(mi).and_then(|m| m["content"].get_mut(bi)) else { continue };
-        if let Some(text) = placeholder_of(block) {
+        if let Some(text) = placeholder_of(block, seen) {
             block["content"] = text;
         }
     }
@@ -426,8 +485,9 @@ mod tests {
     #[test]
     fn past_the_count_budget_the_oldest_leave_a_placeholder_and_the_newest_stays() {
         let mut h = history_with(21);
+        h.push(json!({"role":"assistant","content":"seen"}));
         enforce_budget(&mut h);
-        assert_eq!(h[0]["content"][0]["content"], "[immagine rimossa per fare spazio: p0.png]");
+        assert_eq!(h[0]["content"][0]["content"], "[image already viewed, no longer in context: p0.png. What you concluded about it above still holds]");
         assert!(h[20]["content"][0]["content"].is_array());
         let left = image_refs(&h).iter().map(|r| r.2).sum::<usize>();
         assert_eq!(left, 10);
@@ -439,6 +499,20 @@ mod tests {
         assert!(strip_all(&mut h));
         assert!(!serde_json::to_string(&h).unwrap().contains(PNG_1X1));
         assert!(!strip_all(&mut h));
+    }
+
+    #[test]
+    fn an_image_counts_as_viewed_until_and_after_it_leaves_and_an_unsent_one_does_not() {
+        let id = content_id(&png_bytes());
+        let text = format!("{}\n{}", caption("a.png", &shape_of(&png_bytes()).unwrap()), view_note(&id, 0));
+        let block = json!({"type":"tool_result","tool_use_id":"t","content":[
+            {"type":"text","text":text},{"type":"image","source":{"data":PNG_1X1}}]});
+        assert_eq!(count_views(&[], std::slice::from_ref(&block), &id), 1);
+        let gone = json!({"type":"tool_result","content":placeholder_of(&block, true).unwrap()});
+        assert_eq!(count_views(&[json!({"role":"user","content":[gone]})], &[], &id), 1);
+        let unsent = json!({"type":"tool_result","content":placeholder_of(&block, false).unwrap()});
+        assert_eq!(count_views(&[], std::slice::from_ref(&unsent), &id), 0);
+        assert_eq!(content_id(b"123456789"), "cbf43926-9");
     }
 
     #[test]
