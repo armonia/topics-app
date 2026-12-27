@@ -6,7 +6,7 @@ import type { ReactNode, Ref } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { MarkWords } from '../Shared/MarkWords';
 import { Button } from '../../ui/primitives/Button';
-import { useT } from '../../hooks/useT';
+import { KeyHint } from './NewTabKeys';
 
 /** A choice, already worded: icon, title, what tells it apart, and at the end its kind or its time. */
 export interface NewTabRow {
@@ -43,30 +43,6 @@ export interface NewTabRow {
 /** One height for every row of the field, whatever it names: a tab's, or a finger's. */
 const ROW_HEIGHT = 'h-8.5 coarse:h-11';
 const ROW_HEIGHT_TALL = 'h-11';
-
-export function KeyHint({ children }: { children: ReactNode }) {
-  return (
-    <span aria-hidden="true" className="kbd inline-flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-xs border border-app-border bg-elevated px-1.5 text-mini">
-      {children}
-    </span>
-  );
-}
-
-/**
- * What the keys do now, in one line: it follows the chosen row. Only where a
- * pointer hovers, that is where there are keys: a finger would read of a key it has not.
- */
-export function NewTabKeys({ enter, more = [] }: { enter?: string; more?: readonly { key: string; does: string }[] }) {
-  const tr = useT();
-  return (
-    <div className="hidden h-8 flex-shrink-0 items-center gap-4 border-t border-app-border bg-surface px-3.5 text-mini text-app-text-muted any-hover:flex" aria-hidden="true" data-testid="new-tab-keys">
-      {enter && <span className="flex min-w-0 items-center gap-1.5"><KeyHint>{tr('newTab.enter')}</KeyHint><span className="truncate">{enter}</span></span>}
-      <span className="ml-auto flex flex-shrink-0 items-center gap-4 @max-md/newtab:hidden">
-        {more.map(({ key, does }) => <span key={key} className="flex items-center gap-1.5"><KeyHint>{key}</KeyHint>{does}</span>)}
-      </span>
-    </div>
-  );
-}
 
 /** The «×» of a site, under the pointer, the keyboard or a finger. */
 function NewTabForget({ label, url, onForget }: { label: string; url: string; onForget: () => void }) {

@@ -21,7 +21,8 @@ import {
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
-import { NewTabKeys, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
+import { NewTabKeys } from './NewTabKeys';
+import { NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
 import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
 import { NewTabWho } from './NewTabWho';
