@@ -248,6 +248,24 @@ fn a_delivery_waiting_for_ci_says_so_and_is_not_queued_again() {
 }
 
 #[test]
+fn a_card_waiting_for_its_delivery_is_not_also_called_stuck() {
+    let db = board();
+    add(&db, "ci", "in_progress");
+    add(&db, "stopped", "in_progress");
+    sql(&db, "UPDATE tasks SET assigned_to = 'agent', dispatch_state = 'delivered' WHERE id = 'ci';
+              UPDATE tasks SET review_wait_until = '2026-12-23T11:00:00.000Z' WHERE id = 'ci';
+              UPDATE tasks SET dispatch_state = 'needs_input' WHERE id = 'stopped'");
+    let no_agent = json!({ "kind": "no_agent", "tone": "stalled", "key": "board.queue.noAgent" });
+    let ports = FakePorts { answers: json!({ "queueReason": no_agent }), ..FakePorts::at(T0) };
+    let reason = |id: &str| {
+        let detail = TaskService::new(&db, &ports).get(id, None).unwrap().unwrap();
+        serde_json::to_value(detail).unwrap()["task"]["queueReason"].clone()
+    };
+    assert_eq!(reason("ci"), Value::Null);
+    assert_eq!(reason("stopped")["kind"], "no_agent", "a card a person has to look at keeps the warning");
+}
+
+#[test]
 fn every_parked_blocker_is_queued_not_only_the_one_down_the_first_link() {
     let db = board();
     add(&db, "running", "in_progress");
