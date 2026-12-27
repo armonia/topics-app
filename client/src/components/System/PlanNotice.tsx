@@ -21,10 +21,13 @@ export function PlanNotice() {
   // Always include the day: a weekly reset cannot be described by an hour alone.
   const date = until == null ? tr('statusBar.providerHold.unknownReset')
     : new Date(until).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  // On the line, today's reset is its hour and a later one its day: the whole date is in the explanation.
+  const today = until != null && new Date(until).toDateString() === new Date().toDateString();
+  const short = until == null ? null : new Date(until).toLocaleString(locale, today ? { hour: '2-digit', minute: '2-digit', hour12: false } : { day: 'numeric', month: 'short' });
   return (
     <SystemNotice
       id="plan" tone={waiting ? 'wait' : 'info'} icon={<Clock3 size={14} aria-hidden="true" />}
-      title={until == null ? heading : `${heading} · ${date}`}
+      title={short ? `${heading} · ${short}` : heading}
       testId={hold ? 'provider-hold-notice' : 'plan-usage-notice'}
       actions={[{ label: tr('home.providers'), run: () => openHome('providers', null, null, 'claude-code') }]}
     >

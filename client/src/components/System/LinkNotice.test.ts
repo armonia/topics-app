@@ -20,7 +20,7 @@ describe('what the link says', () => {
     connectionProgress.opened(now - 10_000);
     connectionProgress.lost(now - 3_000, 7_000);
     expect(say(now)).toMatchObject({ phase: 'reconnecting', danger: false, canRetry: true });
-    expect(say(now)!.title).toContain('ws.detail.retryIn');
+    expect(say(now)!.title).toContain('notices.link.retryIn');
     connectionProgress.offline();
     expect(say(now)).toMatchObject({ phase: 'offline', danger: true });
     connectionProgress.refused(now);
