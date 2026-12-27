@@ -71,8 +71,8 @@ fn not_wired(what: &str) {
     eprintln!("[landing] not wired: {what}");
 }
 
-/// The card a write of the landing takes to `done` or off the board. A card under an
-/// archived one has an evidence folder of its own: the next round starts from that.
+/// The card a write of the landing takes to `done` or off the board. The one
+/// that folds a card into another moves its children first, so it archives it alone.
 fn closes(change: &BoardWrite<'_>) -> Option<String> {
     match change {
         BoardWrite::Card { id, set, .. } if set.iter().any(|(column, value)| *column == "status" && *value == "done") => Some(id.to_string()),

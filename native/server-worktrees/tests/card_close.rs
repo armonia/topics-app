@@ -204,7 +204,8 @@ fn the_head_a_forge_keeps_for_a_pull_request_counts_as_published() {
 #[test]
 fn a_doubt_keeps_both_folders_and_the_card_says_why() {
     type Prepare = fn(&Bench) -> Value;
-    let cases: [(&str, Prepare); 7] = [
+    let cases: [(&str, Prepare); 8] = [
+        ("le cartelle di Topics non si leggono", |_| json!({ "roots": null })), // allow-italian: text of the card
         ("file non salvati", |b| {
             write(&b.wt.join("new.txt"), "x");
             json!({})
