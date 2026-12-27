@@ -172,10 +172,10 @@ fn passkey_is_valid(req: &PersonRequest, now: f64, port: &impl PersonPort) -> bo
     check().unwrap_or(false)
 }
 
-/// `noKeyRefuses`: always behind the root anchor; elsewhere on request. Stricter
-/// than Bun, which lets a root-owned `person-protection` file say `off`.
-fn no_key_refuses(anchored: bool, require_signature: Option<&str>) -> bool {
-    anchored || require_signature == Some("1")
+/// `noKeyRefuses`: behind the root anchor, unless the owner of the machine wrote
+/// `off` there; elsewhere on request.
+fn no_key_refuses(port: &impl PersonPort, require_signature: Option<&str>) -> bool {
+    (port.root_anchored() && !port.person_protection_off()) || require_signature == Some("1")
 }
 
 /// What `decide` reads besides the request.
@@ -201,7 +201,7 @@ async fn decide(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl Person
     let registered = port.current_person_key(ctx.home).await;
     match registered.as_deref().and_then(public_key) {
         Some(key) => signature_is_valid(req, &key, ctx.now),
-        None => !port.person_key_awaits_confirmation() && !no_key_refuses(port.root_anchored(), ctx.require_signature),
+        None => !port.person_key_awaits_confirmation() && !no_key_refuses(port, ctx.require_signature),
     }
 }
 
