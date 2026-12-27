@@ -3,12 +3,13 @@
  * and sent with the message, never stored.
  *
  * @covers CHAT-MEDIA-BOX-01
+ * @covers MEDIA-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { imagePathsOf, jpegOrientation, mediaFileOf, mediaSizesOf, withMediaSizes, type MediaFileRules } from "./media-size";
+import { drawnPathsOf, jpegOrientation, mediaFileOf, mediaSizesOf, withMediaSizes, type MediaFileRules } from "./media-size";
 
 /** A PNG whose header says `w`×`h`: the signature and the IHDR, all the size reader looks at. */
 function pngHead(w: number, h: number): Buffer {
@@ -78,7 +79,7 @@ afterAll(() => {
 
 describe("which pictures a message draws", () => {
   test("the server's marker, an attachment, the media array and a local markdown image", () => {
-    const paths = imagePathsOf({
+    const paths = drawnPathsOf({
       content: "Done.\n\n![chart](uploads/chart.png) and ![web](https://example.com/x.png)\nMEDIA:/m/a.png\n[Attached file: /u/b.jpg]",
       media: ["/m/c.webp", "/m/d.pdf"],
     });
@@ -86,7 +87,7 @@ describe("which pictures a message draws", () => {
   });
 
   test("the text of the timeline blocks, not the tool rows", () => {
-    const paths = imagePathsOf({
+    const paths = drawnPathsOf({
       content: "",
       blocks: [
         { kind: "text", text: "Here:\nMEDIA:/m/inline.gif" },
@@ -97,7 +98,29 @@ describe("which pictures a message draws", () => {
   });
 
   test("a voice note, a document and an SVG are not boxed", () => {
-    expect(imagePathsOf({ content: "[Voice message: /v/a.ogg] MEDIA:/m/x.pdf MEDIA:/m/y.svg" })).toEqual([]);
+    expect(drawnPathsOf({ content: "[Voice message: /v/a.ogg] MEDIA:/m/x.pdf MEDIA:/m/y.svg" })).toEqual([]);
+  });
+});
+
+describe("which clips a message draws", () => {
+  test("a marker, an attachment, a markdown image and a link to a clip on this disk", () => {
+    const paths = drawnPathsOf({
+      content: [
+        "See [the clip](/m/linked.mp4), [its address](/api/media?path=%2Fm%2Fserved%20one.webm&raw=1) and ![shown](uploads/shown.mov)",
+        "MEDIA:/m/marked.webm",
+        "[Attached file: /u/sent.m4v]",
+        "[a page](/m/readme.md) [the web](https://example.com/web.mp4) [a route](/preview/x.mp4) [Voice message: /v/note.webm]",
+      ].join("\n"),
+    });
+    expect(paths.sort()).toEqual(["/m/linked.mp4", "/m/marked.webm", "/m/served one.webm", "/u/sent.m4v", "/uploads/shown.mov"]);
+  });
+
+  test("the size of a clip, and the word that a webm has no picture", () => {
+    const fixtures = join(import.meta.dir, "../../tests/e2e/fixtures/video");
+    for (const name of ["clip.webm", "voice.webm"]) copyFileSync(join(fixtures, name), join(media, name));
+    const clip = join(media, "clip.webm");
+    const voice = join(media, "voice.webm");
+    expect(mediaSizesOf({ content: `[watch](${clip})\nMEDIA:${voice}` }, rules)).toEqual({ [clip]: [96, 64], [voice]: [0, 0] });
   });
 });
 
