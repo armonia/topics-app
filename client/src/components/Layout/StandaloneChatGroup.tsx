@@ -1176,7 +1176,7 @@ export function StandaloneChatGroup({
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
-              <div ref={setPageCommandsSlot} className="ml-auto flex flex-shrink-0 items-center empty:hidden app-no-drag" data-testid="title-page-commands" />
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden app-no-drag" data-testid="title-page-commands" />
               {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
               {agentsInFront && <AgentsPhoneBell />}
             </div>

@@ -28,11 +28,18 @@ export async function behindTheBar(page: Page, by: number): Promise<{ scrolled: 
         }
       }
     }
+    // Text that is the scroller's own (a log): its lines, there is no element to ask.
+    for (const n of Array.from(scroller.childNodes)) {
+      if (n.nodeType !== Node.TEXT_NODE || !n.textContent!.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      if (Array.from(range.getClientRects()).some((r) => r.width > 1 && r.bottom > bar.top + 4 && r.top < bar.bottom - 4)) found.add(n.textContent!.trim().slice(0, 40));
+    }
     // The first line of text of the pane, wherever it is.
     const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
     let first = Infinity;
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.textContent!.trim()) continue;
+      if (!n.textContent!.trim() || getComputedStyle(n.parentElement!).visibility === "hidden") continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       const r = range.getBoundingClientRect();

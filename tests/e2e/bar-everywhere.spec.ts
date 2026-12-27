@@ -143,11 +143,10 @@ test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothi
   for (const width of [834, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await open(page, request, { ...SCENES["board, columns"]!, ready: "body" });
-    if (width === 390) await page.getByText("Board", { exact: true }).first().click();
     const button = page.getByTestId("board-filters-open");
     await expect(button).toBeVisible({ timeout: 30_000 });
     const box = (await button.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 4);
     const cut = await page.locator(".pane-chrome-bar").first().evaluate((bar) => Array.from(bar.querySelectorAll("button, input"))
       .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.right > innerWidth + 1).length);
     expect(cut, `${width}: nothing on the bar past the edge`).toBe(0);

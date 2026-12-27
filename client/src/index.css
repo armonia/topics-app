@@ -1802,6 +1802,16 @@ code, pre, kbd, samp, .font-mono, .xterm {
   font-feature-settings: "calt" 0;
 }
 
+/* A log in its own tab is the page, not a block of code in it: the page's ground
+ * and ink, like the terminal beside it, or its commands on the bar would stand
+ * over the dark box of a code block in the light theme. */
+.under-chrome > pre.under-chrome-scroll:not(.tool-card-code) {
+  background: transparent;
+  color: inherit;
+  margin: 0;
+  border-radius: 0;
+}
+
 pre:not(.tool-card-code) {
   background-color: var(--code-bg);
   color: var(--code-text);
@@ -4469,8 +4479,17 @@ html.native-frost:not(.dark) .chrome-glass {
    * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */
   .cm-scroller.under-chrome-scroll::before { display: none; }
   .cm-scroller.under-chrome-scroll > .cm-content { padding-top: calc(var(--chat-gutter, 0px) + 8px) !important; }
-  /* The two sides of a diff fill what is left under the bar, or a short one would always scroll. */
-  .cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { height: auto; min-height: calc(100% - var(--chat-gutter, 0px)); }
+  /* At rest the ground of the line numbers starts with line one: behind the
+   * bar it would cut the title in two. It moves with the text, so scrolled it
+   * goes behind like the rest. */
+  .cm-scroller.under-chrome-scroll > .cm-gutters { clip-path: inset(var(--chat-gutter, 0px) 0 0); }
+  /* The two sides of a diff fill what is left under the bar and its list of
+   * blocks, or a short one would always scroll. */
+  .cm-mergeView.under-chrome-scroll { display: flex; flex-direction: column; }
+  .cm-mergeView.under-chrome-scroll::before { flex: none; }
+  .cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { flex: 1 0 auto; }
+  /* Whatever a row lifts over its neighbours stays below the still head. */
+  .under-chrome-headed > .under-chrome-scroll, .under-chrome-column > .under-chrome-scroll { isolation: isolate; }
   .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
   .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 }
@@ -4504,7 +4523,7 @@ html.native-frost:not(.dark) .chrome-glass {
   transition: opacity 120ms ease;
 }
 [data-content-under]:has(> .pane-chrome-bar .tab-as-title)::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg-app) 78%, transparent); }
+[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg) 78%, transparent); }
 /* Against the chat's line it ends with the bar: faded, it would leave half letters in between. */
 [data-line-under]:has(> .pane-chrome-bar .tab-as-title)::after {
   height: var(--chrome-bar-h);
