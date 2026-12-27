@@ -17,7 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -47,8 +47,9 @@ async function openGoalCommands(page: Page) {
 /** How far the bar's content runs past its right edge, and how far it would without the goals. */
 const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
   const past = () => el.scrollWidth - el.clientWidth;
-  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]')!;
+  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]');
   const now = past();
+  if (!slot) return { now, added: 0 };
   slot.style.display = "none";
   const without = past();
   slot.style.display = "";
@@ -169,6 +170,7 @@ test.describe("Goal card", () => {
     await openGoalCommands(page);
     await expect(page.getByTestId("goal-menu-other")).toContainText("An empty goal");
     await page.keyboard.press("Escape");
+    await closeBoardSheet(page);
 
     await goal.click();
     const panel = page.getByTestId("goal-panel");

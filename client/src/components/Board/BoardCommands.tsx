@@ -11,11 +11,18 @@ import type { BoardTask } from '../../lib/board';
 import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { sheetFilterCount, type BoardFilters } from './constants';
 import { InlineFilters } from './InlineFilters';
+import { BrakeChip, useBrakeShown } from './BrakeChip';
 import { OriginFilterBar } from './OriginFilterBar';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
 
 /** Widths of the bar where the next group fits: the search, the views, the grouping with the actions, the rest. */
-const TIERS = [540, 860, 1100, 1360] as const;
+const TIERS = [560, 860, 1100, 1360] as const;
+/** «Frenato» with its reason: a state, so it is on the bar before any command. */
+const BRAKE_ROOM = 340;
+/** The board's name and the one button, when only they and the brake are on the bar. */
+const NAME_ROOM = 240;
+/** Past the last step: the search whole, then the two goal buttons. */
+const GOALS_ROOM = 100;
 /** The search at the start of each step; it takes the room to spare first, up to its whole hint (KANBAN-SEARCH-ROOM-01). */
 const SEARCH_FROM = [0, 144, 144, 200, 208] as const;
 const SEARCH_WHOLE = 248;
@@ -46,8 +53,9 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
     <OriginFilterBar tasks={tasks} doneShown={doneShown} filters={filters} onChange={onFiltersChange} personName={personName} part={part} wrap={part !== 'preset'} />
   );
   const project = <ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(projectId) => onFiltersChange({ ...filters, projectId })} />;
+  const braked = useBrakeShown();
   return (
-    <PaneCommands tiers={TIERS}>
+    <PaneCommands tiers={TIERS} reserve={braked ? BRAKE_ROOM : 0}>
       {(tier, spare) => {
         const search = <div className="flex w-full" style={tier ? { width: Math.min(SEARCH_WHOLE, SEARCH_FROM[tier]! + spare) } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly /></div>;
         return (
@@ -58,7 +66,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
             {tier > 0 && origin('preset')}
             {tier > 1 && view(false)}
             {tier > 3 && draw(false)}
-            {tier > 2 && <>{group(false)}{goals}{more(false, tier > 3)}</>}
+            {tier > 2 && <>{group(false)}{tier > 3 && spare >= GOALS_ROOM && goals}{more(false, tier > 3)}</>}
+            {(tier > 0 || spare >= NAME_ROOM) && <BrakeChip />}
             <CommandsMenu label={tr('board.sheet.title')} count={sheetFilterCount(filters)} testId="board-filters">
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
                 {tier === 0 && search}
@@ -72,10 +81,10 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
                   {tier < 4 && draw(true)}
                   {tier < 3 && group(true)}
                 </SheetSection>
-                <SheetSection title={tr('board.sheet.more')}>{load}{tier < 3 && more(true, true)}{tier < 2 && gear(true)}</SheetSection>
+                <SheetSection title={tr('board.sheet.more')}>{load}{tier < 3 && more(true, true)}{tier < 1 && gear(true)}</SheetSection>
               </div>
             </CommandsMenu>
-            {tier > 1 && gear(false)}
+            {tier > 0 && gear(false)}
           </div>
         );
       }}

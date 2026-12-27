@@ -256,6 +256,8 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await page.setViewportSize({ width: 1000, height: 560 });
     await page.goto("/");
     await openBoard(page);
+    // At 1000 px the board has no room for the ⚙ on its bar: it is in the sheet.
+    await openBoardSheet(page);
     await gear(page).click();
     await expect(panel(page)).toBeVisible();
     const m = (await menu(page).boundingBox())!;
