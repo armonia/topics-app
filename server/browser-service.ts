@@ -3,6 +3,7 @@ import { loadPlaywrightCore } from "./lib/playwright-loader";
 import { discoverChromiumEngines, pickChromiumEngine, type ChromiumEngine } from "./browser-chromium-sidecar";
 import { browserReapable } from "./lib/browser-idle-reap";
 import { connectBrowserOnPc, needsLocalEngine, remoteBrowserEnabled } from "./lib/browser-remote-pc";
+import { createPageLimit, type PageLimitOptions } from "./browser-page-limit";
 import { rewriteDomEventResources } from "./lib/dom-resource-rewrite";
 import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./browser-network-log";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
@@ -111,12 +112,8 @@ interface BrowserContextEntry {
   navHistory?: NavHistoryPublisher;
 }
 
-interface BrowserServiceOptions {
+interface BrowserServiceOptions extends PageLimitOptions {
   maxContexts?: number;
-  /** How long a page must have been left alone before the ceiling may close it. */
-  evictIdleMs?: number;
-  /** Is any viewer attached to this context? Such a page is never closed. */
-  isWatched?: (contextId: string) => boolean;
   cleanupIntervalMs?: number;
   inactivityTimeoutMs?: number;
   /** Grace window (ms) after the LAST context is gone before the headless
@@ -568,7 +565,6 @@ export function defaultCdpPort(env: Record<string, string | undefined> = process
 export async function createBrowserService(opts: BrowserServiceOptions = {}): Promise<BrowserService> {
   const {
     maxContexts = 20,
-    evictIdleMs = 10 * 60 * 1000,
     cleanupIntervalMs = 60_000,
     inactivityTimeoutMs = 30 * 60 * 1000,
     browserIdleTimeoutMs = 5 * 60 * 1000,
@@ -598,8 +594,11 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // Set by the tool dispatcher (setAgentAction) right before a handler runs,
   // attached to the next agent_active=true broadcast, cleared on active=false.
   const agentActionHints = new Map<string, string>();
-  // Pages an agent is driving right now: never closed to make room.
-  const agentDriven = new Set<string>();
+  const pageLimit = createPageLimit(opts, {
+    contexts,
+    isStreaming: (id) => screencastSessions.has(id),
+    destroy: (id) => service.destroyContext(id),
+  });
   const navFlight = createNavFlight({ publish: (id, msg) => opts.broadcastToBrowserWs?.(id, msg) });
   // Phase 30 BROWSER-CHAT-02 — active CDP screencast sessions. Keyed by
   // contextId. Set by startScreencast, deleted by stopScreencast (idempotent).
@@ -923,7 +922,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     targetIds.delete(id);
     navFlight.forget(id);
     agentActionHints.delete(id);
-    agentDriven.delete(id);
+    pageLimit.setDriven(id, false);
     pendingViewportHints.delete(id);
     try { opts.onDestroy?.(id); } catch (err: any) {
       console.warn(`[BrowserService] onDestroy callback failed for ${id}:`, err.message);
@@ -931,34 +930,6 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // The context that left may have been the only person's one - or the last
     // one at all, which is also a reason to step aside.
     refreshBackgroundPriority(`context gone: ${id}`);
-  }
-
-  // Runs in the page: a field somebody changed and has not sent.
-  const HAS_UNSENT_TEXT = `(() => [...document.querySelectorAll('input,textarea')].some((e) =>
-      !['hidden','submit','button','checkbox','radio','file','reset','image'].includes(e.type) && e.value !== e.defaultValue)
-    || [...document.querySelectorAll('[contenteditable=""],[contenteditable="true"]')].some((e) => e.textContent.trim() !== ''))()`;
-
-  /**
-   * At the ceiling, close the page left alone longest: no viewer, no stream, no
-   * agent, idle for a while and nothing typed in it. Any doubt keeps it open.
-   * Its cookies and last url are saved by `destroyContext`, so it can come back.
-   */
-  async function evictOneUnused(): Promise<boolean> {
-    const now = Date.now();
-    const idle = [...contexts.entries()]
-      .filter(([id, e]) => e.engine !== "chromium" && !screencastSessions.has(id) && !agentDriven.has(id)
-        && !opts.isWatched?.(id) && now - e.lastActivity > evictIdleMs)
-      .sort((a, b) => a[1].lastActivity - b[1].lastActivity);
-    for (const [id, entry] of idle) {
-      try {
-        const typed = await Promise.all(entry.page.frames().map((f) => f.evaluate(HAS_UNSENT_TEXT)));
-        if (typed.some(Boolean)) continue;
-      } catch { continue; }
-      console.log(`[BrowserService] Page ceiling: closing unused context ${id}`);
-      await service.destroyContext(id);
-      return true;
-    }
-    return false;
   }
 
   function touchActivity(entry: BrowserContextEntry) {
@@ -1415,7 +1386,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       if (inflight) return inflight;
       const create = (async () => {
       if (contexts.has(id)) return;
-      if (contexts.size >= maxContexts && !(await evictOneUnused())) {
+      if (contexts.size >= maxContexts && !(await pageLimit.evictOne())) {
         throw new Error(`Max contexts (${maxContexts}) reached`);
       }
 
@@ -2443,8 +2414,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // Phase 30 BROWSER-CHAT-03 — agent_active broadcast over /ws/browser/:contextId.
     // Server.ts wires opts.broadcastToBrowserWs (no-op when absent).
     broadcastAgentActive(contextId, active) {
-      if (active) agentDriven.add(contextId);
-      else agentDriven.delete(contextId);
+      pageLimit.setDriven(contextId, active);
       // Read-then-retain the action hint on entry; clear it on exit so a later
       // call without a fresh setAgentAction can't leak a stale label.
       const action = active ? agentActionHints.get(contextId) : undefined;
