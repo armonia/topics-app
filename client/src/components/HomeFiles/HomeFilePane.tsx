@@ -182,8 +182,9 @@ function HomeFile({ path, home }: { path: string; home: string }) {
 
   // The file's name is the title: here where it is, and what can be done with it.
   const trail = <HomeTrail home={home} path={folderOf(path)} onOpen={openHomeFolder} />;
+  // A state, not a command: it stays on the bar where the commands have gone behind their button.
+  const unsavedMark = dirty && <span data-testid="home-file-unsaved" className="shrink-0 whitespace-nowrap text-compact text-app-text-secondary">{tr('homeFiles.unsaved')}</span>;
   const commands = (words: boolean) => <>
-    {dirty && <span data-testid="home-file-unsaved" className="shrink-0 whitespace-nowrap text-compact text-app-text-secondary">{tr('homeFiles.unsaved')}</span>}
     {shown?.kind === 'text' && <WrapBtn active={wrap} onClick={() => setWrap((was) => { localStorage.setItem('editor-word-wrap', was ? '0' : '1'); return !was; })} />}
     <Button variant="outline" icon={FolderSearch} title={tr(revealLabelKey(navigator.platform))} onClick={() => { homeFilesApi.reveal(path).catch(failed); }}>
       <span className={words ? '' : 'sr-only'}>{tr(revealLabelKey(navigator.platform))}</span>
@@ -194,7 +195,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
   return (
     <div data-testid="home-file" className="under-chrome @container/home flex min-h-0 flex-1 flex-col bg-surface">
       <PaneCommands tiers={[620, 980]}>
-        {(tier) => tier === 0 ? (
+        {(tier) => <>{unsavedMark}{tier === 0 ? (
           <CommandsMenu testId="home-file-commands">
             <div className="@container/home flex flex-col gap-3 px-3 pb-3 pt-1">
               {trail}
@@ -206,7 +207,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
             <div className="@container/home flex w-[26cqw] justify-end">{trail}</div>
             {commands(tier > 1)}
           </>
-        )}
+        )}</>}
       </PaneCommands>
       <div className="under-chrome-strips peer flex shrink-0 flex-col has-data-[comparing=true]:min-h-0 has-data-[comparing=true]:flex-1">
       {notice && shown?.kind === 'text' && (
