@@ -1,6 +1,8 @@
 //! `native/server-tasks` in the server without Bun: the card service on this
 //! process's database, with its ports answered by the neighbours.
 
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -154,8 +156,21 @@ impl Clock for Board {
     }
 }
 
+/// The chat of a session is being archived (`closeAskedTurn`): a question it has
+/// on a card stays there for whoever reads it, and the wait is released.
+pub(crate) fn close_asked_session(app: &App, session_key: &str, reason: &str) {
+    let Some(bridge) = app.services.find::<AskUserBridge>() else { return };
+    // Before the cancel: the leg it ends must not close the question in the thread.
+    if let Some(asks) = app.services.find::<RoutedAsks>().filter(|_| bridge.has_pending_ask(session_key)) {
+        asks.release(session_key);
+    }
+    bridge.cancel_ask(session_key, Some(reason));
+}
+
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(Board::new(app.clone())));
+    // One registry per server: the questions of agents now in a card's thread.
+    app.services.put(Arc::new(RoutedAsks::default()));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {

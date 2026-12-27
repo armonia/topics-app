@@ -347,10 +347,8 @@ impl RunPorts for Board {
             return None;
         }
         let text = |key: &str| comment[key].as_str().map(str::to_string);
-        // Only paths the media route serves are attached.
-        let roots = self.media_roots();
         let media: Vec<String> = comment["media"].as_array().into_iter().flatten().filter_map(Value::as_str)
-            .filter(|path| !path.is_empty() && is_path_allowed(path, &roots))
+            .filter(|path| self.allows_media(path))
             .map(str::to_string)
             .collect();
         let message_id = text("sessionKey").and_then(|key| {
@@ -406,6 +404,11 @@ impl RunPorts for Board {
 }
 
 impl Board {
+    /// Only paths the media route serves are attached.
+    pub(crate) fn allows_media(&self, path: &str) -> bool {
+        !path.is_empty() && is_path_allowed(path, &self.media_roots())
+    }
+
     /// The folders `createAppContext` allows media from.
     fn media_roots(&self) -> Roots {
         use topics_server_core::dirs;
