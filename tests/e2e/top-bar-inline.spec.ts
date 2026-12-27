@@ -245,9 +245,12 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
     await page.goto("/");
     await expect(title(page)).toHaveAttribute("data-pane-id", pane.id, { timeout: 20_000 });
     await expect.poll(async () => (await behindTheBar(page, 0)).scrolled, { timeout: 20_000, message: `${name}: nothing to scroll at this height` }).toBe(0);
-    const rest = await behindTheBar(page, 0);
-    expect(rest.behind, `${name}: nothing hidden at rest`).toEqual([]);
-    expect(rest.first, `${name}: the first line rests below the bar`).toBeGreaterThanOrEqual(-1);
+    // Asked again while the page is still being drawn: its data can replace what scrolls between two readings.
+    await expect(async () => {
+      const rest = await behindTheBar(page, 0);
+      expect(rest.behind, `${name}: nothing hidden at rest`).toEqual([]);
+      expect(rest.first, `${name}: the first line rests below the bar`).toBeGreaterThanOrEqual(-1);
+    }).toPass({ timeout: 10_000 });
     const fill = () => title(page).evaluate((el) => getComputedStyle(el).backgroundColor);
     await page.mouse.move(1000, 150);
     expect(await fill(), `${name}: at rest the title has no fill`).toBe("rgba(0, 0, 0, 0)");
