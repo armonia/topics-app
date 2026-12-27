@@ -54,7 +54,7 @@ export function ResultsPage({ q, kind, ctx, entries }: { q: string; kind?: Searc
                         type="button"
                         data-search-result={g.id}
                         onClick={() => ctx.go(e.path)}
-                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.06]"
+                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                       >
                         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-black/[0.05] text-app-text-secondary dark:bg-white/[0.08]">
                           <Icon size={15} aria-hidden="true" />

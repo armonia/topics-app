@@ -9,7 +9,6 @@ import { Chip } from '../primitives/Chip';
 import { PanelSection } from '../primitives/Panel';
 import { Table } from '../primitives/Table';
 import { Timeline, type TimelineItemModel } from '../primitives/Timeline';
-import { FOCUS_RING } from '../shell/pressable';
 import { PaneHeader } from '../shell/PaneHeader';
 import { PhaseTrack } from '../record/PhaseTrack';
 import type { SheetDeadlineModel, SheetHistoryModel, SheetModel } from './model';
@@ -135,7 +134,7 @@ export function RecordSheet({
             {sheet.fields.length === 0 && <li className="px-3 py-4 text-prose text-app-text-secondary">{s.noFields}</li>}
             {sheet.fields.map((f) => (
               <li key={f.id}>
-                <button type="button" onClick={() => onOpenField?.(f.id)} className={clsx('block w-full px-3 py-2.5 text-left hover:bg-app-hover', FOCUS_RING)}>
+                <button type="button" onClick={() => onOpenField?.(f.id)} className={clsx('block w-full px-3 py-2.5 text-left hover:bg-app-hover')}>
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="text-compact text-app-text-secondary">{f.label}</span>
                     {f.corrected
@@ -159,7 +158,7 @@ export function RecordSheet({
                   <button
                     type="button"
                     onClick={() => onOpenDeadline?.(d.id)}
-                    className={clsx('block w-full rounded-lg border border-app-border bg-surface px-4 py-3 text-left transition-colors hover:border-primary/40 hover:bg-app-hover', FOCUS_RING)}
+                    className={clsx('block w-full rounded-lg border border-app-border bg-surface px-4 py-3 text-left transition-colors hover:border-primary/40 hover:bg-app-hover')}
                   >
                     <span className="flex items-baseline gap-3">
                       <CalendarClock size={14} className="mt-0.5 shrink-0 self-center text-app-text-secondary" aria-hidden="true" />
@@ -188,7 +187,7 @@ export function RecordSheet({
                         <button
                           type="button"
                           onClick={() => onOpenDocument?.(d.id)}
-                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                         >
                           <FileText size={14} className="shrink-0 text-app-text-secondary" aria-hidden="true" />
                           <span className="min-w-0 flex-1">
@@ -210,7 +209,7 @@ export function RecordSheet({
                         <button
                           type="button"
                           onClick={() => onOpenRelated?.(r.id)}
-                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                         >
                           <span className="min-w-0 flex-1 truncate text-prose text-app-text">{r.title}</span>
                           <span className="shrink-0 text-mini text-app-text-tertiary">{r.detail}</span>
@@ -248,7 +247,7 @@ export function RecordSheet({
                     <button
                       type="button"
                       onClick={() => onOpenSystem?.(x.id)}
-                      className={clsx('-mx-2 flex min-h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-0.5 text-left text-prose hover:bg-app-hover', FOCUS_RING)}
+                      className={clsx('-mx-2 flex min-h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-0.5 text-left text-prose hover:bg-app-hover')}
                     >
                       <span className="min-w-0 truncate text-app-text">{x.what}</span>
                       <span className="ml-auto text-right font-medium text-app-text">{x.where}</span>

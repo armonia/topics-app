@@ -9,7 +9,6 @@ import { Select, TextField } from '../primitives/Field';
 import { PanelHeading, PanelSection, KeyValue, SidePanel } from '../primitives/Panel';
 import { Spinner } from '../primitives/Progress';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { JobViewModel, PcDetailModel, PcRowModel, PcStateKind, PlaceCardModel } from './model';
 import { DataGrid, JobProgress, StatePill } from './Shared';
 
@@ -132,7 +131,7 @@ export function AgentsScreen({
               aria-pressed={c.pressed}
               onClick={c.onPress || undefined}
               className={clsx(
-                'flex min-w-0 flex-col rounded-lg border bg-surface p-4 text-left transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.04]', FOCUS_RING,
+                'flex min-w-0 flex-col rounded-lg border bg-surface p-4 text-left transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
                 c.pressed ? 'border-primary ring-1 ring-primary/40' : 'border-app-border',
               )}
             >

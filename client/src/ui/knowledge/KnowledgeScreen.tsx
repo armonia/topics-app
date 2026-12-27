@@ -14,7 +14,6 @@ import { VersionList } from './VersionList';
 import { RichText } from '../primitives/RichText';
 import { PaneHeader } from '../shell/PaneHeader';
 import type { ArticleModel, CollectionModel, KnowledgeModel, KnowledgeTab, UsageGroupModel, VersionModel } from './model';
-import { FOCUS_RING } from '../shell/pressable';
 
 
 /**
@@ -53,7 +52,7 @@ export function CollectionTree({ collections, selectedId, copy, expandedCollecti
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => onToggleCollection(c.id)}
-                  className={clsx(headerClass, 'w-full cursor-pointer text-left hover:bg-black/[0.07]', FOCUS_RING)}
+                  className={clsx(headerClass, 'w-full cursor-pointer text-left hover:bg-black/[0.07]')}
                 >
                   {headerContent}
                 </button>
@@ -74,7 +73,7 @@ export function CollectionTree({ collections, selectedId, copy, expandedCollecti
                           type="button"
                           aria-current={selected || undefined}
                           onClick={() => onSelectItem(it.id)}
-                          className={clsx(itemClass, 'w-full cursor-pointer text-left', !selected && 'hover:bg-black/[0.05] hover:text-app-text', FOCUS_RING)}
+                          className={clsx(itemClass, 'w-full cursor-pointer text-left', !selected && 'hover:bg-black/[0.05] hover:text-app-text')}
                         >
                           {it.label}
                         </button>
@@ -175,8 +174,7 @@ export function ArticleCard({ article, copy, focused, onFocus, onRuleAction, onP
         focused ? 'border-primary shadow-[0_0_0_3px_rgba(0,102,255,0.15)]' : 'border-app-border',
         onFocus && 'cursor-pointer',
         onFocus && !focused && 'hover:border-app-border-light',
-        onFocus && FOCUS_RING,
-      )}
+        onFocus && )}
     >
       <header className="mb-1.5 flex flex-wrap items-start gap-x-3 gap-y-1">
         <h3 className="min-w-0 flex-1 basis-48 text-prose font-semibold text-app-text">{article.heading}</h3>
@@ -213,7 +211,7 @@ export function ArticleCard({ article, copy, focused, onFocus, onRuleAction, onP
           <span className="text-compact text-app-text-tertiary">{copy.knowledge.derivedRules}</span>
           {article.rules.map((r) => (onRuleAction
             ? (
-              <button key={r} type="button" onClick={() => onRuleAction(r)} className={clsx('rounded hover:opacity-80', FOCUS_RING)}>
+              <button key={r} type="button" onClick={() => onRuleAction(r)} className={clsx('rounded hover:opacity-80')}>
                 <Chip tone="blue">{r}</Chip>
               </button>
             )
@@ -247,7 +245,7 @@ function UsageRows({ usedBy, onOpenRecord, copy }: {
         return (
           <li key={u.id}>
             {onOpenRecord ? (
-              <button type="button" onClick={() => onOpenRecord(u.id)} className={clsx(rowClass, 'hover:bg-app-hover', FOCUS_RING)}>
+              <button type="button" onClick={() => onOpenRecord(u.id)} className={clsx(rowClass, 'hover:bg-app-hover')}>
                 {content}
               </button>
             ) : (
@@ -389,7 +387,7 @@ export function KnowledgeScreen({
                       type="button"
                       aria-current={active || undefined}
                       onClick={() => onFocusArticle(articleId)}
-                      className={clsx('group cursor-pointer rounded', FOCUS_RING)}
+                      className={clsx('group cursor-pointer rounded')}
                     >
                       {chip}
                     </button>
@@ -430,7 +428,7 @@ export function KnowledgeScreen({
                   key={f.label}
                   label={f.label}
                   value={f.action && onFactAction ? (
-                    <button type="button" onClick={() => onFactAction(f.action as string)} className={clsx('rounded underline-offset-2 hover:underline', FOCUS_RING)}>{value}</button>
+                    <button type="button" onClick={() => onFactAction(f.action as string)} className={clsx('rounded underline-offset-2 hover:underline')}>{value}</button>
                   ) : value}
                 />
               );
@@ -444,7 +442,7 @@ export function KnowledgeScreen({
                   key={r.label}
                   label={r.label}
                   value={r.action && onRuleAction ? (
-                    <button type="button" onClick={() => onRuleAction(r.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}>{r.value}</button>
+                    <button type="button" onClick={() => onRuleAction(r.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark')}>{r.value}</button>
                   ) : <span className="font-semibold">{r.value}</span>}
                 />
               ))}

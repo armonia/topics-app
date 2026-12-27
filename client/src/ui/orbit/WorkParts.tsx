@@ -2,7 +2,6 @@ import { ArrowRight, Bot, CheckCircle2, CirclePause, FlaskConical, Link, Sparkle
 import clsx from 'clsx';
 import { Chip } from '../primitives/Chip';
 import { Avatar } from '../shell/SidebarRows';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CardLinkModel, FlowRowModel, FlowState, FlowStatusModel, WorkActorModel } from './work-model';
 
 /** The glyphs of the flow states, the same as the flow chips of the other organizations (`flows/FlowList.tsx`). */
@@ -47,7 +46,6 @@ export function CardLink({ card, className }: { card: CardLinkModel; className?:
         'inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-md border bg-surface px-2 text-mini transition-colors',
         card.stopped ? 'border-rose-500/40' : 'border-app-border',
         'hover:border-primary/50 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]',
-        FOCUS_RING,
         className,
       )}
     >

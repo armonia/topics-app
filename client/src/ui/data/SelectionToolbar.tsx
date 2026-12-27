@@ -2,7 +2,6 @@ import { useState } from 'react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { Menu, type MenuItemModel } from '../primitives/Menu';
-import { FOCUS_RING } from '../shell/pressable';
 import type { Action } from '../types';
 
 /**
@@ -26,7 +25,7 @@ export function SelectionToolbar({ count, copy, assignItems, onAssign, onExport,
 }) {
   const t = copy.dataMore.selection;
   const [open, setOpen] = useState(false);
-  const item = (off: boolean) => clsx('flex h-full items-center whitespace-nowrap border-l border-white/15 px-4', off ? 'cursor-default opacity-45' : 'hover:bg-white/10', FOCUS_RING, 'focus-visible:ring-inset');
+  const item = (off: boolean) => clsx('flex h-full items-center whitespace-nowrap border-l border-white/15 px-4', off ? 'cursor-default opacity-45' : 'hover:bg-white/10', '');
   return (
     <div role="toolbar" aria-label={t.label} className="inline-flex max-w-full flex-wrap items-stretch rounded-xl bg-[#1c1c1f] text-prose text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)]">
       <span className="flex h-10 items-center rounded-l-xl px-4 font-semibold">{copy.data.selected(count)}</span>

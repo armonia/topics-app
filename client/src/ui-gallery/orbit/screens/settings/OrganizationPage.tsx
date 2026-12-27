@@ -12,7 +12,6 @@ import type { OrbitArea } from '../../../../ui/fixtures/orbit-org/people';
 import { Button } from '../../../../ui/primitives/Button';
 import { Chip } from '../../../../ui/primitives/Chip';
 import { Block } from '../../../../ui/settings/Block';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { ActorChip, SourceLink, StatTile } from '../../admin-parts';
 import { dayLabel, daysTo } from '../../model/contracts';
@@ -98,7 +97,7 @@ export function OrganizationPage({ ctx }: { ctx: ScreenCtx }) {
                   data-tip={seesData ? o.servedOpen(t.name) : ctx.deniedTitle('view:data')}
                   disabled={!seesData}
                   onClick={() => ctx.go(townPath(t.id))}
-                  className={clsx('min-w-0 flex-1 rounded-md px-1 py-0.5 text-left hover:bg-app-hover disabled:cursor-default disabled:hover:bg-transparent', FOCUS_RING)}
+                  className={clsx('min-w-0 flex-1 rounded-md px-1 py-0.5 text-left hover:bg-app-hover disabled:cursor-default disabled:hover:bg-transparent')}
                 >
                   <span className="text-prose text-app-text">{t.name} ({t.province})</span>
                   <span className="block text-mini leading-4 text-app-text-tertiary">{t.since}</span>

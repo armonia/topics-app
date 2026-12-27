@@ -251,7 +251,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
               }}
               placeholder={tr('dialogs.newChat.namePlaceholder')}
               disabled={submitting}
-              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors disabled:opacity-60"
+              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder transition-colors disabled:opacity-60"
             />
           </div>
 
@@ -416,7 +416,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                         onChange={e => setNewWtBaseRef(e.target.value)}
                         placeholder="main"
                         disabled={submitting}
-                        className="w-full px-2 py-1 text-compact border border-app-border-light rounded-md bg-surface dark:bg-elevated text-app-text focus:outline-none focus:ring-2 focus:ring-primary"
+                        className="w-full px-2 py-1 text-compact border border-app-border-light rounded-md bg-surface dark:bg-elevated text-app-text"
                       />
                     </div>
                     <div>
@@ -430,7 +430,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                         placeholder="lyrical-cobra"
                         disabled={submitting}
                         pattern="[a-z][a-z0-9-]*"
-                        className="w-full px-2 py-1 text-compact border border-app-border-light rounded-md bg-surface dark:bg-elevated text-app-text focus:outline-none focus:ring-2 focus:ring-primary"
+                        className="w-full px-2 py-1 text-compact border border-app-border-light rounded-md bg-surface dark:bg-elevated text-app-text"
                       />
                     </div>
                   </div>
@@ -454,7 +454,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
               rows={3}
               maxLength={8000}
               disabled={submitting}
-              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors resize-y disabled:opacity-60"
+              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder transition-colors resize-y disabled:opacity-60"
             />
           </div>
 

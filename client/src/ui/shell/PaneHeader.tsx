@@ -17,7 +17,7 @@ export function BackButton({ label, onClick, copy }: { label: string; onClick: (
       onClick={onClick}
       aria-label={copy.common.back(label)}
       data-tip={copy.common.back(label)}
-      className="-ml-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-prose text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]"
+      className="-ml-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-prose text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]"
     >
       <ArrowLeft size={15} aria-hidden="true" />
       <span className="max-w-45 truncate">{label}</span>
@@ -80,7 +80,7 @@ export function PaneHeader({ crumbs, status, leading, children }: { crumbs: Crum
                     aria-label={foldedTip}
                     data-tip={foldedTip}
                     data-crumbs-more=""
-                    className="-mx-1 shrink-0 rounded-md px-1 text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]"
+                    className="-mx-1 shrink-0 rounded-md px-1 text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]"
                   >
                     …
                   </button>
@@ -92,7 +92,7 @@ export function PaneHeader({ crumbs, status, leading, children }: { crumbs: Crum
                   type="button"
                   onClick={c.onSelect}
                   data-tip={c.label}
-                  className={clsx('-mx-1 rounded-md px-1 text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]', sizing)}
+                  className={clsx('-mx-1 rounded-md px-1 text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', sizing)}
                 >
                   {c.label}
                 </button>

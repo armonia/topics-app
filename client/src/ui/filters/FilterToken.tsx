@@ -2,7 +2,6 @@ import { useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
 import type { FiltersCopy } from '../copy/filters';
-import { FOCUS_RING } from '../shell/pressable';
 import { FilterEditor, type FilterStep } from './FilterEditor';
 import type { FilterDraft, FilterFieldModel, FilterTokenModel, FilterValueModel } from './model';
 
@@ -14,7 +13,7 @@ export const BAR_SIZE = {
 
 export type BarSize = keyof typeof BAR_SIZE;
 
-const SEGMENT = clsx('inline-flex h-full min-w-0 items-center gap-1 px-1.5 transition-colors hover:bg-sky-500/15', FOCUS_RING, 'focus-visible:ring-inset');
+const SEGMENT = clsx('inline-flex h-full min-w-0 items-center gap-1 px-1.5 transition-colors hover:bg-sky-500/15', '');
 
 /**
  * A filter on show: «field · condition · value» with the glyph of the field,
@@ -82,7 +81,7 @@ export function FilterToken({ token, copy, fields, valuesOf, onChange, onRemove,
         aria-label={copy.removeToken(label)}
         data-tip={copy.removeToken(label)}
         onClick={onRemove}
-        className={clsx('inline-flex h-full w-6 shrink-0 items-center justify-center rounded-r-lg transition-colors hover:bg-sky-500/20', FOCUS_RING, 'focus-visible:ring-inset')}
+        className={clsx('inline-flex h-full w-6 shrink-0 items-center justify-center rounded-r-lg transition-colors hover:bg-sky-500/20', '')}
       >
         <X size={s.icon - 2} aria-hidden="true" />
       </button>

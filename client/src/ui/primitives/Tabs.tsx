@@ -2,7 +2,6 @@ import type { KeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Count } from './Chip';
-import { FOCUS_RING } from '../shell/pressable';
 
 /**
  * The section tabs of a pane: words on one line over a hairline, the current
@@ -48,8 +47,7 @@ export function Tabs<T extends string>({ value, options, onChange, ariaLabel, cl
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-t-md text-prose font-medium transition-colors duration-fast',
-              FOCUS_RING, 'focus-visible:ring-inset',
+              'relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-t-md text-prose font-medium transition-colors duration-fast', '',
               on ? 'text-app-text' : 'text-app-text-secondary hover:text-app-text',
             )}
           >

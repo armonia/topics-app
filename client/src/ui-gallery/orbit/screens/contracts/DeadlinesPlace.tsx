@@ -20,7 +20,6 @@ import { MonthCalendar } from '../../../../ui/data/MonthCalendar';
 import type { CalendarItemModel } from '../../../../ui/data/model';
 import { ViewSwitch } from '../../../../ui/kanban/KanbanHeader';
 import { BackButton, PaneHeader } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { Tone } from '../../../../ui/types';
 import type { ScreenCtx } from '../../../app/kit';
 import { useListFilters, type FilterSchema, type SavedFilter } from '../../../app/filters';
@@ -115,7 +114,7 @@ export function DeadlinesPlace({ ctx, view }: { ctx: ScreenCtx; view: 'list' | '
             const s = stateOf(e, day);
             return (
               <li key={e.id}>
-                <button type="button" data-deadline={e.id} onClick={() => ctx.go(pathOf(e))} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+                <button type="button" data-deadline={e.id} onClick={() => ctx.go(pathOf(e))} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover')}>
                   <span className="flex items-center gap-2">
                     <span className="text-compact font-semibold tabular-nums text-app-text">{longDay(e.day)}</span>
                     <span className="text-compact text-app-text-tertiary">{relDay(ctx, e.day, day)}</span>
@@ -196,7 +195,6 @@ export function DeadlinesPlace({ ctx, view }: { ctx: ScreenCtx; view: 'list' | '
             className={clsx(
               'inline-flex h-6 items-center rounded-full border px-2.5 text-compact font-medium tabular-nums transition-colors',
               leads.includes(n) ? 'border-primary/40 bg-primary/10 text-app-text' : 'border-app-border text-app-text-secondary hover:bg-black/[0.04] dark:hover:bg-white/[0.06]',
-              FOCUS_RING,
             )}
           >
             {d.lead(n)}
