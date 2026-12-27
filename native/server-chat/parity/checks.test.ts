@@ -36,7 +36,8 @@ import * as defaults from "../../../server/lib/session-defaults";
 import { createDetachedTopic, createTopicCore, switchTopicCore } from "../../../server/lib/session-control-core";
 import * as orchestrator from "../../../server/services/global-orchestrator-session";
 import * as check from "../../../server/services/topics-check";
-import { createCures, resourceFloorActiveNow } from "../../../server/services/topics-check-cures";
+import { createCures, memorySilenceReason, resourceFloorActiveNow } from "../../../server/services/topics-check-cures";
+import { reservationForRuntime } from "../../../server/services/dispatch-no-check-exemption";
 import * as daily from "../../../server/services/topics-check-daily";
 import * as perf from "../../../server/services/topics-check-perf";
 import { createTasksShared } from "../../../server/services/tasks/shared";
@@ -651,8 +652,14 @@ describe("cures", () => {
         insert(made.db, "tasks", { id: "old-inv", project_id: "inv", text: "t", status: "backlog", claude_task_id: "topics-check:2026-11-20:unknown:c1", created_at: iso(NOW - 48 * H), updated_at: iso(NOW) });
       }
       const sample = check.sampleTopics(bun.db, NOW, settings.thresholds, "here");
-      const causes = ["offline", "seats", "hung-node", "missed-run", "parent-idle", "unknown", "resources", "memory", "plan", "attempts", "working-idle", "spend", "chain-parked"];
+      const causes = ["offline", "seats", "hung-node", "missed-run", "parent-idle", "unknown", "resources", "memory", "plan", "attempts", "working-idle", "spend", "chain-parked", "no-project"];
       sample.stuck = (bun.db.query("SELECT id FROM tasks WHERE project_id != 'inv'").all() as { id: string }[]).map((r, i) => ({ id: r.id, status: "todo" as const, hours: 3, cause: causes[(i + seed) % causes.length] as never }));
+      // A wait investigated and closed before: it comes back as a comment on that card, never as a new one.
+      for (const made of [bun, other]) for (const c of sample.stuck.filter((c, i) => i % 2 === 0 && ["resources", "chain-parked", "parent-idle"].includes(c.cause))) {
+        const key = c.cause === "resources" ? "resources:local" : `${c.cause}:${c.id}`;
+        insert(made.db, "tasks", { id: `closed-${c.id}`, project_id: "inv", text: "t", status: "done", fingerprint: `topics-check:${key}`, claude_task_id: null, created_at: iso(NOW - 72 * H), updated_at: iso(NOW) });
+      }
+      const silence = seed % 2 ? "memory: waiting is normal" : null;
       const rows = bun.db.query("SELECT * FROM tasks").all() as any[];
       const tasks = Object.fromEntries(rows.map((r) => [r.id, {
         id: r.id, projectId: r.project_id, status: r.status, machineId: r.machine_id, assignedTo: r.assigned_to, stayLocal: !!r.stay_local,
@@ -676,6 +683,7 @@ describe("cures", () => {
         db: spy, svc: svc as never, now: () => NOW, reassign: (t) => { calls.push(["reassign", t.id]); return true; }, emit: (t) => calls.push(["emit", t.id]),
         breaker: { failure: (m: string) => calls.push(["failure", m]), isOpen: (m: string) => openBreakers.includes(m) } as never,
         resourceFloorActive: () => seed % 3 !== 0,
+        memorySilence: () => silence,
       });
       const second = { ...sample, at: NOW + 5 * 60_000 };
       const rounds = [cures.run(sample, settings.thresholds, settings.investigation), cures.run(second, settings.thresholds, settings.investigation)];
@@ -683,7 +691,7 @@ describe("cures", () => {
       const perf = cures.openPerf(settings.investigation, { key: "lag:x", title: "t", body: "b" });
       const got = await rust("cures", {
         ...answers(other.db), db: other.path, now: NOW, setting: JSON.stringify({ investigation: { boardId: seed % 5 ? "inv" : "", perDay: seed % 4 * 3 } }),
-        samples: [sample, second], tasks: plain(tasks), openBreakers, floorActive: seed % 3 !== 0, wakeFailThreshold: WAKE_FAIL_THRESHOLD,
+        samples: [sample, second], tasks: plain(tasks), openBreakers, floorActive: seed % 3 !== 0, silence, wakeFailThreshold: WAKE_FAIL_THRESHOLD,
         workingStates: ["queued", "working", "waiting", "needs_input", "failed", "starting"].filter((x) => isAgentWorking(x as never)), parkedStopped: PARKED_STOPPED,
       });
       expect(got.calls).toEqual(plain(calls));
@@ -695,6 +703,14 @@ describe("cures", () => {
 });
 
 describe("daily reading", () => {
+  test("the line that explains a memory wait", async () => {
+    for (const measurable of [true, false]) for (const heldGB of [null, 0.4, 6, 7.04, 14, 40]) for (const runtime of ["cli", "topics"]) for (const agentsWorking of [0, 3]) {
+      const held = { measurable, latestGB: heldGB, heldGB, coveredMs: 0 };
+      expect(await rust("memory_silence", { measurable, held: heldGB, cli: runtime === "cli", agents: agentsWorking, floor: runtime === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB, reservation: reservationForRuntime(runtime === "cli") }))
+        .toBe(memorySilenceReason({ held, agentsWorking, runtime: () => runtime }));
+    }
+  });
+
   test("settings, signatures and verdicts", async () => {
     for (const raw of [null, "x", "null", JSON.stringify({ dailyHour: 24, dailyModel: " m ", perfLogs: ["a", "", " ", 3], ciRepo: " o/r " }), JSON.stringify({ dailyHour: 0 })]) {
       expect(await rust("daily_settings", { raw })).toEqual(plain(daily.parseDailySettings(raw)));
