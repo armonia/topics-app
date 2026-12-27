@@ -960,6 +960,7 @@ export default defineConfig({
         // focus against the auto-opened sheet, sections, classification and
         // the note in the project folder. Read on the engine that ships.
         "**/newtab-arc.spec.ts",
+        "**/newtab-arc-focus.spec.ts",
         // The phone chrome feedback loop (05/10/2026, msg
         // 3862): reveal-on-scroll, two-level sheet, row geometry,
         // Search in the design system, waiting always alive, pencil. Readings
