@@ -231,6 +231,7 @@ const ACCOUNTS_IT: Dict = {
   'accounts.resets.count': 'Reset disponibili: {n}',
   'accounts.resets.ends': 'scade il {date}',
   'accounts.resets.firstEnds': 'il primo scade il {date}',
+  'accounts.resets.next': 'Primo reset in scadenza: {name}, il {date} (disponibili: {n}).',
   'accounts.resets.use': 'Usa un reset',
   'accounts.resets.ask.title': 'Usare un reset su {name}?',
   'accounts.resets.ask.body': "Azzera subito i limiti d'uso di questo account e consuma uno dei reset (ora sono {n}). Non si può annullare.",

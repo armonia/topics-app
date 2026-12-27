@@ -3,12 +3,36 @@
  * grey with no button. Using one asks first: a spent reset does not come back. After a use, or when its outcome is unknown, the button stays off
  * until the hub's number moves, so an old reading cannot spend a second one.
  */
+import { Timer } from 'lucide-react';
 import { useState } from 'react';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useLocale, useT } from '../../hooks/useT';
 import { spendReset, type AccountResets, type ResetOutcome } from '../../lib/accountResets';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Button } from '../../ui/primitives/Button';
+
+const dayOf = (ms: number, locale: string) => new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(ms);
+
+/** How close a lapsing reset turns the line amber, as for the expiring API credit. */
+const SOON_MS = 7 * 86_400_000;
+
+/**
+ * The reset that lapses first across all the accounts, on top of the pane, so
+ * nobody has to go card by card to find it. Nothing when no date is known.
+ */
+export function NextResetExpiry({ list, now }: { list: AccountResets[]; now: number }) {
+  const tr = useT();
+  const locale = useLocale();
+  const [first] = list.filter((r) => r.available > 0 && r.expiresAt !== null).sort((a, b) => a.expiresAt! - b.expiresAt!);
+  if (!first) return null;
+  const soon = first.expiresAt! - now < SOON_MS;
+  return (
+    <div role="status" data-testid="accounts-next-reset" data-soon={soon} className={`mb-2.5 flex items-start gap-2 rounded border px-2.5 py-1.5 text-compact tabular-nums text-app-text ${soon ? 'border-amber-500/45 bg-amber-500/10' : 'border-app-border bg-app-inset'}`}>
+      <Timer size={13} aria-hidden="true" className={`mt-0.5 shrink-0 ${soon ? WARNING_TEXT : 'text-app-text-secondary'}`} />
+      <span className="min-w-0 wrap-anywhere">{tr('accounts.resets.next', { name: first.account, date: dayOf(first.expiresAt!, locale), n: first.available })}</span>
+    </div>
+  );
+}
 
 export function ResetCredits({ entry, name, reread }: { entry: AccountResets; name: string; reread: () => Promise<void> }) {
   const tr = useT();
@@ -17,7 +41,7 @@ export function ResetCredits({ entry, name, reread }: { entry: AccountResets; na
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<{ outcome: ResetOutcome; at: number } | null>(null);
   const { available, expiresAt } = entry;
-  const date = expiresAt === null ? null : new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(expiresAt);
+  const date = expiresAt === null ? null : dayOf(expiresAt, locale);
 
   const code = last && !last.outcome.ok ? last.outcome.code : null;
   const held = last !== null && last.at === available && (last.outcome.ok || code === 'unknown');

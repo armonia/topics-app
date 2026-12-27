@@ -70,6 +70,8 @@ test.describe("quota resets on the account cards", () => {
 
     const two = row(codex(page));
     await expect(two).toContainText("Reset disponibili: 2 · il primo scade il 03/12", { timeout: 20_000 });
+    // The nearest expiry of all the accounts, on top, without opening any card.
+    await expect(page.getByTestId("accounts-next-reset")).toHaveText("Primo reset in scadenza: codex@example.com, il 03/12 (disponibili: 2).");
     const zero = row(claude(page, "prof-b"));
     await expect(zero).toHaveText("Reset disponibili: 0");
     await expect(zero.getByTestId("account-resets-use")).toHaveCount(0);

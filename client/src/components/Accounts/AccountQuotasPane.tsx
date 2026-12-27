@@ -54,7 +54,7 @@ import { ClaudeCard } from './ClaudeAccountCard';
 import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine } from './AccountInsights';
 import { readJson } from '../../lib/readJson';
 import { readResets, resetsFor, type AccountResets } from '../../lib/accountResets';
-import { ResetCredits } from './ResetCredits';
+import { NextResetExpiry, ResetCredits } from './ResetCredits';
 import { FreeUsageNote } from '../Shared/FreeUsage/FreeUsageNote';
 
 // The view's strings travel with its chunk, before its first render.
@@ -113,15 +113,15 @@ function useProxyReads(enabled: boolean): { reads: ProxyReads | null; failing: b
 }
 
 /** The resets per account, read like the rest; a read that fails keeps the last list. */
-function useAccountResets(enabled: boolean): { list: AccountResets[]; reread: () => Promise<void> } {
-  const [list, setList] = useState<AccountResets[]>([]);
-  const reread = useCallback(() => readJson('/api/account-resets').then((raw) => { const read = readResets(raw); if (read) setList(read); }), []);
+function useAccountResets(enabled: boolean): { list: AccountResets[]; at: number; reread: () => Promise<void> } {
+  const [last, setLast] = useState<{ list: AccountResets[]; at: number }>({ list: [], at: 0 });
+  const reread = useCallback(() => readJson('/api/account-resets').then((raw) => { const list = readResets(raw); if (list) setLast({ list, at: Date.now() }); }), []);
   useEffect(() => {
     if (!enabled) return undefined;
     void reread();
     return startVisibleInterval(() => void reread(), POLL_MS);
   }, [enabled, reread]);
-  return { list, reread };
+  return { ...last, reread };
 }
 
 /**
@@ -245,6 +245,7 @@ export function AccountQuotasPane() {
           </div>
         )}
         {expiring.length > 0 && <ExpiringCredits accounts={expiring} />}
+        <NextResetExpiry list={resets.list} now={resets.at} />
         {decision && <Decide decision={decision} held={hold !== null} canHold={hub.gates !== undefined} run={run} clock={clock} />}
 
         <h2 className={SECTION_TITLE}>
