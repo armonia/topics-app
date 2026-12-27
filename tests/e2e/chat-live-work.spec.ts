@@ -284,7 +284,7 @@ test("on the phone a row is its name, on two lines, and the time left; the rest 
 for (const width of [390, 768, 1440]) {
   const phone = width < 768;
   test.describe(`at ${width}px`, () => {
-    test.use({ viewport: { width, height: phone ? 844 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone, video: "off" });
+    test.use({ viewport: { width, height: phone ? 844 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone });
 
     test("the live work of a chat, whole in the strip", async ({ page, request }, testInfo) => {
       await chatWithProject(request, `strip-${width}`);
