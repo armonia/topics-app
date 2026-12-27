@@ -110,8 +110,8 @@
    (test, storybook, la demo del sito). `none` = piena larghezza. */
 /* The strips of a chat inside its work panel: the panel is the box, they lose theirs. */
 @utility work-flat {
-  & > * { margin: 0; border: 0; border-radius: 0; background: transparent; }
-  & > * + * { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+  & > * { margin: 0 !important; border-width: 0 !important; border-radius: 0 !important; background: transparent !important; }
+  & > * + * { margin-top: 8px !important; border-top: 1px solid var(--border) !important; padding-top: 8px; }
 }
 
 @utility chat-measure {

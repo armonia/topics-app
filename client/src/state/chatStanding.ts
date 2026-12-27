@@ -13,15 +13,20 @@ const YOURS: ReadonlySet<CloseWaitKind> = new Set(['question', 'person']);
 /** These end by themselves and wake the chat. */
 const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['pr', 'card', 'time', 'mail', 'local', 'job']);
 
-/** `null`: no verdict (a chat the board closes), or a turn open, which has its own line. */
-export function standingOf(state: CloseState | null | undefined, turnOpen: boolean): Standing | null {
+/**
+ * `busy`: agents or waits of this chat are going right now, as the server lists
+ * them. Whatever was last said, a chat with work going is not finished nor stopped.
+ * `null`: no verdict (a chat the board closes), or a turn open, which has its own line.
+ */
+export function standingOf(state: CloseState | null | undefined, turnOpen: boolean, busy = false): Standing | null {
   if (!state || turnOpen) return null;
+  const yours = state.phase === 'waiting' ? state.waits.filter((w) => YOURS.has(w.kind)) : [];
+  if (yours.length) return { kind: 'needsYou', waits: yours };
+  const settling = state.waits.filter((w) => SETTLES.has(w.kind));
+  if (busy) return { kind: 'onItsOwn', waits: settling };
   if (state.phase === 'working') return { kind: 'onItsOwn', waits: [] };
   if (state.phase === 'closable') return { kind: 'finished', waits: [] };
   if (state.phase === 'undeclared') return { kind: 'undeclared', waits: [] };
-  const yours = state.waits.filter((w) => YOURS.has(w.kind));
-  if (yours.length) return { kind: 'needsYou', waits: yours };
-  const settling = state.waits.filter((w) => SETTLES.has(w.kind));
   // An open goal, a turn cut short, words nobody can check: nothing will wake this chat.
   return settling.length ? { kind: 'onItsOwn', waits: settling } : { kind: 'stopped', waits: state.waits };
 }

@@ -6,7 +6,7 @@ import { TopicBrowserReopen } from '../Browser/TopicBrowserReopen';
 import { TopicBrowserWindow, useTopicBrowserPresence, usePaneWindowDoor, hasTopicBrowserWindow, DEFAULT_EXPANDED_WIDTH, useTopicBrowserInset } from '../Browser/topicBrowserWindowLazy';
 import { isOwnFrame } from '@/state/wsIdentity';
 import { adoptLegacyQueue, clearQueue, getQueue, releaseHold, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
-import { Pin } from 'lucide-react';
+import { Pin, Bot } from 'lucide-react';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
@@ -1146,7 +1146,10 @@ function ChatPaneComponent({
           onPromote={() => { void handleGoalPromote(); }}
         />
       ) : planRows.length > 0 && <PlanSteps rows={planRows} max={stepsShown} />}
-      <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />
+      <section className="has-[>div:only-child:empty]:hidden">
+        {work.agents > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{work.agents}</span></h3>}
+        <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} /></div>
+      </section>
       {work.waits.length > 0 && <WaitRows waits={work.waits} />}
       <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />
       <LocalWaitBanner sessionKey={topic.sessionKey} />

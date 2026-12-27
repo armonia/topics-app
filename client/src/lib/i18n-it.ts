@@ -2273,6 +2273,7 @@ const IT: Dict = {
   'chat.work.close': 'Chiudi',
   'chat.work.agent': 'agente',
   'chat.work.agents': 'agenti',
+  'chat.work.agentsTitle': 'Agenti',
   'chat.work.wait': 'attesa',
   'chat.work.waits': 'attese',
   'chat.work.of': '{done} di {total}',

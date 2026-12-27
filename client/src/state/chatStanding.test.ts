@@ -19,6 +19,10 @@ describe('how a chat stands', () => {
     expect(says('waiting', 'goal', 'pr', 'time')).toBe('onItsOwn pr time');
     for (const k of ['goal', 'other', 'answer', 'unfinished'] as const) expect(says('waiting', k)).toBe(`stopped ${k}`);
   });
+  test('with work going it is neither finished nor stopped, and still asks first', () => {
+    for (const s of [state('waiting', 'goal'), state('closable'), state('undeclared')]) expect(standingOf(s, false, true)?.kind).toBe('onItsOwn');
+    expect(standingOf(state('waiting', 'question'), false, true)?.kind).toBe('needsYou');
+  });
   test('an open turn speaks for itself, and a chat of the board has no verdict', () => {
     expect(standingOf(state('waiting', 'question'), true)).toBeNull();
     expect(standingOf(undefined, false)).toBeNull();
