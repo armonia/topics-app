@@ -328,8 +328,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
-  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
-  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
+  /** D24 on a planted branch: the refusal the agent must read, `{ tip }` when the board declared the trailer itself, or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | { tip: string } | null>;
   /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
@@ -1692,7 +1692,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
 
   /** The measure before review and the move to review (or back to the agent on a red): the end of every landing. */
   async function finishLanding(l: Landing): Promise<void> {
-    const { taskId, name, branch, planted } = l;
+    const { taskId, name, branch } = l;
+    let { planted } = l;
     // `parkWhenSpent`: a red that CI will certainly repeat (D24) never enters review once the refusals ran out.
     const conclude = async (red: string | null, parkWhenSpent = false): Promise<void> => {
       if (svc.get(taskId)?.task?.status === "done" || svc.isHeld(taskId)) return;
@@ -1786,7 +1787,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // same auto-bounce cap as any red. A check that cannot run lets the delivery through; CI still holds the line.
     if (l.fresh && planted.planted && !l.dispatchError && branch && host.workRefBeforeReview) {
       const missing = await host.workRefBeforeReview(taskId, branch).catch((err: unknown) => { log(`nodo: controllo work-ref di ${taskId} fallito`, err); return null; });
-      if (missing) return conclude(missing, true);
+      if (typeof missing === "string") return conclude(missing, true);
+      if (missing) {
+        // The board added the trailer commit: the card's delivery is that tip, with the same numbers (it is empty).
+        planted = { ...planted, commit: missing.tip };
+        const card = svc.get(taskId)?.task;
+        const stat = card && card.deliveryFilesChanged !== null
+          ? { filesChanged: card.deliveryFilesChanged, insertions: card.deliveryInsertions ?? 0, deletions: card.deliveryDeletions ?? 0 }
+          : null;
+        try { svc.recordDelivery({ taskId, branch, commit: missing.tip, stat }); }
+        catch (err) { log(`nodo: consegna non registrata su ${taskId}`, err); }
+      }
     }
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
     // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the

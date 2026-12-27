@@ -694,6 +694,24 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+
+  /* What the on-screen keyboard leaves in view. Written only by
+     `lib/onScreenKeyboard`; with no keyboard they are the whole screen. A fixed
+     surface that reaches the bottom ends at `--visible-bottom`, not at 0, and a
+     ceiling is a share of `--visible-h`, not of `dvh`, which ignores the
+     keyboard on iOS. */
+  --visible-top: 0px;
+  --visible-bottom: 0px;
+  --visible-h: 100dvh;
+}
+
+/* The keyboard covers the home indicator: nothing to keep clear of down there. */
+:root[data-keyboard="open"] {
+  --sab: 0px;
+}
+/* A phone on its side keeps 126 points over the keys: the field comes first. */
+:root[data-keyboard-tight] .yields-to-keyboard {
+  display: none;
 }
 
 /* PWA viewport - apply safe areas properly */

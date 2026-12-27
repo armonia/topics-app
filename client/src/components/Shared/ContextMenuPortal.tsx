@@ -7,6 +7,7 @@ import { LevelFrame } from './LevelFrame';
 import { useExitGhost } from '@/lib/exitGhost';
 import { computeMenuPosition, placeAtPoint, type AnchorRect } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
+import { visibleBottom } from '@/lib/onScreenKeyboard';
 import { keepSystemMenuOffPanel } from '@/lib/contextMenuOrigin';
 
 /**
@@ -125,7 +126,7 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
     // Opened upward it ends at the pointer (or the anchor), and goes on ending
     // there: grown past it, a late row would slide under the pointer.
     const upward = at.top + size.height <= (aTop ?? y);
-    const room = upward ? size.height : window.innerHeight - MARGIN - at.top;
+    const room = upward ? size.height : visibleBottom() - MARGIN - at.top;
     setPos((prev) => (prev && prev.left === next.left && prev.top === next.top && prev.room === room ? prev : { ...next, room }));
   }, [x, y, width, aTop, aRight, aBottom, aLeft]);
 
