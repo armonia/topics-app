@@ -173,11 +173,16 @@ impl LandingDesk {
     }
 
     /// A checkout of the DELIVERED COMMIT, detached: the branch can move under the measure.
+    /// Stricter than Bun, which takes "no checkout" for a pass: what cannot be checked out was
+    /// not measured, and the card says so.
     pub(super) fn open_node_checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
-        let commit = self.node_card(task_id)?.and_then(|t| t.filled("deliveryCommit").map(str::to_string));
-        let (Some(found), Some(commit)) = (self.delivery_ref(task_id), commit) else { return Ok(None) };
-        let opened = self.node_checkouts().open_delivery(found.repo_path.as_ref(), &found.branch, &commit, task_id);
-        Ok(opened.map(|checkout| Arc::new(Lent { cwd: checkout.cwd().to_string_lossy().into_owned(), checkout: Mutex::new(Some(checkout)) }) as Arc<dyn NodeDeliveryCheckout>))
+        let commit = self.node_card(task_id)?.and_then(|t| t.filled("deliveryCommit").map(str::to_string)).ok_or("the card records no delivery commit")?;
+        let found = self.delivery_ref(task_id).ok_or("the delivered branch is in no checkout of this machine")?;
+        let checkout = self
+            .node_checkouts()
+            .open_delivery(found.repo_path.as_ref(), &found.branch, &commit, task_id)
+            .ok_or_else(|| format!("no checkout of {} could be made", found.branch))?;
+        Ok(Some(Arc::new(Lent { cwd: checkout.cwd().to_string_lossy().into_owned(), checkout: Mutex::new(Some(checkout)) })))
     }
 
     pub(super) fn node_ci(self: Arc<Self>) -> Arc<dyn CiFirst> {

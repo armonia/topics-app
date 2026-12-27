@@ -204,7 +204,7 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
         carried: Box::new(|_, _, _| false),
         outside_main: Box::new(|_, _, _| OutsideMain::Nothing),
         machine_red: Box::new(|_, _| Ok(MachineRed::None)),
-        board_repo: Box::new(|_| None),
+        board_repo: Box::new(|_| Some("/repo".into())),
         land_failure: Box::new(|_| None),
         review_fact: Box::new(|_, _| None),
         review_hold: Box::new(|_, _| None),
