@@ -339,6 +339,20 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(req.round).toBe(1);
   }, 40_000);
 
+  test("a chat turn past the threshold with no «parto: what, estimate» is asked for it", async () => {
+    const asked = async (key: string, extra: Record<string, unknown>) => {
+      const h = startHost({ fakeApi: fake });
+      h.send(`t1\t${JSON.stringify({ ...JSON.parse(toolSpec(key, "tool-write", workspace())), ...extra })}`);
+      const end = (await finish(h)).at(-1)!;
+      return JSON.stringify(end.history).includes("«parto: <what>, <estimate>»");
+    };
+    const chat = { topics: { sessionKey: "topic:estimate" }, topicsTools: [] };
+    expect(await asked("topic:estimate01", { ...chat, estimateAfterMs: 0 })).toBe(true);
+    // Under the five minutes, and with no chat at all, nothing is added.
+    expect(await asked("topic:estimate02", chat)).toBe(false);
+    expect(await asked("topic:estimate03", { estimateAfterMs: 0 })).toBe(false);
+  }, 40_000);
+
   test("read_file numbers the lines and honours offset and limit", async () => {
     const ws = workspace();
     writeFileSync(join(ws, "in.txt"), "one\ntwo\nthree\n");

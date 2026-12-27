@@ -46,7 +46,7 @@ import { dispatchBrowserToolCallByContext, resolveContextIdForTopic } from "../b
 import { announceLoginRequest, routeLoginDone } from "./browser-login-request";
 import { makeFocusPaneFlow } from "./browser-bridge-focus";
 import { filingChatOf, makeOpenPaneFlow, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
-import { maybeOpenPaneForPageOp } from "./browser-auto-open";
+import { maybeOpenPaneForPageOp, nativePageDeps } from "./browser-auto-open";
 import { isAgentOwnedTopic } from "../../shared/agent-owned";
 import { BRIDGED_BROWSER_ENDPOINTS } from "../browser-tool-spec";
 import { resolveAgentNavUrl } from "../browser-tools-handler";
@@ -670,6 +670,7 @@ export function createBrowserBridgeRouter(
                 // false): the chat announce would pop a standalone pane in
                 // the main window, so task topics never auto-open.
                 isTaskTopic: (t) => resolveTaskBrowserContext(t) !== null,
+                ...nativePageDeps(ctx.db, deps.browserHostTopicOf),
                 attempts: autoOpenAttempts,
               },
               {

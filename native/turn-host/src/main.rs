@@ -24,6 +24,7 @@ mod compaction;
 mod deferral;
 mod delegation;
 mod engine;
+mod estimate;
 mod folder_guard;
 mod keychain;
 mod mcp;
