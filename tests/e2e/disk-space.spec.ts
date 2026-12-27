@@ -7,7 +7,7 @@
  *
  * Nothing is measured on purpose: a round walks the real disk of the runner.
  *
- * @covers SYSTEM-DISK-10
+ * @covers SYSTEM-DISK-11
  */
 import { test as base, expect } from "@playwright/test";
 import { createServer, type Server } from "node:http";

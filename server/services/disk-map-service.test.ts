@@ -2,7 +2,7 @@
  * The disk map: every byte of a disk is in a use or in "not measured", nested
  * folders count once, what grew is named, and reading never waits on a folder.
  *
- * @covers SYSTEM-DISK-10
+ * @covers SYSTEM-DISK-11
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

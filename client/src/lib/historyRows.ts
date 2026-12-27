@@ -103,12 +103,16 @@ export function buildHistoryRows(input: {
 
   for (const closed of input.kind === 'page' ? [] : input.closedTabs ?? []) {
     const url = closed.pane.type === 'browser' ? closed.pane.url : undefined;
+    // An empty new tab, closed: there is nowhere to go back to.
+    if (closed.pane.type === 'browser' && !url) continue;
+    // «Browser» is what a page is called until it says its title: its address says more.
+    const title = url && /^browser$/i.test(closed.pane.title ?? '') ? '' : closed.pane.title;
     const projectLabel = closed.projectPath ? getProjectLabel(closed.projectPath) : '';
     const cwd = closed.terminal?.cwd ? getProjectLabel(closed.terminal.cwd) : '';
     rows.push({
       id: `tab:${closed.id}`,
       kind: 'tab',
-      label: closed.pane.title || (url ? prettyUrl(url) : '') || closed.pane.type,
+      label: title || (url ? prettyUrl(url) : '') || closed.pane.type,
       detail: [projectLabel, cwd && cwd !== projectLabel ? cwd : ''].filter(Boolean).join(' · '),
       at: closed.closedAt,
       url,

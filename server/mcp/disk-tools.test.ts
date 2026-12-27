@@ -1,5 +1,5 @@
 /**
- * @covers SYSTEM-DISK-10
+ * @covers SYSTEM-DISK-11
  */
 import { expect, test } from "bun:test";
 import { callDiskUsage } from "./disk-tools";
