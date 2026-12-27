@@ -10,6 +10,7 @@ use crate::App;
 
 mod backfill;
 mod browser;
+pub(super) use browser::delegated_context_ids;
 pub(crate) mod card_wake;
 mod goals;
 mod outbound;

@@ -2,6 +2,11 @@
 
 use std::sync::Arc;
 
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
+use topics_server_core::js::now_ms;
+use topics_server_metering::money::api::record_card_request;
 use axum::Router;
 use topics_server_core::Ctx;
 
@@ -17,6 +22,7 @@ mod chat;
 mod chat_api;
 mod chat_around;
 mod claude_code;
+mod close_state;
 mod context;
 mod db;
 mod dispatcher;
@@ -46,6 +52,7 @@ mod system_around;
 mod tasks;
 mod tasks_api;
 mod terminals;
+mod test_surface;
 pub(crate) mod turn_ceiling;
 mod usage;
 mod voice_call;
@@ -89,6 +96,8 @@ pub fn install(app: &Arc<App>) {
     tasks::install(app);
     tasks_api::install(app);
     terminals::install(app);
+    test_surface::install(app);
+    close_state::install(app);
     usage::install(app);
     voice_call::install(app);
     worktrees::install(app);
@@ -131,9 +140,30 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
         .merge(terminals::router(app))
+        .merge(test_surface::router(app))
+        .merge(close_state::router(app))
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), card_requests))
+        .layer(axum::middleware::from_fn(test_surface::route_fault))
+}
+
+/// What `logRequest` stores beside its line: each completed card request, the
+/// source of `GET /api/usage/card-actions`.
+async fn card_requests(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    if !(path.starts_with("/api/boards/") || path.starts_with("/api/all-boards/tasks/")) {
+        return next.run(request).await;
+    }
+    let (method, path) = (request.method().to_string(), path.to_string());
+    let response = next.run(request).await;
+    let (status, at) = (f64::from(response.status().as_u16()), now_ms() as f64);
+    let written = app.ctx.db.write(move |db| Ok(record_card_request(db, &method, &path, status, at))).await;
+    if let Ok(Err(error)) = written {
+        eprintln!("[usage] a card request is not recorded: {error}");
+    }
+    response
 }
 
 pub fn start(app: &Arc<App>) {
@@ -175,6 +205,7 @@ pub fn start(app: &Arc<App>) {
     tasks_api::start(app);
     terminals::start(app);
     usage::start(app);
+    close_state::start(app);
     voice_call::start(app);
     worktrees::start(app);
     // Last: a turn picked up or resumed goes through the chat route, which needs

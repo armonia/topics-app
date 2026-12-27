@@ -154,9 +154,11 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
     let protocol = every(req.headers(), SEC_WEBSOCKET_PROTOCOL);
     let upgrade = hyper::upgrade::on(&mut req);
     let hub = (*hub).clone();
+    // Counted before the answer leaves: another window may speak as soon as this one hears it.
+    let Some(admitted) = hub.admit(admission) else { return plain(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable") };
     tokio::spawn(async move {
         if let Ok(upgraded) = upgrade.await {
-            hub.serve(TokioIo::new(upgraded), admission).await;
+            hub.serve_admitted(TokioIo::new(upgraded), admitted).await;
         }
     });
 

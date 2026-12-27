@@ -113,6 +113,7 @@ ports! {
     fn svc_record_checks(input);
     fn svc_restore(input);
     fn svc_release(input);
+    fn svc_set_dispatch_state(task_id, state);
     fn svc_move_to_project(input);
     fn svc_merge(input);
     fn svc_review_decision(input);
@@ -212,6 +213,8 @@ ports! {
     fn person_only_body(what);
     /// `sessionProof(req, topicsHome(), sessionKey)`: `valid` | `invalid` | `absent`.
     fn session_proof(headers, session_key);
+    /// The big cards of one board: `{ status, body }`.
+    fn session_big_cards(project_id, method, title, body);
     fn stop_cause_of(headers, header_value);
     fn resolve_created_by(headers, body);
     fn resolve_created_source(headers, body);
@@ -359,6 +362,8 @@ ports! {
     fn list_picker_projects(known_dirs);
     /// `familyLinks(loadFamilyRows(db))`.
     fn project_families();
+    /// `loadOrphanedMembers(db)`: folder boards whose live parent is archived.
+    fn orphaned_members();
     fn canonical_board_id_for_path(path);
     fn canonical_project_store_id(project_id);
     fn check_dispatch_machine(machine_id, project_path);

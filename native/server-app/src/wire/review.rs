@@ -672,6 +672,10 @@ impl cp::ReviewDesk for ReviewHost {
             scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
         })
     }
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (desk, project, task) = (self.find::<LandingDesk>(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { desk.ok_or_else(|| not_wired("server-landing::LandingDesk"))?.return_conflict(&project, &task).await })
+    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
@@ -760,6 +764,7 @@ macro_rules! asynk {
 // Declared here: they use `reshape!` and `asynk!`.
 mod brakes;
 mod ci_run;
+mod orphans;
 mod rounds;
 
 impl ci::Contract for ReviewHost {
@@ -1901,7 +1906,7 @@ const LIGHTS_EVERY: Duration = Duration::from_secs(30);
 
 pub fn start(app: &Arc<App>) {
     clear_dead_lights(app);
-    arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
+    orphans::arm(app, &topics_server_shared::api::process_env(), ORPHAN_SWEEP_DELAY);
     arm_idle_sweep(app);
     arm_lights_sweep(app, &topics_server_shared::api::process_env(), LIGHTS_EVERY);
     if !quiet("pull request waits") {
@@ -1972,24 +1977,6 @@ fn arm_idle_sweep(app: &Arc<App>) {
             previews.sweep_idle().await;
         }
     });
-}
-
-/// The boot sweep of the preview servers a dead server left behind. `None`: not armed.
-fn arm_orphan_sweep(app: &Arc<App>, after: Duration) -> Option<tokio::task::JoinHandle<Vec<u16>>> {
-    if claimed_pids(&app.services).is_none() {
-        eprintln!("[review] preview orphan sweep not armed: not wired: server-fleet::api::commands::Commands, a claimed server could not be told from an orphan");
-        return None;
-    }
-    let previews = app.services.find::<Previews>()?;
-    Some(tokio::spawn(async move {
-        tokio::time::sleep(after).await;
-        let ports = previews.sweep_orphans().await;
-        if !ports.is_empty() {
-            let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
-            println!("[preview] boot sweep: freed the ports {}", ports.join(", "));
-        }
-        ports
-    }))
 }
 
 #[cfg(test)]
@@ -2432,7 +2419,21 @@ mod tests {
         }
         assert!(!server.alive());
         unsaved_work_is_there(&repo);
-        assert!(arm_orphan_sweep(&app, Duration::from_secs(3600)).map(|task| task.abort()).is_some());
+        let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+        assert!(orphans::arm(&app, &env(""), Duration::from_secs(3600)).map(|task| task.abort()).is_some());
+        // The paths of a copied database are those of the real server: a quiet copy closes nothing.
+        assert!(orphans::arm(&app, &env("1"), Duration::from_secs(3600)).is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_port_is_said_to_be_freed_only_once_nobody_holds_it() {
+        let folder = Folder::new("freed");
+        let host = host(&app(&folder));
+        let (server, port) = listening_from(&host, &folder.0).await;
+        assert!(orphans::freed_ports(&host, &[port], Duration::from_millis(300)).await.is_empty(), "somebody still listens");
+        server.kill().unwrap();
+        assert_eq!(orphans::freed_ports(&host, &[port], Duration::from_secs(10)).await, [port]);
     }
 
     #[tokio::test]

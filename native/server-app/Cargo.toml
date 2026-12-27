@@ -7,6 +7,7 @@ license = "MIT"
 description = "The Topics server without Bun: every crate of the port, wired to the others."
 
 [dependencies]
+async-trait = "0.1"
 tower = { version = "0.5", default-features = false, features = ["util"] }
 getrandom = "0.3"
 axum = { version = "0.8", default-features = false }
@@ -14,6 +15,7 @@ indexmap = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "signal", "process", "time", "sync"] }
 topics-server-agents = { path = "../server-agents" }
 topics-server-agents-around = { path = "../server-agents-around" }

@@ -63,6 +63,8 @@ pub fn install(app: &Arc<App>) {
         Arc::new(TreeHost { watchers: Arc::downgrade(&watchers), home: files::paths::text(&app.ctx.home) }),
         |path, _| files::invalidate_file_tree(Path::new(path)),
     );
+    let trees = Arc::new(trees);
+    app.services.put(Arc::new(WatcherReport::of(trees.clone())));
     watchers.set_tree_watch(Box::new(Trees(trees)));
     app.services.put(watchers);
 }
@@ -84,7 +86,21 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// standing cleanup's timer belongs to the crate that ports it.
 pub fn start(_app: &Arc<App>) {}
 
-struct Trees(ProjectWatchers<TreeHost>);
+struct Trees(Arc<ProjectWatchers<TreeHost>>);
+
+/// What the health probe reads of the project watchers: how many folders are
+/// watched, and the latest failure.
+pub(super) struct WatcherReport(Box<dyn Fn() -> (usize, Option<Value>) + Send + Sync>);
+
+impl WatcherReport {
+    fn of(trees: Arc<ProjectWatchers<TreeHost>>) -> Self {
+        Self(Box::new(move || (trees.watched_paths().len(), trees.last_error())))
+    }
+
+    pub(super) fn read(&self) -> (usize, Option<Value>) {
+        (self.0)()
+    }
+}
 
 impl TreeWatch for Trees {
     fn watch(&self, path: &str) {

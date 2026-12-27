@@ -186,7 +186,7 @@ fn internal() -> Response {
 }
 
 fn not_found() -> Response {
-    respond(404, Body::from("Not Found"), None, None)
+    respond(404, Body::from("Not Found"), Some("text/plain;charset=utf-8"), None)
 }
 
 /// The request as the library reads it. `None`: a body that never arrived.
@@ -550,4 +550,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         router.route(path, any(move |ctx: Ctx, req: Request| answer(around.clone(), ctx, req)))
     });
     routes.route("/api/test/orgs/{org}/members", any(test_member))
+}
+
+/// The pairing requests live in memory: a test reset forgets them.
+pub(super) fn forget_pairing_requests(app: &App) {
+    app.services.get::<People>().pairing.entries().clear();
 }

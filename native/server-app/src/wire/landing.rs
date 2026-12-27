@@ -80,11 +80,13 @@ use crate::App;
 
 mod capture;
 mod checks;
+mod conflict;
 mod flow;
 mod github;
 mod live;
 pub(crate) use live::{live, Live};
 pub(super) mod records;
+pub(super) use records::{deliver_to_review_by_system, record_delivery, record_landing_state};
 mod sweeps;
 
 fn not_wired(what: &str) -> String {
@@ -899,6 +901,11 @@ impl LandingDesk {
             log: Arc::new(|line, thrown| eprintln!("{line} {}", thrown.map_or("", |t| t.0.as_str()))),
         }));
         Self { host, merged_branches: Default::default(), queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default(), node_checkouts: OnceLock::new() }
+    }
+
+    /// The conflict step, asked by the review sweep.
+    pub(super) async fn return_conflict(&self, project_id: &str, task_id: &str) -> Result<bool, String> {
+        self.flow_host().return_conflict(project_id, task_id).await
     }
 
     fn flow_host(&self) -> flow::Host {

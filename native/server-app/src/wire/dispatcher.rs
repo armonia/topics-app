@@ -24,6 +24,7 @@ use crate::App;
 mod engine_ports;
 mod host_ports;
 mod remote;
+pub(super) use host_ports::external_census;
 
 /// The beat of `server/boot/governor.ts` that polls the board.
 const RECONCILE_BEAT: Duration = Duration::from_secs(10);

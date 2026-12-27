@@ -1,0 +1,375 @@
+{
+ "POST a chat": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET askable without a session": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sessionKey and toolCallId required"
+  }
+ },
+ "POST a job that is off": {
+  "request": "POST /api/scheduled-jobs",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "null",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "expr": "string",
+    "kind": "string",
+    "tz": "string"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "POST seed the question old": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "GET a question older than the job": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "jobs": [
+     {
+      "deliver": null,
+      "jobId": "<job>",
+      "name": "Nightly",
+      "next": "string",
+      "runs": "true",
+      "schedule": {
+       "expr": "0 3 * * *",
+       "kind": "cron",
+       "tz": "Europe/Rome"
+      },
+      "verdict": "changed"
+     },
+     {
+      "jobId": "no-such-job",
+      "verdict": "not_found"
+     }
+    ]
+   }
+  }
+ },
+ "GET a question that is not stored": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "jobs": [
+     {
+      "deliver": null,
+      "jobId": "<job>",
+      "name": "Nightly",
+      "next": "string",
+      "runs": "true",
+      "schedule": {
+       "expr": "0 3 * * *",
+       "kind": "cron",
+       "tz": "Europe/Rome"
+      },
+      "verdict": "changed"
+     },
+     {
+      "jobId": "no-such-job",
+      "verdict": "not_found"
+     }
+    ]
+   }
+  }
+ },
+ "POST yes to the older question": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "deliveredAs": "message",
+    "jobSwitches": [
+     {
+      "jobId": "<job>",
+      "name": "Nightly",
+      "outcome": "changed"
+     },
+     {
+      "jobId": "no-such-job",
+      "outcome": "not_found"
+     }
+    ],
+    "ok": true,
+    "submittedAt": "string"
+   }
+  }
+ },
+ "GET still off": {
+  "request": "GET /api/scheduled-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": {
+   "jobs": [
+    {
+     "enabled": false,
+     "name": "Nightly"
+    }
+   ],
+   "startsPaused": false
+  }
+ },
+ "POST seed the question new": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "GET a question after the job": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "jobs": [
+     {
+      "deliver": null,
+      "jobId": "<job>",
+      "name": "Nightly",
+      "next": "string",
+      "runs": "true",
+      "schedule": {
+       "expr": "0 3 * * *",
+       "kind": "cron",
+       "tz": "Europe/Rome"
+      },
+      "verdict": "switchable"
+     },
+     {
+      "jobId": "no-such-job",
+      "verdict": "not_found"
+     }
+    ]
+   }
+  }
+ },
+ "POST yes from no person": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "deliveredAs": "message",
+    "ok": true,
+    "submittedAt": "string"
+   }
+  }
+ },
+ "GET still off after that": {
+  "request": "GET /api/scheduled-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": {
+   "jobs": [
+    {
+     "enabled": false,
+     "name": "Nightly"
+    }
+   ],
+   "startsPaused": false
+  }
+ },
+ "POST seed the question mine": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST yes from the person": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "deliveredAs": "message",
+    "jobSwitches": [
+     {
+      "jobId": "<job>",
+      "name": "Nightly",
+      "outcome": "switched_on"
+     },
+     {
+      "jobId": "no-such-job",
+      "outcome": "not_found"
+     }
+    ],
+    "ok": true,
+    "submittedAt": "string"
+   }
+  }
+ },
+ "GET on": {
+  "request": "GET /api/scheduled-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": {
+   "jobs": [
+    {
+     "enabled": true,
+     "name": "Nightly"
+    }
+   ],
+   "startsPaused": false
+  }
+ },
+ "GET what the chat keeps": {
+  "request": "GET /api/history/topic:<id>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "Switch mine on?": "Yes\nAccesi: Nightly. NON accesi: no-such- (lavoro inesistente)"
+   }
+  }
+ },
+ "GET asked again once on": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "jobs": [
+     {
+      "deliver": null,
+      "jobId": "<job>",
+      "name": "Nightly",
+      "next": "string",
+      "runs": "true",
+      "schedule": {
+       "expr": "0 3 * * *",
+       "kind": "cron",
+       "tz": "Europe/Rome"
+      },
+      "verdict": "already_on"
+     },
+     {
+      "jobId": "no-such-job",
+      "verdict": "not_found"
+     }
+    ]
+   }
+  }
+ }
+}

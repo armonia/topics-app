@@ -542,17 +542,12 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             });
             Ok(json!({ "report": report, "frames": *frames.borrow(), "destroyed": *destroyed.borrow() }))
         })(),
-        "finishedText" => {
-            let phrases = finished::parse_phrases(o(a, "phrases"));
-            let text = s(a, "text");
-            Ok(json!({ "phrases": phrases, "normalized": finished::normalize_message(text), "says": finished::says_finished(text, &phrases) }))
-        }
         "finishedSweep" => (|| {
             let db = open(a)?;
-            let phrases = strings(&a["phrases"]);
+            let archivable = strings(&a["archivable"]).into_iter().collect();
             let live = strings(&a["live"]);
             let done = finished::sweep_finished_sessions(
-                &db, &phrases, a["now"].as_i64().unwrap_or(0), &|k| live.iter().any(|l| l == k),
+                &db, &archivable, a["now"].as_i64().unwrap_or(0), &|k| live.iter().any(|l| l == k),
                 &|id| if id == s(a, "fail") { Err("no".into()) } else { Ok(()) }, &|_| {},
             )
             .map_err(say)?;
