@@ -12,7 +12,7 @@ import type { WhoWillAnswer } from '../../hooks/useWhoAnswers';
 import type { WhoAnswers } from '../../lib/composerMemory';
 import { useT } from '../../hooks/useT';
 
-export function NewTabWho({ value, answers, onChange, openRef, fieldRef }: {
+export function NewTabWho({ value, answers, onChange, openRef, fieldRef, tall }: {
   value: WhoAnswers;
   answers: WhoWillAnswer;
   onChange: (next: WhoAnswers) => void;
@@ -20,6 +20,8 @@ export function NewTabWho({ value, answers, onChange, openRef, fieldRef }: {
   openRef: RefObject<(() => void) | null>;
   /** The field: the caret goes back to the words when the panel closes. */
   fieldRef: RefObject<HTMLElement | null>;
+  /** The phone layout: as tall as a finger, whatever points. */
+  tall?: boolean;
 }) {
   const tr = useT();
   const [live, setLive] = useState(() => !!value.model || value.effort !== undefined);
@@ -42,7 +44,7 @@ export function NewTabWho({ value, answers, onChange, openRef, fieldRef }: {
         onChange={(provider) => onChange({ ...value, model: { provider } })}
         onProviderOnly={(only) => onChange({ ...value, model: { provider: null, only } })}
         effort={answers.effort} onEffortChange={(effort) => onChange({ ...value, effort })}
-        projectId={answers.projectId} openRef={pill} returnFocus={fieldRef} align="right"
+        projectId={answers.projectId} openRef={pill} returnFocus={fieldRef} align="right" tall={tall}
       />
     );
   }
@@ -50,7 +52,7 @@ export function NewTabWho({ value, answers, onChange, openRef, fieldRef }: {
     <Button
       variant="ghost" size="sm" onClick={open} title={tr('chat.profile.title')} hasPopup="dialog" testId="new-tab-who"
       trailing={<ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />}
-      className="h-8 min-w-0 max-w-55 shrink! text-app-text-muted! hover:text-app-text! coarse:h-11"
+      className={`min-w-0 max-w-55 shrink! text-app-text-muted! hover:text-app-text! ${tall ? 'h-11' : 'h-8 coarse:h-11'}`}
     >
       <span className="min-w-0 truncate">{answers.name}</span>
     </Button>
