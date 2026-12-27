@@ -9,14 +9,20 @@ import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks'
 import { childLoaderState, useAgentsAtWork } from '../../state/childWork';
 import { dismissSubAgent } from '../../state/endedSubAgents';
 import { RowButton } from '../../ui/primitives/Button';
-import { WorkMeter } from '../Board/WorkMeter';
+import { TimeLeft, WorkMeter } from '../Board/WorkMeter';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 
 export const LIVE_ROW = 'flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors';
+/** A row's name in the strip on the phone: two lines and all the width the row has. */
+export const LIVE_NAME_PHONE = 'min-w-0 flex-1 line-clamp-2 break-words';
 
-/** One sub-agent: under the chat that launched it, and in the panel of the card it works for. A click opens it. */
-export function SubAgentRow({ row }: { row: LiveAgentRow }) {
+/**
+ * One sub-agent: under the chat that launched it, and in the panel of the card it works for. A click opens it.
+ * `phone`, the strip on a narrow screen: the name and the time left, nothing else.
+ * Its last line and its context are read in what the click opens.
+ */
+export function SubAgentRow({ row, phone = false }: { row: LiveAgentRow; phone?: boolean }) {
   const tr = useT();
   const { id, name } = row;
   // A native child's id is its chat, a CLI child's its terminal: the loader plays what it is doing.
@@ -58,9 +64,11 @@ export function SubAgentRow({ row }: { row: LiveAgentRow }) {
             : glyph === 'pending'
               ? <SparkLoader size={12} state="pending" className="flex-shrink-0" />
               : <STATUS_ICON.ok size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />}
-        <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
-        {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
-        {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="ml-auto" />}
+        <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] flex-shrink-0 truncate'} ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
+        {!phone && preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
+        {state !== 'ended' && (phone
+          ? <TimeLeft work={childWork(row)} />
+          : <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="ml-auto" />)}
       </RowButton>
       {state === 'ended' && (
         <RowButton

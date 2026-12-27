@@ -58,7 +58,7 @@ for (const width of [375, 1440]) {
     await expect(rows.first()).toContainText("76%");
     await expect(rows.first()).toContainText("opus");
     await expect(rows.first()).toContainText("273k");
-    await expect(rows.first()).toContainText("2d");
+    await expect(rows.first()).toContainText("2 g");
     await expect(rows.nth(1)).toContainText("sonnet");
     // only the dominating session carries the badge
     await expect(section.getByTestId("top-session-badge")).toHaveCount(1);
