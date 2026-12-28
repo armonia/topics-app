@@ -11,6 +11,7 @@ import { useT } from '../hooks/useT';
 import { folderMemberCount } from '../lib/boardProjectsStore';
 import { boardIdForPath } from '../lib/board';
 import { folderArchiveNote } from '../lib/folderArchiveNote';
+import { getProjectLabel } from '../lib/projectLabel';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
 
@@ -184,7 +185,7 @@ export function useDeferredActions({
 
   const handleArchiveProjectDeferred = useCallback((projectPath: string, archive: boolean): Promise<boolean> => {
     if (!archive) return handleArchiveProject(projectPath, false);
-    const label = projectPath.split('/').filter(Boolean).pop() || projectPath;
+    const label = getProjectLabel(projectPath);
     const key = `archive-project:${projectPath}`;
     enqueueAndTick({
       key,

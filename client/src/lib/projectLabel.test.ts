@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { folderName, getProjectLabel, registeredNameOfBoard, setProjectNames } from './projectLabel';
 import { buildHistoryRows } from './historyRows';
 import { buildSidebarItems } from './buildSidebarItems';
+import { projectNameFromId } from './boardProjectsStore';
 
 const PATH = '/work/folder-a';
 const named = (name: string, path = PATH, projectId = 'folder-a-x1') => ({ projectId, name, path });
@@ -42,6 +43,12 @@ describe('getProjectLabel', () => {
   test('a folder inside the project keeps its own label', () => {
     setProjectNames([named('Shown Name')]);
     expect(getProjectLabel(`${PATH}/module`)).toBe('module');
+  });
+
+  test('a board id reads with the registered name, else with the one inside the id', () => {
+    expect(projectNameFromId('folder-a-x1')).toBe('folder-a');
+    setProjectNames([named('Shown Name')]);
+    expect(projectNameFromId('folder-a-x1')).toBe('Shown Name');
   });
 
   test('the history rows and the sidebar row say the registered name', () => {
