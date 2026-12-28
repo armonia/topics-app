@@ -8,7 +8,7 @@ use topics_server_core::rusqlite::Connection;
 use crate::context::inline_sent::InlineSent;
 use crate::context::snapshots::Snapshots;
 use crate::ports::{ContextPorts, ThreadPorts};
-use crate::thread::{StreamRegistry, Thread};
+use crate::thread::{EndStreamOpts, StreamRegistry, Thread};
 
 /// One per server. A turn assembles with [`PromptService::context_ports`], reads
 /// and writes messages through [`PromptService::thread`] and registers itself in
@@ -41,5 +41,12 @@ impl PromptService {
     /// The registry of the running streams.
     pub fn streams(&self) -> MutexGuard<'_, StreamRegistry> {
         self.streams.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends the stream of a session, then announces the end with the registry
+    /// free. Returns the tool calls it interrupted.
+    pub fn end_stream(&self, thread: &Thread<'_>, session_key: &str, opts: &EndStreamOpts) -> Vec<serde_json::Value> {
+        let ended = self.streams().end_stream(thread, session_key, opts);
+        ended.announce(self.thread_ports(), session_key)
     }
 }

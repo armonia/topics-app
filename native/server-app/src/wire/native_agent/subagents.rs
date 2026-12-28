@@ -645,4 +645,27 @@ mod archive_tests {
         }
         assert_eq!(claimed(), 1, "the result of the first turn reached the parent");
     }
+
+    /// A listener of the end takes the engine's turn, and whoever drives a child
+    /// holds it while asking for the streams: an end announced with the streams
+    /// held stops both for good.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_end_of_a_stream_is_announced_with_the_streams_free() {
+        let app = crate::wire::nodes::test_app("subagent-end-unlocked");
+        let prompt = app.services.get::<PromptService>();
+        let path = app.ctx.db.read_blocking(|c| Ok(c.path().map(str::to_string))).expect("read").expect("file");
+        let db = rusqlite::Connection::open(path).expect("db");
+        let thread = prompt.thread(&db);
+        prompt.streams().start_stream(&thread, "child", "row", None, false, false);
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (seen, asked) = (heard.clone(), prompt.clone());
+        app.services.get::<TurnEnded>().on_turn_ended(move |_| {
+            let (answer, answered) = std::sync::mpsc::channel();
+            let asked = asked.clone();
+            std::thread::spawn(move || answer.send(asked.streams().is_streaming("child").is_some()));
+            seen.lock().expect("heard").push(answered.recv_timeout(Duration::from_secs(5)).is_ok());
+        });
+        prompt.end_stream(&thread, "child", &Default::default());
+        assert_eq!(*heard.lock().expect("heard"), vec![true], "another thread reaches the streams while the end is heard");
+    }
 }
