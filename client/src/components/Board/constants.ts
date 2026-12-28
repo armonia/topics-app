@@ -202,7 +202,7 @@ export type TaskSurface =
   // store (see state/taskBrowserTabs + state/taskBrowserLayout).
   | { id: 'browser'; kind: 'browser'; label: string };
 
-/** The tool the session is running RIGHT NOW: name, its input cut to one line, since when. */
+/** The tool the session is running RIGHT NOW: name, its input cut to one line (a command to its head, with its lines), since when. Never printed as it is: `sayLine` says it. */
 export interface LiveTool { name: string; input: string | null; since: number }
 
 /**
