@@ -1,6 +1,6 @@
 //! The file routes of `server/routes/files.ts`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -263,24 +263,15 @@ fn content(host: &dyn Host, request: &Request) -> Answer {
 fn flat(host: &dyn Host, request: &Request) -> Answer {
     let max = leading_int(request.filled("maxFiles").unwrap_or("2000")).map(|n| n.max(0) as usize).unwrap_or(usize::MAX);
     let root = folder(host, request)?;
-    let mut excludes: HashSet<String> = HEAVY_DIRS.iter().map(|s| s.to_string()).collect();
-    excludes.extend([".git", ".DS_Store", ".backups"].map(String::from));
-    if let Ok(ignore) = fs::read_to_string(root.join(".gitignore")) {
-        excludes.extend(ignore.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|line| {
-            let line = line.strip_suffix('/').unwrap_or(line);
-            let clean = line.strip_prefix('/').unwrap_or(line);
-            (!clean.is_empty()).then(|| clean.to_owned())
-        }));
-    }
-    let prefixes: Vec<String> = excludes.iter().filter_map(|p| p.strip_suffix('*')).map(str::to_owned).collect();
-    let suffixes: Vec<String> = excludes.iter().filter(|p| p.starts_with("*.")).map(|p| p[1..].to_owned()).collect();
-    let walk = Flat { root: &root, home: exec::home_dir(), excludes, prefixes, suffixes, max };
-    let mut files = Vec::new();
-    walk.enter(&root, &mut files).map_err(|error| fail(500, format!("Failed to list files: {error}")))?;
+    let (files, truncated) = crate::flat::list(&root, max).map_err(|error| fail(500, format!("Failed to list files: {error}")))?;
     if request.param("latest") == Some("1") {
         return Ok(ok(json!({ "latest": latest_file(&root, &files) })));
     }
-    Ok(ok(json!({ "files": files })))
+    let mut out = json!({ "files": files });
+    if truncated {
+        out["truncated"] = true.into();
+    }
+    Ok(ok(out))
 }
 
 /// Lockfiles and logs are written by tools, not by hand, and would win after every install.
@@ -303,53 +294,6 @@ fn latest_file(root: &Path, files: &[String]) -> Value {
         }
     }
     latest.map_or(Value::Null, |(path, at)| json!({ "path": path, "at": at }))
-}
-
-struct Flat<'a> {
-    root: &'a Path,
-    home: PathBuf,
-    excludes: HashSet<String>,
-    prefixes: Vec<String>,
-    suffixes: Vec<String>,
-    max: usize,
-}
-
-impl Flat<'_> {
-    /// Depth first, by name. A folder that cannot be read fails the answer only
-    /// when it is the root: a nested one is skipped.
-    fn enter(&self, dir: &Path, files: &mut Vec<String>) -> std::io::Result<()> {
-        if files.len() >= self.max {
-            return Ok(());
-        }
-        let mut entries: Vec<_> = match fs::read_dir(dir) {
-            Ok(entries) => entries.flatten().collect(),
-            Err(error) if dir == self.root => return Err(error),
-            Err(_) => return Ok(()),
-        };
-        entries.sort_by_key(fs::DirEntry::file_name);
-        for entry in entries {
-            if files.len() >= self.max {
-                break;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if self.excludes.contains(&name) || self.suffixes.iter().any(|s| name.ends_with(s)) || self.prefixes.iter().any(|p| name.starts_with(p)) {
-                continue;
-            }
-            let Ok(kind) = entry.file_type() else { continue };
-            let path = entry.path();
-            if kind.is_dir() {
-                // No depth limit here: from HOME it would read into other apps' data.
-                if !topics_native::is_protected(&path, self.root, Some(&self.home)) {
-                    self.enter(&path, files)?;
-                }
-            } else if kind.is_file() {
-                if let Some(rel) = paths::below(&path, self.root) {
-                    files.push(paths::text(&rel));
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 fn package_scripts(host: &dyn Host, request: &Request) -> Answer {
