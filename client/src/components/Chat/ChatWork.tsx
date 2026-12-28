@@ -183,7 +183,7 @@ export function WaitRows({ waits, silentMs }: { waits: readonly ChatWait[]; sile
 }
 
 /** The panel of a wide chat, or the sheet of a narrow one: same content. */
-export function ChatWorkSurface({ layout, onClose, children }: { layout: WorkLayout; onClose: () => void; children: ReactNode }) {
+export function ChatWorkSurface({ topicId, layout, onClose, children }: { topicId: string; layout: WorkLayout; onClose: () => void; children: ReactNode }) {
   const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
   const sheet = layout.mode === 'sheet';
@@ -207,7 +207,8 @@ export function ChatWorkSurface({ layout, onClose, children }: { layout: WorkLay
     );
   }
   return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: Z_POPOVER }}>
+    // The sheet hangs from the page: what is opened from it still belongs to this chat (`lib/openLink`).
+    <div data-chat-topic-id={topicId} className="fixed inset-0" style={{ zIndex: Z_POPOVER }}>
       <div data-testid="chat-work-scrim" className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-label={tr('chat.work.title')} data-testid="chat-work-sheet"
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}

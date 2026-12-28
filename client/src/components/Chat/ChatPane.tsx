@@ -1124,7 +1124,7 @@ function ChatPaneComponent({
   const changes = useTopicChanges(topic.id, onWSMessage);
   const files = changes?.files.length ?? 0;
   const strips = isGlobalOrchestrator ? null : (
-    <div ref={setDeckEl} className="empty:hidden"><QuestionsDeck
+    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 8 }}><QuestionsDeck
       questions={openQuestions}
       blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
       onAnswer={async (q, answer) => {
@@ -1143,7 +1143,7 @@ function ChatPaneComponent({
   const planRows = goal && goalPrefs.hidden ? [] : goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
   const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
   const workSurface = !isGlobalOrchestrator && work.open && (
-    <ChatWorkSurface layout={work.layout} onClose={() => work.setOpen(false)}>
+    <ChatWorkSurface topicId={topic.id} layout={work.layout} onClose={() => work.setOpen(false)}>
       {goal && goalPrefs.hidden ? (
         <button type="button" data-testid="goal-bar-show" onClick={() => goalPrefs.setHidden(false)} className="px-2.5 pb-1 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">{tr('goal.menu.show')}</button>
       ) : goal ? (
@@ -1332,7 +1332,7 @@ function ChatPaneComponent({
             onToggle={() => work.setOpen(!work.open)}
             onAnswer={() => {
               // To the question itself when there is one; otherwise the answer is written in the field.
-              const deck = paneRootRef.current?.querySelector<HTMLElement>('[data-testid="questions-deck"]');
+              const deck = questions > 0 ? deckEl : null;
               deck?.scrollIntoView({ block: 'nearest' });
               (deck?.querySelector<HTMLElement>('[data-testid="open-question"] button, [data-testid="deck-blocking-ask"] button') ?? textareaRef.current)?.focus({ preventScroll: true });
             }}

@@ -80,7 +80,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card).toHaveAttribute("data-action", "created");
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "todo");
   await expect(waiting).toContainText(title);
-  await expect(line).toHaveCount(0);
+  // Queued, the dispatcher will take it: the chat waits on it, nobody is at work yet.
+  await expect(line).toHaveAttribute("data-loader-state", "pending");
 
   const patch = (data: Record<string, unknown>) =>
     request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${id}`, { data });
