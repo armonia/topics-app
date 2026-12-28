@@ -18,7 +18,7 @@ import { CARD } from './hubUsageUi';
 import { dayClock, soonText, whenText, type Tr } from './hubUsageFormat';
 import { Facts, MeterBar, Name, OpenRow, QUIET } from './UsageRows';
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_170px_70px_128px] @max-4xl:gap-x-3 @max-lg:grid-cols-[minmax(0,1fr)_92px]';
+const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_minmax(0,150px)_72px_122px] @max-2xl:grid-cols-[minmax(0,1fr)_96px_72px_122px] @max-4xl:gap-x-3 @max-lg:grid-cols-[minmax(0,1fr)_92px]';
 const WIDE = '@max-4xl:hidden';
 const NOT_PHONE = '@max-lg:hidden';
 
@@ -32,8 +32,8 @@ function said(answer: QuotaAnswer, pace: QuotaUsePace | null, switches: boolean,
     const last = pace?.lastReadMs ?? null;
     return {
       sign: 'none', title: tr('quotaUse.left.unknown'),
-      body: answer.why === 'week' ? tr('quotaUse.left.unknownWeek') : last !== null && now - last > 60 * 60_000
-        ? tr('quotaUse.left.unknownOld', { when: whenText(last, locale) }) : tr('quotaUse.left.unknownFew', { n: pace?.hoursRead ?? 0 }),
+      body: answer.why === 'week' ? tr('quotaUse.left.unknownWeek') : pace === null ? tr('quotaUse.left.unknownPace') : last !== null && now - last > 60 * 60_000
+        ? tr('quotaUse.left.unknownOld', { when: whenText(last, locale) }) : tr('quotaUse.left.unknownFew', { n: pace.hoursRead }),
     };
   }
   if (answer.kind === 'ends') {
@@ -132,7 +132,7 @@ function AccountRow({ line: l, open, onToggle, now, locale, tr }: { line: Line; 
   const left = l.week === null ? null : `${Math.max(0, 100 - l.week)}%`;
   const hot = l.endsAtMs !== null;
   const ends = l.week === null ? '' : l.endsAtMs === null ? (l.lasts ? tr('quotaUse.afterRenewal') : '') : l.endsAtMs <= now ? tr('quotaUse.gone') : soonText(l.endsAtMs, now, locale, tr);
-  const phoneNote = [l.note, l.endsAtMs === null ? (l.lasts ? tr('quotaUse.lastsShort') : '') : ends].filter(Boolean).join(', ');
+  const phoneNote = [l.note, l.endsAtMs === null ? (l.lasts ? tr('quotaUse.lastsShort') : '') : l.endsAtMs <= now ? ends : tr('quotaUse.endsShort', { when: ends })].filter(Boolean).join(', ');
   const warn = hot ? WARNING_TEXT : '';
   const bar = l.week === null ? <span className="text-mini text-app-text-muted">{tr('quotaUse.notRead')}</span> : <MeterBar pct={l.week} tone={hot ? 'hot' : 'use'} mark={l.elapsed} />;
   return (

@@ -157,8 +157,8 @@ export function HubUsageSection({ kpis, slots }: { kpis: DashboardKPIs | null; s
     }
     await refreshHubLive();
   };
-  // The pause exists only where the hub answers its brake, and is not offered twice.
-  const canPause = answer?.kind === 'ends' && live.gates?.data !== undefined && backgroundHold(live.gates.data, now) === null;
+  // A pause of hours helps only when the end is near. It exists only where the hub answers its brake, and is not offered twice.
+  const canPause = answer?.kind === 'ends' && answer.dryAtMs - now < 24 * 3_600_000 && live.gates?.data !== undefined && backgroundHold(live.gates.data, now) === null;
   const stale = reads !== null && (reads.useFailed || live.pace?.data === undefined);
 
   return (
@@ -168,7 +168,7 @@ export function HubUsageSection({ kpis, slots }: { kpis: DashboardKPIs | null; s
         <h1 className="m-0 text-prose font-semibold text-app-text">{tr('usage.open')}</h1>
         <span className="flex-1" />
         <span className="flex items-center gap-1.5" data-testid="hub-usage-live" data-live={stale ? 'false' : 'true'}>
-          <DataFreshness testId="hub-usage-freshness" at={reads === null ? null : reads.useFailed && use ? use.at : reads.at || null} stale={stale} />
+          <DataFreshness testId="hub-usage-freshness" at={reads === null ? null : reads.useFailed ? use?.at ?? null : reads.at || null} stale={stale} />
           {stale && <ReadRetry source={{ reread: again }} testId="hub-usage-live-again" />}
         </span>
       </header>

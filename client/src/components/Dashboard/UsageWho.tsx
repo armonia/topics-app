@@ -76,9 +76,9 @@ export function UsageWho({ use, source, days, onDays, projects, activeAccount, k
   }
   return (
     <section data-testid="usage-who" data-view={view} data-read={source.state} className={`${CARD} min-w-0 overflow-hidden`}>
-      <div className="flex min-h-11 flex-wrap items-center gap-2 px-3 @max-lg:pb-2.5">
-        <h2 className="m-0 flex-1 text-prose font-semibold text-app-text-heading @max-lg:leading-11">{tr('quotaUse.who.title')}</h2>
-        <Segmented value={view} ariaLabel={tr('quotaUse.who.by')} testId="usage-view" className="@max-lg:order-last @max-lg:w-full"
+      <div className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 @max-2xl:pb-2.5">
+        <h2 className="m-0 flex-1 text-prose font-semibold text-app-text-heading @max-2xl:leading-11">{tr('quotaUse.who.title')}</h2>
+        <Segmented value={view} ariaLabel={tr('quotaUse.who.by')} testId="usage-view" className="@max-2xl:order-last @max-2xl:w-full"
           options={QUOTA_USE_VIEWS.map((v) => ({ value: v, label: tr(`quotaUse.view.${v}`) }))} onChange={(v) => { setView(v); setOpen(null); setFolded(true); }} />
         <Select value={String(days)} ariaLabel={tr('quotaUse.who.period')} testId="usage-period" align="right" className="flex-none"
           options={QUOTA_USE_DAYS.map((d) => ({ value: String(d), label: tr(`quotaUse.period.${d}`) }))} onChange={(v) => onDays(Number(v) as QuotaUseDays)} />
