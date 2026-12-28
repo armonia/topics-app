@@ -34,6 +34,11 @@ function publish(next: SidebarFolderTree): void {
 
 const asTree = (body: SidebarFolderTree): SidebarFolderTree => ({ folders: body.folders, items: body.items });
 
+/** A server that does not know the folders may still answer 200 with something else: drawn as it
+ *  came, it took the whole column down (`folders.length` of undefined). */
+const isTree = (body: unknown): body is SidebarFolderTree =>
+  Array.isArray((body as SidebarFolderTree | null)?.folders) && Array.isArray((body as SidebarFolderTree | null)?.items);
+
 export function refreshSidebarFolders(): Promise<void> {
   if (reading) {
     readAgain = true;
@@ -46,7 +51,8 @@ export function refreshSidebarFolders(): Promise<void> {
       try {
         const res = await apiFetch(BASE, { credentials: 'same-origin' });
         if (!res.ok) continue;
-        const body = (await res.json()) as SidebarFolderTree;
+        const body: unknown = await res.json();
+        if (!isTree(body)) continue;
         // A write in flight publishes its own answer; one that finished meanwhile asks for a new read.
         if (writing > 0) continue;
         if (began !== writes) { readAgain = true; continue; }
@@ -99,7 +105,7 @@ async function send(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: un
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await res.json().catch(() => null)) as (SidebarFolderTree & { folderId?: string; error?: string }) | null;
-    if (!res.ok || !answer) throw new Error(answer?.error ?? `HTTP ${res.status}`);
+    if (!res.ok || !isTree(answer)) throw new Error(answer?.error ?? `HTTP ${res.status}`);
     publish(asTree(answer));
     return answer;
   } catch (err) {

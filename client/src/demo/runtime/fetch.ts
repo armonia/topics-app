@@ -9,6 +9,7 @@
  * to see which ones fall through. */
 import type { LandingApi, LandingScenario } from "../scenario";
 import type { gitApi } from "../../lib/api";
+import { EMPTY_FOLDER_TREE } from "../../../../shared/sidebar-folders";
 
 type Route = [RegExp, (u: string, api: LandingApi) => Response];
 
@@ -44,6 +45,7 @@ function routes(theme: string): Route[] {
     [/\/api\/ui-state\/([^?]+)/, (u) => json<UiStateEnvelope>(
       pathParam(u, /\/api\/ui-state\/([^?]+)/) === "theme" ? { value: theme, payload_version: 1, server_seq: 0 } : { value: null })],
     [/\/ui-state\b/, () => json({ data: {}, meta: {} })],
+    [/\/sidebar-folders\b/, () => json(EMPTY_FOLDER_TREE)],
     [/\/system\/status\b/, (_u, a) => json(a.systemStatus)],
     [/\/system\/dispatch-capacity\b/, (_u, a) => json(a.dispatchCapacity)],
     // The list only: any URL with /topics/ in it is a single-topic route.
