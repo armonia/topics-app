@@ -14,7 +14,7 @@ use super::entry::{Entry, LiveCard, LiveInputs, SavedRow};
 use super::js::{iso, or_null, parse_date, string_of, text, truthy};
 use crate::notices::routing::{route_notice, NoticePreference};
 use crate::notices::types::notice_type_of_subject;
-use crate::api::{is_attention_subject, task_id_of_subject, terminal_id_of_subject, topic_id_of_subject};
+use crate::api::{task_id_of_subject, terminal_id_of_subject, topic_id_of_subject};
 use crate::ports::AttentionPorts;
 
 /// `TurnEnd`: how a turn closed.
@@ -1142,11 +1142,6 @@ impl AttentionStore {
             out.push(self.recompose(subject, Recompose { force: true, ..LIVE }));
         }
         out
-    }
-
-    /// The door's filter of `routes/attention`: only subjects the store keeps.
-    pub fn is_subject(subject: &str) -> bool {
-        is_attention_subject(subject)
     }
 
     /// The chat's unread changed.
