@@ -342,6 +342,22 @@ impl Ports {
         self.thread_result(work).map_err(|error| eprintln!("[chat] {what}: {error}")).ok()
     }
 
+    /// A CLI engine with no stored session starts from nothing: whatever an
+    /// earlier one was told is not in it, so it is also forgotten as sent.
+    pub(super) fn starts_cli_session(&self, provider: &str, key: &str) -> bool {
+        let sql = match provider {
+            "claude-code" => "SELECT claude_session_id FROM claude_code_sessions WHERE session_key = ?",
+            "codex" => "SELECT codex_thread_id FROM codex_sessions WHERE session_key = ?",
+            _ => return false,
+        };
+        let stored = self.db("cli session", |db| db.query_row(sql, [key], |r| r.get::<_, Option<String>>(0)).optional());
+        let new = stored.is_some_and(|row| row.flatten().is_none());
+        if new {
+            self.prompt.inline_sent.forget(key);
+        }
+        new
+    }
+
     pub fn topic_by_session_key(&self, key: &str) -> Option<Value> {
         self.db("topic by session", |db| topic_by_session_key(db, &crate::wire::chat_api::turn::Codec, key))?
     }

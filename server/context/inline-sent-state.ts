@@ -121,6 +121,12 @@ export function getInlineSentState(sessionKey: string, scope: string): ReadonlyM
   return known;
 }
 
+/** The conversation is gone: nothing counts as sent to the next one. */
+export function forgetInlineSent(sessionKey: string): void {
+  states.delete(sessionKey);
+  corrections.delete(sessionKey);
+}
+
 /** The system-prompt copy of the shared context for this scope, or undefined when the conversation is new. */
 export function getPinnedContext(sessionKey: string, scope: string): string | undefined {
   return pinFor(states.get(sessionKey), scope)?.text;
