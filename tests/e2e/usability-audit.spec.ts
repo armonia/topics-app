@@ -55,6 +55,7 @@
  * The browser group also measures the tab's sheet opened by the right click
  * and its Tab level (TABSHEET-01), on both viewports.
  */
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
@@ -581,19 +582,10 @@ function groups(vp: Viewport) {
     });
     for (const [surface, row] of [
       ["system menu (status level)", "menu-system-status"],
-      ["settings: appearance", "topics-menu-appearance"],
-      ["settings: notifications", "topics-menu-notifications"],
-      ["settings: view", "topics-menu-view"],
       ["settings: devices", "profile-menu-devices"],
     ] as const) {
       await recorder.step(surface, async () => {
         await openProfileMenu(page);
-        // On the phone the topics rows live on the Topics floor (A1): walk
-        // down from the root before looking at them. Status and devices stay
-        // at the root and need nothing.
-        if (isPhone(vp) && row.startsWith("topics-menu-")) {
-          await page.getByTestId("user-menu-topics-entry").click();
-        }
         const trigger = page.getByTestId(row);
         await expect(trigger).toBeVisible({ timeout: 10_000 });
         await trigger.click();
@@ -605,6 +597,13 @@ function groups(vp: Viewport) {
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0, { timeout: 5_000 }).catch(() => {});
+      });
+    }
+    for (const name of ["appearance", "notifications", "view"] as const) {
+      await recorder.step(`settings: ${name}`, async () => {
+        const section = await openSettingsFromMenu(page, name);
+        await expect(section.locator("button, [role=switch], [role=radio]").first()).toBeVisible({ timeout: 15_000 });
+        await recorder.measure(`settings: ${name}`, '[data-testid="settings-pane"]');
       });
     }
     recorder.assertClean();

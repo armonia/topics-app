@@ -30,11 +30,8 @@ l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
 
-Il foglio del titolo (che sul telefono È il menu utente) SHALL avere due
-piani: la radice con l'identità, la voce «Topics» (`user-menu-topics-entry`) e
-lo stato, e il piano Topics con le righe e la riga «Indietro»
-(`user-menu-topics-back`). Una richiesta per Aspetto, Notifiche o Vista SHALL
-aprire il foglio già sceso al piano Topics.
+Il foglio del titolo (che sul telefono È il menu utente) SHALL avere un piano
+solo: l'identità, poi le stesse righe del menu del desktop (USERMENU-01).
 
 #### Scenario: niente riga in alto, i comandi nel Profilo
 - **GIVEN** un viewport da telefono sulla home
@@ -43,11 +40,8 @@ aprire il foglio già sceso al piano Topics.
 - **THEN** in testa alla pane ci sono «Topics», la campanella e il carico del Mac a parole, e «Topics» apre il foglio del menu utente
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
-- **GIVEN** il foglio aperto alla radice
-- **WHEN** si tocca la voce «Topics»
-- **THEN** si vedono la riga «Indietro» e le righe dei topics
-- **WHEN** si tocca «Indietro»
-- **THEN** si torna alla radice (voce «Topics» e stato visibili)
+- **GIVEN** il foglio aperto
+- **THEN** la riga «Impostazioni», l'Attività e la versione si vedono insieme, senza scendere di piano
 
 ### Requirement: MOBILE-CHROME-08 — La fila in basso tiene raggi, aria e bilanciamento
 
