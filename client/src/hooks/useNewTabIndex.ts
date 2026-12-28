@@ -41,6 +41,8 @@ const COMMANDS = SLASH_COMMANDS.map((c) => c.cmd);
 // ── The project's files, kept for the next tab ──────────────────────────────
 
 const fileLists = new Map<string, readonly string[]>();
+/** Projects whose list the server cut at its cap. */
+const cutLists = new Set<string>();
 const fileListeners = new Set<() => void>();
 const loading = new Set<string>();
 
@@ -49,8 +51,9 @@ async function loadFiles(projectPath: string): Promise<boolean> {
   if (loading.has(projectPath)) return true;
   loading.add(projectPath);
   try {
-    const { files } = await filesApi.flatList(projectPath, FILES_MAX);
+    const { files, truncated } = await filesApi.flatList(projectPath, FILES_MAX);
     if (!Array.isArray(files)) return false;
+    if (truncated) cutLists.add(projectPath); else cutLists.delete(projectPath);
     const before = fileLists.get(projectPath);
     // The same list keeps its identity, and with it the index built on it.
     if (before && before.length === files.length && before.every((f, i) => f === files[i])) return true;
@@ -73,11 +76,17 @@ const subscribeFiles = (listener: () => void) => {
   return () => { fileListeners.delete(listener); };
 };
 
-function useProjectFiles(projectPath: string | undefined): readonly string[] {
+export function useProjectFiles(projectPath: string | undefined): readonly string[] {
   const read = () => (projectPath ? fileLists.get(projectPath) ?? NO_FILES : NO_FILES);
   const files = useSyncExternalStore(subscribeFiles, read, read);
   useEffect(() => { if (projectPath) void loadFiles(projectPath); }, [projectPath]);
   return files;
+}
+
+/** True when the project's list was cut at the cap: a file it does not show may exist. */
+export function useProjectFilesCut(projectPath: string | undefined): boolean {
+  const read = () => !!projectPath && cutLists.has(projectPath);
+  return useSyncExternalStore(subscribeFiles, read, read);
 }
 
 /** The files of several projects at once (⌘P). Each list is asked for when it
@@ -156,7 +165,7 @@ export type NewTabPlaceId = keyof typeof NEW_TAB_PLACES;
 /** Pages of the hub: where it never answered they do not exist (HUBBR-04). */
 const HUB_PLACES: ReadonlySet<string> = new Set(['automations', 'agents', 'system'] satisfies NewTabPlaceId[]);
 
-function useNewTabProjects(own: string | undefined): NewTabProject[] {
+export function useNewTabProjects(own: string | undefined): NewTabProject[] {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
   const roots = useProjectRoots();
