@@ -23,6 +23,7 @@ import { dropResourceGrants } from "../lib/grants-query";
 import { topicSubject } from "../../shared/attention";
 import type { MemoryStore } from "../memory/stores";
 import { collectChatFiles, type ChatFileRoots, type ChatScan } from "../lib/chat-files";
+import { beginWatch, BY_SESSION_KEY, BY_TOPIC_ID, endWatch } from "../lib/chat-rows";
 import { chatMemoryCards, removeMemoryCard, type ChatMemoryCards } from "../lib/chat-memory-cards";
 import type { TrashResult } from "../lib/trash";
 import { removeTranscripts, transcriptPaths, unreachableEngines, type EngineSession, type TranscriptHomes } from "../lib/chat-transcripts";
@@ -139,7 +140,9 @@ export function surveyChatDeletion(deps: DeleteChatDeps, topic: Topic): Deletion
 
 /** To the Trash where there is one, never `rm` instead of it. A link goes, never its target. */
 async function discard(trash: DeleteChatDeps["trash"], path: string): Promise<void> {
-  if (!lstatSync(path, { throwIfNoEntry: false })) return;
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  // A link to nowhere cannot go to the Trash (its target may have just gone): it is left.
+  if (!found || (trash && found.isSymbolicLink() && !existsSync(path))) return;
   if (!trash) return rmSync(path, { recursive: true, force: true });
   const moved = await trash(path);
   if (!moved.ok) throw new Error(moved.error ?? `not moved to the Trash: ${path}`);
@@ -183,20 +186,6 @@ async function removeLegacySearchEntry(trash: DeleteChatDeps["trash"], dir: stri
   renameSync(tmp, store);
   return true;
 }
-
-/** Tables holding rows of one chat, keyed by its session key. */
-const BY_SESSION_KEY = [
-  "messages", "active_branches", "activity_log", "agent_sessions", "card_outcome_told", "channel_recalls",
-  "chat_move_grants", "chat_tool_limits", "chat_forks", "claude_code_sessions", "codex_sessions", "muse_sessions",
-  "provider_sessions", "compaction_markers", "engine_session_log", "heartbeats", "mentions", "owed_answers",
-  "local_waits", "pr_waits", "resend_counts", "session_context", "command_runs",
-];
-
-/** The same, keyed by topic id. */
-const BY_TOPIC_ID = [
-  "agent_assignments", "chat_close_declarations", "compaction_markers", "memory", "open_questions", "system_chats",
-  "topic_context_files", "topic_disabled_sources", "topic_goals", "topic_pinned_messages", "unread",
-];
 
 /** A card outlives the chat it points at: the link goes, the card stays. */
 const UNLINK: Array<[table: string, column: string]> = [
@@ -253,20 +242,6 @@ function removeRows(db: Database, topic: Topic): void {
   } catch (err) {
     console.warn(`[delete-chat] ${topic.id}: checkpoint:`, err);
   }
-}
-
-/**
- * From here to `endWatch`, triggers record every row written where a file can be
- * named. A watch left by a server that died is dropped by the next one.
- */
-function beginWatch(db: Database): number {
-  db.run("DELETE FROM chat_deletion_watch WHERE started_at < ?", [new Date(Date.now() - 3_600_000).toISOString()]);
-  return Number(db.run("INSERT INTO chat_deletion_watch (started_at) VALUES (?)", [new Date().toISOString()]).lastInsertRowid);
-}
-
-function endWatch(db: Database, id: number): void {
-  db.run("DELETE FROM chat_deletion_watch WHERE id = ?", [id]);
-  db.run("DELETE FROM chat_deletion_touched WHERE NOT EXISTS (SELECT 1 FROM chat_deletion_watch)");
 }
 
 export interface DeleteChatOptions {

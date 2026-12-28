@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use super::disk::{discard, exists, replace_file};
+use super::disk::{discard, exists};
 use super::TrashDoor;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -103,27 +103,47 @@ pub fn transcript_paths(homes: &TranscriptHomes, sessions: &[EngineSession]) -> 
 }
 
 /// Drops the lines of a shared prompt history that belong to these sessions.
+/// Other sessions keep appending to it: what arrived while it was being
+/// rewritten is read again and carried over, right before the swap.
 fn scrub_history(file: &Path, ids: &[&str]) -> Result<(), String> {
     if !exists(file) {
         return Ok(());
     }
-    let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let told = |e: std::io::Error| format!("{}: {e}", file.display());
     let quoted: Vec<String> = ids.iter().map(|id| format!("\"{id}\"")).collect();
-    let lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
-    let kept: Vec<&[u8]> = lines
-        .iter()
-        .copied()
-        .filter(|line| {
-            let line = String::from_utf8_lossy(line);
-            !quoted.iter().any(|id| line.contains(id.as_str()))
-        })
-        .collect();
-    if kept.len() == lines.len() {
+    let scrubbed = |bytes: &[u8]| {
+        let kept: Vec<&[u8]> = bytes
+            .split(|b| *b == b'\n')
+            .filter(|line| {
+                let line = String::from_utf8_lossy(line);
+                !quoted.iter().any(|id| line.contains(id.as_str()))
+            })
+            .collect();
+        kept.join(&b'\n')
+    };
+    let mut read = fs::read(file).map_err(told)?;
+    if scrubbed(&read) == read {
         return Ok(());
     }
-    replace_file(file, &kept.join(&b'\n'))
+    let mut beside = file.as_os_str().to_owned();
+    beside.push(format!(".{}.tmp", std::process::id()));
+    let beside = PathBuf::from(beside);
+    fs::write(&beside, scrubbed(&read)).map_err(told)?;
+    fs::set_permissions(&beside, fs::metadata(file).map_err(told)?.permissions()).map_err(told)?;
+    loop {
+        let now = fs::read(file).map_err(told)?;
+        if now == read {
+            break;
+        }
+        // Only an append can be carried over; any other rewrite is scrubbed from the start.
+        match now.strip_prefix(read.as_slice()) {
+            Some(added) => fs::OpenOptions::new().append(true).open(&beside).and_then(|mut to| to.write_all(&scrubbed(added))).map_err(told)?,
+            None => fs::write(&beside, scrubbed(&now)).map_err(told)?,
+        }
+        read = now;
+    }
+    fs::rename(&beside, file).map_err(told)
 }
-
 /// Removes every transcript of these sessions, or names the first path that would not go.
 /// Says whether there was one.
 pub fn remove_transcripts(homes: &TranscriptHomes, sessions: &[EngineSession], trash: Option<&TrashDoor>) -> Result<bool, String> {

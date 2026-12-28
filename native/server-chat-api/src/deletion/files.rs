@@ -5,7 +5,8 @@
 //! to its messages, its context folder, its screenshots, and what a write call of
 //! its own CREATED, as the call's result proves: rewriting a file that was there
 //! makes nothing its own. Any of its own that somebody else names, itself or its
-//! folder (`mentions.rs`), stays. In doubt the file stays.
+//! folder (`mentions.rs`), stays. So does one under a project's or another
+//! chat's folder, and one the machine starts on its own. In doubt the file stays.
 
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -14,10 +15,12 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, Row, Statement};
+use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 use serde_json::Value;
 
 use super::mentions::Claims;
+use super::startup::startup_texts;
+use super::tables::{surviving_tables, Surviving};
 
 /// A stored column as text. The host gives the one of the database crate, which
 /// decompresses a column whole: a cut one would hide who names a file.
@@ -30,6 +33,8 @@ pub struct FileRoots {
     pub media: Vec<PathBuf>,
     /// What `~` stands for.
     pub home: PathBuf,
+    /// The person's LaunchAgents.
+    pub startup: PathBuf,
 }
 
 pub struct ChatRef<'a> {
@@ -45,6 +50,10 @@ pub struct ChatFiles {
     pub own: Vec<PathBuf>,
     /// Another chat or a card uses them too: they stay.
     pub shared: Vec<PathBuf>,
+    /// The machine starts them on its own: they stay.
+    pub startup: Vec<PathBuf>,
+    /// Links to nowhere: the Trash cannot take them, so they are left.
+    pub broken_links: Vec<PathBuf>,
 }
 
 /// Rows of one query. Short ones: a statement left open for the whole scan
@@ -63,7 +72,7 @@ static UNSAFE_NAME: LazyLock<Regex> = LazyLock::new(|| pattern("[^a-zA-Z0-9_-]+"
 static SCREENSHOT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"screenshot_path\\*"\s*:\s*\\*"([^"\\]+)"#));
 
 /// `path.resolve` of an absolute path: lexical, a link is not followed.
-fn lexical(path: &Path) -> PathBuf {
+pub(super) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -209,62 +218,64 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Where, besides the messages, a chat or a card can name a file: the table whose
-/// watch triggers cover the rows (migration `delete-chat-watch`), and the query.
-/// `?1` is the chat's session key, `?2` its topic id.
-const ELSEWHERE: [(&str, &str); 13] = [
-    ("messages", "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != ?1"),
-    // The long output of a tool is not in its message (`tool-output-store.ts`).
-    (
-        "message_tool_outputs",
-        "SELECT rowid AS _row, body FROM message_tool_outputs AS o
-           WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = ?1)",
-    ),
-    ("tasks", "SELECT rowid AS _row, * FROM tasks WHERE 1"),
-    ("task_comments", "SELECT rowid AS _row, * FROM task_comments WHERE 1"),
-    ("task_attempts", "SELECT rowid AS _row, * FROM task_attempts WHERE topic_id IS NOT ?2"),
-    ("topic_context_files", "SELECT rowid AS _row, * FROM topic_context_files WHERE topic_id != ?2"),
-    ("scheduled_jobs", "SELECT rowid AS _row, * FROM scheduled_jobs WHERE 1"),
-    ("board_memory", "SELECT rowid AS _row, * FROM board_memory WHERE 1"),
-    ("topic_goals", "SELECT rowid AS _row, * FROM topic_goals WHERE topic_id != ?2"),
-    ("topic_goal_steps", "SELECT rowid AS _row, * FROM topic_goal_steps WHERE goal_id NOT IN (SELECT id FROM topic_goals WHERE topic_id = ?2)"),
-    ("ui_state", "SELECT rowid AS _row, key, value FROM ui_state WHERE instr(key, ?2) = 0"),
-    ("memory", "SELECT rowid AS _row, content FROM memory WHERE topic_id != ?2"),
-    ("topics", "SELECT rowid AS _row, system_prompt FROM topics WHERE id != ?2"),
-];
-
 /// Binds the values of the chat a query uses, then its own.
-fn bind(statement: &mut Statement<'_>, chat: &ChatRef<'_>, more: &[(usize, i64)]) -> rusqlite::Result<()> {
-    let count = statement.parameter_count();
-    for (index, value) in [(1, chat.session_key), (2, chat.topic_id)] {
-        if index <= count {
+fn bind(statement: &mut Statement<'_>, chat: &ChatRef<'_>, more: &[(&str, i64)]) -> rusqlite::Result<()> {
+    for (name, value) in [("$key", chat.session_key), ("$id", chat.topic_id)] {
+        if let Some(index) = statement.parameter_index(name)? {
             statement.raw_bind_parameter(index, value)?;
         }
     }
-    for (index, value) in more {
-        statement.raw_bind_parameter(*index, value)?;
+    for (name, value) in more {
+        if let Some(index) = statement.parameter_index(name)? {
+            statement.raw_bind_parameter(index, value)?;
+        }
     }
     Ok(())
 }
 
-fn claim(row: &Row<'_>, columns: usize, decode: Decode, claims: &mut Claims) -> Result<(), String> {
-    // Column 0 is the row number.
-    for column in 1..columns {
-        let value = row.get_ref(column).map_err(|e| e.to_string())?;
-        if !matches!(value, ValueRef::Text(_) | ValueRef::Blob(_)) {
-            continue;
-        }
-        if let Some(text) = decode(value)? {
-            claims.read(&text);
-        }
+/// A column that holds a working folder, by its name.
+fn folder_column(table: &str, column: &str) -> bool {
+    column == "cwd" || column == "abs_path" || column.ends_with("project_path") || (table == "projects" && column == "path")
+}
+
+/// Reads every value of a row: its column names say which ones are folders.
+struct Reader<'a> {
+    table: &'a str,
+    columns: Vec<String>,
+    decode: Decode,
+    home: &'a Path,
+}
+
+impl<'a> Reader<'a> {
+    fn of(table: &'a str, query: &Statement<'_>, decode: Decode, home: &'a Path) -> Self {
+        Self { table, columns: query.column_names().into_iter().map(str::to_string).collect(), decode, home }
     }
-    Ok(())
+
+    fn claim(&self, row: &Row<'_>, claims: &mut Claims) -> Result<(), String> {
+        for (index, column) in self.columns.iter().enumerate() {
+            let value = row.get_ref(index).map_err(|e| e.to_string())?;
+            if !matches!(value, ValueRef::Text(_) | ValueRef::Blob(_)) {
+                continue;
+            }
+            if let Some(text) = (self.decode)(value)? {
+                claims.read(&text);
+                if folder_column(self.table, column) {
+                    claims.under(&text, self.home);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What a scan found, and what it needs to look again.
 pub struct Scan {
     pub files: ChatFiles,
     claims: Claims,
+    tables: Vec<Surviving>,
+    candidates: HashSet<PathBuf>,
+    home: PathBuf,
+    watch: Option<i64>,
     mark: i64,
 }
 
@@ -273,16 +284,28 @@ impl Scan {
     /// began (`chat_deletion_touched`) and says which files are now named.
     pub fn recheck(&mut self, db: &Connection, decode: Decode, chat: &ChatRef<'_>) -> Result<&HashSet<PathBuf>, String> {
         let told = |e: rusqlite::Error| e.to_string();
+        // Its watch was cleared under it: what was written meanwhile is not known.
+        let watched = match self.watch {
+            Some(id) => db.prepare("SELECT 1 FROM chat_deletion_watch WHERE id = ?").and_then(|mut q| q.exists([id])).map_err(told)?,
+            None => false,
+        };
+        if !watched {
+            return Ok(&self.candidates);
+        }
         let last: i64 = db.query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_deletion_touched", [], |r| r.get(0)).map_err(told)?;
         if last > self.mark {
-            for (touched, sql) in ELSEWHERE {
-                let changed = format!("{sql} AND rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '{touched}' AND seq > ?3)");
+            for Surviving { name, rowid, sql } in &self.tables {
+                let changed = if *rowid {
+                    format!("{sql} AND t.rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '{name}' AND seq > $mark)")
+                } else {
+                    sql.clone()
+                };
                 let mut query = db.prepare(&changed).map_err(told)?;
-                let columns = query.column_count();
-                bind(&mut query, chat, &[(3, self.mark)]).map_err(told)?;
+                let reader = Reader::of(name, &query, decode, &self.home);
+                bind(&mut query, chat, &[("$mark", self.mark)]).map_err(told)?;
                 let mut rows = query.raw_query();
                 while let Some(row) = rows.next().map_err(told)? {
-                    claim(row, columns, decode, &mut self.claims)?;
+                    reader.claim(row, &mut self.claims)?;
                 }
             }
             self.mark = last;
@@ -291,6 +314,40 @@ impl Scan {
     }
 }
 
+/// Who else names the candidates: every table, then the folders of the other chats.
+fn read_elsewhere(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRef<'_>, tables: &[Surviving], claims: &mut Claims) -> Result<(), String> {
+    let told = |e: rusqlite::Error| e.to_string();
+    for Surviving { name, rowid, sql } in tables {
+        if !claims.open() {
+            break;
+        }
+        let paged = if *rowid { format!("{sql} AND t.rowid > $after ORDER BY t.rowid LIMIT {PAGE}") } else { sql.clone() };
+        let mut page = db.prepare(&paged).map_err(told)?;
+        let reader = Reader::of(name, &page, decode, &roots.home);
+        let mut after = 0i64;
+        while claims.open() {
+            bind(&mut page, chat, &[("$after", after)]).map_err(told)?;
+            let mut rows = page.raw_query();
+            let mut read = 0;
+            while let Some(row) = rows.next().map_err(told)? {
+                read += 1;
+                if *rowid {
+                    after = row.get(0).map_err(told)?;
+                }
+                reader.claim(row, claims)?;
+            }
+            if !*rowid || read < PAGE {
+                break;
+            }
+        }
+    }
+    // Another chat's context folder is its own, named anywhere or not.
+    let mut others = db.prepare("SELECT id FROM topics WHERE id != ?").map_err(told)?;
+    for id in others.query_map([chat.topic_id], |r| r.get::<_, String>(0)).map_err(told)? {
+        claims.under(&roots.context.join(id.map_err(told)?).to_string_lossy(), &roots.home);
+    }
+    Ok(())
+}
 pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRef<'_>) -> Result<Scan, String> {
     let told = |e: rusqlite::Error| e.to_string();
     let mut found = Found::default();
@@ -337,32 +394,28 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
         }
     }
 
-    let owned: Vec<PathBuf> = [&roots.uploads, &roots.context].into_iter().chain(&roots.media).map(|r| lexical(r)).collect();
-    let candidates: Vec<PathBuf> = found.list.into_iter().filter(|p| removable(p, &owned)).collect();
+    let mut owned: Vec<PathBuf> = [&roots.uploads, &roots.context].into_iter().chain(&roots.media).map(|r| lexical(r)).collect();
+    owned.dedup();
+    // A link to nowhere is removable, and `exists` follows it.
+    let (candidates, broken_links): (Vec<PathBuf>, Vec<PathBuf>) =
+        found.list.into_iter().filter(|p| removable(p, &owned)).partition(|p| p.exists());
 
-    // Who else names them: their tool results count, a file another chat made is often named nowhere else.
+    // Their tool results count: a file another chat made is often named nowhere else.
     let mut claims = Claims::new(&candidates, &owned);
-    for (_, sql) in ELSEWHERE {
-        if !claims.open() {
-            break;
-        }
-        let mut page = db.prepare(&format!("{sql} AND rowid > ?3 ORDER BY rowid LIMIT {PAGE}")).map_err(told)?;
-        let columns = page.column_count();
-        let mut after = 0i64;
-        while claims.open() {
-            bind(&mut page, chat, &[(3, after)]).map_err(told)?;
-            let mut rows = page.raw_query();
-            let mut read = 0;
-            while let Some(row) = rows.next().map_err(told)? {
-                read += 1;
-                after = row.get(0).map_err(told)?;
-                claim(row, columns, decode, &mut claims)?;
-            }
-            if read < PAGE {
-                break;
-            }
-        }
+    let tables = surviving_tables(db).map_err(told)?;
+    read_elsewhere(db, decode, roots, chat, &tables, &mut claims)?;
+    let mut startup = Claims::new(&candidates, &owned);
+    for said in startup_texts(&roots.startup)? {
+        startup.read(&said);
     }
-    let (shared, own) = candidates.into_iter().partition(|p| claims.shared.contains(p));
-    Ok(Scan { files: ChatFiles { own, shared }, claims, mark: 0 })
+
+    let watch = db.query_row("SELECT MAX(id) FROM chat_deletion_watch", [], |r| r.get::<_, Option<i64>>(0)).optional().map_err(told)?.flatten();
+    let kept = |p: &&PathBuf| claims.shared.contains(*p);
+    let files = ChatFiles {
+        own: candidates.iter().filter(|p| !kept(p) && !startup.shared.contains(*p)).cloned().collect(),
+        shared: candidates.iter().filter(kept).cloned().collect(),
+        startup: candidates.iter().filter(|p| !kept(p) && startup.shared.contains(*p)).cloned().collect(),
+        broken_links,
+    };
+    Ok(Scan { files, claims, tables, candidates: candidates.into_iter().collect(), home: roots.home.clone(), watch, mark: 0 })
 }

@@ -43,7 +43,7 @@ export interface DeletionPreview {
 export interface DeletionFiles {
   /** The files that will be removed. */
   files: DeletionFile[];
-  /** Files of this chat that another chat or a card also names, itself or its folder: they stay. */
+  /** Files of this chat that stay: somebody else uses them, or they cannot go. */
   sharedFiles: DeletionFile[];
 }
 
@@ -51,6 +51,8 @@ export interface DeletionFile {
   name: string;
   /** Where it lies, from `~` when under home. */
   folder: string;
+  /** Why it stays, when it is not that another chat or a card names it. */
+  reason?: 'startup' | 'brokenLink';
 }
 
 /** The parts of a chat a deletion can fail on. */

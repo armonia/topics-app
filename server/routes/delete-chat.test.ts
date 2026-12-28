@@ -7,11 +7,13 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createTopicsRouter } from "./topics";
 import { setDeleteChatTrashForTests } from "./delete-chat";
+import * as deletionRoutes from "./delete-chat";
+import { beginWatch } from "../lib/chat-rows";
 import { personKeyStore, setRootAnchorForTests } from "../lib/person-key-store";
 import type { AppContext, Topic } from "../types";
 import type { DeletionFiles, DeletionPreview } from "../../shared/delete-chat";
@@ -25,9 +27,12 @@ beforeAll(() => {
   process.env.TOPICS_HOME = `${ROOT}/home`;
   // Never the Trash of whoever runs the tests.
   setDeleteChatTrashForTests(null);
+  // Nor the LaunchAgents of their machine.
+  deletionRoutes.setDeleteChatStartupDirForTests?.(`${ROOT}/launch-agents`);
 });
 afterAll(() => {
   setDeleteChatTrashForTests(undefined);
+  deletionRoutes.setDeleteChatStartupDirForTests?.(null);
   for (const [key, value] of [["CLAUDE_CONFIG_DIR", before.claude], ["CODEX_HOME", before.codex], ["TOPICS_HOME", before.home]] as const) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -450,12 +455,142 @@ describe("delete a chat forever", () => {
     expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM usage_records WHERE id = 'u17'").get()).toEqual({ n: 1 });
   });
 
-  // A migration that rebuilds one of these tables drops its triggers without a word.
-  test("every table a file can be named in is watched while a deletion runs", async () => {
-    const f = await fixture("18");
-    const tables = ["messages", "message_tool_outputs", "tasks", "task_comments", "task_attempts", "topic_context_files",
-      "scheduled_jobs", "board_memory", "topic_goals", "topic_goal_steps", "ui_state", "memory", "topics"];
-    const triggers = f.ctx.db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_cdw_%'").all() as Array<{ name: string }>;
-    expect(triggers.map((t) => t.name).sort()).toEqual(tables.flatMap((t) => [`trg_cdw_${t}_i`, `trg_cdw_${t}_u`]).sort());
+  const triggers = (ctx: AppContext) => ctx.db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_cdw_%'").all();
+
+  /** Deletes the chat after it created `paths`, and says which are still there. */
+  const survivors = async (f: Awaited<ReturnType<typeof fixture>>, paths: string[]) => {
+    const shown = await preview(f.ctx, f.chat.id);
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    return paths.filter((p) => existsSync(p));
+  };
+
+  test("a file another chat is waiting for stays", async () => {
+    const f = await fixture("20");
+    const awaited = join(`${ROOT}/home`, "media", "w20", "nightly-export.csv");
+    madeBy(f.ctx, f.chat.sessionKey, [awaited]);
+    f.ctx.db.run(
+      "INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('l20', ?, 'file', ?, 'x', 'x')",
+      [f.other.sessionKey, awaited],
+    );
+    expect(await survivors(f, [awaited])).toEqual([awaited]);
+  });
+
+  test("a script in the working folder of another chat stays", async () => {
+    const f = await fixture("21");
+    const folder = join(`${ROOT}/home`, "media", "work21");
+    const script = join(folder, "run-nightly-report.sh");
+    madeBy(f.ctx, f.chat.sessionKey, [script]);
+    f.ctx.db.run("UPDATE topics SET project_path = ? WHERE id = ?", [folder, f.other.id]);
+    expect(await survivors(f, [script])).toEqual([script]);
+  });
+
+  test("the context folder of another chat, and a project that is a whole owned folder, keep what is in them", async () => {
+    const media = join(`${ROOT}/home`, "media");
+    const f = await fixture("22");
+    const ofAChat = join(f.ctx.CONTEXT_DIR, f.other.id, "their-own-notes.txt");
+    const loose = join(media, "loose-report-22.txt");
+    madeBy(f.ctx, f.chat.sessionKey, [ofAChat, loose]);
+    f.ctx.db.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p22', 'n', 'p22', ?, 'x', 'x')", [media]);
+    try {
+      expect(await survivors(f, [ofAChat, loose])).toEqual([ofAChat, loose]);
+    } finally {
+      f.ctx.db.run("DELETE FROM projects WHERE id = 'p22'");
+    }
+    // The folder that holds every owned one says nothing about them.
+    const g = await fixture("23");
+    const other = join(media, "loose-report-23.txt");
+    madeBy(g.ctx, g.chat.sessionKey, [other]);
+    g.ctx.db.run("UPDATE topics SET project_path = ? WHERE id = ?", [ROOT, g.other.id]);
+    expect(await survivors(g, [other])).toEqual([]);
+  });
+
+  test("a file the machine starts on its own stays, and is listed with the reason", async () => {
+    const f = await fixture("24");
+    const started = join(`${ROOT}/home`, "media", "s24", "keep-the-mirror-running.sh");
+    madeBy(f.ctx, f.chat.sessionKey, [started]);
+    const plist = file(join(`${ROOT}/launch-agents`, "test.mirror.plist"),
+      `<plist><dict><key>ProgramArguments</key><array><string>/bin/sh</string><string>${started}</string></array></dict></plist>`);
+    try {
+      const shown = await preview(f.ctx, f.chat.id);
+      expect(shown.listed.sharedFiles).toContainEqual(expect.objectContaining({ name: basename(started), reason: "startup" }));
+      expect(shown.files).not.toContain(basename(started));
+      expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+      expect(existsSync(started)).toBe(true);
+    } finally {
+      rmSync(plist);
+    }
+  });
+
+  test("an attachment cited by the name the person sees stays", async () => {
+    const f = await fixture("25");
+    const attached = file(join(f.ctx.UPLOADS_DIR, "1700000000000-quarterly-budget.xlsx"));
+    f.ctx.appendLocalMessage(f.chat.sessionKey, "user", `[Attached file: ${attached}]`);
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", "the numbers are in quarterly-budget.xlsx");
+    expect(await survivors(f, [attached])).toEqual([attached]);
+  });
+
+  test("a table born tomorrow is read, and watched while a deletion runs", async () => {
+    const f = await fixture("26");
+    const media = join(`${ROOT}/home`, "media", "n26");
+    const [named, first, second] = ["named-in-a-new-table.txt", "first-of-new-pair.txt", "second-of-new-pair.txt"].map((n) => join(media, n));
+    madeBy(f.ctx, f.chat.sessionKey, [named!, first!, second!]);
+    f.ctx.db.run("CREATE TABLE born_tomorrow (id TEXT PRIMARY KEY, said TEXT)");
+    const bin = join(ROOT, "bin-26");
+    mkdirSync(bin, { recursive: true });
+    let spared = "";
+    setDeleteChatTrashForTests(async (path) => {
+      if (!spared && (path === first || path === second)) {
+        spared = path === first ? second! : first!;
+        f.ctx.db.run("INSERT INTO born_tomorrow VALUES ('b', ?)", [spared]);
+      }
+      renameSync(path, join(bin, `${Date.now()}-${Math.random()}-${basename(path)}`));
+      return { ok: true };
+    });
+    try {
+      f.ctx.db.run("INSERT INTO born_tomorrow VALUES ('a', 'see named-in-a-new-table.txt')");
+      const left = await survivors(f, [named!, first!, second!]);
+      expect(left.sort()).toEqual([named!, spared].sort());
+      expect(triggers(f.ctx)).toEqual([]);
+    } finally {
+      setDeleteChatTrashForTests(null);
+      f.ctx.db.run("DROP TABLE born_tomorrow");
+    }
+  });
+
+  test("a watch left on by a server that died is cleared at boot", async () => {
+    const f = await fixture("27");
+    beginWatch(f.ctx.db);
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", "written after the crash");
+    expect(triggers(f.ctx).length).toBeGreaterThan(0);
+    createTopicsRouter(f.ctx);
+    expect(triggers(f.ctx)).toEqual([]);
+    for (const table of ["chat_deletion_watch", "chat_deletion_touched"]) {
+      expect(f.ctx.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+  });
+
+  test("a link to nowhere is left and said, and does not stop the deletion", async () => {
+    const f = await fixture("28");
+    const folder = join(f.ctx.CONTEXT_DIR, f.chat.id);
+    mkdirSync(folder, { recursive: true });
+    try {
+      symlinkSync(join(ROOT, "nowhere-28"), join(folder, "gone-target.txt"));
+    } catch (err) {
+      // Windows without the right to make links: nothing to prove here.
+      if ((err as NodeJS.ErrnoException).code === "EPERM") return;
+      throw err;
+    }
+    setDeleteChatTrashForTests(async (path) => {
+      if (!existsSync(path)) return { ok: false, error: "no such file" };
+      rmSync(path, { recursive: true });
+      return { ok: true };
+    });
+    try {
+      const shown = await preview(f.ctx, f.chat.id);
+      expect(shown.listed.sharedFiles).toContainEqual(expect.objectContaining({ name: "gone-target.txt", reason: "brokenLink" }));
+      expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    } finally {
+      setDeleteChatTrashForTests(null);
+    }
   });
 });

@@ -2,7 +2,7 @@
  * The engine's own copy of a chat: the session transcripts each CLI writes
  * outside `topics.db`. Only "delete forever" removes them.
  */
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -108,15 +108,24 @@ export function transcriptPaths(homes: TranscriptHomes, sessions: readonly Engin
   return [...out];
 }
 
-/** Drops the lines of a shared prompt history that belong to these sessions. */
+/**
+ * Drops the lines of a shared prompt history that belong to these sessions.
+ * Other sessions keep appending to it: what arrived while it was being
+ * rewritten is read again and carried over, right before the swap.
+ */
 function scrubHistory(file: string, ids: readonly string[]): void {
   if (!existsSync(file)) return;
-  const text = readFileSync(file, "utf8");
-  const lines = text.split("\n");
-  const kept = lines.filter((line) => !ids.some((id) => line.includes(`"${id}"`)));
-  if (kept.length === lines.length) return;
+  const scrubbed = (text: string) => text.split("\n").filter((line) => !ids.some((id) => line.includes(`"${id}"`))).join("\n");
+  let read = readFileSync(file, "utf8");
+  if (scrubbed(read) === read) return;
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, kept.join("\n"), { mode: statSync(file).mode });
+  writeFileSync(tmp, scrubbed(read), { mode: statSync(file).mode });
+  for (let now = readFileSync(file, "utf8"); now !== read; now = readFileSync(file, "utf8")) {
+    // Only an append can be carried over; any other rewrite is scrubbed from the start.
+    if (now.startsWith(read)) appendFileSync(tmp, scrubbed(now.slice(read.length)));
+    else writeFileSync(tmp, scrubbed(now));
+    read = now;
+  }
   renameSync(tmp, file);
 }
 

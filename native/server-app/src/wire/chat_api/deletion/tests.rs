@@ -50,7 +50,7 @@ async fn fixture_with(name: &str, trash: Option<TrashDoor>) -> Fixture {
     app.services.put(Arc::new(PersonKeys::new(root.clone(), None, None)));
     // Nothing of the machine that runs the test: every folder is inside `root`.
     let folders = Folders {
-        files: FileRoots { uploads: root.join("uploads"), context: root.join("context-files"), media: vec![root.join("media")], home: root.clone() },
+        files: FileRoots { uploads: root.join("uploads"), context: root.join("context-files"), media: vec![root.join("media")], home: root.clone(), startup: root.join("launch-agents") },
         topic_memory: root.join("memory"),
         legacy_sessions: root.join("sessions"),
         legacy_messages: root.join("messages"),
@@ -561,4 +561,161 @@ async fn nothing_keeps_naming_the_deleted_chat() {
     assert_eq!(f.count("SELECT COUNT(*) FROM terminal_sessions WHERE parent_session_key = 'topic:gone'").await, 0);
     assert_eq!(f.count("SELECT COUNT(*) FROM tool_grants WHERE created_by_session = 'topic:gone'").await, 0);
     assert_eq!(f.count("SELECT COUNT(*) FROM usage_records WHERE id = 'u'").await, 1);
+}
+
+/// The paths of `made` that are still there after the chat is deleted.
+async fn survivors(f: &Fixture, paths: &[PathBuf]) -> Vec<PathBuf> {
+    f.delete().await;
+    paths.iter().filter(|p| p.exists()).cloned().collect()
+}
+
+/// The files answer as it arrives, with the reason of each file that stays.
+async fn answered(f: &Fixture) -> (Value, Value) {
+    let token = f.survey().await["token"].clone();
+    let path = format!("/api/topics/gone/deletion/files?token={}", token.as_str().expect("token"));
+    let (status, files) = f.call("GET", &path, &PERSON, None).await;
+    assert_eq!(status, 200, "{files}");
+    (token, files)
+}
+
+fn listed<'a>(files: &'a Value, list: &str, name: &str) -> Option<&'a Value> {
+    files[list].as_array().expect("files").iter().find(|f| f["name"] == name)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_another_chat_is_waiting_for_stays() {
+    let f = fixture("awaited").await;
+    let awaited = f.app.ctx.home.join("media/s/awaited-export.csv");
+    made(&f, std::slice::from_ref(&awaited)).await;
+    let target = text(&awaited);
+    f.write(move |db| {
+        db.execute(
+            "INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('w', 'topic:kept', 'file', ?, '2099-01-01', 'x')",
+            [target],
+        )
+    })
+    .await;
+    assert_eq!(survivors(&f, std::slice::from_ref(&awaited)).await, [awaited]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_in_the_working_folder_of_another_chat_stays() {
+    let f = fixture("working").await;
+    let folder = f.app.ctx.home.join("media/s/their-project");
+    let script = folder.join("run-the-checks.sh");
+    made(&f, std::slice::from_ref(&script)).await;
+    let folder = text(&folder);
+    f.write(move |db| db.execute("UPDATE topics SET project_path = ? WHERE id = 'kept'", [folder])).await;
+    assert_eq!(survivors(&f, std::slice::from_ref(&script)).await, [script]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_folder_of_another_chat_and_a_project_that_is_a_whole_owned_folder_keep_what_is_in_them() {
+    let f = fixture("folders").await;
+    let media = f.app.ctx.home.join("media");
+    let paths = [f.app.ctx.home.join("context-files/kept/their-own-notes.txt"), media.join("loose-report.txt")];
+    made(&f, &paths).await;
+    let project = text(&media);
+    f.write(move |db| db.execute("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'n', 'p', ?, 'x', 'x')", [project])).await;
+    assert_eq!(survivors(&f, &paths).await, paths);
+    // The folder that holds every owned one says nothing about them.
+    let g = fixture("above").await;
+    let other = g.app.ctx.home.join("media/loose-report-above.txt");
+    made(&g, std::slice::from_ref(&other)).await;
+    let home = text(&g.app.ctx.home);
+    g.write(move |db| db.execute("UPDATE topics SET project_path = ? WHERE id = 'kept'", [home])).await;
+    assert!(survivors(&g, &[other]).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_machine_starts_on_its_own_stays_and_is_listed_with_the_reason() {
+    let f = fixture("startup").await;
+    let started = f.app.ctx.home.join("media/s/keep-the-mirror-running.sh");
+    made(&f, std::slice::from_ref(&started)).await;
+    let plist = format!("<plist><dict><key>ProgramArguments</key><array><string>/bin/sh</string><string>{}</string></array></dict></plist>", text(&started));
+    file(f.app.ctx.home.join("launch-agents/test.mirror.plist"), &plist);
+    let (token, files) = answered(&f).await;
+    assert_eq!(listed(&files, "sharedFiles", "keep-the-mirror-running.sh").map(|x| &x["reason"]), Some(&json!("startup")), "{files}");
+    assert!(listed(&files, "files", "keep-the-mirror-running.sh").is_none());
+    assert_eq!(f.remove(json!({ "token": token })).await.0, 200);
+    assert!(started.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_attachment_cited_by_the_name_the_person_sees_stays() {
+    let f = fixture("visible").await;
+    let attached = file(f.app.ctx.home.join(format!("uploads/{STAMP}-quarterly-budget.xlsx")), "x");
+    f.says("gone", "user", &format!("[Attached file: {}]", text(&attached)), &json!([])).await;
+    f.says("kept", "user", "the numbers are in quarterly-budget.xlsx", &json!([])).await;
+    assert_eq!(survivors(&f, std::slice::from_ref(&attached)).await, [attached]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_born_tomorrow_is_read_and_watched_while_a_deletion_runs() {
+    let target: Arc<Mutex<Option<(String, [PathBuf; 2], Option<PathBuf>)>>> = Arc::default();
+    let seen = target.clone();
+    let trashed = std::env::temp_dir().join(format!("deletion-bin-born-{}", std::process::id()));
+    let door = bin(trashed.clone(), move |path| {
+        let mut state = lock(&seen);
+        let Some((database, pair, spared)) = state.as_mut() else { return Ok(()) };
+        if spared.is_none() && pair.iter().any(|p| p == path) {
+            let other = pair.iter().find(|p| *p != path).expect("the other").clone();
+            let db = Connection::open(database).map_err(|e| e.to_string())?;
+            db.execute("INSERT INTO born_tomorrow VALUES ('b', ?)", [text(&other)]).map_err(|e| e.to_string())?;
+            *spared = Some(other);
+        }
+        Ok(())
+    });
+    let f = fixture_with("born", Some(door)).await;
+    let media = f.app.ctx.home.join("media/n");
+    let [named, first, second] = ["named-in-a-new-table.txt", "first-of-new-pair.txt", "second-of-new-pair.txt"].map(|n| media.join(n));
+    made(&f, &[named.clone(), first.clone(), second.clone()]).await;
+    let database = f.app.ctx.db.read(|db| Ok(db.path().map(str::to_string))).await.expect("path").expect("on disk");
+    // The server's writer refuses schema changes: a connection of its own, as a migration would.
+    Connection::open(&database)
+        .expect("database")
+        .execute_batch("CREATE TABLE born_tomorrow (id TEXT PRIMARY KEY, said TEXT); INSERT INTO born_tomorrow VALUES ('a', 'see named-in-a-new-table.txt')")
+        .expect("table");
+    *lock(&target) = Some((database, [first.clone(), second.clone()], None));
+    let left = survivors(&f, &[named.clone(), first, second]).await;
+    let spared = lock(&target).as_ref().and_then(|t| t.2.clone()).expect("named meanwhile");
+    assert_eq!(left, [named, spared]);
+    assert_eq!(f.count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_cdw_%'").await, 0);
+    let _ = std::fs::remove_dir_all(trashed);
+}
+
+/// A link to nowhere, or false where this machine does not allow making one.
+fn dangling(target: &Path, link: &Path) -> bool {
+    std::fs::create_dir_all(link.parent().expect("parent")).expect("folder");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    made.is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_to_nowhere_is_left_and_said_and_does_not_stop_the_deletion() {
+    let trashed = std::env::temp_dir().join(format!("deletion-bin-link-{}", std::process::id()));
+    let bin = bin(trashed.clone(), |path| if path.exists() { Ok(()) } else { Err("no such file".into()) });
+    let f = fixture_with("link", Some(bin)).await;
+    let link = f.app.ctx.home.join("context-files/gone/gone-target.txt");
+    if !dangling(&f.app.ctx.home.join("nowhere"), &link) {
+        return;
+    }
+    let (token, files) = answered(&f).await;
+    assert_eq!(listed(&files, "sharedFiles", "gone-target.txt").map(|x| &x["reason"]), Some(&json!("brokenLink")), "{files}");
+    assert_eq!(f.remove(json!({ "token": token })).await.0, 200);
+    let _ = std::fs::remove_dir_all(trashed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_left_on_by_a_server_that_died_is_cleared_at_boot() {
+    let f = fixture("boot").await;
+    on_own_connection(&f.app.ctx, |db| deletion::begin_watch(db, "2099-01-01", "1970-01-01")).expect("watch");
+    f.says("kept", "user", "written after the crash", &json!([])).await;
+    assert!(f.count("SELECT COUNT(*) FROM chat_deletion_touched").await > 0);
+    clear_stale_watches(&f.app.ctx);
+    assert_eq!(f.count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_cdw_%'").await, 0);
+    assert_eq!(f.count("SELECT COUNT(*) FROM chat_deletion_watch").await + f.count("SELECT COUNT(*) FROM chat_deletion_touched").await, 0);
 }

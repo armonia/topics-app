@@ -32,7 +32,9 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("ui_state", "server-chat/src/external/topic_browser_teardown.rs", "the browser rows of a chat that goes"),
     ("ui_state", "server-projects/src/writes.rs", "a project unpinned"),
     ("ui_state", "server-tasks/src/side/runs/", "the tabs of a card's run"),
+    ("ui_state", "server-chat-api/src/deletion/rows.rs", "the rows of a chat deleted forever"),
     // `topics`
+    ("topics", "server-chat-api/src/deletion/rows.rs", "a chat deleted forever"),
     ("topics", "server-app/src/wire/metering/money/quota_fixture.rs", "the fixture of the quota tests, compiled only for them"),
     ("topics", "server-chat-around/src/utils/topics.rs", "the chat row, its browser state and last activity"),
     ("topics", "server-shared/src/services/permission_policy.rs", "the permission level"),

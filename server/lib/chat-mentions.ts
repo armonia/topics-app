@@ -9,10 +9,12 @@
  * Same rules in `native/server-chat-api/src/deletion/mentions.rs`.
  */
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** A name shorter than this says nothing alone: it counts with its folder. */
 const DISTINCTIVE_NAME = 8;
+/** An upload is stored behind the time it arrived; people cite the name without it. */
+const UPLOAD_STAMP = /^[0-9]{13}-/;
 
 const percentDecoded = (run: string): string => {
   try {
@@ -99,17 +101,45 @@ function wanted(path: string, roots: readonly string[]): Wanted {
       folders.push(normalizeMention(`${basename(root)}/${relative(root, dir).split(sep).join("/")}`));
     }
   }
-  return { path, forms: [short ? tail(path) : normalizeMention(name)], folders, roots: above, short };
+  const forms = [short ? tail(path) : normalizeMention(name)];
+  const visible = name.replace(UPLOAD_STAMP, "");
+  if (visible !== name) {
+    const cited = visible.length < DISTINCTIVE_NAME ? `${basename(dirname(path))}/${visible}` : visible;
+    forms.push(normalizeMention(cited));
+  }
+  return { path, forms, folders, roots: above, short };
 }
 
 /** The candidates nobody has named yet, and those somebody has. */
 export class Claims {
   private readonly left: Map<string, Wanted>;
+  private readonly owned: string[];
   readonly shared = new Set<string>();
 
   constructor(candidates: readonly string[], roots: readonly string[]) {
-    const owned = roots.map((r) => resolve(r));
-    this.left = new Map(candidates.map((p) => [p, wanted(p, owned)]));
+    this.owned = roots.map((r) => resolve(r));
+    this.left = new Map(candidates.map((p) => [p, wanted(p, this.owned)]));
+  }
+
+  private keep(path: string): void {
+    this.shared.add(path);
+    this.left.delete(path);
+  }
+
+  /**
+   * Every candidate under the working folder `dir` stays. A folder that holds a
+   * whole owned root (the home, the disk) says nothing about the files in it.
+   */
+  under(dir: string): void {
+    const value = dir.startsWith("~/") ? join(homedir(), dir.slice(2)) : dir;
+    if (!this.open || !isAbsolute(value)) return;
+    const plain = normalizeMention(resolve(value));
+    const folder = plain.endsWith("/") ? plain.slice(0, -1) : plain;
+    const within = (path: string, of: string) => path.startsWith(`${of}/`);
+    for (const path of this.left.keys()) {
+      if (!within(normalizeMention(path), folder)) continue;
+      if (!this.owned.some((r) => inside(path, r) && within(normalizeMention(r), folder))) this.keep(path);
+    }
   }
 
   get open(): boolean {
@@ -133,10 +163,7 @@ export class Claims {
             const c = cited(key);
             return c === "glob" || (c === "bare" && w.short && direct);
           });
-        if (named) {
-          this.shared.add(path);
-          this.left.delete(path);
-        }
+        if (named) this.keep(path);
       }
     }
   }
