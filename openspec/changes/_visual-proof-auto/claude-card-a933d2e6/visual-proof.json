@@ -288,5 +288,45 @@
       "3440": "selector-3440.jpg"
     },
     "reference": "before-providers.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/AccountAndComputer.tsx",
+    "widths": {
+      "375": "computer-375.jpg",
+      "768": "computer-768.jpg",
+      "1440": "computer-1440.jpg",
+      "3440": "computer-3440.jpg"
+    },
+    "reference": "before-providers.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicsMenuItems.tsx",
+    "widths": {
+      "375": "user-menu-375.jpg",
+      "768": "user-menu-768.jpg",
+      "1440": "user-menu-1440.jpg",
+      "3440": "user-menu-3440.jpg"
+    },
+    "reference": "before-user-menu.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProfileMenu.tsx",
+    "widths": {
+      "375": "user-menu-375.jpg",
+      "768": "user-menu-768.jpg",
+      "1440": "user-menu-1440.jpg",
+      "3440": "user-menu-3440.jpg"
+    },
+    "reference": "before-user-menu.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityMenuItems.tsx",
+    "widths": {
+      "375": "user-menu-375.jpg",
+      "768": "user-menu-768.jpg",
+      "1440": "user-menu-1440.jpg",
+      "3440": "user-menu-3440.jpg"
+    },
+    "reference": "before-user-menu.jpg"
   }
 ]

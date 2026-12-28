@@ -20,17 +20,17 @@ export function AccountAndComputer() {
   return (
     <SettingGroup title={tr('settingsPage.agents.computer')}>
       {/* The plan's form asks before it removes a licence: its level stays behind the question. */}
-      <SettingSpot id="plan">
+      <SettingSpot id="plan" className="rounded-none">
         <ConfirmInsidePopoverContext.Provider value={true}><PlanLevel /></ConfirmInsidePopoverContext.Provider>
       </SettingSpot>
-      <SettingSpot id="agentTools">
+      <SettingSpot id="agentTools" className="rounded-none">
         <MenuRowButton testId="topics-menu-agent-tools" onClick={() => openSystemPlace('tools')}>
           <Wrench size={14} className="flex-shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left">{tr('agentTools.row')}</span>
         </MenuRowButton>
       </SettingSpot>
-      <SettingSpot id="system"><SystemMenuItem /></SettingSpot>
-      <SettingSpot id="diskSpace">
+      <SettingSpot id="system" className="rounded-none"><SystemMenuItem /></SettingSpot>
+      <SettingSpot id="diskSpace" className="rounded-none">
         <MenuRowButton testId="settings-disk-space" onClick={() => openHome('disk')}>
           <HardDrive size={14} className="flex-shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left">{tr('home.disk')}</span>
