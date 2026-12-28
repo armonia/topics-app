@@ -12,6 +12,8 @@ import { describe, expect, it, afterEach } from "bun:test";
 import {
   FROZEN_NOTE,
   _resetFreezableRuns,
+  activeFrozenCheckCount,
+  activeFrozenCount,
   createBudgetGovernor,
   BUDGET_FREEZE_MAX_MS,
   freezableRuns,
