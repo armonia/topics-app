@@ -8,7 +8,7 @@
  * @covers CHAT-WORK-01, CHAT-WORK-02
  */
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
@@ -49,6 +49,9 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
 
+/** The address opens the chat by itself: only when it does not, the caller goes through the sidebar. */
+const comes = (what: Locator) => what.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+
 /** The windows the approved boards were drawn at, so the two are read at the same size. */
 const WINDOWS = [[390, 844], [834, 1112], [1024, 768], [1440, 900], [3440, 1440]] as const;
 
@@ -71,12 +74,12 @@ for (const [width, height] of WINDOWS) {
     await page.setViewportSize({ width, height });
     await page.goto(`/?topic=${topicId}`);
     const row = page.getByTestId("chat-work-row");
-    if (!(await row.isVisible().catch(() => false))) {
+    if (!(await comes(row))) {
       await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
     }
     await expect(row.getByTestId("chat-work-plan")).toHaveText("11 di 41", { timeout: 20_000 });
     // The question is whole on screen: the row says what else is going, and does not ask again.
-    await expect(row.getByTestId("chat-standing")).toHaveText("5 agenti al lavoro");
+    await expect(row.getByTestId("chat-standing")).toHaveText("5 agenti al lavoro", { timeout: 20_000 });
     await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     const shoot = async (name: string) => {
       const dir = process.env.WORK_SHOT_DIR;
@@ -161,7 +164,7 @@ for (const width of [1440, 390]) {
       /** The chat open and at rest at its bottom. */
       const measure = async (shot: string) => {
         await page.goto(`/?topic=${quiet}`);
-        if (!(await last.isVisible({ timeout: 5_000 }).catch(() => false))) await page.getByRole("treeitem", { name: /Chat quieta/ }).first().click({ timeout: 10_000 }).catch(() => {});
+        if (!(await comes(last))) await page.getByRole("treeitem", { name: /Chat quieta/ }).first().click({ timeout: 10_000 }).catch(() => {});
         await expect(last).toBeVisible({ timeout: 20_000 });
         await expect.poll(() => page.locator('[data-testid="chat-message-list"]:visible').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
         if (rows.length) await expect(place).toContainText("2 agenti al lavoro", { timeout: 20_000 });
