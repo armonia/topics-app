@@ -13,7 +13,8 @@ import { terminalIdOfSubject, topicIdOfSubject } from "../../shared/attention";
 import { recentActiveRows, type ActiveRowsSource } from "../lib/ask-answer-routing";
 import { toolCallWaitingOnRows } from "../lib/question-outlives-asker";
 import type { AttentionBootReader } from "./store";
-import { createTaskService } from "../services/tasks";
+import { createTaskService, type Task } from "../services/tasks";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 
 export interface AttentionBootSources extends ActiveRowsSource {
   db: Database & ActiveRowsSource["db"];
@@ -60,8 +61,8 @@ export function attentionBootReader(src: AttentionBootSources): AttentionBootRea
       if (!sk) return false;
       try { return toolCallWaitingOnRows(recentActiveRows(src, sk), toolCallId, src.decode); } catch { return false; }
     },
-    // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: the same `waitOnPerson` the live card-sync reads
-    // (shared/waits-on-person.ts), so a restart does not relight a `failed`/`blocked` park or a review
+    // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: the same `cardWaitsOnPerson` the live card-sync reads
+    // (shared/review-place-field.ts), so a restart does not relight a `failed`/`blocked` park or a review
     // a scheduled reviewer still holds. The SQL only narrows the candidates.
     // Every card, steps included: a step's project and title ride on its row,
     // because the board feed holds roots only and cannot place it.
@@ -73,11 +74,11 @@ export function attentionBootReader(src: AttentionBootSources): AttentionBootRea
       ).all() as Array<{ id: string; project_id: string | null; text: string | null; status: string; dispatch_error: string | null; review_at: string | null; updated_at: string }>;
       const out: NonNullable<ReturnType<NonNullable<AttentionBootReader["cards"]>>> = [];
       for (const r of rows) {
-        let waits: { reason: string } | null = null;
-        try { waits = service.get(r.id)?.task.waitOnPerson ?? null; } catch { waits = null; }
-        if (!waits) continue;
+        let task: Task | undefined;
+        try { task = service.get(r.id)?.task; } catch { continue; }
+        if (!task || !cardWaitsOnPerson(task)) continue;
         if (r.status === "review") out.push({ taskId: r.id, status: "review", since: r.review_at ?? r.updated_at, projectId: r.project_id ?? null, title: r.text ?? null });
-        else if (waits.reason === "parked") out.push({ taskId: r.id, status: "parked", since: r.updated_at, detail: r.dispatch_error, projectId: r.project_id ?? null, title: r.text ?? null });
+        else if (task.waitOnPerson?.reason === "parked") out.push({ taskId: r.id, status: "parked", since: r.updated_at, detail: r.dispatch_error, projectId: r.project_id ?? null, title: r.text ?? null });
       }
       return out;
     },

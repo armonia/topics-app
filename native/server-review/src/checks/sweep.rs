@@ -113,6 +113,11 @@ impl ReviewSweep {
         lock(&self.0.state).measuring.contains(task_id)
     }
 
+    /// Will the sweep still measure this commit by itself, or are its tries spent?
+    pub fn will_measure(past: Option<&RemeasureRecord>, commit: &str) -> bool {
+        past.is_none_or(|p| p.commit != commit || p.tries < TRIES)
+    }
+
     /// The slot is taken before this returns, not when the future is first polled:
     /// the sweep asks `has_free_slot` for the next card right after.
     pub fn remeasure_in_review(&self, t: SweepTask) -> impl Future<Output = Result<(), String>> + Send + 'static {

@@ -17,6 +17,7 @@
 import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
+import type { CardReviewPlace } from "../../shared/review-place-field";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
 import type { TaskLabelRow } from "../../shared/task-labels";
@@ -359,12 +360,10 @@ export interface Task extends CardWorkFields {
    * after a server restart, or for a client that connected later. KANBAN-71.
    */
   awaitingAnswer: boolean;
-  /**
-   * Does this card wait for a person, and why? ONE rule (`waitOnPerson`,
-   * shared/waits-on-person.ts), computed here over the whole text. Absent when
-   * the card waits for no one. No client recomputes it from the preview.
-   */
+  /** Why this card waits for a person, over the whole text; absent when it waits for no one. In review it follows `reviewPlace`. */
   waitOnPerson?: WaitOnPerson;
+  /** IN REVIEW only: it asks a person, or it goes on by itself (`shared/review-place.ts`). Every count reads it, through `cardWaitsOnPerson`. */
+  reviewPlace?: CardReviewPlace;
   /** The class the question for the person was asked under (`shared/ask-class.ts`); absent = none declared. */
   humanAskClass?: string;
   /**

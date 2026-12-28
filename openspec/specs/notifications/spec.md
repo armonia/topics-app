@@ -889,7 +889,8 @@ Il numero globale (Dock, tray, badge PWA), il bottone della campanella e la tab 
 SHALL essere LO STESSO numero, a pannello chiuso come aperto: le voci di «Prima queste» e
 «Poi» (HUBBR-06), ognuna una volta sola, qualunque sia il numero dei suoi messaggi o delle
 sue righe di cronologia. Una chat finita, ciò che è rotto, le quote e il Sistema stanno fuori
-dal numero; una card in review conta solo per la classe della sua domanda. Le righe di
+dal numero; una card in review conta quando il server dice che tocca alla persona
+(KANBAN-REVIEW-PLACE-01). Le righe di
 cronologia NON SHALL entrare nel numero. Le righe e le tab POSSONO mostrare il numero dei
 messaggi della chat accesa.
 
@@ -1782,7 +1783,8 @@ epoche: un turno già visto NON SHALL riaccendersi, uno non visto SHALL restare 
 ### Requirement: ATTN-16 — La tab board conta le card accese
 
 Il numero della tab board e della riga Board SHALL essere il numero di soggetti `task:`
-accesi del progetto (tutti i progetti per la board generale): card in review,
+accesi del progetto (tutti i progetti per la board generale): card in review che toccano
+alla persona (KANBAN-REVIEW-PLACE-01, lo stesso campo che leggono campanella e board),
 parcheggiate, o con un'attesa a metà turno. L'anello delle card in corso resta com'è. Il
 numero NON SHALL venire da una cache locale.
 

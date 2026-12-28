@@ -2012,14 +2012,14 @@ describe("il costo di una lista non cresce con le righe", () => {
    * dei check, e quella condizione va rossa il giorno in cui uno dei due torna,
    * qualunque soglia si scriva sopra.
    */
-  test("proiezione magra: sotto i 1750 byte per task, con descrizioni da 2500 caratteri", () => {
+  test("proiezione magra: sotto i 1900 byte per task, con descrizioni da 2500 caratteri", () => {
     const db = freshDb();
     const s = svc(db);
     seed(db, { description: "d".repeat(2500) });
     const magra = s.list({ scope: "all", rootsOnly: true });
     expect(magra.length).toBe(300);
     const testo = JSON.stringify({ tasks: magra });
-    expect(testo.length / magra.length).toBeLessThan(1800);
+    expect(testo.length / magra.length).toBeLessThan(1900); // `reviewPlace` (KANBAN-REVIEW-PLACE-01) weighs about 100 bytes on a card in review
     // Strutturale: i due pesi che questo cambio toglie non sono nel payload.
     expect(testo).not.toContain("d".repeat(300));  // la descrizione intera
     expect(testo).not.toContain("x".repeat(300));  // la coda dei check

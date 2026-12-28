@@ -118,7 +118,9 @@ export function waitOnPerson(
   if (parsed) return { reason: "question", detail: parsed.question };
   if (t.awaitingAnswer) return { reason: "question" };
   const ask = t.human_ask?.trim();
-  if (ask && (parseAskClass(t.human_ask_class) || !(reviewerOn && t.status === "review"))) {
+  const askClass = parseAskClass(t.human_ask_class);
+  // A `technical` doubt is the system's to settle: it is never quoted to a person.
+  if (ask && askClass !== "technical" && (askClass || !(reviewerOn && t.status === "review"))) {
     return { reason: "human_ask", detail: ask };
   }
   const waits = waitsLine(t.description, opts.ownerNames);

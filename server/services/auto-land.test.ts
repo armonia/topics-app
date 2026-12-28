@@ -8,10 +8,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../shared/land-stops";
 import type { PersonPath } from "../../shared/workflow";
 import {
   autoLandVerdict, classifyDelivery, createAutoLander, mayLandAloneByPlace, personPlace, sameCommit, touchesServer,
-  type AutoLandBoard, type AutoLandCard, type AutoLandComment,
 } from "./auto-land";
 
 const BOARD: AutoLandBoard = { autoMerge: true, declaredChecks: 2 };
