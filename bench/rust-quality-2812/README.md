@@ -6,6 +6,7 @@ in CI (`server-rs.yml:104`), il cricchetto taglia/cloni di Topics (`check:bloat`
 **La cosa più importante trovata:** il server Rust riscrive l'intera riga del turno a ogni evento di tool
 (`native/server-app/src/wire/chat_api/turn/stream.rs:383-428`: «Every call is written»). Il freno che Bun aveva per
 questo è stato portato (`server-chat-around/src/block_persist_throttle.rs`) e non lo usa nessuno in produzione.
+Il requisito `MEMGROW-01` (`openspec/specs/performance/spec.md:1813`) chiede che un tool non faccia riscrivere la riga intera.
 
 Rifare tutto: `bench/rust-quality-2812/measure/run.sh <cartella vuota>`; grezzi in `raw/`, i giri a orologio in `loops.md`.
 
