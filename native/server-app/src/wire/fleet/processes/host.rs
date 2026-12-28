@@ -21,6 +21,7 @@ use topics_server_system_around::api::ListenAddress;
 use topics_server_system_around::housekeeping::{log_buffer, state};
 use topics_server_system_around::processes::{command_runs, command_work, ports::FramePort};
 
+use super::password;
 use super::wake::ExitWakes;
 use crate::App;
 
@@ -48,6 +49,7 @@ pub(super) struct WireHost {
     pub forgotten: Mutex<Vec<String>>,
     pub kick: tokio::sync::Notify,
     pub runs: Mutex<command_runs::CommandRuns>,
+    pub asks: password::Asks,
     quota_said: AtomicBool,
     pub wakes: ExitWakes,
     app: Weak<App>,
@@ -72,6 +74,7 @@ impl WireHost {
             forgotten: Mutex::default(),
             kick: tokio::sync::Notify::new(),
             runs: Mutex::default(),
+            asks: password::Asks::default(),
             quota_said: AtomicBool::new(false),
         }
     }
@@ -244,10 +247,12 @@ impl Host for WireHost {
     }
 
     fn close_registry_run(&self, row: &ScriptProcess) {
+        let refused = password::finished(&self.asks, &row.process_id, row.exit_code);
         let row = command_runs::RegistryRow {
+            cancelled: refused.is_some(),
             process_id: row.process_id.clone(),
             stopped: row.cmd.as_ref().is_some_and(|c| c.is_stopped()),
-            exit_code: row.exit_code,
+            exit_code: refused.unwrap_or(row.exit_code),
             completed_at: row.completed_at.clone(),
             output: row.output.clone(),
             dropped_lines: Some(row.dropped_lines as i64),

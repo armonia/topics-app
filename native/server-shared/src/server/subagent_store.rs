@@ -5,6 +5,8 @@
 //! Every read and write is best effort, as in Bun: a database without the table
 //! gives the fallback. `at` is `new Date().toISOString()` of the caller.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::js;
@@ -12,6 +14,7 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, 
 
 use super::wake_adoption::mark_system_chat;
 use crate::ports::SubagentWaitEvents;
+use crate::shared::project_keys::PROJECT_PANES_PREFIX;
 use crate::shared::provider_hold::js_date_parse;
 
 /// "running", "retired", "stopped" or "lost".
@@ -318,6 +321,25 @@ pub fn running_subagents(db: &Connection, parent_session_key: Option<&str>) -> V
 
 pub fn ended_native_children(db: &Connection) -> Vec<SubagentRow> {
     rows(db, "WHERE runtime = 'topics' AND state != 'running' AND session_key IS NOT NULL", [])
+}
+
+/// The topic ids a saved layout shows as a chat tab: a live pane of the app store
+/// (`pane-store-v2`), or an open chat of a project window (`topics-project-panes-*`).
+/// `None` when the layouts cannot be read, which is not "no tab is open".
+pub fn open_chat_tab_topic_ids(db: &Connection) -> Option<HashSet<String>> {
+    let read = || -> rusqlite::Result<Vec<Option<String>>> {
+        let mut statement = db.prepare("SELECT value FROM ui_state WHERE key = 'pane-store-v2' OR key LIKE ?")?;
+        let rows = statement.query_map([format!("{PROJECT_PANES_PREFIX}%")], |r| r.get(0))?.collect();
+        rows
+    };
+    let mut ids = HashSet::new();
+    for value in read().ok()?.into_iter().flatten() {
+        let Ok(layout) = serde_json::from_str::<Value>(&value) else { continue };
+        let chats = layout["openChatTopicIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let panes = layout["panes"].as_object().into_iter().flatten().filter_map(|(_, pane)| pane["topicId"].as_str());
+        ids.extend(chats.chain(panes).map(String::from));
+    }
+    Some(ids)
 }
 
 pub fn ended_subagents(db: &Connection, parent_session_key: &str, now: i64) -> Vec<SubagentRow> {

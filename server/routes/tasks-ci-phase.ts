@@ -19,6 +19,8 @@ import { queuedOnGithub, type CardPullRequestReader } from "../services/card-pul
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, mainRedKey, mainRedModel, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
+import { repairClosedAt, repairOpen } from "../services/ci-queue-red-hold";
+import { parseState, queueRedReturned } from "../../shared/ci-quarantine";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
@@ -813,15 +815,27 @@ export function createCiPhase(deps: CiPhaseDeps) {
   /** One card per file the CI quarantined (and one for the cap), each opened once: the key is the entry. */
   async function openQuarantineCards(projectId: string, port: MainCiPort): Promise<void> {
     if (!port.quarantine) return;
-    for (const c of quarantineCards(projectId, await port.quarantine())) {
+    const text = await port.quarantine();
+    const state = parseState(text);
+    for (let c of quarantineCards(projectId, text)) {
+      const red = state.queue?.find((q) => c.fingerprint === `ci-queue-red:${projectId}:${q.id}` || c.key === `ci-queue-red-stuck:${projectId}:${q.id}:${q.since}`);
+      if (red) {
+        const closedAt = repairClosedAt(deps.db, red.id, red.since);
+        // A closed repair stays closed until the red comes back; an open one is not asked for twice.
+        if (closedAt && !queueRedReturned(state, red.id, closedAt)) continue;
+        if (c.fingerprint) {
+          if (repairOpen(deps.db, red.id)) continue;
+          if (closedAt) c = { ...c, key: `${c.key}:returned:${closedAt}` };
+        }
+      }
       if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
       // One quarantine entry is one problem: its fingerprint is the entry key, so a return reopens the card.
       const gate = gateAutomationCard(deps.svc, {
-        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.key,
+        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.fingerprint ?? c.key,
       });
       if (gate.kind === "merged") continue;
       const task = deps.svc.create({
-        fingerprint: c.key,
+        fingerprint: c.fingerprint ?? c.key,
         projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: mainRedModel(),
         description: c.description, bar: c.bar,
       });

@@ -18,6 +18,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { CARD_NOTICE_SQL } from "../../shared/prompt-number";
 import { deriveToolDetail } from "../../shared/tool-detail";
 import type { TopicVerdict } from "../close-state/service";
 import type { GitRunner } from "./own-commits";
@@ -58,8 +59,9 @@ export function pickFinished(
   return out;
 }
 
-/** Open topics whose last message (by sort order, then time) is an assistant one.
- * MAX(sort_order) from the covering `idx_messages_session_order`, then the
+/** Open topics whose last message (by sort order, then time) is an assistant one,
+ * the card's service line aside.
+ * The top sort_order from the `idx_messages_session_order`, then the
  * tie-break sorts only the rows at that sort_order (sorting the whole session
  * per topic cost 63 ms on SQLite 3.54). The old
  * NOT EXISTS rescanned the whole session for every assistant message
@@ -69,7 +71,9 @@ export function pickFinished(
 export const LAST_ASSISTANT_SQL = `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
        FROM topics t JOIN messages m ON m.rowid = (
               SELECT n.rowid FROM messages n WHERE n.session_key = t.session_key
-                 AND n.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
+                 AND n.sort_order = (SELECT x.sort_order FROM messages x WHERE x.session_key = t.session_key
+                       AND ${CARD_NOTICE_SQL.replaceAll("blocks", "x.blocks")} IS NOT TRUE ORDER BY x.sort_order DESC LIMIT 1)
+                 AND ${CARD_NOTICE_SQL.replaceAll("blocks", "n.blocks")} IS NOT TRUE
                ORDER BY n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
       WHERE t.archived = 0 AND m.role = 'assistant'`;
 

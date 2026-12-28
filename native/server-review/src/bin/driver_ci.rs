@@ -499,7 +499,6 @@ async fn real(a: &Value) -> Result<Value, String> {
         }
         "failedLog" => got(gh.failed_log(text(0), num(1)).await, |v| json!(v)),
         "readPrChecksNow" => to(read_pr_checks_now(text(0), text(1), &*gh.spawn).await),
-        "commitCiGreen" => json!(commit_ci_green(&*gh.spawn, text(0), text(1)).await),
         other => return Err(format!("driver: unknown method {other}")),
     })
 }

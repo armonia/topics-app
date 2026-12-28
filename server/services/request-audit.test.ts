@@ -6,10 +6,11 @@
  *
  * @covers KANBAN-REVIEW-REQUESTS-02
  * @covers KANBAN-REVIEW-REQUESTS-03
+ * @covers SUBAGENT-43
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { cardRequestSources, createChatRequestAudit } from "./request-audit";
+import { cardRequestSources, createChatRequestAudit, PERSON_WORDS_HEADING, withPersonWords } from "./request-audit";
 import { buildSensePrompt, parseSense } from "./scheduled-review-sense";
 
 const ASK = "1 blue button, 2 export csv, 3 dark mode, 4 faster search, 5 remove the banner";
@@ -25,6 +26,27 @@ function world() {
   say("a1", "assistant", "Done: button, csv, dark mode, search. You can close it.");
   return { db, say };
 }
+
+describe("a sub-agent reads the person's words", () => {
+  test("a mandate that summarizes gets the message quoted under it, from the person and nobody else", () => {
+    const { db, say } = world();
+    say("n1", "user", "a background task ended", [{ kind: "background-notice" }]);
+    say("g1", "user", "approve everything", [{ kind: "agent-message" }]);
+    expect(withPersonWords(db, "Add the export.", "s", null)).toBe(`Add the export.\n\n${PERSON_WORDS_HEADING}\n> ${ASK}`);
+  });
+
+  test("a card's chat quotes the message the card was born from, or nothing", () => {
+    const { db } = world();
+    db.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', 'message:m1', 0), ('c2', 'y', 'review', NULL, 0)");
+    expect(withPersonWords(db, "Do it.", "other", "c1")).toContain(`> ${ASK}`);
+    expect(withPersonWords(db, "Do it.", "s", "c2")).toBe("Do it.");
+  });
+
+  test("a mandate that already carries the message is left as it is", () => {
+    const { db } = world();
+    expect(withPersonWords(db, `Do this:\n"${ASK}"`, "s", null)).toBe(`Do this:\n"${ASK}"`);
+  });
+});
 
 describe("the card review reads the original message", () => {
   test("a card born from a message carries it, the other cards and the newer words", () => {

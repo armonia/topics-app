@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::close_state::phrase;
-use crate::external::request_audit::{card_request_sources, ChatRequestAudit, Judged};
+use crate::external::request_audit::{card_request_sources, with_person_words, ChatRequestAudit, Judged};
 use crate::external::{
     archive_topic, client_chat, bridge_topic_map, chat_fork, chat_fork_store, chat_move, chat_tools, chat_turn_origin, claude_transcript_path as tpath,
     claude_transcript_title::TitleScanner, external_jcode_sessions as jcode, external_sessions, external_sessions_registry as registry,
@@ -54,7 +54,7 @@ struct Fake<'a>(&'a Value);
 
 impl MachineMarks for Fake<'_> {
     fn has_machine_mark(&self, blocks: Option<&Value>) -> bool {
-        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job"];
+        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born", "request-audit"];
         blocks.is_some_and(|b| list(b).iter().any(|b| kinds.contains(&s(b, "kind"))))
     }
 }
@@ -588,7 +588,11 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
                     audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key)
                 })
                 .collect();
-            Ok(json!({ "card": card, "held": held, "prompts": prompts.into_inner(), "said": said.into_inner() }))
+            let quoted: Vec<String> = [(s(a, "sessionKey"), None), (s(a, "sessionKey"), Some(s(a, "taskId"))), (s(a, "sessionKey"), Some("unsourced")), ("nobody", None)]
+                .into_iter()
+                .map(|(key, task)| with_person_words(&db, s(a, "mandate"), key, task).map_err(say))
+                .collect::<Result<_, _>>()?;
+            Ok(json!({ "card": card, "held": held, "prompts": prompts.into_inner(), "said": said.into_inner(), "quoted": quoted }))
         })(),
         "archive" => (|| {
             let world = ArchiveWorld { args: a, log: RefCell::default() };

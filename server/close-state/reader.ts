@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { cardWaitKey, prWaitKey, type CloseDeclaration, type CloseWait, type PendingFact } from "../../shared/close-state";
 import { readClosePhrase, type ClosePhraseReading } from "../../shared/close-phrase";
-import { hasMachineMark, MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { CARD_NOTICE_SQL, hasMachineMark, MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import type { AttentionTaskMap } from "../../shared/attention";
 
 export interface OpenTopic {
@@ -95,10 +95,13 @@ interface TailRow {
   rowid: number; role: string; content: string | null; at: string | null; position: number; partial: number; ended: string | null;
   /** The marks of a `user` row; the blocks of an assistant one are too heavy to read here. */
   marks: string | null;
+  /** The card's service line: no words of the agent's and nothing that reached the chat. */
+  cardNotice: number;
 }
 
 const ROWS_BACK = `SELECT rowid, role, content, timestamp AS at, sort_order AS position, COALESCE(partial, 0) AS partial, end_reason AS ended,
-         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END AS marks
+         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END AS marks,
+         CASE WHEN role = 'assistant' THEN ${CARD_NOTICE_SQL} END AS cardNotice
     FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`;
 
 /** What an assistant row is when no turn closed it: its blocks are asked for the few that decide. */
@@ -118,12 +121,15 @@ export function readTail(db: Database, sessionKey: string, phrases: readonly str
   };
   let turnEnd = false;
   let words = false;
+  let cardNotices = 0;
   const broke = (at: string | null) => { tail.brokenAt ??= at ?? "9"; };
   for (let row = 0, size = TAIL_PAGE; row < TAIL_ROWS; size *= 2) {
     const page = db.query(ROWS_BACK).all(sessionKey, size, row) as TailRow[];
     for (const m of page) {
-      const isLast = row++ === 0;
-      if (isLast) { tail.empty = false; tail.lastAt = m.at ?? ""; tail.lastOrder = m.position; }
+      // The newest row dates the chat and places it, a card's line included.
+      if (row === 0) { tail.empty = false; tail.lastAt = m.at ?? ""; tail.lastOrder = m.position; }
+      const isLast = row++ === cardNotices;
+      if (m.cardNotice) { cardNotices++; continue; }
       if (m.role === "user") {
         const opener = openerOf(m.content, m.marks);
         if (opener === "person" && !turnEnd && !words) tail.unanswered = true;
@@ -168,6 +174,7 @@ export function readFollowUp(db: Database, sessionKey: string, declaredAt: strin
   let asked = false;
   let done = false;
   for (const r of (start < 0 ? rows : rows.slice(0, start)).reverse()) {
+    if (r.cardNotice) continue;
     if (declaredAt !== null && (r.at ?? "") > declaredAt) said = true;
     if (r.opener === "end-of-work" && said) { asked = true; done = false; }
     else if (r.opener === "news") asked = false;

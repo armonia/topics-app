@@ -40,7 +40,7 @@ import { archiveTopicFully, reopenTopicFully } from "../../../server/services/ar
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
-import { cardRequestSources, createChatRequestAudit } from "../../../server/services/request-audit";
+import { cardRequestSources, createChatRequestAudit, withPersonWords } from "../../../server/services/request-audit";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
@@ -647,11 +647,11 @@ describe("finished chats", () => {
     const path = join(fresh("finished"), "t.db");
     const db = new Database(path);
     db.run("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER)");
-    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, tool_calls TEXT)");
+    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, tool_calls TEXT, blocks TEXT)");
     const now = Date.parse("2026-05-01T12:00:00.000Z");
     const add = (id: string, rows: Array<[string, string | null, string | null, number]>, archived = 0) => {
       db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, `k:${id}`, archived]);
-      for (const [role, content, ts, order] of rows) db.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?, NULL)", [`k:${id}`, role, content, ts, order]);
+      for (const [role, content, ts, order] of rows) db.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?, NULL, NULL)", [`k:${id}`, role, content, ts, order]);
     };
     const say = "you can close this.";
     add("done", [["user", "q", "2026-05-01T09:00:00Z", 1], ["assistant", say, "2026-05-01T10:00:00.000Z", 2]]);
@@ -664,11 +664,14 @@ describe("finished chats", () => {
     add("fails", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
     add("empty", [["assistant", null, "2026-05-01T09:00:00Z", 1]]);
     const todos = JSON.stringify([{ name: "TodoWrite", args: { todos: [{ status: "completed" }, { status: "pending" }] } }]);
-    db.run("INSERT INTO messages VALUES ('k:todo', 'assistant', '', 'x', 1, ?)", [todos]);
-    db.run("INSERT INTO messages VALUES ('k:bad', 'assistant', '', 'x', 1, ?)", ['{"name":"todowrite"']);
+    db.run("INSERT INTO messages VALUES ('k:todo', 'assistant', '', 'x', 1, ?, NULL)", [todos]);
+    db.run("INSERT INTO messages VALUES ('k:bad', 'assistant', '', 'x', 1, ?, NULL)", ['{"name":"todowrite"']);
+    // A card's line under the report is not the chat's last word, on either side.
+    add("carded", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
+    db.run("INSERT INTO messages VALUES ('k:carded', 'assistant', 'line', '2026-05-01T11:59:00Z', 2, NULL, ?)", ['[{"kind":"card-born"}]']);
     // Every chat but `held`: whether one may go is its close verdict, compared elsewhere.
     add("held", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
-    const archivable = ["done", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
+    const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
     const verdicts = new Map(archivable.map((id) => [id, { archivable: true }]));
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
       const bunDone = finished.sweepFinishedSessions({
@@ -679,7 +682,7 @@ describe("finished chats", () => {
   });
 });
 
-/** @covers KANBAN-REVIEW-REQUESTS-02 @covers KANBAN-REVIEW-REQUESTS-03 */
+/** @covers KANBAN-REVIEW-REQUESTS-02 @covers KANBAN-REVIEW-REQUESTS-03 @covers SUBAGENT-43 */
 test("the requests of a message: same sources, same prompt, same gate", async () => {
   const path = join(fresh("request-audit"), "db.sqlite");
   const db = new Database(path);
@@ -713,7 +716,13 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   });
   const held: boolean[] = [];
   for (let i = 0; i < answers.length; i++) held.push((await gate(["s"])).has("s"));
-  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said });
+  // The mandate of a sub-agent: the chat's last words of the person, a card's origin message, and nothing to quote.
+  const mandate = "Add the export.";
+  const quoted = ([["s", null], ["s", "c1"], ["s", "unsourced"], ["nobody", null]] as const).map(([key, task]) => withPersonWords(db, mandate, key, task));
+  expect(quoted[0]).toContain("the last item");
+  expect(quoted[1]).toContain("> [2026-05-02 09:30]   1 blue button".replace("]   ", "] "));
+  expect(quoted.slice(2)).toEqual([mandate, mandate]);
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, mandate })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
   db.close();
 });
 
