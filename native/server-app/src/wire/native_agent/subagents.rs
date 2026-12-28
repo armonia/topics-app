@@ -457,12 +457,13 @@ pub(super) fn start(app: &Arc<App>) {
     // Every end recorded on a chat: the module keeps those of its children.
     match (app.services.find::<TurnEnded>(), app.services.find::<TurnEnds>()) {
         (Some(ended), Some(ends)) => {
-            let (natives, handle) = (natives.clone(), Handle::current());
+            let natives = natives.clone();
             ended.on_turn_ended(move |session_key| {
                 let info = ends.read(session_key).and_then(|(info, _)| serde_json::from_value::<TurnEndInfo>(info).ok());
-                let Some(info) = info else { return };
-                let (natives, session_key) = (natives.clone(), session_key.to_owned());
-                handle.spawn_blocking(move || natives.on_turn_end(&session_key, &info));
+                // Here and now, like the start: an end heard after the next turn opened is ignored, its result lost.
+                if let Some(info) = info {
+                    natives.on_turn_end(session_key, &info);
+                }
             });
         }
         _ => eprintln!("[native] not wired: server-chat::TurnEnded, the end of a child's turn is not heard"),
@@ -609,5 +610,43 @@ mod archive_tests {
             .await
             .expect("read");
         assert_eq!(row, (1, Some("subagent-end".into())));
+    }
+
+    /// The end of a child's turn is recorded before the next one can open:
+    /// heard later it was taken for another turn's, and its result was lost.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_end_of_a_childs_turn_is_recorded_before_the_next_one_opens() {
+        let app = crate::wire::nodes::test_app("subagent-turn-end");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','child','x','x');
+                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','parent','a','/tmp','running','topics','child','2026-01-01T00:00:00.000Z');",
+                )
+            })
+            .await
+            .expect("rows");
+        start(&app);
+        let natives = app.services.get::<NativeSubagents>();
+        natives.on_turn_start("child", "u1", false, None).expect("first turn");
+        app.services.get::<TurnEnds>().record("child", json!({ "end": "end_turn", "turnId": "u1" }));
+        app.services.get::<TurnEnded>().announce("child");
+        // Nothing awaited in between: whatever the announce only queued comes too late.
+        natives.on_turn_start("child", "u2", false, None).expect("next turn");
+
+        let claimed = || {
+            app.ctx
+                .db
+                .read_blocking(|c| c.query_row("SELECT COUNT(*) FROM subagent_reported_turns WHERE subagent_id = 'a' AND turn_id = 'u1'", [], |r| r.get::<_, i64>(0)))
+                .expect("read")
+        };
+        for _ in 0..200 {
+            if claimed() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(claimed(), 1, "the result of the first turn reached the parent");
     }
 }
