@@ -556,6 +556,8 @@ export class ClaudeCodeProvider implements AIProvider {
       pp.bufferedTurnEnded = false;
       return false;
     }
+    // Nothing held (dropped, or already folded elsewhere): a yes left an empty row open.
+    if (!pp.wokenBuffer) return false;
     pp.streamHandler = handler;
     // Where this wake's turn began, for a reattach of its row (`claude/row-turn.ts`): no stdin write marked it.
     if (rowId && pp.wokenFrom !== undefined) try { pp.io.writeStdin("", wakeMark(rowId, pp.wokenFrom)); } catch { /* unmarked: as on main */ }
