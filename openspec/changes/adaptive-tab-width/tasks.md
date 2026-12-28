@@ -3,3 +3,4 @@
 - [x] Numeri sulla tab di progetto con suggerimento e clic
 - [x] Regole e test
 - [x] Schermate (spec e2e adaptive-tab-width)
+- [x] Nessuna lettura per tab; la stretta parte dai nomi lunghi

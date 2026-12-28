@@ -10,4 +10,4 @@ nome si tagliava. I numeri di un progetto si leggevano solo aprendolo.
 - LAYOUT-42 aggiornato sulle nuove larghezze.
 
 ## Impact
-Solo client. Il telefono non cambia.
+Solo client. Il telefono non cambia. Una tab non fa partire letture: scrive ciò che l'app sa già.
