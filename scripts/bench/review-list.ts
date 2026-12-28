@@ -67,6 +67,8 @@ function timeQueries(db: Database): Map<string, number> {
 
 for (const inReview of [60, CARDS]) {
   const db = build(inReview);
+  // Before the first read: the statements a read compiles are kept, and later ones never pass through `query` again.
+  const spent = process.argv.includes("--queries") ? timeQueries(db) : null;
   const svc = createTaskService(db);
   const list = () => svc.list({ scope: "project", projectId: "p", rootsOnly: true });
   for (let i = 0; i < WARM_UP; i++) list();
@@ -74,8 +76,11 @@ for (const inReview of [60, CARDS]) {
   for (let i = 0; i < TIMED; i++) { const start = performance.now(); list(); ms.push(performance.now() - start); }
   ms.sort((a, b) => a - b);
   console.log(`${list().length} cards, ${inReview} in review: min ${ms[0]!.toFixed(2)} ms, median ${ms[TIMED / 2]!.toFixed(2)} ms, p95 ${ms[TIMED * 0.95]!.toFixed(2)} ms, ${JSON.stringify(list()).length} bytes`);
-  if (process.argv.includes("--queries")) {
-    const spent = timeQueries(db);
+  const written = performance.now();
+  for (let i = 0; i < 250; i++) svc.addComment({ taskId: "t0", author: "agent:0123456789", content: `step ${i} `.repeat(40) });
+  console.log(`  a comment on a card in review: ${((performance.now() - written) / 250).toFixed(2)} ms`);
+  if (spent) {
+    spent.clear();
     for (let i = 0; i < TIMED; i++) list();
     for (const [sql, total] of [...spent].sort((a, b) => b[1] - a[1]).slice(0, 10)) console.log(`  ${(total / TIMED).toFixed(2)} ms  ${sql}`);
   }

@@ -11,10 +11,12 @@ use crate::api::task_subject;
 use crate::ports::CardTasks;
 
 /// The service methods that can move a card in or out of review or its park.
-pub const CARD_MOVING_METHODS: [&str; 21] = [
+pub const CARD_MOVING_METHODS: [&str; 27] = [
     "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release", "overflowToMachine",
     "deferForWait", "deliverToReviewBySystem", "askParkedChildren", "sweepParkedChildren", "waitedOutIfCapped",
     "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
+    // What a review card says of itself also turns on its checks, its thread, its labels and its place in the merge queue.
+    "recordChecks", "clearChecksCommit", "clearStaleChecksRuns", "addComment", "setLabels", "setLandIntent",
 ];
 
 /// `PARKED_WAITED_OUT` of `shared/board`.
@@ -64,8 +66,8 @@ pub fn sync_card(store: &mut AttentionStore, db: &Connection, tasks: &dyn CardTa
         store.set_card(&subject, None);
         return Ok(());
     };
-    // Who waits for a person is decided by the task service, not here.
-    let waits = tasks.wait_on_person(task_id)?;
+    // Who waits for a person is decided by the task service, not here. Only a review and a park can wait.
+    let waits = if matches!(row["status"].as_str(), Some("review" | "backlog")) { tasks.wait_on_person(task_id)? } else { None };
     let words = |review: bool| {
         // Best-effort: a banner without buttons beats no banner.
         let (question, is_ask) = match review.then(|| tasks.review_words(task_id)) {
@@ -97,6 +99,17 @@ pub fn after_card_method(store: &mut AttentionStore, db: &Connection, tasks: &dy
     let mut ids = Vec::new();
     ids_of(first_argument, &mut ids);
     ids_of(result, &mut ids);
+    // These two name their cards by bare id.
+    let bare = match method {
+        "clearChecksCommit" => std::slice::from_ref(first_argument),
+        "clearStaleChecksRuns" => result.as_array().map_or(&[][..], Vec::as_slice),
+        _ => &[],
+    };
+    for id in bare.iter().filter_map(Value::as_str) {
+        if !ids.iter().any(|known| known == id) {
+            ids.push(id.to_string());
+        }
+    }
     // Archiving a parent archives its descendants; a new session of a parent puts its steps back.
     if matches!(method, "archive" | "merge" | "restore" | "bindTopic") {
         let sql = "WITH RECURSIVE descendants(id) AS (
