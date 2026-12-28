@@ -82,6 +82,14 @@ pub fn active_frozen_count() -> usize {
     lock(&ACTIVE).as_ref().map_or(0, |g| g.frozen_count())
 }
 
+/// The frozen runs a new card has to wait for: the checks of the cards. The
+/// command of a chat is not one of them: while Topics stays over its budget some
+/// command is always stopped, and the queue would never move again.
+pub fn active_frozen_check_count() -> usize {
+    let frozen = lock(&ACTIVE).as_ref().map(|g| g.frozen_ids()).unwrap_or_default();
+    freezable_runs().iter().filter(|r| frozen.contains(&r.id)).count()
+}
+
 /// Stops or continues a whole tree: the group, then the descendants, twice on
 /// the way down so that a child born in between is caught.
 pub fn signal_process_tree(pid: i32, signal: Signal, tree: &dyn ProcessTree) {
@@ -322,5 +330,24 @@ mod work_clock_tests {
         machine.over.store(false, std::sync::atomic::Ordering::SeqCst);
         governor.thaw_all();
         assert_eq!(*lock(&machine.said), ["frozen c1 41", "thawed c1 41"]);
+    }
+
+    #[test]
+    fn a_frozen_command_of_a_chat_is_not_a_check_the_queue_waits_for() {
+        let machine = Arc::new(Machine::default());
+        let governor = Arc::new(BudgetGovernor::new(machine.clone()));
+        machine.over.store(true, std::sync::atomic::Ordering::SeqCst);
+        set_active_budget_governor(Some(governor.clone()));
+        for _ in 0..4 {
+            governor.sample_once();
+        }
+        assert_eq!((active_frozen_count(), active_frozen_check_count()), (1, 0));
+        let done = register_freezable_run(FreezableRun { id: "typecheck".into(), pid: 5, ..Default::default() });
+        for _ in 0..4 {
+            governor.sample_once();
+        }
+        assert_eq!((active_frozen_count(), active_frozen_check_count()), (2, 1));
+        done();
+        set_active_budget_governor(None);
     }
 }
