@@ -139,18 +139,6 @@ fn judge(runner: &dyn Runner, repo: &str, run: &CiRun) -> CommitCi {
     if failed.is_empty() { CommitCi::Absent } else { CommitCi::Red { failed, url: run.url.clone() } }
 }
 
-/// Asks GitHub once to run a cancelled run again. Never for a commit its branch has
-/// moved past: the rerun would enter the concurrency group of the newer run and cancel it.
-fn rerun_cancelled(runner: &dyn Runner, repo: &str, commit: &str, run: &CiRun) {
-    if run.attempt != 1 || run.head_branch.is_empty() {
-        return;
-    }
-    let newest = list_runs(runner, repo, &["--workflow", "server-rs.yml", "--branch", &run.head_branch, "--limit", "1"], RUN_FIELDS);
-    if newest.is_some_and(|runs| runs.first().is_some_and(|newest| is_run_of(newest, commit))) {
-        spawn(runner, &["gh", "run", "rerun", &run.database_id.to_string()], repo);
-    }
-}
-
 type Listed = Option<(Instant, Option<Arc<Vec<CiRun>>>)>;
 
 /// The CI of many commits asked over and over: one list of the latest runs answers
@@ -162,6 +150,8 @@ pub struct SharedCommitCi {
     concluded: Mutex<HashMap<String, CommitCi>>,
     /// Commits asked on their own with no run: one created later shows up in the shared list.
     unlisted: Mutex<HashSet<String>>,
+    /// Cancelled runs GitHub accepted to run again: it can keep listing the old attempt for a while.
+    rerun_asked: Mutex<HashSet<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -184,6 +174,28 @@ impl SharedCommitCi {
         verdict
     }
 
+    /// Asks GitHub once to run a cancelled run again, and says whether a new attempt is
+    /// coming. Never for a commit its branch has moved past: the rerun would enter the
+    /// concurrency group of the newer run and cancel it.
+    fn rerun_cancelled(&self, runner: &dyn Runner, repo: &str, commit: &str, run: &CiRun) -> bool {
+        if run.attempt != 1 || run.head_branch.is_empty() {
+            return false;
+        }
+        let key = format!("{repo}:{}", run.database_id);
+        if lock(&self.rerun_asked).contains(&key) {
+            return true;
+        }
+        let newest = list_runs(runner, repo, &["--workflow", "server-rs.yml", "--branch", &run.head_branch, "--limit", "1"], RUN_FIELDS);
+        if !newest.is_some_and(|runs| runs.first().is_some_and(|newest| is_run_of(newest, commit))) {
+            return false;
+        }
+        if spawn(runner, &["gh", "run", "rerun", &run.database_id.to_string()], repo).code != 0 {
+            return false;
+        }
+        lock(&self.rerun_asked).insert(key);
+        true
+    }
+
     /// A green of ci.yml stands only when the «Rust server» run of the commit, if there
     /// is one, passed too. Every workflow is listed and filtered here: asking for one by
     /// file fails on a repository that lacks it.
@@ -193,8 +205,10 @@ impl SharedCommitCi {
         }
         let Some(runs) = list_runs(runner, repo, &["--commit", commit, "--limit", SHARED_RUNS], COMMIT_RUN_FIELDS) else { return CommitCi::Unread };
         let Some(rust) = runs.iter().find(|r| r.workflow_name == RUST_WORKFLOW && is_run_of(r, commit)) else { return ci };
-        if rust.status == "completed" && rust.conclusion == "cancelled" {
-            rerun_cancelled(runner, repo, commit, rust);
+        // Waited for like a run in progress: "no verdict" would send the card to a local
+        // measure without Rust tests.
+        if rust.status == "completed" && rust.conclusion == "cancelled" && self.rerun_cancelled(runner, repo, commit, rust) {
+            return CommitCi::Running;
         }
         self.read(runner, repo, rust)
     }
@@ -342,8 +356,11 @@ mod tests {
     #[test]
     fn a_green_of_ci_stands_only_with_the_rust_server_run_of_the_commit() {
         let listed = |conclusion: &str| beside_green(rust_run(conclusion, 1, SHA), rust_run(conclusion, 1, SHA));
-        let cancelled = listed("cancelled");
-        assert_eq!(fresh(&cancelled), CommitCi::Absent);
+        // Run again and waited for, also while GitHub still lists the old attempt.
+        let (cancelled, shared) = (listed("cancelled"), SharedCommitCi::default());
+        for _ in 0..2 {
+            assert_eq!(shared.ask(&cancelled, "/r", SHA, true, Duration::ZERO), CommitCi::Running);
+        }
         assert_eq!(reruns(&cancelled), 1);
         assert_eq!(fresh(&listed("failure")), CommitCi::Red { failed: vec!["contract (with-bun)".into()], url: Some("https://github.test/rust".into()) });
         assert_eq!(fresh(&listed("")), CommitCi::Running);
