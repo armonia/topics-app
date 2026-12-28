@@ -616,9 +616,12 @@ function pushLanguageBlock(blocks: SystemBlock[]): void {
   });
 }
 
-/** The order of a reply, for every chat and every provider (CTX-REPLY-01). */
+/**
+ * The shape of a reply, for every chat and every provider (CTX-REPLY-01). Measured, not
+ * argued: change it with `scripts/bench/reply/run.ts`, where a longer version did worse.
+ */
 export const REPLY_SHAPE_LINE =
-  "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+  "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";
 
 function pushReplyShapeBlock(blocks: SystemBlock[]): void {
   blocks.push({
