@@ -19,6 +19,9 @@
 //! animation has run at the full rate: the page keeps it, whatever is done to
 //! the animations or the view, until it is loaded again.
 
+// Only the macOS shell acts on the setting; elsewhere just the tests reach it.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use std::sync::atomic::{AtomicU8, Ordering};
 
 const SETTINGS_FILE: &str = "refresh-rate.json";
@@ -75,7 +78,6 @@ pub(crate) fn load_settings() {
 }
 
 /// Is the setting worth showing? At 60 Hz or below it would do nothing.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn offered(supported: bool, display_hz: isize) -> bool {
     supported && display_hz > 60
 }
