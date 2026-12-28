@@ -66,6 +66,16 @@ pub struct SendOptions {
     pub history: Option<Vec<ChatMessage>>,
     /// The message with every context block in front, for a fresh CLI session.
     pub reset_fallback_content: Option<String>,
+    /// The `<context>` of a message sent bare because it starts with a command.
+    pub slash_context: Option<String>,
+    /// The same, whole, for a fresh CLI session.
+    pub reset_fallback_slash_context: Option<String>,
+    /// Documents every chat of the project shares: they go in the system prompt.
+    pub stable_context: Option<String>,
+    /// How many of the thread's last user rows the message is made of; one when absent.
+    pub message_rows: Option<usize>,
+    /// Asked for, not granted: the provider serves it when its CLI can.
+    pub fast_mode: bool,
     /// Anthropic-format tools, for passthrough providers only.
     pub tools: Option<Vec<Value>>,
     pub row_id: Option<String>,
@@ -570,6 +580,16 @@ pub trait Provider: Send + Sync {
     }
     async fn reattach(&self, _session_key: &str, _handler: Handler, _row_id: Option<&str>) -> Result<ReattachState, ProviderError> {
         Ok(ReattachState::Dead)
+    }
+
+    /// Can a turn the engine opened by itself be taken over (`adoptWokenTurn`)?
+    fn adopts_woken_turns(&self) -> bool {
+        false
+    }
+    /// Takes that turn over, with the events held since it started. `false`:
+    /// somebody else took it, or its process is gone.
+    fn adopt_woken_turn(&self, _session_key: &str, _handler: Handler, _row_id: Option<&str>) -> bool {
+        false
     }
 
     /// `None`: the provider cannot tell.

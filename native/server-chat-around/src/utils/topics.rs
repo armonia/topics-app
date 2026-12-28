@@ -256,7 +256,7 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Cells<'_, '_>, rels: 
         topic.cell("sortOrder", row.at("sort_order"));
     }
     // NULL (absent here) follows the project or app default (`lib/permission-policy.ts`).
-    for (column, property) in [("autonomy_level", "autonomyLevel"), ("permission_policy", "permissionPolicy"), ("provider", "provider"), ("model", "model")] {
+    for (column, property) in [("autonomy_level", "autonomyLevel"), ("permission_policy", "permissionPolicy"), ("provider", "provider"), ("model", "model"), ("auto_model", "autoModel")] {
         set_if(row, topic, column, property);
     }
     let routing = row.at("topics_routing");

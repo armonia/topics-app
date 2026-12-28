@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock, PoisonError, Weak};
 use serde_json::{json, Value};
 use topics_server_agents_around::machine::broad_cwd::is_broad_cwd;
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
+use topics_server_chat::api::open_questions;
 use topics_server_chat::checks::topics_agent_prompt;
 use topics_server_chat_around::goals;
 use topics_server_chat_around::ports::ProjectDirPorts;
@@ -22,6 +23,7 @@ use topics_server_shared::services::project_path_resolver::scan_workspace_projec
 use topics_server_system_around::product::ports::ProjectDirSources;
 use topics_server_system_around::product::projects::{known_project_dirs, topic_project_paths_of};
 
+use crate::wire::chat_around::AskPictures;
 use crate::App;
 
 pub(super) struct Context {
@@ -199,6 +201,13 @@ impl ContextPorts for Context {
         let db = self.reads().ok_or("no database")?;
         let goal = db.read_blocking(|db| Ok(goals::get_active_goal(db, topic_id).map_err(|e| e.to_string()))).map_err(|e| e.to_string())??;
         Ok(goals::goal_context_content(goal.as_ref()))
+    }
+    fn open_questions_context(&self, topic_id: &str) -> Result<Option<String>, String> {
+        let db = self.reads().ok_or("no database")?;
+        let questions = db
+            .read_blocking(|db| Ok(open_questions::list_open_questions(db, &AskPictures, topic_id).map_err(|e| e.to_string())))
+            .map_err(|e| e.to_string())??;
+        Ok(open_questions::open_questions_context_content(&questions, js::now_ms() as i64))
     }
     fn goal_tools_hint(&self) -> String {
         goals::goal_tools_hint_content().to_string()

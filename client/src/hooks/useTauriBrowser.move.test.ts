@@ -240,6 +240,21 @@ describe('useTauriBrowser: moving a live page to another surface keeps it', () =
     tab.unmount();
   });
 
+  test('a view is born at the size of its cell, not at a stand-in size', async () => {
+    const seen: NativeBrowserHandle[] = [];
+    // The placeholder measures its box in the same commit the view is asked for.
+    const tab = mount(createElement(function Surface(): null {
+      const browser = useTauriBrowser('ctx-born-size', 'https://example.com/start', true);
+      if (seen.length === 0) browser.setBounds({ x: 10, y: 40, width: 1300, height: 900 });
+      seen.push(browser);
+      return null;
+    }));
+    await settle();
+    const born = invocations.find((i) => i.cmd === 'browser_open')!.args;
+    expect([born.x, born.width, born.height]).toEqual([-100000, 1300, 900]);
+    tab.unmount();
+  });
+
   test('a real close is still a close: nobody remounts, the view goes after the grace', async () => {
     const ctx = 'ctx-move-closed';
     const sheet = await openInWindow(ctx);
