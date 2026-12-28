@@ -5,6 +5,7 @@
 
 use topics_server_core::rusqlite::Connection;
 
+use super::core::parked_children_in;
 use super::owner_request::{check_archive_owner_quote, owner_words_of};
 
 const T0: &str = "2026-12-23T10:00:00.000Z";
@@ -71,4 +72,16 @@ fn the_triage_sees_a_card_the_owner_asked_for() {
     let db = with_project();
     card(&db, "asked", "human", OWNER_SENTENCE);
     assert!(!owner_words_of(&db, "asked").unwrap().is_empty());
+}
+
+#[test]
+fn a_parked_child_the_owner_asked_for_is_refused_without_a_quote() {
+    let db = with_project();
+    card(&db, "parent", "agent", "a parent an agent split up");
+    card(&db, "asked", "human", OWNER_SENTENCE);
+    db.execute("UPDATE tasks SET parent_task_id = 'parent' WHERE id = 'asked'", []).unwrap();
+    let parked = parked_children_in(&db, "parent").unwrap();
+    assert_eq!(parked.len(), 1);
+    let err = check_archive_owner_quote(&db, &parked[0].id, true, "").unwrap_err();
+    assert_eq!(err.code, "archive_needs_owner_quote");
 }

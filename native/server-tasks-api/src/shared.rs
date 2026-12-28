@@ -48,6 +48,11 @@ pub fn emit_review_ready_edge(
 }
 
 /// `requestCardProcessStop`: the port starts it and returns.
+/// A land ticket still in the queue or running.
+pub(crate) fn open_ticket(ticket: &Value) -> bool {
+    matches!(str_of(ticket, "phase"), Some("queued" | "running"))
+}
+
 pub(crate) fn stop_card_processes(call: &Call, card_id: &str) {
     if let Err(error) = call.ports.stop_card_processes(json!(card_id)) {
         eprintln!("[processes] stop after card closure failed for {card_id}: {error}");

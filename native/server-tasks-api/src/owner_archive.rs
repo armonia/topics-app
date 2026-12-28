@@ -37,6 +37,14 @@ pub(crate) fn check_merge(call: &mut Call, task_id: &str, body: &Value) -> Resul
     Ok(note)
 }
 
+/// The `archiveGate` of a board action: the note of the body and whether the caller is
+/// exempt from the quote (a person from the interface). Read before the action runs.
+pub(crate) fn board_gate(call: &mut Call, body: &Value) -> Result<Value, PortError> {
+    let note = js_trim(str_of(body, "note").unwrap_or("")).to_string();
+    let exempt = truthy(&call.ports.is_person_by_interface(call.headers())?);
+    Ok(json!({ "note": note, "exempt": exempt }))
+}
+
 /// The note as the card's comment, when it has one.
 pub(crate) fn post_note(call: &Call, task_id: &str, project_id: &str, signer: &str, note: &str) -> Result<(), PortError> {
     if !note.is_empty() {
