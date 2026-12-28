@@ -26,6 +26,7 @@ mod follow;
 mod freezer;
 mod leftovers;
 mod placement;
+mod release;
 mod terminals;
 mod timers;
 mod translation;
@@ -33,6 +34,7 @@ mod translation;
 #[cfg(test)]
 pub(crate) use freezer::Probes;
 pub(crate) use freezer::{Freezer, SwapLedger};
+pub(crate) use release::release_after_land;
 pub(super) use discord::presence_counts;
 pub(super) use follow::route_sessions;
 

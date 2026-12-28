@@ -375,4 +375,33 @@ mod tests {
     fn the_instance_files_cross_from_one_crate_to_the_other_whole() {
         assert_eq!(Instance.entries().len(), topics_server_shared::server::instance_files::INSTANCE_ENTRIES.len());
     }
+
+    /// In a process of its own: `prepare_environment` rewrites the environment.
+    #[test]
+    fn a_boot_drops_the_chat_mark_and_isolates_a_worktree_unless_told() {
+        if std::env::var_os("BOOT_ENV_CHILD").is_some() {
+            prepare_environment();
+            println!("mark={:?} home={:?}", std::env::var_os("TOPICS_PROC_CALL"), std::env::var_os("TOPICS_HOME").is_some());
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("boot-env-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("admin")).unwrap();
+        std::fs::write(dir.join(".git"), "gitdir: admin\n").unwrap();
+        std::fs::write(dir.join("admin/topics-owner"), r#"{"worktreeId":"w","projectId":"p"}"#).unwrap();
+        let boot = |allow: &str| {
+            let done = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["a_boot_drops_the_chat_mark_and_isolates_a_worktree_unless_told", "--nocapture"])
+                .envs([("BOOT_ENV_CHILD", "1"), ("TOPICS_PROC_CALL", "chat-1"), ("TOPICS_ALLOW_WORKTREE_PROD", allow)])
+                .env("TOPICS_FRONT_ROOT", &dir)
+                .env_remove("TOPICS_HOME")
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&done.stdout).into_owned()
+        };
+        let isolated = boot("");
+        assert!(isolated.contains("mark=None home=true"), "{isolated}");
+        let production = boot("1");
+        assert!(production.contains("mark=None home=false"), "{production}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -34,6 +34,7 @@ use topics_server_shared::ports::BoardIds;
 use topics_server_shared::server::{principals, project_identity};
 use topics_server_shared::shared::agent_action::{is_tool_wait_name, stream_frame_action, AgentAction, StreamFrameLite};
 use topics_server_shared::shared::project_keys::project_hash;
+use topics_server_prompt::memory_gate::MemoryPressureSignal;
 use topics_server_system_around::housekeeping::bundle::BundleReload;
 use topics_server_system_around::integrations::provider_hold::provider_hold_frame;
 use topics_server_system_around::security::{access, ports as security};
@@ -202,7 +203,9 @@ impl World for AppWorld {
                 frames.push(json!({ "type": "swap-freeze:state", "views": views }));
             }
         }
-        self.not_wired("server-dispatcher: the memory:pressure signal");
+        if let Some(pressure) = self.neighbour::<Mutex<MemoryPressureSignal>>("server-prompt::MemoryPressureSignal") {
+            frames.push(lock(&pressure).frame());
+        }
         if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::plan_usage") {
             if let Some(usage) = holds.plan_usage(holds.now()) {
                 frames.push(json!({ "type": "provider:usage", "fiveHour": usage.five_hour, "sevenDay": usage.seven_day, "observedAtMs": usage.observed_at_ms }));

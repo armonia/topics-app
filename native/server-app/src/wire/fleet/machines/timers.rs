@@ -124,7 +124,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_beat_writes_this_machine_online_and_drops_a_silent_one() {
-        let (_at, app) = crate::wire::switch_on_tests::built("heartbeat").await;
+        let (app, heard) = crate::wire::nodes::heard_app("heartbeat").await;
         let m = app.services.find::<Machines>().expect("the machines area");
         app.ctx
             .db
@@ -138,6 +138,8 @@ mod tests {
             .await
             .unwrap();
         heartbeat(&m, false).await;
+        assert_eq!(heard.first("machine:upserted").await["payload_version"], 1);
+        assert_eq!(heard.first("machine:updated").await["machine"]["id"], "far");
         let (silent, online) = app
             .ctx
             .db

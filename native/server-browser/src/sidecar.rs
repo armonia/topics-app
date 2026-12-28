@@ -45,12 +45,7 @@ fn candidates() -> Vec<(&'static str, &'static str, Vec<PathBuf>)> {
         })
         .collect()
     } else if cfg!(windows) {
-        let var = |k: &str, fallback: PathBuf| std::env::var_os(k).map(PathBuf::from).unwrap_or(fallback);
-        let roots = [
-            var("PROGRAMFILES", PathBuf::from("C:\\Program Files")),
-            var("PROGRAMFILES(X86)", PathBuf::from("C:\\Program Files (x86)")),
-            var("LOCALAPPDATA", home.join("AppData").join("Local")),
-        ];
+        let roots = windows_roots(&home);
         [
             ("helium", "Helium", "Helium/Application/helium.exe"),
             ("chrome", "Google Chrome", "Google/Chrome/Application/chrome.exe"),
@@ -78,6 +73,16 @@ fn candidates() -> Vec<(&'static str, &'static str, Vec<PathBuf>)> {
             })
             .collect()
     }
+}
+
+/// Where Windows installs a browser, for everybody or for one person.
+fn windows_roots(home: &Path) -> [PathBuf; 3] {
+    let var = |k: &str, fallback: PathBuf| std::env::var_os(k).map(PathBuf::from).unwrap_or(fallback);
+    [
+        var("PROGRAMFILES", PathBuf::from("C:\\Program Files")),
+        var("PROGRAMFILES(X86)", PathBuf::from("C:\\Program Files (x86)")),
+        var("LOCALAPPDATA", home.join("AppData").join("Local")),
+    ]
 }
 
 pub fn discover_engines() -> Vec<InstalledEngine> {
@@ -472,5 +477,18 @@ mod tests {
         let got = pick_extensions(std::slice::from_ref(&dir));
         assert_eq!(got.iter().map(|e| e.version.as_str()).collect::<Vec<_>>(), ["1.10", "1"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn windows_browsers_are_looked_for_where_the_system_says() {
+        std::env::set_var("PROGRAMFILES", "/moved/programs");
+        assert_eq!(windows_roots(Path::new("/h"))[0], PathBuf::from("/moved/programs"));
+        std::env::remove_var("PROGRAMFILES");
+        assert_eq!(windows_roots(Path::new("/h"))[0], PathBuf::from("C:\\Program Files"));
     }
 }

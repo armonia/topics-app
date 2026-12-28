@@ -94,6 +94,11 @@ async fn a_turn_streams_grants_permissions_and_is_remembered() {
     assert_eq!(provider.default_model().as_deref(), Some("small"));
     assert_eq!(provider.list_models().await.unwrap().unwrap(), ["small", "big"]);
     assert_eq!(provider.owns_session("chat:1"), Some(true));
+    let remembered = || {
+        let db = topics_server_core::rusqlite::Connection::open(scratch.0.join("topics.db")).unwrap();
+        db.query_row("SELECT COUNT(*) FROM provider_sessions WHERE session_key = 'chat:1'", [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(remembered(), 1);
 
     // The method the agent lacks is asked once.
     send(&provider, "chat:1", "again").await;
@@ -110,6 +115,7 @@ async fn a_turn_streams_grants_permissions_and_is_remembered() {
 
     // `/clear` forgets it.
     provider.reset_session("chat:1").await.unwrap();
+    assert_eq!(remembered(), 0);
     send(&provider, "chat:1", "fresh").await;
     assert_eq!(log(&scratch).matches("session/new").count(), 2);
 

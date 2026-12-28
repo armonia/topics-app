@@ -92,6 +92,8 @@ fn a_device_is_paired_and_its_token_is_delivered_once() {
 
     let approved = bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id }));
     assert_eq!((approved.status, approved.body["role"].as_str()), (200, Some("owner")));
+    // Every window hears the request is settled.
+    assert!(approved.effects.iter().any(|e| matches!(e, Effect::Publish(f) if f["type"] == "auth:pair-resolved" && f["approved"] == true && f["requestId"] == id)));
     let delivered = status(&claim);
     let cookie = delivered.set_cookie.expect("a cookie");
     assert!(cookie.starts_with("topics_device=") && cookie.ends_with("Max-Age=34560000; Secure"), "{cookie}");
@@ -106,8 +108,12 @@ fn a_device_is_paired_and_its_token_is_delivered_once() {
     let out = bench.ask(&Ask { method: "POST".into(), path: "/api/auth/logout".into(), cookie: Some(format!("topics_device={token}")), device_id: Some(device.clone()), ..Ask::default() });
     let out = out.expect("a route");
     assert_eq!(out.set_cookie.as_deref(), Some("topics_device=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"));
-    assert_eq!(out.effects, [Effect::CloseDevice(device)]);
+    assert_eq!(out.effects, [Effect::CloseDevice(device.clone())]);
     assert_eq!(bench.one("SELECT COUNT(*) || '' FROM devices WHERE revoked_at IS NOT NULL"), "1");
+
+    // Revoked by hand from the list: the socket closes and the windows are told.
+    let revoked = bench.send("DELETE", &format!("/api/auth/devices/{device}"), Value::Null);
+    assert!(revoked.effects.iter().any(|e| matches!(e, Effect::Publish(f) if f["type"] == "auth:device-revoked" && f["deviceId"] == device.as_str())), "{:?}", revoked.effects);
 }
 
 #[test]

@@ -33,6 +33,10 @@ fn free_port() -> u16 {
 }
 
 fn start(name: &str) -> Server {
+    start_with(name, &[])
+}
+
+fn start_with(name: &str, vars: &[(&str, &str)]) -> Server {
     let root = std::env::temp_dir().join(format!("solo-gate-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["home", "topics", "data", "app", "public"] {
@@ -59,6 +63,7 @@ fn start(name: &str) -> Server {
         .env("APP_DATA_DIR", root.join("app"))
         .env("TOPICS_PUBLIC_DIR", root.join("public"))
         .env("TOPICS_FRONT_ROOT", &root)
+        .envs(vars.iter().copied())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -196,4 +201,24 @@ fn a_device_is_stamped_a_node_is_learned_and_a_refusal_is_given_here() {
         assert_eq!(status(server.tunnel, "GET", "/api/topics", header), 401);
     }
     assert_eq!(status(server.tunnel, "HEAD", "/api/topics", ""), 401);
+}
+
+#[test]
+fn the_variables_add_an_origin_and_switch_the_gate_off() {
+    // A write from a page of another site: refused unless that origin is named.
+    let abroad = "Origin: https://own.example\r\nContent-Length: 0\r\n";
+    let plain = start("origin-plain");
+    device(&database(&plain.root), "owner", OWNER.1, now_ms());
+    let cookie = format!("Cookie: topics_device={}\r\n", OWNER.0);
+    assert_eq!(status(plain.tunnel, "POST", "/api/no-such-write", &format!("{cookie}{abroad}")), 403);
+    assert_eq!(status(plain.tunnel, "GET", "/api/topics", ""), 401);
+
+    let named = start_with("origin-named", &[("TOPICS_ALLOWED_ORIGINS", "https://own.example")]);
+    device(&database(&named.root), "owner", OWNER.1, now_ms());
+    let answered = status(named.tunnel, "POST", "/api/no-such-write", &format!("{cookie}{abroad}"));
+    assert!(![401, 403].contains(&answered), "{answered}");
+
+    let open = start_with("auth-off", &[("TOPICS_AUTH_OFF", "1")]);
+    let answered = status(open.tunnel, "GET", "/api/topics", "");
+    assert!(![401, 403].contains(&answered), "{answered}");
 }

@@ -230,6 +230,7 @@ mod tests {
         assert!(note.contains("(conflict: main)") && note.contains("newest-sonnet"), "{note}");
         let bound: (Option<String>, Option<String>) = db.query_row("SELECT model, assigned_topic_id FROM tasks", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(bound, (Some("newest-sonnet".into()), None));
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM card_bounce_log WHERE card_id = 'c'", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
         let Counted::Stop { rounds: 3, why } = send(&db, &[], "conflitto", "t4") else { panic!("the fourth stops") };
         assert!(why.contains("4 times"), "{why}");
         // A person's word starts the count again.

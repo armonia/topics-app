@@ -63,7 +63,7 @@ impl Sweeps {
     pub(super) fn run(&self, pass: Pass, env: &Env, refusals: &Mutex<Refusals>) {
         let done = match pass {
             Pass::LandingAudit => {
-                let days = ref_retention_days(env.get("TOPICS_DELIVERY_REF_RETENTION_DAYS").map(String::as_str), DELIVERY_REF_RETENTION_DAYS);
+                let days = retention_days(env);
                 records::run_on(&self.board, &records::own_readers(&self.board), |r| {
                     r.run_landing_audit(self, days, &|what| quiet_skip(what, env));
                     Ok(())
@@ -481,4 +481,21 @@ pub(super) fn arm(app: &Arc<App>, env: &Env) {
     arm_production_check(app, env);
     arm_passes(app, env);
     arm_auto_land(app, env);
+}
+
+/// How long the delivery refs of a landed card are kept.
+fn retention_days(env: &Env) -> Option<f64> {
+    ref_retention_days(env.get("TOPICS_DELIVERY_REF_RETENTION_DAYS").map(String::as_str), DELIVERY_REF_RETENTION_DAYS)
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn delivery_refs_are_kept_for_the_days_of_the_variable() {
+        let env: Env = [("TOPICS_DELIVERY_REF_RETENTION_DAYS".to_string(), "3".to_string())].into();
+        assert_eq!(retention_days(&env), Some(3.0));
+        assert_eq!(retention_days(&Env::new()), Some(DELIVERY_REF_RETENTION_DAYS));
+    }
 }

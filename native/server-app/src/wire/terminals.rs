@@ -269,3 +269,13 @@ pub(super) fn broadcast_roster(app: &App) {
         topics_server_chat_api::ports::TerminalState::broadcast_terminal_sessions(&*terminals);
     }
 }
+#[cfg(test)]
+mod frame_tests {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_roster_of_the_terminals_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("roster").await;
+        super::broadcast_roster(&app);
+        let frame = heard.first("terminal:sessions").await;
+        assert!(frame["sessions"].is_array() && frame["reconciled"].is_boolean(), "{frame}");
+    }
+}

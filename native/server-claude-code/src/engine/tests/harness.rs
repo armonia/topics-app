@@ -61,6 +61,8 @@ pub(super) struct Daemon {
     /// Every attach asked: `(id, from)`.
     pub attaches: Vec<(String, u64)>,
     pub spawns: usize,
+    /// What each spawn was asked with.
+    pub opened: Vec<SpawnOpts>,
     pub pid: Option<i64>,
     pub spawn_delay_ms: u64,
     /// One per coming attach: how long its answer takes, or why it fails.
@@ -242,7 +244,7 @@ impl EngineBroker for FakeBroker {
     fn unregister(&self, id: &str) {
         lock(&self.0).handlers.remove(id);
     }
-    fn spawn_child<'a>(&'a self, id: &'a str, _: SpawnOpts) -> Task<'a, Result<Spawned, Error>> {
+    fn spawn_child<'a>(&'a self, id: &'a str, opts: SpawnOpts) -> Task<'a, Result<Spawned, Error>> {
         Box::pin(async move {
             let delay = lock(&self.0).spawn_delay_ms;
             if delay > 0 {
@@ -250,6 +252,7 @@ impl EngineBroker for FakeBroker {
             }
             let mut d = lock(&self.0);
             d.spawns += 1;
+            d.opened.push(opts);
             let s = d.sessions.entry(id.to_owned()).or_default();
             let resumed = s.alive;
             if !resumed {
@@ -309,6 +312,9 @@ impl EngineBroker for FakeBroker {
 
 #[derive(Default)]
 pub(super) struct Host {
+    /// A dispatched card: its id, and the hook that asks it to delegate.
+    pub card: Mutex<Option<String>>,
+    pub delegation_hook: Mutex<Option<String>>,
     pub holds: Mutex<HashSet<String>>,
     pub released_at: Mutex<HashMap<String, i64>>,
     pub coordinators: Mutex<HashSet<String>>,
@@ -334,7 +340,7 @@ impl EngineHost for Host {
         lock(&self.coordinators).contains(key)
     }
     fn card_id_for_session(&self, _: &str) -> Option<String> {
-        None
+        lock(&self.card).clone()
     }
     fn apply_job_quota(&self, _: &str, _: &mut BTreeMap<String, String>) -> Option<u64> {
         None
@@ -356,7 +362,7 @@ impl EngineHost for Host {
         None
     }
     fn delegation_hook_path(&self) -> Option<String> {
-        None
+        lock(&self.delegation_hook).clone()
     }
     fn subagent_policy(&self, _: &str) -> Option<bool> {
         None
@@ -469,7 +475,7 @@ impl McpHost for Host {
 }
 impl Dispatch for Host {
     fn is_dispatched(&self, _: &str) -> bool {
-        false
+        lock(&self.card).is_some()
     }
 }
 impl HumanHold for Host {

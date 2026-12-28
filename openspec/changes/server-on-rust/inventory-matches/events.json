@@ -1,0 +1,68 @@
+{
+  "events: attention:history": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"attention:history\""
+  },
+  "events: browser:navigate": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"browser:navigate\""
+  },
+  "events: gateway:status": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"gateway:status\""
+  },
+  "events: goal:updated": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"goal:updated\""
+  },
+  "events: memory:updated": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"memory:updated\""
+  },
+  "events: open-questions:updated": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"open-questions:updated\""
+  },
+  "events: plan:forecast": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"plan:forecast\""
+  },
+  "events: server:restarting": {
+    "proof": "server-rs/tests/restart_frame.rs#\"server:restarting\\"
+  },
+  "events: stream:command-answer": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:command-answer\""
+  },
+  "events: stream:compaction": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:compaction\""
+  },
+  "events: stream:context": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:context\""
+  },
+  "events: stream:resumed": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:resumed\""
+  },
+  "events: stream:retry": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:retry\""
+  },
+  "events: stream:slow": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:slow\""
+  },
+  "events: stream:thinking_end": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:thinking_end\""
+  },
+  "events: stream:tool_detail": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:tool_detail\""
+  },
+  "events: stream:tool_usage": {
+    "proof": "native/server-chat-api/src/bin/stream_driver/frames_tests.rs#\"stream:tool_usage\""
+  },
+  "events: task:parked": {
+    "proof": "native/server-dispatcher/src/frames_test.rs#\"task:parked\""
+  },
+  "events: task:review-ready": {
+    "proof": "native/server-dispatcher/src/frames_test.rs#\"task:review-ready\""
+  },
+  "events: task:unowned": {
+    "proof": "native/server-dispatcher/src/frames_test.rs#\"task:unowned\""
+  },
+  "events: topic:switch": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"topic:switch\""
+  },
+  "events: ui-state:patch": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#\"ui-state:patch\""
+  }
+}

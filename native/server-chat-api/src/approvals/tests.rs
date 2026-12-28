@@ -208,3 +208,14 @@ async fn a_late_click_on_an_expired_google_confirmation_never_reaches_the_provid
     assert!(calls.iter().any(|n| n == "updateToolCallFields"));
     assert!(!calls.iter().any(|n| n == "resumeWithToolResponse" || n == "resolveProvider"));
 }
+
+#[tokio::test]
+async fn a_team_pane_turns_the_agent_teams_of_the_cli_on() {
+    for (kind, told) in [("claude-code-team", true), ("claude-code", false)] {
+        let fake = Scripted::new(&json!({ "resolveClaudeBin": ["/bin/claude"], "createPty": [42], "which": [true] }));
+        let request = SessionRequest { id: "s".into(), session_type: kind.into(), cwd: "/w".into(), ..Default::default() };
+        create_session(Arc::new(fake.clone()), request).await.unwrap();
+        let said = serde_json::to_string(&fake.calls()).unwrap();
+        assert_eq!(said.contains(r#""CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS":"1""#), told, "{kind}: {said}");
+    }
+}

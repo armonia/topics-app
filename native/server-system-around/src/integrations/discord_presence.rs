@@ -228,3 +228,17 @@ impl<S: PresenceSource> Presence<S> {
         build_activity(&self.source.snapshot(), level.unwrap_or(&settings.level), &settings.language, self.config.large_image.as_deref())
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_application_and_the_picture_come_from_the_variables() {
+        let env = |pairs: &[(&str, &str)]| -> jsx::Env { pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        let set = PresenceConfig::from_env(&env(&[("DISCORD_CLIENT_ID", " 42 "), ("DISCORD_PRESENCE_IMAGE", "https://i/x.png")]), "own", "picture");
+        assert_eq!((set.client_id.as_str(), set.large_image.as_deref()), ("42", Some("https://i/x.png")));
+        let unset = PresenceConfig::from_env(&env(&[]), "own", "picture");
+        assert_eq!((unset.client_id.as_str(), unset.large_image.as_deref()), ("own", Some("picture")));
+    }
+}

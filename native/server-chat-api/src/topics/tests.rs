@@ -138,3 +138,25 @@ fn archiving_a_whole_project_stops_what_its_chats_left_running() {
         assert!(effects.contains(&json!({ "stopSessionProcesses": key })), "{effects:?}");
     }
 }
+
+fn frames(fake: &Fake, kind: &str) -> Vec<Value> {
+    fake.effects().into_iter().filter(|e| e["broadcast"]["type"] == kind).map(|e| e["broadcast"].clone()).collect()
+}
+
+#[test]
+fn a_new_order_of_the_list_is_told_to_every_window() {
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": topic("a") } })), db());
+    assert_eq!(call(&fake, &db, "POST", "/api/topics/reorder", "{}").0, 400);
+    assert!(frames(&fake, "topics:reordered").is_empty());
+    assert_eq!(call(&fake, &db, "POST", "/api/topics/reorder", r#"{"order":["a"]}"#).0, 200);
+    assert_eq!(frames(&fake, "topics:reordered")[0]["order"], json!(["a"]));
+}
+
+#[test]
+fn a_bind_asked_with_focus_suggests_the_pane_to_the_windows() {
+    let fake = Fake::new(json!({ "topics": { "a": topic("a") } }));
+    assert!(projects::bind_topic_to_project(&fake, "a", "/nowhere/new", false, false));
+    assert!(frames(&fake, "pane:focus-suggest").is_empty());
+    assert!(projects::bind_topic_to_project(&fake, "a", "/nowhere/new", true, false));
+    assert_eq!(frames(&fake, "pane:focus-suggest")[0]["projectPath"], "/nowhere/new");
+}

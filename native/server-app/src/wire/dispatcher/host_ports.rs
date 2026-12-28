@@ -539,8 +539,7 @@ impl HostPorts for DispatcherHost {
 
     fn recommended_cap(&self) -> Option<f64> {
         let seats = self.machine_capacity(true)?.recommended;
-        let log = std::env::var("TOPICS_FSEVENTSD_LOG").ok();
-        let alarm = topics_server_agents_around::terminals::fseventsd_alarm::fseventsd_alarm_active(log.as_deref(), topics_server_core::js::now_ms() as f64);
+        let alarm = fseventsd_alarm(topics_server_core::js::now_ms() as f64);
         Some(if alarm { (seats / 2.0).floor().max(1.0) } else { seats })
     }
 
@@ -796,5 +795,28 @@ impl HostPorts for DispatcherHost {
         use topics_server_fleet::machine::capabilities::{missing_capabilities, MachineCapabilities};
         let caps: Option<MachineCapabilities> = serde_json::from_value(capabilities.clone()).ok();
         !missing_capabilities(caps.as_ref(), reported).is_empty()
+    }
+}
+
+/// The alarm another process of the machine writes in the log this names.
+fn fseventsd_alarm(now_ms: f64) -> bool {
+    let log = std::env::var("TOPICS_FSEVENTSD_LOG").ok();
+    topics_server_agents_around::terminals::fseventsd_alarm::fseventsd_alarm_active(log.as_deref(), now_ms)
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_alarm_is_read_from_the_log_the_variable_names() {
+        let log = std::env::temp_dir().join(format!("fseventsd-{}", std::process::id()));
+        let now = topics_server_core::js::now_ms() as f64;
+        std::fs::write(&log, format!(r#"{{"ts":{},"allarme":"full"}}"#, now / 1000.0)).unwrap();
+        std::env::set_var("TOPICS_FSEVENTSD_LOG", &log);
+        let named = fseventsd_alarm(now);
+        std::env::remove_var("TOPICS_FSEVENTSD_LOG");
+        let _ = std::fs::remove_file(log);
+        assert_eq!((named, fseventsd_alarm(now)), (true, false));
     }
 }

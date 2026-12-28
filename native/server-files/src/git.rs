@@ -186,6 +186,17 @@ const NUMSTAT_MAX_FILES: usize = 400;
 const STATUS_TTL: Duration = Duration::from_secs(5);
 const STATUS_ENTRIES: usize = 500;
 
+/// Zero only for the route bench, which wants every request to pay for git:
+/// `TOPICS_E2E_GIT_STATUS_TTL_MS=0` counts on an e2e server alone.
+fn status_ttl() -> Duration {
+    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|v| v == value);
+    if is("TOPICS_E2E", "1") && is("TOPICS_E2E_GIT_STATUS_TTL_MS", "0") {
+        Duration::ZERO
+    } else {
+        STATUS_TTL
+    }
+}
+
 #[derive(Default)]
 struct Slot {
     cached: Option<(String, Instant)>,
@@ -474,7 +485,7 @@ pub fn refresh_status(dir: &Path) -> Option<String> {
     let slot = status_slot(dir);
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((body, at)) = &slot.cached {
-        if at.elapsed() < STATUS_TTL {
+        if at.elapsed() < status_ttl() {
             return Some(body.clone());
         }
     }
@@ -492,7 +503,7 @@ fn status(host: &dyn Host, request: &Request) -> Answer {
         Response::new(200, headers, body)
     };
     if let Some((body, at)) = &slot.cached {
-        if at.elapsed() < STATUS_TTL {
+        if at.elapsed() < status_ttl() {
             return Ok(answer(body.clone()));
         }
     }
@@ -1153,5 +1164,22 @@ mod tests {
         let (header, hunks) = parse_diff(diff);
         let patch = build_patch(header, &hunks, &[json!(1)]).unwrap();
         assert!(patch.contains("@@ -9,2 +9,2 @@ fn y\n-c\n+d\n e\n"), "{patch}");
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_bench_variable_empties_the_cache_on_an_e2e_server_only() {
+        std::env::set_var("TOPICS_E2E_GIT_STATUS_TTL_MS", "0");
+        std::env::remove_var("TOPICS_E2E");
+        assert_eq!(status_ttl(), STATUS_TTL);
+        std::env::set_var("TOPICS_E2E", "1");
+        assert_eq!(status_ttl(), Duration::ZERO);
+        std::env::remove_var("TOPICS_E2E_GIT_STATUS_TTL_MS");
+        assert_eq!(status_ttl(), STATUS_TTL);
+        std::env::remove_var("TOPICS_E2E");
     }
 }

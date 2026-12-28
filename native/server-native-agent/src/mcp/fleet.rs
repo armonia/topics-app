@@ -164,6 +164,12 @@ impl McpAuthProvider for ServerAuth {
     }
 }
 
+/// A test must never mount the machine's real fleet unless it names a config.
+fn fleet_allowed(env: &Env) -> bool {
+    env.var("TOPICS_NATIVE_MCP").as_deref() != Some("0")
+        && !(env.var("NODE_ENV").as_deref() == Some("test") && env.truthy("TOPICS_MCP_CONFIG_FILE").is_none())
+}
+
 impl McpFleet {
     pub fn new(env: Env, inheritance: Arc<dyn McpInheritance>, child_env: Arc<dyn McpChildEnv>, oauth: McpOAuth) -> Self {
         Self { inner: Arc::new(Inner { env, inheritance, child_env, oauth, state: Mutex::default() }) }
@@ -177,11 +183,8 @@ impl McpFleet {
         self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// A test must never mount the machine's real fleet unless it names a config.
     fn enabled(&self) -> bool {
-        let env = &self.inner.env;
-        env.var("TOPICS_NATIVE_MCP").as_deref() != Some("0")
-            && !(env.var("NODE_ENV").as_deref() == Some("test") && env.truthy("TOPICS_MCP_CONFIG_FILE").is_none())
+        fleet_allowed(&self.inner.env)
     }
 
     async fn mount_one(&self, name: String, def: Value) {
@@ -375,5 +378,19 @@ impl McpFleet {
         state.tools.clear();
         state.mounting = None;
         state.mounted = false;
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_turns_the_native_fleet_off() {
+        let on = |value: Option<&'static str>| {
+            let env = Env::new(move |name| (name == "TOPICS_NATIVE_MCP").then(|| value.map(str::to_owned)).flatten(), false);
+            fleet_allowed(&env)
+        };
+        assert!(on(None) && on(Some("1")) && !on(Some("0")));
     }
 }

@@ -144,13 +144,17 @@ async fn resolve_source(project: Option<&str>, topic: &Topic) -> Option<AuditSou
     Some(AuditSource { repo, workflow, branch: topic.branch })
 }
 
+fn github_token() -> Option<String> {
+    from_env("GITHUB_TOKEN").or_else(|| from_env("GH_TOKEN"))
+}
+
 /// GitHub, through the one pace every call of the server keeps.
 struct Github;
 
 impl Github {
     async fn read(source: &AuditSource) -> Result<Option<AuditRun>, String> {
         github_gate().acquire(Lane::High).await.map_err(|e| format!("{e:?}"))?;
-        let token = match from_env("GITHUB_TOKEN").or_else(|| from_env("GH_TOKEN")) {
+        let token = match github_token() {
             Some(token) => Some(token),
             None => output_of("gh", &["auth", "token"]).await.filter(|t| !t.is_empty()),
         };
@@ -329,5 +333,25 @@ mod round_tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(opened(), [format!("{ALERT_KEY_PREFIX}channels-ci@7"), format!("{ALERT_KEY_PREFIX}dependency-audit@7")]);
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_variables_name_the_token_the_repository_and_the_workflow() {
+        std::env::remove_var("GITHUB_TOKEN");
+        std::env::set_var("GH_TOKEN", "gh-t");
+        assert_eq!(github_token().as_deref(), Some("gh-t"));
+        std::env::remove_var("GH_TOKEN");
+        std::env::set_var("DEPENDENCY_AUDIT_REPO", "me/other");
+        std::env::set_var("DEPENDENCY_AUDIT_WORKFLOW", "nightly.yml");
+        let found = resolve_source(None, &DEPENDENCY_AUDIT).await.expect("a source from the variables alone");
+        assert_eq!((found.repo.as_str(), found.workflow.as_str()), ("me/other", "nightly.yml"));
+        assert!(resolve_source(None, &CHANNELS_CI).await.is_none(), "they replace the audit's source only");
+        std::env::remove_var("DEPENDENCY_AUDIT_REPO");
+        std::env::remove_var("DEPENDENCY_AUDIT_WORKFLOW");
     }
 }

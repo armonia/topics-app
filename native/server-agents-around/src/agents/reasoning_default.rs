@@ -55,3 +55,17 @@ impl<S> ReasoningDefault<S> {
             .clone()
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_ready_made_helper_is_taken_from_the_variable() {
+        std::env::set_var("TOPICS_REASONING_HELPER", "/bin/helper");
+        let mut lazy: ReasoningDefault<Option<String>> = ReasoningDefault::default();
+        let built = lazy.service(Path::new("/d"), |_, helper| helper.map(str::to_string));
+        std::env::remove_var("TOPICS_REASONING_HELPER");
+        assert_eq!(built.as_deref(), Some("/bin/helper"));
+    }
+}

@@ -104,7 +104,7 @@ pub struct SweepReport {
 /// What a round does beside asking; the defaults are the nightly job's.
 pub trait SweepHost: IdleHost {
     fn slim(&self, ports: &dyn WorktreePorts, path: &str) -> SlimResult {
-        let skip = parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref());
+        let skip = slim_skip(&process_env);
         slim_worktree(ports, Path::new(path), &skip, &SlimOptions { sibling_proofs: true, cargo: resolve_cargo(&process_env) })
     }
     /// Asked again right before a removal; `None` when it cannot tell.
@@ -141,6 +141,10 @@ pub struct SweepOptions<'a> {
     /// right before it goes, and the one that takes it away. In `saved` a kept
     /// worktree stays whole, not slimmed.
     pub gate: Option<&'a CleanupGate>,
+}
+
+pub fn slim_skip(env: Env) -> Skip {
+    parse_slim_skip(env("TOPICS_WORKTREE_SLIM_SKIP").as_deref())
 }
 
 pub fn sweep_report_dir(env: Env) -> PathBuf {
@@ -395,4 +399,18 @@ pub fn summarize_sweep(r: &SweepReport) -> String {
         lines.push(format!("  errors: {}{errors}", r.errors.len()));
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_sweep_report_goes_where_the_variable_says() {
+        let env = |name: &str| (name == "TOPICS_WORKTREE_SWEEP_DIR").then(|| "/reports".to_string());
+        assert_eq!(sweep_report_dir(&env), PathBuf::from("/reports"));
+        assert!(sweep_report_dir(&|_| None).ends_with("worktree-sweep"));
+        let skipped = |name: &str| (name == "TOPICS_WORKTREE_SLIM_SKIP").then(|| "node_modules".to_string());
+        assert_ne!(format!("{:?}", slim_skip(&skipped)), format!("{:?}", slim_skip(&|_| None)));
+    }
 }

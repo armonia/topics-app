@@ -142,6 +142,7 @@ async fn a_hook_writes_its_row_and_sends_one_coalesced_frame() {
     assert_eq!(tracker.get_session("sid").map(|s| s.phase), Some(Phase::AwaitingUser));
     let sent = frames.0.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["type"], "session:state");
     assert_eq!(sent[0]["state"]["phase"], "awaiting-user");
     assert_eq!(sent[0]["state"]["importOffset"], Value::Null);
     let phase: String = db.query_row("SELECT phase FROM claude_code_sessions", [], |r| r.get(0)).unwrap();

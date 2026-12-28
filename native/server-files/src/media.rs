@@ -118,6 +118,25 @@ fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
+/// A clip opened as a page plays muted, with controls (`media-player-page.ts`). The bytes
+/// are asked at the same address with `raw=1`.
+fn player_page(request: &Request, content_type: &str, path: &Path) -> Response {
+    let encode = |text: &str| {
+        text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect::<String>()
+    };
+    let query: String = request.query.iter().map(|(k, v)| format!("{}={}&", encode(k), encode(v))).collect();
+    let tag = if content_type.starts_with("audio/") { "audio" } else { "video" };
+    // A video shows its first frame instead of a black box.
+    let first_frame = if tag == "video" { "#t=0.001" } else { "" };
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let page = include_str!("media-player.html")
+        .replace("{tag}", tag)
+        .replace("{src}", &escape_html(&format!("?{query}raw=1{first_frame}")))
+        .replace("{title}", &escape_html(&name));
+    let headers = vec![("content-type", "text/html; charset=utf-8".into()), ("cache-control", "no-store".into()), ("x-content-type-options", "nosniff".into())];
+    Response::new(200, headers, page)
+}
+
 /// A refusal opened in the pane reaches a person: as JSON it reads as a blank page.
 fn error_page(status: u16, path: &str, title: &str, detail: &str) -> Response {
     let page = include_str!("media-error.html")
@@ -174,7 +193,19 @@ fn serve(host: &dyn Host, request: &Request) -> Answer {
         response
     };
     let content_type = mime_type(&shown);
+    let playable = content_type.starts_with("video/") || content_type.starts_with("audio/");
+    if playable && request.param("raw").is_none() {
+        // `Sec-Fetch-Dest` reaches trustworthy origins only: on plain http `Accept` is all there is.
+        let page = request.header("sec-fetch-dest").filter(|d| !d.is_empty()).map_or(html, |d| matches!(d, "document" | "iframe" | "frame"));
+        if page {
+            return Ok(player_page(request, &content_type, &path));
+        }
+    }
     let mut headers = vec![("x-content-type-options", "nosniff".to_owned())];
+    // Same address, page or bytes: a cache must not answer one with the other.
+    if playable {
+        headers.push(("vary", "Accept, Sec-Fetch-Dest".into()));
+    }
     if ACTIVE_MIMES.contains(&normalize_mime(&content_type).as_str()) {
         headers.push(("content-security-policy", "sandbox".into()));
     }
@@ -342,4 +373,34 @@ fn context_upload(host: &dyn Host, request: &Request) -> Answer {
     fs::write(&path, &file.data).map_err(|e| failed(e.to_string()))?;
     topics(host)?.add_file(&id, &path).map_err(failed)?;
     Ok(ok(json!({ "path": path, "filename": name, "size": file.data.len() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_opened_as_a_page_gets_a_player_and_its_element_the_bytes() {
+        let dir = std::env::temp_dir().join(format!("topics-media-player-{}", std::process::id()));
+        fs::create_dir_all(dir.join("media")).unwrap();
+        let clip = dir.join("media/a clip.mp4");
+        fs::write(&clip, b"0123").unwrap();
+        let host = crate::host::ServerHost::new(dir.join("state"), dir.clone(), dir.clone(), dir.clone(), Vec::new);
+        let ask = |raw: bool, headers: &[(&str, &str)]| {
+            let mut query = vec![("path".to_owned(), clip.to_string_lossy().into_owned())];
+            if raw {
+                query.push(("raw".into(), "1".into()));
+            }
+            let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            let request = Request { method: "GET".into(), path: "/api/media".into(), query, headers, body: Body::Bytes(Vec::new()) };
+            crate::handle(&host, &request).unwrap()
+        };
+        let page = ask(false, &[("sec-fetch-dest", "document")]);
+        let text = String::from_utf8(page.body).unwrap();
+        assert!(page.file.is_none() && text.contains("<video src=\"?path=") && text.contains("&amp;raw=1#t=0.001\"") && text.contains("<title>a clip.mp4</title>"), "{text}");
+        for bytes in [ask(true, &[("accept", "text/html")]), ask(false, &[("sec-fetch-dest", "video"), ("accept", "text/html")])] {
+            assert!(bytes.file.is_some() && bytes.headers.iter().any(|(k, _)| *k == "vary"));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

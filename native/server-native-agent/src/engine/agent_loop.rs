@@ -674,3 +674,16 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_round_cap_is_the_variable_of_the_process() {
+        std::env::set_var("TOPICS_MAX_TOOL_ROUNDS", "7");
+        assert_eq!(max_iterations(), 7.0);
+        std::env::remove_var("TOPICS_MAX_TOOL_ROUNDS");
+        assert_eq!(max_iterations(), 300.0);
+    }
+}

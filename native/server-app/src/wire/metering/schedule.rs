@@ -279,9 +279,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
     ];
     let engine = Arc::new(
         Engine::new(host.clone(), executors)
-            .with_max_concurrent(|| {
-                std::env::var("TOPICS_SCHEDULE_MAX_COMMANDS").ok().and_then(|v| v.trim().parse::<i64>().ok()).filter(|v| *v > 0).unwrap_or(DEFAULT_MAX_CONCURRENT)
-            })
+            .with_max_concurrent(max_commands)
             // A quiet copy runs no writer of its own.
             .with_active(|| !ports::quiet("scheduled jobs")),
     );
@@ -316,6 +314,10 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
     })
 }
 
+fn max_commands() -> i64 {
+    std::env::var("TOPICS_SCHEDULE_MAX_COMMANDS").ok().and_then(|v| v.trim().parse::<i64>().ok()).filter(|v| *v > 0).unwrap_or(DEFAULT_MAX_CONCURRENT)
+}
+
 pub fn install(app: &Arc<App>) {
     let schedule = build(app);
     app.services.put(schedule);
@@ -327,4 +329,17 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub fn start(app: &Arc<App>) {
     timers::start(app.services.get::<Schedule>());
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn scheduled_commands_run_as_many_at_once_as_the_variable_says() {
+        std::env::set_var("TOPICS_SCHEDULE_MAX_COMMANDS", "9");
+        assert_eq!(max_commands(), 9);
+        std::env::remove_var("TOPICS_SCHEDULE_MAX_COMMANDS");
+        assert_eq!(max_commands(), DEFAULT_MAX_CONCURRENT);
+    }
 }

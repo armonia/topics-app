@@ -585,3 +585,22 @@ fn a_cron_job_runs_only_when_the_scheduler_confirms_it() {
     assert_eq!(cli.0.lock().unwrap()[1], "run --id x --json");
     assert_eq!(frames.lock().unwrap()[0]["type"], "cron:updated");
 }
+
+#[test]
+fn a_finished_run_of_a_job_is_copied_once() {
+    struct Cli;
+    impl CronCli for Cli {
+        fn call(&self, args: &[&str]) -> Result<String, CronCliError> {
+            Ok(match args {
+                ["list", ..] => r#"{"jobs":[{"id":"j","name":"nightly","state":{"lastRunAtMs":5}}]}"#.into(),
+                _ => r#"{"entries":[{"runAtMs":5,"ts":9,"status":"ok","output":"done"}]}"#.into(),
+            })
+        }
+    }
+    let (_path, db) = database("cron-sync");
+    assert!(matches!(crate::schedule::cron_cli::sync_cron_runs(&db, &Cli), Ok(Ok((1, 1)))));
+    // Nothing newer than what is stored: the job is not asked again.
+    assert!(matches!(crate::schedule::cron_cli::sync_cron_runs(&db, &Cli), Ok(Ok((0, 0)))));
+    let row: (String, String) = db.query_row("SELECT job_name, output FROM cron_runs", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(row, ("nightly".into(), "done".into()));
+}

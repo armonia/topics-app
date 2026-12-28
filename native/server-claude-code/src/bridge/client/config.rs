@@ -74,3 +74,39 @@ impl ClientConfig {
         config
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    const NAMES: [&str; 9] = [
+        "TOPICS_AI_BRIDGE_ACK_MS",
+        "TOPICS_AI_BRIDGE_SPAWN_ACK_MS",
+        "TOPICS_AI_BRIDGE_ATTACH_ACK_MS",
+        "TOPICS_AI_BRIDGE_WATCHDOG_MS",
+        "TOPICS_AI_BRIDGE_PONG_MS",
+        "TOPICS_AI_BRIDGE_MAX_ACK_MS",
+        "TOPICS_AI_BRIDGE_SPAWN_LATE_MS",
+        "TOPICS_AI_BRIDGE_STALL_TICK_MS",
+        "TOPICS_AI_BRIDGE_STALL_FORGIVE_MS",
+    ];
+
+    /// In a process of its own: the other tests build clients from the same environment.
+    #[test]
+    fn every_wait_of_the_bridge_is_read_from_its_variable() {
+        if std::env::var_os("BRIDGE_ENV_CHILD").is_none() {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["every_wait_of_the_bridge_is_read_from_its_variable", "--nocapture"]).env("BRIDGE_ENV_CHILD", "1");
+            for (at, name) in NAMES.iter().enumerate() {
+                child.env(name, (at + 1).to_string());
+            }
+            let done = child.output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout);
+            assert!(done.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let c = ClientConfig::new("/s".into(), "/d".into(), Launch { cmd: "d".into(), args: Vec::new() });
+        let read = [c.ack, c.spawn_ack, c.attach_ack, c.watchdog_every, c.pong_timeout, c.max_ack, c.spawn_late_ack, c.stall_tick, c.stall_forgiveness];
+        assert_eq!(read.map(|d| d.as_millis()), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+}

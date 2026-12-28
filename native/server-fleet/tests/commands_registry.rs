@@ -244,3 +244,34 @@ mod processes {
         assert!(!process_group_alive(started.pid));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_scheduled_command_is_told_its_job_and_run() {
+    let f = fixture("job-env");
+    let out = f.dir.join("told");
+    std::fs::create_dir_all(&f.dir).unwrap();
+    let script = format!("echo \"$TOPICS_JOB_ID $TOPICS_JOB_RUN_ID\" > {}", out.display());
+    let spec = JobCommandSpec { job_id: "job-7".into(), run_id: "run-9".into(), argv: vec!["/bin/sh".into(), "-c".into(), script], cwd: f.dir.to_string_lossy().into_owned(), timeout_sec: 30.0, ..Default::default() };
+    f.commands.start_job_command_process(spec).expect("the command starts");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::fs::read_to_string(&out).map_or(true, |text| text.is_empty()) {
+        assert!(Instant::now() < deadline, "the command wrote nothing");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "job-7 run-9");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_command_tells_the_windows_its_list_and_its_output() {
+    let f = fixture("frames");
+    std::fs::create_dir_all(&f.dir).unwrap();
+    f.commands.attach_router();
+    let spec = JobCommandSpec { job_id: "j".into(), run_id: "r".into(), argv: vec!["/bin/sh".into(), "-c".into(), "echo hello; sleep 2".into()], cwd: f.dir.to_string_lossy().into_owned(), timeout_sec: 30.0, ..Default::default() };
+    f.commands.start_job_command_process(spec).expect("the command starts");
+    let sent = |kind: &str| f.host.state().frames.iter().find(|frame| frame["type"] == kind).cloned();
+    wait_until(|| sent("scripts:updated").is_some() && sent("scripts:output").is_some());
+    assert!(sent("scripts:updated").unwrap()["scripts"].as_array().is_some_and(|list| !list.is_empty()));
+    assert!(sent("scripts:output").unwrap()["processId"].as_str().is_some_and(|id| !id.is_empty()));
+}

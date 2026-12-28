@@ -122,3 +122,15 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(Arc::new(NativeChatLocks::default()));
     app.services.put(Arc::new(TurnEnds::default()));
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_turn_that_opens_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("turn-state").await;
+        set_turn(&app, "topic:t", TurnSource::Route, true);
+        assert_eq!(heard.first("turn:state").await["sessionKey"], "topic:t");
+    }
+}

@@ -199,9 +199,14 @@ fn with_ended(seats: &mut [CloudSeat], memory: &CloudPaceMemory) {
     }
 }
 
+/// On unless `TOPICS_CLAUDE_CLOUD_ROTATION` is `0`.
+fn rotation_asked(env: &CloudEnv) -> bool {
+    env.var("TOPICS_CLAUDE_CLOUD_ROTATION").as_deref() != Some("0")
+}
+
 /// The rotation over the switcher accounts, when Bun runs one.
 fn rotation(env: &CloudEnv, base: &ApiBase, logins: &Arc<Logins>, brake: &Arc<Mutex<CloudPaceBrake>>, app: &Weak<App>, clock: &Clock) -> Option<Arc<CloudAccountRotation>> {
-    let on = env.var("TOPICS_CLAUDE_CLOUD_ROTATION").as_deref() != Some("0") && env.cloud_config_dirs().is_empty() && base.is_real();
+    let on = rotation_asked(env) && env.cloud_config_dirs().is_empty() && base.is_real();
     if !on || quiet("Claude cloud account rotation") {
         return None;
     }
@@ -659,5 +664,20 @@ mod tests {
         assert!(build_provider(&app, &ProviderConfig::new("codex")).is_err());
         // Nothing is on before the first read.
         assert!(!app.services.get::<CloudLane>().gate.enabled());
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_turns_the_account_rotation_off() {
+        let env = |value: Option<&'static str>| CloudEnv {
+            vars: Arc::new(move |name: &str| (name == "TOPICS_CLAUDE_CLOUD_ROTATION").then(|| value.map(str::to_string)).flatten()),
+            home: "/h".into(),
+            macos: false,
+        };
+        assert!(rotation_asked(&env(None)) && !rotation_asked(&env(Some("0"))));
     }
 }

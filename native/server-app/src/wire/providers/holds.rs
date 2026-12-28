@@ -223,3 +223,16 @@ mod tests {
         assert!(!held(&app), "the engine has a free account");
     }
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reading_of_the_plan_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("plan-usage").await;
+        start(&app);
+        app.services.get::<ProviderHolds>().record_plan_usage(None, None, 5.0);
+        assert_eq!(heard.first("provider:usage").await["observedAtMs"], 5.0);
+    }
+}

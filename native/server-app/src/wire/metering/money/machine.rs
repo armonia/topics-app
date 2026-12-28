@@ -363,9 +363,12 @@ fn start_sweep(money: Arc<MoneyServices>, ctx: Ctx, sweep: Arc<QuotaSweep>) {
     });
 }
 
+fn resume_asked() -> bool {
+    std::env::var("TOPICS_RESUME_EXTERNAL_LIMITS").is_ok_and(|v| v == "1")
+}
+
 fn start_resume(app: &Arc<App>) {
-    let asked = std::env::var("TOPICS_RESUME_EXTERNAL_LIMITS").is_ok_and(|v| v == "1");
-    if !asked || e2e() {
+    if !resume_asked() || e2e() {
         return;
     }
     // Without the sessions Topics runs itself, one of them would be resumed twice.
@@ -410,4 +413,18 @@ pub fn start(app: &Arc<App>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn outside_sessions_are_resumed_only_when_the_variable_asks() {
+        std::env::remove_var("TOPICS_RESUME_EXTERNAL_LIMITS");
+        assert!(!resume_asked());
+        std::env::set_var("TOPICS_RESUME_EXTERNAL_LIMITS", "1");
+        assert!(resume_asked());
+        std::env::remove_var("TOPICS_RESUME_EXTERNAL_LIMITS");
+    }
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use topics_server_capacity::api::{parse_vm_stat, SYSCTL_BIN, VM_STAT_BIN};
-use topics_server_core::js;
+use topics_server_core::{js, Db};
 use topics_server_fleet::machine::security::PROBE_TIMEOUT;
 use topics_server_fleet::machine::settings::parse_machine_health_settings;
 use topics_server_fleet::machine::host;
@@ -74,6 +74,11 @@ impl MemoryReadPorts for Readings {
     }
 }
 
+/// How many days of readings the settings ask to keep; 0 keeps none.
+fn history_days(db: &Db) -> u32 {
+    parse_machine_health_settings(ports::setting(db, "machine_health_json").as_deref()).history_days
+}
+
 /// Every five minutes; with the setting off a round reads the setting and returns.
 pub fn start(m: &Arc<Machines>, first: Duration) {
     let history = Arc::new(MemoryHistory::new(memory_history_path(&m.app_data_dir)));
@@ -85,12 +90,29 @@ pub fn start(m: &Arc<Machines>, first: Duration) {
             beat.tick().await;
             let (history, db, runtime) = (history.clone(), db.clone(), tokio::runtime::Handle::current());
             let round = tokio::task::spawn_blocking(move || {
-                let days = parse_machine_health_settings(ports::setting(&db, "machine_health_json").as_deref()).history_days;
-                history.tick(f64::from(days), || read_memory(&Readings(runtime)), js::now_ms());
+                history.tick(f64::from(history_days(&db)), || read_memory(&Readings(runtime)), js::now_ms());
             });
             if let Err(error) = round.await {
                 eprintln!("[memory-history] round stopped: {error}");
             }
         }
     });
+}
+
+#[cfg(test)]
+mod setting_tests {
+    use super::*;
+
+    #[test]
+    fn the_history_keeps_the_days_the_settings_ask() {
+        let path = std::env::temp_dir().join(format!("memory-settings-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let raw = topics_server_core::rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, machine_health_json TEXT); INSERT INTO app_settings VALUES (1, NULL);").unwrap();
+        let db = Db::new(Some(path.clone()), []);
+        let unset = history_days(&db);
+        raw.execute("UPDATE app_settings SET machine_health_json = ?1", [r#"{"historyDays":3}"#]).unwrap();
+        assert_eq!((history_days(&db), unset != 3), (3, true));
+        let _ = std::fs::remove_file(path);
+    }
 }

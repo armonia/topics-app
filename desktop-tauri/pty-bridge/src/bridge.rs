@@ -987,6 +987,7 @@ fn spawn_orphan_monitor(shared: Arc<Shared>, initial_ppid: i32, parent_pid: Opti
     thread::spawn(move || {
         let grace = window_from_env("TOPICS_PTY_BRIDGE_ORPHAN_GRACE_MS", DEFAULT_ORPHAN_GRACE);
         let tick = (grace / 2).clamp(Duration::from_millis(200), Duration::from_secs(5));
+        let tick = window_from_env("TOPICS_PTY_BRIDGE_MONITOR_TICK_MS", tick);
         // A PROBE IS NOT A SERVER. check_existing_bridge() of every bridge that tries
         // to be born connects here, waits for a pong and closes: about a second. The
         // monitor used to clear the deadline on ANY connection, so anything that kept

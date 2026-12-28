@@ -337,3 +337,13 @@ async fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does() {
     assert!(app.services.find::<timers::Armed>().is_some());
     assert!(dir.join("server-env.json").is_file());
 }
+
+#[tokio::test]
+async fn a_cleanup_keeps_the_quarantine_the_settings_ask() {
+    let at = Scratch::new("quarantine");
+    let app = app(&at);
+    let days = |app: &Arc<App>| super::host::Neighbours::new(app).gc_settings().quarantine_days;
+    let unset = days(&app);
+    sql(&app, "INSERT OR IGNORE INTO app_settings (id, updated_at) VALUES (1, ''); UPDATE app_settings SET worktree_quarantine_days = 3;");
+    assert_eq!((days(&app), unset != 3), (3, true));
+}

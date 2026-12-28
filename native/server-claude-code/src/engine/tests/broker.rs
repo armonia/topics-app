@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::harness::*;
 use crate::turn::persistent_process::Lag;
+use topics_server_core::rusqlite::Connection;
 
 fn ask() -> Value {
     tool_use("toolu_boot", "mcp__topics__ask_user_question", json!({ "questions": [{ "question": "Go on?" }] }))
@@ -498,4 +499,37 @@ async fn a_wakes_row_keeps_its_own_turn() {
     let t = Tape::new();
     assert_eq!(reattach(&h, "w", &t, Some("wake-1")).await, Reattach::Completed);
     assert_eq!((t.text().as_str(), t.done().as_deref()), ("W1", Some("W1-FINAL")));
+}
+
+/// The card id, the delegation nudge and the skill listing of a dispatched
+/// spawn, each with the variable that changes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dispatched_spawn_is_given_its_card_and_obeys_the_variables() {
+    let h = H::new();
+    *lock(&h.host.card) = Some("card-7".into());
+    *lock(&h.host.delegation_hook) = Some("/hooks/delegate.sh".into());
+    let spawned = |n: usize| {
+        let (h, key) = (&h, format!("card-{n}"));
+        async move {
+            let db = Connection::open(&h.db).unwrap();
+            db.execute("INSERT INTO topics (session_key) VALUES (?1)", [&key]).unwrap();
+            let tape = Tape::new();
+            let send = h.send(&key, "go", &tape);
+            h.wrote(&key, 1).await;
+            h.abort(&key, AbortReason::User).await;
+            drop(send);
+            let opts = lock(&h.broker.0).opened[n].clone();
+            (opts.env.get("TOPICS_CARD_ID").cloned(), opts.args.join(" "))
+        }
+    };
+    let (card, args) = spawned(0).await;
+    assert_eq!(card.as_deref(), Some("card-7"));
+    assert!(args.contains("/hooks/delegate.sh") && args.contains("skillListingMaxDescChars"), "{args}");
+
+    std::env::set_var("TOPICS_DELEGATION_NUDGE", "off");
+    std::env::set_var("TOPICS_SKILL_LISTING", "full");
+    let (_, args) = spawned(1).await;
+    std::env::remove_var("TOPICS_DELEGATION_NUDGE");
+    std::env::remove_var("TOPICS_SKILL_LISTING");
+    assert!(!args.contains("/hooks/delegate.sh") && !args.contains("skillListingMaxDescChars"), "{args}");
 }

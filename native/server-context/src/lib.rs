@@ -197,3 +197,14 @@ impl State {
         }
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn extra_documents_are_named_by_the_variable() {
+        let env = |name: &str| (name == "TOPICS_DOCS_EXTRA_PATHS").then(|| "/a.md:/b".to_string());
+        assert_eq!(Paths::resolve("/h".into(), "/h/data".into(), env).docs_extra, "/a.md:/b");
+    }
+}

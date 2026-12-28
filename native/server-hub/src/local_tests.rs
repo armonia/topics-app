@@ -12,6 +12,7 @@ struct Fake {
     focused: Mutex<Vec<String>>,
     cards: Mutex<usize>,
     revoked: Mutex<bool>,
+    bundle: Mutex<Option<String>>,
 }
 
 fn stream_frame(topic: &str) -> Value {
@@ -26,7 +27,7 @@ impl World for Fake {
         vec![]
     }
     fn bundle_rev(&self) -> Option<String> {
-        None
+        lock(&self.bundle).clone()
     }
     fn state(&self) -> Vec<Value> {
         vec![json!({ "type": "ui-state:init", "data": {}, "meta": {} })]
@@ -178,6 +179,13 @@ async fn a_window_is_greeted_and_a_guest_gets_only_the_handshake_and_what_it_was
     let frames = guest.drain().await;
     assert_eq!(types(&frames), ["welcome", "stream:catchup"]);
     assert_eq!(frames[1]["topicId"], "shared");
+
+    // A server that serves a built client says which build, a guest's window too.
+    *lock(&world.bundle) = Some("rev-7".into());
+    for mut peer in [Peer::owner(&hub).await, Peer::guest(&hub).await] {
+        let frames = peer.drain().await;
+        assert_eq!(frames.iter().find(|f| f["type"] == "ui:bundle-rev").map(|f| f["rev"].clone()), Some(json!("rev-7")));
+    }
 }
 
 /// Bun counts a window in the step that answers its upgrade: a frame sent right after is not lost.
@@ -215,6 +223,18 @@ async fn typing_drag_and_presence_reach_the_others_and_a_guest_reaches_nobody() 
     let got = b.drain().await;
     assert_eq!(types(&got), ["typing", "drag:start"]);
     assert_eq!(got[0]["clientId"], a.id.as_str());
+    assert!(guest.drain().await.is_empty());
+
+    a.send(json!({ "type": "drag:end", "topicId": "t", "windowId": "w-a" })).await;
+    assert!(a.drain().await.is_empty());
+    assert_eq!(types(&b.drain().await), ["drag:end"]);
+    // A drop is told to every window, the one that dropped included.
+    b.send(json!({ "type": "drag:drop", "topicId": "t", "windowId": "w-b", "sourceWindowId": "w-a" })).await;
+    for peer in [&mut a, &mut b] {
+        let got = peer.drain().await;
+        assert_eq!(types(&got), ["drag:accepted"]);
+        assert_eq!((got[0]["targetWindowId"].as_str(), got[0]["sourceWindowId"].as_str()), (Some("w-b"), Some("w-a")));
+    }
     assert!(guest.drain().await.is_empty());
 
     guest.send(json!({ "type": "typing", "topicId": "t", "text": "no" })).await;

@@ -12,7 +12,9 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    sotto). Serve una corsa «Rust server» con verdi, per la macchina che rilascia, il suo build, i test
    su Linux e i due contratti: finché manca una release con chiave nuova resta in attesa, e il registro
    dice quale job manca. Il rilascio verso la cartella di produzione delle impostazioni
-   (`releaseToProduction`, senza release mode) in Rust è solo una riga di log.
+   (`releaseToProduction`, senza release mode) è portato il 28/12 (`wire/system_around/jobs/release.rs`),
+   con due differenze da Bun: la build non prende un posto pesante e il riavvio aspetta che non ci siano
+   turni in corso.
 2. **Nessuna foto e nessuna prova visiva, per nessuna card** (D20), non solo per i rami dei nodi: il
    server Rust non ha il motore che scatta. `wire/review.rs` rifiuta ogni scatto (`CAPTURE`, sia per le
    anteprime sia per la prova), quindi a server Rust acceso una card che tocca un `.tsx` va in review senza

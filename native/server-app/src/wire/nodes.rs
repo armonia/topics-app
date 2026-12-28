@@ -185,16 +185,60 @@ pub(crate) fn test_app(name: &str) -> Arc<App> {
     test_app_in(dir)
 }
 
+/// The frames a test server sent to its windows.
+#[cfg(test)]
+pub(crate) struct Heard(std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>);
+
+#[cfg(test)]
+impl Heard {
+    /// The first frame of this type, waiting for it: frames leave from a task of their own.
+    pub(crate) async fn first(&self, kind: &str) -> serde_json::Value {
+        for _ in 0..500 {
+            if let Some(frame) = self.0.lock().unwrap().iter().find(|f| f["type"] == kind) {
+                return frame.clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("no {kind} frame: {:?}", self.0.lock().unwrap());
+    }
+}
+
+/// [`test_app`] with what it publishes kept.
+#[cfg(test)]
+pub(crate) async fn heard_app(name: &str) -> (Arc<App>, Heard) {
+    let frames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = frames.clone();
+    let door = axum::Router::new().route(
+        "/__front/publish",
+        axum::routing::post(move |axum::Json(frame): axum::Json<serde_json::Value>| async move {
+            kept.lock().unwrap().push(frame);
+            axum::Json(serde_json::json!({}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
+    let port = listener.local_addr().expect("address").port();
+    tokio::spawn(async move { axum::serve(listener, door).await });
+    let dir = std::env::temp_dir().join(format!("wire-heard-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    (test_app_heard_on(dir, port), Heard(frames))
+}
+
 /// A server on the database `dir` holds: over the one of another server, its restart.
 #[cfg(test)]
 pub(crate) fn test_app_in(dir: std::path::PathBuf) -> Arc<App> {
+    test_app_heard_on(dir, 1)
+}
+
+#[cfg(test)]
+fn test_app_heard_on(dir: std::path::PathBuf, port: u16) -> Arc<App> {
     use topics_server_core::{Bun, Db, Events, SOLE_WRITER};
     use topics_server_db::{Database, MigrationSource, OpenOptions};
     let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
     let database = Database::open(&options, &SystemEnv).expect("schema");
     let path = database.opened().path.clone();
     database.close(&SystemEnv).expect("close");
-    let bun = Bun::new(1, "test");
+    let bun = Bun::new(port, "test");
     let ctx = Ctx {
         db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
         home: dir.clone(),

@@ -75,3 +75,14 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_child_keeps_the_cache_folder() {
+        let source = |name: &str| (name == "XDG_CACHE_HOME").then(|| "/c".to_string());
+        assert_eq!(agent_base_env(&source)["XDG_CACHE_HOME"], "/c");
+    }
+}

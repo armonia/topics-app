@@ -163,6 +163,132 @@ pub fn relative_to_checkout(prompt: &str, cwd: &str, home: &str) -> String {
     out
 }
 
+/// One place a mandate cites a path of the parent's checkout: as written, and what it may
+/// name relative to the checkout ("" = the checkout itself), with and without what trails it.
+#[derive(Debug, PartialEq)]
+pub struct Mention {
+    pub written: String,
+    pub candidates: Vec<String>,
+}
+
+/// The absolute form and, under the home folder, `~`, `$HOME` and `${HOME}`.
+fn checkout_forms(cwd: &str, home: &str) -> Vec<String> {
+    let root = cwd.trim_end_matches('/');
+    if root.is_empty() {
+        return Vec::new();
+    }
+    let mut forms = vec![root.to_string()];
+    if let Some(tail) = Some(root).filter(|_| !home.is_empty()).and_then(|r| r.strip_prefix(home)).filter(|r| r.starts_with('/')) {
+        forms.extend(["~", "$HOME", "${HOME}"].map(|h| format!("{h}{tail}")));
+    }
+    forms
+}
+
+/// `checkoutMentions`.
+pub fn checkout_mentions(prompt: &str, cwd: &str, home: &str) -> Vec<Mention> {
+    static TRAILER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:(?-u::\d+)|#L(?-u:\d)+(?:-L?(?-u:\d)+)?|[.,;:!?)\]}*])+$").expect("static pattern"));
+    let forms = checkout_forms(cwd, home);
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < prompt.len() {
+        // The leftmost form; at the same place, the first one listed.
+        let Some((at, form)) = forms.iter().filter_map(|f| prompt[from..].find(f.as_str()).map(|at| (from + at, f))).min_by_key(|(at, _)| *at) else { break };
+        let before = prompt[..at].chars().next_back();
+        let mut after = prompt[at + form.len()..].chars();
+        let next = after.next();
+        // Not the tail of a longer path, and not `<cwd>-old` nor `<cwd>.bak`.
+        let tail_of_path = before.is_some_and(|c| word(c) || ".~}/-".contains(c));
+        let longer_name = next.is_some_and(|c| word(c) || c == '-' || (c == '.' && after.next().is_some_and(|d| word(d) || d == '-')));
+        if tail_of_path || longer_name {
+            from = at + prompt[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        let mut end = at + form.len();
+        if next == Some('/') {
+            let stop = |c: char| c.is_whitespace() || "`'\"<>|".contains(c);
+            end += prompt[end..].find(stop).unwrap_or(prompt.len() - end);
+        }
+        let written = &prompt[at..end];
+        let tail = prompt[at + form.len()..end].get(1..).unwrap_or_default().to_string();
+        let bare = TRAILER.replace(&tail, "").into_owned();
+        let mut candidates = vec![tail];
+        if candidates[0] != bare {
+            candidates.push(bare);
+        }
+        out.push(Mention { written: TRAILER.replace(written, "").into_owned(), candidates });
+        from = end;
+    }
+    out
+}
+
+/// `git -C <cwd> <args>`: the exit code and stdout.
+pub type CheckoutGit<'a> = &'a dyn Fn(&str, &[&str]) -> (i32, String);
+
+/// `posix.normalize` of a path relative to the checkout.
+fn normal(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|p| *p != "..") => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() { ".".into() } else { parts.join("/") }
+}
+
+fn in_node_copy(git: CheckoutGit, cwd: &str, rel: &str, isolated_base: Option<&str>) -> bool {
+    let tree = isolated_base.map_or_else(|| "HEAD".to_string(), |b| format!("refs/remotes/origin/{b}"));
+    let (code, listed) = git(cwd, &["--literal-pathspecs", "ls-tree", &tree, "--", rel]);
+    let committed = code == 0 && !listed.trim().is_empty();
+    if isolated_base.is_some() || committed {
+        return committed;
+    }
+    // Not committed yet: the snapshot takes it unless git ignores it. A nested repo lists
+    // as its folder, never as the file inside it, which the snapshot does not carry.
+    let (code, listed) = git(cwd, &["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel]);
+    let inside = format!("{rel}/");
+    if code != 0 || !listed.split('\0').any(|f| f == rel || f.starts_with(&inside)) {
+        return false;
+    }
+    // A force-added ignored file is in the parent's index but not in the snapshot's.
+    git(cwd, &["check-ignore", "--no-index", "-q", "--", rel]).0 == 1
+}
+
+fn carried(git: CheckoutGit, cwd: &str, path: &str, isolated_base: Option<&str>) -> bool {
+    let rel = normal(path);
+    if rel == "." {
+        return true;
+    }
+    if rel == ".." || rel.starts_with("../") || rel.split('/').any(|p| p == ".git") {
+        return false;
+    }
+    if isolated_base.is_some() {
+        return in_node_copy(git, cwd, &rel, isolated_base);
+    }
+    // A link is only as good as what it points at.
+    let (Ok(root), Ok(real)) = (std::fs::canonicalize(cwd), std::fs::canonicalize(std::path::Path::new(cwd).join(&rel))) else { return false };
+    let Ok(target) = real.strip_prefix(&root) else { return false };
+    let target = target.to_string_lossy().replace('\\', "/");
+    in_node_copy(git, cwd, &rel, None) && (target == rel || target.is_empty() || in_node_copy(git, cwd, &target, None))
+}
+
+/// The first path of the checkout the mandate cites that the node's copy would not have
+/// (`uncarriedMention`): a gitignored file, one outside git, one not on origin's branch.
+pub fn uncarried_mention(git: CheckoutGit, prompt: &str, cwd: &str, home: &str, isolated_base: Option<&str>) -> Option<String> {
+    let mentions = checkout_mentions(prompt, cwd, home);
+    let first = mentions.first()?;
+    // The node's checkout is the repo's root: from a subfolder a relative path would point elsewhere.
+    let (code, prefix) = git(cwd, &["rev-parse", "--show-prefix"]);
+    if code != 0 || !prefix.trim().is_empty() {
+        return Some(first.written.clone());
+    }
+    mentions.into_iter().find(|m| !m.candidates.iter().any(|path| carried(git, cwd, path, isolated_base))).map(|m| m.written)
+}
+
 /// The port or the folder of this machine a mandate names, when only the MANDATE is asked:
 /// the case of a child this machine cannot start now (SUBAGENT-42), where its working
 /// directory no longer matters because the node gets a copy of it. Apps of this machine
@@ -257,5 +383,31 @@ mod tests {
         assert!(!decide_remote_spawn(&request("gh", Some("node"))).remote);
         let kept = decide_remote_spawn(&request("jarvis", None));
         assert!(!kept.remote && kept.reason.ends_with("keeps it here (the prompt says \"WhatsApp\")"), "{}", kept.reason);
+    }
+
+    #[test]
+    fn a_file_the_node_copy_would_not_have_keeps_the_child_here() {
+        let dir = std::env::temp_dir().join(format!("topics-carried-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let cwd = dir.to_string_lossy().into_owned();
+        let git = |at: &str, args: &[&str]| {
+            let out = std::process::Command::new("git").arg("-C").arg(at).args(["-c", "user.email=a@b", "-c", "user.name=a"]).args(args).output().unwrap();
+            (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        for (name, text) in [(".gitignore", "secret.env\n"), ("kept.rs", "x"), ("secret.env", "y"), ("sub/a.txt", "z")] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        git(&cwd, &["init", "-q"]);
+        git(&cwd, &["add", "kept.rs", ".gitignore"]);
+        git(&cwd, &["commit", "-qm", "one"]);
+        let ask = |prompt: String| uncarried_mention(&git, &prompt, &cwd, "", None);
+        assert_eq!(ask(format!("read {cwd}/kept.rs:12, then {cwd}/sub/a.txt.")), None);
+        assert_eq!(ask(format!("work in {cwd}. Then stop")), None);
+        assert_eq!(ask(format!("read `{cwd}/secret.env`")), Some(format!("{cwd}/secret.env")));
+        assert_eq!(ask(format!("read {cwd}/missing.rs")), Some(format!("{cwd}/missing.rs")));
+        assert_eq!(ask(format!("look at {cwd}-old/secret.env and /backup{cwd}/secret.env")), None);
+        let sub = format!("{cwd}/sub");
+        assert_eq!(uncarried_mention(&git, &format!("read {sub}/a.txt"), &sub, "", None), Some(format!("{sub}/a.txt")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

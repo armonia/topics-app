@@ -113,9 +113,15 @@ pub(crate) fn queued_frame(session_key: &str, queued: bool) -> Value {
     json!({ "type": "turn:queued", "sessionKey": session_key, "queued": queued, "machine": machine_noun() })
 }
 
-pub(super) fn install(app: &Arc<App>) {
+/// The ceiling asked for, and whether there is none.
+fn ceiling_asked() -> (Option<String>, bool) {
     let asked = std::env::var("TOPICS_MAX_ACTIVE_TURNS").ok();
     let off = asked.as_deref().is_some_and(|v| v.trim() == "0") || std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1");
+    (asked, off)
+}
+
+pub(super) fn install(app: &Arc<App>) {
+    let (asked, off) = ceiling_asked();
     let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     let ceiling = (!off).then(|| {
         let cores = machine_cores();
@@ -412,5 +418,34 @@ mod tests {
         rig.park(goal_nudge(&goal));
         rig.app.ctx.db.write(move |db| Ok(close_goal(db, &goal, "abandoned", 1).map(drop).expect("close"))).await.expect("write");
         assert_eq!(rig.free().await, Vec::<Value>::new());
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_sets_the_ceiling_and_zero_removes_it() {
+        std::env::set_var("TOPICS_MAX_ACTIVE_TURNS", "7");
+        let (asked, off) = ceiling_asked();
+        assert_eq!((turn_ceiling_defaults(1, asked.as_deref()).max_active, off), (7, false));
+        std::env::set_var("TOPICS_MAX_ACTIVE_TURNS", "0");
+        assert!(ceiling_asked().1);
+        std::env::remove_var("TOPICS_MAX_ACTIVE_TURNS");
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_turn_waiting_for_its_place_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("queued").await;
+        let host = Host { app: Arc::downgrade(&app), cores: 4, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        host.on_queued("topic:t", true);
+        let frame = heard.first("turn:queued").await;
+        assert_eq!((frame["sessionKey"].as_str(), frame["queued"].as_bool()), (Some("topic:t"), Some(true)));
     }
 }

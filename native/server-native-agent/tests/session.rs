@@ -323,3 +323,15 @@ async fn the_wired_engine_runs_what_the_guards_allow() {
     assert!(results[0][1].as_str().is_some_and(|read| read.contains("PLAIN")), "{results:?}");
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+#[tokio::test]
+async fn an_idle_session_leaves_after_the_minutes_of_the_variable() {
+    for (vars, gone) in [(&[("TOPICS_NATIVE_SESSION_TTL_MIN", "1")][..], 1), (&[][..], 0)] {
+        let w = World::with(vars);
+        w.broker.answer_with(vec![answer("ok")]);
+        let provider = w.provider();
+        assert!(provider.send_chat("topic:t1", "hi", Heard::new(), SendOptions::default()).await);
+        let in_two_minutes = topics_server_core::js::now_ms() + 120_000;
+        assert_eq!(provider.sweep_idle_sessions(in_two_minutes), gone, "{vars:?}");
+    }
+}

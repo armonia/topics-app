@@ -197,7 +197,7 @@ fn detection_pass(app: &App, fleet: &Fleet, ghost_probed_at: &mut i64) -> bool {
     let worktrees = std::env::var_os("TOPICS_WORKTREES_DIR").map_or_else(|| dirs::topics_home().join("worktrees"), Into::into);
     if !sessions.is_empty() && fleet.commands.has_ghost_candidates(&worktrees) && js::now_ms() - *ghost_probed_at >= GHOST_CWD_PROBE_MIN_INTERVAL_MS {
         *ghost_probed_at = js::now_ms();
-        ghosts = fleet.commands.reap_ghost_scripts(&worktrees, std::env::var("TOPICS_GHOST_REAP").is_ok_and(|v| v == "1"), &probes);
+        ghosts = fleet.commands.reap_ghost_scripts(&worktrees, ghost_reap_armed(), &probes);
     }
     let found = fleet.commands.detect_servers(&sessions, &dirs::home(), app.port, interested, &probes);
     changed |= found || ghosts;
@@ -338,13 +338,23 @@ impl ports::Census for CensusPorts {
     }
 }
 
+/// Ghost scripts are only reported until this is set.
+fn ghost_reap_armed() -> bool {
+    std::env::var("TOPICS_GHOST_REAP").is_ok_and(|v| v == "1")
+}
+
+/// On unless the variable says `0`.
+fn orphan_park_enabled() -> bool {
+    std::env::var("TOPICS_ORPHAN_PARK").unwrap_or_else(|_| "1".into()).trim() != "0"
+}
+
 fn census(app: Arc<App>) {
     tokio::spawn(async move {
         let Some(terminals) = terminals::find(&app) else {
             eprintln!("[orphan-census] not wired: terminals::TerminalsHandle; the census is off");
             return;
         };
-        let enabled = std::env::var("TOPICS_ORPHAN_PARK").unwrap_or_else(|_| "1".into()).trim() != "0";
+        let enabled = orphan_park_enabled();
         let mut runner = machine::OrphanCensusRunner::new(CensusPorts { db: app.ctx.db.clone(), terminals }, enabled);
         let mut every = tokio::time::interval_at(tokio::time::Instant::now() + CENSUS_FIRST, CENSUS_EVERY);
         loop {
@@ -410,3 +420,19 @@ fn reaper(app: Arc<App>, fleet: Arc<Fleet>) {
     drop(machine::start_process_reaper(Arc::new(facts), topics_server_fleet::wiring::Processes));
 }
 
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variables_arm_the_ghost_reaper_and_stop_the_census() {
+        std::env::remove_var("TOPICS_GHOST_REAP");
+        std::env::remove_var("TOPICS_ORPHAN_PARK");
+        assert!(!ghost_reap_armed() && orphan_park_enabled());
+        std::env::set_var("TOPICS_GHOST_REAP", "1");
+        std::env::set_var("TOPICS_ORPHAN_PARK", " 0 ");
+        assert!(ghost_reap_armed() && !orphan_park_enabled());
+        std::env::remove_var("TOPICS_GHOST_REAP");
+        std::env::remove_var("TOPICS_ORPHAN_PARK");
+    }
+}

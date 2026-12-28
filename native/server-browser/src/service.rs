@@ -85,6 +85,29 @@ impl EngineConfig {
     }
 }
 
+/// How many of the pages used lately boot re-opens (`restoreAllContexts`):
+/// `TOPICS_BROWSER_RESTORE_MAX`, none unless asked, since every page otherwise
+/// comes back on its first use and a warm one keeps Chromium up.
+pub fn restore_cap(env: impl Fn(&str) -> Option<String>) -> usize {
+    let asked = env("TOPICS_BROWSER_RESTORE_MAX").and_then(|v| v.trim().parse::<f64>().ok());
+    asked.filter(|n| n.is_finite() && *n > 0.0).map_or(0, |n| n as usize)
+}
+
+const RESTORE_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The newest `cap` of these contexts that saved a page in the last week.
+pub fn contexts_to_warm(store: &StateStore, rows: Vec<(String, Option<Viewport>)>, cap: usize, now_ms: i64) -> Vec<(String, Option<Viewport>)> {
+    let mut used: Vec<(i64, String, Option<Viewport>)> = rows
+        .into_iter()
+        .filter_map(|(id, viewport)| {
+            let (_, at) = store.last_url_entry(&id)?;
+            (at == 0 || now_ms - at <= RESTORE_MAX_AGE_MS).then_some((at, id, viewport))
+        })
+        .collect();
+    used.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+    used.into_iter().take(cap).map(|(_, id, viewport)| (id, viewport)).collect()
+}
+
 /// 19222 in production; a server on another port gets its own.
 pub fn default_cdp_port(env: impl Fn(&str) -> Option<String>) -> u16 {
     if let Some(p) = env("TOPICS_CDP_PORT").and_then(|v| v.parse::<u16>().ok()).filter(|p| *p > 0) {
@@ -1886,6 +1909,7 @@ mod tests {
         let env = |port: &'static str| move |k: &str| (k == "BUN_PORT").then(|| port.to_owned());
         assert_eq!(default_cdp_port(env("13334")), 19334);
         assert_eq!(default_cdp_port(env("3333")), 19222);
+        assert_eq!(default_cdp_port(|k| (k == "TOPICS_CDP_PORT").then(|| "4567".to_owned())), 4567);
         assert_eq!(clamp_dsf(Some(3.0)), 2.0);
         assert_eq!(clamp_dsf(None), 1.0);
     }
@@ -1893,5 +1917,28 @@ mod tests {
     #[test]
     fn page_text_is_tidied_like_bun() {
         assert_eq!(tidy("  a \t\nb\n\n\n\nc  "), "a\nb\n\nc");
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn boot_warms_as_many_recent_pages_as_the_variable_says() {
+        assert_eq!(restore_cap(|_| None), 0);
+        assert_eq!(restore_cap(|k| (k == "TOPICS_BROWSER_RESTORE_MAX").then(|| "1".into())), 1);
+        let dir = std::env::temp_dir().join(format!("warm-{}", std::process::id()));
+        let store = StateStore::new(dir.clone());
+        store.save_last_url("old", "https://old.example/");
+        std::thread::sleep(Duration::from_millis(1100));
+        store.save_last_url("new", "https://new.example/");
+        let rows = || ["old", "never", "new"].map(|id| (id.to_string(), None)).to_vec();
+        let now = topics_server_core::js::now_ms() as i64;
+        let ids = |cap, at| contexts_to_warm(&store, rows(), cap, at).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(1, now), ["new"]);
+        assert_eq!(ids(5, now), ["new", "old"]);
+        assert!(ids(5, now + RESTORE_MAX_AGE_MS + 5000).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

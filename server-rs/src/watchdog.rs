@@ -245,4 +245,26 @@ mod tests {
         assert!(again.is_some());
         assert_eq!(alert_for(&[], Some(&memory), 0).0.as_deref(), Some("Primary is healthy again"));
     }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_variables_of_the_unit_are_taken_and_its_socket_is_pinged() {
+        let path = std::env::temp_dir().join(format!("topics-watchdog-env-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let server = std::os::unix::net::UnixDatagram::bind(&path).unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        std::env::set_var("NOTIFY_SOCKET", &path);
+        std::env::set_var("WATCHDOG_USEC", "30000000");
+        std::env::set_var("WATCHDOG_PID", "1");
+        let mut watchdog = ServiceWatchdog::from_env();
+        for name in ["NOTIFY_SOCKET", "WATCHDOG_USEC", "WATCHDOG_PID"] {
+            assert!(std::env::var_os(name).is_none(), "{name} is still there for the children");
+        }
+        watchdog.arm();
+        let mut buffer = [0u8; 64];
+        let read = server.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..read], b"WATCHDOG_USEC=30000000");
+        watchdog.disarm();
+        let _ = std::fs::remove_file(path);
+    }
 }

@@ -282,6 +282,17 @@ mod tests {
     }
 
     #[test]
+    fn the_restart_is_skipped_when_the_variable_asks() {
+        let env = env("no-restart");
+        std::env::set_var("AGENT_CONFIG_NO_RESTART", "1");
+        assert_eq!(reload(&env), "skipped");
+        // A turn in flight still comes first.
+        std::fs::write(env.channels_home.join("inflight.json"), "[1]").unwrap();
+        assert_eq!(reload(&env), "pending");
+        std::env::remove_var("AGENT_CONFIG_NO_RESTART");
+    }
+
+    #[test]
     fn a_job_is_paused_with_a_backup_and_a_bad_edit_writes_nothing() {
         let env = env("job");
         let file = env.channels_home.join("jobs.json");

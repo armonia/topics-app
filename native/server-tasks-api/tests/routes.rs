@@ -275,3 +275,35 @@ fn a_discarded_attempt_stops_what_its_chat_left_running() {
     reap_attempt_workspace(&Forward { call, db: Db::new(None, []) }, &json!({ "topicId": "t1" }));
     assert_eq!(*stopped.lock().unwrap(), ["topic:t1"]);
 }
+
+/// The switches of a board and of the machine are told to every window.
+#[test]
+fn a_change_of_the_board_switches_is_told_to_the_windows() {
+    let frames = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let told = frames.clone();
+    let call = move |name: &str, args: Vec<Value>| -> Answer {
+        if name == "broadcast" {
+            told.lock().unwrap().push(args[0].clone());
+        }
+        Ok(match name {
+            "is_verified_person" | "host_has" => json!(true),
+            "svc_set_global_auto_dispatch" => args[0].clone(),
+            "svc_update_board_settings" => json!({ "autoDispatch": true }),
+            "has_dispatch_default_patch" => json!(false),
+            _ => json!({}),
+        })
+    };
+    let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+    let patch = |path: &str, body: &str| {
+        frames.lock().unwrap().clear();
+        let request = Request { method: "PATCH".into(), path: path.into(), body: body.as_bytes().to_vec(), ..Request::default() };
+        let status = api.handle(&request).unwrap().reply.status;
+        assert_eq!(status, 200, "{path}");
+        frames.lock().unwrap().clone()
+    };
+    let global = patch("/api/all-boards/settings", r#"{"autoDispatch":true,"maxAgents":3}"#);
+    assert_eq!((global[0]["type"].as_str(), global[0]["autoDispatch"].as_bool()), (Some("board:dispatch"), Some(true)));
+    assert_eq!(global[1]["type"], "board:global-cap");
+    let board = patch("/api/boards/p/settings", r#"{"autoDispatch":true}"#);
+    assert_eq!((board[0]["type"].as_str(), board[0]["projectId"].as_str()), (Some("board:settings"), Some("p")));
+}

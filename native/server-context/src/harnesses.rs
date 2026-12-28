@@ -287,6 +287,10 @@ fn env_dir(name: &str, fallback: PathBuf) -> PathBuf {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or(fallback)
 }
 
+fn jcode_home(home: &Path) -> PathBuf {
+    env_dir("JCODE_HOME", home.join(".jcode"))
+}
+
 fn recent_of(s: &Value) -> Value {
     json!({ "session": s["session"], "at": s["at"], "total": s["total"], "estimated": s["estimated"], "cwd": s["cwd"] })
 }
@@ -324,7 +328,7 @@ pub(crate) fn response<H: Host>(host: &H, harness: &str, session: Option<&str>) 
             missing = lacks(if files.is_empty() { "no-session" } else { "no-request" }, "run a Codex session; its rollout records the instructions");
         }
     } else {
-        match latest_jcode(&env_dir("JCODE_HOME", home.join(".jcode"))) {
+        match latest_jcode(&jcode_home(&home)) {
             (Some(s), _) => {
                 recent.push(recent_of(&s));
                 latest = Some(s);
@@ -346,4 +350,17 @@ pub(crate) fn response<H: Host>(host: &H, harness: &str, session: Option<&str>) 
         body["missing"] = missing;
     }
     ok(body)
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_harness_home_named_by_its_variable_wins() {
+        std::env::set_var("JCODE_HOME", "/elsewhere/jcode");
+        assert_eq!(jcode_home(Path::new("/h")), PathBuf::from("/elsewhere/jcode"));
+        std::env::remove_var("JCODE_HOME");
+        assert_eq!(jcode_home(Path::new("/h")), PathBuf::from("/h/.jcode"));
+    }
 }

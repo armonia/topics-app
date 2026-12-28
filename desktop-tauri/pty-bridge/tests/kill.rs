@@ -160,6 +160,25 @@ fn create(client: &mut Client, id: &str, args: &[&str]) {
     }));
 }
 
+/// The default is two seconds: a child still alive well past them was given the
+/// window the variable asked for.
+#[test]
+fn a_child_is_left_alive_for_as_long_as_the_variable_says() {
+    let sock = socket_path("long-grace");
+    let _ = std::fs::remove_file(&sock);
+    let _bridge = Bridge::spawn(&sock, &[("TOPICS_PTY_BRIDGE_KILL_GRACE_MS", "20000")]);
+    wait_for_socket(&sock);
+    let mut c = Client::connect(&sock);
+    create(&mut c, "s1", &["-c", "trap \"\" HUP; echo PRONTO; sleep 300"]);
+    let created = c.wait_for(Duration::from_secs(10), |v| v["type"] == "created" && v["id"] == "s1").expect("created");
+    let pid = created["pid"].as_u64().expect("a pid");
+    c.wait_for(Duration::from_secs(10), |v| v["type"] == "data" && v["data"].as_str().is_some_and(|d| d.contains("PRONTO"))).expect("the trap is set");
+    c.send(serde_json::json!({ "type": "kill", "id": "s1" }));
+    assert!(c.wait_for(Duration::from_secs(5), |v| v["type"] == "exit").is_none(), "killed before its window ended");
+    assert!(pid_alive(pid));
+    assert!(c.wait_for(Duration::from_secs(25), |v| v["type"] == "exit").is_some(), "never killed");
+}
+
 #[test]
 fn un_figlio_che_ignora_hup_viene_ucciso_lo_stesso_e_ne_esce_un_exit() {
     let sock = socket_path("kill");

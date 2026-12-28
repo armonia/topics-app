@@ -554,6 +554,11 @@ impl Drop for World {
 
 impl World {
     pub fn new() -> Self {
+        Self::with(&[])
+    }
+
+    /// A world whose process has these variables too.
+    pub fn with(vars: &[(&str, &str)]) -> Self {
         let home = scratch("home");
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         std::fs::write(
@@ -561,12 +566,13 @@ impl World {
             json!({ "claudeAiOauth": { "accessToken": "fake", "refreshToken": "r", "expiresAt": 4_102_444_800_000u64 } }).to_string(),
         )
         .unwrap();
-        let env: BTreeMap<String, String> = [
+        let mut env: BTreeMap<String, String> = [
             ("HOME".to_string(), home.to_string_lossy().into_owned()),
             // Any file that exists: the broker is in memory.
             ("TOPICS_TURN_HOST_BIN".to_string(), std::env::current_exe().unwrap().to_string_lossy().into_owned()),
         ]
         .into();
+        env.extend(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let broker = Arc::new(MemoryBroker::default());
         let host = Arc::new(Host::default());
         let turn_host = Arc::new(TurnHost::new(Lookup::here(home.clone())));

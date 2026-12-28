@@ -99,3 +99,18 @@ pub(super) fn ready_timeout() -> Duration {
     let written = std::env::var("TOPICS_WORKTREE_READY_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0);
     Duration::from_millis(written.unwrap_or(600_000).max(60_000))
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_worktree_is_waited_for_as_long_as_the_variable_says_and_never_under_a_minute() {
+        std::env::set_var("TOPICS_WORKTREE_READY_MS", "90000");
+        assert_eq!(ready_timeout(), Duration::from_millis(90_000));
+        std::env::set_var("TOPICS_WORKTREE_READY_MS", "5");
+        assert_eq!(ready_timeout(), Duration::from_secs(60));
+        std::env::remove_var("TOPICS_WORKTREE_READY_MS");
+        assert_eq!(ready_timeout(), Duration::from_secs(600));
+    }
+}
