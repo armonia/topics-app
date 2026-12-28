@@ -108,7 +108,8 @@ test.describe("Board · the checks while they run", () => {
       const card = page.getByTestId("kanban-column-in_progress").getByText(TITLE);
       await expect(card).toBeVisible({ timeout: 10_000 });
       await card.scrollIntoViewIfNeeded();
-      await photos.at("card", expect(page.getByTestId("card-checks-running")).toHaveText(/check 0\/3· typecheck/, { timeout: 5_000 }));
+      // Soft: with the name missing from the card, the drawer is still worth a look.
+      await photos.at("card", expect.soft(page.getByTestId("card-checks-running")).toHaveText(/check 0\/3· typecheck/, { timeout: 5_000 }));
 
       await card.click();
       const drawer = page.getByTestId("task-detail-drawer");
