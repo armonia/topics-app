@@ -1,0 +1,103 @@
+/**
+ * WHAT SHRINKS UNDER A RUNNING TURN DOES NOT PULL THE TRANSCRIPT DOWN (CHAT-SCROLL-02).
+ *
+ * At the bottom of a chat the last row stands on whatever is below it: the
+ * strips, the background work line, the composer's own height. When one of
+ * those goes away while the turn runs, the list gets shorter than the view and
+ * the browser clamps it, so every row comes down by that height, to go back up
+ * with the next thing that appears.
+ *
+ * `settle` runs in the list's ResizeObserver, between layout and paint: if the
+ * last row the view was resting on came down, it is put back where it was
+ * painted, and the missing height becomes the room below the last row that a
+ * fold closed near the end already leaves (`--chat-anchor-slack`). New output
+ * fills that room before the view moves again.
+ *
+ * Only for a reader at the bottom, only while a turn runs or has just ended:
+ * anywhere else a list that gets shorter is the reader's own doing.
+ */
+import { useCallback, useMemo, useRef, type RefObject } from 'react';
+import { BOTTOM_RELEASE_PX } from './scrollAuthority';
+import type { LiveFloor } from './transcriptDisclosure';
+import type { useDisclosureAnchor } from './useDisclosureAnchor';
+
+/** The end of a turn is still the turn: the live bubble lets go of its floor there. */
+const TURN_END_GRACE_MS = 1_000;
+
+/** How many rows are remembered: the window that sent the message reads the history again at the end of the turn, and its last rows are drawn anew. */
+const REMEMBERED_ROWS = 6;
+
+interface Rest { rows: Array<{ row: Element; top: number }>; viewHeight: number; width: number }
+
+/** How far the view must go to put a row back where it was painted; a row that went up is output, not a loss. */
+export function dropOf(before: number, now: number): number {
+  const drop = now - before;
+  return drop >= 0.5 ? drop : 0;
+}
+
+export interface SteadyTail {
+  /** Remembers where the last rows rest. After every pin too: a growth is seen before its pin, with the view still short of the bottom. */
+  record(el: HTMLElement): void;
+  /** Between layout and paint; `held` = the view follows the bottom and nobody else is moving it. */
+  settle(el: HTMLElement, held: boolean, moveTo: (el: HTMLElement, target: number) => void): void;
+}
+
+export function useSteadyTail(): SteadyTail {
+  const restRef = useRef<Rest | null>(null);
+  return useMemo(() => {
+    const topIn = (el: HTMLElement) => { const box = el.getBoundingClientRect().top; return (row: Element) => row.getBoundingClientRect().top - box; };
+    const record = (el: HTMLElement) => {
+      const topOf = topIn(el);
+      const rows: Rest['rows'] = [];
+      if (el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_RELEASE_PX) {
+        let row = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
+        for (; row && rows.length < REMEMBERED_ROWS; row = row.previousElementSibling) rows.push({ row, top: topOf(row) });
+      }
+      restRef.current = rows.length ? { rows, viewHeight: el.clientHeight, width: el.clientWidth } : null;
+    };
+    return {
+    record,
+    settle(el, held, moveTo) {
+      const rest = restRef.current;
+      const topOf = topIn(el);
+      if (held && rest && rest.viewHeight === el.clientHeight && rest.width === el.clientWidth) {
+        // The lowest row still there: every row above the loss came down by the same amount.
+        const kept = rest.rows.find(({ row }) => row.isConnected);
+        const drop = kept ? dropOf(kept.top, topOf(kept.row)) : 0;
+        if (drop > 0) moveTo(el, el.scrollTop + drop);
+      }
+      record(el);
+    },
+  };
+  }, []);
+}
+
+/** What the transcript does with it: when the tail is held, and what the rows hear of it (`TranscriptDisclosureContext`). */
+export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRef, followsTurn }: {
+  steadyTail: SteadyTail;
+  disclosure: ReturnType<typeof useDisclosureAnchor>;
+  scrollerElRef: RefObject<HTMLElement | null>;
+  liveFloorRef: RefObject<LiveFloor | null>;
+  followsTurn: (settling: boolean) => boolean;
+}) {
+  /** Until when a turn that ended still counts as running. */
+  const graceUntilRef = useRef(0);
+  const turnEnded = useCallback(() => { graceUntilRef.current = Date.now() + TURN_END_GRACE_MS; }, []);
+  /** Puts back what came down while a turn runs, or has just ended. */
+  const settleTail = useCallback((el: HTMLElement) => {
+    steadyTail.settle(el, followsTurn(Date.now() < graceUntilRef.current) && !disclosure.holding(), disclosure.moveTo);
+  }, [steadyTail, disclosure, followsTurn]);
+  const transcript = useMemo(() => ({
+    ...disclosure,
+    keepsHeight: (floor: LiveFloor) => {
+      liveFloorRef.current = floor;
+      return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
+    },
+    turnSettling: () => {
+      turnEnded();
+      // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
+      queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
+    },
+  }), [disclosure, liveFloorRef, scrollerElRef, settleTail, turnEnded]);
+  return { settleTail, turnEnded, transcript };
+}
