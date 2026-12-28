@@ -1,7 +1,6 @@
 //! `native/server-tasks` in the server without Bun: the card service on this
 //! process's database, with its ports answered by the neighbours.
 
-use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use crate::App;
 mod around;
 mod cards;
 mod claims;
+mod close_asked;
 mod comment;
 mod evidence;
 pub(crate) mod query;
@@ -40,6 +40,7 @@ thread_local! {
     static SCRATCH: Option<Connection> = Connection::open_in_memory().ok();
 }
 
+pub(crate) use close_asked::close_asked_session;
 pub(crate) use thread::asks_only_approval;
 
 /// The board as the rest of the wiring reaches it: `app.services.get::<Board>()`.
@@ -166,17 +167,6 @@ impl Clock for Board {
         let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
         format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
     }
-}
-
-/// The chat of a session is being archived (`closeAskedTurn`): a question it has
-/// on a card stays there for whoever reads it, and the wait is released.
-pub(crate) fn close_asked_session(app: &App, session_key: &str, reason: &str) {
-    let Some(bridge) = app.services.find::<AskUserBridge>() else { return };
-    // Before the cancel: the leg it ends must not close the question in the thread.
-    if let Some(asks) = app.services.find::<RoutedAsks>().filter(|_| bridge.has_pending_ask(session_key)) {
-        asks.release(session_key);
-    }
-    bridge.cancel_ask(session_key, Some(reason));
 }
 
 pub fn install(app: &Arc<App>) {
