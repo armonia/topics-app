@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 import { conflictMarkers } from "./check-conflict-markers";
 
 const dir = mkdtempSync(join(tmpdir(), "markers-"));
@@ -11,7 +12,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("both markers at line start are found, outside Markdown and tracked files only", () => {
   const [open, close] = ["<".repeat(7), ">".repeat(7)];
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: gitEnv() });
   git("init", "-q");
   writeFileSync(join(dir, "a.ts"), `/**\n${open} ours\n=======\n${close} theirs\n */\n`);
   writeFileSync(join(dir, "quoted.ts"), `const marker = "${open} ours";\n`);
