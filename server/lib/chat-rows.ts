@@ -56,7 +56,7 @@ const BOOKKEEPING = new Set(["chat_deletion_watch", "chat_deletion_touched", "de
 export interface SurvivingTable {
   name: string;
   /** False for a `WITHOUT ROWID` table: it cannot be paged or watched by row. */
-  rowid: boolean;
+  byRow: boolean;
   /** `SELECT` of the rows that outlive the chat; `$key` is its session key, `$id` its topic id. */
   sql: string;
 }
@@ -72,8 +72,8 @@ export function survivingTables(db: Database): SurvivingTable[] {
       ...(BY_TOPIC_ID.includes(name) ? ["topic_id IS NOT $id"] : []),
       ...(SURVIVING[name] ? [SURVIVING[name]] : []),
     ];
-    const rowid = !wr;
-    return { name, rowid, sql: `SELECT ${rowid ? "t.rowid AS _row, " : ""}t.* FROM "${name}" AS t WHERE ${where.join(" AND ") || "1"}` };
+    const byRow = !wr;
+    return { name, byRow, sql: `SELECT ${byRow ? "t.rowid AS _row, " : ""}t.* FROM "${name}" AS t WHERE ${where.join(" AND ") || "1"}` };
   });
 }
 
@@ -91,8 +91,8 @@ export function beginWatch(db: Database): number {
   return db.transaction(() => {
     db.run("DELETE FROM chat_deletion_watch WHERE started_at < ?", [new Date(Date.now() - 3_600_000).toISOString()]);
     const id = Number(db.run("INSERT INTO chat_deletion_watch (started_at) VALUES (?)", [new Date().toISOString()]).lastInsertRowid);
-    for (const { name, rowid } of survivingTables(db)) {
-      if (!rowid) continue;
+    for (const { name, byRow } of survivingTables(db)) {
+      if (!byRow) continue;
       for (const [suffix, event] of [["i", "INSERT"], ["u", "UPDATE"]]) {
         db.run(`CREATE TRIGGER IF NOT EXISTS "trg_cdw_${name}_${suffix}" AFTER ${event} ON "${name}"
           WHEN EXISTS (SELECT 1 FROM chat_deletion_watch) BEGIN

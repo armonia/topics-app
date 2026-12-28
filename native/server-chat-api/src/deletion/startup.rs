@@ -26,7 +26,7 @@ fn unescape_xml(text: &str) -> String {
     decoded.into_owned()
 }
 
-/// UTF-16 big endian from `offset`: how a binary plist stores a string with a non ASCII letter.
+/// UTF-16 big endian from `offset`: how a binary plist stores a string with an accented letter.
 fn utf16be(bytes: &[u8], offset: usize) -> String {
     let units = bytes.get(offset..).unwrap_or_default().chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
     char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()

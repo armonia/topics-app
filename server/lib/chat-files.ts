@@ -238,8 +238,8 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
 
   // Who else names them: their tool results count, a file another chat made is often named nowhere else.
   const tables = survivingTables(db);
-  for (const { name, rowid, sql } of tables) {
-    if (!rowid) {
+  for (const { name, byRow, sql } of tables) {
+    if (!byRow) {
       if (claims.open) for (const row of db.query(sql).all(bound(sql)) as Array<Record<string, unknown>>) claim(name, row);
       continue;
     }
@@ -270,8 +270,8 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     if (watched === null || !db.query("SELECT 1 FROM chat_deletion_watch WHERE id = ?").get(watched)) return new Set(candidates);
     const last = (db.query("SELECT COALESCE(MAX(seq), 0) AS n FROM chat_deletion_touched").get() as { n: number }).n;
     if (last > mark) {
-      for (const { name, rowid, sql } of tables) {
-        if (!rowid) {
+      for (const { name, byRow, sql } of tables) {
+        if (!byRow) {
           for (const row of db.query(sql).all(bound(sql)) as Array<Record<string, unknown>>) claim(name, row);
           continue;
         }
