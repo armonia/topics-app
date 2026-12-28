@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.180 — 2026-12-28
+
+### Novità
+- **context** · replies are short, plain and say what is up to the person (#6208)
+
 ## 2.5.179 — 2026-12-28
 
 ### Novità
@@ -14,6 +19,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - A browser pane gets current pages and shows no white before them (#6096)
 - The trains of 28/12: the delivered cards and five cures, in one round (#6262)
+- **e2e** · the steady transcript asks for frames per command, not for a fast machine (#6317)
 
 ## 2.5.178 — 2026-12-28
 

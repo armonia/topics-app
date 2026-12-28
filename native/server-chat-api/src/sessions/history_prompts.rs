@@ -39,7 +39,7 @@ fn unwrap_prompt(content: &str) -> String {
 
 /// The words to read: a prompt made of attachments alone says their names.
 fn prompt_text(content: &str) -> String {
-    let readable = readable_answers(&unwrap_prompt(content));
+    let readable = topics_server_shared::shared::mention::plain_mentions(&readable_answers(&unwrap_prompt(content)));
     let typed = js_trim(&readable);
     if !typed.is_empty() {
         return typed.to_string();

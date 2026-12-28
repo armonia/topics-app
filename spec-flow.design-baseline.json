@@ -392,9 +392,6 @@
     "client/src/components/Chat/DispatchEnvelopeRow.tsx": {
       "raw-control": 1
     },
-    "client/src/components/Chat/FileMentionMenu.tsx": {
-      "raw-control": 1
-    },
     "client/src/components/Chat/ForkOriginDivider.tsx": {
       "raw-control": 1
     },

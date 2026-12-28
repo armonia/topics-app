@@ -1,3 +1,5 @@
+import { BOTTOM_RELEASE_PX } from './scrollAuthority';
+
 /**
  * A PIXEL SHORT OF THE BOTTOM IS NOT THE BOTTOM.
  *
@@ -47,6 +49,21 @@ export function isVisibleGap(distance: number): boolean {
  */
 export function isParkedAtBottom(distance: number): boolean {
   return distance <= VISIBLE_GAP_PX;
+}
+
+/**
+ * Whether a move of the view is the reader coming back to the bottom, which ends their hold on it.
+ *
+ * Being near the bottom does not say it: a reader who LEAVES it is near it too. A trackpad starts with steps of a
+ * pixel or three, all of them inside the release distance; and the room the commands of a turn leave below the last
+ * row (`--chat-anchor-slack`) goes away by as much as the reader climbs, so the distance reads zero for the whole
+ * of it. Both gave the view back to the running turn at every step, and the turn's next output took it down again:
+ * the chat flickered and stayed at the bottom (28/12). So a reader arrives only by going down. A move up that no
+ * input explains is the browser clamping a list that got shorter: the end came to them, and that is an arrival.
+ */
+export function arrivesAtBottom(move: { from: number; to: number; distance: number; byReader: boolean }): boolean {
+  if (move.distance > BOTTOM_RELEASE_PX || move.to === move.from) return false;
+  return move.to > move.from || !move.byReader;
 }
 
 /**

@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "text": "replies are short, plain and say what is up to the person (#6208)",
+          "scope": "context"
+        }
+      ],
+      "fixes": [],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.179",
     "date": "2026-12-28",
     "sections": {
