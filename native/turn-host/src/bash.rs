@@ -254,11 +254,8 @@ impl LiveTail {
         self.due = None;
         self.sent_at = Instant::now();
         let shown = String::from_utf8_lossy(&self.bytes).into_owned();
-        match held {
-            Some(line) if shown.is_empty() || shown.ends_with('\n') => shown + line,
-            Some(line) => format!("{shown}\n{line}"),
-            None => shown,
-        }
+        let gap = if shown.is_empty() || shown.ends_with('\n') { "" } else { "\n" };
+        held.map(|line| format!("{shown}{gap}{line}")).unwrap_or(shown)
     }
 }
 

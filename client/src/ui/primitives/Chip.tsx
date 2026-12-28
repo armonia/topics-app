@@ -35,7 +35,7 @@ export function Chip({ tone = 'neutral', icon: Icon, strong, title, className, c
 
 /**
  * A chip that is pressed: a filter of a toolbar, a card named inside another.
- * Shape and colour are the caller's; the button type is not.
+ * Shape and colour are the caller's; the button type is not, and the focus ring is the app's one (`index.css`).
  */
 export function ChipButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
   return <button type="button" {...rest} className={className} />;

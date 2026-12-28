@@ -22,6 +22,7 @@ const STACKED_ROW = 'flex min-w-0 flex-1 items-start gap-1.5 px-2.5 py-1 text-le
 
 /**
  * One sub-agent: under the chat that launched it, and in the panel of the card it works for. A click opens it.
+ *
  * `paired`: a finger's list where it is wide enough to put two on a line (`SubAgentsStrip`). A row is 44 tall
  * there, and four of them took a quarter of a tablet lying down. Half a line has the name and the time.
  */
@@ -86,7 +87,7 @@ export function SubAgentRow({ row, stacked = false, phone = false, paired = fals
           </span>
         ) : (
           <>
-            <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] flex-shrink-0 truncate'} ${paired ? 'pointer-coarse:@lg:max-w-none pointer-coarse:@lg:flex-1' : ''} ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
+            <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] min-w-0 truncate'} ${paired ? 'pointer-coarse:@lg:max-w-none pointer-coarse:@lg:flex-1' : ''} ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
             {!phone && preview && <span data-testid="live-work-preview" className={`min-w-0 flex-1 truncate text-app-text-tertiary ${paired ? 'pointer-coarse:@lg:hidden' : ''}`}>{preview}</span>}
             {state !== 'ended' && (phone
               ? <TimeLeft work={childWork(row)} />

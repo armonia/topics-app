@@ -290,10 +290,10 @@ test("on the phone a row is its name, on two lines, and the time left; what it d
   await expect(commandRow.getByTestId("live-command-log")).toContainText(/tick \d+/, { timeout: 15_000 });
 });
 
-for (const width of [390, 768, 1440]) {
+for (const width of [375, 768, 1440, 3440]) {
   const phone = width < 768;
   test.describe(`at ${width}px`, () => {
-    test.use({ viewport: { width, height: phone ? 844 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone });
+    test.use({ viewport: { width, height: phone ? 812 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone });
 
     test("the live work of a chat, whole in the strip", async ({ page, request }, testInfo) => {
       await chatWithProject(request, `strip-${width}`);
@@ -306,6 +306,11 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('[data-testid="subagent-row"]:visible')).toHaveCount(2, { timeout: 25_000 });
       await expect(page.locator('[data-testid="live-command-row"]:visible')).toHaveCount(1, { timeout: 25_000 });
       await page.screenshot({ path: testInfo.outputPath(`live-${width}.png`) });
+      // And its log, unrolled under its row.
+      const command = page.locator('[data-testid="live-command-row"]:visible').first();
+      await command.getByTestId("live-work-name").click();
+      await expect(command.getByTestId("shell-live-output")).toContainText(/schermata \d+/, { timeout: 15_000 });
+      await page.screenshot({ path: testInfo.outputPath(`log-${width}.png`) });
     });
   });
 }
