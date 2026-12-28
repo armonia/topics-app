@@ -37,26 +37,27 @@ pub(super) fn workspace_dir(app: &App) -> PathBuf {
 /// The name of this reader in [`ProjectReads`].
 const READER: &str = "dispatcher";
 
-fn candidates(host: &DispatcherHost) -> Vec<ProjectCandidate> {
+/// `None` when the registered projects cannot be read: an empty list would be kept as
+/// "no project" for the whole beat and park every board asked meanwhile.
+fn candidates(host: &DispatcherHost) -> Option<Vec<ProjectCandidate>> {
     let registered: Vec<(String, String)> = host
         .app
         .ctx
         .db
         .read_blocking(|c| Ok(project_store::list(c, None)))
         .ok()
-        .and_then(|r| r.map_err(|e| eprintln!("[dispatcher] projects: {e}")).ok())
-        .unwrap_or_default()
+        .and_then(|r| r.map_err(|e| eprintln!("[dispatcher] projects: {e}")).ok())?
         .into_iter()
         .filter(|p| !p.path.is_empty())
         .map(|p| (p.path, p.id))
         .collect();
     let mut extra = host.column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''");
     extra.extend(host.column("SELECT DISTINCT cwd FROM terminal_sessions"));
-    build_project_candidates(&registered, &workspace_dir(&host.app).to_string_lossy(), &extra)
+    Some(build_project_candidates(&registered, &workspace_dir(&host.app).to_string_lossy(), &extra))
 }
 
 fn find(host: &DispatcherHost, project_id: &str) -> Option<ProjectCandidate> {
-    host.app.services.find::<ProjectReads>().unwrap_or_default().find(READER, project_id, &host.app.ctx.home, &|| Some(candidates(host)))
+    host.app.services.find::<ProjectReads>().unwrap_or_default().find(READER, project_id, &host.app.ctx.home, &|| candidates(host))
 }
 
 /// A folder with `.git` and no row gets one, so isolation works for it.
@@ -271,7 +272,7 @@ impl CensusHost for Census {
     }
     fn candidate_paths(&self) -> Result<Vec<String>, String> {
         let host = DispatcherHost { app: self.app()? };
-        let known = host.app.services.find::<ProjectReads>().unwrap_or_default().candidates(READER, &|| Some(candidates(&host))).unwrap_or_default();
+        let known = host.app.services.find::<ProjectReads>().unwrap_or_default().candidates(READER, &|| candidates(&host)).unwrap_or_default();
         let paths: HashSet<String> = known.iter().map(|c| c.path.clone()).collect();
         Ok(paths.into_iter().collect())
     }

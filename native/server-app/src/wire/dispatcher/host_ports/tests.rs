@@ -127,6 +127,26 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
     });
 }
 
+/// A projects table that cannot be read is not "no project": the answer is not
+/// kept for the beat, or every board asked meanwhile would be parked.
+#[test]
+fn a_failed_project_read_is_not_kept_as_no_project() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let app = app(&folder);
+    let work = folder.0.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let path = work.to_string_lossy().into_owned();
+    sql(&app, &format!("INSERT INTO projects (id, slug, name, path, created_at, updated_at) VALUES ('p1', 'work', 'work', '{path}', 'x', 'x')"));
+    let host = DispatcherHost { app: app.clone() };
+    let board = topics_server_tasks::pure::board_base::project_id_for_path(&path);
+    sql(&app, "ALTER TABLE projects RENAME TO projects_away");
+    assert!(host.resolve_project(&board).is_none());
+    sql(&app, "ALTER TABLE projects_away RENAME TO projects");
+    assert_eq!(host.resolve_project(&board).expect("read again at once").path, path);
+}
+
 struct HalfDollar;
 
 impl topics_server_providers::registry::ports::Pricing for HalfDollar {
