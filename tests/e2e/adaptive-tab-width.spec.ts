@@ -81,7 +81,7 @@ test("screenshots at four widths, light and dark", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
-      await page.screenshot({ path: `${SHOTS}/tabs-${width}${colorScheme === "dark" ? "-dark" : ""}.png` });
+      await page.screenshot({ path: `${SHOTS}/tabs-${width}${colorScheme === "dark" ? "-dark" : ""}.jpg`, quality: 70 });
     }
   }
 });
