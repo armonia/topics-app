@@ -2648,6 +2648,9 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-card { --row-letter: 6.7px; --row-one: 32px; --row-two: 42px; --row-head: 34px; }
 @media (width < 768px), (pointer: coarse) { .row-card { --row-one: 40px; --row-two: 50px; --row-head: 40px; } }
 @media (width < 768px) { .row-card { --row-two: 48px; } }
+/* The pills are pulled 2px onto the project's name button: the area of the first one starts clear of it, or it takes
+ * that edge from the button. */
+.row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 .row-two { height: calc(var(--row-two) + 2 * var(--row-hair, 0px)); }
 .row-head { height: var(--row-head); }
