@@ -5,6 +5,7 @@
 pub mod access;
 pub mod adapter;
 pub mod broker;
+pub mod chat_processes;
 pub mod engine;
 pub mod facts;
 pub mod redaction;
@@ -96,6 +97,7 @@ impl NativeAgent {
         ));
         let fleet = crate::mcp::install(Arc::new(access::Inheritance), Arc::new(access::ChildEnv));
         Arc::new_cyclic(|weak: &Weak<Self>| {
+            let commands = Arc::new(Commands(Arc::default(), Some(db.clone())));
             let agent = weak.clone();
             // The live sessions are what the sweep of the chat checkouts must leave alone.
             let locks: Arc<NativeChatLocks> = Arc::default();
@@ -109,7 +111,7 @@ impl NativeAgent {
                 fleet,
                 locks,
                 holds,
-                commands: Arc::default(),
+                commands,
                 services,
                 production: OnceLock::new(),
                 providers: Mutex::default(),

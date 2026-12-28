@@ -63,6 +63,14 @@ tikv-jemalloc-sys = "0.6"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+# To sign a request as the app does (`tests/admin_mac.rs`).
+base64 = "0.22"
+ed25519-dalek = "2"
+# A fake passkey (ES256) for the confirmation from a phone.
+p256 = "0.13"
+sha2 = "0.10"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

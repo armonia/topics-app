@@ -187,40 +187,6 @@ pub(crate) mod tests {
         for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
             assert!(!is_heavy(c), "{c}");
         }
-        // A heavy command named in a text the program only reads or writes.
-        for c in [
-            r##"git grep "cargo test""##,
-            "rg 'cargo test' .",
-            r##"git commit -m "fix cargo test""##,
-            r##"cd app && git grep -n "bun test" -- .github | head -20"##,
-            r##"board-card "cargo test waits in the line""##,
-            r##"echo "run bun test later" > notes.md"##,
-            r##"x=$(grep -c "bun test" package.json)"##,
-            r##"sed -i "s/bun test/bun run test/" README.md"##,
-            "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
-            r##"git commit -m "$(cat <<'EOF'
-fix: cargo test waits
-EOF
-)""##,
-        ] {
-            assert!(!is_heavy(c), "{c}");
-        }
-        // The same text where something runs it.
-        for c in [
-            r##"bash -c "cargo test""##,
-            r##"ssh host "cargo test""##,
-            r##"offload "cargo test""##,
-            r##"node -e "require('child_process').execSync('bun test')""##,
-            r##"echo "bun test" | sh"##,
-            r##"git rebase -x "bun test" main"##,
-            r##"echo "$(bun test)""##,
-            r##"bash -c "$(echo 'bun test')""##,
-            "bash <<'EOF'\ncargo test\nEOF",
-            "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
-            r##"git grep "x" && cargo test"##,
-        ] {
-            assert!(is_heavy(c), "{c}");
-        }
     }
 
     /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.
@@ -271,5 +237,43 @@ EOF
     fn the_label_is_one_short_line() {
         assert_eq!(label("  bun\n\ttest   x "), "bun test x");
         assert_eq!(label(&"a".repeat(200)).len(), 80);
+    }
+
+    #[test]
+    fn a_quoted_command_is_heavy_only_where_something_runs_it() {
+        // A heavy command named in a text the program only reads or writes.
+        for c in [
+            r##"git grep "cargo test""##,
+            "rg 'cargo test' .",
+            r##"git commit -m "fix cargo test""##,
+            r##"cd app && git grep -n "bun test" -- .github | head -20"##,
+            r##"board-card "cargo test waits in the line""##,
+            r##"echo "run bun test later" > notes.md"##,
+            r##"x=$(grep -c "bun test" package.json)"##,
+            r##"sed -i "s/bun test/bun run test/" README.md"##,
+            "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
+            r##"git commit -m "$(cat <<'EOF'
+fix: cargo test waits
+EOF
+)""##,
+        ] {
+            assert!(!is_heavy(c), "{c}");
+        }
+        // The same text where something runs it.
+        for c in [
+            r##"bash -c "cargo test""##,
+            r##"ssh host "cargo test""##,
+            r##"offload "cargo test""##,
+            r##"node -e "require('child_process').execSync('bun test')""##,
+            r##"echo "bun test" | sh"##,
+            r##"git rebase -x "bun test" main"##,
+            r##"echo "$(bun test)""##,
+            r##"bash -c "$(echo 'bun test')""##,
+            "bash <<'EOF'\ncargo test\nEOF",
+            "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
+            r##"git grep "x" && cargo test"##,
+        ] {
+            assert!(is_heavy(c), "{c}");
+        }
     }
 }

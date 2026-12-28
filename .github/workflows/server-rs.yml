@@ -10,9 +10,11 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "scripts/ci-source-mtimes.py", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "services/admin-mac/**", "scripts/ci-source-mtimes.py", ".github/workflows/server-rs.yml"]
   pull_request:
-    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
+    # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
+    # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
+    paths: ["server-rs/**", "services/admin-mac/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/**", "server/db/migrations/**", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
 
 concurrency:
   group: server-rs-${{ github.ref }}
@@ -223,6 +225,14 @@ jobs:
         with:
           name: topics-server-rs-Linux
           path: bin/topics-server-rs
+          retention-days: 7
+
+      # Installed once with scripts/install-askpass.sh (CHAT-RUN-06).
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
+        with:
+          name: topics-askpass-Linux
+          path: server-rs/target/release/topics-askpass
           retention-days: 7
 
       - uses: oven-sh/setup-bun@v2

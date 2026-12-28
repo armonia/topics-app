@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::api::InlineSlot;
 
 const MAX_TRACKED_SESSIONS: usize = 256;
+const NO_SESSION: &str = "(none)";
 const SHARED_SLOTS: [&str; 4] = ["user-rules", "skills", "user-memory", "project-files"];
 
 /// The slots whose documents go in the system prompt on the native runtime.
@@ -23,7 +24,7 @@ pub fn hash_slot(content: &str) -> String {
 /// The key binding the memory to one CLI conversation.
 pub fn inline_scope(session_id: Option<&str>, compaction_count: i64, context_epoch: Option<i64>) -> String {
     let epoch = context_epoch.map(|e| format!("@{e}")).unwrap_or_default();
-    format!("{}#{compaction_count}{epoch}", session_id.unwrap_or("(none)"))
+    format!("{}#{compaction_count}{epoch}", session_id.unwrap_or(NO_SESSION))
 }
 
 /// A scope without its compaction count: the first `#<digits>` before `@` or the end.
@@ -41,6 +42,11 @@ fn history_of(scope: &str) -> String {
 
 fn compaction_part(scope: &str) -> &str {
     scope.rsplit_once('#').map(|(_, tail)| tail).unwrap_or_default()
+}
+
+/// The CLI session a scope is bound to.
+fn session_part(scope: &str) -> &str {
+    scope.rsplit_once('#').map_or(scope, |(session, _)| session)
 }
 
 #[derive(Clone)]
@@ -194,14 +200,17 @@ impl InlineSent {
         }
     }
 
-    /// `rekeyInlineSent`: follows the session identity, never across a compaction.
+    /// `rekeyInlineSent`: follows a session born during the turn, never across a
+    /// compaction. A known session that changed is another conversation: a
+    /// `/clear` can land between the end of the stream and this call.
     pub fn rekey(&self, session_key: &str, from: &str, to: &str) {
         if from == to {
             return;
         }
         let mut state = self.lock();
         let Some((_, session)) = state.sessions.iter_mut().find(|(k, s)| k == session_key && s.scope == from) else { return };
-        if compaction_part(from) != compaction_part(to) {
+        let born = session_part(from) == NO_SESSION;
+        if compaction_part(from) != compaction_part(to) || (!born && session_part(from) != session_part(to)) {
             return;
         }
         session.scope = to.to_string();

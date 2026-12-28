@@ -32,6 +32,7 @@ use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Map, Value};
 use tokio::runtime::Handle;
+use topics_server_native_agent::host::chat_processes;
 use topics_server_attention::api::topic_subject;
 use topics_server_attention::attention::store::AttentionStore;
 use topics_server_browser::socket::PaneHub;
@@ -264,6 +265,24 @@ impl TopicPorts for Topics {
     }
 }
 
+/// `stop_session_processes` for a chat known by its topic.
+pub(crate) fn stop_chat_processes(app: &Arc<App>, topic_id: &str) {
+    let key = app.ctx.db.read_blocking(|c| c.query_row("SELECT session_key FROM topics WHERE id = ?1", [topic_id], |r| r.get::<_, Option<String>>(0)));
+    if let Ok(Some(key)) = key {
+        stop_session_processes(app, &key);
+    }
+}
+
+/// Stops, off this thread, what the chat's commands left running and did not declare to stay.
+pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
+    // No session key, nothing was recorded for it.
+    if session_key.is_empty() {
+        return;
+    }
+    let (db, key) = (app.ctx.db.clone(), session_key.to_string());
+    std::thread::spawn(move || chat_processes::stop(&db, &key));
+}
+
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.
 struct Archive<'a> {
     app: &'a Arc<App>,
@@ -350,6 +369,9 @@ impl ArchiveHost for Archive<'_> {
             Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
             None => eprintln!("[retirement] not wired: server-review::preview::ChatPreviewWiring"),
         }
+    }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        stop_chat_processes(self.app, topic_id);
     }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         if let Err(error) = retirement::record_retirement(self.db, "topic", topic_id, Some(at), Some(self.reason)) {
@@ -485,9 +507,27 @@ mod tests {
              INSERT INTO retirements (kind, ref_id, retired_at, reason) VALUES ('topic', 't1', 'now', 'tab-close'), ('terminal', 'p1', 'now', 'tab-close');",
         )
         .unwrap();
+        // What a command of that chat left running: archiving stops it.
+        #[cfg(unix)]
+        let mut left = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+        #[cfg(unix)]
+        db.execute(
+            "INSERT INTO chat_processes (session_key, pid, started) VALUES ('s1', ?1, ?2)",
+            rusqlite::params![left.id(), topics_server_native_agent::chat_procs::started_of(left.id()).unwrap()],
+        )
+        .unwrap();
 
         let done = retirement::reconcile(db, &Registries { app: &app, db }).unwrap();
 
+        #[cfg(unix)]
+        {
+            let stopped = (0..80).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                left.try_wait().unwrap().is_some()
+            });
+            let _ = left.kill();
+            assert!(stopped, "the archived chat's process still runs");
+        }
         assert_eq!((done.topics_archived, done.terminals_retired), (1, 1));
         let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(count("SELECT archived FROM topics WHERE id = 't1'"), 1);

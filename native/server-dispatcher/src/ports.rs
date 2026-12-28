@@ -136,6 +136,10 @@ pub trait TaskStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Mends the broken links of the dependency chain: `{ enterTodo, changed }`.
+    fn chain_heal(&self, _busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+        Ok(Value::Null)
+    }
     fn sweep_machine_waited_out(&self, eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>>;
     fn sweep_parked_children(&self, by: Option<&str>, eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>>;
     fn sweep_unowned_backlog(&self) -> PortResult<Vec<Value>>;

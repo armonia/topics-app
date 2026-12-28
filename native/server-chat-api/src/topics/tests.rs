@@ -122,3 +122,19 @@ fn a_registered_project_claims_its_worktrees_and_keeps_its_own_row_when_it_stand
     let (status, body) = call(&fake, &db, "GET", "/api/topics", "");
     assert_eq!((status, &body["worktreeRoots"]), (200, &json!({ "/merged-wt": "/repo" })));
 }
+
+#[test]
+fn archiving_a_whole_project_stops_what_its_chats_left_running() {
+    let chat = |id: &str| {
+        let mut chat = topic(id);
+        chat["projectPath"] = json!("/work/p");
+        chat
+    };
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": chat("a"), "b": chat("b") } })), db());
+    db.execute("INSERT INTO topics (id, project_path) VALUES ('a', '/work/p'), ('b', '/work/p')", []).unwrap();
+    assert_eq!(call(&fake, &db, "POST", "/api/topics/bulk-archive", r#"{"projectPath":"/work/p","archived":true}"#).0, 200);
+    let effects = fake.effects();
+    for key in ["topic:a", "topic:b"] {
+        assert!(effects.contains(&json!({ "stopSessionProcesses": key })), "{effects:?}");
+    }
+}

@@ -367,6 +367,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2675,6 +2681,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "notify"
+version = "9.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
+dependencies = [
+ "bitflags 2.13.2",
+ "inotify",
+ "kqueue",
+ "libc",
+ "log",
+ "mio",
+ "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
+ "walkdir",
+ "windows-sys 0.101.0",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "notify-types"
 version = "2.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3253,6 +3279,16 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "roaring"
+version = "0.11.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18bd8a37d17a58532776dcdf6041ce64929adca78e8489d5cacbafe99229d3e1"
+dependencies = [
+ "bytemuck",
+ "byteorder",
 ]
 
 [[package]]
@@ -3878,6 +3914,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-disk"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "notify 9.0.1",
+ "roaring",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "topics-gate"
 version = "0.1.0"
 dependencies = [
@@ -4007,6 +4053,7 @@ dependencies = [
  "topics-server-voice-call",
  "topics-server-worktrees",
  "tower",
+ "url",
 ]
 
 [[package]]
@@ -4227,7 +4274,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
- "notify",
+ "notify 8.2.2",
  "regex",
  "rusqlite",
  "serde_json",
@@ -4249,6 +4296,7 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "indexmap",
  "jiff",
  "libc",
  "regex",
@@ -4259,6 +4307,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-disk",
  "topics-server-core",
  "unicode-normalization",
  "url",
@@ -4638,7 +4687,7 @@ dependencies = [
  "icu_collator",
  "libc",
  "md-5",
- "notify",
+ "notify 8.2.2",
  "p256",
  "regex",
  "reqwest",
@@ -5473,6 +5522,12 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

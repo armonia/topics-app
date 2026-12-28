@@ -12,7 +12,7 @@ import type { ContentBlock } from "./types";
 
 /** The block kinds that mark a row as written by the machine, not a person or
  *  the model. Twin of `isMachineRow` on the client. */
-export const MACHINE_ROW_KINDS = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job"] as const;
+export const MACHINE_ROW_KINDS = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"] as const;
 
 /** Does a row carry one of those marks? Blocks as parsed JSON. */
 export function hasMachineMark(blocks: readonly { kind?: unknown }[] | null | undefined): boolean {
@@ -30,6 +30,13 @@ export function hasMachineMark(blocks: readonly { kind?: unknown }[] | null | un
  * exist: the archived sidebar previews read 11,950 pages instead of 2,872.
  */
 export const MACHINE_ROW_SQL = `(typeof(blocks) = 'text' AND (${MACHINE_ROW_KINDS.map((k) => `blocks LIKE '%"kind":"${k}"%'`).join(" OR ")}))`;
+
+/**
+ * The line a chat gets when its request becomes a card (`services/card-origin-notice.ts`).
+ * It is written while the turn that opened the card still runs, so it sits under
+ * that turn's report: the readers of a chat's last words step over it.
+ */
+export const CARD_NOTICE_SQL = `(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"card-born"%')`;
 
 /** The gateway's context envelope: a user-role row that is not a prompt (exported for the SQL twin of this test). */
 export const CONTEXT_PREFIX = "[Chat messages since your last reply";

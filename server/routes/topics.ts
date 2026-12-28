@@ -1,4 +1,5 @@
 import { blocksForGuest } from "../lib/message-route";
+import { stopChatProcesses } from "../lib/chat-processes";
 import { hasGrant } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
@@ -1040,6 +1041,7 @@ export function createTopicsRouter(
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
           extra.stopTopicProcesses?.(topic.id);
+          void stopChatProcesses(topic.sessionKey);
           // Stesso passo 4 del percorso singolo (services/archive-topic.ts).
           // È QUESTA la strada che ha prodotto la perdita misurata: le 28
           // sessioni rimaste vive su chat chiuse portavano tutte la data di

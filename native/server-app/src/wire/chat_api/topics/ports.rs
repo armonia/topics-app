@@ -187,6 +187,9 @@ impl ArchiveHost for &Host {
     fn stop_processes(&self, topic_id: &str) {
         Ports(self).stop_topic_processes(topic_id);
     }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        crate::wire::shared::stop_chat_processes(&self.app, topic_id);
+    }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         Ports(self).record_retirement(topic_id, at, self.retirement_reason);
     }
@@ -819,6 +822,9 @@ impl TopicsPorts for Ports<'_> {
             Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
             None => self.0.skipped("server-review::ChatPreviewWiring"),
         }
+    }
+    fn stop_session_processes(&self, session_key: &str) {
+        crate::wire::shared::stop_session_processes(&self.0.app, session_key);
     }
     /// `parkTopicSession`: the tracked session goes dormant, no process is touched.
     fn park_topic_session(&self, session_key: &str) {

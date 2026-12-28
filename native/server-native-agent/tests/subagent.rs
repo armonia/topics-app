@@ -344,6 +344,29 @@ async fn ended_children_leave_the_sidebar() {
     assert_eq!(r.subagents.archive_ended_child_chats(Some(now)), 0);
 }
 
+/// SUBAGENT-32: a tab open in a saved layout keeps the chat until it is closed.
+#[tokio::test(start_paused = true)]
+async fn an_ended_childs_open_tab_keeps_its_chat() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "watched", "topic:watched", "topic:gone", "retired");
+    for (key, archived) in [("topic:watched", false), ("topic:gone", true)] {
+        let topic = json!({ "id": key, "sessionKey": key, "archived": archived }).as_object().unwrap().clone();
+        lock(&r.fake.world).topics.insert(key.into(), topic);
+    }
+    let save = |key: &str, layout: serde_json::Value| {
+        r.fake.store.exec("INSERT OR REPLACE INTO ui_state (key, value) VALUES (?, ?)", &[&key, &layout.to_string()]);
+    };
+    for (key, layout) in [
+        ("pane-store-v2", json!({ "panes": { "topic:watched": { "topicId": "topic:watched" } } })),
+        ("topics-project-panes-abc", json!({ "openChatTopicIds": ["topic:watched"] })),
+    ] {
+        save(key, layout);
+        assert_eq!(r.subagents.archive_ended_child_chats(None), 0, "{key}");
+        save(key, json!({ "panes": {}, "openChatTopicIds": [] }));
+    }
+    assert_eq!(r.subagents.archive_ended_child_chats(None), 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_foreground_call_takes_the_result_and_a_walked_away_one_takes_nothing() {
     let (_d, r) = setup(Timings::default());

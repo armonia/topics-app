@@ -67,6 +67,11 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 - **AND** se la finestra di 2 minuti non è ancora piena, SHALL rimandare al giro dopo
 - **AND** con memoria sopra quella linea, o non misurabile, SHALL aprirla come per ogni altra causa
 
+#### Scenario: consegna che aspetta la CI
+- **GIVEN** una card in corso con un'attesa della CI scritta che scade nel futuro
+- **THEN** la Verifica SHALL NOT rimetterla in coda, parcheggiarla o aprire un'indagine
+- **AND** passata la scadenza SHALL trattarla come ogni altra card
+
 ### Requirement: CHECK-04 — Una volta al giorno, gli stessi conti e una sola lettura AI
 
 Una volta al giorno il giro SHALL ricalcolare le voci sulle 24 ore e fare una sola chiamata al

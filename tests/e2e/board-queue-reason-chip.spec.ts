@@ -34,6 +34,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy, waiterCount } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -270,11 +271,11 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     // altri. L'unico indizio era il numero davanti, e la spiegazione stava in
     // un tooltip, cioè in niente su un telefono.
     const blockingCard = page.locator(`[data-task-card="${bloccante.id}"]`);
-    await expect(blockingCard.getByTestId("card-waiting-on-this")).toHaveText(/1 la aspetta/);
+    await expect.poll(() => waiterCount(blockingCard)).toBe(1);
     const blockedCard = page.locator(`[data-task-card="${bloccata.id}"]`);
-    await expect(blockedCard.getByTestId("card-blocked-by")).toContainText(`aspetta: ${BLOCCANTE}`);
-    await expect(blockingCard.getByTestId("card-waiting-on-this")).not.toContainText("in attesa");
-    await expect(blockedCard.getByTestId("card-blocked-by")).not.toContainText("in attesa");
+    await expect(blockedBy(blockedCard)).toContainText(BLOCCANTE);
+    await expect(blockingCard).not.toContainText("in attesa di");
+    await expect(blockedBy(blockedCard)).not.toContainText("in attesa");
     await didascalia(page, "«1 la aspetta» ≠ «aspetta: …»  —  due versi, zero parole in comune");
     await beat(page, 2600);
 

@@ -1,5 +1,6 @@
 //! `ports::EngineHost` and the stored thread.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value};
@@ -14,6 +15,7 @@ use super::redaction;
 use crate::api::AgentMessage;
 use crate::engine::deps::ImageNotes;
 use crate::engine::history_rehydrate::rehydrate_history;
+use crate::engine::{history_source, PersonWord};
 use crate::engine::{compact_to_budget, estimate_tokens, wire, DROPPED};
 use crate::ports::{EngineHost, ThinkingConfig, ThreadStore};
 
@@ -234,6 +236,35 @@ impl ThreadStore for Threads {
         let rows = crate::lock(&loaded).take().unwrap_or_else(|| Err("the thread was not read".into()))?;
         Ok(rows.into_iter().map(|m| json!(m)).collect())
     }
+
+    /// `nativePersonRows`: the lean thread and the marks of its `user` rows. A
+    /// mark is stored as text at any size, so a blob carries none.
+    fn person_words(&self, session_key: &str) -> Option<Vec<PersonWord>> {
+        let key = session_key.to_string();
+        let loaded: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+        self.0
+            .read_blocking(|db| {
+                let mut marks = db.prepare("SELECT id, blocks FROM messages WHERE session_key = ?1 AND role = 'user' AND typeof(blocks) = 'text'")?;
+                let marks = marks
+                    .query_map([&key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                    .collect::<Result<HashMap<_, _>, _>>()?;
+                let Ok(rows) = Thread::new(db, &ReadOnly).load_active_thread(&key, LoadOpts::LEAN) else { return Ok(()) };
+                *crate::lock(&loaded) = rows
+                    .into_iter()
+                    .map(|m| {
+                        let mut row = json!(m);
+                        if let Some(blocks) = row["id"].as_str().and_then(|id| marks.get(id)) {
+                            row["blocks"] = serde_json::from_str(blocks).unwrap_or(Value::Null);
+                        }
+                        row
+                    })
+                    .collect();
+                Ok(())
+            })
+            .ok()?;
+        let rows = crate::lock(&loaded);
+        (!rows.is_empty()).then(|| history_source::person_words(&rows))
+    }
 }
 
 /// `HandoffSource` of the command-line providers over the engine's own rules.
@@ -254,8 +285,9 @@ impl HandoffSource for Handoff {
         history.iter().map(wire::message).collect()
     }
 
-    fn compact_to_budget(&self, messages: &[Value], budget_tokens: f64) -> Compacted {
-        let done = compact_to_budget(&agent_messages(messages), budget_tokens.max(0.0) as u64, &self.host);
+    fn compact_to_budget(&self, session_key: &str, messages: &[Value], budget_tokens: f64) -> Compacted {
+        let words = Threads(self.db.clone()).person_words(session_key);
+        let done = compact_to_budget(&agent_messages(messages), budget_tokens.max(0.0) as u64, words.as_deref(), &self.host);
         Compacted { messages: done.messages.iter().map(wire::message).collect(), dropped_messages: done.dropped_messages as u64 }
     }
 
