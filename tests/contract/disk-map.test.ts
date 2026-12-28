@@ -36,7 +36,8 @@ describe("disk map", () => {
     expect(before.peers).toEqual([]);
     expect(before.map.measuredAt).toBeNull();
     if (!before.map.scanner) {
-      expect(process.env.TOPICS_CONTRACT_SERVER_CMD, "a port without Bun has its own scanner").toBeUndefined();
+      // The Rust binary with Bun behind it still answers this route from Bun.
+      expect(process.env.TOPICS_CONTRACT_SERVER_CMD ?? "", "a port without Bun has its own scanner").not.toContain('"TOPICS_RUST_SOLO=1"');
       console.log("[contract] no native module here: the round of Bun is not measured");
       return;
     }
