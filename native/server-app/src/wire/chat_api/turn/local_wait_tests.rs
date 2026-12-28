@@ -205,3 +205,26 @@ async fn a_wake_of_any_kind_leaves_a_busy_chat_alone_and_outlives_a_restart() {
     let said = ["wake of a file.", "wake of a mail.", "wake of a pull request."].map(String::from).to_vec();
     assert_eq!((posts.load(Ordering::SeqCst), owed_and_said(&app)), (3, (0, said)));
 }
+
+/// A provider that is not connected answers 503: every round posted every wake of
+/// its chats again, a whole intake each time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_whose_provider_is_not_connected_is_left_alone_for_a_while() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use topics_server_attention::api::LocalWaits;
+    let (app, _provider) = super::live::with_fake("local-wait-unavailable").await;
+    let posts = Arc::new(AtomicUsize::new(0));
+    crate::wire::chat_wakes::count_posts(&app, posts.clone());
+    sql(&app, "UPDATE topics SET provider = 'codex' WHERE session_key = 'topic:b';
+        INSERT INTO local_waits (id, session_key, kind, target, on_change, expires_at, state, wake_text, wake_state, created_at)
+         VALUES ('w-down', 'topic:b', 'file', '/x', 0, '2999-01-01T00:00:00.000Z', 'matched', 'wake of a file.', 'pending', '2026-12-28T00:00:00.000Z')".into()).await;
+    let waits = app.services.get::<LocalWaits>();
+    for _ in 0..30 {
+        waits.sweep().await.expect("round");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(posts.load(Ordering::SeqCst), 1, "one refusal, then the pause");
+    let state = "SELECT wake_state FROM local_waits WHERE id = 'w-down'";
+    let state = app.ctx.db.read_blocking(|db| db.query_row(state, [], |r| r.get::<_, String>(0))).expect("the wait");
+    assert_eq!(state, "pending", "still owed");
+}

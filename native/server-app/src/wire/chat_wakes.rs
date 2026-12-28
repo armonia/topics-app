@@ -3,9 +3,10 @@
 //! `boot/reattach.ts`). The rounds come back every few seconds with every wake
 //! still owed, so whoever cannot take one now is told before the chat route is.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use topics_server_attention::post::chat_door::{wake_through_router, Ask, ChatState};
@@ -24,6 +25,9 @@ use crate::App;
 /// The name Bun gives to every wake at `whenResumeAllowed`.
 const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 
+/// How long a chat whose provider is not connected is left alone.
+const UNAVAILABLE_PAUSE: Duration = Duration::from_secs(60);
+
 #[derive(Default)]
 struct ChatWakes {
     /// Every area's routes, for the in-process wake.
@@ -31,6 +35,21 @@ struct ChatWakes {
     /// The chats a wake is on its way to, until its turn ends. One at a time per
     /// chat: a second one, of the same wait or of another, could only be refused.
     delivering: Mutex<HashSet<String>>,
+    /// The chats the route answered 503 for, with the moment to try again: the
+    /// rounds would otherwise post every wake owed every few seconds.
+    paused: Mutex<HashMap<String, Instant>>,
+}
+
+impl ChatWakes {
+    fn pause(&self, session_key: &str) {
+        self.paused.lock().unwrap_or_else(PoisonError::into_inner).insert(session_key.to_string(), Instant::now() + UNAVAILABLE_PAUSE);
+    }
+
+    fn is_paused(&self, session_key: &str) -> bool {
+        let mut paused = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
+        paused.retain(|_, until| *until > Instant::now());
+        paused.contains_key(session_key)
+    }
 }
 
 /// Frees the chat however its wake ends.
@@ -94,7 +113,7 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
     let wakes = app.services.get::<ChatWakes>();
     let Some(_delivering) = Delivering::start(&wakes, session_key) else { return Wake::Retry };
     // Asked before the place on the machine: a chat that cannot take the turn must not hold one.
-    if is_busy(app, session_key) || provider_held(app, session_key) {
+    if wakes.is_paused(session_key) || is_busy(app, session_key) || provider_held(app, session_key) {
         return Wake::Retry;
     }
     // Over the machine ceiling the wake stays owed, its place in line kept.
@@ -102,7 +121,8 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
         return Wake::Retry;
     }
     let weak = Arc::downgrade(app);
-    let chat = ChatState { open, busy: asked(&weak, true, is_busy), provider_held: asked(&weak, true, provider_held) };
+    let pauses = wakes.clone();
+    let chat = ChatState { open, busy: asked(&weak, true, is_busy), provider_held: asked(&weak, true, provider_held), unavailable: Arc::new(move |key| pauses.pause(key)) };
     let routes = wakes.routes.get_or_init(|| super::chat_api::turn::own_routes(app)).clone();
     let owner = Caller { role: Some(Role::Owner), address: Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
     wake_through_router(routes, app.ctx.clone(), owner, chat, target).await
