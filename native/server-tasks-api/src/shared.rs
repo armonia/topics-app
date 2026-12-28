@@ -117,3 +117,8 @@ pub(crate) fn announce_moved(call: &Call, task: &Value, moved_from: Option<&str>
     }
     call.task_updated(task["projectId"].as_str().unwrap_or(""), task.clone())
 }
+
+/// Started, never waited for.
+pub(crate) fn teardown_preview(call: &Call, task_id: &str) {
+    let _ = call.ports.teardown_preview(json!(task_id));
+}
