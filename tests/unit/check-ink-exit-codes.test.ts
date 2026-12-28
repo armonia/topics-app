@@ -111,6 +111,7 @@ function measurement(
   const scale =
     "send" in gestures
       ? {
+          "chat-long": gesture(40),
           "topic-open": gesture(20),
           "topic-fresh": gesture(30),
           "cmdk-open": gesture(25),

@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { whenArrivalsOpen } from '../state/tabArrivals';
 import { pruneBrowserHistory } from '../lib/browserHistoryPrune';
 import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types';
-import { ApiError, topicsApi } from '../lib/api';
+import { ApiError, projectsApi, topicsApi } from '../lib/api';
+import { markProjectArchived } from '../state/archivedProjects';
+import { setProjectArchived } from '../lib/projectFamilyApi';
 import { whenIdle } from '../lib/whenIdle';
 import type { GestureOptions } from '../lib/shell/personGesture';
 import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
@@ -350,8 +352,24 @@ export function useTopics() {
       }
       return upsertTopics(prev, changed);
     };
+    // Restoring the row puts it back, archiving removes it: the same call, undone.
+    let undoRow: (() => Promise<void>) | null = null;
+    const setRow = async () => {
+      const row = await projectsApi.byPath(projectPath);
+      // No row (a folder nobody registered, or one gone from disk): the chats are all there is.
+      if (!row) return;
+      await setProjectArchived(row.id, archived);
+      markProjectArchived(projectPath, archived);
+      undoRow = async () => {
+        await setProjectArchived(row.id, !archived);
+        markProjectArchived(projectPath, !archived);
+      };
+    };
     try {
-      setError(null);
+      // The worktree folders of an archived project are only known from its archived chats.
+      if (!archived) await ensureArchivedTopics();
+      // Archiving marks the row first: it is the step that can be refused.
+      if (archived) await setRow();
       // Optimistic update: immediately set archived flag on all matching topics
       setBuckets(prev => flipProject(prev, archived));
       // The server matches the folder exactly: the project's worktrees are asked for one by one.
@@ -365,15 +383,16 @@ export function useTopics() {
         // Reconcile with server response
         setBuckets(prev => upsertTopics(prev, result.topics));
       }
+      if (!archived) await setRow();
       return true;
     } catch (err) {
       console.error('Failed to archive project:', err);
       // Rollback optimistic update
       setBuckets(prev => flipProject(prev, !archived));
-      setError(err instanceof Error ? err.message : tNow('topics.archiveProjectFailed'));
+      await (undoRow as (() => Promise<void>) | null)?.().catch((e) => console.error('Failed to put the project row back:', e));
       return false;
     }
-  }, [bucketsRef]);
+  }, [bucketsRef, ensureArchivedTopics]);
 
   const linkTopics = useCallback(async (id: string, targetId: string): Promise<boolean> => {
     try {

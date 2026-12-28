@@ -13,11 +13,13 @@ use std::time::Duration;
 use fakes::*;
 use serde_json::{json, Value};
 use topics_server_native_agent::api::{AbortSignal, StopCause};
+use topics_server_native_agent::host::adapter::Contract;
 use topics_server_native_agent::ports::Broker;
 use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions};
 use topics_server_native_agent::session::host_binary::{Lookup, TurnHost};
 use topics_server_native_agent::session::provider::SendOptions;
-use topics_server_native_agent::session::TurnError;
+use topics_server_native_agent::session::{NativeProvider, TurnError};
+use topics_server_providers::api as contract;
 
 const ID: &str = "native:topic:t1";
 
@@ -142,6 +144,41 @@ async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
     assert_eq!(sent["history"][1]["content"], "work done after the restart");
     assert_eq!(sent["history"][2]["content"], "go on");
     assert_eq!(w.host.stray_answers(), ["work done after the restart"]);
+}
+
+/// The options as the chat route writes them, down to the request of the model.
+async fn asked_by_the_route(w: &World, engine: NativeProvider, message: &str, options: Value) -> Value {
+    let options: contract::SendOptions = serde_json::from_value(options).unwrap();
+    let engine: Arc<dyn contract::Provider> = Arc::new(Contract(engine));
+    w.broker.answer_with(vec![answer("ok")]);
+    engine.send_chat("topic:t1", message, Arc::new(|_: contract::StreamEvent| {}), options).await.unwrap();
+    serde_json::from_str(w.broker.specs().last().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn the_context_of_the_route_is_in_the_system_prompt_of_the_model() {
+    let w = World::new();
+    let sent = asked_by_the_route(&w, w.provider(), "hi", json!({ "rowId": "r", "stableContext": "THE-RULES of the person" })).await;
+    let system = sent["system"].as_str().unwrap();
+    assert!(system.ends_with("\n\nTHE-RULES of the person"), "{system}");
+}
+
+#[tokio::test]
+async fn the_context_of_a_skill_goes_before_the_bare_command() {
+    let w = World::new();
+    let sent = asked_by_the_route(&w, w.provider(), "/recap", json!({ "rowId": "r", "slashContext": "<context>\nX\n</context>" })).await;
+    let expected = json!([{ "type": "text", "text": "<context>\nX\n</context>" }, { "type": "text", "text": "/recap" }]);
+    assert_eq!(sent["history"].as_array().unwrap().last().unwrap()["content"], expected);
+}
+
+#[tokio::test]
+async fn the_answers_carried_with_a_message_are_not_read_twice_from_its_rows() {
+    let w = World::new();
+    let row = |id: &str, role: &str, content: &str| json!({ "id": id, "role": role, "content": content });
+    let engine = w.provider_over(vec![row("1", "user", "earlier"), row("2", "assistant", "done"), row("3", "user", "carried"), row("4", "user", "now")]);
+    let sent = asked_by_the_route(&w, engine, "carried\n\nnow", json!({ "rowId": "r", "messageRows": 2 })).await;
+    let said: Vec<&str> = sent["history"].as_array().unwrap().iter().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str()).collect();
+    assert_eq!(said, ["earlier", "carried\n\nnow"]);
 }
 
 #[tokio::test]
