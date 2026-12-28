@@ -5,18 +5,59 @@ name: Quarantine daily
 # collect the greens that release it. Once a day this runs every quarantined file on the tip of
 # main (each red one up to 3 times), applies what it saw to the `ci-state` branch, and goes red when
 # the quarantine is past its cap (more than 10 entries, or one older than 14 days).
+#
+# LEARNING FROM THE MERGE QUEUE (scripts/ci-quarantine-queue.ts): after a red CI run of a merge group
+# it reads the groups not read yet, so a test red on two independent pull requests is known within
+# minutes, without waiting for main to see it. Each run reads all it missed: one that is replaced in
+# the concurrency queue loses nothing.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
 
-concurrency:
-  group: quarantine-daily
-  cancel-in-progress: false
-
 jobs:
-  run-quarantined:
+  learn-from-queue:
+    # Successes count too: they are the green groups that retire a repaired queue red.
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'merge_group' && github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: quarantine-learn-from-queue
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Read the merge groups not read yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          bun run scripts/ci-quarantine-queue.ts collect --repo "${{ github.repository }}" --state "$RUNNER_TEMP/quarantine.json" --out queue-events
+      - name: Apply what the queue showed to the ci-state branch
+        env:
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: scripts/ci-quarantine-commit.sh queue-events "$(git rev-parse HEAD)" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  run-quarantined:
+    if: ${{ github.event_name != 'workflow_run' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: quarantine-daily
+      cancel-in-progress: false
     timeout-minutes: 30
     permissions:
       contents: write

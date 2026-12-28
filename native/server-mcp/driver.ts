@@ -12,7 +12,7 @@ import { agentTypeDescription, readAgentProfiles } from "../../server/lib/agent-
 import { parseCodexRollout } from "../../server/lib/codex-transcript-import";
 import { readSessionToken, sessionHeaders } from "../../server/lib/session-token";
 import { DELIVERY_ANSWER_LEG_MS } from "../../server/mcp/board-tools";
-import { subagentWakeText } from "../../server/services/subagent-wake";
+import { subagentWakeText } from "../../server/lib/subagent-wake-text";
 import { renderViewAppShell } from "../../server/views/view-html";
 import { askImagePath, cleanImageRef, cleanImageRefs, questionImageRefs, talksAboutPictures } from "../../shared/ask-images";
 import { listenUrl, reachableFromNetwork } from "../../shared/background-work";

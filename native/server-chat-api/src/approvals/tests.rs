@@ -191,3 +191,20 @@ async fn a_question_with_no_person_class_is_refused_and_opens_no_wait() {
         assert!(!fake.names().iter().any(|n| n == "beginAsk" || n == "waitForAnswer" || n == "routeAskToTaskThread"));
     }
 }
+
+/// @covers OUTBOUND-06
+#[tokio::test]
+async fn a_late_click_on_an_expired_google_confirmation_never_reaches_the_provider() {
+    let call = json!({ "name": "mcp__topics__google_call", "status": "waiting_for_input", "askerGone": true });
+    let fake = Scripted::new(&json!({
+        "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "askStillPolled": [false],
+        "answerMailFromChat": ["none"], "storedToolCall": [call],
+    }));
+    let body = json!({ "sessionKey": "topic:a", "toolCallId": "g1", "response": { "kind": "questions", "answers": { "q": "Annulla" } } });
+    let request = RequestInfo { method: "POST".into(), target: "/api/chat/tool-response".into(), ..Default::default() };
+    let answer = tool_response::tool_response(std::sync::Arc::new(fake.clone()), &request, &body).await;
+    assert_eq!((answer.status, answer.body["code"].as_str()), (409, Some("confirm_expired")));
+    let calls = fake.names();
+    assert!(calls.iter().any(|n| n == "updateToolCallFields"));
+    assert!(!calls.iter().any(|n| n == "resumeWithToolResponse" || n == "resolveProvider"));
+}

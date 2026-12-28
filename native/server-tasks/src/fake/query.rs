@@ -101,6 +101,10 @@ impl QueryPorts for FakePorts {
         if self.answer("queueReason").is_null() {
             return Ok(Value::Null);
         }
+        // A scripted reason with a kind is answered as written.
+        if self.answer("queueReason")["kind"].is_string() {
+            return Ok(self.answer("queueReason").clone());
+        }
         Ok(json!({ "card": card, "context": context }))
     }
 

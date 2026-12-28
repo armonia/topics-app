@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Board/CardChain.tsx",
+    "widths": {
+      "375": "proof/chain-375.jpg",
+      "768": "proof/chain-768.jpg",
+      "1440": "proof/chain-1440.jpg",
+      "3440": "proof/chain-3440.jpg"
+    },
+    "reference": "No earlier version: before, after and holding link under the title of the card."
+  },
+  {
+    "component": "client/src/components/Board/ChainEditor.tsx",
+    "widths": {
+      "375": "proof/chain-editor-375.jpg",
+      "768": "proof/chain-editor-768.jpg",
+      "1440": "proof/chain-editor-1440.jpg",
+      "3440": "proof/chain-editor-3440.jpg"
+    },
+    "reference": "No earlier version: the picker of the chain, built on Menu and Button."
+  },
+  {
+    "component": "client/src/components/Board/TriagePanel.tsx",
+    "widths": {
+      "375": "proof/proposals-375.jpg",
+      "768": "proof/proposals-768.jpg",
+      "1440": "proof/proposals-1440.jpg",
+      "3440": "proof/proposals-3440.jpg"
+    },
+    "reference": "No earlier version: the proposals panel, in the same slot as the task drawer."
+  }
+]

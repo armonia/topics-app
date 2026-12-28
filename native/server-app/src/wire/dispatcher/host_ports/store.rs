@@ -397,6 +397,14 @@ impl TaskStore for DispatcherHost {
         tasks(self.change(|svc| svc.sweep_unowned_backlog())?)
     }
 
+    fn chain_heal(&self, busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+        // `busy` is asked of card ids, before the write holds the connection.
+        let held: std::collections::HashSet<String> =
+            self.read_card(|svc| svc.chain_check())?.into_iter().flat_map(|b| [Some(b.task_id), b.at]).flatten().filter(|id| busy(id)).collect();
+        let healed = self.change(move |svc| svc.chain_heal(&|id| held.contains(id)))?;
+        serde_json::to_value(healed).map_err(bad_json)
+    }
+
     fn sweep_unresolved_project_parked(&self, resolvable: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         self.sweep_on(resolvable, |svc, yes| svc.sweep_unresolved_project_parked(yes))
     }

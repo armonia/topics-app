@@ -256,3 +256,20 @@ async fn a_withdrawn_wait_and_one_of_a_closed_chat_wake_nobody() {
     assert_eq!(s.waits.get(&other).await.unwrap().unwrap().state, "cancelled");
     assert!(s.waits.open(None).await.unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_that_ends_while_the_round_reads_the_waits_goes_out_once() {
+    let s = Setup::new(Arc::new(SystemProbes));
+    let (id, _) = s.create(of_file(&s.path("never"))).await.unwrap();
+    *s.world.late.lock().unwrap() = 2 * 3_600_000;
+    *s.world.answer.lock().unwrap() = Some(Wake::Retry);
+    assert_eq!(s.round().await.len(), 1);
+    *s.world.answer.lock().unwrap() = None;
+    // What a second round has just read, before the wake of the first one is marked.
+    let read = s.waits.owed().await.unwrap();
+    assert_eq!(read.iter().map(|w| w.id.clone()).collect::<Vec<_>>(), [id]);
+    assert_eq!((s.round().await.len(), s.owes().await), (2, "none"));
+    read.into_iter().for_each(|w| s.waits.deliver(w));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(s.world.wakes.lock().unwrap().len(), 2, "a delivered wake went out again");
+}

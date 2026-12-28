@@ -35,6 +35,7 @@ import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import type { RunGitResult } from "../lib/run-git";
 import { discardWorktree, type DiscardDeps } from "../lib/worktree-discard";
 import type { PreviewWorktree } from "./preview-manager";
+import { addDetachedWorktree } from "./worktree-add";
 
 export interface NodeProofDeps {
   /** The checkout the branch was planted in, `null` when this machine has none for the card. */
@@ -188,7 +189,7 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
     let prepared = false;
     try {
       // `--detach` on the delivered COMMIT: never claims the branch, and pins the checkout to what was delivered.
-      const add = await git(repo, ["worktree", "add", "--detach", path, delivered], SPAWN_TIMEOUT.long);
+      const add = await addDetachedWorktree((cwd, args) => git(cwd, args, SPAWN_TIMEOUT.long), repo, path, delivered);
       if (add.code !== 0) {
         note(`Non riesco a creare il checkout del ramo \`${branch}\`: ${add.stderr.trim() || "git non risponde"}.`);
         return null;

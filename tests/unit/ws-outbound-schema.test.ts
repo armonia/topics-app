@@ -316,6 +316,7 @@ describe('outbound registry contract', () => {
       'topic:switch:complete',
       'topic:updated',
       'topics:reordered',
+      'triage:updated',
       'turn:queued',
       'turn:snapshot',
       'turn:state',
@@ -497,9 +498,10 @@ describe('outbound registry contract', () => {
   // 124 -> 125: `channels:changed`, a channel linked to a project moved (CHANNEL-ROW-02).
   // Sender `server/lib/channel-live.ts`, listener `client/src/state/channelColumn.ts`.
   // 125 -> 126: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
-  // 126 -> 127: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
-  test('all 127 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(127);
+  // 126 -> 127: `triage:updated`, a placement decision was made or changed (sent by the Rust server, `shared/triage.ts`).
+  // 127 -> 128: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
+  test('all 128 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(128);
   });
 });
 
