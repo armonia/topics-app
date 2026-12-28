@@ -66,6 +66,7 @@ fn settings_path() -> Option<std::path::PathBuf> {
 }
 
 /// Reads the setting. Runs before the first window is registered.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn load_settings() {
     let saved = settings_path().and_then(|p| std::fs::read_to_string(p).ok());
     MODE.store(saved.as_deref().map_or(Mode::Sixty, parse) as u8, Ordering::Relaxed);
