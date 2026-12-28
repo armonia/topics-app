@@ -12,6 +12,7 @@ use crate::call::{
     utf16_head, Call, Detached, Routed,
 };
 use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch};
+use crate::owner_archive;
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
 
@@ -44,11 +45,6 @@ fn sweep_later(call: &mut Call, project_id: &str, task_id: &str, reason: &'stati
             eprintln!("[land] remote cleanup after {after} failed for {task}: {error}");
         }
     });
-}
-
-/// Started, never waited for.
-fn teardown_preview(call: &Call, task_id: &str) {
-    let _ = call.ports.teardown_preview(json!(task_id));
 }
 
 fn card_tree_ids(call: &Call, root: &str) -> Result<Vec<String>, PortError> {
@@ -498,15 +494,9 @@ fn merge_cards(call: &mut Call, board: &Board, project_id: &str, task_id: &str) 
         return invalid("intoTaskId is required");
     }
     call.tried(|call| {
-        // The same rule as the archive: the note of the body quotes what the owner asked for (KANBAN-OWNER-ARCHIVE-01).
-        let note = js_trim(str_of(&body, "note").unwrap_or("")).to_string();
-        if !truthy(&call.ports.is_person_by_interface(call.headers())?) {
-            call.ports.svc_check_archive_owner_quote(json!({ "taskId": task_id, "withChildren": false, "note": note }))?;
-        }
+        let note = owner_archive::check_merge(call, task_id, &body)?;
         let merged = call.ports.svc_merge(json!({ "taskId": task_id, "intoTaskId": into, "projectId": project_id, "by": board.signer }))?;
-        if !note.is_empty() {
-            call.comment(json!({ "taskId": task_id, "projectId": project_id, "author": board.signer, "content": note }))?;
-        }
+        owner_archive::post_note(call, task_id, project_id, &board.signer, &note)?;
         crate::shared::stop_card_processes(call, task_id);
         let torn = call.ports.teardown_task_browser_state(json!(task_id))?;
         let ids = torn.get("taskIds").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!([task_id]));
@@ -816,7 +806,7 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
         if dispatching && approve && done {
             call.ports.dispatcher_on_blocker_done(json!(task_id))?;
             // Accepted, not landed: the preview server is no longer needed.
-            teardown_preview(call, task_id);
+            crate::shared::teardown_preview(call, task_id);
         }
         // Post-approve deploy PROPOSAL, never automatic.
         if approve && done {
@@ -1322,14 +1312,6 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
     })
 }
 
-/// `archiveNoteOf`: the `note` of the JSON body, or `?note=` for a DELETE that carries no body.
-fn archive_note(call: &mut Call) -> String {
-    let body = call.body();
-    let from_body = str_of(&body, "note").map(js_trim).filter(|n| !n.is_empty()).map(str::to_string);
-    let note = from_body.or_else(|| call.req.param("note").map(|s| s.to_string())).unwrap_or_default();
-    js_trim(&note).to_string()
-}
-
 fn archive_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Routed {
     call.tried(|call| {
         // Without `withChildren=1` the open children are unhooked and stay on the board.
@@ -1347,13 +1329,7 @@ fn archive_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str)
             }
             return Err(error);
         }
-        // What the owner asked for is quoted by an agent that takes it down (KANBAN-OWNER-ARCHIVE-01).
-        // A machine's cause and a person from the interface are not asked for a quote.
-        let note = archive_note(call);
-        let exempt = cause != "user" || truthy(&call.ports.is_person_by_interface(call.headers())?);
-        if !exempt {
-            call.ports.svc_check_archive_owner_quote(json!({ "taskId": task_id, "withChildren": with_children, "note": note }))?;
-        }
+        let note = owner_archive::check_archive(call, task_id, with_children, &cause)?;
         // A card that leaves the board takes its agent with it.
         let got = call.task(task_id, Some(project_id))?;
         if let Some(task) = &got {
@@ -1374,13 +1350,11 @@ fn archive_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str)
         };
         let tree = card_tree_ids(call, task_id)?;
         let task = call.ports.svc_archive(json!({ "taskId": task_id, "projectId": project_id }))?;
-        if !note.is_empty() {
-            call.comment(json!({ "taskId": task_id, "projectId": project_id, "author": board.signer, "content": note }))?;
-        }
+        owner_archive::post_note(call, task_id, project_id, &board.signer, &note)?;
         for id in tree {
             crate::shared::stop_card_processes(call, &id);
         }
-        teardown_preview(call, task_id);
+        crate::shared::teardown_preview(call, task_id);
         // A node archiving its OWN old run keeps the pull request and branch of the origin card.
         if !keep_remote {
             sweep_later(call, project_id, task_id, "Closed by the Topics board: the card was archived, this branch will not land.", vec![branch], "an archive");

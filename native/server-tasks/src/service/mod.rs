@@ -11,6 +11,8 @@ mod list_json;
 pub(crate) mod mapping;
 pub(crate) mod owner_quote;
 pub(crate) mod owner_request;
+#[cfg(test)]
+mod owner_request_tests;
 pub(crate) mod query;
 pub(crate) mod status;
 pub(crate) mod triage;
