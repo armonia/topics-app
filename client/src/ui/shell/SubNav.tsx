@@ -44,7 +44,7 @@ export function SubNav({ items, onSelect, label, className }: {
             aria-current={it.active ? 'page' : undefined}
             onClick={() => onSelect(it.id)}
             className={clsx(
-              'relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md text-prose font-medium transition-colors duration-fast coarse:h-11', '',
+              'relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md text-prose font-medium transition-colors duration-fast coarse:h-11',
               it.active ? 'text-app-text' : 'text-app-text-secondary hover:text-app-text',
             )}
           >
