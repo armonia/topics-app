@@ -36,7 +36,8 @@ function lastEvent(task: BoardTask): GoalEvent | null {
 export function goalDossier(goal: Pick<Goal, 'cardIds'>, tasksById: ReadonlyMap<string, BoardTask>): GoalDossier {
   const cards = [...new Set(goal.cardIds)].flatMap((id) => tasksById.get(id) ?? []);
   return {
-    working: cards.filter((t) => t.status !== 'done' && ON_IT.has(t.dispatchState ?? '')),
+    // A card parked mid-turn keeps the chip of when it was moved: the column has to agree.
+    working: cards.filter((t) => t.status === 'in_progress' && ON_IT.has(t.dispatchState ?? '')),
     done: cards.filter((t) => t.status === 'done').sort((a, b) => latestFirst(a.completedAt, b.completedAt)),
     evidence: cards.filter((t): t is BoardTask & { previewImage: string } => !!t.previewImage)
       .sort((a, b) => latestFirst(a.completedAt ?? a.reviewAt ?? a.updatedAt, b.completedAt ?? b.reviewAt ?? b.updatedAt)),
