@@ -21,6 +21,12 @@ export interface DeletionPreview {
   openCards: string[];
   childChats: number;
   turnRunning: boolean;
+  /** Sub-agents with no chat of their own: their transcript goes with this one. */
+  subagents: number;
+  /** Of those, the ones still at work: while there is one, nothing can be deleted. */
+  runningSubagents: number;
+  /** Files go to the system's Trash; false where this machine has none. */
+  trash: boolean;
   memoryCards: DeletionMemoryCard[];
   /** Cards of this chat's memory folder with no recorded origin: none is proposed. */
   cardsWithoutOrigin: number;
@@ -35,10 +41,16 @@ export interface DeletionPreview {
  * names them reads the whole database, so the confirmation opens first.
  */
 export interface DeletionFiles {
-  /** Names of the files that will be removed. */
-  files: string[];
-  /** Files of this chat that another chat or a card also names: they stay. */
-  sharedFiles: string[];
+  /** The files that will be removed. */
+  files: DeletionFile[];
+  /** Files of this chat that another chat or a card also names, itself or its folder: they stay. */
+  sharedFiles: DeletionFile[];
+}
+
+export interface DeletionFile {
+  name: string;
+  /** Where it lies, from `~` when under home. */
+  folder: string;
 }
 
 /** The parts of a chat a deletion can fail on. */

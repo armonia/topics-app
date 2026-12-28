@@ -26,7 +26,7 @@ use tokio::runtime::Handle;
 use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_chat::external::archive_topic;
 use topics_server_chat::external::transcript_keeper::keeper_dir_for;
-use topics_server_chat_api::deletion::{self, Card, CardStore, Chat, Decode, DeletionHost, FileRoots, Folders, TranscriptHomes};
+use topics_server_chat_api::deletion::{self, Card, CardStore, Chat, Decode, DeletionHost, FileRoots, Folders, TranscriptHomes, TrashDoor};
 use topics_server_core::rusqlite::types::{Value as Sql, ValueRef};
 use topics_server_core::rusqlite::{self, Connection, OpenFlags};
 use topics_server_core::{dirs, js, paths, Ctx, Reply};
@@ -67,6 +67,8 @@ struct Places {
     folders: Folders,
     engine_home: PathBuf,
     claude_projects: PathBuf,
+    /// The system's Trash; `None` where this machine has none.
+    trash: Option<TrashDoor>,
 }
 
 /// From the environment, as Bun reads it.
@@ -86,6 +88,8 @@ fn places(app: &App) -> Places {
     Places {
         claude_projects: claude_projects_home(&home.to_string_lossy(), config_dir.as_deref()),
         engine_home: crate::wire::context::paths(app).engine_home,
+        trash: topics_server_files::has_trash(&|name| std::env::var(name).ok())
+            .then(|| -> TrashDoor { Arc::new(|path: &std::path::Path| topics_server_files::move_to_trash(path)) }),
         folders: Folders {
             files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone() },
             topic_memory: state.join("memory"),
@@ -209,7 +213,9 @@ fn list_files(work: &Work<'_>, deletions: &Deletions, db: &Connection, query: &s
         grant.files = Some(found.own.iter().cloned().collect());
         grant.expires_at = Instant::now() + TOKEN_TTL;
     }
-    let names = |list: &[PathBuf]| list.iter().map(|p| deletion::shown_name(folders, p)).collect::<Vec<_>>();
+    let names = |list: &[PathBuf]| {
+        list.iter().map(|p| json!({ "name": deletion::shown_name(folders, p), "folder": deletion::shown_folder(folders, p) })).collect::<Vec<_>>()
+    };
     Ok(Reply::json_status(200, json!({ "files": names(&found.own), "sharedFiles": names(&found.shared) })))
 }
 
@@ -225,6 +231,12 @@ impl Drop for Running<'_> {
 fn remove(work: &Work<'_>, deletions: &Deletions, db: &Connection, body: &Bytes) -> Result<Response, String> {
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let (id, token) = (work.text("id"), body["token"].as_str().unwrap_or_default());
+    // Before anything is stopped: its row and transcript would go while it works.
+    let working = deletion::subagents(db, work.text("sessionKey")).map_err(|e| e.to_string())?.1;
+    let listed = granted(&mut lock(&deletions.tokens), token, id).is_some_and(|g| g.files.is_some());
+    if listed && working > 0 {
+        return Ok(coded(409, "a sub-agent of this chat is still working", "subagents_running"));
+    }
     // Without the files request nothing was listed, so nothing was confirmed.
     let confirmed = {
         let mut tokens = lock(&deletions.tokens);
@@ -292,6 +304,31 @@ impl Work<'_> {
 impl DeletionHost for Work<'_> {
     fn decode(&self) -> Decode {
         decode
+    }
+
+    fn trash(&self) -> Option<TrashDoor> {
+        self.places.trash.clone()
+    }
+
+    fn begin_watch(&self) -> Result<i64, String> {
+        let now = js::now_ms();
+        let (started, stale) = (js::iso_time(now), js::iso_time(now - 3_600_000));
+        let begun = self.host.ctx.db.write_blocking(move |db| {
+            db.execute("DELETE FROM chat_deletion_watch WHERE started_at < ?", [stale])?;
+            db.execute("INSERT INTO chat_deletion_watch (started_at) VALUES (?)", [started])?;
+            Ok(db.last_insert_rowid())
+        });
+        begun.map_err(|e| e.to_string())
+    }
+
+    fn end_watch(&self, id: i64) {
+        let ended = self.host.ctx.db.write_blocking(move |db| {
+            db.execute("DELETE FROM chat_deletion_watch WHERE id = ?", [id])?;
+            db.execute("DELETE FROM chat_deletion_touched WHERE NOT EXISTS (SELECT 1 FROM chat_deletion_watch)", [])
+        });
+        if let Err(error) = ended {
+            eprintln!("[delete-chat] the watch {id} stays until the next deletion: {error}");
+        }
     }
 
     fn turn_running(&self) -> bool {

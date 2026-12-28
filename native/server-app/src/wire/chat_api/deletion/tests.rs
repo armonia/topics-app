@@ -41,6 +41,10 @@ struct Fixture {
 
 /// `gone` is deleted, `kept` shares a file with it, `child` was born from it.
 async fn fixture(name: &str) -> Fixture {
+    fixture_with(name, None).await
+}
+
+async fn fixture_with(name: &str, trash: Option<TrashDoor>) -> Fixture {
     let app = crate::wire::nodes::test_app(&format!("deletion-{name}"));
     let root = app.ctx.home.clone();
     app.services.put(Arc::new(PersonKeys::new(root.clone(), None, None)));
@@ -53,7 +57,7 @@ async fn fixture(name: &str) -> Fixture {
         topics_home: root.clone(),
         transcripts: TranscriptHomes { claude: vec![root.join("claude")], codex: root.join("codex"), jcode: root.join("jcode"), keeper: None },
     };
-    let places = Places { folders, engine_home: root.join("engine"), claude_projects: root.join("claude/projects") };
+    let places = Places { folders, engine_home: root.join("engine"), claude_projects: root.join("claude/projects"), trash };
     app.services.swap(Arc::new(Deletions { tokens: Mutex::default(), running: Mutex::default(), places }));
 
     let secret = format!("SECRET-{name}-needle");
@@ -145,7 +149,8 @@ impl Fixture {
         let (status, files) = self.call("GET", &path, &PERSON, None).await;
         assert_eq!(status, 200, "{files}");
         for list in ["files", "sharedFiles"] {
-            let mut names: Vec<String> = serde_json::from_value(files[list].clone()).expect("names");
+            let mut names: Vec<String> =
+                files[list].as_array().expect("files").iter().map(|f| f["name"].as_str().expect("name").to_string()).collect();
             names.sort();
             shown[list] = json!(names);
         }
@@ -245,7 +250,7 @@ async fn a_file_the_chat_only_names_stays() {
     f.says("gone", "user", &format!("use the logo {} and the photo {}", text(&logo), text(&photo)), &json!([])).await;
     let calls = json!([
         { "id": "1", "name": "Bash", "args": { "command": format!("curl -o {}", text(&downloaded)) }, "status": "success", "result": text(&downloaded) },
-        { "id": "2", "name": "Write", "args": { "file_path": text(&written), "content": "x" }, "status": "success", "result": "ok" },
+        { "id": "2", "name": "Write", "args": { "file_path": text(&written), "content": "x" }, "status": "success", "result": format!("File created successfully at: {}", text(&written)) },
         { "id": "3", "name": "Write", "args": { "file_path": text(&logo), "content": "x" }, "status": "error" },
     ]);
     f.says("gone", "assistant", "done", &calls).await;
@@ -372,4 +377,188 @@ async fn a_piece_that_will_not_go_is_named_and_the_chat_is_not_reported_deleted(
     assert_eq!(f.count("SELECT COUNT(*) FROM messages WHERE session_key = 'topic:gone'").await, 2);
     // Asked again once the cause is gone, it goes through.
     f.delete().await;
+}
+
+/// Files the chat provably created.
+async fn made(f: &Fixture, paths: &[PathBuf]) {
+    let calls: Vec<Value> = paths
+        .iter()
+        .map(|path| {
+            file(path.clone(), "x");
+            json!({ "id": text(path), "name": "Write", "args": { "file_path": text(path) }, "status": "success", "result": format!("File created successfully at: {}", text(path)) })
+        })
+        .collect();
+    f.says("gone", "assistant", "written", &json!(calls)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_chat_only_rewrote_stays() {
+    let f = fixture("rewrote").await;
+    let media = f.app.ctx.home.join("media/w");
+    let [rewritten, native, codex, created, native_new] =
+        ["rewritten.md", "native-rewrite.md", "codex-added.md", "created-here.md", "native-new.md"].map(|n| file(media.join(n), "x"));
+    let call = |id: &str, name: &str, path: &Path, said: String| json!({ "id": id, "name": name, "args": { "file_path": text(path) }, "status": "success", "result": said });
+    let calls = json!([
+        call("1", "Write", &rewritten, format!("The file {} has been updated successfully.", text(&rewritten))),
+        call("2", "write_file", &native, format!("scritto {} (1 byte)", text(&native))),
+        call("3", "write", &codex, String::new()),
+        call("4", "Write", &created, format!("File created successfully at: {}", text(&created))),
+        call("5", "write_file", &native_new, format!("creato {} (1 byte)", text(&native_new))),
+    ]);
+    f.says("gone", "assistant", "done", &calls).await;
+    f.delete().await;
+    assert_eq!([&rewritten, &native, &codex, &created, &native_new].map(|p| p.exists()), [true, true, true, false, false]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn named_any_other_way_or_through_its_folder_a_file_stays() {
+    let f = fixture("doubt").await;
+    let media = f.app.ctx.home.join("media");
+    let at = |path: &str| media.join(path);
+    let dir = |path: &str| text(&media.join(path));
+    let cases: [(&str, String); 10] = [
+        ("by-folder/quarterly-figures.txt", format!("everything is in {}", dir("by-folder"))),
+        ("by-star/monthly-figures.txt", format!("cp {}/*.txt /backup", dir("by-star"))),
+        ("by-parent/deep/nested-figures.txt", format!("tar cf x.tar {}/", dir("by-parent"))),
+        ("by-escape/nota spese.txt", "cat nota\\ spese.txt".into()),
+        ("by-url/nota di credito.txt", "/open?f=nota%20di%20credito.txt".into()),
+        ("by-accent/perche\u{301}-no.txt", "leggi perch\u{e9}-no.txt".into()),
+        ("by-case/Offerta-Finale.TXT", "open offerta-finale.txt".into()),
+        ("by-cd/a.txt", format!("cd {} && cat a.txt", dir("by-cd"))),
+        ("by-relative/b.txt", "cat media/by-relative/b.txt".into()),
+        ("c.txt", format!("cd {} && cat c.txt", text(&media))),
+    ];
+    let paths: Vec<PathBuf> = cases.iter().map(|(name, _)| at(name)).collect();
+    let alone = at("nobody/never-named-elsewhere.txt");
+    made(&f, &[paths.clone(), vec![alone.clone()]].concat()).await;
+    let calls: Vec<Value> = cases.iter().enumerate().map(|(i, (_, said))| json!({ "id": i.to_string(), "name": "Bash", "args": { "command": said }, "status": "success" })).collect();
+    f.says("kept", "assistant", "done", &json!(calls)).await;
+    f.delete().await;
+    assert_eq!(paths.iter().filter(|p| !p.exists()).collect::<Vec<_>>(), Vec::<&PathBuf>::new());
+    assert!(!alone.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goal_the_interface_state_a_memory_and_a_system_prompt_name_files_too() {
+    let f = fixture("tables").await;
+    let media = f.app.ctx.home.join("media/p");
+    let paths = ["in-a-goal.txt", "in-ui-state.txt", "in-a-memory.txt", "in-a-prompt.txt"].map(|n| media.join(n));
+    made(&f, &paths).await;
+    f.write(|db| {
+        db.execute("INSERT INTO topic_goals (id, topic_id, content, created_at) VALUES ('g', 'kept', 'ship in-a-goal.txt', 'x')", [])?;
+        db.execute("INSERT INTO ui_state (key, value) VALUES ('tabs', '[\"in-ui-state.txt\"]')", [])?;
+        db.execute("INSERT INTO memory (scope, topic_id, content, updated_at) VALUES ('global', '__global__', 'see in-a-memory.txt', 'x')", [])?;
+        db.execute("UPDATE topics SET system_prompt = 'read in-a-prompt.txt first' WHERE id = 'kept'", [])
+    })
+    .await;
+    f.delete().await;
+    assert_eq!(paths.map(|p| p.exists()), [true; 4]);
+}
+
+/// A Trash of the test's own, which refuses `refused` and runs `meanwhile` as each file goes.
+fn bin(home: PathBuf, meanwhile: impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static) -> TrashDoor {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    Arc::new(move |path: &Path| {
+        meanwhile(path)?;
+        let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::fs::create_dir_all(&home).and_then(|()| std::fs::rename(path, home.join(n.to_string()))).map_err(|e| e.to_string())
+    })
+}
+
+/// Another chat names one of the pair while the other one is going: on a
+/// connection of its own, as any other process would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_named_while_the_deletion_runs_stays() {
+    for (how, change) in [
+        ("new-row", "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('late', 'topic:kept', 'user', ?, 'x', 999)"),
+        ("changed-row", "UPDATE messages SET content = ? WHERE session_key = 'topic:kept'"),
+    ] {
+        let target: Arc<Mutex<Option<(String, [PathBuf; 2], Option<PathBuf>)>>> = Arc::default();
+        let seen = target.clone();
+        let trashed = std::env::temp_dir().join(format!("deletion-bin-{how}-{}", std::process::id()));
+        let door = bin(trashed.clone(), move |path| {
+            let mut state = lock(&seen);
+            let Some((database, pair, spared)) = state.as_mut() else { return Ok(()) };
+            if spared.is_none() && pair.iter().any(|p| p == path) {
+                let other = pair.iter().find(|p| *p != path).expect("the other").clone();
+                let name = other.file_name().expect("name").to_string_lossy().into_owned();
+                let db = Connection::open(database).map_err(|e| e.to_string())?;
+                db.execute(change, [format!("use {name}")]).map_err(|e| e.to_string())?;
+                *spared = Some(other);
+            }
+            Ok(())
+        });
+        let f = fixture_with(&format!("race-{how}"), Some(door)).await;
+        let pair = [format!("first-of-{how}.txt"), format!("second-of-{how}.txt")].map(|n| f.app.ctx.home.join("media/r").join(n));
+        made(&f, &pair).await;
+        let database = f.app.ctx.db.read(|db| Ok(db.path().map(str::to_string))).await.expect("path").expect("on disk");
+        *lock(&target) = Some((database, pair.clone(), None));
+        f.delete().await;
+        let spared = lock(&target).as_ref().and_then(|t| t.2.clone()).expect("named meanwhile");
+        assert_eq!(pair.iter().filter(|p| p.exists()).collect::<Vec<_>>(), [&spared], "{how}");
+        assert_eq!(f.count("SELECT COUNT(*) FROM chat_deletion_touched").await, 0);
+        let _ = std::fs::remove_dir_all(trashed);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_goes_is_moved_to_the_trash_and_a_file_it_refuses_stays() {
+    let refuse = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let refusing = refuse.clone();
+    let trashed = std::env::temp_dir().join(format!("deletion-bin-refused-{}", std::process::id()));
+    let door = bin(trashed.clone(), move |path| {
+        let mine = path.to_string_lossy().ends_with("-mine-file.txt");
+        if mine && refusing.load(std::sync::atomic::Ordering::SeqCst) { Err("the Trash is on another disk".into()) } else { Ok(()) }
+    });
+    let f = fixture_with("trash", Some(door)).await;
+    assert_eq!(f.survey().await["trash"], json!(true));
+    let token = f.preview().await["token"].clone();
+    let (status, said) = f.remove(json!({ "token": token })).await;
+    assert_eq!((status, &said["failures"][0]["part"]), (500, &json!("files")), "{said}");
+    assert!(f.mine.exists() && f.chats().await == 1);
+    refuse.store(false, std::sync::atomic::Ordering::SeqCst);
+    f.delete().await;
+    // Attachment, screenshot, three transcript paths and the chat's memory at least.
+    assert!(std::fs::read_dir(&trashed).expect("trash").count() >= 5);
+    let _ = std::fs::remove_dir_all(trashed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_with_no_chat_stops_the_deletion_while_it_works() {
+    let f = fixture("subagent").await;
+    let session = "33333333-3333-3333-3333-333333333333";
+    let transcript = file(f.app.ctx.home.join(format!("claude/projects/-p/{session}.jsonl")), "agent");
+    f.write(move |db| {
+        db.execute(
+            "INSERT INTO subagents (id, parent_session_key, name, cwd, claude_session_id, state, created_at) VALUES ('a', 'topic:gone', 'helper', '/tmp', ?, 'running', 'x')",
+            [session],
+        )
+    })
+    .await;
+    let shown = f.preview().await;
+    assert_eq!((&shown["subagents"], &shown["runningSubagents"]), (&json!(1), &json!(1)));
+    let (status, said) = f.remove(json!({ "token": shown["token"] })).await;
+    assert_eq!((status, &said["code"]), (409, &json!("subagents_running")));
+    assert!(transcript.exists() && f.mine.exists() && f.chats().await == 1);
+    f.write(|db| db.execute("UPDATE subagents SET state = 'retired' WHERE id = 'a'", [])).await;
+    f.delete().await;
+    assert!(!transcript.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_keeps_naming_the_deleted_chat() {
+    let f = fixture("residues").await;
+    f.write(|db| {
+        db.execute("INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('m', 'chat', 'topic:gone', 'b', 'a', 'x', 'x', 'x')", [])?;
+        db.execute("INSERT INTO usage_records (id, timestamp, session_key, model) VALUES ('u', 1, 'topic:gone', 'm')", [])?;
+        db.execute("INSERT INTO terminal_sessions (id, name, cwd, created_at, parent_session_key) VALUES ('t', 'n', '/tmp', 'x', 'topic:gone')", [])?;
+        db.execute("INSERT INTO tool_grants (pattern, created_at, created_by_session) VALUES ('Bash(ls)', 'x', 'topic:gone')", [])
+    })
+    .await;
+    f.delete().await;
+    assert_eq!(f.count("SELECT COUNT(*) FROM mail_waits WHERE owner_id = 'topic:gone'").await, 0);
+    assert_eq!(f.count("SELECT COUNT(*) FROM usage_records WHERE session_key = 'topic:gone'").await, 0);
+    assert_eq!(f.count("SELECT COUNT(*) FROM terminal_sessions WHERE parent_session_key = 'topic:gone'").await, 0);
+    assert_eq!(f.count("SELECT COUNT(*) FROM tool_grants WHERE created_by_session = 'topic:gone'").await, 0);
+    assert_eq!(f.count("SELECT COUNT(*) FROM usage_records WHERE id = 'u'").await, 1);
 }

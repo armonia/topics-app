@@ -10,7 +10,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{json, Value};
 
-use super::disk::{exists, remove_files, replace_file};
+use super::disk::{discard, exists, replace_file};
+use super::TrashDoor;
 
 pub struct Card {
     pub file: String,
@@ -58,12 +59,12 @@ pub fn cards_of(stores: &[CardStore], sessions: &HashSet<&str>, home: Option<&Pa
     (cards, without_origin)
 }
 
-/// Removes a card and its line in the store's index. No backup copy: the person asked for it to be gone.
-pub fn remove_card(store: &CardStore, file: &str) -> Result<(), String> {
+/// Removes a card and its line in the store's index.
+pub fn remove_card(store: &CardStore, file: &str, trash: Option<&TrashDoor>) -> Result<(), String> {
     if !store.cards.iter().any(|c| c.file == file) {
         return Ok(());
     }
-    remove_files(&[store.path.join(file)])?;
+    discard(trash, &store.path.join(file))?;
     let index = store.path.join("MEMORY.md");
     if !exists(&index) {
         return Ok(());

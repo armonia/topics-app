@@ -3,7 +3,9 @@
 //!
 //! NAMING A FILE DOES NOT MAKE IT THE CHAT'S. Its own are only: what was attached
 //! to its messages, its context folder, its screenshots, and what a write call of
-//! its own created. Any of its own that another chat or a card names stays.
+//! its own CREATED, as the call's result proves: rewriting a file that was there
+//! makes nothing its own. Any of its own that somebody else names, itself or its
+//! folder (`mentions.rs`), stays. In doubt the file stays.
 
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -12,8 +14,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection, Row, Statement};
 use serde_json::Value;
+
+use super::mentions::Claims;
 
 /// A stored column as text. The host gives the one of the database crate, which
 /// decompresses a column whole: a cut one would hide who names a file.
@@ -46,10 +50,9 @@ pub struct ChatFiles {
 /// Rows of one query. Short ones: a statement left open for the whole scan
 /// would keep the write-ahead log from being emptied.
 const PAGE: i64 = 50;
-/// A name shorter than this says nothing: only the full path counts as a mention.
-const DISTINCTIVE_NAME: usize = 8;
-/// The calls that create a file: Claude, the native runtime and Codex (`add`).
-const WRITE_TOOLS: [&str; 3] = ["Write", "write", "write_file"];
+/// The write calls whose result says the file was not there before, and how it
+/// says it. Codex's `add` says nothing of the kind, so what it writes stays.
+const CREATED: [(&str, &str); 2] = [("Write", "File created successfully at:"), ("write_file", "creato ")]; // allow-italian: the native runtime's own words
 
 #[allow(clippy::unwrap_used)] // Constant patterns, compiled by the tests.
 fn pattern(text: &str) -> Regex {
@@ -150,7 +153,10 @@ fn owned_by_row(row: &Message, roots: &FileRoots, into: &mut Found) {
             continue;
         }
         let name = call["name"].as_str().unwrap_or_default();
-        if WRITE_TOOLS.contains(&name) {
+        if let Some((_, proof)) = CREATED.iter().find(|(tool, _)| *tool == name) {
+            if !call["result"].as_str().is_some_and(|said| said.starts_with(proof)) {
+                continue;
+            }
             let args = &call["args"];
             let path = if args["file_path"].is_null() { &args["path"] } else { &args["file_path"] };
             if let Some(path) = path.as_str().and_then(|p| absolute_path(p, roots)) {
@@ -203,57 +209,89 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The ways somebody can name a file: its name, or every path form of a name too short to mean anything.
-fn mentions_of(path: &Path, roots: &FileRoots) -> Vec<String> {
-    let name = name_of(path);
-    if name.encode_utf16().count() >= DISTINCTIVE_NAME {
-        return vec![name];
-    }
-    let mut forms = vec![path.to_string_lossy().into_owned()];
-    for (root, prefix) in [(lexical(&roots.home), "~/"), (lexical(&roots.uploads), "/uploads/")] {
-        if let Ok(rest) = path.strip_prefix(&root) {
-            forms.push(format!("{prefix}{}", rest.to_string_lossy()));
-        }
-    }
-    forms
-}
-
-/// Where, besides the messages, a chat or a card can name a file. `?1` is the
-/// chat's session key, `?2` its topic id, `?3` the row to go on from.
-const ELSEWHERE: [&str; 8] = [
-    "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != ?1 AND rowid > ?3",
+/// Where, besides the messages, a chat or a card can name a file: the table whose
+/// watch triggers cover the rows (migration `delete-chat-watch`), and the query.
+/// `?1` is the chat's session key, `?2` its topic id.
+const ELSEWHERE: [(&str, &str); 13] = [
+    ("messages", "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != ?1"),
     // The long output of a tool is not in its message (`tool-output-store.ts`).
-    "SELECT rowid AS _row, body FROM message_tool_outputs AS o WHERE rowid > ?3
-       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = ?1)",
-    "SELECT rowid AS _row, * FROM tasks WHERE rowid > ?3",
-    "SELECT rowid AS _row, * FROM task_comments WHERE rowid > ?3",
-    "SELECT rowid AS _row, * FROM task_attempts WHERE topic_id IS NOT ?2 AND rowid > ?3",
-    "SELECT rowid AS _row, * FROM topic_context_files WHERE topic_id != ?2 AND rowid > ?3",
-    "SELECT rowid AS _row, * FROM scheduled_jobs WHERE rowid > ?3",
-    "SELECT rowid AS _row, * FROM board_memory WHERE rowid > ?3",
+    (
+        "message_tool_outputs",
+        "SELECT rowid AS _row, body FROM message_tool_outputs AS o
+           WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = ?1)",
+    ),
+    ("tasks", "SELECT rowid AS _row, * FROM tasks WHERE 1"),
+    ("task_comments", "SELECT rowid AS _row, * FROM task_comments WHERE 1"),
+    ("task_attempts", "SELECT rowid AS _row, * FROM task_attempts WHERE topic_id IS NOT ?2"),
+    ("topic_context_files", "SELECT rowid AS _row, * FROM topic_context_files WHERE topic_id != ?2"),
+    ("scheduled_jobs", "SELECT rowid AS _row, * FROM scheduled_jobs WHERE 1"),
+    ("board_memory", "SELECT rowid AS _row, * FROM board_memory WHERE 1"),
+    ("topic_goals", "SELECT rowid AS _row, * FROM topic_goals WHERE topic_id != ?2"),
+    ("topic_goal_steps", "SELECT rowid AS _row, * FROM topic_goal_steps WHERE goal_id NOT IN (SELECT id FROM topic_goals WHERE topic_id = ?2)"),
+    ("ui_state", "SELECT rowid AS _row, key, value FROM ui_state WHERE instr(key, ?2) = 0"),
+    ("memory", "SELECT rowid AS _row, content FROM memory WHERE topic_id != ?2"),
+    ("topics", "SELECT rowid AS _row, system_prompt FROM topics WHERE id != ?2"),
 ];
 
-/// Drops from `left` what this row names, into `shared`.
-fn claim(row: &Row<'_>, columns: usize, decode: Decode, left: &mut Vec<(PathBuf, Vec<String>)>, shared: &mut HashSet<PathBuf>) -> Result<(), String> {
+/// Binds the values of the chat a query uses, then its own.
+fn bind(statement: &mut Statement<'_>, chat: &ChatRef<'_>, more: &[(usize, i64)]) -> rusqlite::Result<()> {
+    let count = statement.parameter_count();
+    for (index, value) in [(1, chat.session_key), (2, chat.topic_id)] {
+        if index <= count {
+            statement.raw_bind_parameter(index, value)?;
+        }
+    }
+    for (index, value) in more {
+        statement.raw_bind_parameter(*index, value)?;
+    }
+    Ok(())
+}
+
+fn claim(row: &Row<'_>, columns: usize, decode: Decode, claims: &mut Claims) -> Result<(), String> {
     // Column 0 is the row number.
     for column in 1..columns {
         let value = row.get_ref(column).map_err(|e| e.to_string())?;
         if !matches!(value, ValueRef::Text(_) | ValueRef::Blob(_)) {
             continue;
         }
-        let Some(text) = decode(value)? else { continue };
-        left.retain(|(path, forms)| {
-            let named = forms.iter().any(|form| text.contains(form.as_str()));
-            if named {
-                shared.insert(path.clone());
-            }
-            !named
-        });
+        if let Some(text) = decode(value)? {
+            claims.read(&text);
+        }
     }
     Ok(())
 }
 
-pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRef<'_>) -> Result<ChatFiles, String> {
+/// What a scan found, and what it needs to look again.
+pub struct Scan {
+    pub files: ChatFiles,
+    claims: Claims,
+    mark: i64,
+}
+
+impl Scan {
+    /// Reads again the rows written or changed since the watch of the deletion
+    /// began (`chat_deletion_touched`) and says which files are now named.
+    pub fn recheck(&mut self, db: &Connection, decode: Decode, chat: &ChatRef<'_>) -> Result<&HashSet<PathBuf>, String> {
+        let told = |e: rusqlite::Error| e.to_string();
+        let last: i64 = db.query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_deletion_touched", [], |r| r.get(0)).map_err(told)?;
+        if last > self.mark {
+            for (touched, sql) in ELSEWHERE {
+                let changed = format!("{sql} AND rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '{touched}' AND seq > ?3)");
+                let mut query = db.prepare(&changed).map_err(told)?;
+                let columns = query.column_count();
+                bind(&mut query, chat, &[(3, self.mark)]).map_err(told)?;
+                let mut rows = query.raw_query();
+                while let Some(row) = rows.next().map_err(told)? {
+                    claim(row, columns, decode, &mut self.claims)?;
+                }
+            }
+            self.mark = last;
+        }
+        Ok(&self.claims.shared)
+    }
+}
+
+pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRef<'_>) -> Result<Scan, String> {
     let told = |e: rusqlite::Error| e.to_string();
     let mut found = Found::default();
 
@@ -303,28 +341,28 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
     let candidates: Vec<PathBuf> = found.list.into_iter().filter(|p| removable(p, &owned)).collect();
 
     // Who else names them: their tool results count, a file another chat made is often named nowhere else.
-    let mut left: Vec<(PathBuf, Vec<String>)> = candidates.iter().map(|p| (p.clone(), mentions_of(p, roots))).collect();
-    let mut shared = HashSet::new();
-    for sql in ELSEWHERE {
-        if left.is_empty() {
+    let mut claims = Claims::new(&candidates, &owned);
+    for (_, sql) in ELSEWHERE {
+        if !claims.open() {
             break;
         }
-        let mut page = db.prepare(&format!("{sql} ORDER BY rowid LIMIT {PAGE}")).map_err(told)?;
+        let mut page = db.prepare(&format!("{sql} AND rowid > ?3 ORDER BY rowid LIMIT {PAGE}")).map_err(told)?;
         let columns = page.column_count();
         let mut after = 0i64;
-        while !left.is_empty() {
-            let mut rows = page.query(params![chat.session_key, chat.topic_id, after]).map_err(told)?;
+        while claims.open() {
+            bind(&mut page, chat, &[(3, after)]).map_err(told)?;
+            let mut rows = page.raw_query();
             let mut read = 0;
             while let Some(row) = rows.next().map_err(told)? {
                 read += 1;
                 after = row.get(0).map_err(told)?;
-                claim(row, columns, decode, &mut left, &mut shared)?;
+                claim(row, columns, decode, &mut claims)?;
             }
             if read < PAGE {
                 break;
             }
         }
     }
-    let (shared, own) = candidates.into_iter().partition(|p| shared.contains(p));
-    Ok(ChatFiles { own, shared })
+    let (shared, own) = candidates.into_iter().partition(|p| claims.shared.contains(p));
+    Ok(Scan { files: ChatFiles { own, shared }, claims, mark: 0 })
 }

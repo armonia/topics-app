@@ -11,14 +11,25 @@ one; the files that go and the ones that stay SHALL follow, listed by name, and
 nothing can be confirmed before they are. Looking for them SHALL NOT stop the
 server. A file is the chat's own only when it was attached to one of its
 messages, lies in its context folder, is one of its screenshots, or was created
-by a write call of its own: a file it merely names (a download, a cited logo,
-another chat's photo) SHALL stay. Once a person key is registered, deleting
+by a write call of its own, as the call's result proves: a file it merely names
+(a download, a cited logo, another chat's photo) SHALL stay, and so SHALL one it
+rewrote or cannot be proved to have created. In doubt the file stays. Each file
+SHALL be listed with its folder.
+
+A sub-agent with no chat of its own SHALL be counted by the confirmation; while
+one is at work the deletion SHALL be refused, saying so, before anything is
+stopped or removed. Once a person key is registered, deleting
 SHALL require the person's signature.
 
 Confirmed, the system SHALL stop a running turn and then remove the messages,
 reasoning and tool calls, the attachments, voice notes and screenshots, the chat
-memory, the engine session transcripts and the search entries. A file another
-chat or a card also names, in a tool result too, SHALL stay, and only files the
+memory, the engine session transcripts and the search entries. What leaves the
+disk SHALL go to the system's Trash where there is one, and SHALL NOT be erased
+when the Trash refuses it; the confirmation SHALL say so. A file another chat or
+a card also names, in a tool result, a goal, the interface state, a memory or a
+system prompt too, SHALL stay, whether it is named itself or through a folder of
+it below an owned root, whatever the escaping, the composition of accents or the
+case. What is written while the deletion runs SHALL count too. Only files the
 confirmation listed SHALL be removed. A general memory card SHALL be listed only
 when its recorded origin is a session of this chat, unticked, and removed only
 when ticked; cards with no recorded origin SHALL be counted, never guessed.
@@ -53,3 +64,21 @@ be refused, and no agent tool offers it.
 - **GIVEN** a chat that downloaded a PDF, cited a logo and named a photo another chat made
 - **WHEN** the person confirms
 - **THEN** the three files are still on disk
+
+#### Scenario: named through its folder
+
+- **GIVEN** a file the chat created, and another chat that names only its folder
+- **WHEN** the person confirms
+- **THEN** the file is still on disk
+
+#### Scenario: named while the deletion runs
+
+- **GIVEN** a deletion that has already read every row
+- **WHEN** another chat names one of the files before it goes
+- **THEN** that file stays
+
+#### Scenario: a sub-agent at work
+
+- **GIVEN** a chat with a sub-agent with no chat of its own that is working
+- **WHEN** the person confirms
+- **THEN** nothing is stopped or removed and the refusal says why

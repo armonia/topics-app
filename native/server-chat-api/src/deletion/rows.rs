@@ -66,6 +66,16 @@ pub fn count_messages(db: &Connection, session_key: &str) -> rusqlite::Result<i6
     db.query_row("SELECT COUNT(*) FROM messages WHERE session_key = ?", [session_key], |r| r.get(0))
 }
 
+/// Sub-agents with no chat of their own, and how many still work: their row and
+/// transcript go with the parent, so one at work stops the deletion.
+pub fn subagents(db: &Connection, session_key: &str) -> rusqlite::Result<(i64, i64)> {
+    db.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(state = 'running'), 0) FROM subagents WHERE parent_session_key = ? AND session_key IS NULL",
+        [session_key],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
 /// Cards of this chat that are not closed yet.
 pub fn open_cards(db: &Connection, topic_id: &str) -> rusqlite::Result<Vec<String>> {
     db.prepare(
@@ -112,7 +122,12 @@ pub fn remove_rows(db: &mut Connection, session_key: &str, topic_id: &str, now: 
     tx.execute("DELETE FROM handoffs WHERE from_session = ?1 OR to_session = ?1", key)?;
     tx.execute("DELETE FROM chat_close_handoffs WHERE from_topic_id = ?1 OR to_topic_id = ?1", id)?;
     // The spend stays counted; nothing in it names the chat any more.
-    tx.execute("UPDATE usage_records SET topic_id = NULL, label = NULL WHERE session_key = ?", key)?;
+    tx.execute("UPDATE usage_records SET topic_id = NULL, label = NULL, session_key = 'deleted' WHERE session_key = ?", key)?;
+    // What still pointed at the chat by name: a wait would wake it, a grant would only say where it came from.
+    tx.execute("DELETE FROM mail_waits WHERE owner_kind = 'chat' AND owner_id = ?", key)?;
+    for (table, column) in [("terminal_sessions", "parent_session_key"), ("tool_grants", "created_by_session"), ("project_tool_grants", "created_by_session")] {
+        tx.execute(&format!("UPDATE {table} SET {column} = NULL WHERE {column} = ?"), key)?;
+    }
     for table in BY_SESSION_KEY {
         tx.execute(&format!("DELETE FROM {table} WHERE session_key = ?"), key)?;
     }

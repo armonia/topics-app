@@ -4,12 +4,15 @@
  *
  * NAMING A FILE DOES NOT MAKE IT THE CHAT'S. Its own are only: what was attached
  * to its messages, its context folder, its screenshots, and what a write call of
- * its own created. A download, a cited logo or another chat's photo are never
- * candidates. Any of its own that another chat or a card names stays.
+ * its own CREATED, as the call's result proves: rewriting a file that was there
+ * makes nothing its own. A download, a cited logo or another chat's photo are
+ * never candidates. Any of its own that somebody else names, itself or its
+ * folder (`chat-mentions.ts`), stays. In doubt the file stays.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { Claims } from "./chat-mentions";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -33,6 +36,14 @@ export interface ChatFiles {
   shared: string[];
 }
 
+export interface ChatScan extends ChatFiles {
+  /**
+   * Reads again the rows written or changed since the watch of the deletion
+   * began (`chat_deletion_touched`) and says which of `own` are now named.
+   */
+  recheck(): ReadonlySet<string>;
+}
+
 interface MessageRow {
   rowid: number;
   role: string;
@@ -45,10 +56,14 @@ interface MessageRow {
 const PAGE = 50;
 /** How long the scan holds the event loop before it lets the server answer. */
 const SLICE_MS = 15;
-/** A name shorter than this says nothing: only the full path counts as a mention. */
-const DISTINCTIVE_NAME = 8;
-/** The calls that create a file: Claude, the native runtime and Codex (`add`). */
-const WRITE_TOOLS = new Set(["Write", "write", "write_file"]);
+/**
+ * The write calls whose result says the file was not there before. Codex's `add`
+ * says nothing of the kind, so what it writes stays.
+ */
+const CREATED: ReadonlyMap<string, RegExp> = new Map([
+  ["Write", /^File created successfully at:/],
+  ["write_file", /^creato /], // allow-italian: the native runtime's own words
+]);
 const ATTACHED = /\[(?:Attached file|Voice message):\s*([^\]\n]+)\]/g;
 
 const inside = (path: string, dir: string): boolean => {
@@ -99,7 +114,9 @@ function ownedByRow(row: MessageRow, roots: ChatFileRoots, into: Set<string>): v
   for (const call of [...toolCallsOf(text(row.tool_calls)), ...toolCallsOf(text(row.blocks))]) {
     const name = call.name as string;
     if (call.status === "error" || call.error) continue;
-    if (WRITE_TOOLS.has(name)) {
+    const proof = CREATED.get(name);
+    if (proof) {
+      if (typeof call.result !== "string" || !proof.test(call.result)) continue;
       const args = (call.args ?? {}) as Record<string, unknown>;
       const path = absolutePath(args.file_path ?? args.path, roots.uploadsDir);
       if (path) into.add(path);
@@ -151,29 +168,36 @@ function breather(): () => Promise<void> {
   };
 }
 
-/** The ways somebody can name a file: its name, or every path form of a name too short to mean anything. */
-function mentionsOf(path: string, roots: ChatFileRoots): string[] {
-  const name = basename(path);
-  if (name.length >= DISTINCTIVE_NAME) return [name];
-  const forms = [path];
-  const home = homedir();
-  if (inside(path, home)) forms.push(`~${path.slice(home.length)}`);
-  const uploads = resolve(roots.uploadsDir);
-  if (inside(path, uploads)) forms.push(`/uploads/${relative(uploads, path)}`);
-  return forms;
-}
-
-/** Where, besides the messages, a chat or a card can name a file. */
-const ELSEWHERE: ReadonlyArray<{ table: string; where?: string; byTopic?: true }> = [
-  { table: "tasks" },
-  { table: "task_comments" },
-  { table: "task_attempts", where: "topic_id IS NOT ?", byTopic: true },
-  { table: "topic_context_files", where: "topic_id != ?", byTopic: true },
-  { table: "scheduled_jobs" },
-  { table: "board_memory" },
+/**
+ * Where, besides the messages, a chat or a card can name a file. `$key` is the
+ * chat's session key, `$id` its topic id. `touched` is the table whose watch
+ * triggers cover the rows of the query (migration `delete-chat-watch`).
+ */
+const ELSEWHERE: ReadonlyArray<{ touched: string; sql: string }> = [
+  { touched: "messages", sql: "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != $key" },
+  // The long output of a tool is not in its message (`tool-output-store.ts`).
+  {
+    touched: "message_tool_outputs",
+    sql: `SELECT rowid AS _row, body FROM message_tool_outputs AS o
+          WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = $key)`,
+  },
+  { touched: "tasks", sql: "SELECT rowid AS _row, * FROM tasks WHERE 1" },
+  { touched: "task_comments", sql: "SELECT rowid AS _row, * FROM task_comments WHERE 1" },
+  { touched: "task_attempts", sql: "SELECT rowid AS _row, * FROM task_attempts WHERE topic_id IS NOT $id" },
+  { touched: "topic_context_files", sql: "SELECT rowid AS _row, * FROM topic_context_files WHERE topic_id != $id" },
+  { touched: "scheduled_jobs", sql: "SELECT rowid AS _row, * FROM scheduled_jobs WHERE 1" },
+  { touched: "board_memory", sql: "SELECT rowid AS _row, * FROM board_memory WHERE 1" },
+  { touched: "topic_goals", sql: "SELECT rowid AS _row, * FROM topic_goals WHERE topic_id != $id" },
+  {
+    touched: "topic_goal_steps",
+    sql: "SELECT rowid AS _row, * FROM topic_goal_steps WHERE goal_id NOT IN (SELECT id FROM topic_goals WHERE topic_id = $id)",
+  },
+  { touched: "ui_state", sql: "SELECT rowid AS _row, key, value FROM ui_state WHERE instr(key, $id) = 0" },
+  { touched: "memory", sql: "SELECT rowid AS _row, content FROM memory WHERE topic_id != $id" },
+  { touched: "topics", sql: "SELECT rowid AS _row, system_prompt FROM topics WHERE id != $id" },
 ];
 
-export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat: ChatFilesInput): Promise<ChatFiles> {
+export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat: ChatFilesInput): Promise<ChatScan> {
   const owned = [...new Set([roots.uploadsDir, roots.contextDir, ...roots.mediaDirs].map((r) => resolve(r)))];
   const found = new Set<string>();
   const breathe = breather();
@@ -204,21 +228,23 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
   }
 
   const candidates = [...found].filter((p) => removable(p, owned));
-  if (candidates.length === 0) return { own: [], shared: [] };
+  const claims = new Claims(candidates, owned);
+  const named = { $key: chat.sessionKey, $id: chat.topicId };
+  /** Only the names a query uses can be bound to it. */
+  const bound = (sql: string, more: Record<string, string | number>) => ({
+    ...(sql.includes("$key") && { $key: named.$key }),
+    ...(sql.includes("$id") && { $id: named.$id }),
+    ...more,
+  });
+  const claim = (row: Record<string, unknown>) => {
+    for (const value of Object.values(row)) if (typeof value !== "number") claims.read(text(value));
+  };
 
   // Who else names them: their tool results count, a file another chat made is often named nowhere else.
-  const needles = new Map(candidates.map((p) => [p, mentionsOf(p, roots)]));
-  const shared = new Set<string>();
-  const claim = (row: Record<string, unknown>) => {
-    const haystack = Object.values(row).map((v) => (typeof v === "number" ? "" : text(v))).join("\n");
-    for (const [path, forms] of needles) {
-      if (forms.some((f) => haystack.includes(f))) { shared.add(path); needles.delete(path); }
-    }
-  };
-  const scan = async (sql: string, params: string[]) => {
-    const page = db.query(sql);
-    for (let after = 0; needles.size > 0;) {
-      const rows = page.all(...params, after, PAGE) as Array<Record<string, unknown> & { _row: number }>;
+  for (const { sql } of ELSEWHERE) {
+    const page = db.query(`${sql} AND rowid > $after ORDER BY rowid LIMIT ${PAGE}`);
+    for (let after = 0; claims.open;) {
+      const rows = page.all(bound(sql, { $after: after })) as Array<Record<string, unknown> & { _row: number }>;
       if (rows.length === 0) break;
       for (const row of rows) {
         claim(row);
@@ -226,23 +252,21 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
       }
       after = rows[rows.length - 1]!._row;
     }
-  };
-  await scan(
-    "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != ? AND rowid > ? ORDER BY rowid LIMIT ?",
-    [chat.sessionKey],
-  );
-  // The long output of a tool is not in its message (`tool-output-store.ts`).
-  await scan(
-    `SELECT rowid AS _row, body FROM message_tool_outputs AS o
-     WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = ?) AND rowid > ? ORDER BY rowid LIMIT ?`,
-    [chat.sessionKey],
-  );
-  for (const { table, where, byTopic } of ELSEWHERE) {
-    await scan(
-      `SELECT rowid AS _row, * FROM ${table} WHERE ${where ? `${where} AND ` : ""}rowid > ? ORDER BY rowid LIMIT ?`,
-      byTopic ? [chat.topicId] : [],
-    );
   }
 
-  return { own: candidates.filter((p) => !shared.has(p)), shared: [...shared] };
+  let mark = 0;
+  /** Synchronous: nothing may be written between this reading and the removal that follows it. */
+  const recheck = (): ReadonlySet<string> => {
+    const last = (db.query("SELECT COALESCE(MAX(seq), 0) AS n FROM chat_deletion_touched").get() as { n: number }).n;
+    if (last > mark) {
+      for (const { touched, sql } of ELSEWHERE) {
+        const changed = `${sql} AND rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '${touched}' AND seq > $mark)`;
+        for (const row of db.query(changed).all(bound(sql, { $mark: mark })) as Array<Record<string, unknown>>) claim(row);
+      }
+      mark = last;
+    }
+    return claims.shared;
+  };
+
+  return { own: candidates.filter((p) => !claims.shared.has(p)), shared: [...claims.shared], recheck };
 }
