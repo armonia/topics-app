@@ -18,6 +18,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy, waiterCount } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -139,9 +140,9 @@ test.describe("Intake che collega", () => {
     await openWaitingGroup(page);
     const nuova = page.locator("[data-task-card]").filter({ hasText: /Altri feedback grafici/ });
     await expect(nuova).toBeVisible({ timeout: 10000 });
-    await expect(nuova).toContainText(/aspetta:/);
+    await expect(blockedBy(nuova)).toHaveCount(1);
     const vecchia = page.locator(`[data-task-card="${aperta.id}"]`);
-    await expect(vecchia.getByTestId("card-waiting-on-this")).toContainText("1 la aspetta");
+    await expect.poll(() => waiterCount(vecchia)).toBe(1);
     await beat(page, 2200);
 
     // E il perché sta scritto nel thread, da entrambi i lati.

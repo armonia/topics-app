@@ -179,6 +179,46 @@ async fn the_spend_watch_stops_a_child_past_its_ceiling() {
     assert!(n[0].get("stoppedByParent").is_none());
 }
 
+/// A turn the chat opened by itself (a finished command wakes it) is held to the
+/// ceiling while it runs (SUBAGENT-39); a person's own message is theirs to spend.
+#[tokio::test(start_paused = true)]
+async fn the_spend_watch_covers_a_turn_nobody_drives() {
+    for (by_person, aborts) in [(false, 1), (true, 0)] {
+        let (_d, r) = setup(Timings { spend_watch_ms: Some(20), ..Timings::default() });
+        lock(&r.env).insert("TOPICS_SUBAGENT_CAP_USD".into(), "0.5".into());
+        add_child(&r, "woken", "topic:woken", "topic:parent-chat", "running");
+        lock(&r.fake.world).busy.insert("topic:woken".into());
+        r.subagents.on_turn_start("topic:woken", "u1", by_person, None).unwrap();
+        r.fake.engine_turn("topic:woken", "u1", "[woken]", 300.0);
+        settle(200).await;
+        assert_eq!(lock(&r.fake.world).aborts.len(), aborts, "by a person: {by_person}");
+        lock(&r.fake.world).busy.clear();
+        r.subagents.on_turn_end("topic:woken", &TurnEndInfo { end: TurnEnd::Cancelled, cause: Some(StopCause::User), detail: None, turn_id: Some("u1".into()) });
+        settle(500).await;
+        let n = notices(&r);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0]["outcome"]["status"], if by_person { "stopped" } else { "failed" });
+    }
+}
+
+/// While the task waits its place, a message somebody writes in the chat is not
+/// the child's turn: the parent hears of the task alone.
+#[tokio::test(start_paused = true)]
+async fn a_turn_opened_while_the_task_is_in_line_reports_nothing() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "in-line", "/w");
+    let driven = lock(&r.fake.world).streams[&key].0.clone();
+    r.subagents.note_task_in_line(&key);
+    r.subagents.on_turn_start(&key, "u1", true, None).unwrap();
+    r.subagents.on_turn_end(&key, &TurnEndInfo { end: TurnEnd::EndTurn, cause: None, detail: None, turn_id: Some("u1".into()) });
+    settle(500).await;
+    assert!(notices(&r).is_empty());
+    r.subagents.on_turn_start(&key, &driven, false, Some(&driven)).unwrap();
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    assert_eq!(notices(&r).len(), 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_spent_chat_starts_no_other_child() {
     let (_d, r) = setup(Timings::default());
@@ -302,6 +342,29 @@ async fn ended_children_leave_the_sidebar() {
     topic("topic:gone", true);
     assert_eq!(r.subagents.archive_ended_child_chats(Some(now)), 2);
     assert_eq!(r.subagents.archive_ended_child_chats(Some(now)), 0);
+}
+
+/// SUBAGENT-32: a tab open in a saved layout keeps the chat until it is closed.
+#[tokio::test(start_paused = true)]
+async fn an_ended_childs_open_tab_keeps_its_chat() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "watched", "topic:watched", "topic:gone", "retired");
+    for (key, archived) in [("topic:watched", false), ("topic:gone", true)] {
+        let topic = json!({ "id": key, "sessionKey": key, "archived": archived }).as_object().unwrap().clone();
+        lock(&r.fake.world).topics.insert(key.into(), topic);
+    }
+    let save = |key: &str, layout: serde_json::Value| {
+        r.fake.store.exec("INSERT OR REPLACE INTO ui_state (key, value) VALUES (?, ?)", &[&key, &layout.to_string()]);
+    };
+    for (key, layout) in [
+        ("pane-store-v2", json!({ "panes": { "topic:watched": { "topicId": "topic:watched" } } })),
+        ("topics-project-panes-abc", json!({ "openChatTopicIds": ["topic:watched"] })),
+    ] {
+        save(key, layout);
+        assert_eq!(r.subagents.archive_ended_child_chats(None), 0, "{key}");
+        save(key, json!({ "panes": {}, "openChatTopicIds": [] }));
+    }
+    assert_eq!(r.subagents.archive_ended_child_chats(None), 1);
 }
 
 #[tokio::test(start_paused = true)]

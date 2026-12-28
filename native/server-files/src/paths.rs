@@ -123,6 +123,15 @@ fn is_media_library(name: &str) -> bool {
     MEDIA_LIBRARY_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) || MEDIA_LIBRARY_NAMES.iter().any(|known| fold(known) == name)
 }
 
+/// `isInProtectedArea`: inside another app's folder or a media library.
+pub fn is_in_protected_area(path: &Path, home: &Path) -> bool {
+    let folded = |p: &Path| PathBuf::from(fold(&text(p)));
+    let path = folded(&resolve(path));
+    let private = |dir: &&str| is_inside(&path, &folded(&home.join("Library").join(dir)));
+    (!home.as_os_str().is_empty() && PROTECTED_LIBRARY_DIRS.iter().any(private))
+        || path.components().any(|part| is_media_library(&part.as_os_str().to_string_lossy()))
+}
+
 /// `--exclude-dir` names that keep a `grep -r` out of other apps' data.
 pub fn protected_dir_excludes(root: &Path, home: &Path) -> Vec<String> {
     let folded = |p: &Path| PathBuf::from(fold(&text(p)));

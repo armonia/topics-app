@@ -23,7 +23,7 @@ const MAX_CHARS: usize = 120;
 const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
 
 /// `MACHINE_ROW_KINDS` (`shared/prompt-number.ts`).
-const MACHINE_ROW_KINDS: [&str; 9] = [
+const MACHINE_ROW_KINDS: [&str; 10] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -33,6 +33,7 @@ const MACHINE_ROW_KINDS: [&str; 9] = [
     "process-exit",
     "subagent-result",
     "scheduled-job",
+    "card-born",
 ];
 
 /// `MACHINE_ROW_SQL` over `column`. The `typeof` guard keeps the `LIKE`s off the
@@ -43,7 +44,7 @@ pub(crate) fn machine_row_sql(column: &str) -> String {
 }
 
 /// `NOT_PERSON_ROW_SQL`: the rows `isPersonPrompt` refuses by their blocks.
-pub(crate) fn not_person_row_sql(column: &str) -> String {
+pub fn not_person_row_sql(column: &str) -> String {
     format!(
         "({machine} OR (typeof({column}) = 'text' AND ({column} LIKE '%\"kind\":\"agent-message\"%' OR ({column} LIKE '%\"kind\":\"steered\"%' AND ({column} LIKE '%\"byAgent\":true%' OR {column} LIKE '%\"route\":{{%')))))",
         machine = machine_row_sql(column)

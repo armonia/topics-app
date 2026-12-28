@@ -20,7 +20,7 @@ const FS_SNAPSHOT_TTL_MS: u128 = 10_000;
 pub const MEMORY_INDEX_MAX_LINES: usize = 200;
 pub const MEMORY_INDEX_MAX_BYTES: usize = 25_000;
 pub const REPLY_SHAPE_LINE: &str =
-    "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+    "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";
 
 /// `Math.round(text.length / 4)`.
 pub fn estimate_tokens(text: &str) -> u64 {
@@ -328,6 +328,13 @@ fn push_blocks(
             }
             Ok(_) => {}
             Err(error) => eprintln!("[assemble] goal block skipped: {error}"),
+        }
+        match ports.open_questions_context(&topic.id) {
+            Ok(Some(content)) if !content.is_empty() => {
+                blocks.push("synthetic:open-questions", "Open questions", Synthetic, content);
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("[assemble] open questions block skipped: {error}"),
         }
     }
     if ordinary && !lean && topic.mcp_policy.as_deref() != Some("bridge-only") {

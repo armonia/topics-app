@@ -27,6 +27,7 @@ import { homedir } from "os";
 import type { ChatMessage } from "../providers/types";
 import type { AppContext, StoredMessage, Topic } from "../types";
 import { getActiveGoal, goalContextContent, goalToolsHintContent } from "../services/goals";
+import { listOpenQuestions, openQuestionsContextContent } from "../services/open-questions";
 import {
   isEligibleGlobalOrchestratorSession,
   isGlobalOrchestratorSession,
@@ -225,6 +226,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     // `pushGoalBlock`.
     if (canUseOrdinaryTopicContext || isGlobalOrchestrator) {
       pushGoalBlock(systemBlocks, topic, ctx);
+      pushOpenQuestionsBlock(systemBlocks, topic, ctx);
     }
     // The hint advertises set_goal / update_goal_steps. The coordinator's
     // MCP profile does not publish those tools and its goal routes are
@@ -614,9 +616,12 @@ function pushLanguageBlock(blocks: SystemBlock[]): void {
   });
 }
 
-/** The order of a reply, for every chat and every provider (CTX-REPLY-01). */
+/**
+ * The shape of a reply, for every chat and every provider (CTX-REPLY-01). Measured, not
+ * argued: change it with `scripts/bench/reply/run.ts`, where a longer version did worse.
+ */
 export const REPLY_SHAPE_LINE =
-  "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+  "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";
 
 function pushReplyShapeBlock(blocks: SystemBlock[]): void {
   blocks.push({
@@ -767,6 +772,32 @@ function pushGoalBlock(
   blocks.push({
     id: "synthetic:goal",
     label: "Obiettivo",
+    category: "synthetic",
+    content,
+    tokens: estimateTokens(content),
+    enabled: true,
+    countInBudget: true,
+    editable: false,
+    injectedByTopicsApp: true,
+  });
+}
+
+/**
+ * The questions the agent pinned that are still unanswered, restated on every
+ * turn, lean ones included, so an overtaken one gets withdrawn (OPENQ-15).
+ */
+function pushOpenQuestionsBlock(blocks: SystemBlock[], topic: Topic, ctx: AppContext): void {
+  let content: string | null = null;
+  try {
+    content = openQuestionsContextContent(listOpenQuestions(ctx.db, topic.id));
+  } catch (err) {
+    console.warn("[assemble] open questions block skipped:", err);
+    return;
+  }
+  if (!content) return;
+  blocks.push({
+    id: "synthetic:open-questions",
+    label: "Open questions",
     category: "synthetic",
     content,
     tokens: estimateTokens(content),

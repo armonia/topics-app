@@ -1,0 +1,37 @@
+[
+  {
+    "component": "client/src/components/Layout/ChatOpening.tsx",
+    "widths": { "375": "chat-opening-375.jpg", "768": "chat-opening-768.jpg", "1440": "chat-opening-1440.jpg", "3440": "chat-opening-3440.jpg" },
+    "reference": "chat-opening-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ChatPanel.tsx",
+    "widths": { "375": "chat-opening-375.jpg", "768": "chat-opening-768.jpg", "1440": "chat-opening-1440.jpg", "3440": "chat-opening-3440.jpg" },
+    "reference": "chat-opening-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/DiscordSection.tsx",
+    "widths": { "375": "discord-375.jpg", "768": "discord-768.jpg", "1440": "discord-1440.jpg", "3440": "discord-3440.jpg" },
+    "reference": "discord-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/IdentitySection.tsx",
+    "widths": { "375": "identity-375.jpg", "768": "identity-768.jpg", "1440": "identity-1440.jpg", "3440": "identity-3440.jpg" },
+    "reference": "identity-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Share/AgentStartControl.tsx",
+    "widths": { "375": "agent-start-375.jpg", "768": "agent-start-768.jpg", "1440": "agent-start-1440.jpg", "3440": "agent-start-3440.jpg" },
+    "reference": "agent-start-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/InteractionRows.tsx",
+    "widths": { "375": "interaction-rows-375.jpg", "768": "interaction-rows-768.jpg", "1440": "interaction-rows-1440.jpg", "3440": "interaction-rows-3440.jpg" },
+    "reference": "interaction-rows-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/KeptSites.tsx",
+    "widths": { "375": "kept-sites-375.jpg", "768": "kept-sites-768.jpg", "1440": "kept-sites-1440.jpg", "3440": "kept-sites-3440.jpg" },
+    "reference": "kept-sites-1440.jpg"
+  }
+]

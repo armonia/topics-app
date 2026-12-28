@@ -221,6 +221,21 @@ async fn a_running_ci_is_waited_for_and_a_restart_does_not_start_the_wait_over()
     assert_eq!(card.wait(), None);
 }
 
+/// A delivery the board already marked `delivered`, quiet for hours: the restart finds it past the
+/// grace of a stranded one, and it still waits for its CI because its node run is on the row.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_delivery_still_waiting_on_its_ci_is_not_concluded_at_boot() {
+    let folder = Folder::new("node-old-wait");
+    let card = planted(&folder, "true");
+    card.github("in_progress", "", &[]);
+    sql(&card.app, "UPDATE tasks SET dispatch_state = 'delivered', updated_at = '2020-01-01T00:00:00.000Z' WHERE id = 't1';".into());
+
+    reconcile(&card.app).await;
+    card.until("waiting", |c| c.said().contains("CI di GitHub in corso")).await; // allow-italian: the note under test
+    assert_eq!(status_of_card(&card.app), "in_progress");
+    assert!(card.wait().is_some());
+}
+
 /// With no commands there is nothing to measure: the pull request CI holds the door, on the
 /// branch the board published.
 #[tokio::test(flavor = "multi_thread")]

@@ -19,8 +19,8 @@ import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
-import { assembleTurnContext } from "./chat-context";
-import { resolveTurnProvider } from "./chat-provider";
+import { assembleTurnContext, groundLeanTurn } from "./chat-context";
+import { automaticTurnModel, resolveTurnProvider } from "./chat-provider";
 import { createFailureHandlers } from "./chat-failure";
 import { setupTurnStream } from "./chat-stream-setup";
 import { armTurnTimers } from "./chat-timers";
@@ -713,6 +713,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && (!dispatched || personDispatch) && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
       const messageSender = senderOfRequest(ctx.db, ctx.activeStreams, req, sessionKey, sentByAgent, senderTrusted ? sender : null); turn.sender = messageSender;
+      if (personDispatch && !sentByAgent) messageSender.byPerson = true;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
@@ -852,7 +853,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, byPerson: messageSender.byPerson,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -861,7 +862,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           if (idleText.trim() && !idleText.trim().startsWith("/")) {
             const item: SteerItem = {
               id: `idle-${crypto.randomUUID()}`, text: idleText,
-              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req), messageSender.byPerson), route: messageSender.route },
             };
             replayReturnedSteer(sessionKey, item);
             return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
@@ -941,6 +942,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
       const earlyProvider = resolveTurnProvider(turn);
       if (earlyProvider) return earlyProvider;
+      groundLeanTurn(turn);
 
       // Per-message override wins; otherwise the topic's persisted model is
       // used (set by the picker via PUT /api/topics/:id and broadcast as
@@ -951,7 +953,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // A catalog can be stale or incomplete. Keep the chosen ID: only the
       // provider can reject it. Silently using its default would run a different
       // model from the one shown on the task and in the composer.
-      const overrideModel = requestedModel;
+      // Neither a message nor the chat names one: the native engine picks (MSEL-15).
+      const overrideModel = requestedModel ?? automaticTurnModel(turn);
       turn.overrideModel = overrideModel;
 
       // ─── Fast Mode ────────────────────────────────────────────────────

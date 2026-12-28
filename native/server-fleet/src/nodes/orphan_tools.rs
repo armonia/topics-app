@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use topics_server_core::outbound_confirm::expire_google_confirm;
 
 use crate::nodes::jsval::truthy;
 
@@ -44,6 +45,9 @@ pub fn finalize_orphan_tool(tc: &mut Value, child_alive: bool, now: i64) -> bool
     }
     if child_alive {
         return false;
+    }
+    if expire_google_confirm(tc, now) {
+        return true;
     }
     // An answer nobody collected is still the person's answer.
     if status == "running" && is_question_call(tc) && answered_questions(tc.get("userResponse")) {

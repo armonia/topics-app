@@ -131,3 +131,8 @@ export function projectNewChatIds(): string[] {
 export function isProjectNewChatEmpty(topicId: string): boolean {
   return projectNewChats.has(topicId) && isDraftPaneEmpty(topicId);
 }
+
+/** The model and effort a draft becomes a chat with. Its composer's memory fills
+ *  it in when it loads (`lib/composerMemory.ts`): imported here, the app would
+ *  download that on opening; asked for on the send, the request would leave late. */
+export const draftBirth: { read?: (draftId: string, store?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) => { provider?: string; model?: string; effort?: string } } = {};

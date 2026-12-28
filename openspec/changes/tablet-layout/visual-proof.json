@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Browser/TopicBrowserReopen.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same button and place; only under a finger on a wide window it is 32 px with a 44 px touch area. Diagram in proof.svg; screenshots come from tests/e2e/tablet-bar.spec.ts in CI."
+  },
+  {
+    "component": "client/src/components/Layout/EdgeGripMark.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "New mark on a resizing edge, drawn only where the pointer is a finger; before there was none. Diagram in proof.svg; screenshots come from tests/e2e/tablet-bar.spec.ts in CI."
+  },
+  {
+    "component": "client/src/components/Layout/SplitTree.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same divider; it now moves under a finger too and carries the mark. A mouse sees no change. Diagram in proof.svg; screenshots come from tests/e2e/tablet-bar.spec.ts in CI."
+  }
+]

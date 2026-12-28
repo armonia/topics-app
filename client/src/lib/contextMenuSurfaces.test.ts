@@ -353,8 +353,7 @@ const OBJECT_FILES: Record<string, string> = {
 const NOT_AN_OBJECT: Record<string, string> = {
   // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
   'components/Shared/Select.tsx#option': 'a choice in an open select',
-  'components/Browser/NewTabRows.tsx#option': 'a result of the new-tab field: like the palette, the list is itself made of verbs',
-  'components/Browser/NewTabPage.tsx#option': 'a kind of tab to create, one verb',
+  'components/Browser/NewTabRows.tsx#option': 'a row of the new-tab field, a result or a kind of tab to create: the list is itself made of verbs',
   'components/SettingsPage/SettingsPane.tsx#option': 'a result while searching a setting: its one verb is going there',
   'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',
   'components/Board/TaskMetadata.tsx#option': 'a choice in a metadata picker (owner, model, priority)',
