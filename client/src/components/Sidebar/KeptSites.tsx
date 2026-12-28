@@ -1,3 +1,4 @@
+import '../../lib/i18n-perf-words';
 import { useSyncExternalStore } from 'react';
 import { Globe2 } from 'lucide-react';
 import { forgetKeptSite, keptSites, subscribeKeptSites } from '@/lib/keptSites';

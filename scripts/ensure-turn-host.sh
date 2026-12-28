@@ -16,7 +16,9 @@
 #                                (default: cargo build --release -j 4)
 #   TOPICS_TURN_HOST_TARGET_DIR  shared cargo target dir: the build goes there and the
 #                                binary is copied into the tree (release folders, so
-#                                each one does not compile the dependencies again)
+#                                each one does not compile the dependencies again).
+#                                The binary is also kept there under the hash of its
+#                                sources: a tree with the same ones copies it
 #   TOPICS_TURN_HOST_RETRY_MIN   minutes a failed build is not repeated (default: 10)
 #   TOPICS_TURN_HOST_INSTALL_CARGO=1  no cargo: install it with rustup first (the cloud
 #                                nodes, whose image has none)
@@ -53,15 +55,31 @@ else
   say "binary missing at $bin: building"
 fi
 
+# WHY. Cargo judges a source by its path, and every release folder has a new one: six
+# releases with the same sources spent 111 to 761 s each linking the same binary (27-28/12).
+# Empty with no shared dir, or when the sources cannot be hashed: then it is built.
+sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; }
+kept=""
+if [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
+  # .cargo/config.toml of the tree is read by the build too.
+  config=../../.cargo/config.toml
+  [ -f "$crate/$config" ] || config=""
+  key=$(set -o pipefail; cd "$crate" && find src Cargo.toml Cargo.lock $config -type f \
+    | LC_ALL=C sort | while IFS= read -r file; do printf '%s ' "$file"; sha256 <"$file" || exit 1; done | sha256 | cut -d' ' -f1) || key=""
+  [ -n "$key" ] && kept="$TOPICS_TURN_HOST_TARGET_DIR/by-source/$key"
+fi
+reuse=""
+[ -n "$kept" ] && [ -x "$kept" ] && reuse=1
+
 # This script counts as a source of the marker: a fix to the build step retries.
-if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ] \
+if [ -z "$reuse" ] && [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ] \
   && [ -z "$(find "$failed" -mmin "+$retry_after_min" 2>/dev/null)" ]; then
   say "NOT BUILT: the last build of these same sources failed (log: $failed). $(without) It is tried again when a source changes, after $retry_after_min minutes, or once the marker is removed."
   exit 1
 fi
 
 cmd="${TOPICS_TURN_HOST_BUILD_CMD:-}"
-if [ -z "$cmd" ]; then
+if [ -z "$reuse" ] && [ -z "$cmd" ]; then
   # launchd's PATH does not carry rustup's folder.
   cargo=$(command -v cargo 2>/dev/null || true)
   [ -z "$cargo" ] && [ -x "$HOME/.cargo/bin/cargo" ] && cargo="$HOME/.cargo/bin/cargo"
@@ -86,16 +104,26 @@ if [ ! -w "$crate" ] || { [ -d "$crate/target" ] && [ ! -w "$crate/target" ]; };
 fi
 mkdir -p "$crate/target"
 
+# Copied aside and renamed into place: a turn starting meanwhile gets the old
+# binary or the new one, never half a file, and a running host keeps its own.
+install_binary() { # install_binary <from> <to>
+  mkdir -p "$(dirname "$2")" && cp "$1" "$2.new.$$" && mv -f "$2.new.$$" "$2" || { rm -f "$2.new.$$"; return 1; }
+}
+
 log=$(mktemp "${TMPDIR:-/tmp}/turn-host-build.XXXXXX")
 started=$(date +%s)
-if [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
+if [ -n "$reuse" ]; then
+  install_binary "$kept" "$bin" >"$log" 2>&1
+  code=$?
+elif [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
   (cd "$crate" && CARGO_TARGET_DIR="$TOPICS_TURN_HOST_TARGET_DIR" /bin/bash -c "$cmd") >"$log" 2>&1
   code=$?
   if [ "$code" = 0 ]; then
-    # Copied aside and renamed into place: a turn starting meanwhile gets the old
-    # binary or the new one, never half a file, and a running host keeps its own.
-    mkdir -p "$(dirname "$bin")" && cp "$TOPICS_TURN_HOST_TARGET_DIR/release/turn-host" "$bin.new.$$" \
-      && mv -f "$bin.new.$$" "$bin" || { rm -f "$bin.new.$$"; code=1; }
+    install_binary "$TOPICS_TURN_HOST_TARGET_DIR/release/turn-host" "$bin" || code=1
+    # Not kept: the next release builds it again, this one is fine. The newest three stay.
+    if [ "$code" = 0 ] && [ -n "$kept" ] && install_binary "$bin" "$kept"; then
+      ls -1t "$(dirname "$kept")" | tail -n +4 | while IFS= read -r old; do rm -f "$(dirname "$kept")/$old"; done
+    fi
   fi
 else
   # Pinned to the crate: a CARGO_TARGET_DIR inherited from the environment would
@@ -114,7 +142,7 @@ if [ "$code" = 0 ]; then
   # change): stamp it, or every launch would build again.
   touch "$bin"
   rm -f "$failed"
-  say "built in $(( $(date +%s) - started ))s: $bin"
+  if [ -n "$reuse" ]; then say "same sources as an earlier build, copied: $bin"; else say "built in $(( $(date +%s) - started ))s: $bin"; fi
 else
   cp "$log" "$failed" 2>/dev/null
   say "NOT BUILT (exit $code): $(without) Last lines of the build:"

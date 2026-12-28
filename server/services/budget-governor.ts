@@ -113,6 +113,8 @@ export interface BudgetGovernor {
   /** One sample: decide, and act on at most one target. */
   sampleOnce: () => Promise<void>;
   frozenCount: () => number;
+  /** The frozen checks of the cards alone, without the commands of the chats. */
+  frozenCheckCount: () => number;
   frozenIds: () => string[];
   /** Continue everything this governor paused. Called on shutdown: leaving a
    *  process STOPped after the server exits is a process nobody will ever
@@ -227,6 +229,7 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
   return {
     sampleOnce,
     frozenCount: () => state.frozen.length,
+    frozenCheckCount: () => freezableRuns().filter((run) => state.frozen.includes(run.id)).length,
     frozenIds: () => [...state.frozen],
     async thawAll() {
       // Last frozen, first continued, like the ordinary thaw: the order is not
@@ -288,4 +291,13 @@ export function setActiveBudgetGovernor(g: BudgetGovernor | null): void {
 
 export function activeFrozenCount(): number {
   try { return active?.frozenCount() ?? 0; } catch { return 0; }
+}
+
+/**
+ * The frozen runs a new card has to wait for. The command of a chat is not one of
+ * them: while Topics stays over its budget some command is always stopped, and
+ * the queue would never move again.
+ */
+export function activeFrozenCheckCount(): number {
+  try { return active?.frozenCheckCount() ?? 0; } catch { return 0; }
 }
