@@ -400,8 +400,7 @@ export interface AskUserQuestionItem {
    * files the agent already wrote. At most 4, shown above the options.
    */
   images?: string[];
-  /** Set on the confirmation of a send: any answer but the confirm label sends nothing. */
-  confirmation?: boolean;
+  confirmation?: boolean; // Set on the confirmation of a send: any answer but the confirm label sends nothing.
   options: {
     label: string;
     description?: string;
@@ -1166,6 +1165,7 @@ export type ContentBlock =
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
    * on `goal-nudge` (SUBAGENT-34). */
   | { kind: 'tool-budget-resume'; byPerson?: true }
+  | { kind: 'card-born'; taskId: string; title: string } // This request became a card (KANBAN-103): a service line, never the last word.
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1174,8 +1174,6 @@ export type ContentBlock =
    * is rendered translated by the client; `content` carries the English text,
    * which is what the model reads on the next turn.
    */
-  // This chat's request became a card (`services/card-origin-notice.ts`): a link, never the last word.
-  | { kind: 'card-born'; taskId: string; title: string }
   | { kind: 'goal-stop'; reason: 'capped' | 'stalled' }
   /**
    * THE MACHINE STOPPED THIS TURN ON PURPOSE, before it said anything.
@@ -1204,7 +1202,8 @@ export type ContentBlock =
    * are session crons closed two hours after their arming (their fires do not
    * extend them); it goes with `silent`, never a reason of its own: a client
    * reads `why` as a key, and one older than the reason threw in the render
-   * (review of 27/09). The row's `content` is empty: it is a service line.
+   * (review of 27/09). The row's `content` is empty: it is a service line
+   * (server/lib/background-notice.ts).
    *
    * `text` is the English sentence, for clients older than this block: their
    * renderer takes a block it does not know for prose, and one without `text`
@@ -1234,7 +1233,8 @@ export type ContentBlock =
    * ids means the reader can draw those words once, as the comments they are,
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
-  /* `wake`: written by a card's outcome or a mail wait, nobody in front (SUBAGENT-33), never on a copy. `byPerson`: a person typed it, a channel relayed it (`sender.kind: "person"`). */
+  /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
+   * in front of that turn (SUBAGENT-33), never on a copy of it. `byPerson`: a channel relayed what a person typed. */
   | { kind: 'dispatched-envelope'; commentIds?: string[]; byPerson?: true; wake?: true; cards?: MessageParty[]; route?: MessageRoute }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
@@ -1247,9 +1247,10 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
-   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`, `send_to_agent`): a `user` row
-   * because that is the role a provider answers. The client draws it as a message, with its markdown,
-   * instead of the person's plain text (CHAT-AGENTMSG-01).
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
    */
   | { kind: 'agent-message'; route?: MessageRoute }
   /**
@@ -1445,8 +1446,7 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
-  /** The model Automatic moved this chat up to (MSEL-15), set by the server only. */
-  autoModel?: string;
+  autoModel?: string; // The model Automatic moved this chat up to (MSEL-15), set by the server only.
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine
