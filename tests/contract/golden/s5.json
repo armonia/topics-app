@@ -801,6 +801,7 @@
    "branch": null,
    "cwd": "<scratch>",
    "effort": "xhigh",
+   "machine": "local",
    "model": "claude-sonnet-5-6",
    "modelSource": "plain",
    "name": "contract child",
@@ -1163,6 +1164,78 @@
   },
   "body": {
    "ok": true
+  }
+ },
+ "POST isolated spawn from a folder of no project": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "isolation 'worktree': no project owns <scratch>"
+  }
+ },
+ "POST register the project": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "channelChats": [],
+   "color": "null",
+   "createdAt": "string",
+   "icon": "null",
+   "id": "string",
+   "incognito": "boolean",
+   "mergeMode": "string",
+   "name": "string",
+   "orgId": "string",
+   "ownerPersonId": "string",
+   "parentId": "null",
+   "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
+   "publishMode": "string",
+   "slug": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST isolated spawn": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentId": "string",
+   "agentType": "null",
+   "branch": "string",
+   "cwd": "string",
+   "effort": "string",
+   "machine": "string",
+   "model": "string",
+   "modelSource": "string",
+   "name": "string",
+   "notify": "string",
+   "runInBackground": "boolean",
+   "runtime": "string"
+  }
+ },
+ "POST stop the isolated child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": "string",
+   "ok": "boolean"
   }
  }
 }

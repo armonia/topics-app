@@ -6,6 +6,7 @@
 //! inside the verdict (`server/routes/access-gate.ts` writes it before routing),
 //! so every table keeps one writer.
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
 use axum::middleware::Next;
-use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, VARY};
+use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, SET_COOKIE, VARY};
 use hyper::{Method, Request, Response, StatusCode, Uri};
 use serde_json::{json, Value};
 use topics_gate::rusqlite::Connection;
@@ -29,6 +30,14 @@ pub struct Gate {
     state_file: PathBuf,
     auth_off: bool,
     allowed_origins: Vec<String>,
+}
+
+/// What the gate found, for the routes a slice answers here.
+#[derive(Clone)]
+pub struct Judged {
+    pub caller: topics_server_core::Caller,
+    /// Nothing is left for Bun to refuse or to write: a slice may answer.
+    pub local: bool,
 }
 
 /// The header Bun reads the decision from.
@@ -66,6 +75,33 @@ impl Gate {
         let state: Value = serde_json::from_slice(&std::fs::read(&self.state_file).ok()?).ok()?;
         let whole = state["pid"].is_number() && state["port"].is_number() && state["startedAt"].is_string();
         state["token"].as_str().filter(|t| whole && t.len() == 64).map(str::to_string)
+    }
+}
+
+/// `clientIpOf` of `server/lib/tunnel.ts`: what the tunnel declares is read on a
+/// tunnel port alone, where the peer is always this computer. On the main port
+/// it would be the say-so of anybody on the network.
+pub(crate) fn client_address(headers: &hyper::HeaderMap, caller: Caller) -> IpAddr {
+    let peer = caller.addr.ip();
+    if caller.via != Via::Tunnel {
+        return peer;
+    }
+    let said = headers.get("cf-connecting-ip").or_else(|| headers.get("x-forwarded-for"));
+    said.and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()?.trim().parse().ok()).unwrap_or(peer)
+}
+
+/// Without Bun: a cookie is `Secure` where the client spoke TLS to this server,
+/// and only there (`publicUrl`). The route that writes it knows whether the
+/// server has a certificate, not which door was knocked on.
+fn plain_door_cookies(response: &mut Response<Body>) {
+    let cookies: Vec<HeaderValue> = response.headers().get_all(SET_COOKIE).iter().cloned().collect();
+    if !cookies.iter().any(|c| c.to_str().is_ok_and(|c| c.contains("; Secure"))) {
+        return;
+    }
+    response.headers_mut().remove(SET_COOKIE);
+    for cookie in cookies {
+        let plain = cookie.to_str().ok().and_then(|c| HeaderValue::from_str(&c.replace("; Secure", "")).ok());
+        response.headers_mut().append(SET_COOKIE, plain.unwrap_or(cookie));
     }
 }
 
@@ -125,13 +161,37 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
     }
     // A refusal with nothing for Bun to do is answered here, so that a stranger never reaches
     // Bun. A known device goes on: Bun writes its effects and stamps its node answers.
+    // Without Bun nobody stands behind to write the effects and then refuse
+    // (`applyFrontVerdict`): both happen here. `/ws` does both itself
+    // (`solo_hub.rs`).
+    let settled = app.solo.as_ref().filter(|_| pathname != "/ws");
+    if let Some(solo) = settled {
+        if let Some(device) = &outcome.effects.mark_node {
+            println!("[auth] device {device} called the node routes as a Topics server: it is a node credential from now on");
+        }
+        let effects = json!({ "touch": outcome.effects.touch_last_seen, "markNode": outcome.effects.mark_node });
+        crate::solo_hub::apply_effects(&solo.ctx, &effects).await;
+        if outcome.refusal.is_some() {
+            return refused(&outcome);
+        }
+    }
     let known = outcome.identity.as_ref().is_some_and(|id| id.device_id.is_some());
     if outcome.refusal.is_some() && !known && outcome.effects == Default::default() {
         return refused(&outcome);
     }
     let Some(verdict) = verdict(&method, &pathname, &gate.db_path, &outcome) else { return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    let judged = Judged {
+        caller: topics_server_core::Caller::new(outcome.identity.as_ref(), client_address(req.headers(), caller), caller.via == Via::Tunnel),
+        local: settled.is_some() || (outcome.refusal.is_none() && outcome.effects == Default::default()),
+    };
+    req.extensions_mut().insert(judged);
     req.extensions_mut().insert(Verdict(verdict));
-    next.run(req).await
+    let plain_door = app.solo.is_some() && !caller.tls;
+    let mut response = next.run(req).await;
+    if plain_door {
+        plain_door_cookies(&mut response);
+    }
+    response
 }
 
 fn refused(outcome: &Outcome) -> Response<Body> {

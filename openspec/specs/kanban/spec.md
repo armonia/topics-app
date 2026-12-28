@@ -2688,6 +2688,16 @@ se esistono dei sottotask.
 La scheda SHALL riconoscere SÉ STESSA, e non confondersi con un'evidenza
 qualunque.
 
+Un ramo senza commit NON SHALL essere detto «non consegnato» quando il turno in
+corso ha una consegna scritta, il ramo ha zero file e il worktree zero file non
+committati: la scheda SHALL dire che non c'è niente da unire. Con file non
+committati, con un conteggio ignoto o senza consegna di questo turno SHALL
+restare detto che il lavoro non è consegnato.
+
+#### Scenario: un lavoro finito che non aveva codice da scrivere
+- **GIVEN** una consegna scritta in questo turno, zero file sul ramo e zero non committati
+- **THEN** la scheda SHALL dire che non c'è niente da unire
+
 #### Scenario: nessun codice consegnato
 - **GIVEN** una consegna senza modifiche
 - **THEN** NON SHALL comparire uno zero né un rimando, ma cosa è stato fatto
@@ -4221,6 +4231,16 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL andare in review con `cloud_push_denied`, nominando l'account
 - **AND** un 403 citato solo nel riassunto finale SHALL NOT bloccare l'account
 
+#### Scenario: la card chiede immagini e la consegna cloud non ne porta
+- **GIVEN** una card il cui testo o la cui barra chiede una prova per immagini, e una consegna cloud senza nessuna immagine
+- **THEN** la card SHALL NOT entrare in review, e la sessione SHALL ricevere il motivo in un secondo giro
+- **AND** al secondo giro senza immagini la card SHALL lasciare il cloud, o fermarsi col motivo se nessuna macchina può fare le foto
+
+#### Scenario: le immagini della sessione cloud tornano col ramo
+- **GIVEN** immagini committate sotto `.topics-proof/` sul ramo di consegna e tolte nel commit successivo
+- **THEN** la board SHALL leggerle dalla storia del ramo e allegarle al thread della card
+- **AND** lo scatto del ponte Mac SHALL NOT bastare per un confronto, un prima/dopo, due larghezze o una pagina che esiste solo su un ramo
+
 ### Requirement: KANBAN-77 — Un nodo è vivo finché i suoi POLL rispondono, non finché l'orologio dice di sì
 
 La vitalità di una corsa remota SHALL essere contata in POLL FALLITI
@@ -5644,7 +5664,7 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
-The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over the CPU ceiling SHALL hold the line like the CPU percentage does, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over its own ceiling (2 per core, not the CPU percentage ceiling: the agents alone keep the load above 0.85 per core with CPU free) SHALL hold the line, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
 
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
@@ -5653,6 +5673,14 @@ The number of places SHALL follow the machine's cores (a third of them, never un
 #### Scenario: a queue of processes
 - **WHEN** the load is 7.5 per core and the CPU percentage is under its ceiling
 - **THEN** no command SHALL be admitted
+
+#### Scenario: background load with nothing running
+- **WHEN** nothing is held, the load is 1.5 per core, the CPU is at 67% and memory is not low
+- **THEN** the first request SHALL be admitted
+
+#### Scenario: a command that stood in line
+- **WHEN** a command of the native engine waited at least one second in line, whether it then got a place or gave up
+- **THEN** its result SHALL say how long it waited, why, and how the wait ended
 
 #### Scenario: a holder dies
 - **WHEN** the process holding a place exits without releasing it
@@ -6696,7 +6724,7 @@ senza barra non la riceve.
 
 ### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
 
-Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red.
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red. On a planted branch, when that check is red and the branch touches exactly ONE requirement (it changed the text of its `### Requirement:` section) or ONE change (a folder of `openspec/changes` whose name does not start with `_`), the board SHALL add an empty commit declaring it, verify it with the same check, and let the delivery go on without another run; with none or more than one it SHALL send the delivery back naming the candidates. A `@covers` tag of a test SHALL only be listed to the agent, never declared.
 
 #### Scenario: a pull request without a reference
 - **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
@@ -6722,6 +6750,16 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **GIVEN** a project with `openspec/specs` whose CI workflows never run `check-work-ref`
 - **WHEN** its agent sets a card to review with no trailer
 - **THEN** the delivery SHALL NOT be refused
+
+#### Scenario: a planted branch that speaks for one requirement
+- **GIVEN** a cloud run whose planted branch carries no trailer and changes the section of one requirement only
+- **WHEN** the board checks it before review
+- **THEN** the card SHALL enter review on a tip that declares that requirement, with no second run
+
+#### Scenario: a planted branch that speaks for two
+- **GIVEN** a cloud run whose planted branch carries no trailer and changes two requirements
+- **WHEN** the board checks it before review
+- **THEN** the card SHALL go back to its agent with both named, and the branch SHALL be left as delivered
 
 #### Scenario: a delivery planted from a node
 - **GIVEN** a run on a node or the cloud whose planted branch carries no `Req:` or `Change:`

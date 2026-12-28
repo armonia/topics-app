@@ -476,17 +476,19 @@ Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1).
 - **WHEN** a chat asks for 60 children at once
 - **THEN** 5 SHALL start
 
-### Requirement: SUBAGENT-16 — A `spawn_agent` call has the sub-agent card in chat
+### Requirement: SUBAGENT-16 — A `spawn_agent` call is a message to its child, with where the child is
 
 A `spawn_agent` call, under its bare or its `mcp__topics__` name, SHALL render
-as a sub-agent card, as `Agent` does, not as the generic MCP card. The card
-SHALL show:
+as a message to the child, in the form of CHAT-AGENTMSG-03, not as the generic
+MCP card. The row SHALL show:
 
 - the name the parent chose;
 - the profile;
 - the model the child actually runs;
-- the live state: waiting for the prompt, working or finished;
-- once a result exists, its status and text.
+- the live state: waiting for the prompt, working or finished, or how the
+  child ended when it did not complete;
+- the text of the result, in a row of its own from the child: under the call
+  when the call returned it, where it arrived otherwise.
 
 `SubAgentsStrip` SHALL take its state from the same source, not from PTY bytes,
 so that a child whose prompt never arrived does not read as "idle".
@@ -497,13 +499,13 @@ come from lucide.
 #### Scenario: the card reads the real state
 - **GIVEN** a chat fixture with a `spawn_agent` call and a `subagent-result` block `{status: "undelivered"}` for it
 - **WHEN** the chat renders
-- **THEN** the call SHALL render as the sub-agent card, showing the child's name and the undelivered state
+- **THEN** the call SHALL render as a message to the child, showing the child's name and the undelivered state
 - **AND** it SHALL NOT render the generic MCP card
 
 #### Scenario: a foreground call shows the result it returned
 - **GIVEN** a `spawn_agent` call with `run_in_background: false` whose answer carries a `completed` `<subagent-result>` envelope, and no `subagent-result` row for that child
 - **WHEN** the chat renders
-- **THEN** the card SHALL read finished and show the status and the text of that result
+- **THEN** the call SHALL read finished, and a row from the child under it SHALL show that result
 
 ### Requirement: SUBAGENT-17 — Without a `cwd`, the child stands where the parent stands
 
@@ -1048,7 +1050,7 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **THEN** the child starts locally exactly as it did before this wiring existed
 
 #### Scenario: An explicit node is never answered with a local child
-- **GIVEN** `machine: "node"` together with `isolation: "worktree"`, `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
+- **GIVEN** `machine: "node"` together with `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
 - **WHEN** the call is made
 - **THEN** it fails with the reason, and no child or worktree is created on this Mac
 
@@ -1230,13 +1232,13 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer.
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer; starting the subscription checkout, only while a key is registered (PERSON-SIG-17).
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
 
 The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
-With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
+With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05), and so it does on a Linux or Windows desktop where the administrator can be asked, until a key is installed (PERSON-SIG-18). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
 
 #### Scenario: The interface mark is not enough once a key is registered
 - **GIVEN** a key is registered
@@ -1273,7 +1275,7 @@ The server's internal calls (digest replies, the board) SHALL pass without a sig
 
 ### Requirement: PERSON-SIG-04 — Registering the key
 
-The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry. On Linux and Windows, where the person can be asked, the administrator's copy takes the home file's place (PERSON-SIG-18).
 
 #### Scenario: Agent tries to register
 - **GIVEN** no key

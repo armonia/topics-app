@@ -17,21 +17,6 @@
       "why": "Heard by a screen reader, never seen; it is the selector of the layout tests."
     },
     {
-      "file": "client/src/components/Sidebar/TopicTree.tsx",
-      "text": "{} project",
-      "why": "Heard by a screen reader, never seen; it is the selector of the sidebar tests; the row also shows its name."
-    },
-    {
-      "file": "client/src/components/Sidebar/TopicTree.tsx",
-      "text": "Collapse {}",
-      "why": "Heard by a screen reader, never seen; it is the selector of seven sidebar tests; `aria-expanded` carries the state."
-    },
-    {
-      "file": "client/src/components/Sidebar/TopicTree.tsx",
-      "text": "Expand {}",
-      "why": "Heard by a screen reader, never seen; it is the selector of seven sidebar tests; `aria-expanded` carries the state."
-    },
-    {
       "file": "client/src/components/Browser/BrowserDevControls.tsx",
       "text": "Console",
       "why": "The browser's console has this name in both languages."

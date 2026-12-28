@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freeTcpPort, REPO, startTarget, type Target } from "../contract/target";
+import { REPO, startTarget, type Target } from "../contract/target";
 
 const BIN = process.env.TOPICS_RUST_FRONT_BIN;
 const chunk = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -145,6 +145,24 @@ describe.skipIf(!BIN || process.platform === "win32")("the Rust front, killed in
   }, 90_000);
 });
 
+/**
+ * Free ports below the range the system hands out on its own. The tunnel doors
+ * are bound late, after the front has given up: a port drawn with `listen(0)` and
+ * released can by then belong to another test's server, which answers in ours'
+ * place (CI run 52016045109: 403 where the door says 401).
+ */
+function doorPorts(count: number): number[] {
+  const ports = new Set<number>();
+  while (ports.size < count) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    try {
+      Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
+      ports.add(port);
+    } catch { /* taken: draw again */ }
+  }
+  return [...ports];
+}
+
 describe("the setting is on and the front does not stay up", () => {
   const dir = mkdtempSync(join(tmpdir(), "fake-front-"));
   const fake = join(dir, process.platform === "win32" ? "fake-front.exe" : "fake-front");
@@ -152,8 +170,7 @@ describe("the setting is on and the front does not stay up", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test.each(["silent", "dying"])("%s front: Bun serves the public port and the tunnel doors", async (mode) => {
-    const tunnel = await freeTcpPort();
-    const tunnelHttp = await freeTcpPort();
+    const [tunnel, tunnelHttp] = doorPorts(2) as [number, number];
     // Ready means the public port answers, which only Bun can do here.
     const target = await startTarget({
       env: { TOPICS_RUST_FRONT: "1", TOPICS_RUST_FRONT_BIN: fake, FAKE_FRONT_MODE: mode, TOPICS_TUNNEL_PORT: String(tunnel), TOPICS_TUNNEL_HTTP_PORT: String(tunnelHttp) },
@@ -165,6 +182,15 @@ describe("the setting is on and the front does not stay up", () => {
         // Whoever comes through a tunnel is not the owner.
         expect(status).toBe(401);
       }
+      // The panel says who answers, not what the switch asks for.
+      const why = mode === "silent" ? "notStarted" : "gaveUp";
+      await until(`the status says ${why}`, async () => (await call(target, "/api/system/status")).server.rustFront === why);
+      // RUSTSRV-03: a front that did not stay up is a health row in error (the dying one gives up after its retries).
+      await until("health reports the front in error", async () => {
+        const body = (await (await fetch(`${target.base}/api/system/health`)).json()) as { subsystems: Array<{ id: string; state: string; reason: string }> };
+        const front = body.subsystems.find((s) => s.id === "rust-front");
+        return front?.state === "error" && front.reason === "front-down";
+      });
     } finally {
       await target.stop();
     }

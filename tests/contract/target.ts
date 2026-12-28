@@ -9,7 +9,7 @@
  * on `PORT`, over IPv4 on every interface.
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
@@ -25,6 +25,13 @@ export const anyCertificate = { tls: { rejectUnauthorized: false } } as RequestI
 export async function freeTcpPort(): Promise<number> {
   return freePort();
 }
+
+/**
+ * The run that turns the Rust front on in its command (`server-rs.yml`). The
+ * server then answers with the front's health row and problem type too, which
+ * the golden, recorded with the switch off, does not have.
+ */
+export const rustFrontSwitchedOn = (process.env.TOPICS_CONTRACT_SERVER_CMD ?? "").includes('"TOPICS_RUST_FRONT=1"');
 
 export interface Target {
   base: string;
@@ -45,15 +52,27 @@ export interface Target {
   stop(): Promise<void>;
 }
 
+/**
+ * A port below every system's ephemeral range (Linux starts at 32768, macOS and
+ * Windows at 49152), and never the same one twice. A port asked to the kernel
+ * can be handed out again, to the next call or to an outgoing connection, before
+ * the server under test binds it: "address already in use" in CI.
+ */
+const handedOut = new Set<number>();
+
 async function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const probe = createServer();
-    probe.on("error", fail);
-    probe.listen(0, "0.0.0.0", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => done(port));
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    if (handedOut.has(port)) continue;
+    const free = await new Promise<boolean>((done) => {
+      const probe = createServer();
+      probe.on("error", () => done(false));
+      probe.listen(port, "0.0.0.0", () => probe.close(() => done(true)));
     });
-  });
+    if (!free) continue;
+    handedOut.add(port);
+    return port;
+  }
 }
 
 export function lanAddress(): string | null {
@@ -128,6 +147,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       ...(options.tls ? { TOPICS_TLS_DIR: certificateDir } : { NO_TLS: "1" }),
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
+      // One answer on every machine: a loaded runner would hold a heavy slot back.
       TOPICS_HEAVY_SLOT_PRESSURE: "off",
       TOPICS_LIVE_TERMINAL_APP: "0",
       TOPICS_PTY_SOCKET: `/tmp/contract-pty-${port}.sock`,
@@ -173,9 +193,18 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== "win32") throw err; }
   };
 
+  const stateFile = join(root, "topics-home/daemon-state.json");
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`, anyCertificate)).ok) break; } catch { /* not listening yet */ }
+    try {
+      const answer = await fetch(`${base}/api/topics`, anyCertificate);
+      // 501: the Rust server without Bun is up, and this route is not wired yet. Its cases must run all the same.
+      if (answer.ok || answer.status === 501) {
+        // The state file follows the open port by some milliseconds: a first case that wants the token found nothing (27/12, a merge group).
+        for (const until = Date.now() + 5_000; !existsSync(stateFile) && Date.now() < until;) await Bun.sleep(20);
+        break;
+      }
+    } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
@@ -192,7 +221,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     home,
     dataDir,
     appDataDir: join(root, "app-data"),
-    daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
+    daemonToken: () => (JSON.parse(readFileSync(stateFile, "utf8")) as { token: string }).token,
     stop,
     log: () => log,
     pid: child.pid!,

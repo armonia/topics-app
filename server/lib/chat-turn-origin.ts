@@ -26,6 +26,7 @@
  *  5. Anything else is a person: the app's composer sends none of the above,
  *     so it passes untouched.
  */
+import type { MessageRoute } from "../../shared/types";
 import { automation, PERSON, type AutomationSource, type TurnOrigin } from "../services/turn-gate";
 
 const DECLARABLE: ReadonlySet<AutomationSource> = new Set<AutomationSource>(["scheduled-job", "channel-turn", "agent-chat"]);
@@ -96,11 +97,12 @@ export function attendedBySteer(
  * `byAgent` keeps an agent's steer from making a woken turn attended there too
  * (`answersWakeRow`, SUBAGENT-33).
  */
-export function steeredMark(meta: { into: string | null; replay?: Record<string, unknown> }): { kind: "steered"; into?: string; byAgent?: true } {
+export function steeredMark(meta: { into: string | null; replay?: Record<string, unknown>; route?: MessageRoute }): { kind: "steered"; into?: string; byAgent?: true; route?: MessageRoute } {
   return {
     kind: "steered",
     ...(meta.into ? { into: meta.into } : {}),
     ...(meta.replay?.fromAgent === true ? { byAgent: true as const } : {}),
+    ...(meta.route ? { route: meta.route } : {}),
   };
 }
 

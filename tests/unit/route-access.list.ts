@@ -15,6 +15,8 @@
 export type Caller = "person" | "agent" | "owner" | "public";
 
 export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
+  // server-rs/src/solo.rs: the server without Bun, its own event channel, proven by the per-boot secret
+  "POST /__front/publish": "agent",
   // server/routes/account.ts
   "DELETE /api/auth/account": "owner",
   "DELETE /api/auth/account/code": "owner",
@@ -484,6 +486,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "DELETE /api/dispatch/brakes": "owner",
   "DELETE /api/dispatch/brakes/lift": "owner",
   "DELETE /api/dispatch/memory-queue": "owner",
+  "DELETE /api/local-waits": "owner",
   "DELETE /api/mail-waits": "owner",
   "DELETE /api/sessions/:sessionKey/mail-waits/:waitId": "agent",
   "DELETE /api/system/dispatch-capacity": "owner",
@@ -491,6 +494,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "PATCH /api/dispatch/brakes": "owner",
   "PATCH /api/dispatch/brakes/lift": "owner",
   "PATCH /api/dispatch/memory-queue": "owner",
+  "PATCH /api/local-waits": "owner",
   "PATCH /api/mail-waits": "owner",
   "PATCH /api/orchestrator-sessions/:sessionKey/tasks/:taskId": "agent",
   "PATCH /api/sessions/:sessionKey/tasks/:taskId": "agent",
@@ -502,6 +506,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/dispatch/brakes": "owner",
   "POST /api/dispatch/brakes/lift": "owner",
   "POST /api/dispatch/memory-queue": "owner",
+  "POST /api/local-waits": "owner",
   "POST /api/mail-waits": "owner",
   "POST /api/orchestrator-sessions/:sessionKey/tasks": "agent",
   "POST /api/orchestrator-sessions/:sessionKey/tasks/:taskId/comments": "agent",
@@ -518,6 +523,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "PUT /api/dispatch/brakes": "owner",
   "PUT /api/dispatch/brakes/lift": "owner",
   "PUT /api/dispatch/memory-queue": "owner",
+  "PUT /api/local-waits": "owner",
   "PUT /api/mail-waits": "owner",
   "PUT /api/sessions/:sessionKey/big-cards": "agent",
   "PUT /api/sessions/:sessionKey/tasks/:taskId/labels": "agent",
@@ -610,6 +616,16 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
  * copy included, is red. The value says who may call what it guards.
  */
 export const INDIRECT_ACCESS: Readonly<Record<string, readonly [Caller | "none", string]>> = {
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),`]: ["owner", "POST /__daemon/primary-claim, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,`]: ["owner", "POST /__daemon/primary-reclaim, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),`]: ["owner", "POST /__daemon/primary-release, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),`]: ["owner", "POST /__daemon/primary-switch, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,`]: ["owner", "POST /__daemon/restart-when-idle, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/shutdown") => {`]: ["owner", "POST /__daemon/shutdown, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,`]: ["owner", "POST /__daemon/worktree-gc, loopback with the daemon token"],
+  [String.raw`server-rs/src/files_slice.rs :: router.route(path, on(*method, move |ctx: Ctx, req: Request| answer(shared, ctx, req)))`]: ["owner", "the file routes of Bun, behind the same gate"],
+  [String.raw`server-rs/src/metering_slice.rs :: .fold(Router::new(), |router, path| router.route(path, get(answer)))`]: ["none", "reads only"],
+  [String.raw`server-rs/src/tasks_api_slice.rs :: router.route(path, on(filter, move |ctx: Ctx, req: Request| answer(api, ctx, req)))`]: ["owner", "the task routes of Bun, behind the same gate"],
   [String.raw`server/routes/agent-config.ts :: if (method !== "POST") return null;`]: ["owner", "POST /api/agent-config/{chat,job,persona,route}"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "POST") {`]: ["owner", "POST /api/auth/agent-start-capabilities, owner role checked by the handler"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "DELETE") {`]: ["owner", "DELETE /api/auth/agent-start-capabilities, owner role checked by the handler"],

@@ -10,8 +10,16 @@ import {
   type SidebarItem,
 } from './buildSidebarItems';
 import type { WaitingStep } from '../state/waitingQueue';
+import type { QuestionsByChat } from '../state/chatQuestions';
 import { attentionOf, type AttentionRows } from '../state/attention';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
+
+const NO_ONE_ASKS: QuestionsByChat = new Map();
+
+/** The chat, or a child drawn under it, has a question for the person. */
+function asks(item: SidebarItem, questions: QuestionsByChat): boolean {
+  return (!!item.topic && questions.has(item.topic.id)) || (item.subAgents ?? []).some((kid) => asks(kid, questions));
+}
 
 export interface WaitingTarget {
   /** Topic id for a chat, bare session id for a terminal. */
@@ -31,14 +39,19 @@ const ANSWER_REASONS = new Set(['question', 'permission', 'plan']);
  * them, so the target and the colour cannot diverge. A finished turn (blue or
  * red, seen or not) is not a target, and «seen» does not count either: a
  * question you looked at is still open.
+ *
+ * A question its agent PINNED counts too (25/12): the row says «?1», read from
+ * the same `questionsByChat`, and the door cannot say zero beside it. A child's
+ * question counts on the row of its chat, the one there is to go to.
  */
-function targetOf(item: SidebarItem, attention: AttentionRows): WaitingTarget | null {
+function targetOf(item: SidebarItem, attention: AttentionRows, questions: QuestionsByChat): WaitingTarget | null {
   const subject = sidebarItemSubject(item);
   if (!subject) return null;
   const kind = item.type === 'chat' ? 'chat' : item.type === 'terminal' ? 'terminal' : null;
   if (!kind) return null;
   const a = attentionOf(attention, kind === 'chat' ? topicSubject(subject) : terminalSubject(subject));
-  if (a.tier !== 'needs-you' || !a.reason || !ANSWER_REASONS.has(a.reason)) return null;
+  const stopped = a.tier === 'needs-you' && !!a.reason && ANSWER_REASONS.has(a.reason);
+  if (!stopped && !asks(item, questions)) return null;
   return { subject, kind, item };
 }
 
@@ -51,6 +64,8 @@ function targetOf(item: SidebarItem, attention: AttentionRows): WaitingTarget | 
  *    the pinned project out, so nowhere else would reach them.
  * 2. Then the "needs-you" section of the state view, which keeps the
  *    builder's order and promotes a project's children in the project's place.
+ *    After them the rows with a pinned question, in the list's order: their
+ *    agents go on working, so the stopped ones come first.
  * 3. A subject appears once, at its first occurrence. The Pinned block takes a
  *    pinned child of a project while the state grouping promotes the same child
  *    without looking at `pinned`: without this a chat pinned inside a project
@@ -64,11 +79,12 @@ export function waitingQueue(
   items: SidebarItem[],
   pinnedIds: readonly string[],
   attention: AttentionRows,
+  questions: QuestionsByChat = NO_ONE_ASKS,
 ): WaitingTarget[] {
   const out: WaitingTarget[] = [];
   const seen = new Set<string>();
   const take = (item: SidebarItem) => {
-    const t = targetOf(item, attention);
+    const t = targetOf(item, attention, questions);
     if (!t || seen.has(t.subject)) return;
     seen.add(t.subject);
     out.push(t);
@@ -94,6 +110,8 @@ export function waitingQueue(
 
   const unpinned = items.filter(i => !i.pinned);
   for (const item of groupSidebarItemsByState(unpinned, attention)['needs-you']) take(item);
+  // The pinned questions of the other rows, whose agents go on working: after the chats that are stopped.
+  if (questions.size > 0) unpinned.forEach(takeUnder);
   return out;
 }
 

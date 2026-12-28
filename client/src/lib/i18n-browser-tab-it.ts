@@ -9,9 +9,7 @@
 import type { Dict } from './i18n-types';
 
 const BROWSER_TAB_IT: Dict = {
-  'browser.nav.empty': 'Nessuna voce',
   'browser.spawner.title': 'Torna alla chat che ha aperto questo browser',
-  'browser.spawner.aria': 'Torna alla chat spawner',
   'browser.url.placeholder': 'Cerca o inserisci un indirizzo',
   'topicBrowser.add': 'Nuova tab',
   'topicBrowser.newSheet': 'Scheda vuota',
@@ -21,11 +19,8 @@ const BROWSER_TAB_IT: Dict = {
   'topicBrowser.close': 'Chiudi la finestra',
   'topicBrowser.reopen': 'Riapri la finestra del browser',
   'topicBrowser.returnToChat': 'Riporta nella chat',
-  'browser.toolbar.more': 'Altri controlli',
   'browser.openSystem': 'Apri nel browser di sistema',
   'browser.openSystem.hint': 'Apri nel browser di sistema (per captcha / login difficili)',
-  'browser.forget.titleHost': 'Cancella sessione, dati e cache di {host} da questa tab',
-  'browser.forget.title': 'Cancella sessione, dati e cache di questo sito da questa tab',
   'browser.forget.label': 'Dimentica questo sito…',
   'browser.tab.reload': 'Ricarica',
   'browser.memoryEviction.setting': 'Libera le pagine non viste quando la memoria scarseggia',
@@ -43,7 +38,6 @@ const BROWSER_TAB_IT: Dict = {
   'browser.tab.forward': 'Avanti',
   'browser.tab.copyAddress': 'Copia indirizzo',
   'browser.tab.copied': 'Copiato',
-  'browser.tab.editAddress': 'Modifica indirizzo',
   'browser.tab.console': 'Console',
   'browser.tab.consoleErrors': '{n} errori nella console di questa pagina',
   'browser.tab.downloadsCue': '{n} download in questa scheda',
@@ -103,7 +97,6 @@ const BROWSER_TAB_IT: Dict = {
   'browser.menu.copyFailed': 'Non è stato possibile copiare',
   'browser.menu.imageNotCopyable': "Immagine non copiabile (il sito non lo consente). L'indirizzo sì.",
   'browser.menu.copyAddress': 'Copia indirizzo',
-  'browser.toolbar.refresh': 'Ricarica',
   'browser.native.initializing': 'Avvio del browser nativo...',
 
   'browser.navError.unknown': 'Caricamento fallito (codice {code})',
