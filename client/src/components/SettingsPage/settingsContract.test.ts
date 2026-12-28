@@ -3,7 +3,7 @@
  *
  * THE 86 THINGS OF THE OLD MENUS, one by one: the list approved with the design
  * of the Settings page. Each has to be reachable, so each names its door: a
- * setting of the page, the element of the surface that still holds it, or the
+ * setting of the page, the element of the surface that still holds it, a command of the field, or the
  * menu item of the desktop shell. When
  * a surface is withdrawn its doors fail here until they point somewhere else.
  */
@@ -16,9 +16,11 @@ import { SETTINGS } from './settingsNav';
 const SRC = join(import.meta.dir, '../..');
 const TRAY = readFileSync(join(SRC, '../../desktop-tauri/src-tauri/src/tray_menu.rs'), 'utf8');
 
-type Door = { page: string } | { element: string } | { shell: string };
+type Door = { page: string } | { element: string } | { command: string } | { shell: string };
 const page = (id: string): Door => ({ page: id });
 const element = (testId: string): Door => ({ element: testId });
+/** A command of the field (`useFieldActions`). */
+const command = (id: string): Door => ({ command: id });
 
 const CONTRACT: ReadonlyArray<readonly [number, string, Door]> = [
   [1, 'number on the avatar', element('identity-block')],
@@ -66,10 +68,10 @@ const CONTRACT: ReadonlyArray<readonly [number, string, Door]> = [
   [43, 'pinned tabs can be closed', page('pinnedClosable')],
   [44, 'show the board', page('boardRow')],
   [45, 'show live terminals', page('liveTerminals')],
-  [46, 'arrange panels', element('topics-menu-arrange-now')],
-  [47, 'arrange by itself', element('topics-menu-auto-tile')],
-  [48, 'reset panels', element('topics-menu-reset-panels')],
-  [49, 'live terminals', element('topics-menu-live-terminals')],
+  [46, 'arrange panels', command('auto-tile-panels')],
+  [47, 'arrange by itself', command('auto-tile-panels')],
+  [48, 'reset panels', command('reset-panels')],
+  [49, 'live terminals', element('live-terminals')],
   [50, 'history, last ones, in the empty field', element('new-tab-row')],
   [51, 'the whole history', element('history-filters')],
   [52, 'system', element('menu-system-page')],
@@ -128,6 +130,7 @@ describe('SETPAGE-03: nothing of the old menus is lost', () => {
     const lost = CONTRACT.filter(([, , door]) => {
       if ('page' in door) return !SETTINGS.some((s) => s.id === door.page) || !drawn(door.page);
       if ('shell' in door) return !TRAY.includes(door.shell);
+      if ('command' in door) return !sources.some(({ text }) => text.includes(`id: '${door.command}'`));
       return !sources.some(({ text }) => text.includes(`"${door.element}"`) || text.includes(`'${door.element}'`));
     }).map(([n, name]) => `${n} ${name}`);
     expect(lost).toEqual([]);

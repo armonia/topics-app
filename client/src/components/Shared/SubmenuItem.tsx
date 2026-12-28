@@ -458,7 +458,9 @@ export function SubmenuItem({
           frame.slot,
         ) : (
           <Menu
-            open={place === 'beside'}
+            // A row in no panel (the Settings page) has no frame to step into: its level is
+            // the menu itself, which on a phone is a sheet.
+            open={place === 'beside' || (place === 'inside' && !frame.slot)}
             anchorRef={triggerRef}
             onClose={close}
             side="right"

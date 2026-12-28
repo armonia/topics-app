@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from 'react';
 import type { SidebarViewMode } from '../../hooks/useSidebarState';
-import type { MenuPreferences } from '../Sidebar/AppearanceLevel';
+import type { MenuPreferences } from '../Sidebar/menuPreferences';
 
 export interface SettingsPageState {
   preferences: MenuPreferences;

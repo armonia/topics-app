@@ -14,7 +14,8 @@ import { ChoiceCard, ChoiceGroup } from '../../ui/settings/Appearance';
 import { AppPreview, SplitPreview, type PreviewTheme } from '../../ui/settings/AppPreview';
 import { SettingGroup } from '../../ui/settings/SettingList';
 import { Segmented } from '../Shared/Segmented';
-import { LanguageRow } from '../Sidebar/AppearanceLevelBody';
+import { FirstRunRow, SupportRow } from '../Sidebar/IdentityMenuItems';
+import { LanguageRow } from '../Sidebar/LanguageRow';
 import { PreferenceRow, SwitchRow } from '../Sidebar/PreferenceRow';
 import { TimeZoneRow } from '../Sidebar/TimeZoneRow';
 import { Changed } from './Changed';
@@ -75,6 +76,13 @@ export function AppearanceSettings() {
           </PreferenceRow>
         )}
       </SettingGroup>
+
+      <SettingSpot id="help">
+        <SettingGroup title={tr('settingsPage.item.help')}>
+          <FirstRunRow onClose={() => {}} />
+          <SupportRow onClose={() => {}} />
+        </SettingGroup>
+      </SettingSpot>
     </>
   );
 }
