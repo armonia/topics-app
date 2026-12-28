@@ -215,9 +215,7 @@ fn list_cards(call: &mut Call, project_id: &str) -> Routed {
     call.tried(|call| {
         let status = crate::guards::as_task_status(call, status.as_deref())?;
         let body = board_list_body(call, ListQuery { project_id, status, labels, archived, done_limit })?;
-        let mut answer = reply_text(body, 200);
-        revalidate(call, &mut answer);
-        Ok(Some(answer))
+        Ok(Some(revalidate(call, reply_text(body, 200))))
     })
 }
 
