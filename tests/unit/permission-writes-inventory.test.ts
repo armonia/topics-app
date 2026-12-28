@@ -63,6 +63,7 @@ const ALLOWED: Record<string, [writes: Counts, why: string]> = {
   "routes/topics.ts": [{ assign: 3 }, "brand new chats (create, imported session): no earlier policy, they follow their project"],
   "utils.ts": [{ assign: 3 }, "reads the row into memory, writes nothing"],
   "app-context/app-statements.ts": [{ topicInsert: 1 }, "saveSingleTopic's upsert: persists what the sites above decided"],
+  "services/sidebar-folder-migration.ts": [{ projectUpdate: 1 }, "one-time migration: archives a container project whose directory holds only a README, so no chat or card falls back on it; its children only lose the parent"],
   "services/tasks.ts": [{ topicUpdate: 1 }, "card moved to another board, inside writeKeepingPolicies"],
   "services/project-store.ts": [{ policyKey: 1, projectUpdate: 2 }, "the store's own SQL (its callers are listed here) and the row reader"],
   "services/project-path-resolver.ts": [{ createKeepingPolicies: 1 }, "automatic registration"],
