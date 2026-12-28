@@ -38,6 +38,7 @@ use ladder::{step_heat, HeatAverage, HeatState, MAX_PAUSE_MS, RESUME_PER_TICK, S
 
 /// Shorter runs teach nothing about when the next one ends.
 const MIN_RECORDED_MS: i64 = 30_000;
+/// Percent of one core. Below it a process is not timed or named, and a job is never paused: it is waiting.
 const ON_CPU_PCT: f64 = 20.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -258,8 +259,15 @@ impl MachineHeat {
         true
     }
 
+    /// What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time.
+    fn weighing(&self) -> Vec<PausableJob> {
+        let mut jobs = self.host.pausable();
+        jobs.retain(|j| j.cpu_pct >= ON_CPU_PCT);
+        jobs
+    }
+
     fn pause_one(&self, state: &mut State, at: i64) {
-        let mut candidates = self.host.pausable();
+        let mut candidates = self.weighing();
         candidates.retain(|j| {
             !state.paused.iter().any(|p| p.job.id == j.id)
                 && !state.exempt_jobs.contains(&j.id)
@@ -444,7 +452,7 @@ impl MachineHeat {
         let state = &mut *lock(&self.state);
         let Some((_, target)) = state.cause.clone().filter(|_| self.snapshot().stuck_since.is_some()) else { return false };
         if choice == Choice::Pause {
-            let candidates = self.host.pausable();
+            let candidates = self.weighing();
             let same = |j: &&PausableJob| j.session_key == target.session_key;
             let job = candidates.iter().find(|j| same(j) && j.name == target.name).or_else(|| {
                 target.session_key.as_ref()?;

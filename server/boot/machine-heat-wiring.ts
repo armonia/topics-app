@@ -10,6 +10,7 @@
  * paused too) are listed by folder in `<state>/machine-heat.json`:
  * `{ "pauseFirst": ["/path/to/project"] }`.
  */
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
@@ -17,6 +18,7 @@ import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
 import { agentProcesses, createPersonalShells, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
+import { parseOffloadGuardConfig } from "../lib/offload-guard";
 import { createHeatPriority } from "../lib/heat-priority";
 import { setBackground, setBackgroundTree } from "../lib/low-priority";
 import { machineCores } from "../lib/machine-cores";
@@ -29,6 +31,7 @@ import type { FreezableRun } from "../services/budget-governor";
 import { createMachineHeat, setSharedMachineHeat, type DurationStore, type MachineHeat, type PausableJob } from "../services/machine-heat";
 import { machineNoun } from "../services/turn-ceiling";
 import { resolveHeatControlEnabled } from "../services/app-settings";
+import { topicsHome } from "../services/daemon-state";
 import type { SwapFreezeLedger } from "../services/swap-freeze-ledger";
 import { readStartTimes } from "../lib/process-snapshot";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -50,6 +53,15 @@ export function heatHistoryFile(path: string): DurationStore {
       writeFileAtomic(path, JSON.stringify(Object.fromEntries(entries)));
     },
   };
+}
+
+/** The command this user routes work elsewhere with; empty when none is set. */
+function offloadCommand(): string {
+  try {
+    return parseOffloadGuardConfig(JSON.parse(readFileSync(join(topicsHome(), "offload-guard.json"), "utf8"))).offloadCommand;
+  } catch {
+    return "";
+  }
 }
 
 /** Session key → every pid Topics knows it owns. */
@@ -113,6 +125,7 @@ export function wireMachineHeat(deps: {
       commands: await deps.commands(),
       detached: detachedSessionPids(),
       hobbies: hobbyRoots(),
+      launcher: offloadCommand(),
       stoppable: deps.stoppable,
     });
     return targets.map(({ run, ...job }) => ({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) }));
