@@ -326,6 +326,15 @@ const writeHistory = (name: string, samples: unknown[]) => {
 };
 
 describe("quota history", () => {
+  test("a false zero is no reset: the week is not charged again", async () => {
+    const at = Math.floor(NOW / 1000) - 7200;
+    const samples: QuotaHistorySample[] = [55, 0, 56, 3].map((v, i) => ({ t: at + i * 60, s: { "claude|a@example.com|7d": v } }));
+    // The last drop never climbs back: that one is the real reset.
+    const { points } = await rust<{ points: Array<[number, number]> }>("history", { samples, since: 0, now: NOW });
+    expect(points).toEqual(wire([...pointsPerHour(samples, 0, NOW)]));
+    expect(points.reduce((sum, [, p]) => sum + p, 0)).toBe(4);
+  });
+
   test("points per hour, latest readings and account weeks", async () => {
     for (let i = 0; i < 80; i++) {
       const samples = randomHistory(NOW);
