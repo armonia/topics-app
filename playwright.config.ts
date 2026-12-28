@@ -853,6 +853,9 @@ export default defineConfig({
         "**/chat-rows-strip.spec.ts",
         "**/prompt-history.spec.ts",
         "**/goal-send-and-rate.spec.ts",
+        // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
+        "**/chat-work-layout.spec.ts",
+        "**/composer-one-row.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the

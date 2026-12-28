@@ -72,6 +72,7 @@ import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
 import { openBoardSheet } from "./helpers/board-sheet";
 import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
+import { clickModel } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -646,7 +647,7 @@ function groups(vp: Viewport) {
       await recorder.measure("chat (tools open)", '[data-testid="chat-panel"]');
     });
     await recorder.step("model selector", async () => {
-      await page.getByTestId("session-profile-pill").first().click();
+      await clickModel(page);
       await recorder.measure("model selector", '[data-testid="model-selector-panel"]');
       await page.keyboard.press("Escape");
     });
