@@ -400,6 +400,7 @@ import { attemptsInChain, attemptsOnRow, chatHasCounts, recordResend, resendChai
 import { providerHoldKey } from "../../shared/provider-hold";
 import { answersPersonsMessage, compactionCarriedOut } from "./answers-message";
 export { answersPersonsMessage, compactionCarriedOut };
+import { machineRow } from "./answers-message";
 import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
 import type { ResumeRefusal } from "./quiet-mode";
@@ -1181,7 +1182,8 @@ export async function riprendiTurniInterrotti(
         ? restartContinuationNote(ctx.backgroundCommands?.(r.sk) ?? [], continuationByError ? "error" : "restart")
         : (decodeCol(lastUser.content) ?? "").trim();
       if (!messaggio) continue;
-      const resumeRow = continuation ? undefined : lastUser.id;
+      // A machine's row (a wake, a nudge) is still copied: its readers look for the answer right under it.
+      const resumeRow = continuation || machineRow(ctx.db, lastUser.id) ? undefined : lastUser.id;
       if (continuation) console.log(`[ripresa] ${r.sk}: ${continuationByError ? "un errore" : "il riavvio"} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
       candidati.push({ sessionKey: r.sk, messaggio, idTurno: resendRowId, blocks: rowBlocks, chain: nextResend(chain, blocks, row.timestampMs), resumeRow, fresh });
     }
