@@ -456,7 +456,7 @@ test.describe("Sidebar folders", () => {
     await page.keyboard.press("Meta+k");
     const field = page.getByPlaceholder("Scrivi, cerca, incolla");
     await field.fill("e2e-findme");
-    await expect(page.getByRole("option", { name: /Mostra la cartella.*e2e-findme/ }).first()).toBeVisible();
+    await expect(page.getByRole("option", { name: /e2e-findme.*Cartella/ }).first()).toBeVisible();
     await field.fill(one!);
     await expect(page.getByRole("option", { name: new RegExp(`${one}.*In «e2e-findme»`) }).first()).toBeVisible();
   });
