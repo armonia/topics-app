@@ -6,7 +6,7 @@
 //! are this module's own tables.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use topics_server_core::rusqlite::{self, params, params_from_iter, types::Value as Sql, Connection, OptionalExtension};
@@ -20,7 +20,6 @@ use crate::ports::SpendHost;
 /// Tables a host must declare as Rust's before switching this on.
 pub const OWNED_TABLES: &[&str] = &["subagent_cap_raise", "subagent_remote_spend"];
 
-pub const USD_PER_POINT: f64 = 4.0;
 pub const PARENT_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,19 +117,94 @@ fn fixed(n: f64, places: usize) -> String {
     js::number(if n < 0.0 { -value } else { value })
 }
 
-fn fmt(unit: CapUnit, n: f64) -> String {
-    match unit {
-        CapUnit::Currency => format!("${}", fixed(n, 2)),
-        _ => format!("{}%", fixed(n, 1)),
+fn fmt(n: f64) -> String {
+    format!("{}%", fixed(n, 1))
+}
+
+/// `toLocaleString("en", { minimumFractionDigits, maximumFractionDigits })`:
+/// ties of the shortest decimal form go up, thousands are grouped.
+fn en_number(n: f64, min: usize, max: usize) -> String {
+    let shortest = n.abs().to_string();
+    let (whole, fraction) = shortest.split_once('.').unwrap_or((&shortest, ""));
+    let mut digits: Vec<u8> = whole.bytes().chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(max)).collect();
+    if fraction.as_bytes().get(max).is_some_and(|d| *d >= b'5') {
+        let nines = digits.iter().rev().take_while(|d| **d == b'9').count();
+        let at = digits.len() - nines;
+        digits[at..].fill(b'0');
+        match at.checked_sub(1) {
+            Some(last) => digits[last] += 1,
+            None => digits.insert(0, b'1'),
+        }
+    }
+    let point = digits.len() - max;
+    let mut out = String::from(if n < 0.0 { "-" } else { "" });
+    for (i, d) in digits[..point].iter().enumerate() {
+        if i > 0 && (point - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(char::from(*d));
+    }
+    let keep = digits[point..].iter().rposition(|d| *d != b'0').map_or(0, |last| last + 1).max(min);
+    if keep > 0 {
+        out.push('.');
+        out.extend(digits[point..point + keep].iter().map(|d| char::from(*d)));
+    }
+    out
+}
+
+/// `Math.round`: ties go up.
+fn math_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
+
+/// `quotaShare` of `shared/usage-amount.ts`.
+fn quota_share(pct: f64) -> String {
+    if pct < 0.01 {
+        return "<0.01%".to_string();
+    }
+    let digits = if math_round(pct * 100.0) >= 100.0 { 1 } else { 2 };
+    format!("≈{}%", en_number(pct, digits, digits))
+}
+
+/// `shortTokens`.
+fn short_tokens(n: f64) -> String {
+    let rounded = math_round(n);
+    if rounded >= 999_500.0 {
+        format!("{} M", en_number(n / 1e6, 0, 1))
+    } else if rounded >= 10_000.0 {
+        format!("{} k", js::number(math_round(n / 1e3)))
+    } else if rounded >= 1_000.0 {
+        format!("{} k", en_number(n / 1e3, 0, 1))
+    } else {
+        js::number(rounded)
     }
 }
 
-/// The sentence the parent reads, in the unit of the ceiling.
-fn cap_detail(unit: CapUnit, scope: &str, used: f64, cap: f64) -> String {
-    if unit == CapUnit::Currency {
-        return format!("spend cap of {} {scope} reached ({} spent). To go on, the parent chat can raise it: send_to_agent with raise_cap:true", fmt(unit, cap), fmt(unit, used));
+fn positive(n: Option<f64>) -> Option<f64> {
+    n.filter(|n| n.is_finite() && *n > 0.0)
+}
+
+/// `usageWords` of work nobody pays per call: a share of the week when the list
+/// price can be turned into one, the tokens otherwise.
+fn usage_words(list_cents: Option<f64>, points_per_usd: Option<f64>, tokens: Option<f64>) -> Option<String> {
+    let pct = positive(list_cents).zip(positive(points_per_usd)).map(|(cents, rate)| cents / 100.0 * rate);
+    match pct.filter(|p| p.is_finite()) {
+        Some(pct) => Some(format!("{} wk", quota_share(pct))),
+        None => positive(tokens).map(|t| format!("{} tokens", short_tokens(t))),
     }
-    format!("sub-agent ceiling {scope} reached: {} of the week (ceiling {}). To go on, the parent chat can raise it: send_to_agent with raise_cap:true", fmt(unit, used), fmt(unit, cap))
+}
+
+/// `spendWords`: a spend and the cap it hit in one unit. Without a rate the cap
+/// is the tokens those cents would have bought at this spend's own mix.
+fn spend_words(spent_cents: f64, cap_cents: f64, tokens: Option<f64>, points_per_usd: Option<f64>) -> Option<(String, String)> {
+    let spent = usage_words(Some(spent_cents), points_per_usd, tokens)?;
+    let cap = if positive(points_per_usd).is_some() {
+        usage_words(Some(cap_cents), points_per_usd, None)?
+    } else {
+        let bought = positive(tokens).zip(positive(Some(spent_cents))).map(|(t, cents)| t * cap_cents / cents);
+        format!("≈{}", usage_words(None, None, bought)?)
+    };
+    Some((spent, cap))
 }
 
 /// The ceilings in force: environment first, then Settings, then the defaults.
@@ -222,10 +296,10 @@ pub fn record_remote_child_spend(db: &Connection, subagent_id: &str, usage: Remo
     Ok(())
 }
 
-/// Cents and token weight of the node children these sessions started. A report
+/// Cents, token weight and tokens of the node children these sessions started. A report
 /// does not split output from input: cost over the input price is the weight,
 /// the tokens at weight 1 its floor.
-fn remote_spent(db: &Connection, parent_keys: &[String], since_ms: i64) -> rusqlite::Result<(f64, f64)> {
+fn remote_spent(db: &Connection, parent_keys: &[String], since_ms: i64) -> rusqlite::Result<(f64, f64, f64)> {
     let sql = format!(
         "SELECT s.model, TOTAL(r.cents), TOTAL(r.tokens), TOTAL(r.cache_read_tokens)
     FROM subagents s JOIN subagent_remote_spend r ON r.subagent_id = s.id
@@ -234,15 +308,16 @@ fn remote_spent(db: &Connection, parent_keys: &[String], since_ms: i64) -> rusql
     );
     let mut statement = db.prepare(&sql)?;
     let mut rows = statement.query(params_from_iter(parent_keys.iter()))?;
-    let (mut cents, mut weight) = (0.0, 0.0);
+    let (mut cents, mut weight, mut tokens) = (0.0, 0.0, 0.0);
     while let Some(row) = rows.next()? {
         let model: Option<String> = row.get(0)?;
         let (c, t, read): (f64, f64, f64) = (row.get(1)?, row.get(2)?, row.get(3)?);
         let price = model.as_deref().and_then(model_price).map(|p| p.input).filter(|p| *p > 0.0);
         cents += c;
+        tokens += t;
         weight += (t + 0.1 * read).max(price.map_or(0.0, |p| c / 100.0 / p * 1_000_000.0));
     }
-    Ok((cents, weight))
+    Ok((cents, weight, tokens))
 }
 
 /// `None`: no row. `Some(None)`: a row with no parent.
@@ -292,11 +367,13 @@ pub struct Spend {
     host: Arc<dyn SpendHost>,
     env: Env,
     clock: Arc<dyn Clock>,
+    /// The last ratio a reading could tell, shared by every clone.
+    last_ratio: Arc<Mutex<Option<f64>>>,
 }
 
 impl Spend {
     pub fn new(db: Db, host: Arc<dyn SpendHost>, env: Env, clock: Arc<dyn Clock>) -> Self {
-        Self { db, host, env, clock }
+        Self { db, host, env, clock, last_ratio: Arc::default() }
     }
 
     pub fn caps(&self) -> Result<SpendCaps, DbError> {
@@ -347,20 +424,27 @@ impl Spend {
         Ok(true)
     }
 
+    /// The ratio of the reading there is now; one that cannot tell keeps the
+    /// last that could, and `None` says there never was one.
+    fn ratio(&self) -> Option<f64> {
+        let now = points_per_weight(self.host.quota_reading());
+        let mut last = self.last_ratio.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = now.or(*last);
+        *last
+    }
+
     /// What these sessions spent, plus the node children `remote_parents`
     /// started, in the unit of the ceiling, read from `messages` so that a turn
-    /// is stopped while it runs.
-    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<f64> {
+    /// is stopped while it runs. `None`: no ratio was ever measured, and a
+    /// fixed exchange rate would invent a figure and stop chats that spent little.
+    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<Option<f64>> {
         let remote = remote_spent(db, remote_parents, since_ms.unwrap_or(0))?;
         let local = if session_keys.is_empty() { (0.0, 0.0) } else { self.local_spent(db, session_keys, since_ms)? };
         let (cents, weight) = (local.0 + remote.0, local.1 + remote.1);
         if unit == CapUnit::Currency {
-            return Ok(cents / 100.0);
+            return Ok(Some(cents / 100.0));
         }
-        Ok(match points_per_weight(self.host.quota_reading()) {
-            Some(ratio) => weight * ratio,
-            None => cents / 100.0 / USD_PER_POINT,
-        })
+        Ok(self.ratio().map(|ratio| weight * ratio))
     }
 
     /// Cents and token weight of the local turns.
@@ -379,6 +463,38 @@ impl Spend {
         db.query_row(&sql, params_from_iter(params.iter()), |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
+    /// The tokens these sessions read fresh and produced: what is said when no
+    /// rate can turn a currency ceiling into quota.
+    fn tokens_of(&self, db: &Connection, session_keys: &[String], since_ms: i64, remote_parents: &[String]) -> rusqlite::Result<f64> {
+        let sql = format!(
+            "SELECT COALESCE(SUM(MAX(0, COALESCE(usage_prompt_tokens,0) - COALESCE(cache_read_tokens,0)) + COALESCE(usage_completion_tokens,0)), 0) n
+    FROM messages WHERE role = 'assistant' AND session_key IN ({}) AND timestamp >= ?",
+            marks(session_keys.len())
+        );
+        let mut params: Vec<String> = session_keys.to_vec();
+        params.push(js::iso_time(since_ms));
+        let local: f64 = db.query_row(&sql, params_from_iter(params.iter()), |r| r.get(0))?;
+        Ok(local + remote_spent(db, remote_parents, since_ms)?.2)
+    }
+
+    /// The sentence the parent reads: never money, whatever unit the ceiling is
+    /// saved in. `figures` is what was spent and the ceiling, in that unit.
+    fn cap_detail(&self, db: &Connection, unit: CapUnit, scope: &str, figures: (f64, f64), keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<String> {
+        let (used, cap) = figures;
+        let said = if unit == CapUnit::Currency {
+            let rate = self.host.points_per_usd();
+            // A second sum over `messages`: read only when the tokens are what gets said.
+            let tokens = match rate {
+                Some(_) => None,
+                None => Some(self.tokens_of(db, keys, since_ms.unwrap_or(0), remote_parents)?),
+            };
+            spend_words(used * 100.0, cap * 100.0, tokens, rate).map_or_else(String::new, |(spent, cap)| format!(": {spent} (ceiling {cap})"))
+        } else {
+            format!(": {} of the week (ceiling {})", fmt(used), fmt(cap))
+        };
+        Ok(format!("sub-agent ceiling {scope} reached{said}. To go on, the parent chat can raise it: send_to_agent with raise_cap:true"))
+    }
+
     /// Whether all the sub-agents of one chat, node children included, passed
     /// its ceiling over the last 24 hours.
     fn parent_verdict(&self, db: &Connection, unit: CapUnit, chat: &str, cap: f64) -> rusqlite::Result<CapVerdict> {
@@ -386,9 +502,11 @@ impl Spend {
             let keys = descendants(db, chat)?;
             let mut remote_parents = vec![chat.to_string()];
             remote_parents.extend(keys.iter().cloned());
-            let total = self.spent(db, unit, &keys, Some(self.clock.now_ms() - PARENT_WINDOW_MS), &remote_parents)?;
-            if total > cap {
-                return Ok(CapVerdict { over: true, detail: cap_detail(unit, "per parent chat in 24 hours", total, cap) });
+            let since = Some(self.clock.now_ms() - PARENT_WINDOW_MS);
+            let total = self.spent(db, unit, &keys, since, &remote_parents)?;
+            if let Some(total) = total.filter(|t| *t > cap) {
+                let detail = self.cap_detail(db, unit, "per parent chat in 24 hours", (total, cap), &keys, since, &remote_parents)?;
+                return Ok(CapVerdict { over: true, detail });
             }
         }
         Ok(CapVerdict::default())
@@ -420,7 +538,9 @@ impl Spend {
                 let now = self.clock.now_ms();
                 let chat = chat_above(db, session_key)?;
                 let mult = 1.0 + raised_steps(db, chat.as_deref(), now) as f64;
-                let over = |scope: &str, used: f64, cap: f64| CapVerdict { over: true, detail: cap_detail(unit, scope, used, cap) };
+                let over = |scope: &str, used: f64, cap: f64, keys: &[String]| -> rusqlite::Result<CapVerdict> {
+                    Ok(CapVerdict { over: true, detail: self.cap_detail(db, unit, scope, (used, cap), keys, None, keys)? })
+                };
                 let with_descendants = |root: String| -> rusqlite::Result<Vec<String>> {
                     let mut keys = vec![root.clone()];
                     keys.extend(descendants(db, &root)?);
@@ -429,15 +549,15 @@ impl Spend {
                 if caps.child > 0.0 {
                     let keys = with_descendants(session_key.to_string())?;
                     let own = self.spent(db, unit, &keys, None, &keys)?;
-                    if own > caps.child * mult {
-                        return Ok(over("per sub-agent, grandchildren included", own, caps.child * mult));
+                    if let Some(own) = own.filter(|o| *o > caps.child * mult) {
+                        return over("per sub-agent, grandchildren included", own, caps.child * mult, &keys);
                     }
                 }
                 if caps.chain > 0.0 {
                     let keys = with_descendants(chain_root(db, session_key)?)?;
                     let total = self.spent(db, unit, &keys, None, &keys)?;
-                    if total > caps.chain * mult {
-                        return Ok(over("per chain of sub-agents", total, caps.chain * mult));
+                    if let Some(total) = total.filter(|t| *t > caps.chain * mult) {
+                        return over("per chain of sub-agents", total, caps.chain * mult, &keys);
                     }
                 }
                 match chat.as_deref().filter(|c| !c.is_empty()) {
@@ -481,6 +601,34 @@ mod tests {
         assert_eq!(fixed(2.5, 1), "2.5");
         assert_eq!(fixed(9.999, 2), "10");
         assert_eq!(fixed(0.0, 1), "0");
+    }
+
+    /// Recorded from `toLocaleString` and `shared/usage-amount.ts` on Bun.
+    #[test]
+    fn figures_print_as_usage_amount_does() {
+        assert_eq!(quota_share(0.005), "<0.01%");
+        assert_eq!(quota_share(0.01), "≈0.01%");
+        assert_eq!(quota_share(0.0149), "≈0.01%");
+        assert_eq!(quota_share(0.285), "≈0.29%");
+        assert_eq!(quota_share(0.995), "≈1.0%");
+        assert_eq!(quota_share(0.996), "≈1.0%");
+        assert_eq!(quota_share(1.005), "≈1.0%");
+        assert_eq!(quota_share(2.5), "≈2.5%");
+        assert_eq!(quota_share(9.95), "≈10.0%");
+        assert_eq!(quota_share(99.99), "≈100.0%");
+        assert_eq!(quota_share(1234.55), "≈1,234.6%");
+        assert_eq!(short_tokens(1.0), "1");
+        assert_eq!(short_tokens(999.4), "999");
+        assert_eq!(short_tokens(999.5), "1 k");
+        assert_eq!(short_tokens(1000.0), "1 k");
+        assert_eq!(short_tokens(1050.0), "1.1 k");
+        assert_eq!(short_tokens(4949.0), "4.9 k");
+        assert_eq!(short_tokens(9999.0), "10 k");
+        assert_eq!(short_tokens(10500.0), "11 k");
+        assert_eq!(short_tokens(999499.0), "999 k");
+        assert_eq!(short_tokens(999500.0), "1 M");
+        assert_eq!(short_tokens(1250000.0), "1.3 M");
+        assert_eq!(short_tokens(2000000000.0), "2,000 M");
     }
 
     #[test]

@@ -12,6 +12,7 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(crate) mod approvals;
+mod background_work;
 mod sessions;
 mod topics;
 pub(crate) mod turn;

@@ -271,8 +271,8 @@ impl ScheduledDoors for Doors<'_> {
     fn person_paths(&self) -> Result<Vec<PersonPath>, String> {
         Ok(self.flow.ports.cards.workflow_rules(&self.scheduled.project_id)?.person_paths)
     }
-    fn inspect(&self, files: &[String]) -> Result<Value, String> {
-        self.flow.ports.scheduled.inspect(&self.repo, &self.scheduled.id, &self.commit, files)
+    fn inspect(&self, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String> {
+        self.flow.ports.scheduled.inspect(&self.repo, &self.scheduled.id, &self.commit, files, unit_ran_in_ci)
     }
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String> {
         self.flow.ports.scheduled.false_main_claims(&self.repo, &self.comments())
