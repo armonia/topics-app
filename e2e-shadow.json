@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "ba301c3587e6e2da3b6890a96c52e932c6bccc67",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51757106660",
-      "shard": "7",
-      "at": "2026-12-25T09:07:21.820Z"
-    },
-    {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a reasoning block that never carries text reserves no row, so none vanishes",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: Timeout 8000ms exceeded while waiting on the predicate",
-      "sha": "ba301c3587e6e2da3b6890a96c52e932c6bccc67",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51757106660",
-      "shard": "1",
-      "at": "2026-12-25T09:02:53.216Z"
-    },
-    {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "ba301c3587e6e2da3b6890a96c52e932c6bccc67",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51757106660",
-      "shard": "5",
-      "at": "2026-12-25T09:04:53.856Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "ba301c3587e6e2da3b6890a96c52e932c6bccc67",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51757106660",
-      "shard": "6",
-      "at": "2026-12-25T09:07:42.715Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "rows in the column are one step apart, inside a project and out",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: closed projects, their chat in front, a lone chat: one step of 6px, measured [6,6,6,12]\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   12,\n+ ]",
-      "sha": "ba301c3587e6e2da3b6890a96c52e932c6bccc67",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51757106660",
-      "shard": "6",
-      "at": "2026-12-25T09:07:42.715Z"
-    },
-    {
       "file": "chat-running-action-no-jump.spec.ts",
       "title": "does not move the view at 784px with the reader at the middle",
       "project": "webkit",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52295069159",
       "shard": "5",
       "at": "2026-12-28T13:05:29.243Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "b2330854f264d3bba5a955716566b8f7ec000c8e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52295072511",
+      "shard": "2",
+      "at": "2026-12-28T13:00:10.457Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "b2330854f264d3bba5a955716566b8f7ec000c8e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52295072511",
+      "shard": "2",
+      "at": "2026-12-28T13:00:10.457Z"
+    },
+    {
+      "file": "browser-nothing-over-the-page.spec.ts",
+      "title": "la pane streaming: niente steso sopra la pagina, e i due commutatori nel foglio",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: qualcosa è piantato sopra la pagina della pane streaming — sopra la pagina: browser-page-opening (absolute, 512x760 @ 769,40)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -  1\n+ Received  + 12\n\n- Array []\n+ Array [\n+   Object {\n+     \"position\": \"absolute\",\n+     \"rect\": Object {\n+       \"height\": 760,\n+       \"width\": 512,\n+       \"x\": 769,\n+       \"y\": 40,\n+     },\n+     \"what\": \"browser-page-opening\",\n+   },\n+ ]",
+      "sha": "b2330854f264d3bba5a955716566b8f7ec000c8e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52295072511",
+      "shard": "2",
+      "at": "2026-12-28T13:00:10.457Z"
+    },
+    {
+      "file": "split-da-zero.spec.ts",
+      "title": "SPLIT-04: a divider moves with the arrows and evens out with Enter",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 27\nReceived:   25\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "b2330854f264d3bba5a955716566b8f7ec000c8e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52295072511",
+      "shard": "1",
+      "at": "2026-12-28T12:55:48.817Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "b2330854f264d3bba5a955716566b8f7ec000c8e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52295072511",
+      "shard": "8",
+      "at": "2026-12-28T13:05:01.525Z"
     }
   ]
 }
