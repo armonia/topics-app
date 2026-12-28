@@ -29,6 +29,7 @@ export function TurnCheckpointsChoice({
 }) {
   return (
     <BehaviorToggle
+      setting="checkpoints"
       i18nKey="settings.turnCheckpoints"
       field="turnCheckpointsEnabled"
       value={settings.turnCheckpointsEnabled === true}
