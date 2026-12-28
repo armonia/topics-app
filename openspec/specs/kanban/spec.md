@@ -4203,7 +4203,8 @@ git vero, e il chip del nodo sopravvive al reload.
 #### Scenario: il verde vuole anche i test Rust
 - **GIVEN** un commit consegnato con `ci.yml` verde e una run «Rust server»
 - **THEN** il verde SHALL valere solo se anche quella è conclusa bene
-- **AND** annullata SHALL NOT dare esito e SHALL essere rilanciata una volta, rossa SHALL essere rossa coi suoi job, in corso SHALL essere in corso
+- **AND** annullata SHALL essere rilanciata una volta e attesa come in corso (senza rilancio possibile nessun esito), rossa SHALL essere rossa coi suoi job, in corso SHALL essere in corso
+- **AND** anche le righe `github-ci:*` SHALL leggere la run «Rust server» del commit
 - **AND** un commit senza run «Rust server» SHALL restare giudicato da `ci.yml`
 
 #### Scenario: CI rossa per colpa della card
