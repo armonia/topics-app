@@ -351,8 +351,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const where = projectName ? tr('newTab.ask.inOnly', { project: projectName }) : undefined;
   /** The project of a thing, when it is not the one already written on the field. */
   const elsewhereIn = (path: string | undefined) => (path && path !== projectPath ? familyLabelForPath(path) : undefined);
-  /** A page an agent opened says so before anything else that tells it apart. */
-  const seenDetail = (agent: string | undefined, detail: string | undefined) => [agent && tr('newTab.seen.byAgent'), detail].filter(Boolean).join(' · ') || undefined;
+  /** When a page was seen, and that an agent did: at the end of the row, which a phone never hides. */
+  const seenAt = (at: number, agent: string | undefined) => (agent ? tr('newTab.seen.byAgent', { when: ago(at) }) : ago(at));
 
   const wording = (c: NewTabCandidate): NewTabRow => {
     const base = { key: c.key, kind: c.kind };
@@ -392,7 +392,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return {
           ...base, forget: c.at ? () => forget(c.url) : undefined, value: c.url, text: c.name, run: () => openSeen(c.url, c.agent),
           icon: c.favicon ? <BrowserFavicon url={c.url} faviconUrl={c.favicon} size={ICON} /> : c.at ? <History size={ICON} /> : <Globe size={ICON} />,
-          enter: tr('newTab.does.openPage'), mark: text, detail: seenDetail(c.agent, c.name.includes(siteKeyOf(c.url)) ? undefined : siteKeyOf(c.url)), aside: c.at ? ago(c.at) : tr('newTab.kind.page'),
+          enter: tr('newTab.does.openPage'), mark: text, detail: c.name.includes(siteKeyOf(c.url)) ? undefined : siteKeyOf(c.url), aside: c.at ? seenAt(c.at, c.agent) : tr('newTab.kind.page'),
         };
       case 'web':
         return { ...base, enter: tr('newTab.does.web'), icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(webSearchUrl(c.query)) };
@@ -425,11 +425,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return { ...base, enter: tr('newTab.does.open'), icon: <AppWindow size={ICON} />, aside: tr('newTab.kind.place'), mark: text, text: tr(NEW_TAB_PLACES[c.id as NewTabPlaceId].label), value: c.id, run: () => openPlace(c.id as NewTabPlaceId) };
       case 'history': {
         const { row } = c;
-        const when = ago(row.at);
         return {
           ...base, value: row.id, text: row.label, mark: text, enter: tr(row.record ? 'newTab.does.reopen' : 'newTab.does.open'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
-          detail: seenDetail(row.agent, row.detail), aside: row.record ? tr('newTab.history.closed', { when }) : when,
+          detail: row.detail, aside: row.record ? tr('newTab.history.closed', { when: ago(row.at) }) : seenAt(row.at, row.agent),
           keys: row.record && row.record.id === lastClosed?.id && row.record.closedAt === lastClosed.closedAt ? shortcut('T', { shift: true }) : undefined,
           forget: row.url && !row.record ? () => forget(row.url!) : undefined,
           run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) openSeen(row.url, row.agent); },
