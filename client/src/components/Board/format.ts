@@ -106,26 +106,6 @@ export const fmtMs = (ms: number): string => durationText(ms, { round: true });
  *  in-progress cards (45 s · 12 min 05 s · 1 h 20). fmtMs stays for static totals. */
 export const fmtLive = (ms: number): string => durationText(ms, { seconds: true, round: true });
 
-/** How much of a tool input the card prints: one line under the foot, never a paragraph. */
-export const LIVE_TOOL_INPUT_CHARS = 60;
-/** The file tools: the card names the FILE, not the whole path. */
-const FILE_TOOLS = /^(edit|write|read|notebookedit|multiedit)$/i;
-
-/**
- * The «what is it doing» line of a working card: `Bash · bun run test:unit`,
- * `Edit · Card.tsx`. The server already reduced the input to one string
- * (`summarizeToolInput`); here it is cut to what fits a card, and the file
- * tools drop the directory because the path is noise at this width.
- */
-export function liveToolLabel(tool: { name: string; input: string | null }): string {
-  const name = tool.name.replace(/^mcp__/, '').replace(/__/g, ' · ');
-  let input = tool.input?.trim() ?? '';
-  if (!input) return name;
-  if (FILE_TOOLS.test(tool.name)) input = input.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || input;
-  if (input.length > LIVE_TOOL_INPUT_CHARS) input = `${input.slice(0, LIVE_TOOL_INPUT_CHARS - 1)}…`;
-  return `${name} · ${input}`;
-}
-
 /** Compact token count: 850 · 12.3k · 1.2M. */
 export const fmtTok = (n: number): string =>
   n >= 1_000_000 ? `${trimZero(n / 1_000_000)}M` : n >= 1000 ? `${trimZero(n / 1000)}k` : String(n);

@@ -903,8 +903,8 @@ export interface ToolCall {
    *
    * `GET /api/history/:sessionKey` blanks the three big text fields inside
    * `detail` (`output`, `content`, `result`) and cuts every other string
-   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (a Bash `command`
-   * beyond its first lines, an Edit's `oldString`/`newString`, an MCP `args`
+   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (the `command` of a
+   * shell beyond `COMMAND_PREVIEW_CHARS`, an Edit's `oldString`/`newString`, an MCP `args`
    * value) before putting the thread on the wire: a closed tool row never
    * reads past that, and those strings are most of the weight of opening a
    * chat. This counter is what the row has left to know that a body EXISTED,
