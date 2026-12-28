@@ -7,6 +7,7 @@ import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
 import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
+import { useInboxBadge } from './Inbox';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
@@ -388,8 +389,11 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // Nothing on the face, no number and no dot: they read as something about the person. The bell and the Mac's load
-  // are inside the Profile pane, said in words (`ProfileHomeTools`).
+  // THE BELL LIVES BEHIND THIS DOOR, so the door speaks for it, from the bell's own reading: in amber only what waits for
+  // the person, the same number the bell says. With nothing to decide and something to read, a neutral dot at most.
+  const { badge, other } = useInboxBadge();
+  const waits = badge.count;
+  const name = [title, waits > 0 && tr('sidebar.profileDoorWaits', { n: waits }), other > 0 && tr('sidebar.profileDoorOther', { n: other })].filter(Boolean).join(', ');
 
   return (
     <BottoneFila
@@ -398,9 +402,10 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
       testId="mobile-chrome-profile"
       forma={forma}
       titolo={title}
+      accessibleName={name}
     >
       <span className="flex min-w-0 items-center gap-1">
-        <span className="flex flex-shrink-0">
+        <span className="relative flex flex-shrink-0">
         {avatarUrl ? (
           <img src={avatarUrl} alt="" className={`${BAR_FACE_CLASS} flex-shrink-0 rounded-full object-cover`} />
         ) : sigla ? (
@@ -414,6 +419,8 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
         ) : (
           <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
+          <NotificationBadge count={waits} variant="needsYou" className="absolute -top-1.5 left-full -ml-2" testId="mobile-chrome-profile-count" />
+          {waits === 0 && other > 0 && <span aria-hidden="true" data-testid="mobile-chrome-profile-dot" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-app-text-tertiary" />}
         </span>
       </span>
     </BottoneFila>

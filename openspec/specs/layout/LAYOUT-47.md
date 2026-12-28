@@ -1,25 +1,28 @@
 ### Requirement: LAYOUT-47 — Una riga della colonna ha una forma sola, e il suo stato si legge alla fine
 
 Ogni riga della barra laterale (progetto, chat, terminale, pagina, canale, card annidata) SHALL avere la stessa
-forma sul computer, sul tablet e sul telefono: freccia o icona, testo, una capsula di conti, fine riga. Tutto ciò
+forma sul computer, sul tablet e sul telefono: freccia o icona, testo, i conti in pillole tonde, fine riga. Tutto ciò
 che segue il nome SHALL stare sulla mezzeria della riga, entro un decimo di punto, con una riga di testo o con due.
-Le altezze SHALL essere due sole: una riga di testo 34 px col mouse e 44 col dito, due righe 40 e 48. Una chat
-SHALL tenere sempre l'altezza di due, così quando ha qualcosa da dire nessuna riga si sposta.
 
-I conti di una riga (domande, sotto-agenti, card, pagine, server accesi; per un progetto la sua board) SHALL stare in UNA
-capsula: stessi glifi, stessa altezza, stesso carattere. SHALL avere un colore solo il conto che aspetta la
-persona, e SHALL venire per primo. Il nome SHALL tenere le sue prime sedici lettere: i segmenti che non ci stanno
-accanto escono interi, il meno urgente prima; il primo resta sempre e il suo suggerimento li dice tutti. Decide
-il CSS, senza misure in JavaScript.
+DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
+altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. Le altezze SHALL essere: una riga 32 px col
+mouse e 40 col dito, due righe 42 e 50 (48 sul telefono), un progetto 34 e 40. A 390x844 la scena di prova SHALL
+mostrare almeno sedici righe intere sopra la barra.
 
-Alla fine della riga SHALL esserci UNO stato solo, distinto dalla forma prima che dal colore, e il tempo di
-quello stato: «ha bisogno di te» (disco ambra pieno con la campanella), «errore» (triangolo rosso e la parola),
-«al lavoro» (il quadratino che si muove), «da leggere» (pallino blu, senza numero), oppure niente e l'ultima
-attività. L'ambra SHALL voler dire soltanto «ha bisogno di te». Una riga che ha bisogno della persona SHALL avere
-anche un velo dello stesso ambra sotto il testo, qualunque fondo abbia, e la sua seconda riga SHALL dire cosa
-chiede («Ti chiede: …») al posto dell'ultimo messaggio; nessun'altra riga SHALL avere un fondo di stato. Un
-progetto chiuso SHALL dire lo stato più urgente di ciò che nasconde, con gli stessi segni e quante righe ne
-parlano; aperto SHALL tacere ciò che le sue righe già dicono. Una tessera fissata SHALL usare gli stessi segni.
+LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», rosso «errore». Ogni testo, glifo e conto
+sul colore SHALL avere un contrasto di almeno 4,5:1, a riposo e sotto il puntatore, nei due temi. La riga davanti SHALL
+tenere il suo colore e avere un bordo dell'inchiostro della riga; il fuoco da tastiera SHALL essere un secondo bordo,
+fuori. Un progetto chiuso SHALL avere il colore dello stato più urgente di ciò che nasconde; aperto SHALL restare grigio
+e portare quel colore nel solo numero. Una tessera fissata SHALL usare gli stessi colori. Dove la colonna della freccia
+è vuota, chi chiede SHALL avere la campanella e chi è in errore il triangolo: la forma accanto al colore.
+
+I conti di una riga (domande, sotto-agenti, card, pagine, server accesi; per un progetto la sua board) SHALL stare
+ognuno nella sua pillola con l'icona, tutte alte uguali; il numero dello stato SHALL essere una pillola piena. La seconda
+riga SHALL dire cosa chiede («Ti chiede: …»), cosa è andato male («Errore: …») o il messaggio da leggere.
+
+IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, intero, poi le pillole una alla volta, la meno
+urgente prima; il nome SHALL tenere comunque le sue prime sedici lettere. La prima pillola resta sempre e il suo
+suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
 Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire la capsula. Col
 dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della pressione lunga, che comprende «Chiudi».

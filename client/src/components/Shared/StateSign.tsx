@@ -27,7 +27,7 @@ export function StateSign({ state, count = 1, label, testId = 'row-state', onPre
   return (
     <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
       {state === 'working' && <SparkLoader size={12} activity="think" />}
-      {state !== 'working' && <span>{many}</span>}
+      {state !== 'working' && <span className="cap-box">{many}</span>}
     </Tag>
   );
 }

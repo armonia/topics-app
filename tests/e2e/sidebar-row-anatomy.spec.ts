@@ -31,22 +31,26 @@ const anatomy = (page: Page) => page.evaluate(() => {
   const mid = (el: Element) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
   // The words, not their boxes: a truncating line pads its own box for the descenders.
   const words = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
+  /** Wrapped under the one line the end of a row shows. */
+  const hidden = (x: Element, end: Element) => x.getBoundingClientRect().top >= end.getBoundingClientRect().bottom - 2;
   return [...document.querySelectorAll('[aria-label="Topics sidebar"] .row-card:has(> .row-end)')].map((el) => {
     const name = el.querySelector("[data-row-name]")!;
     const arrow = el.querySelector("[data-fold-arrow] svg")?.getBoundingClientRect();
     const sign = el.querySelector(".state-sign")?.getBoundingClientRect();
     const end = el.querySelector(".row-end")!;
+    const time = end.querySelector(".row-end-time");
     const lines = name.parentElement!.classList.contains("flex-col") ? [...name.parentElement!.children] : [name];
     const box = el.getBoundingClientRect();
     return {
       name: name.textContent ?? "", height: box.height, middle: mid(el),
       off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .state-sign, .row-end > *")]
-        // A time that left the row for want of room has no box.
-        .filter((x) => x.getClientRects().length > 0).map((x) => Math.abs(mid(x) - mid(el))),
+        // A time that left the row for want of room has no box, or lies on the line the row hides.
+        .filter((x) => x.getClientRects().length > 0 && x.getBoundingClientRect().top < box.bottom && !hidden(x, end)).map((x) => Math.abs(mid(x) - mid(el))),
       signs: el.querySelectorAll(".state-sign").length,
       arrow: arrow && { left: arrow.left - 0, width: arrow.width },
       sign: sign && sign.left + sign.width / 2,
-      timed: (end.querySelector(".row-end-time")?.getClientRects().length ?? 0) > 0,
+      timed: time !== null && time.getClientRects().length > 0 && !hidden(time, end),
+      cut: name.scrollWidth > name.clientWidth + 1,
       endRight: end.getBoundingClientRect().right,
       above: Math.min(...lines.map((l) => words(l).top)) - box.top,
       below: box.bottom - Math.max(...lines.map((l) => words(l).bottom)),
@@ -89,6 +93,8 @@ for (const view of [
         expect(Math.abs(r.above - r.below), `«${r.name}»: the air above and below its text`).toBeLessThanOrEqual(2);
         expect(r.signs, `«${r.name}» says more than one state`).toBeLessThanOrEqual(1);
       }
+      // The name wins: none loses a letter while a time is still in its row.
+      expect(rows.filter((r) => r.cut && r.timed).map((r) => r.name), "cut beside a time").toEqual([]);
       // One column for the arrows of the projects and of their rows, one size.
       const arrows = rows.filter((r) => r.arrow).map((r) => r.arrow!);
       expect(arrows.length).toBeGreaterThanOrEqual(6);

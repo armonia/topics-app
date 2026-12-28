@@ -2535,9 +2535,12 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
 @media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -5px; } }
-/* A NAV TILE IS ONE LINE: glyph, its figures, its name. Three of them do not fit their names on a line: they go back to
- * the glyph over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
+/* A NAV TILE IS ONE LINE: glyph, name, then its figures, in the order of every row. Three of them do not fit their names
+ * on a line: they go back to the glyph, figures beside it, over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
+.nav-tile-glyph { display: contents; }
+.nav-tile-figures { order: 1; }
 .nav-row:has(> :nth-child(3)) .nav-tile { flex-direction: column; gap: 2px; }
+.nav-row:has(> :nth-child(3)) .nav-tile-glyph { display: flex; }
 .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
@@ -2663,8 +2666,15 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 
 /* As wide as the command that comes over it, so it never reaches the pills; two commands (a turn to stop) need two. */
-.row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 6px; height: 20px; min-width: 22px; font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
-.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: 52px; }
+/* THE NAME WINS: the time gives way before one of its letters does, and WHOLE. The end shrinks long before the name, and a
+ * time that no longer fits beside its sign wraps onto a line the fixed height hides. `--sign` is the sign's own width
+ * (`RowEnd`), which never leaves. */
+.row-card:not(.row-head, .nav-tile) > :is([data-row-name], :has([data-row-name])) { flex: 1 1 auto; }
+.row-second { width: 0; min-width: 100%; }
+.row-end { display: flex; flex: 0 100000000 auto; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; column-gap: 6px; height: 20px; min-width: max(22px, var(--sign, 0px)); font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
+/* A zero-wide first item, so a time with no sign has a line to leave too. */
+.row-end::before { content: ""; width: 0; height: 1px; margin-right: -6px; }
+.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
 /* Beside a sign the time keeps one width, and the moving mark takes a pill's: the signs of a column stand under one another. */
 .state-sign ~ .row-end-time { min-width: 36px; text-align: right; }
 /* IN A NARROW COLUMN THE TIME LEAVES FIRST: before a pill, before a letter of the name. */
@@ -2675,6 +2685,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* On a phone the moving mark beside the pills is enough. */
 .row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
 .row-end-word { font-weight: 600; }
+.row-end:has(> .row-end-word) { flex-shrink: 0; }
 
 /* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
  * open project) it carries the colour. */
@@ -2689,7 +2700,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .state-sign:not([data-state="working"]) { min-width: 23px; }
   .state-sign[data-state="working"] { margin-inline: 4.5px; }
   .state-sign ~ .row-end-time { min-width: 41px; }
-  .row-end { font-size: 13px; }
+  .row-end { height: 23px; line-height: 23px; font-size: 13px; }
 }
 .row-card { isolation: isolate; }
 
