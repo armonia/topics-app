@@ -40,6 +40,16 @@ export async function setProjectChannels(id: string, channelChats: string[]): Pr
   return body;
 }
 
+/** Marks the row archived (or live again). Its chats are `topicsApi.bulkArchive`. */
+export async function setProjectArchived(id: string, archived: boolean): Promise<void> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Topics-Action-Origin': 'interface' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 /** A project row as the pure family logic reads it. */
 export function toFamilyRow(p: Project): FamilyRow {
   return { id: p.id, path: p.path, name: p.name, archived: p.archived, parentId: p.parentId ?? null, mergeMode: p.mergeMode ?? 'accorpa' };

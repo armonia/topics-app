@@ -28,6 +28,7 @@
  * fallback locale.
  */
 
+import '../../lib/i18n-board-words';
 import { t as translate, FALLBACK_LOCALE } from '../../lib/i18n';
 import { ciVerdictMissing, hasDeliveryToMerge, isUnfinishedReview, LAND_ACTION_LABEL, type BoardTask, type TaskLandingEvidence } from '../../lib/board';
 

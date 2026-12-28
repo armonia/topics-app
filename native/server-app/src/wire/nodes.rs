@@ -179,11 +179,17 @@ async fn read_file(path: PathBuf) -> Option<Vec<u8>> {
 /// A server on a freshly migrated database in a folder of its own.
 #[cfg(test)]
 pub(crate) fn test_app(name: &str) -> Arc<App> {
-    use topics_server_core::{Bun, Db, Events, SOLE_WRITER};
-    use topics_server_db::{Database, MigrationSource, OpenOptions};
     let dir = std::env::temp_dir().join(format!("wire-nodes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
+    test_app_in(dir)
+}
+
+/// A server on the database `dir` holds: over the one of another server, its restart.
+#[cfg(test)]
+pub(crate) fn test_app_in(dir: std::path::PathBuf) -> Arc<App> {
+    use topics_server_core::{Bun, Db, Events, SOLE_WRITER};
+    use topics_server_db::{Database, MigrationSource, OpenOptions};
     let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
     let database = Database::open(&options, &SystemEnv).expect("schema");
     let path = database.opened().path.clone();

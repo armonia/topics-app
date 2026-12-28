@@ -8,6 +8,7 @@
  * and the file pane open that room is 3px, and the buttons pushed the bar past
  * its right edge.
  */
+import '../../lib/i18n-board-words';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Layers, Plus, Target } from 'lucide-react';
 import { Menu } from '../Shared/Menu';

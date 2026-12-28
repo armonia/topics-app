@@ -54,7 +54,7 @@ pub use crate::capacity::floor::{
     dispatch_resource_verdict, FloorReadings, MemoryFloorHold, ResourceFloorKind, ResourceFloorVerdict, DISPATCH_MEM_FLOOR_GB,
     DISPATCH_MEM_FLOOR_NATIVE_GB,
 };
-pub use crate::capacity::memory::{available_mem_gb, free_disk_gb, local_memory_measurable, parse_vm_stat, probe_vm, VmStat, SYSCTL_BIN, VM_STAT_BIN};
+pub use crate::capacity::memory::{available_mem_gb, free_disk_gb, local_memory_measurable, parse_vm_stat, probe_vm, shared_available_mem_gb, VmStat, SYSCTL_BIN, VM_STAT_BIN};
 pub use crate::capacity::no_check::{
     board_has_no_local_checks, can_start_no_check_exemption, reservation_for_runtime, NoCheckLedger, NO_LOCAL_CHECK_EMERGENCY_FLOOR_GB,
 };

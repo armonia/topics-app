@@ -99,6 +99,8 @@ async fn a_stale_value_answers_at_once_and_a_cold_key_takes_the_fallback() {
 
 #[derive(Default)]
 struct Host {
+    /// How long a status round takes, in milliseconds.
+    round_ms: AtomicU64,
     frames: Mutex<Vec<Value>>,
     refreshed: Mutex<Vec<u64>>,
     generation: AtomicU64,
@@ -114,6 +116,7 @@ impl ProjectWatchHost for Host {
     fn set_git_status_watcher(&self, _path: &str, _active: bool) {}
     fn refresh_git_status(&self, _path: &str, generation: u64) {
         self.refreshed.lock().unwrap().push(generation);
+        std::thread::sleep(Duration::from_millis(self.round_ms.load(Ordering::SeqCst)));
     }
     fn broadcast(&self, frame: Value) {
         self.frames.lock().unwrap().push(frame);
@@ -139,7 +142,9 @@ fn a_change_reaches_the_windows_and_noise_does_not() {
     assert!(host.frames.lock().unwrap().is_empty());
     std::fs::write(dir.join("a.txt"), "x").unwrap();
     let start = Instant::now();
-    while host.frames.lock().unwrap().is_empty() && start.elapsed() < Duration::from_secs(5) {
+    // The frame and the status round go out on two threads.
+    let both = || !host.frames.lock().unwrap().is_empty() && !host.refreshed.lock().unwrap().is_empty();
+    while !both() && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(20));
     }
     let frame = host.frames.lock().unwrap()[0].clone();
@@ -148,6 +153,38 @@ fn a_change_reaches_the_windows_and_noise_does_not() {
     assert!(!host.refreshed.lock().unwrap().is_empty());
     watchers.unwatch(&root);
     assert!(watchers.watched_paths().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 28/12: a tree that agents were writing in kept one thread computing its status
+/// without a pause, a fifth of all the work of the server.
+#[test]
+fn a_tree_that_never_rests_does_not_keep_its_status_running() {
+    let dir = scratch("busy-tree");
+    let host = Arc::new(Host::default());
+    host.round_ms.store(300, Ordering::SeqCst);
+    let watchers = ProjectWatchers::new(host.clone(), |_, _| {});
+    let root = dir.to_string_lossy().into_owned();
+    watchers.watch(&root);
+    let start = Instant::now();
+    let mut n = 0;
+    // Bursts with a pause after each one, longer than the debounce.
+    while start.elapsed() < Duration::from_secs(6) {
+        n += 1;
+        std::fs::write(dir.join("a.txt"), n.to_string()).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    let rounds = host.refreshed.lock().unwrap().len();
+    // A round and its rest are 1.5 seconds.
+    assert!((1..=5).contains(&rounds), "{rounds} status rounds of 300 ms in 6 seconds");
+    let told = host.frames.lock().unwrap().len();
+    assert!(told > rounds, "`files:changed` waits for the status: {told} frames, {rounds} rounds");
+    // The last change is not lost to the rest.
+    std::fs::write(dir.join("a.txt"), "last").unwrap();
+    std::thread::sleep(Duration::from_millis(2_500));
+    let (last, seen) = (host.generation.load(Ordering::SeqCst), *host.refreshed.lock().unwrap().last().unwrap());
+    assert_eq!(seen, last, "the last change was never looked at");
+    watchers.unwatch(&root);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

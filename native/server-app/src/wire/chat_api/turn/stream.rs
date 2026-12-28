@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
+use topics_server_chat::api::{declared_wait, open_questions, KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
 use topics_server_chat::external::chat_turn_origin;
@@ -38,8 +38,9 @@ use topics_server_shared::server::{abort_cause, cancelled_notice};
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
 use super::{around, background};
-use super::ports::{lock, skipped, Ports, Writer};
+use super::ports::{lock, skipped, Ports};
 use crate::wire::chat::TurnEnds;
+use crate::wire::chat_around::AskPictures;
 use crate::wire::fleet::processes;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
@@ -84,6 +85,23 @@ pub(super) fn abort_reason(cause: &str) -> AbortReason {
         "server-shutdown" => AbortReason::ServerShutdown,
         "superseded" => AbortReason::Superseded,
         _ => AbortReason::User,
+    }
+}
+
+impl Ports {
+    /// Runs a write of `tool_calls` unless the column has nothing to add. Once a write
+    /// found the timeline on the row, the column is empty and stays so.
+    fn mirrored_call(&self, write: impl FnOnce() -> bool) {
+        let has_blocks = {
+            let unsaved = lock(&self.body.unsaved);
+            if unsaved.calls_mirrored {
+                return;
+            }
+            unsaved.has_blocks
+        };
+        if write() && has_blocks {
+            lock(&self.body.unsaved).calls_mirrored = true;
+        }
     }
 }
 
@@ -226,7 +244,7 @@ impl StreamPorts for Ports {
 
     fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {
         {
-            let mut unsaved = lock(&self.unsaved);
+            let mut unsaved = lock(&self.body.unsaved);
             unsaved.content = content.to_string();
             unsaved.thinking = thinking.to_string();
         }
@@ -294,7 +312,7 @@ impl StreamPorts for Ports {
         });
         let Some(mut row) = row else { return Value::Null };
         {
-            let mut unsaved = lock(&self.unsaved);
+            let mut unsaved = lock(&self.body.unsaved);
             unsaved.row_id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         }
         if let Some(born) = row.get("timestamp").and_then(Value::as_str).map(topics_server_shared::services::daemon_state::date_parse).filter(|t| t.is_finite()) {
@@ -336,6 +354,10 @@ impl StreamPorts for Ports {
             patch.insert("partial".into(), Value::Bool(false));
             patch.insert("streamedAt".into(), Value::Null);
         }
+        if patch.contains_key("blocks") && row_id.is_none_or(|id| lock(&self.body.unsaved).row_id == id) {
+            // The timeline of this write is newer than the one a timer still holds.
+            self.body.dispose();
+        }
         self.thread("update row", |t| t.update_last_message(session_key, &patch, row_id))?.map(Value::Object)
     }
 
@@ -349,24 +371,31 @@ impl StreamPorts for Ports {
             Value::Null => None,
             other => Some(stringify(&other)),
         };
+        lock(&self.body.unsaved).calls_mirrored = false;
         self.db("tool calls of a row", |db| db.execute("UPDATE messages SET tool_calls = ? WHERE id = ?", rusqlite::params![text, row_id]));
     }
 
+    /// The cheap writer, as Bun's `mirroredInBlocks`: once the timeline is on the row
+    /// the call lives there, and rewriting the column at every event costs the turn squared.
     fn add_tool_call(&self, session_key: &str, tool_call: Value, row_id: &str) {
-        patch_tool_calls(self, session_key, row_id, |calls| calls.push(tool_call));
+        self.mirrored_call(|| {
+            self.thread("add a tool call", |t| t.add_tool_call_to_last_message(session_key, &tool_call, true, Some(row_id))).is_some()
+        });
     }
 
     fn update_tool_result(&self, session_key: &str, tool_call_id: &str, result: &str, error: Option<&str>, ended_at: i64, row_id: &str) {
-        let status = if error.is_some() { "error" } else { "done" };
-        let mut patch = json!({ "result": result, "status": status, "endedAt": ended_at });
-        if let Some(error) = error {
-            patch["error"] = error.into();
-        }
-        patch_tool(self, session_key, tool_call_id, patch, Some(row_id));
+        let extra = map(json!({ "endedAt": ended_at }));
+        self.mirrored_call(|| {
+            self.thread("result of a tool call", |t| t.update_tool_call_result(session_key, tool_call_id, result, error, Some(&extra), true, Some(row_id))).is_some()
+        });
     }
 
     fn update_tool_fields(&self, session_key: &str, tool_call_id: &str, patch: Value, row_id: &str) {
-        patch_tool(self, session_key, tool_call_id, patch, Some(row_id));
+        self.mirrored_call(|| {
+            patch_tool(self, session_key, tool_call_id, patch, Some(row_id));
+            // This one fills the column: the next event empties it again.
+            false
+        });
     }
 
     fn discard_if_empty_turn(&self, session_key: &str, message: Option<Value>) -> Option<String> {
@@ -380,49 +409,53 @@ impl StreamPorts for Ports {
         })
     }
 
-    fn persist_body(&self, body: TurnBody<'_>, with_text: bool, _blocks_bytes: usize, _force: bool) {
-        // Every call is written: nothing waits in memory for a throttle to fire.
-        let mut patch = json!({ "blocks": body.blocks });
-        if with_text {
-            patch["content"] = body.content.into();
-            if !body.thinking.is_empty() {
-                patch["thinking"] = body.thinking.into();
-            }
-        }
+    fn persist_body(&self, body: TurnBody<'_>, with_text: bool, blocks_bytes: usize, force: bool) {
+        let (mut blocks, mut replayed) = (None, None);
         // Halfway through a replay the row must not shrink under what it held.
         if let Some(snapshot) = body.reattach_snapshot {
             // A window that connects now is shown the replay so far.
-            let replayed = reattach_merge::replayed_view(Some(&snapshot_of(snapshot)), body.blocks);
+            let view = reattach_merge::replayed_view(Some(&snapshot_of(snapshot)), body.blocks);
             if let Some(stream) = self.prompt.streams().entry_mut(body.session_key).filter(|s| s.message_id == body.row_id) {
-                stream.replayed_blocks = Some(replayed);
+                stream.replayed_blocks = Some(view);
             }
             let current = json!({ "content": body.content, "thinking": body.thinking, "trackedTools": body.tracked_tools, "blocks": body.blocks });
-            let whole = merged(snapshot, &current, MergePhase::Progress);
-            patch["blocks"] = whole["blocks"].clone();
-            if with_text {
-                patch["content"] = whole["content"].clone();
+            let mut whole = merged(snapshot, &current, MergePhase::Progress);
+            let text = |key: &str| whole[key].as_str().unwrap_or_default().to_string();
+            replayed = Some((text("content"), text("thinking")));
+            if let Value::Array(merged) = whole["blocks"].take() {
+                blocks = Some(merged);
             }
         }
-        {
-            let mut unsaved = lock(&self.unsaved);
+        let blocks = blocks.unwrap_or_else(|| body.blocks.to_vec());
+        let waits = |status: Option<&str>| self.is_awaiting_human(status) || status == Some("awaiting_permission");
+        let asking = blocks.iter().any(|b| b["kind"] == "tool" && waits(b["toolCall"]["status"].as_str()));
+        let changed_hands = {
+            let mut unsaved = lock(&self.body.unsaved);
+            unsaved.session_key = body.session_key.to_string();
             unsaved.row_id = body.row_id.to_string();
-            unsaved.blocks = patch["blocks"].as_array().cloned().unwrap_or_default();
+            unsaved.owes_text |= with_text || replayed.is_some();
+            unsaved.blocks = blocks;
+            unsaved.replayed = replayed;
             // The timeline already holds the whole text, written with it or not.
             unsaved.written = body.content.to_string();
             unsaved.content = body.content.to_string();
-        }
-        let patch = map(patch);
-        self.thread("persist the turn", |t| t.update_last_message(body.session_key, &patch, Some(body.row_id)));
+            unsaved.thinking = body.thinking.to_string();
+            unsaved.size = blocks_bytes as f64;
+            let before = std::mem::replace(&mut unsaved.asking, asking);
+            before != asking
+        };
+        // Readers ask the row whether a chat waits for a person: that is never late.
+        self.body.persist(force || changed_hands);
     }
 
-    fn dispose_body(&self) {}
+    fn dispose_body(&self) {
+        self.body.dispose();
+    }
 
     fn register_body_flush(&self, session_key: &str) {
         let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() else { return skipped("server-chat::TurnBodyFlushers") };
-        let Some(Some(path)) = self.db("database file", |db| Ok(db.path().map(str::to_string))) else { return };
-        lock(&self.unsaved).session_key = session_key.to_string();
-        let writer = Writer { unsaved: self.unsaved.clone(), prompt: self.prompt.clone(), path };
-        lock(&self.live).flush = Some(flushers.register(session_key, Arc::new(writer)));
+        lock(&self.body.unsaved).session_key = session_key.to_string();
+        lock(&self.live).flush = Some(flushers.register(session_key, self.body.clone()));
     }
 
     fn release_body_flush(&self, _session_key: &str) {
@@ -432,7 +465,11 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn stop_turn_body(&self, _row_id: &str) {}
+    fn stop_turn_body(&self, row_id: &str) {
+        if let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() {
+            flushers.stop_turn_body_of(Some(row_id));
+        }
+    }
 
     fn late_answer_open(&self) -> bool {
         false
@@ -485,6 +522,10 @@ impl StreamPorts for Ports {
             record_session_context(db, &SystemEnv, &measure);
             Ok(())
         });
+    }
+
+    fn record_prompt_size(&self, topic_id: &str, tokens: f64) {
+        self.db("prompt size", |db| Ok(topics_server_db::auto_model::record_prompt_size(db, topic_id, tokens).map_err(|e| eprintln!("[chat] prompt size: {e}"))));
     }
 
     fn finalize_turn_activity(&self, topic: &Value, _visible: Option<bool>) {
@@ -997,7 +1038,11 @@ impl StreamPorts for Ports {
         out
     }
 
-    fn undo_inline_mark(&self) {}
+    fn undo_inline_mark(&self) {
+        if let Some(rollback) = lock(&self.live).inline_mark.take() {
+            self.prompt.inline_sent.rollback(rollback);
+        }
+    }
 
     fn human_wait_open(&self, tool_call_id: &str, at: i64) {
         lock(&self.live).wait.open(tool_call_id, at);
@@ -1088,6 +1133,24 @@ impl StreamPorts for Ports {
             last_assistant_text: text("lastAssistantText"),
         };
         lock(&self.live).goal = Some(tokio::spawn(async move { goals.on_turn_end(info).await }));
+    }
+
+    fn reconcile_declared_wait(&self, session_key: &str, request: Value) -> bool {
+        let topic_id = request["topicId"].as_str().unwrap_or_default();
+        let report = request["report"].as_str().unwrap_or_default();
+        let by_person = request["byPerson"] == true;
+        let started_at_ms = request["startedAtMs"].as_i64().unwrap_or_default();
+        let done = self.db("declared wait", |db| {
+            let wait = declared_wait::reconcile_declared_wait(db, &AskPictures, topic_id, report, by_person, started_at_ms)?;
+            let questions = if wait.changed { Some(open_questions::list_open_questions(db, &AskPictures, topic_id)?) } else { None };
+            let ask = wait.ask_agent && !declared_wait::already_asked_to_pin(db, session_key)?;
+            Ok((questions, ask))
+        });
+        let Some((questions, ask)) = done else { return false };
+        if let Some(questions) = questions {
+            self.publish(json!({ "type": "open-questions:updated", "topicId": topic_id, "questions": questions }));
+        }
+        ask
     }
 
     fn run_turn_end_hook(&self, event: Value) {
