@@ -8,6 +8,11 @@
  *   tab     switch pane tab      → the other chat's own message is readable
  *   send    send a chat message  → the sent message is readable in the list
  *
+ * And, in a test of its own because it needs its own tabs:
+ *
+ *   chat-long  open a chat of 1,300 messages and 3 MB of steps that nobody
+ *              opened yet → its last message is readable
+ *
  * Each target is CONTENT, never a container. A tab switch that reveals an empty
  * box is not a tab switch the user got an answer from, and this app keeps
  * background panes mounted under `display:none` — so a container-shaped target
@@ -36,7 +41,7 @@
  *
  * @covers PERF-02, STREAMB-04
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
@@ -262,8 +267,8 @@ test.describe("INK — click → ink on the three most frequent gestures", () =>
 });
 
 /**
- * The result file is written by two tests, so each one MERGES its part into
- * what the other left: the gesture test and the stream test have no order.
+ * The result file is written by three tests, so each one MERGES its part into
+ * what the others left, gesture by gesture: they have no order.
  */
 function writeResult(part: Record<string, unknown>): void {
   let current: Record<string, unknown> = {};
@@ -273,7 +278,8 @@ function writeResult(part: Record<string, unknown>): void {
     // First part of the run: nothing to merge into.
   }
   mkdirSync(resolve(__dirname, "../../test-results"), { recursive: true });
-  writeFileSync(OUT_PATH, `${JSON.stringify({ ...current, ...part }, null, 2)}\n`);
+  const gestures = { ...(current.gestures as object | undefined), ...(part.gestures as object | undefined) };
+  writeFileSync(OUT_PATH, `${JSON.stringify({ ...current, ...part, gestures }, null, 2)}\n`);
 }
 
 function round1(n: number): number {
@@ -284,6 +290,100 @@ function round1(n: number): number {
 function sessionKeyOf(topicId: string): string {
   return `topic:${topicId.slice(0, 8)}`;
 }
+
+// --------------------------------------------------------------- chat-long --
+
+/** A chat somebody worked in for weeks: half of it is the person's. */
+const LONG_MESSAGES = 1_300;
+/** What the agent did in that chat, spread over its answers. */
+const LONG_STEP_BYTES = 3_000_000;
+
+/** The last message is the target: it is what a person looks for in a chat they open. */
+const longLast = (topic: { id: string }) => `ink-long-last-${topic.id}`;
+
+async function seedLongChat(request: APIRequestContext, topic: { id: string }): Promise<void> {
+  const sessionKey = sessionKeyOf(topic.id);
+  const idOf = (n: number) => `ink-long-${topic.id}-${n}`;
+  const stepChars = Math.ceil(LONG_STEP_BYTES / (LONG_MESSAGES / 2));
+  const result = "the server reads a row of the page ".repeat(Math.ceil(stepChars / 35)).slice(0, stepChars);
+  const seedOne = (n: number) => {
+    const person = n % 2 === 0;
+    const content = n === LONG_MESSAGES - 1 ? longLast(topic) : `Message ${n}: ${"lorem ipsum dolor sit amet ".repeat(person ? 6 : 20)}`;
+    return seedMessage(request, {
+      sessionKey,
+      role: person ? "user" : "assistant",
+      content,
+      id: idOf(n),
+      parentId: n === 0 ? null : idOf(n - 1),
+      sortOrder: n,
+      ...(person
+        ? {}
+        : {
+            blocks: [
+              { kind: "tool", toolCall: { id: `${idOf(n)}-t`, name: "Bash", args: { command: "ls" }, status: "success", result, startedAt: 1, endedAt: 9 } },
+              { kind: "text", text: content },
+            ],
+          }),
+    });
+  };
+  // One at a time: `parent_id` is a foreign key, a row may not name one that is not there.
+  for (let n = 0; n < LONG_MESSAGES; n++) await seedOne(n);
+}
+
+test.describe("INK: click to ink on a long chat", () => {
+  test.describe.configure({ timeout: 600_000 });
+
+  test("measures the opening of a chat of 1,300 messages", async ({ page, request }) => {
+    const created: { id: string; name: string }[] = [];
+    try {
+      const home = await createTopic(request, `Ink-Long-Home-${stamp}`);
+      created.push(home);
+      await seedMessage(request, { sessionKey: sessionKeyOf(home.id), role: "user", content: `ink-long-home-${stamp}` });
+      // One chat per sample: the second time a chat is opened it comes from this device.
+      const long: { id: string; name: string }[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        const topic = await createTopic(request, `Ink-Long-${i}-${stamp}`);
+        created.push(topic);
+        long.push(topic);
+      }
+      await Promise.all(long.map((topic) => seedLongChat(request, topic)));
+      const seeded = await request.post(`${E2E_BASE}/api/history/${encodeURIComponent(sessionKeyOf(long[0]!.id))}`, { data: { limit: 1 } });
+      expect(((await seeded.json()) as { total: number }).total, "the long chat is not as long as it was seeded").toBe(LONG_MESSAGES);
+
+      await resetPaneStore(request, created.map((t) => t.id));
+      await page.goto("/");
+      await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
+      if (STALL_MS > 0) await installInkStall(page, STALL_MS);
+      const tab = (id: string) => page.locator(`[data-pane-id="${id}"]`).first();
+      await tab(home.id).click();
+      await expect(page.getByText(`ink-long-home-${stamp}`).first()).toBeVisible({ timeout: 30_000 });
+
+      const samples: InkSample[] = [];
+      for (const topic of long) {
+        const panel = `[data-testid="chat-panel"][aria-label="${topic.name} panel"]`;
+        samples.push(
+          await measureInk(page, {
+            gesture: "pointerdown",
+            target: { selector: `${panel} [data-message-id], ${panel} [data-preview-tail]`, text: longLast(topic) },
+            act: () => tab(topic.id).click(),
+          }),
+        );
+      }
+      const ms = samples.map((s) => s.ms);
+      const measured: Measured = {
+        samples: ms.map(round1),
+        frames: samples.map((s) => s.frames),
+        medianMs: round1(median(ms)),
+        minMs: round1(Math.min(...ms)),
+        maxMs: round1(Math.max(...ms)),
+      };
+      writeResult({ gestures: { "chat-long": measured } });
+      expect(measured.minMs, "chat-long: a sample measured <= 0ms, the probe is lying").toBeGreaterThan(0);
+    } finally {
+      for (const t of created) await deleteTopic(request, t.id).catch(() => {});
+    }
+  });
+});
 
 // ------------------------------------------------------------------ stream --
 

@@ -45,6 +45,20 @@ const MEDIA_LIBRARY_SUFFIXES = [
 /** Protected by their whole name, wherever they sit: one more library, and the folder Topics keeps for itself. */
 const PROTECTED_NAMES = ["Photo Booth Library", TOPICS_SECRET_FOLDER];
 
+/**
+ * The same areas for a walker that is not in this process: paths, and `*suffix` of a name in lower case.
+ * `otherApps: false` keeps only the folder Topics keeps for itself, for a person who gave the permission.
+ */
+export function protectedWalkClosures(otherApps: boolean, home: string = homeDir()): string[] {
+  const own = `*${TOPICS_SECRET_FOLDER.toLowerCase()}`;
+  if (!otherApps) return [own];
+  return [
+    ...PROTECTED_LIBRARY_DIRS.map((d) => join(home, "Library", d)),
+    ...MEDIA_LIBRARY_SUFFIXES.map((s) => `*${s}`),
+    ...PROTECTED_NAMES.map((n) => `*${n.toLowerCase()}`),
+  ];
+}
+
 const FOLD_CASE = process.platform === "darwin" || process.platform === "win32";
 /**
  * A name as the file system compares it. `toLowerCase()` alone is not that:

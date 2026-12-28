@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { projectsApi } from '../lib/api';
 import { setProjectRootSources } from '../state/projectRoots';
+import { setArchivedProjects } from '../state/archivedProjects';
 import type { Project, Worktree, WSMessage } from '../types';
 
 export function useProjectRootsSync(args: {
@@ -27,6 +28,9 @@ export function useProjectRootsSync(args: {
       .then((r) => { if (alive) setProjects(r.projects ?? []); })
       // Without the registry the server's answer and the remembered roots still place the folders.
       .catch((err) => console.warn('[projectRoots] projects unavailable', err));
+    projectsApi.list({ archived: true })
+      .then((r) => { if (alive) setArchivedProjects((r.projects ?? []).map((p) => p.path)); })
+      .catch((err) => console.warn('[projectRoots] archived projects unavailable', err));
     return () => { alive = false; };
   }, [revision]);
 

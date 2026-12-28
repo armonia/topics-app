@@ -12,6 +12,7 @@ import { goToApp } from "./helpers";
 import { deleteTask } from "./helpers/api-fixtures";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { startFakeHub, type FakeHubItem } from "./helpers/fake-hub";
+import { forgetHubItems } from "./helpers/forget-hub-items";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
@@ -155,6 +156,8 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await page.screenshot({ path: out("hub-silent-1440-dark.png") });
   } finally {
     if (up) await hub.close();
+    // The 200 rows would wait in the bell of every spec that runs after this one.
+    await forgetHubItems();
     for (const id of cards) await deleteTask(request, boardId, id).catch(() => {});
   }
 });

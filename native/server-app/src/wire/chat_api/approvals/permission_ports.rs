@@ -265,9 +265,8 @@ impl PermissionPorts for Ports {
         self.read(|db| subagent_tool_policy::spawned_child_of(db, session_key).is_some())
     }
 
-    /// No route of this server starts an unattended turn yet (woken turns).
-    fn stream_unattended(&self, _session_key: &str) -> bool {
-        false
+    fn stream_unattended(&self, session_key: &str) -> bool {
+        self.app.services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some_and(|s| s.unattended))
     }
 
     fn streaming_message_id(&self, session_key: &str) -> Option<String> {

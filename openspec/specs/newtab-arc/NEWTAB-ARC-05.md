@@ -20,6 +20,11 @@ While the first message is on its way it SHALL NOT also be in the chat's field,
 and what is written there meanwhile SHALL be kept: after the message when it
 comes back, alone when the chat is born.
 
+The row that starts a chat SHALL name the model the chat will have. A model and
+an effort chosen on that row SHALL be on the chat when it is made, before its
+first turn, SHALL leave the text in the field with the caret back on it, and
+SHALL be of that chat alone: the choice new chats inherit does not change.
+
 A pasted picture SHALL be shown attached to the field and SHALL go with the
 first message.
 
@@ -27,6 +32,11 @@ first message.
 - **GIVEN** a project window with the new tab between two tabs
 - **WHEN** a question is typed and Enter pressed
 - **THEN** the tab between the two SHALL be the chat, with the question sent, and the number of tabs SHALL NOT change
+
+#### Scenario: the model chosen beside the field
+- **GIVEN** a text written in ⌘K, in the tab ⌘N opens, or in a new tab of a project
+- **WHEN** another model is chosen on the row that starts the chat, and Enter pressed
+- **THEN** the request that makes the chat SHALL carry that model, and the first message SHALL be that text
 
 #### Scenario: the announcement beats the answer
 - **GIVEN** a server that announces the new chat or terminal before answering who asked for it
