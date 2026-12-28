@@ -49,7 +49,10 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
 
-for (const width of [390, 834, 1024, 1440, 3440]) {
+/** The windows the approved boards were drawn at, so the two are read at the same size. */
+const WINDOWS = [[390, 844], [834, 1112], [1024, 768], [1440, 900], [3440, 1440]] as const;
+
+for (const [width, height] of WINDOWS) {
   /** The chat has room for the panel beside its text. */
   const wide = width >= 1440;
   test(`the work of the chat at ${width}`, async ({ page }) => {
@@ -63,7 +66,7 @@ for (const width of [390, 834, 1024, 1440, 3440]) {
       agent("w5", "Modulo d'ordine", "Bash: cd client && rg -n Order src | head", 9),
       agent("w6", "Link per la prova di domani", "", 4, "awaiting"),
     ] } }));
-    await page.setViewportSize({ width, height: 860 });
+    await page.setViewportSize({ width, height });
     await page.goto(`/?topic=${topicId}`);
     const row = page.getByTestId("chat-work-row");
     if (!(await row.isVisible().catch(() => false))) {
@@ -103,7 +106,7 @@ for (const width of [390, 834, 1024, 1440, 3440]) {
     });
     const share = ((await row.boundingBox())!.y - pane.top) / (pane.bottom - pane.top);
     test.info().annotations.push({ type: "text", description: `${width}: ${Math.round(share * 100)}%` });
-    console.log(`TESTO ${test.info().project.name} ${width} ${Math.round(share * 100)}%`);
+    console.log(`TESTO ${test.info().project.name} ${width}x${height} ${(share * 100).toFixed(1)}% row ${Math.round((await row.boundingBox())!.y)} field ${Math.round((await page.getByTestId("composer-card").boundingBox())!.y)} pane ${Math.round(pane.top)}-${Math.round(pane.bottom)}`);
     expect(share, "the text has at least 60% of the pane").toBeGreaterThanOrEqual(0.6);
     await row.getByTestId("chat-work-toggle").click();
     const surface = page.getByTestId(wide ? "chat-work-panel" : "chat-work-sheet");

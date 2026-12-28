@@ -153,19 +153,27 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
       .toBeNull();
   });
 
-  test("cambiare effort non sposta l'inizio della pillola", async ({ page }) => {
+  test("cambiare effort non sposta il campo né i comandi alla sua destra", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "EFFORTUI-01" });
-    // The fixed-width effort slot is gone with the effort button (card 2e4d42e3):
-    // the pill now grows with the effort badge, by design. What must not move is
-    // its left edge, nor the row's height.
+    // The pill stands at the right end of the field and grows leftwards with its
+    // badge, into the room for the words. What must not move is all the rest: the
+    // field, the «+», the microphone, Send and the pill's own right edge.
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
     const pill = page.getByTestId("session-profile-pill");
     await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
-    const before = await pill.boundingBox();
-    if (!before) throw new Error("composer non misurabile");
+    const card = page.getByTestId("composer-card");
+    const geometry = () => card.evaluate((el) => {
+      const box = (n: Element) => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
+      const pill = el.querySelector('[data-testid="session-profile-pill"]');
+      const others = [...el.querySelectorAll("button")].filter((b) => b !== pill && b.getClientRects().length > 0);
+      return { card: box(el), others: others.map((b) => [b.dataset.testid ?? b.getAttribute("aria-label"), ...box(b)]) };
+    });
+    const before = await geometry();
+    expect(before.others.length, "the «+», the microphone and Send at least").toBeGreaterThanOrEqual(3);
+    let right: number | null = null;
 
     for (const tier of ["low", "medium"]) {
       await clickModel(page);
@@ -176,10 +184,10 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
       await button.click();
       await page.keyboard.press("Escape");
       await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(tier, { ignoreCase: true, timeout: 5_000 });
-      const box = await pill.boundingBox();
-      if (!box) throw new Error("composer non misurabile");
-      expect(box.x).toBeCloseTo(before.x, 1);
-      expect(box.height).toBeCloseTo(before.height, 1);
+      expect(await geometry()).toEqual(before);
+      const box = (await pill.boundingBox())!;
+      right ??= box.x + box.width;
+      expect(box.x + box.width).toBeCloseTo(right, 1);
     }
   });
 

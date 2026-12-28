@@ -14,6 +14,8 @@ domande.
   righe al massimo, gli altri dietro «altri N» che si apre lì.
 - Di un agente: nome intero e tempo sulla prima riga, l'azione sotto, ed è quella che si taglia.
   Nel foglio i primi tre e «altri N».
+  La regola «solo nome e tempo» del telefono (SUBSTRIP-01) vale per la riga nella colonna della
+  chat, NON per il foglio: lì l'azione resta sotto il nome.
 - Più attese sulla stessa cosa SHALL essere una riga, dalla più vecchia (`groupWaits`).
 - Le azioni sull'obiettivo SHALL stare in un solo menu «⋯». Toglierlo chiede conferma.
 
