@@ -130,7 +130,7 @@ function TaskRow({ task, note, onOpenTask, icon }: { task: BoardTask; note?: str
 
 function MoreButton({ count, onClick }: { count: number; onClick: () => void }) {
   const tr = useT();
-  return <Button variant="ghost" size="compact" className="mt-1 coarse:min-h-11" onClick={onClick}>{tr('board.goal.showAllWaiting', { count })}</Button>;
+  return <Button variant="ghost" size="compact" className="-ml-2.25 mt-1 coarse:min-h-11" onClick={onClick}>{tr('board.goal.showAllWaiting', { count })}</Button>;
 }
 
 const since = (iso: string | undefined, locale: string) => (iso ? timeAgo(Date.parse(iso), Date.now(), locale, 'short') : undefined);

@@ -15,9 +15,10 @@ describe('goalDossier', () => {
     task('idle', { status: 'in_progress', inProgressAt: '2026-01-02T10:00:00Z' }),
     task('sent', { status: 'review', reviewAt: '2026-01-05T10:00:00Z', previewImage: '/sent.png' }),
     task('waits', { status: 'todo', dispatchState: 'queued' }),
+    task('parked', { status: 'backlog', dispatchState: 'working', inProgressAt: '2026-01-02T10:00:00Z' }),
     task('elsewhere', { status: 'done', completedAt: '2026-01-06T10:00:00Z' }),
   ]);
-  const dossier = goalDossier({ cardIds: ['old', 'new', 'live', 'idle', 'sent', 'waits', 'sent', 'not-loaded'] }, tasks);
+  const dossier = goalDossier({ cardIds: ['old', 'new', 'live', 'idle', 'sent', 'waits', 'parked', 'sent', 'not-loaded'] }, tasks);
 
   test('only a card with an agent on it is at work', () => {
     expect(dossier.working.map((t) => t.id)).toEqual(['live']);

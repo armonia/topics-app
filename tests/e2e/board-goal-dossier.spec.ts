@@ -10,7 +10,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { hermetic } from "./fixtures/hermetic";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, holdDispatchReconcile, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { E2E_BASE, testServerEnv } from "./helpers/test-server";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -32,6 +32,7 @@ const DELIVERED = "Scarica la fattura in PDF";
 const WORKING = "Numerazione che riparte ogni anno";
 const QUEUED = "Avviso prima della scadenza";
 const topics: string[] = [];
+const staged: { id: string; topicId: string; dispatchState: string }[] = [];
 
 const picture = (name: string, accent: string, rows: number) => {
   const path = `${MEDIA}/goal-dossier-${name}.svg`;
@@ -91,10 +92,9 @@ test.describe("A version as complete as a task", () => {
       expect(moved.ok(), card.text).toBe(true);
       expect((await request.put(`${E2E_BASE}/api/plan/links/${id}`, { data: { milestoneId: milestones[card.area] } })).ok()).toBe(true);
       if (!card.dispatch) continue;
-      // After the move: a new status clears the dispatch state.
       const topic = await createTopic(request, card.text, { projectPath: PROJECT_PATH });
       topics.push(topic.id);
-      await post(request, `/api/test/tasks/${id}/bind-topic`, { topicId: topic.id, dispatchState: card.dispatch });
+      staged.push({ id, topicId: topic.id, dispatchState: card.dispatch });
     }
   });
 
@@ -102,6 +102,13 @@ test.describe("A version as complete as a task", () => {
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, PROJECT_PATH);
     await seedProjectPane(page.request, PROJECT_PATH);
+    // No agent is behind these chips: without the hold the dispatcher takes them back in 10-20 s.
+    await holdDispatchReconcile(page.request, 90_000);
+    for (const { id, ...agent } of staged) {
+      // A chip taken back before the hold moved its card too.
+      if (agent.dispatchState === "working") expect((await page.request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${id}`, { data: { status: "in_progress" } })).ok()).toBe(true);
+      await post(page.request, `/api/test/tasks/${id}/bind-topic`, agent);
+    }
     await page.goto(E2E_BASE);
   });
 
