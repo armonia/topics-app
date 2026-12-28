@@ -108,6 +108,44 @@ pub fn tool_name(command: &str) -> String {
     name.to_string()
 }
 
+/// The command that routes work to another machine; `offload-guard.json` may name one more.
+const LAUNCHER: &str = "offload";
+const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+
+fn without_script_end(name: &str) -> &str {
+    [".sh", ".py", ".ts", ".cjs", ".mjs", ".js"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name)
+}
+
+fn is_python(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// A short option cluster with `c` in it: `-c`, `-lc`.
+fn takes_text(flag: &str) -> bool {
+    flag.strip_prefix('-').is_some_and(|letters| letters.chars().take_while(char::is_ascii_lowercase).any(|c| c == 'c'))
+}
+
+/// Whether a process is a launch to another machine, so it and what it starts do
+/// their work elsewhere. A shell given its text (`-c`) is not: that text may run
+/// anything beside the launch, which is then a process of its own.
+pub fn is_remote_launch(command: &str, launcher: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let mut name = base(words.first().unwrap_or(&""));
+    let shell = SHELLS.contains(&name);
+    if shell || RUNTIMES.contains(&name) || is_python(name) {
+        let Some(at) = (1..words.len()).find(|i| !words[*i].starts_with('-') && words[*i] != "run" && words[*i] != "x") else {
+            return false;
+        };
+        if shell && words[1..at].iter().any(|w| takes_text(w)) {
+            return false;
+        }
+        name = base(words[at]);
+    }
+    let name = without_script_end(name);
+    name == LAUNCHER || (!launcher.is_empty() && name == without_script_end(base(launcher)))
+}
+
 pub fn classify_command(command: &str) -> HeatKind {
     if TEST.as_ref().is_some_and(|test| test.is_match(command)) {
         return HeatKind::Test;
@@ -216,6 +254,8 @@ pub struct TargetsInput<'a> {
     pub detached: Vec<Vec<i64>>,
     /// Folders of the `pauseFirst` projects.
     pub hobbies: &'a [String],
+    /// The command `offload-guard.json` routes work elsewhere with; empty when none.
+    pub launcher: &'a str,
 }
 
 fn tree_of(rows: &[HeatRow], root: i64) -> HashSet<i64> {
@@ -237,7 +277,7 @@ pub(super) fn heaviest<'a>(processes: impl IntoIterator<Item = &'a HeatProcess>)
     })
 }
 
-fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> Option<PausableJob> {
+fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>, elsewhere: &HashSet<i64>) -> Option<PausableJob> {
     let inside: Vec<&HeatProcess> = input.processes.iter().filter(|p| tree.contains(&p.pid)).collect();
     if inside.iter().any(|p| p.kind == HeatKind::Test) {
         return None;
@@ -249,7 +289,7 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> O
         name: top.name.clone(),
         project: inside.iter().find_map(|p| p.root.as_deref()).map(|r| base(r).to_string()),
         session_key: top.session_key.clone(),
-        cpu_pct: inside.iter().map(|p| p.cpu_pct).sum(),
+        cpu_pct: inside.iter().filter(|p| !elsewhere.contains(&p.pid)).map(|p| p.cpu_pct).sum(),
         hobby,
         run,
     })
@@ -257,20 +297,27 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> O
 
 /// What the ladder may stop: the agents' commands, and what a `pauseFirst`
 /// project left detached once `stoppable`, the freezer's own screen, passes it.
-/// Never a tree with a test run inside.
+/// Never a tree with a test run inside. A job weighs what it loads THIS machine:
+/// a launch to another one, and everything below it, weighs nothing.
 pub fn heat_targets(mut input: TargetsInput<'_>, stoppable: &mut dyn FnMut(i64) -> bool) -> Vec<PausableJob> {
     let mut out = Vec::new();
     let mut covered = HashSet::new();
+    let mut elsewhere = HashSet::new();
+    for row in input.rows {
+        if !elsewhere.contains(&row.pid) && is_remote_launch(&row.command, input.launcher) {
+            elsewhere.extend(tree_of(input.rows, row.pid));
+        }
+    }
     for run in std::mem::take(&mut input.commands) {
         let tree = tree_of(input.rows, i64::from(run.pid));
-        out.extend(job_of(&input, run, &tree));
+        out.extend(job_of(&input, run, &tree, &elsewhere));
         covered.extend(tree);
     }
     for pid in input.detached.iter().flatten().copied() {
         let Some(short) = i32::try_from(pid).ok().filter(|_| !covered.contains(&pid)) else { continue };
         let tree = tree_of(input.rows, pid);
         let run = FreezableRun { id: format!("detached:{pid}"), pid: short, name: "detached".into(), ..FreezableRun::default() };
-        let Some(mut job) = job_of(&input, run, &tree).filter(|job| job.hobby) else { continue };
+        let Some(mut job) = job_of(&input, run, &tree, &elsewhere).filter(|job| job.hobby) else { continue };
         if !stoppable(pid) {
             continue;
         }

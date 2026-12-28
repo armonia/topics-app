@@ -1,4 +1,4 @@
-/** @covers TURN-CEILING-05 */
+/** @covers TURN-CEILING-05, TURN-CEILING-06 */
 import { describe, expect, test } from "bun:test";
 import { agentProcesses, createPersonalShells, type HeatRow } from "../lib/heat-jobs";
 import { heatTargets } from "../lib/heat-targets";
@@ -302,6 +302,99 @@ describe("what a person starts in their own terminal", () => {
       stoppable: async (pid) => pid !== 800,
     });
     expect(targets.map((t) => t.id)).toEqual(["detached:810"]);
+  });
+});
+
+describe("who does not load the machine is never stopped", () => {
+  /** A card's test run keeps the load ours; it is never a candidate itself. */
+  const TESTS: HeatRow[] = [
+    { pid: 100, ppid: 1, command: "bun server.ts", cpuPct: 1 },
+    { pid: 300, ppid: 100, command: "claude --resume card", cpuPct: 1 },
+    { pid: 301, ppid: 300, command: "bun test ./server", cpuPct: 600 },
+  ];
+  /** Waits, and two launches to another machine: one still packing the files here. */
+  const WEIGHTLESS: HeatRow[] = [
+    { pid: 200, ppid: 100, command: "claude --resume chat", cpuPct: 1 },
+    { pid: 210, ppid: 200, command: "sleep 600", cpuPct: 0 },
+    { pid: 220, ppid: 200, command: "tail -f build.log", cpuPct: 0 },
+    { pid: 230, ppid: 200, command: "scp out.tar node:/tmp", cpuPct: 3 },
+    { pid: 240, ppid: 200, command: "/bin/zsh -c offload -- bun run build:client", cpuPct: 0 },
+    { pid: 241, ppid: 240, command: "bash /Users/me/bin/offload -- bun run build:client", cpuPct: 0 },
+    { pid: 242, ppid: 241, command: "rsync -a ./ node:work", cpuPct: 60 },
+    { pid: 250, ppid: 200, command: "python3 /opt/tools/send-away.py --pc", cpuPct: 45 },
+  ];
+  const HEAVY: HeatRow = { pid: 260, ppid: 200, command: "swift build -c release", cpuPct: 160 };
+
+  function loaded(rows: HeatRow[], commands: number[]) {
+    let now = 0;
+    const events: string[] = [];
+    let table = rows;
+    const processes = () => agentProcesses(table, { serverPid: 100, sessions: new Map([["topic:chat", [200]], ["topic:card", [300]]]), roots: [] });
+    const heat = createMachineHeat({
+      now: () => now,
+      sample: async () => HOT,
+      processes: async () => processes(),
+      projectName: () => null,
+      efficiency: () => {},
+      cores: 12,
+      pausable: async () => (await heatTargets({
+        rows: table,
+        processes: processes(),
+        commands: commands.filter((pid) => table.some((r) => r.pid === pid)).map((pid) => ({ id: `cmd:${pid}`, pid, name: "command", startedAt: 0 })),
+        detached: new Map(),
+        hobbies: [],
+        launcher: "send-away",
+        stoppable: async () => true,
+      })).map(({ run, ...job }) => ({
+        ...job,
+        pause: async () => { events.push(`pause ${run.id}`); },
+        resume: async () => { events.push(`resume ${run.id}`); },
+      })),
+      durations: { get: () => [], add: () => {} },
+      machine: "Mac",
+    });
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 10_000) { now += 10_000; await heat.tick(); }
+    };
+    return { heat, events, run, set: (next: HeatRow[]) => { table = next; } };
+  }
+
+  test("waits and launches to another machine run through, at every level, even as the only candidates", async () => {
+    const { heat, events, run } = loaded([...TESTS, ...WEIGHTLESS], [210, 220, 230, 240, 250]);
+    await run(13 * 60_000);
+    expect(heat.level()).toBe(4);
+    expect(events).toEqual([]);
+    expect(heat.snapshot().paused).toEqual([]);
+    // Nor by the owner's choice: what weighs most is the test run, and no wait stands in for it.
+    expect(await heat.choose("pause")).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  test("what really weighs is stopped, and nothing else", async () => {
+    const { heat, events, run } = loaded([...TESTS, ...WEIGHTLESS, HEAVY], [210, 220, 230, 240, 250, 260]);
+    await run(3 * 60_000);
+    expect(events).toEqual(["pause cmd:260"]);
+    expect(heat.pausedIds()).toEqual(["cmd:260"]);
+  });
+
+  test("the weight of a launch is elsewhere, what runs beside it is still local", async () => {
+    const rows: HeatRow[] = [
+      { pid: 200, ppid: 100, command: "claude --resume chat", cpuPct: 1 },
+      // One shell running a launch and a local build side by side.
+      { pid: 210, ppid: 200, command: "/bin/bash -c offload -- make & cargo build", cpuPct: 0 },
+      { pid: 211, ppid: 210, command: "bash /Users/me/bin/offload.sh -- make", cpuPct: 0 },
+      { pid: 212, ppid: 211, command: "ssh pc make", cpuPct: 25 },
+      { pid: 213, ppid: 210, command: "cargo build", cpuPct: 90 },
+    ];
+    const [job] = await heatTargets({
+      rows,
+      processes: agentProcesses(rows, { serverPid: 100, sessions: new Map([["topic:chat", [200]]]), roots: [] }),
+      commands: [{ id: "cmd:210", pid: 210, name: "command", startedAt: 0 }],
+      detached: new Map(),
+      hobbies: [],
+      stoppable: async () => true,
+    });
+    expect(job!.cpuPct).toBe(90);
   });
 });
 

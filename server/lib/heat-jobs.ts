@@ -61,6 +61,29 @@ export function toolName(command: string): string {
   return name;
 }
 
+/** The command that routes work to another machine; `offload-guard.json` may name one more. */
+const LAUNCHER = "offload";
+const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+const SCRIPT_END = /\.(?:sh|py|ts|[cm]?js)$/;
+
+/**
+ * Whether a process is a launch to another machine, so it and what it starts do
+ * their work elsewhere. A shell given its text (`-c`) is not: that text may run
+ * anything beside the launch, which is then a process of its own.
+ */
+export function isRemoteLaunch(command: string, launcher = ""): boolean {
+  const words = command.trim().split(/\s+/);
+  let name = base(words[0] ?? "");
+  const shell = SHELLS.has(name);
+  if (shell || RUNTIMES.has(name) || /^python[\d.]*$/i.test(name)) {
+    const at = words.findIndex((w, i) => i > 0 && !w.startsWith("-") && w !== "run" && w !== "x");
+    if (at < 0 || (shell && words.slice(1, at).some((w) => /^-[a-z]*c/.test(w)))) return false;
+    name = base(words[at]!);
+  }
+  name = name.replace(SCRIPT_END, "");
+  return name === LAUNCHER || (launcher !== "" && name === base(launcher).replace(SCRIPT_END, ""));
+}
+
 export function classifyCommand(command: string): HeatKind {
   if (TEST.test(command)) return "test";
   const name = toolName(command);
