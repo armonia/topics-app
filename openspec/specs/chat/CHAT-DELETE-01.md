@@ -32,10 +32,13 @@ system prompt too, SHALL stay, whether it is named itself or through a folder of
 it below an owned root, whatever the escaping, the composition of accents or the
 case; an attachment also by the name the person sees. Every table of the
 database SHALL be read for this, one added later too, and a file under a
-project's folder or under another chat's working or context folder SHALL stay,
+project's folder or under another chat's working or context folder SHALL stay
+(a chat born as a sub-agent of this one too),
 named or not (a folder that holds every folder of the app, like the home, says
 nothing). A file named by something the person's machine starts on its own SHALL
-stay, listed with that reason. A link to nowhere SHALL be left, listed as such,
+stay, listed with that reason. Accepted limit: a file cited only by a note on disk or by a script is removed;
+it goes to the Trash, where there is one, and is recovered from there. A link to
+nowhere SHALL be left, listed as such,
 and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
 count too, and a watch left by a server that died SHALL be cleared at boot.
 Lines other sessions add to a shared prompt history while it is rewritten SHALL
@@ -110,3 +113,15 @@ be refused, and no agent tool offers it.
 - **GIVEN** a chat whose context folder holds a link whose target is gone
 - **WHEN** the person confirms
 - **THEN** the chat is deleted and the link is left and listed
+
+#### Scenario: a child chat's working folder
+
+- **GIVEN** a script the chat created in the working folder of a chat born as its sub-agent
+- **WHEN** the person confirms
+- **THEN** the script is still on disk
+
+#### Scenario: other work while a deletion runs
+
+- **GIVEN** a deletion in progress
+- **WHEN** a confirmed mail or a scheduled run starts
+- **THEN** it starts as it would with no deletion running

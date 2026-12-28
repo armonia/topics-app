@@ -48,6 +48,12 @@ const SURVIVING: [(&str, &str); 18] = [
     ("retirements", "ref_id IS NOT $id"),
 ];
 
+/// Columns of a dying row that speak for something that stays. A sub-agent's row
+/// names its parent, so it goes with it, but the chat born of it lives on, and
+/// its working folder may be written nowhere else: table, columns, rule.
+const OUTLIVING: [(&str, &str, &str); 1] =
+    [("subagents", "cwd", "parent_session_key IS $key AND session_key IS NOT NULL AND session_key IS NOT $key")];
+
 /// The deletion's own bookkeeping: nothing in it is anybody naming a file.
 const BOOKKEEPING: [&str; 3] = ["chat_deletion_watch", "chat_deletion_touched", "deleted_chats"];
 
@@ -77,10 +83,14 @@ pub(super) fn surviving_tables(db: &Connection) -> rusqlite::Result<Vec<Survivin
         let rowid = !without_rowid;
         let number = if rowid { "t.rowid AS _row, " } else { "" };
         let rule = if rules.is_empty() { "1".into() } else { rules.join(" AND ") };
-        let sql = format!("SELECT {number}t.* FROM \"{name}\" AS t WHERE {rule}");
-        Surviving { name, rowid, sql }
+        let select = |columns: &str, rule: &str| {
+            let sql = format!("SELECT {number}{columns} FROM \"{name}\" AS t WHERE {rule}");
+            Surviving { name: name.clone(), rowid, sql }
+        };
+        let outliving = OUTLIVING.iter().filter(|(table, ..)| *table == name).map(|(_, columns, rule)| select(columns, rule));
+        std::iter::once(select("t.*", &rule)).chain(outliving).collect::<Vec<_>>()
     };
-    Ok(tables.into_iter().filter(|(name, _)| !BOOKKEEPING.contains(&name.as_str())).map(surviving).collect())
+    Ok(tables.into_iter().filter(|(name, _)| !BOOKKEEPING.contains(&name.as_str())).flat_map(surviving).collect())
 }
 
 fn drop_watch_triggers(db: &Connection) -> rusqlite::Result<()> {

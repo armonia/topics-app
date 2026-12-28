@@ -10,6 +10,8 @@
  * Same rules in `native/server-chat-api/src/deletion/tables.rs`.
  */
 import type { Database } from "bun:sqlite";
+// The watch writes a row for every row written: `.changes` must not count it.
+import "./sqlite-changes";
 
 /** Tables holding rows of one chat, keyed by its session key. */
 export const BY_SESSION_KEY = [
@@ -50,6 +52,15 @@ const SURVIVING: Record<string, string> = {
   retirements: "ref_id IS NOT $id",
 };
 
+/**
+ * Columns of a dying row that speak for something that stays. A sub-agent's row
+ * names its parent, so it goes with it, but the chat born of it lives on, and its
+ * working folder may be written nowhere else.
+ */
+const OUTLIVING: ReadonlyArray<{ name: string; columns: string; where: string }> = [
+  { name: "subagents", columns: "cwd", where: "parent_session_key IS $key AND session_key IS NOT NULL AND session_key IS NOT $key" },
+];
+
 /** The deletion's own bookkeeping: nothing in it is anybody naming a file. */
 const BOOKKEEPING = new Set(["chat_deletion_watch", "chat_deletion_touched", "deleted_chats"]);
 
@@ -66,14 +77,19 @@ export function survivingTables(db: Database): SurvivingTable[] {
   const tables = db.query(
     "SELECT name, wr FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name",
   ).all() as Array<{ name: string; wr: number }>;
-  return tables.filter((t) => !BOOKKEEPING.has(t.name)).map(({ name, wr }) => {
+  return tables.filter((t) => !BOOKKEEPING.has(t.name)).flatMap(({ name, wr }) => {
+    const byRow = !wr;
+    const select = (columns: string, rule: string) =>
+      ({ name, byRow, sql: `SELECT ${byRow ? "t.rowid AS _row, " : ""}${columns} FROM "${name}" AS t WHERE ${rule}` });
     const where = [
       ...(BY_SESSION_KEY.includes(name) ? ["session_key IS NOT $key"] : []),
       ...(BY_TOPIC_ID.includes(name) ? ["topic_id IS NOT $id"] : []),
       ...(SURVIVING[name] ? [SURVIVING[name]] : []),
     ];
-    const byRow = !wr;
-    return { name, byRow, sql: `SELECT ${byRow ? "t.rowid AS _row, " : ""}t.* FROM "${name}" AS t WHERE ${where.join(" AND ") || "1"}` };
+    return [
+      select("t.*", where.join(" AND ") || "1"),
+      ...OUTLIVING.filter((o) => o.name === name).map((o) => select(o.columns, o.where)),
+    ];
   });
 }
 
