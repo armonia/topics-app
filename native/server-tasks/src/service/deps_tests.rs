@@ -377,3 +377,31 @@ fn a_card_in_progress_waiting_for_ci_is_not_queued_again_whatever_its_chip() {
     sql(&db, "UPDATE tasks SET review_wait_until = '2026-12-23T09:00:00.000Z' WHERE id = 'ci'");
     assert_eq!(breaks(&db), vec![("ci".to_string(), "no_reason".to_string())]);
 }
+
+/// On 28/12 the view read every card for each question about one, and the
+/// dispatcher took most of a processor on a board of 10,500 cards.
+#[test]
+fn a_question_about_one_card_never_reads_them_all() {
+    let db = board();
+    let questions = [
+        "SELECT blocker_id FROM task_dependencies WHERE task_id = 'a'",
+        "SELECT task_id FROM task_dependencies WHERE blocker_id = 'a'",
+        "SELECT d.blocker_id, COUNT(*) FROM task_dependencies d JOIN tasks t ON t.id = d.task_id \
+         WHERE d.blocker_id IN (SELECT value FROM json_each('[\"a\"]')) AND t.archived = 0 GROUP BY d.blocker_id",
+    ];
+    for question in questions {
+        let mut plan = db.prepare(&format!("EXPLAIN QUERY PLAN {question}")).unwrap();
+        let steps: Vec<String> = plan.query_map([], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(!steps.iter().any(|s| s.starts_with("SCAN tasks") || s.starts_with("SCAN task_blockers")), "{question}: {steps:?}");
+    }
+}
+
+#[test]
+fn a_pair_written_in_both_places_is_told_once() {
+    let db = board();
+    add(&db, "a", "todo");
+    add(&db, "b", "backlog");
+    sql(&db, "UPDATE tasks SET blocked_by_task_id = 'b' WHERE id = 'a'; INSERT INTO task_blockers (task_id, blocker_id) VALUES ('a', 'b')");
+    let told: i64 = db.query_row("SELECT COUNT(*) FROM task_dependencies", [], |r| r.get(0)).unwrap();
+    assert_eq!(told, 1);
+}

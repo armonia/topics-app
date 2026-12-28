@@ -5,6 +5,7 @@
 //! `crypto.randomUUID`, the console) comes in through [`Env`]; the database is
 //! a parameter.
 
+mod container_records;
 mod database;
 mod env;
 mod error;

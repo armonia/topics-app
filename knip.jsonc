@@ -138,6 +138,8 @@
         // Il banco cloud contro locale e la sonda dello stop delle sessioni cloud:
         // si lanciano a mano, i numeri stanno in cloud-vs-local/RESULTS.md.
         "scripts/bench/cloud-vs-local/*.ts",
+        // Same case: the reply bench is run by hand, no script imports it.
+        "scripts/bench/reply/*.ts",
         // `bun scripts/webrtc-probe.ts` — la sonda del percorso WebRTC: si lancia a
         // mano quando si vuole vedere encode/trasporto dal vivo, nessuno la importa.
         "scripts/webrtc-probe.ts",

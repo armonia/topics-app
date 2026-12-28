@@ -49,3 +49,18 @@ never found healthy SHALL keep the whole window.
 - **GIVEN** a Rust server the boot check has just found healthy
 - **WHEN** it answers none of the sentinel's first three probes
 - **THEN** the server SHALL be replaced without waiting for the boot window
+
+Work that waits (a sub-agent for its turn, a write, a command) SHALL NOT keep
+the async threads of the Rust server: `healthz` SHALL answer while it waits. When
+those threads give no sign of life for 15 seconds, a thread outside them SHALL
+write on stderr how many tasks are alive and which blocking work is open, where
+it began and since when.
+
+#### Scenario: sub-agents wait for each other
+- **GIVEN** a sub-agent that holds the turn of the sub-agents and waits
+- **WHEN** as many others as the async threads ask for that turn
+- **THEN** the server SHALL still run every other task
+
+#### Scenario: the server stops answering
+- **WHEN** all the async threads are taken for more than 15 seconds
+- **THEN** stderr SHALL name the blocking work that is open

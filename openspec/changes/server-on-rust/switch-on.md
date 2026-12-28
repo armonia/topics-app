@@ -120,7 +120,7 @@ perché butta il lavoro fatto nel frattempo. Chi legge e agisce è la sentinella
 | agente che fa ciò che il suo livello vieta, o dispositivo estraneo ammesso | 1 | chat, log del cancello |
 | `PRAGMA integrity_check` | diverso da `ok` | `db-check.ts` |
 | uscita non chiesta del processo | 2 in un'ora | sentinella |
-| `healthz?query=1` non 200 | 3 di fila, a 10 s | sentinella |
+| `healthz?query=1` non 200 | 3 di fila, a 10 s | sentinella, che prima di fermarlo salva cosa stava facendo in `~/.topics/logs/server-engine/` |
 | `[solo] not ported` (ogni rotta di Bun che qui nessuno serve; un indirizzo inventato no) | 3 rotte diverse nella prima ora | sentinella, dal log |
 | memoria o CPU del server | sopra 1400 MB o il 100% di un core per 30 minuti (uso vero il 28/12: Bun 82% e 1,5-2,9 GB, Rust 45-90% e 0,6-0,85 GB) | sentinella, da `ps` |
 

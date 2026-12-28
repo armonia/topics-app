@@ -21,6 +21,7 @@ import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 import { isInProject, projectRootOf } from '../../state/projectRoots';
+import { MoveToFolderEntries } from '@/components/Sidebar/MoveToFolderEntries';
 
 interface ContextMenuProps {
   x: number;
@@ -165,6 +166,9 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
         <SubmenuItem icon={FolderInput} label={tr('chatMove.menu.move')} testId="topic-menu-move" className="max-h-[70vh] overflow-y-auto overflow-x-hidden">
           <MoveLevel topic={topic} parentKey={parentKey} targets={moveTargets} onMove={moveTo} />
         </SubmenuItem>
+      )}
+      {!topic.projectPath && !topic.isGlobalOrchestrator && !topic.archived && (
+        <MoveToFolderEntries entry={{ item: topic.id }} onDone={onClose} moveLabel={tr('folders.moveChatTo')} />
       )}
       {moveTargets && <MoveGrantItem sessionKey={topic.sessionKey} label={tr('chatMove.grant.label')} />}
       {canMove && parentKey && (

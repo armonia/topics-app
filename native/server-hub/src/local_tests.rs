@@ -315,10 +315,11 @@ async fn a_right_lost_between_the_gate_and_the_hub_closes_the_socket_unread() {
         let admission = Admission { device_id: Some("phone".into()), principals, ..Admission::default() };
         let serving = hub.clone();
         tokio::spawn(async move { serving.serve(server, admission).await });
-        assert!(!hub.connected("phone"));
         let mut peer = Peer { stream, decoder: Decoder::new(false, true, 1 << 22), id: String::new() };
         let first = tokio::time::timeout(Duration::from_secs(5), peer.message()).await.expect("in time");
         assert_eq!(first, Some(Message::Close(4003, "device revoked".into())));
+        // Only now: `admit` registers the socket and then asks again, so an earlier look can fall in between.
+        assert!(!hub.connected("phone"));
     }
 }
 

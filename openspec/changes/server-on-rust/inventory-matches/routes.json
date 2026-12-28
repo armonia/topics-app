@@ -1,294 +1,305 @@
 {
- "routes: ANY /^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/wait$/": {
-  "proof": "tests/contract/slices/s7.ts#name: \"wait until a line shows\""
- },
- "routes: ANY /^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/output$/": {
-  "proof": "tests/contract/slices/s7.ts#name: \"output of the script, by session\""
- },
- "routes: ANY /api/sessions/:sessionKey/agents/:agentId/read": {
-  "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
-  "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
- },
- "routes: ANY /api/sessions/:sessionKey/agents/:agentId/send": {
-  "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
-  "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
- },
- "routes: ANY /api/sessions/:sessionKey/agents/:agentId/wait": {
-  "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
-  "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
- },
- "routes: GET /api/sessions/:sessionKey/agents/:agentId/read": {
-  "rust": "native/server-subagents/src/routes.rs#async fn read_child",
-  "proof": "tests/contract/slices/s5.ts#get(\"read the child\""
- },
- "routes: GET /api/sessions/:sessionKey/agents/:agentId/wait": {
-  "rust": "native/server-subagents/src/routes.rs#async fn wait(",
-  "proof": "tests/contract/slices/s5.ts#get(\"wait one leg\""
- },
- "routes: POST /api/sessions/:sessionKey/agents/:agentId/send": {
-  "rust": "native/server-subagents/src/routes.rs#async fn send(",
-  "proof": "tests/contract/slices/s5.ts#post(\"send to the child\""
- },
- "routes: DELETE /api/memory/topic/:topicId": {
-  "proof": "tests/contract/slices/s8.ts#del(\"clear the memory\""
- },
- "routes: DELETE /api/sessions/:sessionKey/mail-waits/:waitId": {
-  "rust": "native/server-tasks-api/src/routes.rs#fn mail_wait_delete",
-  "proof": "tests/contract/slices/s12.ts#name: \"agent withdraws the wait\""
- },
- "routes: POST /api/sessions/:sessionKey/mail-waits": {
-  "rust": "native/server-tasks-api/src/routes.rs#fn mail_wait_create",
-  "proof": "tests/contract/slices/s12.ts#name: \"agent waits for a mail\""
- },
- "routes: POST /api/sessions/:sessionKey/mail/:op": {
-  "rust": "native/server-tasks-api/src/routes.rs#call.ports.mail_read(",
-  "proof": "tests/contract/slices/s12.ts#name: \"agent reads a mail\""
- },
- "routes: DELETE /api/terminal/sessions/:id": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn remove(",
-  "proof": "tests/contract/slices/s5.ts#ask({ name: \"delete\", method: \"DELETE\""
- },
- "routes: PATCH /api/terminal/sessions/:id": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn rename(",
-  "proof": "tests/contract/slices/s5.ts#ask({ name: \"rename\", method: \"PATCH\""
- },
- "routes: POST /api/terminal/sessions/:id/reload": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn reload(",
-  "proof": "tests/contract/slices/s5.ts#post(\"reload\""
- },
- "routes: POST /api/terminal/sessions/:id/resize": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn resize(",
-  "proof": "tests/contract/slices/s5.ts#post(\"resize\""
- },
- "routes: POST /api/terminal/sessions/:id/send": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn send(",
-  "proof": "tests/contract/slices/s5.ts#post(\"send a line\""
- },
- "routes: POST /api/terminal/sessions/:id/revive": {
-  "rust": "native/server-terminals/src/live/routes.rs#async fn revive(",
-  "proof": "tests/contract/slices/s5.ts#post(\"revive the parked one\""
- },
- "routes: DELETE /api/topics/:id/context-snapshots": {
-  "rust": "native/server-app/src/wire/context/envelope.rs#async fn clear_snapshots",
-  "proof": "tests/contract/slices/s8.ts#del(\"clear the context snapshots\""
- },
- "routes: GET /api/projects/:id/quota/pause": {
-  "rust": "native/server-projects/src/pause.rs#(\"GET\", [\"\", \"api\", \"projects\", id, \"quota\", \"pause\"])"
- },
- "routes: POST /api/projects/:id/quota/continue": {
-  "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"continue\"])"
- },
- "routes: POST /api/projects/:id/quota/extend": {
-  "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"extend\"])"
- },
- "routes: POST /api/projects/:id/quota/hold": {
-  "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"hold\"])"
- },
- "routes: GET /api/projects/icon": {
-  "rust": "native/server-projects/src/writes.rs#(\"GET\", [\"\", \"api\", \"projects\", \"icon\"])"
- },
- "routes: POST /api/projects/icon-versions": {
-  "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", \"icon-versions\"])"
- },
- "routes: GET /api/projects/quota-limit": {
-  "rust": "native/server-projects/src/lib.rs#(\"GET\", [\"\", \"api\", \"projects\", \"quota-limit\"])",
-  "proof": "tests/contract/slices/s9.ts#get(\"the quota limit after writing it\""
- },
- "routes: POST /api/projects/quota-limit": {
-  "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", \"quota-limit\"])"
- },
- "routes: GET /api/projects/resolve-open": {
-  "rust": "native/server-projects/src/lib.rs#(\"GET\", [\"\", \"api\", \"projects\", \"resolve-open\"])"
- },
- "routes: GET|PUT /api/projects/:id/session-defaults": {
-  "rust": "native/server-projects/src/writes.rs#(\"PUT\", [\"\", \"api\", \"projects\", id, \"session-defaults\"])"
- },
- "routes: POST /api/projects/:id/archive": {
-  "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"archive\"])"
- },
- "routes: POST /api/projects/:id/restore": {
-  "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"restore\"])"
- },
- "routes: GET /api/topics/:id/messages/:messageId": {
-  "rust": "native/server-chat-api/src/topics/routes.rs#fn message_by_id",
-  "proof": "tests/contract/slices/s11.ts#at(\"one message\""
- },
- "routes: GET|POST /^\\/api\\/live-terminals\\/([^/]+)\\/(screen|send)$/": {
-  "rust": "native/server-app/src/wire/system_around/jobs/terminals.rs#async fn send(",
-  "proof": "tests/contract/slices/s5.ts#post(\"live send\""
- },
- "routes: GET|POST /^\\/api\\/memory-stores\\/([^/]+)\\/cards\\/([^/]+)(\\/archive)?$/": {
-  "rust": "native/server-context/src/stores.rs#fn card_route",
-  "proof": "tests/contract/slices/s8.ts#post(\"archive a memory card\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/anchored-comment$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"anchored-comment\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"an anchored comment\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/attempts$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"attempts\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"two attempts\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/bind-topic$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"bind-topic\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"bind a card to a topic as working\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/checks$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"checks\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"checks that failed\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/delivery$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"delivery\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"a delivery\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/dispatch-gate$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"dispatch-gate\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"hold a card at the gate\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/dispatch-state$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"dispatch-state\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"set the dispatch chip\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/landing$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"landing\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"a landing verdict\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/review-at$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"review-at\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"when the card entered review\""
- },
- "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/system-delivery$/": {
-  "rust": "native/server-app/src/wire/test_surface/cards.rs#\"system-delivery\" => ",
-  "proof": "tests/contract/slices/s6-test.ts#taskPost(\"delivered by the system\""
- },
- "routes: POST /api/boards/:projectId/tasks/:taskId/attempts/:attemptId/select": {
-  "proof": "tests/contract/slices/s12.ts#name: \"select an attempt that is not there\""
- },
- "routes: POST /api/boards/:projectId/tasks/:taskId/merge": {
-  "proof": "tests/contract/slices/s12.ts#name: \"merge two cards\""
- },
- "routes: POST /api/boards/:projectId/tasks/:taskId/preview": {
-  "proof": "tests/contract/slices/s12.ts#name: \"preview of a card in review\""
- },
- "routes: POST /api/boards/:projectId/tasks/:taskId/review": {
-  "rust": "native/server-tasks-api/src/board.rs#fn review(",
-  "proof": "tests/contract/slices/s12.ts#name: \"approve a card in review\""
- },
- "routes: POST|PUT /api/boards/:projectId/tasks/:taskId/labels": {
-  "proof": "tests/contract/slices/s12.ts#name: \"label a card\""
- },
- "routes: POST|PUT /api/sessions/:sessionKey/tasks/:taskId/labels": {
-  "proof": "tests/contract/slices/s12.ts#name: \"agent labels its card\""
- },
- "routes: POST /api/browsers/:id/agent/open": {
-  "rust": "native/server-browser-api/src/routes.rs#\"open\" => match text(\"url\")"
- },
- "routes: POST /api/browsers/:id/agent/observe": {
-  "rust": "native/server-browser-api/src/routes.rs#\"observe\" => {"
- },
- "routes: POST /api/browsers/:id/agent/act": {
-  "rust": "native/server-browser-api/src/routes.rs#\"act\" => {"
- },
- "routes: POST /api/browsers/:id/agent/extract": {
-  "rust": "native/server-browser-api/src/routes.rs#\"extract\" => tools::extract"
- },
- "routes: POST /api/browsers/:id/agent/screenshot": {
-  "rust": "native/server-browser-api/src/routes.rs#\"screenshot\" => tools::screenshot"
- },
- "routes: POST /api/browsers/:id/agent/point": {
-  "rust": "native/server-browser-api/src/routes.rs#\"point\" => match text("
- },
- "routes: POST /api/browsers/:id/agent/get-text": {
-  "rust": "native/server-browser-api/src/routes.rs#\"get-text\" => tools::get_text"
- },
- "routes: POST /api/browsers/:id/agent/read-screen": {
-  "rust": "native/server-browser-api/src/routes.rs#\"read-screen\" => tools::read_screen"
- },
- "routes: POST /api/browsers/:id/agent/eval": {
-  "rust": "native/server-browser-api/src/routes.rs#\"eval\" => match text("
- },
- "routes: POST /api/browsers/:id/agent/save-state": {
-  "rust": "native/server-browser-api/src/routes.rs#\"save-state\" => tools::save_state"
- },
- "routes: POST /api/browsers/:id/agent/load-state": {
-  "rust": "native/server-browser-api/src/routes.rs#\"load-state\" => {"
- },
- "routes: POST /api/cron/jobs/:jobId/run": {
-  "rust": "native/server-metering/src/schedule/routes.rs#(\"POST\", true) => match self.command(",
-  "proof": "native/server-metering/src/schedule/tests.rs#fn a_cron_job_runs_only_when_the_scheduler_confirms_it"
- },
- "routes: POST /api/nodes/delegated-requests/:id/ack": {
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"ack the catalog\""
- },
- "routes: POST /api/nodes/delegated-requests/:id/deny": {
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"deny the request\""
- },
- "routes: POST /api/sessions/:sessionKey/browser/open-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"open-pane\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"open a pane without a url, session\""
- },
- "routes: POST /api/topics/:id/browser/open-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"open-pane\")"
- },
- "routes: POST /api/sessions/:sessionKey/browser/close-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"close-pane\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"close a pane of a session\""
- },
- "routes: POST /api/topics/:id/browser/close-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"close-pane\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"close a pane of a chat\""
- },
- "routes: POST /api/sessions/:sessionKey/browser/import-chrome": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"import-chrome\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"import cookies without a credential, session\""
- },
- "routes: POST /api/topics/:id/browser/import-chrome": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"import-chrome\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"import cookies without a credential, chat\""
- },
- "routes: POST /api/sessions/:sessionKey/browser/list-tabs": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"list-tabs\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"list tabs of a session\""
- },
- "routes: POST /api/topics/:id/browser/list-tabs": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"list-tabs\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"list tabs of a chat\""
- },
- "routes: POST /api/sessions/:sessionKey/browser/focus-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"focus-pane\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"focus the pane of a session\""
- },
- "routes: POST /api/topics/:id/browser/focus-pane": {
-  "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"focus-pane\")",
-  "proof": "tests/contract/slices/s11.ts#at(\"focus the pane of a chat\""
- },
- "routes: POST /api/sessions/:sessionKey/create-project": {
-  "proof": "tests/contract/slices/s11.ts#at(\"create a project\""
- },
- "routes: POST /api/sessions/:sessionKey/outbound/google": {
-  "proof": "tests/contract/slices/s11.ts#at(\"google on a machine with no client\""
- },
- "routes: POST /api/sessions/:sessionKey/outbound/mail": {
-  "proof": "tests/contract/slices/s11.ts#at(\"mail on a machine with no mailbox\""
- },
- "routes: POST /api/topics/:id/checkpoints/:idx/plan": {
-  "rust": "native/server-projects/src/restore.rs#(\"POST\", \"checkpoints\", [idx, action",
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"plan of the checkpoint\""
- },
- "routes: POST /api/topics/:id/checkpoints/:idx/rollback": {
-  "rust": "native/server-projects/src/restore.rs#(\"POST\", \"checkpoints\", [idx, action",
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"roll back to the checkpoint\""
- },
- "routes: POST /api/topics/:id/turn-checkpoints/plan": {
-  "rust": "native/server-projects/src/restore.rs#(\"POST\", \"turn-checkpoints\", [action",
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"plan of the newest turn checkpoint\""
- },
- "routes: POST /api/topics/:id/turn-checkpoints/restore": {
-  "rust": "native/server-projects/src/restore.rs#(\"POST\", \"turn-checkpoints\", [action",
-  "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"restore the newest turn checkpoint\""
- },
- "routes: POST /api/worktrees/gc": {
-  "rust": "native/server-app/src/wire/worktrees.rs#(\"POST\", \"/api/worktrees/gc\") => match",
-  "proof": "tests/contract/slices/s9.ts#send(\"POST\", \"one cleanup pass\""
- }
+  "routes: ANY /^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/wait$/": {
+    "proof": "tests/contract/slices/s7.ts#name: \"wait until a line shows\""
+  },
+  "routes: ANY /^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/output$/": {
+    "proof": "tests/contract/slices/s7.ts#name: \"output of the script, by session\""
+  },
+  "routes: ANY /api/sessions/:sessionKey/agents/:agentId/read": {
+    "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
+    "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
+  },
+  "routes: ANY /api/sessions/:sessionKey/agents/:agentId/send": {
+    "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
+    "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
+  },
+  "routes: ANY /api/sessions/:sessionKey/agents/:agentId/wait": {
+    "rust": "native/server-subagents/src/routes.rs#a chat with a limited list of tools cannot use sub-agents",
+    "proof": "native/server-subagents/src/tests.rs#fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send"
+  },
+  "routes: GET /api/sessions/:sessionKey/agents/:agentId/read": {
+    "rust": "native/server-subagents/src/routes.rs#async fn read_child",
+    "proof": "tests/contract/slices/s5.ts#get(\"read the child\""
+  },
+  "routes: GET /api/sessions/:sessionKey/agents/:agentId/wait": {
+    "rust": "native/server-subagents/src/routes.rs#async fn wait(",
+    "proof": "tests/contract/slices/s5.ts#get(\"wait one leg\""
+  },
+  "routes: POST /api/sessions/:sessionKey/agents/:agentId/send": {
+    "rust": "native/server-subagents/src/routes.rs#async fn send(",
+    "proof": "tests/contract/slices/s5.ts#post(\"send to the child\""
+  },
+  "routes: DELETE /api/memory/topic/:topicId": {
+    "proof": "tests/contract/slices/s8.ts#del(\"clear the memory\""
+  },
+  "routes: DELETE /api/sessions/:sessionKey/mail-waits/:waitId": {
+    "rust": "native/server-tasks-api/src/routes.rs#fn mail_wait_delete",
+    "proof": "tests/contract/slices/s12.ts#name: \"agent withdraws the wait\""
+  },
+  "routes: POST /api/sessions/:sessionKey/mail-waits": {
+    "rust": "native/server-tasks-api/src/routes.rs#fn mail_wait_create",
+    "proof": "tests/contract/slices/s12.ts#name: \"agent waits for a mail\""
+  },
+  "routes: POST /api/sessions/:sessionKey/mail/:op": {
+    "rust": "native/server-tasks-api/src/routes.rs#call.ports.mail_read(",
+    "proof": "tests/contract/slices/s12.ts#name: \"agent reads a mail\""
+  },
+  "routes: DELETE /api/terminal/sessions/:id": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn remove(",
+    "proof": "tests/contract/slices/s5.ts#ask({ name: \"delete\", method: \"DELETE\""
+  },
+  "routes: PATCH /api/terminal/sessions/:id": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn rename(",
+    "proof": "tests/contract/slices/s5.ts#ask({ name: \"rename\", method: \"PATCH\""
+  },
+  "routes: POST /api/terminal/sessions/:id/reload": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn reload(",
+    "proof": "tests/contract/slices/s5.ts#post(\"reload\""
+  },
+  "routes: POST /api/terminal/sessions/:id/resize": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn resize(",
+    "proof": "tests/contract/slices/s5.ts#post(\"resize\""
+  },
+  "routes: POST /api/terminal/sessions/:id/send": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn send(",
+    "proof": "tests/contract/slices/s5.ts#post(\"send a line\""
+  },
+  "routes: POST /api/terminal/sessions/:id/revive": {
+    "rust": "native/server-terminals/src/live/routes.rs#async fn revive(",
+    "proof": "tests/contract/slices/s5.ts#post(\"revive the parked one\""
+  },
+  "routes: DELETE /api/topics/:id/context-snapshots": {
+    "rust": "native/server-app/src/wire/context/envelope.rs#async fn clear_snapshots",
+    "proof": "tests/contract/slices/s8.ts#del(\"clear the context snapshots\""
+  },
+  "routes: GET /api/projects/:id/quota/pause": {
+    "rust": "native/server-projects/src/pause.rs#(\"GET\", [\"\", \"api\", \"projects\", id, \"quota\", \"pause\"])"
+  },
+  "routes: POST /api/projects/:id/quota/continue": {
+    "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"continue\"])"
+  },
+  "routes: POST /api/projects/:id/quota/extend": {
+    "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"extend\"])"
+  },
+  "routes: POST /api/projects/:id/quota/hold": {
+    "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"quota\", \"hold\"])"
+  },
+  "routes: GET /api/projects/icon": {
+    "rust": "native/server-projects/src/writes.rs#(\"GET\", [\"\", \"api\", \"projects\", \"icon\"])"
+  },
+  "routes: POST /api/projects/icon-versions": {
+    "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", \"icon-versions\"])"
+  },
+  "routes: GET /api/projects/quota-limit": {
+    "rust": "native/server-projects/src/lib.rs#(\"GET\", [\"\", \"api\", \"projects\", \"quota-limit\"])",
+    "proof": "tests/contract/slices/s9.ts#get(\"the quota limit after writing it\""
+  },
+  "routes: POST /api/projects/quota-limit": {
+    "rust": "native/server-projects/src/pause.rs#(\"POST\", [\"\", \"api\", \"projects\", \"quota-limit\"])"
+  },
+  "routes: GET /api/projects/resolve-open": {
+    "rust": "native/server-projects/src/lib.rs#(\"GET\", [\"\", \"api\", \"projects\", \"resolve-open\"])"
+  },
+  "routes: GET|PUT /api/projects/:id/session-defaults": {
+    "rust": "native/server-projects/src/writes.rs#(\"PUT\", [\"\", \"api\", \"projects\", id, \"session-defaults\"])"
+  },
+  "routes: POST /api/projects/:id/archive": {
+    "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"archive\"])"
+  },
+  "routes: POST /api/projects/:id/restore": {
+    "rust": "native/server-projects/src/writes.rs#(\"POST\", [\"\", \"api\", \"projects\", id, \"restore\"])"
+  },
+  "routes: GET /api/topics/:id/messages/:messageId": {
+    "rust": "native/server-chat-api/src/topics/routes.rs#fn message_by_id",
+    "proof": "tests/contract/slices/s11.ts#at(\"one message\""
+  },
+  "routes: GET|POST /^\\/api\\/live-terminals\\/([^/]+)\\/(screen|send)$/": {
+    "rust": "native/server-app/src/wire/system_around/jobs/terminals.rs#async fn send(",
+    "proof": "tests/contract/slices/s5.ts#post(\"live send\""
+  },
+  "routes: GET|POST /^\\/api\\/memory-stores\\/([^/]+)\\/cards\\/([^/]+)(\\/archive)?$/": {
+    "rust": "native/server-context/src/stores.rs#fn card_route",
+    "proof": "tests/contract/slices/s8.ts#post(\"archive a memory card\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/anchored-comment$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"anchored-comment\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"an anchored comment\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/attempts$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"attempts\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"two attempts\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/bind-topic$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"bind-topic\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"bind a card to a topic as working\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/checks$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"checks\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"checks that failed\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/delivery$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"delivery\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"a delivery\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/dispatch-gate$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"dispatch-gate\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"hold a card at the gate\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/dispatch-state$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"dispatch-state\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"set the dispatch chip\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/landing$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"landing\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"a landing verdict\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/review-at$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"review-at\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"when the card entered review\""
+  },
+  "routes: POST /^\\/api\\/test\\/tasks\\/([^/]+)\\/system-delivery$/": {
+    "rust": "native/server-app/src/wire/test_surface/cards.rs#\"system-delivery\" => ",
+    "proof": "tests/contract/slices/s6-test.ts#taskPost(\"delivered by the system\""
+  },
+  "routes: POST /api/boards/:projectId/tasks/:taskId/attempts/:attemptId/select": {
+    "proof": "tests/contract/slices/s12.ts#name: \"select an attempt that is not there\""
+  },
+  "routes: POST /api/boards/:projectId/tasks/:taskId/merge": {
+    "proof": "tests/contract/slices/s12.ts#name: \"merge two cards\""
+  },
+  "routes: POST /api/boards/:projectId/tasks/:taskId/preview": {
+    "proof": "tests/contract/slices/s12.ts#name: \"preview of a card in review\""
+  },
+  "routes: POST /api/boards/:projectId/tasks/:taskId/review": {
+    "rust": "native/server-tasks-api/src/board.rs#fn review(",
+    "proof": "tests/contract/slices/s12.ts#name: \"approve a card in review\""
+  },
+  "routes: POST|PUT /api/boards/:projectId/tasks/:taskId/labels": {
+    "proof": "tests/contract/slices/s12.ts#name: \"label a card\""
+  },
+  "routes: POST|PUT /api/sessions/:sessionKey/tasks/:taskId/labels": {
+    "proof": "tests/contract/slices/s12.ts#name: \"agent labels its card\""
+  },
+  "routes: POST /api/browsers/:id/agent/open": {
+    "rust": "native/server-browser-api/src/routes.rs#\"open\" => match text(\"url\")"
+  },
+  "routes: POST /api/browsers/:id/agent/observe": {
+    "rust": "native/server-browser-api/src/routes.rs#\"observe\" => {"
+  },
+  "routes: POST /api/browsers/:id/agent/act": {
+    "rust": "native/server-browser-api/src/routes.rs#\"act\" => {"
+  },
+  "routes: POST /api/browsers/:id/agent/extract": {
+    "rust": "native/server-browser-api/src/routes.rs#\"extract\" => tools::extract"
+  },
+  "routes: POST /api/browsers/:id/agent/screenshot": {
+    "rust": "native/server-browser-api/src/routes.rs#\"screenshot\" => tools::screenshot"
+  },
+  "routes: POST /api/browsers/:id/agent/point": {
+    "rust": "native/server-browser-api/src/routes.rs#\"point\" => match text("
+  },
+  "routes: POST /api/browsers/:id/agent/get-text": {
+    "rust": "native/server-browser-api/src/routes.rs#\"get-text\" => tools::get_text"
+  },
+  "routes: POST /api/browsers/:id/agent/read-screen": {
+    "rust": "native/server-browser-api/src/routes.rs#\"read-screen\" => tools::read_screen"
+  },
+  "routes: POST /api/browsers/:id/agent/eval": {
+    "rust": "native/server-browser-api/src/routes.rs#\"eval\" => match text("
+  },
+  "routes: POST /api/browsers/:id/agent/save-state": {
+    "rust": "native/server-browser-api/src/routes.rs#\"save-state\" => tools::save_state"
+  },
+  "routes: POST /api/browsers/:id/agent/load-state": {
+    "rust": "native/server-browser-api/src/routes.rs#\"load-state\" => {"
+  },
+  "routes: POST /api/cron/jobs/:jobId/run": {
+    "rust": "native/server-metering/src/schedule/routes.rs#(\"POST\", true) => match self.command(",
+    "proof": "native/server-metering/src/schedule/tests.rs#fn a_cron_job_runs_only_when_the_scheduler_confirms_it"
+  },
+  "routes: POST /api/nodes/delegated-requests/:id/ack": {
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"ack the catalog\""
+  },
+  "routes: POST /api/nodes/delegated-requests/:id/deny": {
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"deny the request\""
+  },
+  "routes: POST /api/sessions/:sessionKey/browser/open-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"open-pane\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"open a pane without a url, session\""
+  },
+  "routes: POST /api/topics/:id/browser/open-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"open-pane\")"
+  },
+  "routes: POST /api/sessions/:sessionKey/browser/close-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"close-pane\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"close a pane of a session\""
+  },
+  "routes: POST /api/topics/:id/browser/close-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"close-pane\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"close a pane of a chat\""
+  },
+  "routes: POST /api/sessions/:sessionKey/browser/import-chrome": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"import-chrome\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"import cookies without a credential, session\""
+  },
+  "routes: POST /api/topics/:id/browser/import-chrome": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"import-chrome\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"import cookies without a credential, chat\""
+  },
+  "routes: POST /api/sessions/:sessionKey/browser/list-tabs": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"list-tabs\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"list tabs of a session\""
+  },
+  "routes: POST /api/topics/:id/browser/list-tabs": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"list-tabs\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"list tabs of a chat\""
+  },
+  "routes: POST /api/sessions/:sessionKey/browser/focus-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"focus-pane\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"focus the pane of a session\""
+  },
+  "routes: POST /api/topics/:id/browser/focus-pane": {
+    "rust": "native/server-chat-around/src/browser_bridge.rs#Addressed::find(path, \"focus-pane\")",
+    "proof": "tests/contract/slices/s11.ts#at(\"focus the pane of a chat\""
+  },
+  "routes: POST /api/sessions/:sessionKey/create-project": {
+    "proof": "tests/contract/slices/s11.ts#at(\"create a project\""
+  },
+  "routes: POST /api/sessions/:sessionKey/outbound/google": {
+    "proof": "tests/contract/slices/s11.ts#at(\"google on a machine with no client\""
+  },
+  "routes: POST /api/sessions/:sessionKey/outbound/mail": {
+    "proof": "tests/contract/slices/s11.ts#at(\"mail on a machine with no mailbox\""
+  },
+  "routes: POST /api/topics/:id/checkpoints/:idx/plan": {
+    "rust": "native/server-projects/src/restore.rs#(\"POST\", \"checkpoints\", [idx, action",
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"plan of the checkpoint\""
+  },
+  "routes: POST /api/topics/:id/checkpoints/:idx/rollback": {
+    "rust": "native/server-projects/src/restore.rs#(\"POST\", \"checkpoints\", [idx, action",
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"roll back to the checkpoint\""
+  },
+  "routes: POST /api/topics/:id/turn-checkpoints/plan": {
+    "rust": "native/server-projects/src/restore.rs#(\"POST\", \"turn-checkpoints\", [action",
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"plan of the newest turn checkpoint\""
+  },
+  "routes: POST /api/topics/:id/turn-checkpoints/restore": {
+    "rust": "native/server-projects/src/restore.rs#(\"POST\", \"turn-checkpoints\", [action",
+    "proof": "tests/contract/slices/s9.ts#on(\"POST\", \"restore the newest turn checkpoint\""
+  },
+  "routes: POST /api/worktrees/gc": {
+    "rust": "native/server-app/src/wire/worktrees.rs#(\"POST\", \"/api/worktrees/gc\") => match",
+    "proof": "tests/contract/slices/s9.ts#send(\"POST\", \"one cleanup pass\""
+  },
+  "routes: POST /api/sidebar-folders/move": {
+    "rust": "native/server-projects/src/folders.rs#(\"POST\", \"/move\")",
+    "proof": "native/server-projects/src/folders.rs#fn filing_a_chat_writes_its_place_and_tells_the_windows"
+  },
+  "events: sidebar-folders:updated": {
+    "proof": "native/server-projects/src/folders.rs#fn filing_a_chat_writes_its_place_and_tells_the_windows"
+  },
+  "written tables: sidebar_folder_items": {
+    "rust": "native/server-projects/src/folders.rs#INSERT OR REPLACE INTO sidebar_folder_items",
+    "proof": "native/server-projects/src/folders.rs#fn filing_a_chat_writes_its_place_and_tells_the_windows"
+  }
 }
