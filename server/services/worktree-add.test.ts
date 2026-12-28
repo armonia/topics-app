@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import { worktreeBirthBinary } from "./worktree-add";
-import { filesUnder, privateSizeMeter } from "./worktree-add.testkit";
+import { filesUnder, privateSizeMeter } from "../../tests/helpers/owned-bytes";
 
 const BIN = turnHostBinary();
 const TREE = join(import.meta.dir, "../..");

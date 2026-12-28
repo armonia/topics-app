@@ -16,7 +16,7 @@ import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { ensureIsolatedWorkspace } from "../providers/native/production-isolation";
 import type { DiscardGit } from "../lib/worktree-discard";
 import { openNodeCheckWorktree } from "./node-check-worktree";
-import { ownedMeter } from "./worktree-add.testkit";
+import { ownedMeter } from "../../tests/helpers/owned-bytes";
 
 const TREE = join(import.meta.dir, "../..");
 /** What a new copy of topics-app may own on a disk that clones, before its packages. */
