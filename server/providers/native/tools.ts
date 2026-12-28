@@ -40,12 +40,12 @@ import { imageCaption, type ToolImage } from "./image-normalize";
 import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./image-views";
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
+import { heldLine, withHeldLine } from "../../../shared/held-command";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
-import { heldLine, withHeldLine } from "../../../shared/held-command";
 
 export interface ToolSpec {
   name: string;
@@ -599,15 +599,15 @@ async function runCommand(
         command: owner.command ?? `${cmd} ${args.join(" ")}`,
         startedAt: Date.now(),
         onFreeze: () => {
+          sayHeld(heldLine("frozen", Date.now()));
           if (timer) clearTimeout(timer);
           timer = undefined;
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
-          sayHeld(heldLine("frozen", Date.now()));
         },
         onThaw: (frozenMs) => {
           collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
-          sayHeld(undefined);
           arm(leftMs);
+          sayHeld(undefined);
         },
       })
       : null;

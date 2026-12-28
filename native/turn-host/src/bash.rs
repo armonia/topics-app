@@ -540,19 +540,19 @@ pub(crate) async fn run_command(
             }
             Some(c) = ctl.recv() => match c {
                 CmdControl::Freeze(p) if p as u32 == pid => {
+                    held = Some(held_line("frozen", crate::turn::now_ms()));
+                    tail.due = Some(Instant::now());
                     if let Some(d) = deadline.take() {
                         left = d.saturating_duration_since(Instant::now());
                     }
-                    held = Some(held_line("frozen", crate::turn::now_ms()));
-                    tail.due = Some(Instant::now());
                 }
                 CmdControl::Thaw(p, frozen_ms) if p as u32 == pid => {
-                    held = None;
-                    tail.due = Some(Instant::now());
                     collected.append(&format!("\n[fermo {} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]", (frozen_ms as f64 / 1000.0).round() as u64));
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }
+                    held = None;
+                    tail.due = Some(Instant::now());
                 }
                 _ => {}
             },

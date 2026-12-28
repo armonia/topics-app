@@ -337,20 +337,20 @@ pub(super) async fn run_command(
             },
             Some(message) = freeze_rx.recv() => match message {
                 Freeze::Freeze => {
+                    held = Some(held_line("frozen", topics_server_core::js::now_ms()));
+                    tail.due = Some(Instant::now());
                     if let Some(at) = deadline.take() {
                         left = at.saturating_duration_since(Instant::now());
                     }
-                    held = Some(held_line("frozen", topics_server_core::js::now_ms()));
-                    tail.due = Some(Instant::now());
                 }
                 Freeze::Thaw(frozen_ms) => {
-                    held = None;
-                    tail.due = Some(Instant::now());
                     let seconds = (frozen_ms as f64 / 1000.0).round();
                     collected.append(&format!("\n[fermo {seconds} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]")); // allow-italian: text the model reads
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }
+                    held = None;
+                    tail.due = Some(Instant::now());
                 }
             },
             _ = sleep_until(finish_at), if finish_at.is_some() => break,
