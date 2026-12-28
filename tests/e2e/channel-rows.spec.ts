@@ -71,6 +71,8 @@ async function openColumn(page: Page): Promise<void> {
 
 test.beforeAll(async ({ request }) => {
   mkdirSync(dirname(DB), { recursive: true });
+  // A retry writes the same channels a little later: against the readings of the failed attempt they would all be news.
+  expect((await request.put(`${E2E_BASE}/api/ui-state/channel-reads`, { data: {} })).ok()).toBe(true);
   sql(
     "DROP TABLE IF EXISTS turns; DROP TABLE IF EXISTS chat_log; DROP TABLE IF EXISTS threads;",
     "CREATE TABLE turns (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT, text TEXT, status TEXT, created INTEGER, meta TEXT);",
