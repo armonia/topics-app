@@ -125,7 +125,7 @@ function cardsOf(db: Database, sessionKey: string, messageIds: readonly string[]
   ).all(sessionKey, JSON.stringify(born), exceptId) as Array<{ id: string; text: string; status: string; comment: string | null }>;
   return rows.map((c) => {
     const comment = c.comment?.replace(/\s+/g, " ").trim();
-    return `${c.id} [${c.status}] ${c.text}${comment ? ` | this chat wrote there: ${squeeze(comment, MAX_COMMENT_CHARS, LINE_CUT).toWellFormed()}` : ""}`;
+    return `${c.id} [${c.status}] ${c.text}${comment ? ` | this chat wrote there: ${squeeze(comment, MAX_COMMENT_CHARS, LINE_CUT).replace(/\p{Surrogate}/gu, "\uFFFD")}` : ""}`;
   }).join("\n");
 }
 
