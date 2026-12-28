@@ -16,6 +16,7 @@
 mod defaults;
 mod heavy;
 mod host;
+mod owners;
 pub(crate) mod peaks;
 mod rules;
 mod sources;
@@ -40,6 +41,7 @@ pub(crate) use heavy::HeavySlots;
 #[cfg(test)]
 pub(crate) use peaks::ledger as peaks_ledger;
 pub(crate) use peaks::Peaks;
+pub(crate) use owners::Owners;
 pub(crate) use sources::ResourceBlock;
 use host::Host;
 use rules::Rules;
