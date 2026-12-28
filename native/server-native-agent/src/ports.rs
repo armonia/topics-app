@@ -490,6 +490,7 @@ pub trait SessionHost: Send + Sync {
 
 // ---- sub-agents ------------------------------------------------------------
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -524,6 +525,8 @@ pub trait SubagentStore: Send + Sync {
     fn running(&self, parent_session_key: Option<&str>) -> Vec<SubagentRow>;
     /// Native children that are not `running` and have a chat.
     fn ended_native(&self) -> Vec<SubagentRow>;
+    /// Topic ids with a chat tab open in a saved layout; `None` when unreadable.
+    fn open_chat_tabs(&self) -> Option<HashSet<String>>;
     fn insert(&self, row: &NewSubagent);
     fn move_to_engine(&self, id: &str, session_key: &str, tools: Option<&[String]>, model: Option<&str>);
     fn runtime_reason(&self, id: &str) -> Option<String>;
