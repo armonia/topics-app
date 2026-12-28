@@ -313,7 +313,7 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(pal).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }) => {
+test("MOBILE-CHROME-11: a coda vuota «Chat ferme» apre il Now", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-11" });
   await open(page);
 
@@ -329,7 +329,7 @@ test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }
   await expect(page.locator('[data-testid="inbox-panel"]')).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-14: «In attesa» non resta mai vuota", async ({ page }) => {
+test("MOBILE-CHROME-14: «Chat ferme» non resta mai vuota", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-14" });
   // The panel is a chunk of its own: every fetch of it is held, then
   // dropped, until the test lets it through (the loader retries by itself
