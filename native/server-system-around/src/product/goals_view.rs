@@ -49,7 +49,7 @@ fn slim(card: &Value) -> Value {
 fn milestone(m: &Value) -> Value {
     let card = if m["status"] == "open" { slim } else { stub };
     let tasks: Vec<Value> = list(&m["tasks"]).iter().map(card).collect();
-    json!({ "id": m["id"], "areaId": m["areaId"], "title": m["title"], "status": m["status"], "progress": m["progress"], "tasks": tasks })
+    json!({ "id": m["id"], "areaId": m["areaId"], "title": m["title"], "status": m["status"], "targetDate": m["targetDate"], "progress": m["progress"], "tasks": tasks })
 }
 
 pub fn goals_view(mut tree: Value) -> Value {

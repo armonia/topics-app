@@ -2,6 +2,9 @@
 
 pub(crate) mod comments;
 pub(crate) mod core;
+pub(crate) mod deps;
+#[cfg(test)]
+mod deps_tests;
 mod family;
 pub(crate) mod land;
 mod list_json;
@@ -10,6 +13,7 @@ pub(crate) mod owner_quote;
 pub(crate) mod owner_request;
 pub(crate) mod query;
 pub(crate) mod status;
+pub(crate) mod triage;
 pub(crate) mod work_clock;
 pub(crate) mod worktree;
 pub(crate) mod write;

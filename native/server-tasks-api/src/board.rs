@@ -338,6 +338,7 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
             ("model", text_of("model")),
             ("topicsRouting", Some(json!(flag(&body, "topicsRouting")))),
             ("blockedByTaskId", text_of("blockedByTaskId")),
+            ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
             ("reuseBlockerContext", Some(json!(get("reuseBlockerContext") == &json!(true)))),
             ("machineId", machine),
             ("stayLocal", Some(json!(get("stayLocal") == &json!(true)))),
@@ -961,8 +962,7 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
-/// Is the approval of this card a person's (`approvalIsPersons`)? Then every
-/// door that approves or merges it is theirs alone.
+/// A person's approval (`approvalIsPersons`) is theirs alone at every door that approves or merges.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
     let marked = matches!(str_of(&card, "autoMergeIntent"), Some("no" | "ai_ask"));
