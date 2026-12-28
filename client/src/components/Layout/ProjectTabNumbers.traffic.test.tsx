@@ -1,6 +1,7 @@
 /**
- * Twenty-eight project tabs, their windows never opened, ask the server nothing
- * about git, processes or pauses: not at mount and not when the autofetch is due.
+ * Twenty-eight project tabs, their windows never opened, start no git or
+ * process poll: at most one read of each list the server already holds, for all
+ * of them together, and nothing when the autofetch is due.
  *
  * @covers LAYOUT-TABS-02
  */
@@ -36,5 +37,8 @@ test('28 project tabs add no git fetch, status read or process poll', async () =
   jest.advanceTimersByTime(7 * 60_000);
   await Promise.resolve();
   tabs.unmount();
-  expect(asked.filter((url) => /\/api\/(git|scripts|projects)\b/.test(url))).toEqual([]);
+  const reads = asked.filter((url) => /\/api\/(git|scripts|projects)\b/.test(url));
+  const held = [/\/api\/git\/known$/, /\/api\/scripts$/];
+  expect(reads.filter((url) => !held.some((list) => list.test(url)))).toEqual([]);
+  for (const list of held) expect(reads.filter((url) => list.test(url)).length).toBeLessThanOrEqual(1);
 });

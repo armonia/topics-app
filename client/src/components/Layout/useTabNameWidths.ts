@@ -10,6 +10,8 @@ const NAME_TAB_MIN_PX = 96;
 const NAME_TAB_MAX_PX = 320;
 /** The gap before the project numbers, in a full tab. */
 const FULL_GAP_PX = 8;
+/** What the padding of a full tab adds over a squeezed one. */
+const TIGHT_PADDING_PX = 12;
 
 interface Measure { textPx: number; chromePx: number }
 
@@ -52,7 +54,7 @@ export function useTabNameWidths(stripRef: RefObject<HTMLElement | null>, enable
       const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
       const chromePx = tab.dataset.tabDensity === 'full'
         ? tab.offsetWidth - label.clientWidth - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
-        : was?.chromePx ?? 72;
+        : was?.chromePx ?? tab.offsetWidth - label.clientWidth + TIGHT_PADDING_PX;
       if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
       next.set(paneId, { textPx, chromePx });
       changed = true;

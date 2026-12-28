@@ -313,11 +313,26 @@ function applyWSMessage(msg: WSMessage) {
   retime(path, store);
 }
 
+/**
+ * One read, once a page, of what the server already knows: the repositories it
+ * is watching. It runs no git, and a status read meanwhile wins over it.
+ */
+async function seedKnown(): Promise<void> {
+  try {
+    const { statuses } = await gitApi.known();
+    for (const [path, status] of Object.entries(statuses ?? {})) {
+      const store = getStore(path);
+      if (!store.snapshot.gitStatus && !store.snapshot.notGit) publish(path, store, status);
+    }
+  } catch { /* an older server, or offline: the tabs show nothing until told */ }
+}
+
 let peekArmed = false;
 /** The watcher's frames reach the stores even with no panel of the project mounted. */
 function armPeek(): void {
   if (peekArmed) return;
   peekArmed = true;
+  void seedKnown();
   subscribeFrames((frame) => {
     const msg = frame as WSMessage;
     // A mounted panel with the channel already applies it.

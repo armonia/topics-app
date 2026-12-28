@@ -178,6 +178,8 @@ function subscribePeek(listener: () => void) {
       const msg = frame as WSMessage;
       if (msg.type === 'scripts:updated' && Array.isArray(msg.scripts)) handleWSUpdate(msg.scripts);
     }, { types: ['scripts:updated'] });
+    // Once a page, the list the server holds: what started before the page did.
+    if (subscriberCount === 0) void fetchScripts();
   }
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -185,7 +187,8 @@ function subscribePeek(listener: () => void) {
 
 /**
  * A project's running processes as ALREADY known: it starts no poll, for a
- * surface drawn once per tab (LAYOUT-TABS-02).
+ * surface drawn once per tab (LAYOUT-TABS-02). The first one reads the list
+ * once, without ports, so nothing is detected for it.
  */
 export function useRunningCountPeek(projectPath: string): number {
   const read = () => scripts.filter((s) => s.projectPath === projectPath && s.status === 'running').length;

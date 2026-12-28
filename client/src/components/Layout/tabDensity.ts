@@ -17,6 +17,8 @@ const COMPACT_ACTIVE_MIN_PX = 120;
 const SQUARE_ACTIVE_MIN_PX = 96;
 /** `byName`: every squeezed tab keeps this much, so changing tab moves nothing. */
 const STEADY_MIN_PX = 96;
+/** `byName`: a tab up to this wide carries a short name, cut only after the long ones. */
+const SHORT_NAME_MAX_PX = 160;
 
 /** Px a long name keeps over the common cut, per rank it is more recent than the fifth. */
 const RECENCY_STEP_PX = 8;
@@ -104,9 +106,8 @@ export function tabDensity(
 }
 
 /**
- * One common cut taken from the longest names first, so a short name stays
- * whole while a longer one can still give. Among the tabs that are cut, the
- * more recently used keeps a few px more.
+ * The long names give room first, down to 96px; only if that is not enough the
+ * short ones are cut too, and only then does anything go under 96px.
  */
 function cutLongestFirst(
   widths: readonly number[],
@@ -115,15 +116,36 @@ function cutLongestFirst(
   roomPx: number,
 ): number[] {
   const bonus = tabs.map(({ weight }) => weight === undefined ? 0 : Math.max(0, RECENCY_RANKS - (weight - 1)) * RECENCY_STEP_PX);
-  const cutAt = (level: number) => widths.map((width, i) => Math.min(width, Math.max(floors[i]!, level + bonus[i]!)));
-  let low = 0;
-  let high = Math.max(...widths);
+  const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? Math.min(width, Math.max(floors[i]!, STEADY_MIN_PX)) : width);
+  const shortMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? longMin[i]! : Math.min(width, floors[i]!));
+  const allMin = widths.map((width, i) => Math.min(width, floors[i]!));
+  let from: readonly number[] = widths;
+  for (const to of [longMin, shortMin]) {
+    if (sum(to) <= roomPx) return commonCut(from, to, bonus, roomPx);
+    from = to;
+  }
+  return commonCut(from, allMin, bonus, roomPx);
+}
+
+/**
+ * One common cut taken from the widest first, each tab staying between `min`
+ * and `max`. Among the tabs that are cut, the more recently used keeps a few px
+ * more.
+ */
+function commonCut(max: readonly number[], min: readonly number[], bonus: readonly number[], roomPx: number): number[] {
+  const cutAt = (level: number) => max.map((width, i) => Math.min(width, Math.max(min[i]!, level + bonus[i]!)));
+  let low = -Math.max(...bonus);
+  let high = Math.max(...max);
   for (let step = 0; step < 32; step += 1) {
     const level = (low + high) / 2;
-    if (cutAt(level).reduce((sum, width) => sum + width, 0) > roomPx) high = level;
+    if (sum(cutAt(level)) > roomPx) high = level;
     else low = level;
   }
   return cutAt(low).map(roundWidth);
+}
+
+function sum(widths: readonly number[]): number {
+  return widths.reduce((total, width) => total + width, 0);
 }
 
 function roundWidth(width: number): number {

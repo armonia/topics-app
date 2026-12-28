@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
@@ -72,6 +72,7 @@ pub fn install(app: &Arc<App>) {
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let providers = app.clone();
     let (preview, set, run) = (paths_of(app), paths_of(app), paths_of(app));
+    let watching = app.clone();
     Router::new()
         .route(
             "/api/media-cleanup",
@@ -79,8 +80,15 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 .put(move |req: Request| cleanup_set(set.clone(), req))
                 .post(move |ctx: Ctx| cleanup_run(ctx, run.clone())),
         )
+        .route("/api/git/known", get(move || known_statuses(watching.clone())))
         .route("/api/git/ai-commit-message", post(move |ctx: Ctx, req: Request| commit_message(providers.clone(), ctx, req)))
         .merge(home::router(app))
+}
+
+/// What the watchers already computed: no path to ask for, no git to run.
+async fn known_statuses(app: Arc<App>) -> Response {
+    let statuses = app.services.find::<Watchers>().map(|w| w.known()).unwrap_or_default();
+    (StatusCode::OK, [("content-type", "application/json"), ("cache-control", "no-store")], json!({ "statuses": statuses }).to_string()).into_response()
 }
 
 /// The watchers start on the first request for a folder, as in Bun, and the
@@ -98,6 +106,9 @@ impl TreeWatch for Trees {
     }
     fn health(&self) -> (usize, Option<serde_json::Value>) {
         (self.0.watched_paths().len(), self.0.last_error())
+    }
+    fn watched(&self) -> Vec<String> {
+        self.0.watched_paths()
     }
 }
 

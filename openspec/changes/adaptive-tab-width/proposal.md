@@ -10,4 +10,5 @@ nome si tagliava. I numeri di un progetto si leggevano solo aprendolo.
 - LAYOUT-42 aggiornato sulle nuove larghezze.
 
 ## Impact
-Solo client. Il telefono non cambia. Una tab non fa partire letture: scrive ciò che l'app sa già.
+Il telefono non cambia. Una tab non fa partire letture per sé: scrive ciò che l'app o il server sanno già,
+con una sola lettura `GET /api/git/known` (nuova, nei due server) e una `GET /api/scripts` per pagina.
