@@ -82,9 +82,29 @@ fn parse_person_paths(v: &Value) -> Option<Vec<PersonPath>> {
     Some(out)
 }
 
+/// The choices of the placement triage, by the key they are stored and sent under.
+pub const TRIAGE_CHOICES: [&str; 7] = ["version", "branch", "dependency", "duplicate", "newVersion", "closeVersion", "moveDate"];
+pub const TRIAGE_MODES: [&str; 3] = ["apply", "propose", "off"];
+
+/// `{choice: mode}`; a `null` mode is kept, it hands the choice back.
+pub fn parse_triage_modes(v: &Value) -> Option<Map<String, Value>> {
+    let object = v.as_object()?;
+    let known = object.iter().all(|(key, mode)| {
+        TRIAGE_CHOICES.contains(&key.as_str()) && (mode.is_null() || mode.as_str().is_some_and(|m| TRIAGE_MODES.contains(&m)))
+    });
+    known.then(|| object.clone())
+}
+
+fn read_own_triage(db: &Connection, scope: &str) -> Option<Map<String, Value>> {
+    let raw: Option<String> = db.query_row("SELECT triage FROM board_workflow_rules WHERE scope = ?1", [scope], |r| r.get(0)).optional().ok()??;
+    parse_triage_modes(&serde_json::from_str(&raw.filter(|r| !r.is_empty())?).ok()?)
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRulesRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub triage: Option<Map<String, Value>>,
     pub ci_phase: Option<&'static str>,
     pub person_paths: Option<Vec<PersonPath>>,
     pub scheduled_review_minutes: Option<i64>,
@@ -101,6 +121,9 @@ pub struct WorkflowRules {
     pub reviewer_models: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reviewer_covers: Vec<String>,
+    /// Only what a person set; the defaults are the triage's own.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub triage: Map<String, Value>,
 }
 
 fn read_own_reviewer_covers(db: &Connection, scope: &str) -> Option<Vec<String>> {
@@ -139,6 +162,7 @@ pub fn read_own_workflow_rules(db: &Connection, scope: &str) -> Result<Option<Wo
         scheduled_review_minutes: minutes.and_then(|m| parse_scheduled_review_minutes(&json!(m))),
         reviewer_models: models.filter(|m| !m.is_empty()).and_then(|m| serde_json::from_str(&m).ok()).as_ref().and_then(parse_reviewer_models),
         reviewer_covers: read_own_reviewer_covers(db, scope),
+        triage: read_own_triage(db, scope),
     }))
 }
 
@@ -147,6 +171,8 @@ pub fn read_workflow_rules(db: &Connection, project_id: &str) -> Result<Workflow
     let project = if project_id == GLOBAL_WORKFLOW_SCOPE { None } else { read_own_workflow_rules(db, project_id)? }.unwrap_or_default();
     let mut models = global.reviewer_models.unwrap_or_default();
     models.extend(project.reviewer_models.unwrap_or_default());
+    let mut triage = global.triage.unwrap_or_default();
+    triage.extend(project.triage.unwrap_or_default());
     let mut paths = global.person_paths.unwrap_or_default();
     paths.extend(project.person_paths.unwrap_or_default());
     Ok(WorkflowRules {
@@ -155,6 +181,7 @@ pub fn read_workflow_rules(db: &Connection, project_id: &str) -> Result<Workflow
         scheduled_review_minutes: project.scheduled_review_minutes.or(global.scheduled_review_minutes).unwrap_or(0),
         reviewer_models: models,
         reviewer_covers: project.reviewer_covers.or(global.reviewer_covers).unwrap_or_default(),
+        triage,
     })
 }
 
@@ -168,6 +195,19 @@ pub fn write_workflow_rules(db: &Connection, scope: &str, patch: &Value, now: &s
         return Err(refuse("invalid personPaths"));
     }
     let current = read_own_workflow_rules(db, scope)?.unwrap_or_default();
+    // Choice by choice: one not sent stays, a `null` one is inherited again.
+    let had_triage = current.triage.is_some();
+    let triage = match patch.get("triage") {
+        None => current.triage.clone(),
+        Some(Value::Null) => None,
+        Some(sent) => {
+            let sent = parse_triage_modes(sent).ok_or_else(|| refuse("invalid triage"))?;
+            let mut merged = current.triage.clone().unwrap_or_default();
+            merged.extend(sent);
+            merged.retain(|_, mode| !mode.is_null());
+            Some(merged).filter(|m| !m.is_empty())
+        }
+    };
     let had_covers = current.reviewer_covers.is_some();
     let next = WorkflowRulesRow {
         ci_phase: patch.get("ciPhase").map_or(current.ci_phase, parse_ci_phase),
@@ -175,10 +215,11 @@ pub fn write_workflow_rules(db: &Connection, scope: &str, patch: &Value, now: &s
         scheduled_review_minutes: patch.get("scheduledReviewMinutes").map_or(current.scheduled_review_minutes, parse_scheduled_review_minutes),
         reviewer_models: patch.get("reviewerModels").map_or(current.reviewer_models, parse_reviewer_models),
         reviewer_covers: patch.get("reviewerCovers").map_or(current.reviewer_covers, parse_reviewer_covers),
+        triage,
     };
     let has_models = next.reviewer_models.as_ref().is_some_and(|m| !m.is_empty());
     let has_paths = next.person_paths.as_ref().is_some_and(|p| !p.is_empty());
-    if next.ci_phase.is_none() && !has_paths && next.scheduled_review_minutes.is_none() && !has_models && next.reviewer_covers.is_none() {
+    if next.ci_phase.is_none() && !has_paths && next.scheduled_review_minutes.is_none() && !has_models && next.reviewer_covers.is_none() && next.triage.is_none() {
         db.execute("DELETE FROM board_workflow_rules WHERE scope = ?1", [scope])?;
         return Ok(());
     }
@@ -198,6 +239,10 @@ pub fn write_workflow_rules(db: &Connection, scope: &str, patch: &Value, now: &s
     if next.reviewer_covers.is_some() || had_covers {
         let covers = next.reviewer_covers.map(|c| encode(&json!(c)));
         db.execute("UPDATE board_workflow_rules SET reviewer_covers = ?1 WHERE scope = ?2", params![covers, scope])?;
+    }
+    if next.triage.is_some() || had_triage {
+        let triage = next.triage.map(|t| encode(&Value::Object(t)));
+        db.execute("UPDATE board_workflow_rules SET triage = ?1 WHERE scope = ?2", params![triage, scope])?;
     }
     Ok(())
 }

@@ -122,6 +122,11 @@ export function isProtectedRoot(root: string, workspace: string, home: string = 
   return areasOf(root, home, false).some((a) => !own.has(a));
 }
 
+/** Is `path` inside another app's folder or a media library? A hover preview does not read those. */
+export function isInProtectedArea(path: string, home: string = homeDir()): boolean {
+  return areasOf(path, home, false).length > 0;
+}
+
 /**
  * Does a RECURSIVE walk or watch of `root` reach other apps' data? True for
  * HOME, anything above it, and `~/Library` itself. Media libraries nested in a

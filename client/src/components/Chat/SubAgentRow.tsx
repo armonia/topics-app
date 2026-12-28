@@ -21,8 +21,11 @@ export const LIVE_NAME_PHONE = 'min-w-0 flex-1 line-clamp-2 break-words';
  * One sub-agent: under the chat that launched it, and in the panel of the card it works for. A click opens it.
  * `phone`, the strip on a narrow screen: the name and the time left, nothing else.
  * Its last line and its context are read in what the click opens.
+ *
+ * `paired`: a finger's list where it is wide enough to put two on a line (`SubAgentsStrip`). A row is 44 tall
+ * there, and four of them took a quarter of a tablet lying down. Half a line has the name and the time.
  */
-export function SubAgentRow({ row, phone = false }: { row: LiveAgentRow; phone?: boolean }) {
+export function SubAgentRow({ row, phone = false, paired = false }: { row: LiveAgentRow; phone?: boolean; paired?: boolean }) {
   const tr = useT();
   const { id, name } = row;
   // A native child's id is its chat, a CLI child's its terminal: the loader plays what it is doing.
@@ -54,7 +57,7 @@ export function SubAgentRow({ row, phone = false }: { row: LiveAgentRow; phone?:
     : state === 'awaiting' ? tr('livework.awaiting')
     : row.preview;
   return (
-    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
+    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className={`flex min-w-0 items-center ${paired ? 'pointer-coarse:@lg:@max-4xl:[&_.meter-rail]:hidden pointer-coarse:@lg:@max-4xl:[&_.meter-figures]:min-w-0' : 'col-span-full'}`}>
       <RowButton onClick={open} title={title} aria-label={title} className={LIVE_ROW}>
         {glyph === 'working'
           ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
@@ -64,8 +67,8 @@ export function SubAgentRow({ row, phone = false }: { row: LiveAgentRow; phone?:
             : glyph === 'pending'
               ? <SparkLoader size={12} state="pending" className="flex-shrink-0" />
               : <STATUS_ICON.ok size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />}
-        <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] flex-shrink-0 truncate'} ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
-        {!phone && preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
+        <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] min-w-0 truncate'} ${paired ? 'pointer-coarse:@lg:max-w-none pointer-coarse:@lg:flex-1' : ''} ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
+        {!phone && preview && <span data-testid="live-work-preview" className={`min-w-0 flex-1 truncate text-app-text-tertiary ${paired ? 'pointer-coarse:@lg:hidden' : ''}`}>{preview}</span>}
         {state !== 'ended' && (phone
           ? <TimeLeft work={childWork(row)} />
           : <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="ml-auto" />)}

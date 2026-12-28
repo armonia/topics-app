@@ -23,7 +23,8 @@ jobs:
     # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
     # triple), and hosted arm64 Macs often never take the job.
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    # The refresh rate check compiles the dependencies a second time, for arm64.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -128,6 +129,31 @@ jobs:
           path: ${{ runner.temp }}/tray-menu
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Cargo test (refresh_rate)
+        run: cargo test --lib refresh_rate
+        working-directory: desktop-tauri/src-tauri
+
+      # The runner has no 120 Hz display: the check is built here and kept, so
+      # it can be run on a Mac that has one without compiling the shell there.
+      # Built for Apple Silicon, which those Macs are: the x86_64 binary under
+      # translation stayed at 60 on one of them. It needs the sidecar
+      # placeholders of its own triple.
+      - name: Build the refresh rate check
+        shell: bash
+        run: |
+          rustup target add aarch64-apple-darwin
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+            touch "binaries/$s-aarch64-apple-darwin"
+          done
+          cargo build --example refresh_rate --target aarch64-apple-darwin
+        working-directory: desktop-tauri/src-tauri
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refresh-rate-check
+          path: desktop-tauri/src-tauri/target/aarch64-apple-darwin/debug/examples/refresh_rate
+          retention-days: 3
 
       # A page's confirm, alert and prompt put a sheet on a real window, and
       # the button pressed there is what the page reads. Last, so that its failure

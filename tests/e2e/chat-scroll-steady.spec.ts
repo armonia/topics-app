@@ -170,7 +170,8 @@ test.describe("the transcript holds still while commands run", () => {
       const gap = Math.max(...frames.map((f) => f.height - f.top - f.view));
       const report = `STEADY ${info.project.name} ${size.name}: ${frames.length} frames, scroll back ${scroll.length} (${sum(scroll)} px), transcript down ${prompt.length} (${sum(prompt)} px), live row up ${live.length} (${sum(live)} px), furthest from the bottom ${gap.toFixed(1)} px`;
       console.log(report, JSON.stringify(scroll.slice(0, 12)));
-      expect(frames.length, report).toBeGreaterThan(300);
+      // Enough painting to have seen every command, not a speed: a slow runner's WebKit drew 289, 296 and 294 still frames and fell on 300.
+      expect(frames.length, report).toBeGreaterThan(COMMANDS * 5);
       expect(Math.min(...frames.map((f) => f.foot)), "the list has its foot").toBeGreaterThan(0);
       expect(scroll, report).toEqual([]);
       expect(prompt, report).toEqual([]);

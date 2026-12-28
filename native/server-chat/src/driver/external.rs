@@ -53,7 +53,7 @@ struct Fake<'a>(&'a Value);
 
 impl MachineMarks for Fake<'_> {
     fn has_machine_mark(&self, blocks: Option<&Value>) -> bool {
-        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job"];
+        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"];
         blocks.is_some_and(|b| list(b).iter().any(|b| kinds.contains(&s(b, "kind"))))
     }
 }

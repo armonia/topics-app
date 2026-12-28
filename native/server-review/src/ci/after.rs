@@ -13,6 +13,7 @@ use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::OptionalExtension;
 
 use super::js;
+use super::quarantine::{queue_red_returned, queue_reds};
 use super::main_ci::{
     describe_main_red, main_red_key, main_red_title, quarantine_cards, watch_main_ci, MainCiCommit, MainCiOutcome, MainCiPort, MainCiState, MainCiVerdict, RedKeeper,
 };
@@ -325,6 +326,25 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
         found.await.map(|r| r.is_some()).map_err(|e| e.to_string())
     }
 
+    /// When the repair of a queue red was closed (`None`: never, or a repair of it is open), and whether one is open.
+    async fn repair_of(&self, test: &str, since: &str) -> Got<(Option<String>, bool)> {
+        let (test, since) = (test.to_string(), since.to_string());
+        let found = self.d.db.read(move |db| {
+            let open = db
+                .query_row("SELECT 1 FROM tasks WHERE claude_task_id LIKE 'ci-queue-red:%' AND instr(claude_task_id, ':' || ?1 || ':') > 0 AND status != 'done' AND archived = 0 LIMIT 1", [&test], |_| Ok(()))
+                .optional()?
+                .is_some();
+            if open {
+                return Ok((None, true));
+            }
+            let closed = db
+                .query_row("SELECT completed_at FROM tasks WHERE claude_task_id LIKE 'ci-queue-red:%' AND instr(claude_task_id, ':' || ?1 || ':') > 0 AND status = 'done' AND completed_at >= ?2 ORDER BY completed_at DESC LIMIT 1", [&test, &since], |r| r.get::<_, String>(0))
+                .optional()?;
+            Ok((closed, false))
+        });
+        found.await.map_err(|e| e.to_string())
+    }
+
     /// Opens a card of the board's own, unless its cause already has one.
     async fn open_card(&self, task: NewTask) -> Got<Option<Task>> {
         if self.is_open(&task.idempotency_key).await? || self.d.board.merged_into_twin(&task.project_id, &task.text, &task.description, &task.created_by, &task.fingerprint).await? {
@@ -355,9 +375,29 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
 
     /// One card per file the CI quarantined, and one for the cap, each opened once.
     async fn open_quarantine_cards(&self, project_id: &str, port: &dyn MainCiPort) -> Got<()> {
-        for c in quarantine_cards(project_id, port.quarantine().await?.as_deref(), now_ms())? {
+        let state = port.quarantine().await?;
+        let reds = queue_reds(state.as_deref());
+        for mut c in quarantine_cards(project_id, state.as_deref(), now_ms())? {
+            let red = reds.iter().find(|q| {
+                c.fingerprint.as_deref() == Some(format!("ci-queue-red:{project_id}:{}", q.id).as_str()) || c.key == format!("ci-queue-red-stuck:{project_id}:{}:{}", q.id, q.since)
+            });
+            if let Some(red) = red {
+                let (closed_at, open) = self.repair_of(&red.id, &red.since).await?;
+                // A closed repair stays closed until the red comes back; an open one is not asked for twice.
+                if closed_at.as_deref().is_some_and(|at| !queue_red_returned(state.as_deref(), &red.id, at)) {
+                    continue;
+                }
+                if c.fingerprint.is_some() {
+                    if open {
+                        continue;
+                    }
+                    if let Some(at) = closed_at {
+                        c.key = format!("{}:returned:{at}", c.key);
+                    }
+                }
+            }
             let task = NewTask {
-                fingerprint: c.key.clone(),
+                fingerprint: c.fingerprint.unwrap_or_else(|| c.key.clone()),
                 project_id: project_id.into(),
                 text: c.title,
                 status: "todo".into(),

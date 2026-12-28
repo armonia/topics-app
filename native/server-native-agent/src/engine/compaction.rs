@@ -11,7 +11,9 @@ use serde_json::{Map, Value};
 use super::deps::ImageNotes;
 use super::long_window::split_long_window;
 use super::text::{head_units, json_len, len16, tail_units};
-use super::user_words::{dropped_notice, recent_user_words};
+use super::user_words::{
+    dropped_notice, notice_chars, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET,
+};
 use super::wire::text_block;
 use crate::api::{AgentMessage, Block, ChatRole, Content};
 use crate::ports::EngineHost;
@@ -221,6 +223,17 @@ pub struct Compaction {
 
 /// Lightens a conversation and returns a new one.
 pub fn compact(messages: &[AgentMessage], options: CompactOptions, notes: &dyn ImageNotes) -> Compaction {
+    compact_with_words(messages, options, None, notes)
+}
+
+/// `compact` told what the person wrote in this chat, from the sender recorded
+/// on each row. `None`: it is read off the removed messages.
+pub fn compact_with_words(
+    messages: &[AgentMessage],
+    options: CompactOptions,
+    person_words: Option<&[PersonWord]>,
+    notes: &dyn ImageNotes,
+) -> Compaction {
     let overhead = options.overhead_chars;
     let ratio = options.chars_per_token.unwrap_or(DEFAULT_CHARS_PER_TOKEN);
     let compact_at = options.compact_at.unwrap_or(COMPACT_AT_UNMEASURED);
@@ -250,7 +263,7 @@ pub fn compact(messages: &[AgentMessage], options: CompactOptions, notes: &dyn I
     let mut dropped_messages = 0;
     if let Some(target) = target {
         if after as f64 > target {
-            if let Some((cut, dropped)) = drop_oldest(&next, target, overhead, ratio, notes) {
+            if let Some((cut, dropped)) = drop_oldest(&next, target, overhead, ratio, person_words, notes) {
                 next = cut;
                 dropped_messages = dropped;
                 after = estimate(&next);
@@ -261,9 +274,14 @@ pub fn compact(messages: &[AgentMessage], options: CompactOptions, notes: &dyn I
 }
 
 /// The budget is the target: for a history this loop will not send (the handoff).
-pub fn compact_to_budget(messages: &[AgentMessage], budget_tokens: u64, notes: &dyn ImageNotes) -> Compaction {
+pub fn compact_to_budget(
+    messages: &[AgentMessage],
+    budget_tokens: u64,
+    person_words: Option<&[PersonWord]>,
+    notes: &dyn ImageNotes,
+) -> Compaction {
     let window_tokens = Some(budget_tokens as f64 / COMPACT_TO);
-    compact(messages, CompactOptions { window_tokens, ..CompactOptions::default() }, notes)
+    compact_with_words(messages, CompactOptions { window_tokens, ..CompactOptions::default() }, person_words, notes)
 }
 
 /// Cuts from the second message up to an `assistant` boundary, keeping the
@@ -273,12 +291,25 @@ fn drop_oldest(
     target: f64,
     overhead: usize,
     ratio: f64,
+    person_words: Option<&[PersonWord]>,
     notes: &dyn ImageNotes,
 ) -> Option<(Vec<AgentMessage>, usize)> {
-    let head = messages.first()?;
+    let first = messages.first()?;
     if messages.len() <= KEEP_RECENT + 1 {
         return None;
     }
+    // With the record of who wrote what, the notice of an earlier cut is
+    // rewritten whole; without it, that notice is the only copy of its words.
+    let (head, before) = match person_words {
+        Some(_) => without_notice(first),
+        None => (first.clone(), 0),
+    };
+    // Kept notices share one budget, or each cut would add another to the head.
+    let budget = match person_words {
+        Some(_) => PERSON_WORDS_BUDGET,
+        None => PERSON_WORDS_BUDGET.saturating_sub(notice_chars(&head)),
+    };
+    let removed = |i: usize| words_in_history(messages.get(1..i).unwrap_or_default());
     let last_cut = messages.len() - KEEP_RECENT;
     // Weighed once: every candidate cut is a suffix of the same messages.
     let weights: Vec<(usize, u64)> = messages.iter().map(|m| (message_chars(m), message_image_tokens(m, notes))).collect();
@@ -295,24 +326,34 @@ fn drop_oldest(
         if messages.get(i).is_none_or(|m| m.role != ChatRole::Assistant) {
             continue;
         }
-        let dropped = i - 1;
-        let noticed = with_notice(head, dropped, &recent_user_words(messages.get(1..i).unwrap_or_default()));
+        best = Some(i);
+        // Weighed with every word quoted: at most what the kept request will carry.
+        let noticed = match person_words {
+            Some(words) => with_notice(&head, before + i - 1, words, budget),
+            None => with_notice(&head, before + i - 1, &removed(i), budget),
+        };
         let tokens = tokens_of(overhead + message_chars(&noticed) + suffix.0, head_images + suffix.1, ratio);
-        best = Some((noticed, i));
         if tokens as f64 <= target {
             break;
         }
     }
-    best.map(|(noticed, i)| {
-        let mut kept = vec![noticed];
-        kept.extend_from_slice(messages.get(i..).unwrap_or_default());
-        (kept, i - 1)
-    })
+    let i = best?;
+    let tail = messages.get(i..).unwrap_or_default();
+    let words = match person_words {
+        Some(words) => {
+            let kept: Vec<&AgentMessage> = std::iter::once(&head).chain(tail).collect();
+            words_not_in(words, &kept)
+        }
+        None => removed(i),
+    };
+    let mut kept = vec![with_notice(&head, before + i - 1, &words, budget)];
+    kept.extend_from_slice(tail);
+    Some((kept, i - 1))
 }
 
 /// The initial request with the notice appended.
-fn with_notice(head: &AgentMessage, dropped: usize, recent_user: &[String]) -> AgentMessage {
-    let notice = dropped_notice(dropped, recent_user);
+fn with_notice(head: &AgentMessage, dropped: usize, words: &[PersonWord], budget: usize) -> AgentMessage {
+    let notice = dropped_notice(dropped, words, budget);
     let content = match &head.content {
         Content::Text(text) => Content::Text(format!("{text}{notice}")),
         Content::Blocks(blocks) => {

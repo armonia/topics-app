@@ -167,6 +167,16 @@ describe("rekey — il primo turno compone lo scope prima che l'id esista", () =
     expect(getInlineSentState(KEY, s).get("template")).toBe("aaa");
   });
 
+  test("a known session replaced at the end of the turn takes nothing along", () => {
+    // `/clear` right after the answer: the new session never saw the context.
+    const before = inlineScope("uuid-1", 0);
+    markInlineSent(KEY, before, [{ slot: "template", hash: "aaa" }]);
+    for (const after of [inlineScope("uuid-2", 0), inlineScope(null, 0)]) {
+      rekeyInlineSent(KEY, before, after);
+      expect(getInlineSentState(KEY, after).size).toBe(0);
+    }
+  });
+
 });
 
 describe("capienza e reset", () => {
