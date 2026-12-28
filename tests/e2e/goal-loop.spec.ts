@@ -8,6 +8,7 @@ import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { VIDEO_ON } from "./video-evidence";
 import { openChatWork } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 
 hermetic(test);
 

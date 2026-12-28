@@ -5,6 +5,7 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { openChatWork, pickGoalAction } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state the previous specs left behind. See fixtures/hermetic.ts.
