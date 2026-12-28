@@ -20,7 +20,7 @@ pub use super::pr_checks::*;
 pub use super::pr_waits::*;
 pub use super::quarantine::{quarantine_alarms, quarantine_entries, Entry, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS};
 pub use super::rerun_ask::CiRerunAsk;
-pub use super::rollup::{commit_ci_green, judge_rollup, read_pr_checks_now, rerun_failed, PrChecksNow, Rollup};
+pub use super::rollup::{judge_rollup, read_pr_checks_now, rerun_failed, PrChecksNow, Rollup};
 pub use super::rows::*;
 pub use super::spawn::{argv, call, Capped, Spawn, Spawned, CALL_TIMEOUT_MS};
 pub use super::supersede::{card_tag, close_other_rounds, reusable_pull_request, supersede_earlier_rounds, supersede_previous_delivery, Round, Superseded};

@@ -39,7 +39,7 @@ use topics_server_core::{Caller, Ctx, Db, Role};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_prompt::service::PromptService;
-use topics_server_review::api::ci::{self as ci_api, commit_ci_green, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
+use topics_server_review::api::ci::{self as ci_api, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
 use topics_server_system_around::integrations::backlog_triage;
 use topics_server_tasks_api::own_changes_between;
@@ -709,9 +709,8 @@ impl cp::ReviewDesk for ReviewHost {
             if commit.is_empty() {
                 return false;
             }
-            let found = desk.clone();
-            let Ok(Some(found)) = tokio::task::spawn_blocking(move || found.delivery_ref(&task_id)).await else { return false };
-            commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
+            let asked = tokio::task::spawn_blocking(move || desk.delivery_ref(&task_id).is_some_and(|found| desk.commit_ci_green(&found.repo_path, &commit)));
+            asked.await.unwrap_or(false)
         })
     }
     fn conflict_for_person(&self, task_id: &str, decided_land: bool) -> bool {
@@ -983,7 +982,7 @@ impl ci::Integration for ReviewHost {
 /// `landing-path.ts`.
 const STALL_MINUTES: i64 = 60;
 
-/// `commit_ci_green` of review on the landing's runner.
+/// Review's `Spawn` on the landing's runner.
 pub(crate) struct RunnerSpawn(pub Arc<BoundedRunner>);
 
 impl Spawn for RunnerSpawn {

@@ -509,7 +509,6 @@ describe("the real port on fake gh and git", () => {
     tools.answer(...replies);
     const ts = await withFakes<any>(() =>
       method === "readPrChecksNow" ? reread.readPrChecksNow(args[0] as string, args[1] as string)
-        : method === "commitCiGreen" ? import("../../../server/services/commit-ci-green").then((m) => m.commitCiGreen(args[0] as string, args[1] as string))
           : (port as any)[method](...args));
     tools.reset();
     const rust = await (how.driver ?? driver).call("port", { method, args, home: process.cwd() });
@@ -564,8 +563,6 @@ describe("the real port on fake gh and git", () => {
     await sweep("readPrChecksNow", [w, "topics/card"], [
       JSON.stringify({ headRefOid: SHA, statusCheckRollup: [{ name: "a", status: "COMPLETED", conclusion: "SUCCESS" }] }),
       JSON.stringify({ headRefOid: SHA, statusCheckRollup: [{ context: "ci", state: "FAILURE" }] }), JSON.stringify({ statusCheckRollup: null }), "x"].map(one));
-    await sweep("commitCiGreen", [w, SHA], ["completed:success\n", "completed:failure\n", ""].map(one));
-    await both("commitCiGreen", ["", SHA], [{}]);
   }, 300_000);
 
   test("runs, jobs and branchRuns: ETag kept, 304, errors, bodies without the list", async () => {

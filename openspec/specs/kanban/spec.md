@@ -4195,6 +4195,12 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL entrare in `review` senza chiedere un posto
 - **AND** una CI verde su un altro commit SHALL NOT valere
 
+#### Scenario: il verde vuole anche i test Rust
+- **GIVEN** un commit consegnato con `ci.yml` verde e una run «Rust server»
+- **THEN** il verde SHALL valere solo se anche quella è conclusa bene
+- **AND** annullata SHALL NOT dare esito e SHALL essere rilanciata una volta, rossa SHALL essere rossa coi suoi job, in corso SHALL essere in corso
+- **AND** un commit senza run «Rust server» SHALL restare giudicato da `ci.yml`
+
 #### Scenario: CI rossa per colpa della card
 - **GIVEN** una consegna di nodo il cui commit ha la CI rossa, non ereditata da main
 - **THEN** la card SHALL tornare all'agente col nome del controllo, contando nei rimandi
