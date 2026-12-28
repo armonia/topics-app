@@ -16,6 +16,7 @@ const CLEAN: ReviewFacts = {
 };
 const agentAsks: AutoLandComment = { author: "agent", content: "```question\nKeep the old name?\n- yes\n- no\n```", createdAt: AT };
 const personWrote: AutoLandComment = { author: "user", content: "wait", createdAt: "2026-03-01T11:00:00.000Z" };
+const ownedBy = (step: "approval" | "review") => ({ work: "ai", review: "ai", approval: "ai", conflict: "ai", [step]: "person" } as const);
 const unreviewed = { checks: [{ cmd: "lint", ok: true }] };
 
 type Case = [name: string, card: Partial<ReviewFacts>, expected: string, board?: Partial<AutoLandBoard>, thread?: AutoLandComment[]];
@@ -52,13 +53,13 @@ const CASES: Case[] = [
   ["board merge off", {}, "you approve", { autoMerge: false }],
   ["board declares no bar", { checksState: null, checks: null }, "you approve", { declaredChecks: 0 }],
   ["card's own intent is off", { autoMergeIntent: "no" }, "you approve"],
-  ["approval is a person's", { owners: { approval: "person" } }, "you approve"],
+  ["approval is a person's", { owners: ownedBy("approval") }, "you approve"],
   ["approval after verdict, verdict pending", { ...unreviewed, autoMergeIntent: "ai_ask", reviewerComes: true }, "moving review"],
   ["approval after verdict, verdict in", { autoMergeIntent: "ai_ask" }, "you approve"],
-  ["review is a person's", { owners: { review: "person" } }, "you review_yours"],
+  ["review is a person's", { owners: ownedBy("review") }, "you review_yours"],
   ["visible work", { labels: [{ label: "visibile" }] }, "you look"],
   ["no delivery", { deliveryBranch: null, deliveryCommit: null }, "you approve"],
-  ["already approved, land on its way", { approved: true, owners: { approval: "person" } }, "moving approved"],
+  ["already approved, land on its way", { approved: true, owners: ownedBy("approval") }, "moving approved"],
 ];
 
 const boardOf = (over?: Partial<AutoLandBoard>): AutoLandBoard => ({ ...BOARD, ...over });

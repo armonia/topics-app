@@ -44,7 +44,7 @@
 import { autoLandedNote } from "../../shared/person-copy";
 import { createLandStall, type StallRound } from "./land-stall";
 import type { PersonPath } from "../../shared/workflow";
-import { autoLandVerdict, personSpokeSinceReview, sameCommit, STALE_CHECKS_REASON, type AutoLandBoard, type AutoLandCard, type AutoLandComment } from "../../shared/land-stops";
+import { autoLandVerdict, sameCommit, STALE_CHECKS_REASON, type AutoLandBoard, type AutoLandCard, type AutoLandComment, type AutoLandVerdict } from "../../shared/land-stops";
 export { autoLandVerdict, personSpokeSinceReview, sameCommit, STALE_CHECKS_REASON, SCHEDULED_REVIEW_PREFIX, scheduledReviewCmd, type AutoLandBoard, type AutoLandCard, type AutoLandComment } from "../../shared/land-stops";
 
 /**
