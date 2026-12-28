@@ -1,4 +1,3 @@
-import '../../lib/i18n-perf-words';
 import { useEffect, useMemo } from 'react';
 import { Gauge } from 'lucide-react';
 import { useT } from '@/hooks/useT';

@@ -1,4 +1,3 @@
-import '../../lib/i18n-people-words';
 import { useCallback, useEffect, useState } from 'react';
 import { User, UserRound, Pencil, Plus, X, Trash2, Lock } from 'lucide-react';
 import { useT } from '../../hooks/useT';

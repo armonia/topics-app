@@ -19,7 +19,6 @@
  * @covers I18N-02
  */
 import { describe, it, expect } from 'bun:test';
-import './i18n-perf-words';
 import { t, missingKeys } from './i18n';
 
 /**

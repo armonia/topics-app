@@ -7,10 +7,7 @@ import BOARD_TOOLS_IT from './i18n-board-it';
 import CODE_IT from './i18n-code-it';
 import FIRST_RUN_IT from './i18n-first-run-it';
 import MODALS_IT from './i18n-modals-it';
-import PEOPLE_IT from './i18n-people-it';
-import PERF_IT from './i18n-perf-it';
 import SETTINGS_IT from './i18n-settings-it';
-import SHARE_IT from './i18n-share-it';
 
 /**
  * Words that left the entry travel with the modules that say them. One module
@@ -20,8 +17,7 @@ import SHARE_IT from './i18n-share-it';
  * @covers I18N-01
  */
 const SRC = join(import.meta.dir, '..');
-const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT,
-  modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT };
+const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, modals: MODALS_IT };
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

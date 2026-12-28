@@ -1,4 +1,3 @@
-import '../../lib/i18n-share-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { componiLink } from '../../../../shared/relay-crypto';
 import { Share2, X, UserPlus, Globe, Copy, Check, Link2 } from 'lucide-react';

@@ -1,4 +1,3 @@
-import '../../lib/i18n-people-words';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { appSettingsApi, profileApi, type AppBehaviorSettings, type ProfileStats } from '../../lib/api';

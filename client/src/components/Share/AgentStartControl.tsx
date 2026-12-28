@@ -1,4 +1,3 @@
-import '../../lib/i18n-share-words';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bot, Clock3, Monitor, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';

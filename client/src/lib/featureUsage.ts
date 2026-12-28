@@ -14,7 +14,6 @@
  * cresce col numero di cose misurate — applicata a una superficie nuova.
  */
 
-import './i18n-perf-words';
 import type { VocePeso } from './featureWeight';
 
 /** Le sessioni terminale come le riporta la flotta. */
