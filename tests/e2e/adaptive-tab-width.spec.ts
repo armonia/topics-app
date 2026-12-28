@@ -5,11 +5,12 @@
  * @covers LAYOUT-TABS-02
  */
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpDir, initGitRepo, removeTmpDir } from "./helpers/file-project";
-import { E2E_BASE } from "./helpers/test-server";
-import { boardIdForPath } from "../../client/src/lib/board";
+import { E2E_BASE, E2E_DATA_DIR, E2E_HOME } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -42,13 +43,21 @@ test.afterAll(async ({ request }) => {
   removeTmpDir(dir);
 });
 
-/** The app bar with these tabs, the first chat in front. */
+/**
+ * The app bar with these tabs, the first chat in front. A tab reads nothing by
+ * itself, so each project's window is opened once first: that is what knows its
+ * git state and its processes.
+ */
 async function open(page: Page, ids: string[]) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await resetPaneStore(page.request, ids);
   await page.goto("/");
   const bar = page.getByTestId("panel-tab-bar").first();
   await expect(bar.locator("[data-pane-id]")).toHaveCount(ids.length, { timeout: 15_000 });
+  for (const id of ids.filter((i) => i.startsWith("project:"))) {
+    await bar.locator(`[data-pane-id="${id}"]`).getByTestId("pane-tab-label").click();
+    await expect(page.getByTestId("project-sidebar-git-section").filter({ visible: true })).toBeVisible({ timeout: 15_000 });
+  }
   await bar.locator(`[data-pane-id="${chats[0]}"]`).click();
   return bar;
 }
@@ -87,21 +96,43 @@ test("the project numbers show with two tabs and not with twelve", async ({ page
   await expect(twelve.getByTestId("tab-project-numbers")).toHaveCount(0);
 });
 
+/**
+ * One point of a weekly quota risen three hours ago, and one call of this
+ * project in that same hour: the server's own count gives the project 1%.
+ */
+function seedOnePointOfQuota(): () => void {
+  const HOUR = 3_600_000;
+  const hour = Math.floor(Date.now() / HOUR) * HOUR - 3 * HOUR;
+  const history = join(E2E_HOME, ".topics", "usage-history");
+  mkdirSync(history, { recursive: true });
+  writeFileSync(join(history, "history.jsonl"), [10, 11]
+    .map((pct, i) => JSON.stringify({ t: hour / 1000 + 1 + i, s: { "claude|e2e-account|7d": pct } }))
+    .join("\n") + "\n");
+  const db = join(E2E_DATA_DIR, "topics.db");
+  execFileSync("sqlite3", [db, `INSERT INTO usage_records (timestamp, session_key, model, input_tokens, output_tokens, total_tokens, cost_usd, purpose, provider, measured, project_path)
+    VALUES (${hour + 1_500}, 'e2e-tabs-quota', 'claude-opus-5-5', 0, 1000, 1000, 0, 'e2e-seed', 'claude', 1, '${dir.replace(/'/g, "''")}');`]);
+  return () => {
+    execFileSync("sqlite3", [db, "DELETE FROM usage_records WHERE session_key = 'e2e-tabs-quota';"]);
+    rmSync(join(history, "history.jsonl"), { force: true });
+  };
+}
+
 test("all four numbers sit beside a whole name, each with its hover text", async ({ page, request }) => {
+  // The server shares one quota reading for a minute.
+  test.setTimeout(180_000);
+  const clearQuota = seedOnePointOfQuota();
+  const limited = await request.post(`${E2E_BASE}/api/projects/quota-limit`, { data: { path: dir, limit: 30, unit: "pct" }, ignoreHTTPSErrors: true });
+  expect(limited.ok()).toBe(true);
+  await expect.poll(async () => {
+    const { projects } = await (await request.get(`${E2E_BASE}/api/usage/projects/quota`, { ignoreHTTPSErrors: true })).json();
+    return projects.find((p: { projectPath: string | null }) => p.projectPath === dir)?.measured24h;
+  }, { timeout: 100_000, intervals: [2_000, 5_000] }).toBe(1);
   const started = await request.post(`${E2E_BASE}/api/scripts/run`, {
     data: { projectPath: dir, scriptName: "dev" },
     ignoreHTTPSErrors: true,
   });
   expect(started.ok()).toBe(true);
   const { processId } = await started.json();
-  // Only the budget is stubbed: real points need a quota history on the machine.
-  await page.route("**/api/usage/projects/quota", (route) => route.fulfill({
-    json: {
-      quotaHistory: true,
-      cachedAt: new Date().toISOString(),
-      projects: [{ projectId: boardIdForPath(dir), projectPath: dir, points24h: 1, measured24h: 1, limit: 30, limitValue: 30, limitUnit: "pct", surfaces: {}, topChats: [] }],
-    },
-  }));
   try {
     const bar = await open(page, [chats[0]!, project]);
     const tab = bar.locator(`[data-pane-id="${project}"]`);
@@ -114,6 +145,7 @@ test("all four numbers sit beside a whole name, each with its hover text", async
       await expect(number).toBeVisible({ timeout: 20_000 });
       await expect(number).toHaveAttribute("title", /1/);
     }
+    await page.screenshot({ path: `${SHOTS}/tabs-numbers-1440.jpg`, quality: 70 });
     await expect(tab.getByTestId("tab-project-number-budget")).toHaveText("1%/30%");
     // The name is whole to the fraction of a pixel: a third short already draws the dots.
     await expect.poll(() => tab.getByTestId("pane-tab-label").evaluate((label) => {
@@ -123,6 +155,7 @@ test("all four numbers sit beside a whole name, each with its hover text", async
     })).toBeLessThanOrEqual(0.05);
   } finally {
     await request.post(`${E2E_BASE}/api/scripts/${processId}/stop`, { ignoreHTTPSErrors: true });
+    clearQuota();
   }
 });
 
@@ -145,7 +178,13 @@ test("a name too long for the widest tab takes no numbers", async ({ page }) => 
 });
 
 test("screenshots at four widths, light and dark", async ({ page }) => {
-  await open(page, [...chats.slice(0, 3), project]);
+  const bar = await open(page, [...chats.slice(0, 3), project]);
+  // At 768 the strip is short: the long names give the room, the short ones stay whole.
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect.poll(() => bar.getByTestId("pane-tab-label").evaluateAll((labels) =>
+    labels.filter((l) => ["Ok", "Revisione prezzi"].includes(l.textContent ?? "") && l.scrollWidth > l.clientWidth + 1)
+      .map((l) => l.textContent),
+  )).toEqual([]);
   for (const width of [375, 768, 1440, 3440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ["light", "dark"] as const) {
