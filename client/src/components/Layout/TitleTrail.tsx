@@ -11,7 +11,7 @@ import { Fragment, useMemo } from 'react';
 import type { Pane } from '../../types';
 import { useTopics, useWorkspaceProjects } from '../../contexts/TopicsContext';
 import { chatAncestors, chatSiblings } from '../../lib/titleTrail';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { createPaneId, isTaskWorkspacePath } from '../../state/pane/adapters';
 import { TAB_LABEL_TYPE, TAB_BUTTON_H, ROW_PX } from '../../lib/selectionStyles';
 import { BreadcrumbSegment, BreadcrumbSeparator, LevelChoices, type LevelMenu } from '../Shared/BreadcrumbTrail';
@@ -46,6 +46,7 @@ function ChatChoices({ topicId, close }: { topicId: string; close: () => void })
 export function ProjectChoices({ projectPath, close }: { projectPath: string; close: () => void }) {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
+  useProjectNames();
   const used = Object.values(topics).flatMap((t) => (t.projectPath && !t.archived && !isTaskWorkspacePath(t.projectPath) ? [projectRootOf(t.projectPath)] : []));
   const paths = [...new Set([projectPath, ...workspace, ...used])];
   return (
