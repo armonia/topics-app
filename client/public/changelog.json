@@ -1,9 +1,51 @@
 [
   {
-    "version": "2.5.176",
+    "version": "2.5.177",
     "date": "2026-12-27",
     "sections": {
       "new": [],
+      "fixes": [
+        {
+          "it": "the owner's choice to do without the key holds, as with Bun (#6075)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "the letter after ⌘T is in the new field, always (#6067)",
+          "en": "",
+          "scope": "newtab",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Agents, Automations and Usage tell reading, failed and empty apart (#6027)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the test of a server that hangs fits its limit on a loaded node (#6091)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "the Rust server on main, switched off (#6053)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ],
       "fixes": [
         {
           "it": "the on-screen keyboard never covers the field you type in (#6029)",
@@ -13,7 +55,31 @@
         }
       ],
       "perf": [],
-      "internal": []
+      "internal": [
+        {
+          "it": "⌘K: no focus ring around its only field (#6026)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "eleven approved changes land together, after the Rust server (#6066)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-197ed276-ee42 (card 197ed276) (#6068)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5d46ee3e-f8c4-9uia4g (card 5d46ee3e) (#6069)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
     }
   },
   {

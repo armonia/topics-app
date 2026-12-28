@@ -124,9 +124,9 @@ test.describe.serial("Cross-window topic + message sync", () => {
       // if collapsed, THEN click the seed topic to bring the project pane in view.
       const projectName = projectPath.split("/").pop()!;
       await expect(
-        pageB.getByRole("button", { name: `${projectName} project` }).first(),
+        pageB.getByRole("button", { name: `Progetto ${projectName}` }).first(),
       ).toBeVisible({ timeout: 10000 });
-      const expandProject = pageB.getByRole("button", { name: `Expand ${projectName}` }).first();
+      const expandProject = pageB.getByRole("button", { name: `Espandi ${projectName}` }).first();
       if (await expandProject.isVisible().catch(() => false)) {
         await expandProject.click();
       }

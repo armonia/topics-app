@@ -10,7 +10,7 @@ const draw = (at: number | null, stale = false) => renderToStaticMarkup(createEl
 describe('how fresh the numbers are', () => {
   test('just read, read a while ago', () => {
     expect(draw(Date.now())).toContain('aggiornato ora');
-    expect(draw(Date.now() - 3 * 60_000 - 5_000)).toContain('aggiornato 3m fa');
+    expect(draw(Date.now() - 3 * 60_000 - 5_000)).toContain('aggiornato 3 min fa');
   });
   test('no reading yet has no age; one that never came is said', () => {
     expect(draw(null)).toContain('Lettura in corso');
@@ -18,7 +18,7 @@ describe('how fresh the numbers are', () => {
   });
   test('stopped is written, not only coloured', () => {
     const html = draw(Date.now() - 3 * 60_000 - 5_000, true);
-    expect(html).toContain('fermo · aggiornato 3m fa');
+    expect(html).toContain('fermo · aggiornato 3 min fa');
     expect(html).toContain('data-freshness="stale"');
   });
 });

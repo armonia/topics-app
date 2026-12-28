@@ -11,7 +11,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskAgents, TaskUsage } from './TaskUsage';
+import { TaskAgents, TaskWeight } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
 import { machineLabel } from '../../state/machinesStore';
@@ -485,7 +485,7 @@ detailsOpen && task ? (
         </section>
       )}
       <TaskAgents task={task} />
-      <TaskUsage task={task} />
+      <TaskWeight key={task.id} task={task} />
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
         labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen} modelTrigger={modelTrigger}
