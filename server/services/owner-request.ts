@@ -159,6 +159,21 @@ export interface ArchiveGate {
   record(taskId: string): void;
 }
 
+/** The gate itself, without the exemption: every card going down must quote its owner's words in `note`. */
+export function assertArchiveQuote(
+  db: Database, taskId: string, { withChildren, note }: { withChildren: boolean; note: string },
+): void {
+  const text = note.trim();
+  for (const id of unfinishedCardsGoingDown(db, taskId, withChildren)) {
+    const words = ownerWordsOf(db, id);
+    if (!words.length || quotesOneOf(text, words)) continue;
+    const example = exampleFrom(words);
+    throw new TaskServiceError("archive_needs_owner_quote", example
+      ? `card ${id} comes from a request of the owner and has no delivery: archiving it needs a note that quotes their words. Send the request again with the note, as JSON body {"note": "..."} or as ?note=, saying why the card goes and quoting between «...» at least ${MIN_QUOTED_WORDS} words in a row of what they asked, for example: «${example}».`
+      : `card ${id} comes from a request of the owner, has no delivery, and their words are too few to quote (at least ${MIN_QUOTED_WORDS} in a row): deliver it, or leave it to the owner to archive from the app.`);
+  }
+}
+
 /** One request that archives: who sends it, why the turn stops, and the note it carries. */
 export function archiveGate(
   req: Request, db: Database, svc: Pick<TaskService, "addComment">,
@@ -170,14 +185,7 @@ export function archiveGate(
   return {
     check(taskId, opts) {
       if (exempt) return;
-      for (const id of unfinishedCardsGoingDown(db, taskId, opts?.withChildren === true)) {
-        const words = ownerWordsOf(db, id);
-        if (!words.length || quotesOneOf(text, words)) continue;
-        const example = exampleFrom(words);
-        throw new TaskServiceError("archive_needs_owner_quote", example
-          ? `card ${id} comes from a request of the owner and has no delivery: archiving it needs a note that quotes their words. Send the request again with the note, as JSON body {"note": "..."} or as ?note=, saying why the card goes and quoting between «...» at least ${MIN_QUOTED_WORDS} words in a row of what they asked, for example: «${example}».`
-          : `card ${id} comes from a request of the owner, has no delivery, and their words are too few to quote (at least ${MIN_QUOTED_WORDS} in a row): deliver it, or leave it to the owner to archive from the app.`);
-      }
+      assertArchiveQuote(db, taskId, { withChildren: opts?.withChildren === true, note: text });
     },
     record(taskId) {
       if (text) svc.addComment({ taskId, author: signer, content: text });
