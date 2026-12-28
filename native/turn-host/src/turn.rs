@@ -41,7 +41,7 @@ pub enum Control {
     Steer(Value),
     /// The swap freezer stopped the command with this pid: hold its deadline.
     Freeze(u64),
-    Thaw(u64, u64),
+    Thaw(u64, u64, String),
 }
 
 /// The journal sink of one turn: gets each event whole.
@@ -89,9 +89,9 @@ impl Ctl {
                     let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
                 }
             }
-            Control::Thaw(pid, ms) => {
+            Control::Thaw(pid, ms, brake) => {
                 if let Some(tx) = &self.cmd_tx {
-                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms));
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms, brake));
                 }
             }
         }

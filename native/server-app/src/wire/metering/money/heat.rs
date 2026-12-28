@@ -8,6 +8,7 @@
 //! are paused too) are listed by folder in `<state>/machine-heat.json`:
 //! `{ "pauseFirst": ["/path/to/project"] }`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -29,6 +30,7 @@ use topics_server_metering::machine::heat::{
     agent_processes, heat_signal_it, heat_targets, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
     HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, TargetsInput,
 };
+use topics_server_metering::machine::fleet::FleetTable;
 use topics_server_metering::machine::ports::GovernorHost;
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_shared::server::atomic_write::write_file_atomic;
@@ -89,12 +91,28 @@ impl Sensors {
     }
 }
 
+/// The person's own shells, remembered for as long as the server runs: the
+/// ladder never touches them and the round for stopped orphans never closes them.
+#[derive(Default)]
+struct Shells(Mutex<PersonalShells>);
+
+/// Looks at the terminals open now and answers with every shell seen so far.
+pub(in crate::wire) fn see_personal_shells(app: &App) -> HashSet<String> {
+    let Some(shells) = app.services.find::<Shells>() else { return HashSet::new() };
+    let Some(terminals) = app.services.find::<Terminals>() else { return lock(&shells.0).see(&[], &[]).clone() };
+    let port: &dyn TerminalPort = &*terminals;
+    let id = |v: &Value, name: &str| v[name].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let open: Vec<(String, bool)> = port.owners().iter().filter_map(|t| Some((id(t, "id")?, id(t, "parentSessionKey").is_some()))).collect();
+    let agents: Vec<String> = terminals.agent_cli_pids().iter().filter_map(|p| id(p, "sessionId")).collect();
+    let seen = lock(&shells.0).see(&open, &agents).clone();
+    seen
+}
+
 struct Host {
     app: Weak<App>,
     levers: Governed,
     state_dir: PathBuf,
     sensors: Mutex<Sensors>,
-    shells: Mutex<PersonalShells>,
     /// The last table read and the agents' processes in it.
     table: Mutex<(Vec<HeatRow>, Vec<HeatProcess>)>,
 }
@@ -106,18 +124,8 @@ impl Host {
             levers: Governed::new(app),
             state_dir: dirs::state_dir(&app.root),
             sensors: Mutex::default(),
-            shells: Mutex::default(),
             table: Mutex::default(),
         }
-    }
-
-    fn see_shells(&self, app: &App) {
-        let Some(terminals) = app.services.find::<Terminals>() else { return };
-        let port: &dyn TerminalPort = &*terminals;
-        let id = |v: &Value, name: &str| v[name].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-        let open: Vec<(String, bool)> = port.owners().iter().filter_map(|t| Some((id(t, "id")?, id(t, "parentSessionKey").is_some()))).collect();
-        let agents: Vec<String> = terminals.agent_cli_pids().iter().filter_map(|p| id(p, "sessionId")).collect();
-        lock(&self.shells).see(&open, &agents);
     }
 
     fn hobbies(&self) -> Vec<String> {
@@ -181,8 +189,14 @@ impl Host {
     }
 }
 
+/// The fleet's table as the brakes weigh it: each process with its CPU since the previous reading.
+pub(super) fn heat_rows(table: &FleetTable) -> Vec<HeatRow> {
+    let cpu = |pid: i64| table.instant_cpu.get(&pid).copied().unwrap_or(0.0);
+    table.rows.iter().map(|r| HeatRow { pid: r.pid, ppid: r.ppid, command: r.command.clone(), cpu_pct: cpu(r.pid) }).collect()
+}
+
 /// The command this user routes work elsewhere with; empty when none is set.
-fn offload_command() -> String {
+pub(super) fn offload_command() -> String {
     let raw = read_json(&dirs::topics_home().join("offload-guard.json"));
     raw.map(|raw| parse_offload_guard_config(&raw).offload_command).unwrap_or_default()
 }
@@ -213,14 +227,12 @@ impl HeatHost for Host {
     fn processes(&self) -> Vec<HeatProcess> {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
         let Some(table) = app.services.find::<Fleet>().and_then(|fleet| fleet.last_table()) else { return Vec::new() };
-        let cpu = |pid: i64| table.instant_cpu.get(&pid).copied().unwrap_or(0.0);
-        let rows: Vec<HeatRow> =
-            table.rows.iter().map(|r| HeatRow { pid: r.pid, ppid: r.ppid, command: r.command.clone(), cpu_pct: cpu(r.pid) }).collect();
+        let rows = heat_rows(&table);
         let owners = HeatOwners {
             server_pid: i64::from(std::process::id()),
             sessions: Self::session_pids(&app),
             roots: self.roots(&app),
-            personal: lock(&self.shells).see(&[], &[]).clone(),
+            personal: app.services.find::<Shells>().map(|shells| lock(&shells.0).see(&[], &[]).clone()).unwrap_or_default(),
         };
         let processes = agent_processes(&rows, &owners);
         *lock(&self.table) = (rows, processes.clone());
@@ -249,7 +261,7 @@ impl HeatHost for Host {
     /// must be seen while it is still open.
     fn enabled(&self) -> bool {
         let Some(app) = self.app.upgrade() else { return false };
-        self.see_shells(&app);
+        see_personal_shells(&app);
         let set = app.ctx.db.read_blocking(|db| db.query_row("SELECT heat_control_enabled FROM app_settings WHERE id = 1", [], |r| r.get::<_, Option<i64>>(0)));
         set.ok().flatten().is_none_or(|on| on == 1)
     }
@@ -283,9 +295,9 @@ impl HeatHost for Host {
     fn resume(&self, job: &PausableJob) -> Result<(), String> {
         let run = &job.run;
         signal_process_tree(run.pid, Signal::Continue, &Descendants);
-        let released = self.levers.with_ledger(|ledger| ledger.release(&format!("heat:{}", run.id)));
+        let released = self.levers.thaw_recorded(&format!("heat:{}", run.id));
         if let Some(hook) = &run.on_thaw {
-            hook();
+            hook("heat");
         }
         if let Some(task) = &run.task_id {
             self.levers.work_thawed(task, run.pid);
@@ -442,6 +454,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub(super) fn install(app: &Arc<App>) {
+    // Kept with the ladder off too: the orphan round asks for them.
+    app.services.put(Arc::new(Shells::default()));
     if std::env::var("TOPICS_HEAT").is_ok_and(|v| v.trim() == "0") || e2e() || quiet_skip("machine heat") {
         return;
     }

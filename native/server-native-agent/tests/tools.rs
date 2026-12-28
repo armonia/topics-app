@@ -170,7 +170,7 @@ async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         (held.lock().unwrap()[0].on_freeze)();
         tokio::time::sleep(Duration::from_millis(2000)).await;
-        (held.lock().unwrap()[0].on_thaw)(2000);
+        (held.lock().unwrap()[0].on_thaw)(2000, "heat");
     });
     // 3 s of deadline, 3.5 s of command: it survives only because 2 of them were frozen.
     // The room left is for a shell that takes a second to start, as on Windows.

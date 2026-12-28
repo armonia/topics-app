@@ -28,6 +28,8 @@ impl Signal {
 }
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
+/// Told which brake held the run: `"cpu"`, `"heat"` or `"memory"`.
+type ThawHook = Arc<dyn Fn(&'static str) + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct FreezableRun {
@@ -39,7 +41,7 @@ pub struct FreezableRun {
     pub tree_kb: Option<f64>,
     pub queued: bool,
     pub on_freeze: Option<Hook>,
-    pub on_thaw: Option<Hook>,
+    pub on_thaw: Option<ThawHook>,
 }
 
 /// In registration order.
@@ -198,7 +200,7 @@ impl BudgetGovernor {
         } else {
             self.host.release(id);
             if let Some(hook) = &run.on_thaw {
-                hook();
+                hook("cpu");
             }
             if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
                 self.host.work_thawed(task, run.pid);
@@ -232,11 +234,10 @@ impl BudgetGovernor {
         for run in list {
             upsert(&mut fresh, run);
         }
+        // A frozen one stays as it was stopped: its thaw hook knows since when.
         for id in &state.freeze.frozen {
             if let Some(known) = state.commands.iter().find(|r| r.id == *id) {
-                if !fresh.iter().any(|r| r.id == *id) {
-                    fresh.push(known.clone());
-                }
+                upsert(&mut fresh, known.clone());
             }
         }
         state.commands = fresh;

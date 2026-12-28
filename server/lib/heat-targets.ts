@@ -6,7 +6,7 @@
  * and everything below it, weighs nothing. Pure: table and lists come in, jobs
  * go out.
  */
-import { isRemoteLaunch, type HeatProcess, type HeatRow } from "./heat-jobs";
+import { launchedElsewhere, localCpuPct, treeOf, type HeatProcess, type HeatRow } from "./heat-jobs";
 import type { FreezableRun } from "../services/budget-governor";
 
 export interface HeatTarget {
@@ -18,16 +18,6 @@ export interface HeatTarget {
   hobby: boolean;
   /** What is stopped and continued. */
   run: FreezableRun;
-}
-
-/** A pid and everything below it. */
-function treeOf(rows: readonly HeatRow[], root: number): Set<number> {
-  const tree = new Set([root]);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const r of rows) if (tree.has(r.ppid) && !tree.has(r.pid)) { tree.add(r.pid); grew = true; }
-  }
-  return tree;
 }
 
 export async function heatTargets(input: {
@@ -48,10 +38,7 @@ export async function heatTargets(input: {
   const { rows, processes, hobbies } = input;
   const out: HeatTarget[] = [];
   const covered = new Set<number>();
-  const elsewhere = new Set<number>();
-  for (const r of rows) {
-    if (!elsewhere.has(r.pid) && isRemoteLaunch(r.command, input.launcher)) for (const pid of treeOf(rows, r.pid)) elsewhere.add(pid);
-  }
+  const elsewhere = launchedElsewhere(rows, input.launcher);
 
   function jobOf(run: FreezableRun): HeatTarget | null {
     const tree = treeOf(rows, run.pid);
@@ -65,7 +52,7 @@ export async function heatTargets(input: {
       name: heaviest.name,
       project: root ? root.split("/").pop()! : null,
       sessionKey: heaviest.sessionKey,
-      cpuPct: inside.reduce((n, p) => (elsewhere.has(p.pid) ? n : n + p.cpuPct), 0),
+      cpuPct: localCpuPct(rows, tree, elsewhere),
       hobby: inside.some((p) => hobbies.some((h) => p.command.includes(`${h}/`))),
       run,
     };

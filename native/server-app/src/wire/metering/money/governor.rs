@@ -11,8 +11,9 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, js};
 use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
-use topics_server_metering::api::{signal_process_tree, Fleet, Signal};
+use topics_server_metering::api::{signal_process_tree, BudgetGovernor, Fleet, Signal};
 use topics_server_metering::machine::governor::FreezableRun;
+use topics_server_metering::machine::heat::weighing_commands;
 use topics_server_metering::machine::ports::{GovernorHost, ProcessTree, QuotaHost};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_agent_runtime};
 use topics_server_system_around::processes::probes::capture_with_deadline;
@@ -20,6 +21,7 @@ use topics_server_tasks::ports::StatusPorts;
 use topics_server_tasks::AddCommentArgs;
 use topics_server_worktrees::api::{worktree_cargo_target, CargoRoots};
 
+use super::heat::{heat_rows, offload_command};
 use super::host::{topic_key_matches_sql, worktrees_root};
 use super::machine::Descendants;
 use crate::wire::system_around::SwapLedger;
@@ -157,6 +159,11 @@ impl Governed {
         Ok(ledger.with(&app, step))
     }
 
+    /// Continues what was written down for a tree, then forgets it.
+    pub(super) fn thaw_recorded(&self, tree_id: &str) -> Result<(), String> {
+        self.with_ledger(|ledger| ledger.thaw_tree(tree_id, start_times, continue_pid))
+    }
+
     /// Writes a tree to the freezer's ledger before it is stopped: a boot
     /// continues what is left in it.
     pub(super) fn record_tree(&self, tree_id: String, pid: i32) -> Result<(), String> {
@@ -178,6 +185,21 @@ impl Governed {
             ledger.add_batch(&tree_id, &batch)
         })?
     }
+}
+
+/// SIGCONT to a pid, or to a group when negative.
+fn continue_pid(pid: i64) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        // 0, 1 and -1 would reach a whole group or init.
+        let Some(pid) = i32::try_from(pid).ok().filter(|p| p.unsigned_abs() > 1) else { return Err("refused".into()) };
+        // SAFETY: a signal to a positive pid or to a group; a dead one is an error.
+        if unsafe { libc::kill(pid, libc::SIGCONT) } == 0 {
+            return Ok(());
+        }
+    }
+    let _ = pid;
+    Err("gone".into())
 }
 
 /// `readStartTimes`: `ps -o lstart=` of each pid.
@@ -259,9 +281,15 @@ impl GovernorHost for Governed {
         }
     }
 
+    /// Only the commands that load this computer: a wait or a launch elsewhere
+    /// is never stopped, the rule of the heat ladder.
     fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
-        let freezer = self.app.upgrade()?.services.find::<Freezer>()?;
-        Some(Ok(freezer.agent_commands()))
+        let app = self.app.upgrade()?;
+        let commands = app.services.find::<Freezer>()?.agent_commands();
+        // Without a table nothing can be weighed: the governor keeps its last list.
+        let Some(table) = app.services.find::<Fleet>().and_then(|fleet| fleet.last_table()) else { return Some(Err("no process table yet".into())) };
+        let stopped = app.services.find::<BudgetGovernor>().map(|governor| governor.frozen_ids()).unwrap_or_default();
+        Some(Ok(weighing_commands(commands, &heat_rows(&table), &offload_command(), &stopped)))
     }
 
     fn record(&self, id: &str, pid: i32) -> Result<(), String> {
@@ -281,7 +309,7 @@ impl GovernorHost for Governed {
     }
 
     fn release(&self, id: &str) {
-        if let Err(error) = self.with_ledger(|ledger| ledger.release(&format!("governor:{id}"))) {
+        if let Err(error) = self.thaw_recorded(&format!("governor:{id}")) {
             eprintln!("[budget] ledger not released: {error}");
         }
     }
