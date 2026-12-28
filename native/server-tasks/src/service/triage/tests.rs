@@ -147,8 +147,8 @@ fn a_new_board_proposes_everything_and_a_person_overrides() {
     assert_eq!((modes.dependency, modes.duplicate, modes.version), (Mode::Apply, Mode::Off, Mode::Propose));
     let with = with_version();
     let modes = TaskService::new(&with, &ports).triage_modes("p").unwrap();
-    assert_eq!([modes.version, modes.branch, modes.dependency, modes.duplicate], [Mode::Apply; 4]);
-    assert_eq!([modes.new_version, modes.close_version, modes.move_date], [Mode::Propose; 3]);
+    assert_eq!([modes.version, modes.branch, modes.dependency], [Mode::Apply; 3]);
+    assert_eq!([modes.duplicate, modes.new_version, modes.close_version, modes.move_date], [Mode::Propose; 4]);
 }
 
 #[test]
@@ -171,8 +171,19 @@ fn a_card_stopped_for_a_written_reason_is_placed_but_never_moved() {
 }
 
 #[test]
+fn a_duplicate_is_only_proposed_until_a_person_says_otherwise() {
+    let db = with_version();
+    add(&db, "twin", "backlog");
+    sql(&db, "UPDATE tasks SET created_at = '2026-12-23T09:00:00.000Z' WHERE id = 'twin'");
+    let made = round(&db, json!([{ "id": "twin", "duplicateOf": card("seed") }]));
+    assert_eq!(of(&made, "duplicate").state, "proposed");
+    assert_eq!(column(&db, "twin", "archived").as_deref(), Some("0"));
+}
+
+#[test]
 fn a_dependency_and_a_duplicate_are_applied_and_undone() {
     let db = with_version();
+    set_modes(&db, json!({ "duplicate": "apply" }));
     add(&db, "later", "backlog");
     add(&db, "twin", "backlog");
     sql(&db, "UPDATE tasks SET created_at = '2026-12-23T09:00:00.000Z' WHERE id = 'twin'");

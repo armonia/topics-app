@@ -32,7 +32,8 @@ export type TriageMode = "apply" | "propose" | "off";
 
 /**
  * A board with no open version proposes everything. A board with one applies
- * version, branch, dependency and duplicate and proposes the other three.
+ * version, branch and dependency and proposes the other four: a duplicate is
+ * archived only where a person chose it, since it may be what they just asked.
  */
 export interface TriageModes {
   version: TriageMode;
