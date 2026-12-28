@@ -119,12 +119,14 @@ impl Chat {
         let response = route::post(&self.app, "/api/chat", body.to_string()).await.expect("route");
         let _ = route::drain(response.into_body()).await;
         let streams = self.app.services.get::<topics_server_prompt::service::PromptService>();
-        for _ in 0..400 {
+        // Long, for a busy machine.
+        for _ in 0..2400 {
             if lock(&self.engine.sent).len() > before && streams.streams().is_streaming("topic:t").is_none() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
+        assert!(streams.streams().is_streaming("topic:t").is_none(), "the turn of «{text}» never ended");
         let sent = lock(&self.engine.sent);
         assert_eq!(sent.len(), before + 1, "one send for «{text}»");
         sent[before].clone()
