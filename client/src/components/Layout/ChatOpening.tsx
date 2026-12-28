@@ -2,16 +2,19 @@
  * A chat whose code is still on its way (TOPIC-FIRST-01): the skeleton the
  * transcript itself starts with, in the same place, so a slow start never shows
  * an empty pane. A chat known to be empty opens on its centred composer, and
- * bubbles before that would announce messages that are not there.
+ * bubbles before that would announce messages that are not there. A chat born
+ * from a question typed in the new tab has its message in its first frame
+ * (NEWTAB-ARC-05): bubbles would flash between the field and the question.
  */
 import { SkeletonChatMessages } from '../Shared/Skeleton';
+import { wasBornSending } from '../../state/composerHandoff';
 import { knownEmpty } from '../../state/knownEmpty';
 
 export function ChatOpening({ topicId, sessionKey, isMobile }: { topicId: string; sessionKey: string; isMobile: boolean }) {
-  const empty = topicId.startsWith('draft:') || knownEmpty(topicId, sessionKey);
+  const bare = topicId.startsWith('draft:') || wasBornSending(topicId) || knownEmpty(topicId, sessionKey);
   return (
     <div className="chat-under-chrome relative min-h-0 flex-1 overflow-hidden" aria-busy="true">
-      {!empty && <SkeletonChatMessages isMobile={isMobile} />}
+      {!bare && <SkeletonChatMessages isMobile={isMobile} />}
     </div>
   );
 }
