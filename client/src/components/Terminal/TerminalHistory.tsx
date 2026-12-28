@@ -1,5 +1,5 @@
 /** The strip behind the title bar where a terminal's history goes on (`lib/terminalHistoryRows`). */
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import { syncContentUnder } from '../../lib/contentUnderBar';
 import { drawHistoryRows } from '../../lib/terminalHistoryRows';
@@ -19,7 +19,8 @@ export function TerminalHistory({ term, host, ready }: { term: RefObject<{ term:
       if (!rows || rowPx < 1 || el.offsetHeight === 0) return;
       // The cells of the grid, to the pixel: xterm spaces its letters to fit them.
       el.style.lineHeight = `${rowPx}px`;
-      el.style.letterSpacing = rows.firstElementChild?.firstElementChild ? getComputedStyle(rows.firstElementChild.firstElementChild).letterSpacing : '';
+      const cell = rows.firstElementChild?.firstElementChild;
+      el.style.letterSpacing = (cell && getComputedStyle(cell).letterSpacing) ?? '';
       const any = drawHistoryRows(t, el, Math.ceil(el.offsetHeight / rowPx), t.options.theme ?? {});
       el.toggleAttribute('data-rows-under-bar', any);
       if (any !== shown) { shown = any; syncContentUnder(el); }
@@ -33,15 +34,8 @@ export function TerminalHistory({ term, host, ready }: { term: RefObject<{ term:
       ref={strip}
       data-testid="terminal-history"
       aria-hidden="true"
-      className="pointer-events-none absolute flex flex-col justify-end overflow-hidden whitespace-pre text-prose max-md:hidden"
-      style={{
-        fontFamily: TERMINAL_FONT_FAMILY,
-        // From the top of the pane to the first row of the grid.
-        top: 'calc(-1 * var(--chrome-bar-h, 0px))',
-        height: `calc(var(--chrome-bar-h, 0px) + ${TERMINAL_PADDING_PX}px)`,
-        left: TERMINAL_PADDING_PX,
-        right: TERMINAL_PADDING_PX,
-      }}
+      className="terminal-history pointer-events-none absolute flex flex-col justify-end overflow-hidden whitespace-pre text-prose max-md:hidden"
+      style={{ fontFamily: TERMINAL_FONT_FAMILY, '--terminal-pad': `${TERMINAL_PADDING_PX}px` } as CSSProperties}
     />
   );
 }

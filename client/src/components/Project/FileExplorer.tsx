@@ -1721,7 +1721,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         </div>
 
         {/* Editor tabs */}
-        <div className="flex-1 min-w-0 min-h-7 coarse:min-h-115 flex flex-col overflow-hidden [--chat-gutter:0px]">
+        <div className="flex-1 min-w-0 min-h-7 coarse:min-h-115 flex flex-col overflow-hidden under-chrome-clear">
           <Suspense fallback={<SpinnerFallback />}>
             <EditorTabs ref={editorTabsRef} projectPath={projectPath} />
           </Suspense>
