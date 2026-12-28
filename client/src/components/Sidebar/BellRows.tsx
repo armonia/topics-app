@@ -72,7 +72,10 @@ type HubEntry = Exclude<BellEntry, { source: 'topics' }>;
 const WAITING_ICON: Record<WaitingKind, LucideIcon> = { decisione: Scale, spesa: CreditCard, pubblico: Megaphone, vista: Eye }; // allow-italian: the hub's wire values
 
 const BUTTON = 'inline-flex items-center gap-1.25 font-medium whitespace-nowrap border transition-colors disabled:opacity-60';
-const PRIMARY = `${BUTTON} bg-primary border-primary text-on-primary hover:bg-primary-hover`;
+// Outlined at rest, filled on the row under the pointer or the keyboard: five
+// rows that ask are five names to read, not five blue blocks. A mouse press is
+// not the keyboard's focus, so opening the bell fills nothing.
+const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-primary group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
 const SECONDARY = `${BUTTON} border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover`;
 
 /**
@@ -197,7 +200,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   const text = `flex-1 min-w-0 flex items-center gap-2.5 text-left outline-none${isMobile ? ' min-h-11' : ''}`;
   return (
     <li
-      className={`flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
+      className={`group/bellrow flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
       data-unfolded={unfolded ? 'true' : undefined}
       {...attrs}
       {...rowMenu.target}
@@ -332,7 +335,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               ) : item.link && (
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
               )}
-{!isMobile && jarvisLink && (
+              {!isMobile && jarvisLink && (
                 <a href={jarvisLink} target="_blank" rel="noopener noreferrer" className={button.secondary} data-testid="bell-jarvis" title={tr('bell.jarvis')} aria-label={tr('bell.jarvis')}>
                   <MessageCircle size={12} aria-hidden="true" />
                 </a>
