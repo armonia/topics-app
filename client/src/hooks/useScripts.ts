@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { scriptsApi } from '../lib/api';
 import type { ScriptProcessInfo } from '../lib/api';
 import type { WSMessage } from '../types';
+import { subscribeFrames } from '../lib/wsFrameBus';
 import { DEFAULT_VISIBLE_INTERVAL_ENV, startVisibleInterval, type VisibleIntervalEnv } from '../state/documentVisibility';
 
 const POLL_VISIBLE = 3000;
@@ -167,6 +168,29 @@ export const __scriptsStoreForTests = {
   /** A scripted page visibility in place of the document's; null restores it. */
   setVisibility: (env: VisibleIntervalEnv | null) => { visibility = env ?? DEFAULT_VISIBLE_INTERVAL_ENV; },
 };
+
+let peekArmed = false;
+/** The server pushes the whole list on every start and stop. */
+function subscribePeek(listener: () => void) {
+  if (!peekArmed) {
+    peekArmed = true;
+    subscribeFrames((frame) => {
+      const msg = frame as WSMessage;
+      if (msg.type === 'scripts:updated' && Array.isArray(msg.scripts)) handleWSUpdate(msg.scripts);
+    }, { types: ['scripts:updated'] });
+  }
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/**
+ * A project's running processes as ALREADY known: it starts no poll, for a
+ * surface drawn once per tab (LAYOUT-TABS-02).
+ */
+export function useRunningCountPeek(projectPath: string): number {
+  const read = () => scripts.filter((s) => s.projectPath === projectPath && s.status === 'running').length;
+  return useSyncExternalStore(subscribePeek, read, read);
+}
 
 // ── Public hook ─────────────────────────────────────────────────────────────
 
