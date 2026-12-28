@@ -389,10 +389,8 @@ impl CardCloser {
                 return Some(why);
             }
             let attachments = chat_attachments_dir(&self.data_dir, topic_id);
-            match self.db.write_blocking(|c| Ok(keep_shown_evidence(c, topic_id, &dir, &attachments))) {
-                Err(error) => return Some(format!("lettura fallita: {error}")),
-                Ok(Err(error)) => return Some(format!("lettura fallita: {error}")),
-                Ok(Ok(())) => {}
+            if let Some(why) = keep_shown_evidence(&self.db, topic_id, &dir, &attachments, &|| self.chat_taken_back(topic_id)) {
+                return Some(why);
             }
             match trash(&dir) {
                 Err(error) => Some(format!("Cestino: {error}")),

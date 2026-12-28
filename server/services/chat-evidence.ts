@@ -6,13 +6,21 @@
  * and goes to the Trash with the folder.
  */
 import type { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, extname, join, relative } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 import type { MoveToTrash } from "../lib/trash";
 import { cardEvidenceDir, chatEvidenceDir } from "./card-close";
 
 const KEPT_TEXT = new Set([".md", ".markdown", ".txt", ".prompt"]);
+/** Files that show other files by naming them: a kept one takes those along. */
+const LINKING = new Set([".html", ".htm", ".xhtml", ".svg", ".css", ".md", ".markdown"]);
+/** An attribute, a CSS `url()` or `@import`, a `srcset` list, a Markdown link. */
+const LINK = /(?:\b(?:src|href|poster|data)\s*=\s*|url\(\s*|@import\s+)(?:"([^"]*)"|'([^']*)'|([^\s"'()<>;]+))|\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')|\]\(<?([^)>\s]+)/gi;
+/** Message rows read in one step: the other chats and the server's requests run between two steps. */
+const STEP = 500;
+/** The same for the writers' own rows, which are read whole. */
+const OWN_STEP = 200;
 /** The tools whose arguments and answer the person sees as pictures or files. */
 const SHOWING_TOOL = /open_browser_pane|ask_user_question|AskUserQuestion|comment_task|update_task|_view\b/;
 /** A chain of sub-agents longer than this is a broken registry. */
@@ -69,7 +77,7 @@ const PLAIN_COLUMNS = [
 ] as const;
 const MESSAGE_COLUMNS = ["content", "media", "blocks", "tool_calls"] as const;
 
-interface Cell { table: string; column: string; rowid: number; value: string; was: string; blob: boolean }
+interface Cell { table: string; column: string; rowid: number; value: string }
 
 /** The text of a `blocks` or `tool_calls` value that the person sees. */
 function shownInJson(value: string): string {
@@ -99,32 +107,98 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-function cellsNaming(db: Database, topicId: string): Cell[] {
-  const has = (table: string, column: string): boolean =>
-    (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+const breathe = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+
+/**
+ * Every stored value that names a file of this chat. The messages are the large table and this runs inside the
+ * server: they are read in steps, and of the other chats only what was written since this one exists.
+ */
+async function cellsNaming(db: Database, topicId: string): Promise<Cell[]> {
+  const columns = (table: string): Set<string> => new Set((db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
   const like = `%chat-evidence%${topicId}%`;
   const cells: Cell[] = [];
-  const add = (table: string, column: string, rows: { rowid: number; value: unknown }[]): void => {
+  const add = (table: string, column: string, rows: Record<string, unknown>[]): void => {
     for (const r of rows) {
-      const blob = r.value instanceof Uint8Array;
-      const value = decodeCol(r.value);
-      if (value?.includes(topicId)) cells.push({ table, column, rowid: r.rowid, value, was: value, blob });
+      const value = decodeCol(r[column]);
+      if (value?.includes(topicId)) cells.push({ table, column, rowid: r.rowid as number, value });
     }
   };
   for (const [table, column] of PLAIN_COLUMNS) {
-    if (!has(table, column)) continue;
-    add(table, column, db.query(`SELECT rowid AS rowid, ${column} AS value FROM ${table} WHERE ${column} LIKE ?`).all(like) as { rowid: number; value: unknown }[]);
+    if (!columns(table).has(column)) continue;
+    add(table, column, db.query(`SELECT rowid AS rowid, ${column} FROM ${table} WHERE ${column} LIKE ?`).all(like) as Record<string, unknown>[]);
   }
-  // A packed column cannot be searched by SQL: the writers' own rows are read whole, any other chat by its plain text.
+
+  const stored = columns("messages");
+  const whole = MESSAGE_COLUMNS.filter((c) => stored.has(c));
+  if (whole.length === 0) return cells;
+  // A packed column cannot be searched by SQL: the writers' own rows are read whole.
   const keys = sessionsWritingInto(db, topicId);
   const marks = keys.map(() => "?").join(",") || "NULL";
-  for (const column of MESSAGE_COLUMNS) {
-    if (!has("messages", column)) continue;
-    const elsewhere = column === "content" || column === "media" ? ` OR ${column} LIKE ?` : "";
-    add("messages", column, db.query(`SELECT rowid AS rowid, ${column} AS value FROM messages WHERE session_key IN (${marks})${elsewhere}`)
-      .all(...keys, ...(elsewhere ? [like] : [])) as { rowid: number; value: unknown }[]);
+  const own = (db.query(`SELECT rowid AS rowid FROM messages WHERE session_key IN (${marks})`).all(...keys) as { rowid: number }[]).map((r) => r.rowid);
+  for (let at = 0; at < own.length; at += OWN_STEP) {
+    const step = own.slice(at, at + OWN_STEP);
+    const rows = db.query(`SELECT rowid AS rowid, ${whole.join(", ")} FROM messages WHERE rowid IN (${step.map(() => "?").join(",")})`)
+      .all(...step) as Record<string, unknown>[];
+    for (const column of whole) add("messages", column, rows);
+    await breathe();
+  }
+
+  // Any other chat, by its plain text. A row older than this chat cannot name its folder.
+  const plain = whole.filter((c) => c === "content" || c === "media");
+  if (plain.length === 0) return cells;
+  const born = (db.query("SELECT created_at AS at FROM topics WHERE id = ?").get(topicId) as { at: string | null } | null)?.at ?? "";
+  // The day alone, so two ways of writing a date still compare; `+rowid` keeps SQLite on the timestamp index.
+  const since = /^\d{4}-\d{2}-\d{2}/.exec(born)?.[0] ?? "";
+  const first = (db.query("SELECT MIN(+rowid) AS n FROM messages WHERE timestamp >= ?").get(since) as { n: number | null }).n;
+  if (first === null) return cells;
+  const last = (db.query("SELECT MAX(rowid) AS n FROM messages").get() as { n: number }).n;
+  const search = db.query(`SELECT rowid AS rowid, ${plain.join(", ")} FROM messages WHERE rowid >= ? AND rowid < ? AND timestamp >= ? ` +
+    `AND session_key NOT IN (${marks}) AND (${plain.map((c) => `${c} LIKE ?`).join(" OR ")})`);
+  for (let at = first; at <= last; at += STEP) {
+    const rows = search.all(at, at + STEP, since, ...keys, ...plain.map(() => like)) as Record<string, unknown>[];
+    for (const column of plain) add("messages", column, rows);
+    await breathe();
   }
   return cells;
+}
+
+/** The file of the folder a link points at, or null for a link that leaves it. */
+function linked(ref: string, from: string, dir: string, topicId: string): string | null {
+  let text = ref.trim();
+  try { text = decodeURIComponent(text); } catch { /* a stray `%` is part of the name */ }
+  text = text.replaceAll("\\", "/");
+  const marker = `chat-evidence/${topicId}/`;
+  const at = text.indexOf(marker);
+  if (at >= 0) return join(dir, text.slice(at + marker.length).split(/[?#]/)[0]!);
+  const path = text.split(/[?#]/)[0]!;
+  return path === "" || /^[a-z][a-z0-9+.-]+:/i.test(path) ? null : resolve(dirname(from), path);
+}
+
+/** `kept`, and every file of the folder they show, directly or through another one. */
+function withLinked(kept: string[], files: string[], dir: string, topicId: string): string[] {
+  const present = new Set(files);
+  const all = new Set(kept);
+  // A set grows while it is walked: what a linked file links is followed too.
+  for (const file of all) {
+    if (!LINKING.has(extname(file).toLowerCase())) continue;
+    for (const [, ...groups] of readFileSync(file, "utf8").matchAll(LINK)) {
+      const list = groups[3] ?? groups[4];
+      const refs = list !== undefined ? list.split(",").map((entry) => entry.trim().split(/\s+/)[0]!) : [groups[0] ?? groups[1] ?? groups[2] ?? groups[5] ?? ""];
+      for (const ref of refs) {
+        const target = linked(ref, file, dir, topicId);
+        if (target && present.has(target)) all.add(target);
+      }
+    }
+  }
+  return [...all];
+}
+
+/** A kept page that names the folder by its full path follows the files. A file that is not UTF-8 stays as it is. */
+function follow(file: string, moves: [string, string][]): void {
+  const bytes = readFileSync(file);
+  const was = bytes.toString("utf8");
+  const now = moves.reduce((text, [from, into]) => text.replaceAll(from, () => into), was);
+  if (now !== was && Buffer.from(was, "utf8").equals(bytes)) writeFileSync(file, now);
 }
 
 /** Null when the folder is gone (or never existed), else why it stays. */
@@ -134,28 +208,45 @@ export async function removeChatEvidence(o: {
   dir: string;
   attachmentsDir: string;
   trash: MoveToTrash;
+  /** Why the folder is the chat's again, asked once the search, which yields, is over. */
+  taken?: () => string | null;
 }): Promise<string | null> {
   if (!existsSync(o.dir)) return null;
   const files = filesUnder(o.dir);
-  const cells = files.length > 0 ? cellsNaming(o.db, o.topicId) : [];
+  const cells = files.length > 0 ? await cellsNaming(o.db, o.topicId) : [];
+  const why = o.taken?.();
+  if (why) return why;
   const shown = cells.map((c) => (c.column === "blocks" || c.column === "tool_calls" ? shownInJson(c.value) : c.value));
+  const relOf = (file: string): string => relative(o.dir, file).replaceAll("\\", "/");
+  const named = files.filter((file) =>
+    KEPT_TEXT.has(extname(file).toLowerCase()) || spellings("chat-evidence", o.topicId, relOf(file)).some((n) => shown.some((text) => text.includes(n))));
 
-  for (const file of files) {
-    const rel = relative(o.dir, file).replaceAll("\\", "/");
-    const from = spellings("chat-evidence", o.topicId, rel);
-    if (!KEPT_TEXT.has(extname(file).toLowerCase()) && !shown.some((text) => from.some((n) => text.includes(n)))) continue;
+  const moves: [string, string][] = [];
+  const copied: string[] = [];
+  for (const file of withLinked(named, files, o.dir, o.topicId)) {
+    const rel = relOf(file);
     const to = join(o.attachmentsDir, rel);
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(file, to);
+    copied.push(to);
     const into = spellings("chat-attachments", o.topicId, rel);
-    for (const c of cells) from.forEach((n, i) => { c.value = c.value.replaceAll(n, into[i]!); });
+    spellings("chat-evidence", o.topicId, rel).forEach((n, i) => moves.push([n, into[i]!]));
   }
+  // The longest first: `a.js` is also the start of `a.json`.
+  moves.sort((a, b) => b[0].length - a[0].length);
+  for (const file of copied) if (LINKING.has(extname(file).toLowerCase())) follow(file, moves);
+
   o.db.transaction(() => {
     for (const c of cells) {
-      if (c.value === c.was) continue;
+      // Read again: the search yielded, and the row may have been written since.
+      const row = o.db.query(`SELECT ${c.column} AS value FROM ${c.table} WHERE rowid = ?`).get(c.rowid) as { value: unknown } | null;
+      const was = decodeCol(row?.value);
+      if (was === null) continue;
+      const now = moves.reduce((text, [from, into]) => text.replaceAll(from, () => into), was);
+      if (now === was) continue;
       // A packed value stays packed: readers that search the plain text must not start seeing it.
-      const stored = c.blob ? Bun.zstdCompressSync(Buffer.from(c.value, "utf8"), { level: 3 }) : c.value;
-      o.db.query(`UPDATE ${c.table} SET ${c.column} = ? WHERE rowid = ?`).run(stored, c.rowid);
+      const value = row!.value instanceof Uint8Array ? Bun.zstdCompressSync(Buffer.from(now, "utf8"), { level: 3 }) : now;
+      o.db.query(`UPDATE ${c.table} SET ${c.column} = ? WHERE rowid = ?`).run(value, c.rowid);
     }
   })();
 

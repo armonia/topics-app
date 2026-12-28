@@ -168,7 +168,9 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     const why = chatTakenBack(topicId) ?? deps.held(dir) ?? await deps.readProcessesInside(dir) ?? (platform === "win32" ? refusesToMove(dir) : null);
     if (why) return why;
     const kept = await deps.gate.removePlain(dir, async () =>
-      chatTakenBack(topicId) ?? await removeChatEvidence({ db: deps.db, topicId, dir, attachmentsDir: chatAttachmentsDir(topicId), trash: deps.trash! }));
+      chatTakenBack(topicId) ?? await removeChatEvidence({
+        db: deps.db, topicId, dir, attachmentsDir: chatAttachmentsDir(topicId), trash: deps.trash!, taken: () => chatTakenBack(topicId),
+      }));
     await deps.gate.report();
     return kept;
   }

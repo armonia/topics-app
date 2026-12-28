@@ -17,6 +17,7 @@ import { createTopicsRouter } from "../routes/topics";
 import type { AppContext, Topic } from "../types";
 import { onChatArchived } from "./card-close";
 import { createCardCloseRoad } from "./card-close-cleanup";
+import { removeChatEvidence } from "./chat-evidence";
 import { defaultRunGit } from "./own-commits";
 
 const ROOT = testTmpDir("chat-evidence");
@@ -144,5 +145,73 @@ describe("a chat's evidence folder", () => {
     write(dir, "frame.png");
     await call(ctx, "POST", "/api/topics/bulk-archive", { projectPath, archived: true });
     await until(() => !existsSync(dir));
+  });
+
+  test("a shown page takes the files it names, and what they name", async () => {
+    const ctx = await createTestAppContext();
+    road(ctx);
+    const chat = await newChat(ctx, "page");
+    const dir = folderTold(ctx, chat);
+    for (const name of ["styles", "img"]) mkdirSync(join(dir, "report", name), { recursive: true });
+    const page = join(dir, "report", "index.html");
+    writeFileSync(page, `<link href="styles/site.css?v=2"><img src='img/one%20a.png'><img srcset="img/two.png 1x, img/three.png 2x">` +
+      `<img src=img/four.png><a href="https://example.com/img/scratch.png">x</a><img src="${join(dir, "full.png")}">`);
+    writeFileSync(join(dir, "report", "styles", "site.css"), `body { background: url("../img/back.png") }`);
+    for (const name of ["one a", "two", "three", "four", "back", "scratch"]) write(join(dir, "report", "img"), `${name}.png`);
+    write(dir, "full.png");
+    ctx.appendLocalMessage(chat.sessionKey, "assistant", `MEDIA:${page}`);
+
+    await call(ctx, "DELETE", `/api/topics/${chat.id}`, { archived: true });
+    await until(() => !existsSync(dir));
+
+    const now = ctx.loadLocalMessages(chat.sessionKey).at(-1)!.content.split("MEDIA:")[1]!.trim();
+    for (const rel of ["styles/site.css", "img/one a.png", "img/two.png", "img/three.png", "img/four.png", "img/back.png"]) {
+      expect(existsSync(join(now, "..", rel))).toBe(true);
+    }
+    // Only an address on the web names it.
+    expect(existsSync(join(now, "..", "img", "scratch.png"))).toBe(false);
+    const full = /src="([^"]*full\.png)"/.exec(readFileSync(now, "utf8"))![1]!;
+    expect(readFileSync(full, "utf8")).toBe("full.png");
+  });
+
+  test("the search of the messages lets the server answer, and reads nothing older than the chat", async () => {
+    const ctx = await createTestAppContext();
+    const chat = await newChat(ctx, "long");
+    const elsewhere = await newChat(ctx, "elsewhere");
+    const dir = folderTold(ctx, chat);
+    const shown = write(dir, "shown.png");
+    const insert = ctx.db.prepare("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES (?, ?, 'assistant', ?, ?)");
+    ctx.db.transaction(() => {
+      insert.run("before", elsewhere.sessionKey, `MEDIA:${shown}`, "2000-01-01T00:00:00.000Z");
+      for (let i = 0; i < 3000; i++) insert.run(`m${i}`, elsewhere.sessionKey, "hello", new Date().toISOString());
+      insert.run("after", elsewhere.sessionKey, `MEDIA:${shown}`, new Date().toISOString());
+    })();
+
+    let turns = 0;
+    let over = false;
+    const tick = (): void => {
+      turns++;
+      if (!over) setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+    let turnsAtTrash = 0;
+    // Written between the search and the rewrite: it stays.
+    const meanwhile = (): null => {
+      ctx.db.run("UPDATE messages SET content = content || ' and more' WHERE id = 'after'");
+      return null;
+    };
+    const why = await removeChatEvidence({
+      db: ctx.db, topicId: chat.id, dir, attachmentsDir: join(ROOT, "kept"), taken: meanwhile,
+      trash: (path) => { turnsAtTrash = turns; return fakeTrash(path); },
+    });
+    over = true;
+
+    expect(why).toBeNull();
+    // 3000 rows are six steps: the loop turned between them.
+    expect(turnsAtTrash).toBeGreaterThanOrEqual(6);
+    const content = (id: string): string => (ctx.db.query("SELECT content FROM messages WHERE id = ?").get(id) as { content: string }).content;
+    expect(content("after")).toContain(join("chat-attachments", chat.id, "shown.png"));
+    expect(content("after")).toEndWith("shown.png and more");
+    expect(content("before")).toBe(`MEDIA:${shown}`);
   });
 });

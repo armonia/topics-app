@@ -68,7 +68,21 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
     let listed = write(&dir, "frame.png");
     write(&dir, "scratch.png");
     write(&other, "theirs.png");
-    let text = format!("Here it is\nMEDIA:{shown}");
+    // A shown page takes the files it names, and what they name.
+    let (report, img) = (dir.join("report"), dir.join("report").join("img"));
+    let full = write(&dir, "full.png");
+    for name in ["one a.png", "two.png", "three.png", "back.png", "stray.png"] {
+        write(&img, name);
+    }
+    write(&report.join("styles"), "site.css");
+    std::fs::write(report.join("styles/site.css"), r#"body { background: url("../img/back.png") }"#).unwrap();
+    let page = write(&report, "index.html");
+    std::fs::write(
+        &page,
+        format!(r#"<link href="styles/site.css?v=2"><img src='img/one%20a.png'><img srcset="img/two.png 1x, img/three.png 2x"><a href="https://example.com/img/stray.png">x</a><img src="{full}">"#),
+    )
+    .unwrap();
+    let text = format!("Here it is\nMEDIA:{page}\nMEDIA:{shown}");
     let blocks = json!([{ "kind": "tool", "toolCall": { "name": "Bash", "args": { "command": format!("ls {listed}") } } }]).to_string();
     app.ctx
         .db
@@ -92,7 +106,14 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
     assert!(!dir.exists(), "the folder stayed");
 
     let content: String = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM messages WHERE id = 'm'", [], |r| r.get(0))).unwrap();
-    let kept = PathBuf::from(content.split("MEDIA:").nth(1).unwrap());
+    let now = PathBuf::from(content.split("MEDIA:").nth(1).unwrap().trim());
+    for rel in ["styles/site.css", "img/one a.png", "img/two.png", "img/three.png", "img/back.png"] {
+        assert!(now.with_file_name("").join(rel).exists(), "{rel}");
+    }
+    assert!(!now.with_file_name("img").join("stray.png").exists());
+    let rewritten = std::fs::read_to_string(&now).unwrap();
+    assert!(rewritten.contains("chat-attachments/t/full.png") && !rewritten.contains("media/chat-evidence"), "{rewritten}");
+    let kept = PathBuf::from(content.split("MEDIA:").nth(2).unwrap());
     assert!(kept.ends_with("media/chat-attachments/t/shown.png"), "{kept:?}");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "shown.png");
     assert!(!kept.with_file_name("frame.png").exists() && !kept.with_file_name("scratch.png").exists());
