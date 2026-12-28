@@ -97,11 +97,11 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
             with_updates(&service, result)
         }
         // Same entry on the real service: the wiring between the two sides of the crate.
-        "interceptBoardActionLive" => board_actions::intercept_board_action(svc, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"])
+        "interceptBoardActionLive" => board_actions::intercept_board_action(svc, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"], &args["archiveGate"])
             .map(|reply| reply.map_or(Value::Null, |r| json!({ "status": r.status, "body": r.body }))),
         "interceptBoardAction" => {
             let service = recorded();
-            let result = board_actions::intercept_board_action(&service, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"])
+            let result = board_actions::intercept_board_action(&service, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"], &args["archiveGate"])
                 .map(|reply| reply.map_or(Value::Null, |r| json!({ "status": r.status, "body": r.body })));
             with_updates(&service, result)
         }

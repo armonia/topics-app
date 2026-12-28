@@ -12,7 +12,7 @@ use crate::call::{
     utf16_head, Call, Detached, Routed,
 };
 use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch};
-use crate::owner_archive;
+use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
 
@@ -748,7 +748,9 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
             return with_warning(spread(&queued, json!({ "landing": ticket })), &warning, 202);
         }
         // The quick replies the system itself offers are board actions, not a verdict.
+        let archive_gate = owner_archive::board_gate(call, &body)?;
         let intercepted = call.ports.intercept_board_action(object([
+            ("archiveGate", Some(archive_gate)),
             ("projectId", Some(json!(project_id))),
             ("taskId", Some(json!(task_id))),
             ("comment", comment.clone().map(Value::from)),
@@ -846,10 +848,6 @@ fn land(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Rout
         }
         status(202, answer)
     })
-}
-
-fn open_ticket(ticket: &Value) -> bool {
-    matches!(str_of(ticket, "phase"), Some("queued" | "running"))
 }
 
 fn land_status(call: &mut Call, project_id: &str, task_id: &str) -> Routed {
@@ -1094,7 +1092,9 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                     return status(code, refusal);
                 }
             }
+            let archive_gate = owner_archive::board_gate(call, &body)?;
             let intercepted = call.ports.intercept_board_action(object([
+                ("archiveGate", Some(archive_gate)),
                 ("projectId", Some(json!(project_id))),
                 ("taskId", Some(json!(root_or(&root, task_id)))),
                 ("comment", Some(json!(str_of(&body, "content").unwrap_or("")))),

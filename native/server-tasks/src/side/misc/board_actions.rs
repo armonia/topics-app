@@ -7,6 +7,8 @@ use super::CardWrites;
 use crate::api::*;
 use crate::ports::WritePorts;
 use crate::pure::board_parking as labels;
+use crate::service::core::parked_children_in;
+use crate::service::owner_request::check_archive_owner_quote;
 
 /// What the route answers when the reply was a board action.
 #[derive(Debug, Clone)]
@@ -46,6 +48,7 @@ pub fn intercept_board_action(
     task_id: &str,
     text: Option<&str>,
     force: &Value,
+    archive_gate: &Value,
 ) -> Result<Option<ActionReply>> {
     let updated = |task: &Value| json!({ "type": "task:updated", "projectId": project_id, "task": task });
     if labels::is_take_over_parked_label(text) {
@@ -69,6 +72,14 @@ pub fn intercept_board_action(
                 subtrees.push((child.id, ids));
             }
         }
+        // KANBAN-OWNER-ARCHIVE-01: the gate `{ note, exempt }` of the request, checked for
+        // every parked child before the service writes anything. Null = no check (tests).
+        let note = archive_gate["note"].as_str().unwrap_or("").to_string();
+        if archive && !archive_gate.is_null() && archive_gate["exempt"] != json!(true) {
+            for child in parked_children_in(db, task_id)? {
+                check_archive_owner_quote(db, &child.id, true, &note)?;
+            }
+        }
         let outcome = svc.resolve_parked_children(task_id, decision, by)?;
         let Some(outcome) = outcome else {
             return reply(409, json!({
@@ -76,6 +87,13 @@ pub fn intercept_board_action(
                 "code": "no_parked_children",
             }));
         };
+        // The note of an archive that passed is the comment of each card it took down.
+        if archive && !archive_gate.is_null() && !note.is_empty() {
+            for child in outcome["children"].as_array().cloned().unwrap_or_default() {
+                let content = note.clone();
+                svc.add_comment(&AddCommentArgs { task_id: child["id"].as_str().unwrap_or_default().to_string(), author: by.into(), content, ..Default::default() })?;
+            }
+        }
         let task = outcome["task"].clone();
         let children = outcome["children"].as_array().cloned().unwrap_or_default();
         ports.board_broadcast(updated(&task));
