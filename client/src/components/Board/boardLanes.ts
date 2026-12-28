@@ -8,7 +8,7 @@
  * keeps the cards of its project in that same order. Grouping never reorders.
  */
 import type { BoardTask } from '../../lib/board';
-import { waitsOnPerson } from '../../lib/reviewPlace';
+import { waitsOnPerson } from '../../lib/waitsOnPerson';
 
 export interface BoardLane {
   projectId: string;

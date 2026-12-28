@@ -5,7 +5,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { reviewPlaceOf, reviewPlaceText, splitReview, waitsOnPerson, type CardReviewPlace } from '../../lib/reviewPlace';
+import { reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
+import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { DecideWhenChoice, ReviewAsk, ReviewSections } from './ReviewSections';
 
 const you = (code: string, question?: string): CardReviewPlace => ({ section: 'you', reason: { key: `board.review.ask.${code}`, vars: question ? { question } : {} }, lands: true });

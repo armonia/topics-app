@@ -7,7 +7,7 @@
  * or one board says two numbers in two places on the screen.
  */
 import { isAgentWorking } from '../../../shared/board-base';
-import { waitsOnPerson } from './reviewPlace';
+import { waitsOnPerson } from './waitsOnPerson';
 import type { BoardTask } from './board';
 
 /**
