@@ -246,6 +246,34 @@
       "reds": [],
       "reached": [],
       "own": []
+    },
+    {
+      "id": "52313277495",
+      "pr": 6322,
+      "at": "2026-12-28T14:16:52Z",
+      "url": "https://github.com/armonia/topics-app/actions/runs/52313277495",
+      "green": true,
+      "members": [
+        6322
+      ],
+      "commits": [],
+      "reds": [],
+      "reached": [],
+      "own": []
+    },
+    {
+      "id": "52313619185",
+      "pr": 6324,
+      "at": "2026-12-28T14:18:45Z",
+      "url": "https://github.com/armonia/topics-app/actions/runs/52313619185",
+      "green": true,
+      "members": [
+        6324
+      ],
+      "commits": [],
+      "reds": [],
+      "reached": [],
+      "own": []
     }
   ],
   "queueCured": []
