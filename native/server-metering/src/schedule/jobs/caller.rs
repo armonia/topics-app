@@ -101,7 +101,7 @@ impl JobsService {
     /// on out of shadow mode, where it only recorded?
     pub fn switches_on(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<bool> {
         let current = parse_job(&live(db, id)?)?;
-        let asked = input.get("enabled");
+        let asked = input.get("enabled").filter(|v| !v.is_null());
         Ok(asked == Some(&Value::Bool(true))
             || (current.shadow && input.get("shadow") == Some(&Value::Bool(false)) && asked.map_or(current.enabled, |v| *v == Value::Bool(true))))
     }
