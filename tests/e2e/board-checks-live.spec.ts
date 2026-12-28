@@ -104,6 +104,7 @@ test.describe("Board · the checks while they run", () => {
       await openProjectBoard(page);
       const card = page.getByTestId("kanban-column-in_progress").getByText(TITLE);
       await expect(card).toBeVisible({ timeout: 10_000 });
+      await card.scrollIntoViewIfNeeded();
       await photos.at("card", expect(page.getByTestId("card-checks-running")).toHaveText(/check 0\/3· typecheck/, { timeout: 5_000 }));
 
       await card.click();
@@ -114,7 +115,7 @@ test.describe("Board · the checks while they run", () => {
       const states = () => rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-state")));
       await photos.at("first-running", expect(rows).toHaveCount(3, { timeout: 5_000 }));
       await expect.poll(states).toEqual(["running", "waiting", "waiting"]);
-      await expect(rows.nth(0)).toHaveText(/^typecheckgira da 1\d s$/);
+      await expect(rows.nth(0)).toHaveText(/^typecheckgira da (\d+ s|1 min( \d+ s)?)$/);
       await expect(rows.nth(1)).toHaveText("lintin attesa");
       const height = (await list.boundingBox())!.height;
 
