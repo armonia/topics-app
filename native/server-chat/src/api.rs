@@ -109,4 +109,7 @@ pub use crate::checks::session_consumption::{ConsumptionReading, SessionConsumpt
 pub use crate::checks::topics_agent_prompt::topics_agent_system_prompt;
 pub use crate::checks::topics_check;
 pub use crate::checks::topics_check_cures::Cures;
+pub use crate::checks::topics_check_cures;
+pub use crate::checks::topics_check_daily;
+pub use crate::checks::topics_check_perf;
 pub use crate::checks::topics_check_daily::run_daily;

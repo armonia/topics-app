@@ -879,3 +879,23 @@ pub(crate) fn with_subtask_counts(svc: &TaskService, mut tasks: Vec<Task>) -> Re
     }
     Ok(tasks)
 }
+
+/// Why each of a batch of cards is waiting, and the column of their parents:
+/// `buildBatch` + `queueReasonOf`, as the self-check round asks them.
+#[derive(Debug, Default)]
+pub struct QueueReasons {
+    /// `(card, reason)`, only for the cards that have one.
+    pub reasons: Vec<(String, Value)>,
+    pub parent_status: HashMap<String, String>,
+}
+
+impl TaskService<'_> {
+    /// Reads only. `now` is the instant the reasons are judged at.
+    pub fn queue_reasons(&self, ids: &[String], now: &str) -> Result<QueueReasons> {
+        let found = rows(self.db, "SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))", &[&id_param(ids)])?;
+        let mut batch = build_batch(self, &found)?;
+        batch.now = now.to_string();
+        let reasons = found.iter().filter_map(|r| Some((text(r, "id")?, queue_reason_of(self, r, &batch)?))).collect();
+        Ok(QueueReasons { reasons, parent_status: batch.parent_status })
+    }
+}

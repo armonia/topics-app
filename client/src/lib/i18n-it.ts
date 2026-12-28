@@ -25,6 +25,7 @@ import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
 import BROWSER_TAB_IT from './i18n-browser-tab-it';
+import COLUMN_IT from './i18n-column-it';
 
 const IT: Dict = {
   ...SPEND_IT,
@@ -50,6 +51,7 @@ const IT: Dict = {
   ...PROCESSES_IT,
   ...IDENTITY_IT,
   ...BROWSER_TAB_IT,
+  ...COLUMN_IT,
   // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-it.ts`).
   'homeFiles.open.mac': 'File del Mac',
   'homeFiles.open.other': 'File del computer',
@@ -484,7 +486,6 @@ const IT: Dict = {
   'chat.command.effortSet': 'Effort impostato: {level}',
   'goal.loop.waitingYou': 'in attesa di te',
   'goal.loop.stop': 'Smetti di perseguirlo da solo',
-  'goal.loop.count': 'continuazione {n} di {max}',
   'goal.byAgent': "proposto dall'agente",
   'goal.promote': "Fallo mio: l'agente non potrà più sostituirlo",
   'cmd.ran': 'Hai lanciato {what} /{name}. Apri per vederne il contenuto',
@@ -773,7 +774,6 @@ const IT: Dict = {
   'notif.push.swFailed': 'Il service worker non si registra su questo indirizzo',
   'notif.push.swFailedHint': "Senza service worker le notifiche non arrivano. Di solito è il certificato: sull'iPhone attiva la CA locale in Impostazioni › Generali › Info › Impostazioni certificati attendibili, poi riapri Topics dalla Home e riprova.",
 
-  'browser.find.placeholder': 'Trova nella pagina',
   'browser.find.caseOn': 'Maiuscole/minuscole: attivo',
   'browser.find.case': 'Maiuscole/minuscole',
   'browser.find.prev': 'Precedente (⇧⏎)',
@@ -906,8 +906,8 @@ const IT: Dict = {
   'checkpoint.empty': 'Nessun checkpoint ancora. Creane uno per salvare lo stato della conversazione.',
   'time.lessThanAMinute': 'meno di un minuto',
   'time.minutes': '{n} min',
-  'time.hours': '{n}h',
-  'time.hoursMinutes': '{h}h {m}min',
+  'time.hours': '{n} h',
+  'time.hoursMinutes': '{h} h {m} min',
   'tab.menu.rename': 'Rinomina',
   'tab.menu.closeOthers': 'Chiudi le altre',
   // ZOOM: two entries to get IN, one to get OUT (LAYOUT-34, LAYOUT-40).
@@ -1869,7 +1869,6 @@ const IT: Dict = {
   'task.usage.model': 'Modello',
   'task.usage.tokens': 'Token',
   'task.usage.memory': 'Memoria',
-  'task.usage.cpu': 'Processore',
   'task.usage.quota': 'Quota della settimana',
   'task.usage.started': 'Partito',
   'task.usage.speed': '{n} token al secondo',
@@ -2378,10 +2377,10 @@ const IT: Dict = {
   // when the only chat waiting is the one already in front of you.
   'sidebar.noChatWaiting': 'Nessuna chat ti aspetta',
   'sidebar.noOtherChatWaiting': 'Nessun\'altra chat ti aspetta',
-  'sidebar.waitingDoor': 'In attesa',
+  'sidebar.waitingDoor': 'Chat ferme',
   // The door's accessible name: the badge is drawn, so without the number here a
   // screen reader hears «In attesa» and never how many (zero included).
-  'sidebar.waitingDoorName': 'In attesa, {n}',
+  'sidebar.waitingDoorName': 'Chat ferme ad aspettarti: {n}',
   'sidebar.waitingDoorTitle': 'Vai alla prossima chat che ti aspetta',
   'sidebar.profileDoorTitle': 'Profilo e statistiche',
   'sidebar.profileDoorTitleNamed': '{nome}. Profilo e statistiche',
@@ -2851,7 +2850,6 @@ const IT: Dict = {
   'notifications.empty': 'Nessuna notifica',
   'notifications.loadMore': 'Carica altre notifiche',
   'notifications.loadingMore': 'Carico…',
-  // ── Projects bar under the board.
   // ── Sidebar rows.
   'sidebar.noTabs': 'Nessuna tab',
   'sidebar.closeBrowser': 'Chiudi browser',
@@ -3416,6 +3414,8 @@ const IT: Dict = {
   'stepper.increase': 'Aumenta {name}',
   // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
   'projectQuota.limit': 'Limite',
+  'projectQuota.limitDay': 'Tetto in 24 ore: tutto il lavoro automatico',
+  'projectQuota.limitDayHint': 'In % della settimana di un account Claude. Oltre, il progetto va in pausa: niente card, automazioni e sottoagenti. I tuoi messaggi partono sempre.',
   'projectQuota.unit': 'Unità',
   'projectQuota.unit.pct': '% della settimana',
   'projectQuota.unit.currency': 'Tetto di prima',
