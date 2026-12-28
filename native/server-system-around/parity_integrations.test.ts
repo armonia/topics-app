@@ -869,6 +869,24 @@ describe("backlog triage", () => {
     // Claimed slot: a second round does nothing on either side.
     expect((await driver.ask("triage", { db: rust, now, ...script })).result).toEqual({});
   });
+
+  // Rust only: Bun knows one blocker per card.
+  test("a card whose first blocker is done still waits for the others", async () => {
+    const now = Date.parse("2026-12-20T20:00:00Z");
+    const fresh = "2026-12-19T00:00:00.000Z";
+    const { rust } = pair((db) => {
+      for (const table of ["tasks", "task_comments", "board_settings", "backlog_triage_runs"]) db.run(`DELETE FROM ${table}`);
+      db.run("INSERT INTO board_settings (project_id, backlog_triage, language) VALUES ('p', 1, 'English')");
+      for (const [id, status] of [["waits", "backlog"], ["finished", "done"], ["pending-1", "todo"]]) {
+        db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES (?, 'p', ?, ?, ?, ?)", [id!, id!, status!, fresh, fresh]);
+      }
+      db.run("UPDATE tasks SET blocked_by_task_id = 'finished' WHERE id = 'waits'");
+      db.run("INSERT INTO task_blockers (task_id, blocker_id) VALUES ('waits', 'pending-1')");
+    });
+    const got = await driver.ask("triage", { db: rust, now, triage: [JSON.stringify([{ id: "waits", action: "todo", reason: "go" }])], verify: [] });
+    expect(got.calls.filter((c: unknown[]) => c[0] === "update")).toEqual([]);
+    expect(JSON.stringify(got.calls)).toContain("pending-");
+  });
 });
 
 describe("reasoning translation", () => {

@@ -59,6 +59,22 @@ describe("snapshotDb + restoreDb", () => {
     expect(rowsOf(db, "ui_state")).toEqual([{ key: "panels", value: '{"openPanels":[]}', server_seq: 3 }]);
   });
 
+  it("a trigger writes nothing of its own while the rows go back", () => {
+    const db = freshDb();
+    db.run("CREATE TABLE topic_queue (topic_id TEXT PRIMARY KEY)");
+    db.run("CREATE TRIGGER topic_born AFTER INSERT ON topics BEGIN INSERT INTO topic_queue (topic_id) VALUES (NEW.id); END");
+    seedBaseline(db);
+    db.run("INSERT INTO topics (id, name) VALUES ('t2', 'read already')");
+    db.run("DELETE FROM topic_queue WHERE topic_id = 't2'");
+    const snap = snapshotDb(db);
+
+    restoreDb(db, snap);
+    expect(rowsOf(db, "topic_queue")).toEqual([{ topic_id: "t1" }]);
+    // The trigger is still there afterwards.
+    db.run("INSERT INTO topics (id, name) VALUES ('t3', 'new')");
+    expect(rowsOf(db, "topic_queue")).toEqual([{ topic_id: "t1" }, { topic_id: "t3" }]);
+  });
+
   it("svuota anche le tabelle che nella fotografia erano VUOTE", () => {
     // È il caso che rompe un ripristino "ripasso solo ciò che ho": una spec che
     // crea la prima riga di una tabella la lascerebbe lì per tutta la run.

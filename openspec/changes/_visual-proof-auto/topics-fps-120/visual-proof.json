@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/PerfSection.tsx",
+    "widths": {
+      "375": "performance-light-375.jpg",
+      "768": "performance-light-768.jpg",
+      "1440": "performance-light-1440.jpg",
+      "3440": "performance-light-3440.jpg"
+    },
+    "reference": "performance-dark-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RefreshRateRow.tsx",
+    "widths": {
+      "375": "performance-light-375.jpg",
+      "768": "performance-light-768.jpg",
+      "1440": "performance-light-1440.jpg",
+      "3440": "performance-light-3440.jpg"
+    },
+    "reference": "performance-dark-1440.jpg"
+  }
+]

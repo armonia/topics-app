@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::shared::views_util::{get, truthy};
 
 /// The block kinds that mark a row as written by the machine.
-pub const MACHINE_ROW_KINDS: [&str; 9] = [
+pub const MACHINE_ROW_KINDS: [&str; 10] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -19,7 +19,13 @@ pub const MACHINE_ROW_KINDS: [&str; 9] = [
     "process-exit",
     "subagent-result",
     "scheduled-job",
+    "card-born",
 ];
+
+/// The line a chat gets when its request becomes a card (`CARD_NOTICE_SQL`): it
+/// sits under the report of the turn that opened the card, so the readers of a
+/// chat's last words step over it.
+pub const CARD_NOTICE_SQL: &str = r#"(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"card-born"%')"#;
 
 /// The gateway's context envelope: a user-role row that is not a prompt.
 pub const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";

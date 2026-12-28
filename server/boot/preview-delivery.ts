@@ -42,6 +42,7 @@ import { keepDeliveryCommit } from "../services/delivery-ref-keep";
 import { auditOneLanding as auditOneLandingPass, type AuditWiring } from "../services/landing-audit-pass";
 import type { AfterQuiescence } from "./scope";
 import { late } from "./late";
+import { createQueueRedGate } from "../services/ci-queue-red-hold";
 
 /** Cap on live chat previews: TOPICS_MAX_CHAT_PREVIEWS, default 2. */
 function chatPreviewCap(): number {
@@ -391,6 +392,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     // The clock of a real approval (the review route writes it): a re-delivery of the same commit is not one.
     approvedAt: (taskId) => lastApprovalAt(ctx.db, taskId),
     forcedAt: (taskId) => lastForcedApprovalAt(ctx.db, taskId),
+    ejection: { queueRed: createQueueRedGate(ctx.db) },
     resolveTaskMerge: (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
