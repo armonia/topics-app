@@ -1,11 +1,13 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
-import React, { lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
+import React, { Fragment, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
 import { carriesAnswer, splitOpenQuestionAnswers } from '../../../shared/open-questions';
 import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
+import { MentionChip } from './Shared/MentionChip';
+import { plainMentions, splitMentions } from '../../../shared/mention';
 import { InlineCode, TextWithFileRefs } from './Chat/FileRefs';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
 import { Copy, Check, CheckCheck, Layers, SquareTerminal } from 'lucide-react';
@@ -982,11 +984,17 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             // azzurro diventa una barra colorata a caso — la stessa ragione per
             // cui la selezione in quest'app non si colora.
             <div key={i} className="border-l-3 border-app-border-light pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
-              {block.content}
+              {plainMentions(block.content)}
             </div>
           );
         }
-        return <div key={i} className="whitespace-pre-wrap">{highlightMentions(block.content)}</div>;
+        return (
+          <div key={i} className="whitespace-pre-wrap">
+            {splitMentions(block.content).map((piece, at) => (typeof piece === 'string'
+              ? <Fragment key={at}>{highlightMentions(piece)}</Fragment>
+              : <MentionChip key={at} mention={piece} />))}
+          </div>
+        );
       });
     };
 
@@ -1001,7 +1009,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             segnale c'era per sbaglio. Qui è al suo posto, e non inventa una
             chiamata a un tool che non c'è stata. */}
         {cleanText && slashInvocation ? (
-          <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args} />
+          <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args && plainMentions(slashInvocation.args)} />
         ) : (
           cleanText && (carriesAnswer(parts)
             ? <MessageWithAnswers parts={parts} renderText={renderUserText} />

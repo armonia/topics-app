@@ -1,0 +1,29 @@
+/**
+ * What shrinks under a running turn is put back only while there is something left to read (`useSteadyTail.ts`).
+ * The wiring is measured end to end by `chat-scroll-steady.spec.ts`.
+ *
+ * @covers CHAT-SCROLL-02
+ */
+import { describe, expect, test } from 'bun:test';
+import { dropOf, staysInSight } from './useSteadyTail';
+
+describe('dropOf', () => {
+  test('a row that came down is a loss, one that went up or trembled is not', () => {
+    expect(dropOf(100, 340)).toBe(240);
+    expect(dropOf(100, 40)).toBe(0);
+    expect(dropOf(100, 100.4)).toBe(0);
+  });
+});
+
+describe('staysInSight', () => {
+  const VIEW = 700;
+
+  test('a command or a strip that goes leaves its room below the last row', () => {
+    expect(staysInSight(600, 240, VIEW)).toBe(true);
+  });
+
+  test('a loss that would leave the reader over empty room is not held', () => {
+    expect(staysInSight(600, 300, VIEW)).toBe(false);
+    expect(staysInSight(600, 2_800, VIEW)).toBe(false);
+  });
+});

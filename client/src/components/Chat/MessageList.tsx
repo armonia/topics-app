@@ -63,7 +63,7 @@ import { aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
-import { endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
+import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
 import { PromptNav } from './PromptNav';
 import { promptLandingOffset } from './promptLanding';
@@ -872,7 +872,9 @@ export function MessageList({
     pinAfterHoldRef.current = false;
     if (owed && d > 1) pinToBottom({ now: true });
   }, [dispatchScroll, pinToBottom]);
-  const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
+  /** Down at the end the list cannot move, so no `scroll` says the reader is back: their hand does. */
+  const onPastEnd = useCallback(() => { if (authorityRef.current.userHeld) dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 }); }, [dispatchScroll]);
+  const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled, onPastEnd });
   useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
   /** The view follows the bottom of a running turn, or of one that has just ended (`settling`). */
   const followsTurn = useCallback((settling: boolean) => (streamingRef.current || settling) && shouldPin(authorityRef.current, { jumpPending: jumpPending() }), [jumpPending]);
@@ -1889,7 +1891,7 @@ export function MessageList({
           readerUp = gesto;
         }
       }
-      const moved = st !== lastScrollTopRef.current;
+      const from = lastScrollTopRef.current;
       lastScrollTopRef.current = st;
       disclosure.consumeSlack(el);
       // Kept for `completeOutOfSight`: once the pane is hidden its geometry
@@ -1906,12 +1908,11 @@ export function MessageList({
       // nessun `reached-bottom` a chiudere il giro — e la chat sarebbe rimasta
       // senza aggancio per il resto della sessione.
       // Only by ARRIVING there: a `scroll` event of a view that has not moved
-      // yet (ours, sent to make Virtuoso render) let go of a wheel just turned.
+      // yet (ours, to make Virtuoso render), or the first pixels of a climb, let go of the reader's hold.
       if (
-        moved &&
         authorityRef.current.userHeld &&
         !isJumpSettling(el) && // A jump passes by the bottom, it does not arrive there.
-        el.scrollHeight - st - el.clientHeight <= BOTTOM_RELEASE_PX
+        arrivesAtBottom({ from, to: st, distance: el.scrollHeight - st - el.clientHeight, byReader: gesto })
       ) {
         dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 });
       }

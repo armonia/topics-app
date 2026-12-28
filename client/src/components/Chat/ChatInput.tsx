@@ -28,7 +28,10 @@ import { useTextToSpeech, useVoiceCall } from '../../hooks/useSpeech';
 import { useDictation } from '../../hooks/useDictation';
 import { DictationStrip } from './DictationStrip';
 import { useToast } from '../Shared/Toast';
-import { FileMentionMenu, FilePill, type MentionedFile } from './FileMentionMenu';
+import { MentionMenu, type MentionMenuHandle } from './MentionMenu';
+import { MentionChip } from '../Shared/MentionChip';
+import { addMention, findMentionQuery, mentionsPresent } from '../../lib/mentionSearch';
+import { decodeMentions, MENTION_MAX, mentionKey, mentionToken, plainMentions, mentionsIn, type MentionRef } from '../../../../shared/mention';
 import { ContextPills } from './ContextPills';
 import { useContextFileTokens } from './useContextFileTokens';
 import { basename } from '../../lib/path-utils';
@@ -375,8 +378,9 @@ interface ChatInputProps {
   sendMessageDirect: (content: string, options?: { retry: true }) => Promise<boolean>;
   othersTyping: boolean;
   othersTypingText: string;
-  mentionedFiles: MentionedFile[];
-  setMentionedFiles: React.Dispatch<React.SetStateAction<MentionedFile[]>>;
+  /** What the text cites with `@` (`useMentionDraft`). */
+  mentions: MentionRef[];
+  setMentions: (change: (prev: MentionRef[]) => MentionRef[]) => void;
   /** Export the conversation as Markdown (composer ⋯ menu row). */
   onExportConversation?: () => void;
   /**
@@ -473,8 +477,8 @@ export function ChatInput({
   sendMessageDirect,
   othersTyping,
   othersTypingText,
-  mentionedFiles,
-  setMentionedFiles,
+  mentions,
+  setMentions,
   onExportConversation,
   fastMode,
   onToggleFastMode,
@@ -815,10 +819,24 @@ export function ChatInput({
   }, [isGlobalOrchestrator, slashListTopicId, declaredProvider]);
   useEffect(() => loadSlashList(), [loadSlashList]);
   useEffect(() => { if (showSlashMenu) return loadSlashList(true); return undefined; }, [showSlashMenu, loadSlashList]);
-  const [showMentionMenu, setShowMentionMenu] = useState(false);
-  const [mentionFilter, setMentionFilter] = useState('');
-  const [mentionMenuIndex, setMentionMenuIndex] = useState(0);
-  const [mentionStartPos, setMentionStartPos] = useState<number>(-1);
+
+  // The `@…` being written at the caret; `null` while there is none. An Escape
+  // remembers which `@` it closed, so typing on does not bring the menu back.
+  const [mention, setMention] = useState<{ at: number; query: string } | null>(null);
+  const dismissedMentionRef = useRef(-1);
+  const mentionMenuRef = useRef<MentionMenuHandle>(null);
+  const closeMention = useCallback(() => {
+    setMention((open) => { if (open) dismissedMentionRef.current = open.at; return null; });
+  }, []);
+  // A text that arrives with its links (a recalled prompt, an edit, a message
+  // given back by the queue) goes into the field as words plus labels.
+  useEffect(() => {
+    if (!message.includes('](/') || mentionsIn(message).length === 0) return;
+    const decoded = decodeMentions(message);
+    setMentions((prev) => decoded.refs.reduce((refs, ref) => addMention(refs, ref).refs, prev));
+    setMessage(decoded.text);
+  }, [message, setMessage, setMentions]);
+  const picked = useMemo(() => mentionsPresent(message, mentions), [message, mentions]);
 
   // C'è una domanda a schermo a cui il testo scritto qui può rispondere?
   // `sendMessage` in quel caso instrada il testo alla domanda invece di
@@ -1120,80 +1138,6 @@ export function ChatInput({
   }, [setMessage, textareaRef, topic.projectPath, isDraftTopic]);
 
 
-  const handleMentionSelect = useCallback((file: MentionedFile) => {
-    if (mentionStartPos >= 0) {
-      const before = message.substring(0, mentionStartPos);
-      const afterAtQuery = message.substring(mentionStartPos);
-      const spaceIdx = afterAtQuery.indexOf(' ');
-      const after = spaceIdx >= 0 ? afterAtQuery.substring(spaceIdx) : '';
-      setMessage(before + after);
-    }
-    if (!mentionedFiles.some(f => f.path === file.path)) {
-      setMentionedFiles(prev => [...prev, file]);
-    }
-    setShowMentionMenu(false);
-    setMentionFilter('');
-    setMentionStartPos(-1);
-    textareaRef.current?.focus();
-  }, [mentionStartPos, message, mentionedFiles, setMessage, setMentionedFiles, textareaRef]);
-
-  const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const value = e.target.value;
-    const cursorPos = e.target.selectionStart || 0;
-    setMessage(value);
-    
-    if (value.startsWith('/') && (!value.includes(' ') || /^\/model \S*$/.test(value))) {
-      setShowSlashMenu(true);
-      setSlashFilter(value);
-      setSlashMenuIndex(0);
-      setShowMentionMenu(false);
-    } else {
-      setShowSlashMenu(false);
-      setSlashFilter('');
-    }
-    // `/resume ` typed by hand opens its list, on a chat with a project; the
-    // words after it filter (CMDUI-03). Without a project the command is sent
-    // and its card says why.
-    if (/^\/resume\s/i.test(value) && topic.projectPath && !isDraftTopic && !isGlobalOrchestrator) setResumeOpen(true);
-    else if (!/^\/resume(\s|$)/i.test(value)) setResumeOpen(false);
-
-    // Detect @ trigger for a FILE mention
-    {
-      let atPos = -1;
-      for (let i = cursorPos - 1; i >= 0; i--) {
-        if (value[i] === '@') {
-          if (i === 0 || /\s/.test(value[i - 1])) {
-            atPos = i;
-          }
-          break;
-        }
-        if (/\s/.test(value[i])) break;
-      }
-
-      if (atPos >= 0) {
-        const query = value.substring(atPos + 1, cursorPos);
-
-        // Show file mention menu if project path exists
-        if (topic.projectPath) {
-          setShowMentionMenu(true);
-          setMentionFilter(query);
-          setMentionMenuIndex(0);
-          setMentionStartPos(atPos);
-        }
-      } else {
-        if (topic.projectPath) {
-          setShowMentionMenu(false);
-          setMentionFilter('');
-          setMentionStartPos(-1);
-        }
-      }
-    }
-  };
-
-  // ↑/↓ through the person's own prompts, from an empty field (see
-  // `promptHistory.ts`). The entries are read only when an arrow is pressed:
-  // recomputing them on every streamed token of the answer would be waste.
-  const historyRef = useRef<PromptHistoryState>(HISTORY_IDLE);
   // Where the caret goes once a recalled entry is in the field: the end, where
   // the shell leaves it, so the next ↑ goes further back only from the first
   // line and a long entry is read, not skipped. Written by the handler, applied
@@ -1208,6 +1152,58 @@ export function ChatInput({
     historyCaretRef.current = null;
     textareaRef.current?.setSelectionRange(at, at);
   }, [message, textareaRef]);
+
+  const handleMentionSelect = useCallback((ref: MentionRef) => {
+    if (!mention) return;
+    if (picked.length >= MENTION_MAX && !picked.some((p) => mentionKey(p) === mentionKey(ref))) {
+      toast.warning(tr('mention.tooMany').replace('{max}', String(MENTION_MAX)));
+      closeMention();
+      return;
+    }
+    const added = addMention(mentions, ref);
+    const before = `${message.slice(0, mention.at)}@${added.ref.name} `;
+    const after = message.slice(mention.at + 1 + mention.query.length).replace(/^ /, '');
+    setMentions(() => added.refs);
+    setMessage(before + after);
+    setMention(null);
+    historyCaretRef.current = before.length;
+    textareaRef.current?.focus();
+  }, [mention, mentions, picked, message, setMentions, setMessage, textareaRef, toast, tr, closeMention]);
+
+  /** Takes a label off, and its `@name` out of the words. */
+  const removeMention = useCallback((ref: MentionRef) => {
+    setMessage(message.replace(mentionToken(ref.name), '$1').replace(/ {2,}/g, ' '));
+    setMentions((prev) => prev.filter((p) => mentionKey(p) !== mentionKey(ref)));
+  }, [message, setMessage, setMentions]);
+
+  const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    const cursorPos = e.target.selectionStart || 0;
+    setMessage(value);
+    
+    if (value.startsWith('/') && (!value.includes(' ') || /^\/model \S*$/.test(value))) {
+      setShowSlashMenu(true);
+      setSlashFilter(value);
+      setSlashMenuIndex(0);
+    } else {
+      setShowSlashMenu(false);
+      setSlashFilter('');
+    }
+    // `/resume ` typed by hand opens its list, on a chat with a project; the
+    // words after it filter (CMDUI-03). Without a project the command is sent
+    // and its card says why.
+    if (/^\/resume\s/i.test(value) && topic.projectPath && !isDraftTopic && !isGlobalOrchestrator) setResumeOpen(true);
+    else if (!/^\/resume(\s|$)/i.test(value)) setResumeOpen(false);
+
+    const at = isGlobalOrchestrator ? null : findMentionQuery(value, cursorPos, mentions);
+    if (!at) dismissedMentionRef.current = -1;
+    setMention(at && at.at !== dismissedMentionRef.current ? at : null);
+  };
+
+  // ↑/↓ through the person's own prompts, from an empty field (see
+  // `promptHistory.ts`). The entries are read only when an arrow is pressed:
+  // recomputing them on every streamed token of the answer would be waste.
+  const historyRef = useRef<PromptHistoryState>(HISTORY_IDLE);
   const handleHistoryArrow = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
     if (isComposingKey(e)) return false;
@@ -1220,7 +1216,7 @@ export function ChatInput({
       // is what react-hooks/refs forbids).
       currentMessages
         .filter((m) => m.role === 'user' && !isMachineRow(m.blocks))
-        .map((m) => m.content ?? ''),
+        .map((m) => plainMentions(m.content ?? '')),
     );
     const result = onArrow(historyRef.current, {
       key: e.key,
@@ -1233,26 +1229,16 @@ export function ChatInput({
     if (!result.handled) return false;
     e.preventDefault();
     historyCaretRef.current = result.value.length;
+    // A recalled prompt brings back what it cited.
+    const cited = currentMessages.find((m) => m.role === 'user' && plainMentions(m.content ?? '') === result.value);
+    for (const ref of mentionsIn(cited?.content ?? '')) setMentions((prev) => addMention(prev, ref).refs);
     setMessage(result.value);
     return true;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Handle file @-mention menu navigation
-    if (showMentionMenu) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setMentionMenuIndex(i => i + 1); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setMentionMenuIndex(i => Math.max(0, i - 1)); return; }
-      if (e.key === 'Tab' || e.key === 'Enter') {
-        e.preventDefault();
-        const menuEl = document.querySelector('[data-mention-menu]');
-        if (menuEl) {
-          const selectedBtn = menuEl.querySelector(`[data-mention-idx="${mentionMenuIndex}"]`) as HTMLButtonElement;
-          selectedBtn?.click();
-        }
-        return;
-      }
-      if (e.key === 'Escape') { e.preventDefault(); setShowMentionMenu(false); setMentionStartPos(-1); return; }
-    }
+    // The `@` menu takes its keys first; with nothing to pick, Enter sends.
+    if (mention && mentionMenuRef.current?.onKey(e)) return;
 
     // Handle slash menu navigation: the arrows cross the groups, the headers
     // are not rows (CMDUI-07).
@@ -1279,10 +1265,10 @@ export function ChatInput({
     parentOnKeyDown(e);
   };
 
-  const replySaid = readableAnswers(replyingTo?.content ?? '');
+  const replySaid = plainMentions(readableAnswers(replyingTo?.content ?? ''));
   const expandLabel = tr(fieldHeight.expanded ? 'chat.composer.reduce' : 'chat.composer.enlarge');
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
-  const hasContext = !isGlobalOrchestrator && (mentionedFiles.length > 0 || contextFilePaths.length > 0);
+  const hasContext = !isGlobalOrchestrator && (picked.length > 0 || contextFilePaths.length > 0);
 
   return (
     <>
@@ -1632,12 +1618,8 @@ export function ChatInput({
                     compact
                   />
                 )}
-                {mentionedFiles.map((file, idx) => (
-                  <FilePill
-                    key={file.path}
-                    file={file}
-                    onRemove={() => setMentionedFiles(prev => prev.filter((_, i) => i !== idx))}
-                  />
+                {picked.map((ref) => (
+                  <MentionChip key={mentionKey(ref)} mention={ref} onRemove={() => removeMention(ref)} />
                 ))}
               </div>
             )}
@@ -1964,15 +1946,14 @@ export function ChatInput({
               />
             )}
 
-            {topic.projectPath && (
-              <FileMentionMenu
+            {mention && (
+              <MentionMenu
+                ref={mentionMenuRef}
+                query={mention.query}
+                topicId={topic.id}
                 projectPath={topic.projectPath}
-                visible={showMentionMenu}
-                filter={mentionFilter}
                 onSelect={handleMentionSelect}
-                selectedIndex={mentionMenuIndex}
-                onIndexChange={setMentionMenuIndex}
-                onClose={() => { setShowMentionMenu(false); setMentionStartPos(-1); }}
+                onClose={closeMention}
                 inputRef={textareaRef}
               />
             )}

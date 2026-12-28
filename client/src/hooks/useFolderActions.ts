@@ -1,0 +1,103 @@
+/** What the menus and the drag do with folders: every move answers with a toast that undoes it. */
+import { useCallback, useMemo } from 'react';
+import { useT } from './useT';
+import { useToast } from '../components/Shared/Toast';
+import { errMessage } from '../lib/errMessage';
+import { openFolderDialog } from '../lib/folderDialog';
+import {
+  createSidebarFolder,
+  deleteSidebarFolder,
+  getSidebarFolders,
+  moveInSidebarFolders,
+} from '../lib/sidebarFoldersStore';
+import { patchSidebarFolder } from '../lib/sidebarFoldersStore';
+import {
+  folderEntries,
+  folderOfEntry,
+  folderPath,
+  isFolderRef,
+  MAX_FOLDER_DEPTH,
+  nextEntry,
+  type FolderEntryRef,
+} from '../../../shared/sidebar-folders';
+
+const UNDO_MS = 8000;
+
+/** True when the move would leave everything where it is. */
+function stays(ref: FolderEntryRef, folderId: string | null, before: FolderEntryRef | null): boolean {
+  const tree = getSidebarFolders();
+  if (folderOfEntry(tree, ref) !== folderId) return false;
+  // An unfiled row has no stored place on the first level.
+  if (folderId === null && !isFolderRef(ref)) return true;
+  const next = nextEntry(tree, ref);
+  const order = folderEntries(tree, folderId);
+  const same = (a: FolderEntryRef | null, b: FolderEntryRef | null) => JSON.stringify(a) === JSON.stringify(b);
+  return same(before, ref) || same(before, next) || (before === null && same(order[order.length - 1]?.ref ?? null, ref));
+}
+
+export function useFolderActions() {
+  const tr = useT();
+  const toast = useToast();
+  const failed = useCallback((err: unknown) => { toast.error(tr('folders.failed', { why: errMessage(err) })); }, [toast, tr]);
+  const undoable = useCallback((message: string, undo: () => Promise<unknown>) => {
+    toast.success(message, UNDO_MS, { label: tr('sidebar.undo'), onClick: () => { undo().catch(failed); } });
+  }, [toast, tr, failed]);
+
+  return useMemo(() => {
+    const move = (ref: FolderEntryRef, folderId: string | null, before: FolderEntryRef | null = null) => {
+      if (stays(ref, folderId, before)) return;
+      const tree = getSidebarFolders();
+      const from = folderOfEntry(tree, ref);
+      const next = from === null && !isFolderRef(ref) ? null : nextEntry(tree, ref);
+      const to = folderId === null ? tr('folders.firstLevel') : tree.folders.find((f) => f.id === folderId)?.name ?? '';
+      moveInSidebarFolders(ref, folderId, before)
+        .then(() => undoable(tr('folders.moved', { to }), () => moveInSidebarFolders(ref, from, next)))
+        .catch(failed);
+    };
+
+    /** A new folder holding `ref`: inside the folder the row is in, or beside it where a third level would start. */
+    const newFolderWith = (ref: FolderEntryRef) => {
+      const tree = getSidebarFolders();
+      const from = folderOfEntry(tree, ref);
+      openFolderDialog({
+        title: tr('folders.new'),
+        name: '',
+        color: null,
+        icon: null,
+        submit: ({ name, color, icon }) => {
+          const above = folderPath(tree.folders, from);
+          const holds = !isFolderRef(ref);
+          // For a folder row the new one goes inside it; for a project or chat it takes the row.
+          const parentId = holds ? (above.length < MAX_FOLDER_DEPTH ? from : above[above.length - 2]?.id ?? null) : ref.folder;
+          const next = holds && from !== null ? nextEntry(tree, ref) : null;
+          createSidebarFolder({ name, parentId, ...(holds ? { items: [ref.item] } : {}) })
+            .then(async (id) => {
+              if (color || icon) await patchSidebarFolder(id, { color, icon });
+              undoable(tr('folders.created', { name }), async () => {
+                if (holds) await moveInSidebarFolders(ref, from, next);
+                await deleteSidebarFolder(id);
+              });
+            })
+            .catch(failed);
+        },
+      });
+    };
+
+    const edit = (id: string) => {
+      const folder = getSidebarFolders().folders.find((f) => f.id === id);
+      if (!folder) return;
+      openFolderDialog({
+        title: tr('folders.edit'),
+        name: folder.name,
+        color: folder.color,
+        icon: folder.icon,
+        submit: (answer) => { patchSidebarFolder(id, answer).catch(failed); },
+      });
+    };
+
+    const setOpen = (id: string, open: boolean) => { patchSidebarFolder(id, { open }).catch(failed); };
+    const remove = (id: string) => { deleteSidebarFolder(id).catch(failed); };
+
+    return { move, newFolderWith, edit, setOpen, remove };
+  }, [tr, failed, undoable]);
+}
