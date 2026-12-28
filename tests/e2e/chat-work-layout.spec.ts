@@ -158,7 +158,8 @@ for (const width of [1440, 390]) {
       await page.route(`**/api/topics/${quiet}/live-work`, (route) => route.fulfill({ json: { rows } }));
       await page.setViewportSize({ width, height: 860 });
       const dir = process.env.WORK_SHOT_DIR;
-      const last = page.getByTestId("chat-scroll-container").getByText("Alle 14 a Tokyo", { exact: false });
+      // In the list itself: while the chat loads, a preview of its last message stands over it.
+      const last = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Alle 14 a Tokyo", { exact: false });
       const card = page.getByTestId("composer-card");
       const place = page.getByTestId("chat-work-row");
       /** The chat open and at rest at its bottom. */
