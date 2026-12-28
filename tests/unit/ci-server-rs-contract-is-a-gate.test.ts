@@ -4,7 +4,7 @@
  * file, through the counter that exits 1 on a failed case and on an entry that
  * never ran. A text scan, like the tests that read ci.yml.
  *
- * @covers RUSTSRV-11
+ * @covers RUSTSRV-11, RUSTSRV-12
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -20,4 +20,14 @@ test("the contract without Bun runs whole and its failures fail the job", () => 
   expect(step).toContain('exit "${code:-0}"');
   expect(step).not.toContain("continue-on-error");
   expect(WORKFLOW).not.toContain("TOPICS_CONTRACT_SLICE=");
+});
+
+test("the merge queue runs the two contracts when server/ or shared/ changed, and builds no other system", () => {
+  const job = (name: string) => WORKFLOW.split(/^ {2}(?=[a-z0-9-]+:$)/m).find((part) => part.startsWith(`${name}:`)) ?? "";
+  expect(WORKFLOW).toContain("merge_group:\n    types: [checks_requested]");
+  expect(job("scope")).toContain("grep -qE '^(server|shared)/'");
+  expect(job("contract")).toContain("needs.scope.outputs.contract != 'false'");
+  expect(job("contract")).toContain("part: [with-bun, without-bun]");
+  expect(job("build")).toContain("if: github.event_name != 'merge_group'");
+  expect(job("macos-arm64")).toContain("github.event_name != 'merge_group'");
 });

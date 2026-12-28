@@ -170,3 +170,21 @@ server off a release SHALL behave as it did before.
 - **GIVEN** a run where the Linux tests, a contract or the build of this system failed
 - **WHEN** the release is switched on
 - **THEN** the release in service SHALL stay and the log SHALL name that job
+
+### Requirement: RUSTSRV-12 - A change to the Bun server comes with its twin in Rust
+
+While Bun is the fallback server, a pull request and a merge group that change
+production code under `server/` (tests, fixtures and migrations are not) and no
+`.rs` file under `native/` or `server-rs/` SHALL fail, naming the files and the
+Rust files that cite them, unless a commit of the range carries
+`Bun-only: <reason>` on a line of its own. The merge queue SHALL run the two
+contracts of the Rust server when a group changes `server/` or `shared/`, and
+build no system for it beside them.
+
+#### Scenario: a Bun change alone
+- **WHEN** a pull request changes `server/services/x.ts` and no `.rs` file
+- **THEN** the gate SHALL exit non-zero and name the file
+
+#### Scenario: what Rust does not do
+- **WHEN** a commit of that pull request says `Bun-only: the sidecar of the installed app`
+- **THEN** the gate SHALL pass

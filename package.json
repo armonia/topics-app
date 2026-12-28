@@ -34,6 +34,7 @@
     "bump": "bash scripts/bump-version.sh",
     "changelog": "node scripts/gen-changelog.mjs",
     "og": "bun scripts/og-image.mjs",
+    "check:rust-twin": "bun run scripts/check-rust-twin.ts",
     "check:contrast": "node scripts/landing-contrast.mjs",
     "check:field": "node scripts/landing-field.mjs",
     "check:scroll-fluidity": "bun run scripts/check-scroll-fluidity.ts",
