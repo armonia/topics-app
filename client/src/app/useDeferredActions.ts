@@ -6,6 +6,7 @@ import type { useBrowserContexts } from '../hooks/useBrowserContexts';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { Topic } from '../types';
 import { markRowLeaving } from '../lib/rowExit';
+import { getProjectLabel } from '../lib/projectLabel';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
 
@@ -178,7 +179,7 @@ export function useDeferredActions({
 
   const handleArchiveProjectDeferred = useCallback((projectPath: string, archive: boolean): Promise<boolean> => {
     if (!archive) return handleArchiveProject(projectPath, false);
-    const label = projectPath.split('/').filter(Boolean).pop() || projectPath;
+    const label = getProjectLabel(projectPath);
     enqueueAndTick({
       key: `archive-project:${projectPath}`,
       kind: 'archive-project',
