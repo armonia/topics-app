@@ -13,6 +13,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { attentionUpdated } from "./helpers/attention";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import { setPins } from "./helpers/pinned-calendar-tile";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -451,6 +453,28 @@ test.describe("Sidebar folders", () => {
       await row.locator("[draggable=true]").first().dragTo(page.getByTestId("sidebar-nav-row"));
       await expect(row).toHaveCount(0);
       await expect.poll(async () => (await tree(request)).items).toEqual([]);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+
+  test("TOPIC-FOLDER-03k: a shut folder says how many of its chats work", async ({ page, request }) => {
+    const chat = await createTopic(request, `own-busy-${STAMP}`);
+    try {
+      await makeFolder(request, "e2e-busy", { items: [chat.id] });
+      const ws = await interceptWebSocket(page);
+      await open(page);
+      const header = folderBox(page, "e2e-busy").locator("[data-sidebar-folder-head]");
+      await expect(header).toBeVisible();
+      await head(page, "e2e-busy").click();
+      await expect(head(page, "e2e-busy")).toHaveAttribute("aria-expanded", "false");
+      ws.send(attentionUpdated(`topic:${chat.id}`, { state: "working" }));
+      await expect(header.getByTestId("folder-working")).toHaveText("1");
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "working");
+      // Open, its rows say it themselves.
+      await head(page, "e2e-busy").click();
+      await expect(header.getByTestId("folder-working")).toHaveCount(0);
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "still");
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }
