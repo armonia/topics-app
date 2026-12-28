@@ -1,7 +1,7 @@
 //! Who sees which project (`server/lib/project-visibility.ts`, with the part of
 //! `resolvePrincipals` it reads).
 
-use rusqlite::{Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use serde_json::Value;
 
 pub struct Viewer {

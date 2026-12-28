@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use topics_server_shared::services::project_visibility as visibility;
 
 mod checkpoints;
 mod icon;
@@ -26,7 +27,6 @@ mod restore;
 mod roots;
 mod rows;
 mod turns;
-mod visibility;
 mod worktrees;
 pub use roots::worktree_root;
 mod writes;

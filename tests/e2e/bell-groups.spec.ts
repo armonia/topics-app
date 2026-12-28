@@ -48,6 +48,7 @@ import { taskSubject, terminalSubject, topicSubject } from "../../shared/attenti
 import { VIDEO_ON } from "./video-evidence";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { recordVideoIfAllowed } from "./helpers/recording";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -172,11 +173,10 @@ async function dropScene(request: APIRequestContext, scene: Scene | null): Promi
 }
 
 const panel = (page: Page) => page.getByTestId("inbox-panel");
-const groupKeys = (page: Page) => panel(page).locator("[data-bell-group]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bellGroup));
-/** How many rows «Ora» lists, group by group: the number the pill must say. */
-const rowsListed = (page: Page) => panel(page).locator("[data-bell-group]").evaluateAll((els) => String(els.reduce((n, e) => n + Number((e as HTMLElement).dataset.count ?? 0), 0)));
-/** The hub's rows of the default fake: 3 to decide, 2 broken, 2 quotas (an expired token, a full window), 2 to look at. */
-const HUB_ROWS = 9;
+/** The top rows plus the groups of «Then»: the number the pill must say. */
+const rowsListed = (page: Page) => panel(page).locator('[data-testid="inbox-waiting"], [data-testid="bell-then"]').evaluateAll((els) => String(els.reduce((n, e) => n + Number((e as HTMLElement).dataset.count ?? 0), 0)));
+/** What counts of the default fake: 3 things to decide and the expired token. */
+const HUB_COUNTED = 4;
 
 test.describe("the bell in groups", () => {
   let hub: FakeHub | null = null;
@@ -218,18 +218,16 @@ test.describe("the bell in groups", () => {
       // The bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
       await openPhoneHomeTools(page);
       // The hub's 9 rows, and (with the socket) the question, the permission, the review and the finished turn of Topics.
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_ROWS + (withTopics ? 4 : 0)), { timeout: 20_000 });
+      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 2 : 0)), { timeout: 20_000 });
       await page.getByTestId("inbox-button").click();
       await expect(panel(page)).toBeVisible();
-      await expect.poll(() => groupKeys(page), { timeout: 15_000 }).toEqual(["decide", "broken", "quota", "look", ...(withTopics ? ["finished"] : [])]);
       // The sheet lists what the pill says.
       await expect.poll(() => rowsListed(page)).toBe(await page.getByTestId("inbox-count").getAttribute("data-notification-count"));
-      const decide = panel(page).getByTestId("inbox-waiting").locator("li");
-      await expect(decide.first()).toHaveAttribute("data-source", "waiting");
+      const top = panel(page).getByTestId("inbox-waiting").locator("li");
+      await expect(top.first()).toHaveAttribute("data-source", "waiting");
       if (withTopics) {
-        await expect(decide).toHaveCount(6);
-        await expect(decide.nth(3)).toHaveAttribute("data-subject", terminalSubject(scene!.question.id));
-        await expect(decide.nth(3)).toBeInViewport();
+        await expect(top).toHaveCount(5);
+        await expect(panel(page).locator(`[data-subject="${terminalSubject(scene!.question.id)}"]`).first()).toBeInViewport();
       }
       // Nothing wider than the phone: no row, chip or button pushes the sheet sideways.
       const widths = await page.evaluate(() => ({
@@ -241,9 +239,8 @@ test.describe("the bell in groups", () => {
       expect(widths.sheet).toBeLessThanOrEqual(390);
       expect(widths.list).toBeLessThanOrEqual(390);
       await page.screenshot({ path: testInfo.outputPath("vero-campanella-a-gruppi-telefono.png") });
-      // The rest of the list, scrolled to its end: the finished at the bottom, the foot still in view.
-      await panel(page).getByTestId("inbox-panel-now").evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      if (withTopics) await expect(panel(page).getByTestId("inbox-finished")).toBeInViewport();
+      // The finished turn is not here: it is in «Cronologia».
+      await expect(panel(page).getByTestId("inbox-finished")).toHaveCount(0);
       // A hub that answers is not news: the foot never says «hub live».
       await expect(panel(page).locator('[data-hub="live"]')).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath("vero-campanella-a-gruppi-telefono-fine.png") });
@@ -261,7 +258,7 @@ test.describe("the bell in groups", () => {
       await openMainChat(page, shot!);
       await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
       // The pill is how many rows «Ora» lists: the hub's 9, and Topics' 3 waits and 1 finished turn.
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_ROWS + (withTopics ? 4 : 0)), { timeout: 20_000 });
+      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 2 : 0)), { timeout: 20_000 });
 
       // The button is amber: something waits for the person.
       const button = page.getByTestId("inbox-button");
@@ -269,40 +266,30 @@ test.describe("the bell in groups", () => {
 
       await button.click();
       await expect(panel(page)).toBeVisible();
-      await expect.poll(() => groupKeys(page), { timeout: 15_000 }).toEqual(["decide", "broken", "quota", "look", ...(withTopics ? ["finished"] : [])]);
-
-      // Decidi tu in cima: the item due in two hours, then the one due
-      // tomorrow, then the oldest wait (the hub's, from yesterday), then the
-      // waits of Topics, the oldest first: the question, the permission, the review.
+      // On top: the two deadlines, nearest first, then the stopped turns, then the expired login.
       const decide = panel(page).getByTestId("inbox-waiting");
-      await expect(decide).toHaveAttribute("data-count", withTopics ? "6" : "3");
+      await expect(decide).toHaveAttribute("data-count", withTopics ? "5" : "4", { timeout: 15_000 });
       const decideRows = decide.locator("li");
-      await expect(decideRows.first()).toHaveAttribute("data-source", "waiting");
       await expect(decideRows.first()).toContainText("Passare studio-x al piano Launch");
       await expect(decideRows.nth(1)).toContainText("Slide del corso");
-      await expect(decideRows.nth(2)).toContainText("Rilasciare Topics 0.48");
       if (withTopics) {
-        // All six in view: a wait for the person is never folded under «N more».
-        await expect(decideRows).toHaveCount(6);
-        await expect(decide.getByTestId("bell-more")).toHaveCount(0);
-        const question = decideRows.nth(3);
+        const question = decideRows.nth(2);
         await expect(question).toHaveAttribute("data-subject", terminalSubject(scene!.question.id));
         await expect(question).toContainText("Carico il certificato nuovo?");
         await expect(question.getByTestId("bell-answer")).toHaveText("Rispondi");
-        const permission = decideRows.nth(4);
+        const permission = decideRows.nth(3);
         await expect(permission).toHaveAttribute("data-subject", topicSubject(scene!.chat.id));
         await expect(permission).toContainText("Permesso: npm publish");
         await expect(permission).toContainText("acme-api");
         await expect(permission.getByTestId("bell-allow")).toHaveText("Consenti");
         await expect(permission.getByTestId("bell-deny")).toHaveText("Nega");
-        const review = decideRows.nth(5);
-        await expect(review).toHaveAttribute("data-subject", taskSubject(scene!.cardId));
-        await expect(review).toContainText("Review: Sign release builds");
-        await expect(review.getByTestId("bell-answer")).toHaveText("Apri la card");
       }
+      await expect(decideRows.nth(withTopics ? 4 : 2)).toHaveAttribute("data-source", "account");
+      // The last wait of the hub has no deadline: under «Then», one click away.
+      if (withTopics) await panel(page).getByTestId("bell-group-recent").getByTestId("bell-fold").click();
 
       // A hub item says who opened it and how long it has waited, also beside a deadline.
-      const release = decideRows.nth(2);
+      const release = panel(page).locator('[data-testid="bell-row"]').filter({ hasText: "Rilasciare Topics 0.48" });
       await expect(release.getByTestId("bell-from")).toHaveText("da guardiano");
       await expect(release.getByTestId("bell-time")).toBeVisible();
       await expect(decideRows.nth(1).getByTestId("bell-due")).toBeVisible();
@@ -321,40 +308,29 @@ test.describe("the bell in groups", () => {
       await expect(decideRows.nth(1).getByTestId("bell-open")).toHaveAttribute("data-target", "automation");
       await expect(release.getByTestId("bell-open")).toHaveAttribute("href", "https://example.com/release");
 
+      // ONE NUMBER: the pill, the «Ora» tab, the top rows and «Then».
+      const pill = (await page.getByTestId("inbox-count").getAttribute("data-notification-count")) ?? "";
+      await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(pill);
+      expect(await rowsListed(page)).toBe(pill);
+      for (const key of ["broken", "quota", "look", ...(withTopics ? ["cards"] : [])]) await openOther(page, key);
       // A service switched off on purpose or asleep on demand is not broken.
       const broken = panel(page).getByTestId("bell-group-broken");
       await expect(broken).toHaveAttribute("data-count", "2");
       await expect(broken).not.toContainText("Gateway vecchio");
       await expect(broken).not.toContainText("Router dei modelli gratis");
-      // The expired token and the full window; the account switch is History's (it asks nothing of anybody).
+      // The full window is under «Other»; the account switch is History's (it asks nothing of anybody).
       const quota = panel(page).getByTestId("bell-group-quota");
-      await expect(quota).toHaveAttribute("data-count", "2");
+      await expect(quota).toHaveAttribute("data-count", "1");
       await expect(quota.locator('[data-source="account"][data-type="auto-switch"]')).toHaveCount(0);
       await expect(panel(page).getByTestId("bell-group-look")).toHaveAttribute("data-count", "2");
-      if (withTopics) await expect(panel(page).getByTestId("inbox-finished")).toHaveAttribute("data-count", "1");
-      // The chips on top say the same numbers as the groups.
-      const keys = ["decide", "broken", "quota", "look", ...(withTopics ? ["finished"] : [])];
-      await expect(panel(page).getByTestId("bell-chip")).toHaveCount(keys.length);
-      for (const key of keys) {
-        const n = await panel(page).locator(`[data-bell-group="${key}"]`).getAttribute("data-count");
-        await expect(panel(page).locator(`[data-testid="bell-chip"][data-group="${key}"]`)).toHaveAttribute("data-count", n ?? "");
-      }
       // No file name of the contradiction reaches the screen.
       await expect(panel(page)).not.toContainText("rules-a.md");
-      // ONE NUMBER: the pill, the «Ora» tab and the rows of the groups.
-      const pill = (await page.getByTestId("inbox-count").getAttribute("data-notification-count")) ?? "";
-      await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(pill);
-      expect(await rowsListed(page)).toBe(pill);
       // The times read as words of the panel (allow-italian: the copy under test): «adesso», «N min», a clock, «ieri».
       for (const time of await panel(page).getByTestId("bell-time").allTextContents()) {
         expect(time).toMatch(/^(adesso|\d+ min|\d{2}:\d{2}|ieri|\d{1,2} \S+)$/);
       }
       // The foot says who is at work, never that the hub answers.
       await expect(panel(page).locator('[data-hub="live"]')).toHaveCount(0);
-      // Every group is on screen at once, the last one included.
-      if (withTopics) await expect(panel(page).getByTestId("inbox-finished")).toBeInViewport();
-      await expect(panel(page).getByTestId("bell-group-look")).toBeInViewport();
-
       await page.screenshot({ path: testInfo.outputPath("vero-campanella-a-gruppi-scuro.png") });
       await page.emulateMedia({ colorScheme: "light" });
       await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
@@ -366,11 +342,12 @@ test.describe("the bell in groups", () => {
       await expect(broken.getByTestId("bell-fix-queued")).toBeVisible();
       expect(hub!.posts).toContainEqual({ path: "fix", key: "gh:docs-reindex" });
       // The expired token is renewed on the proxy, under its own name for the account.
-      await quota.getByTestId("bell-renew").click();
-      await expect(quota.getByTestId("bell-renewed")).toBeVisible();
+      const login = decide.locator('[data-source="account"]');
+      await login.getByTestId("bell-renew").click();
+      await expect(login.getByTestId("bell-renewed")).toBeVisible();
       expect(hub!.posts).toContainEqual({ path: "refresh", name: "prof-c" });
       await decideRows.first().getByTestId("bell-done").click();
-      await expect(decide).toHaveAttribute("data-count", withTopics ? "5" : "2");
+      await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(String(Number(pill) - 1));
       await expect(decide).not.toContainText("Passare studio-x al piano Launch");
       expect(hub!.posts).toContainEqual({ kind: "chiudi", ref: "e2e-spend" });
       if (withTopics) {
@@ -378,7 +355,7 @@ test.describe("the bell in groups", () => {
         await decide.locator(`[data-subject="${topicSubject(scene!.chat.id)}"]`).getByTestId("bell-allow").click();
         expect((await scene!.decided).decision).toBe("allow");
         await expect(decide.locator(`[data-subject="${topicSubject(scene!.chat.id)}"]`)).toHaveCount(0, { timeout: 15_000 });
-        await expect(decide).toHaveAttribute("data-count", "4");
+        await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(String(Number(pill) - 2));
       }
 
       // Cronologia: the diary without the routine runs, and its filter.
@@ -417,6 +394,7 @@ test.describe("the bell in groups", () => {
 
       // A stopped service is read where the machine is: its button closes the bell and opens Processes.
       await panel(page).getByTestId("inbox-tab-now").click();
+      await openOther(page, "broken");
       const open = panel(page).getByTestId("bell-group-broken").getByTestId("bell-open-processes");
       await expect(open).toHaveCount(1);
       await expect(open).toHaveText("Apri in Processi");
@@ -426,7 +404,7 @@ test.describe("the bell in groups", () => {
 
       // Open on an item about one automation: the bell closes, Automations opens.
       await page.getByTestId("inbox-button").click();
-      await panel(page).getByTestId("inbox-waiting").locator('[data-target="automation"]').click();
+      await panel(page).locator('[data-target="automation"]').first().click();
       await expect(panel(page)).toHaveCount(0);
       await expect(page.getByTestId("automations-pane")).toBeVisible({ timeout: 15_000 });
     } finally {
@@ -468,7 +446,7 @@ test.describe("the bell in groups", () => {
     await goToApp(page);
     await openMainChat(page, shot!);
     await page.getByTestId("inbox-button").click();
-    await expect.poll(() => groupKeys(page), { timeout: 15_000 }).toEqual(["decide", "broken", "quota", "look", "finished"]);
+    await expect(panel(page).getByTestId("bell-group-recent").or(panel(page).getByTestId("inbox-waiting")).first()).toBeVisible({ timeout: 15_000 });
 
     await hub!.close();
     await waitForHubDown(request);
@@ -476,13 +454,12 @@ test.describe("the bell in groups", () => {
     await expect(band).toBeVisible({ timeout: 30_000 });
     await expect(band).toContainText("Hub non raggiungibile: vedi solo Topics");
     await expect(band.getByTestId("bell-hub-retry")).toHaveText("Riprova");
-    // Only the groups of Topics: the question and the review to decide, the finished turn.
-    await expect.poll(() => groupKeys(page), { timeout: 15_000 }).toEqual(["decide", "finished"]);
-    await expect(panel(page).getByTestId("inbox-waiting").locator("li")).toHaveCount(2);
+    // Only Topics: the question counts (the permission was answered above, the review asks nothing).
+    const rows = panel(page).getByTestId("inbox-waiting").locator("li");
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
     await expect(panel(page).getByTestId("inbox-waiting").locator('[data-source="waiting"]')).toHaveCount(0);
-    // The pill is the rows of Topics alone: the two waits and the finished turn.
-    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "3");
-    expect(await rowsListed(page)).toBe("3");
+    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "1");
+    expect(await rowsListed(page)).toBe("1");
     const foot = panel(page).locator('[data-hub="down"]');
     await expect(foot).toBeVisible();
     await expect(foot.getByTestId("bell-footer-hub")).toHaveText(/^hub fermo (ora|da \d+ (min|h))$/);
@@ -492,7 +469,7 @@ test.describe("the bell in groups", () => {
     hub = await startFakeHub();
     await band.getByTestId("bell-hub-retry").click();
     await expect(band).toHaveCount(0, { timeout: 15_000 });
-    await expect.poll(() => groupKeys(page), { timeout: 15_000 }).toEqual(["decide", "broken", "quota", "look", "finished"]);
+    await expect(panel(page).getByTestId("inbox-waiting").locator('[data-source="waiting"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(panel(page).locator('[data-hub="down"]')).toHaveCount(0);
   });
 
@@ -517,7 +494,7 @@ test.describe("the bell in groups", () => {
     const empty = panel(page).getByTestId("inbox-empty");
     await expect(empty).toBeVisible({ timeout: 15_000 });
     await expect(empty).toContainText("Niente aspetta te, niente di rotto.");
-    await expect(panel(page).getByTestId("bell-chip")).toHaveCount(0);
+    await expect(panel(page).getByTestId("bell-then")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("vero-campanella-a-gruppi-vuoto-scuro.png") });
     await empty.getByTestId("inbox-empty-history").click();
     await expect(panel(page).getByTestId("inbox-tab-history")).toHaveAttribute("aria-selected", "true");

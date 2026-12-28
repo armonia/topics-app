@@ -10,11 +10,12 @@ use serde_json::{json, Value};
 use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
 use topics_server_core::rusqlite::types::Value as Sql;
-use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
 use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
+use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
 use topics_server_core::Db;
@@ -166,9 +167,18 @@ pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
 /// The body field of a parked `turn-end` nudge: the row it was decided on.
 pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
 
+/// A goal nudge that waited: the person may have stopped or replaced the goal
+/// meanwhile (`goalNudgeIsStale` of Bun).
+fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
+    let topic: Option<String> = c.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).ok();
+    let goal = topic.and_then(|id: String| get_active_goal(c, &id).ok().flatten());
+    !goal.is_some_and(|g| g["id"] == goal_id && g["loopState"] == "running")
+}
+
 /// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
-/// one row: when the chat has a newer one, it is dropped instead of posted. Asked
-/// before every try, since the chat may move on while the send waits out a turn.
+/// one row: when the chat has a newer one, it is dropped instead of posted. A
+/// goal nudge is dropped when its goal no longer runs. Asked before every try,
+/// since the chat may move on while the send waits out a turn.
 struct StillCurrent<R> {
     route: R,
     db: Db,
@@ -177,6 +187,13 @@ struct StillCurrent<R> {
 impl<R: Route + Sync> Route for StillCurrent<R> {
     async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
         if let Some(body) = &request.body {
+            if let (Some(session_key), Some(goal_id), false) = (body["sessionKey"].as_str(), body["goalId"].as_str(), body["goalNudge"].is_null()) {
+                let (session, goal) = (session_key.to_string(), goal_id.to_string());
+                if self.db.read(move |c| Ok(goal_is_gone(c, &session, &goal))).await.unwrap_or(false) {
+                    println!("[turn-ceiling] {session_key}: held goal nudge dropped, its goal no longer runs");
+                    return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
+                }
+            }
             if let (Some(session_key), Some(decided_on)) = (body["sessionKey"].as_str(), body[HOOK_NUDGE_AFTER].as_str()) {
                 let session = session_key.to_string();
                 let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
@@ -221,6 +238,8 @@ mod tests {
     use std::time::Duration;
 
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
+
+    use topics_server_chat_around::goals::{close_goal, set_goal};
 
     use super::*;
 
@@ -270,6 +289,23 @@ mod tests {
 
     fn nudge(decided_on: &str) -> String {
         json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "go on" }], "hookNudge": 1, HOOK_NUDGE_AFTER: decided_on }).to_string()
+    }
+
+    fn goal_nudge(goal_id: &str) -> String {
+        json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "push" }], "goalNudge": 1, "goalId": goal_id }).to_string()
+    }
+
+    /// The chat `s` with a goal that runs; answers its id.
+    async fn add_goal(app: &App) -> String {
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'Chat', 'chat', 's', 'now', 'now')", [])?;
+                let goal = set_goal(db, "t", "ship it", None, 0).expect("goal");
+                Ok(goal["id"].as_str().expect("id").to_string())
+            })
+            .await
+            .expect("goal")
     }
 
     struct Rig {
@@ -357,5 +393,24 @@ mod tests {
         let posted = rig.free().await;
         assert_eq!(posted.len(), 1);
         assert_eq!(posted[0][HOOK_NUDGE_AFTER], "later-turn-end");
+    }
+
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_goal_nudge_is_sent_while_its_goal_runs() {
+        let rig = Rig::full("goal-nudge-runs").await;
+        let goal = add_goal(&rig.app).await;
+        rig.park(goal_nudge(&goal));
+        assert_eq!(rig.free().await.len(), 1);
+    }
+
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_goal_nudge_is_dropped_when_its_goal_was_closed() {
+        let rig = Rig::full("goal-nudge-closed").await;
+        let goal = add_goal(&rig.app).await;
+        rig.park(goal_nudge(&goal));
+        rig.app.ctx.db.write(move |db| Ok(close_goal(db, &goal, "abandoned", 1).map(drop).expect("close"))).await.expect("write");
+        assert_eq!(rig.free().await, Vec::<Value>::new());
     }
 }

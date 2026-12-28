@@ -238,7 +238,7 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
     await main.setViewportSize({ width, height: 900 });
     // Across 768 px the editor is made again, on the text: the comparison is asked for again.
     // The phone's bottom bar says that the other layout is there.
-    await expect(main.getByText("In attesa", { exact: true }).filter({ visible: true })).toHaveCount(width < 768 ? 1 : 0);
+    await expect(main.getByText("Chat ferme", { exact: true }).filter({ visible: true })).toHaveCount(width < 768 ? 1 : 0);
     await expect.poll(async () => {
       if (!await sides.nth(1).isVisible()) {
         const compare = notice.getByRole("button", { name: "Confronta" });
