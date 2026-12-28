@@ -155,6 +155,11 @@ test.describe.serial("@nightly a Google confirmation whose turn died", () => {
         await openChat(page, chatPage);
         await expect(form).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 60_000 });
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await shoot(page, `confirm-form-${scheme}`, form.getByTestId("ask-other"), () => openChat(page, chatPage));
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
       await form.getByTestId("ask-other").locator("input").first().check();
       await form.getByTestId("ask-other-input-0").fill("spostalo alle 15");
       await form.getByTestId("ask-submit").click();
