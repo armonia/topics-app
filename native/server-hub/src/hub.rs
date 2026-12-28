@@ -203,6 +203,13 @@ impl Hub {
         matches!(answered, Ok(Ok(state)) if *state == State::On)
     }
 
+    /// Gives back an admission whose upgrade failed: Bun keeps it until told.
+    pub fn abandon(&self, data: &str) {
+        if let Some(Admitted { id, .. }) = admitted(data) {
+            self.inner.to_bun(json!(["close", id, 1006, ""]), b"");
+        }
+    }
+
     /// Runs an upgraded socket to its end. `data` is Bun's admission, `deflate`
     /// whether the extension was negotiated.
     pub async fn serve<S>(&self, stream: S, data: String, deflate: bool)
@@ -319,6 +326,18 @@ async fn channel(inner: Arc<Inner>, port: u16, secret: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_abandoned_admission_is_given_back_to_bun() {
+        let (state, _) = watch::channel(State::On);
+        let (bun, mut sent) = mpsc::unbounded_channel();
+        let hub = Hub { inner: Arc::new(Inner { sockets: Mutex::default(), bun: Mutex::new(Some(bun)), state }) };
+        hub.abandon(r#"{"id":"a","deviceId":"d"}"#);
+        let mut decoder = Decoder::new(true, false, FROM_BUN_LIMIT);
+        decoder.buffer.extend_from_slice(&sent.recv().await.expect("a record"));
+        let Ok(Some(Message::Data(record))) = decoder.next_message() else { panic!("not a record") };
+        assert_eq!(String::from_utf8_lossy(&record[1..]), "[\"close\",\"a\",1006,\"\"]\n");
+    }
 
     #[test]
     fn a_guest_is_a_paired_device_not_known_to_be_unconfined() {

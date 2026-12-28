@@ -235,7 +235,7 @@ impl RunPorts for Board {
 
     fn claude_model_generations(&self, models: &[String]) -> HashMap<String, bool> {
         let read = topics_server_claude_code::provider::models::claude_model_generations(models);
-        read.into_iter().filter_map(|(model, current)| Some((model, current.as_bool()?))).collect()
+        read.into_iter().map(|(model, read)| (model, read["generation"] == "current")).collect()
     }
 
     fn claude_family(&self, model: &str) -> Option<String> {
@@ -347,10 +347,8 @@ impl RunPorts for Board {
             return None;
         }
         let text = |key: &str| comment[key].as_str().map(str::to_string);
-        // Only paths the media route serves are attached.
-        let roots = self.media_roots();
         let media: Vec<String> = comment["media"].as_array().into_iter().flatten().filter_map(Value::as_str)
-            .filter(|path| !path.is_empty() && is_path_allowed(path, &roots))
+            .filter(|path| self.allows_media(path))
             .map(str::to_string)
             .collect();
         let message_id = text("sessionKey").and_then(|key| {
@@ -388,7 +386,7 @@ impl RunPorts for Board {
 
     fn destroy_browser_context(&self, context_id: &str) {
         let engine = self.find::<ChromiumEngine>();
-        let (Some(engine), Ok(runtime)) = (engine, tokio::runtime::Handle::try_current()) else {
+        let (Some(engine), Some(runtime)) = (engine, self.runtime()) else {
             not_wired(&format!("server-browser::BrowserEngine::destroy_context ({context_id})"));
             return;
         };
@@ -406,6 +404,11 @@ impl RunPorts for Board {
 }
 
 impl Board {
+    /// Only paths the media route serves are attached.
+    pub(crate) fn allows_media(&self, path: &str) -> bool {
+        !path.is_empty() && is_path_allowed(path, &self.media_roots())
+    }
+
     /// The folders `createAppContext` allows media from.
     fn media_roots(&self) -> Roots {
         use topics_server_core::dirs;
