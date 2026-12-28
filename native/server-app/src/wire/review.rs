@@ -48,6 +48,7 @@ use topics_server_landing::records::{path::find_stalled_cards, sheet};
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::evidence as evidence_api;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::checks as cp;
 use topics_server_review::ports::ci;
@@ -1534,7 +1535,13 @@ async fn http_get(url: &str, body_cap: usize) -> Option<(u16, Option<String>, St
 impl pv::PreviewHost for ReviewHost {
     async fn worktree_of(&self, task_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = task_id.to_string();
-        Ok(self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?)
+        let own = self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?;
+        // A card a node delivered has none: the one its proof lends answers for it.
+        Ok(own.or_else(|| {
+            let lent = self.find::<WorktreeLending>()?.resolve(task_id, None)?;
+            let abs_path = lent.abs_path.to_string_lossy().into_owned();
+            Some(preview_api::PreviewWorktree { id: lent.id, abs_path, branch_name: Some(lent.branch_name), project_id: lent.project_id, mode: "branch".into() })
+        }))
     }
     async fn worktree_of_topic(&self, topic_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = topic_id.to_string();

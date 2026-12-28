@@ -189,3 +189,39 @@ fn a_delivery_with_no_checkout_to_measure_is_never_green_and_says_so_on_the_card
     let notes: i64 = db.query_row("SELECT count(*) FROM task_comments WHERE task_id = 'card' AND content LIKE 'misura prima della review fallita%'", [], |r| r.get(0)).unwrap();
     assert_eq!(notes, 1);
 }
+
+#[test]
+fn a_node_delivery_that_touches_the_interface_goes_to_the_prover() {
+    let world = World::new();
+    let (commit, bundle) = world.node_bundle("topics/ui", "Panel.tsx", "export const Panel = () => null;\n");
+    world.plant("topics/ui", bundle);
+    world.record("topics/ui", &commit);
+
+    // No `node_modules` in the checkout: the prover says so before it lends anything.
+    let tip = answer(super::prove_delivery(&world.app, "card", "topics/ui").expect("a prover")).unwrap();
+    assert_eq!(tip, None);
+    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
+    let said: String = db
+        .query_row("SELECT content FROM task_comments WHERE task_id = 'card' AND author = 'verifier'", [], |r| r.get(0))
+        .expect("a note of the prover");
+    assert!(said.contains("Dipendenze non installate"), "{said}");
+}
+
+/// The preview of a delivered card photographs the checkout lent to its proof.
+#[test]
+fn a_lent_checkout_answers_as_the_worktree_of_a_card_that_has_none() {
+    use topics_server_landing::github::node_delivery_proof::{PreviewWorktree, WorktreeLending};
+    use topics_server_review::ports::preview::PreviewHost;
+
+    let world = World::new();
+    let host = world.app.services.get::<crate::wire::review::ReviewHost>();
+    let own = || answer(PreviewHost::worktree_of(&*host, "card")).unwrap();
+    assert!(own().is_none());
+    let loan = world.app.services.get::<WorktreeLending>().lend(
+        "card",
+        PreviewWorktree { id: "node-proof-card".into(), abs_path: world.project(), branch_name: "topics/ui".into(), project_id: "p".into() },
+    );
+    assert_eq!(own().map(|wt| (wt.id, wt.mode)), Some(("node-proof-card".into(), "branch".into())));
+    drop(loan);
+    assert!(own().is_none());
+}
