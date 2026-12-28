@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Settings/DiskSection.tsx",
+    "widths": {
+      "375": "disk-375.jpg",
+      "768": "disk-768.jpg",
+      "1440": "disk-1440.jpg",
+      "3440": "disk-3440.jpg"
+    },
+    "reference": "disk-1440.jpg"
+  }
+]

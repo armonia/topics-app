@@ -28,7 +28,7 @@ mod turns;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
-pub(crate) use state::TurnEnds;
+pub(crate) use state::{set_turn, TurnEnds};
 
 /// Within the shutdown's limit for one step.
 const STOP_GRACE: Duration = Duration::from_millis(3500);

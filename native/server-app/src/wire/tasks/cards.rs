@@ -84,7 +84,8 @@ impl CanWakeDeps for Chat<'_> {
     }
 }
 
-/// The turn gate's brake, for an automation that feeds no sub-agent.
+/// The turn gate's brake, for an automation that feeds no sub-agent: the gate
+/// never puts the hub's weekly budget to it, as in Bun.
 struct PauseOnly<'a>(&'a Board);
 
 impl QuotaBrake for PauseOnly<'_> {
