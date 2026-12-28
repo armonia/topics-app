@@ -272,7 +272,7 @@ impl StreamPorts for Fake {
     fn provider_has_capability(&self, _: &str) -> bool {
         self.flag("toolPhases")
     }
-    fn provider_process_alive(&self) -> bool {
+    fn provider_process_alive(&self, _: &str) -> bool {
         self.flag("alive")
     }
     fn provider_resync(&self, sk: &str) {

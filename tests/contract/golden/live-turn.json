@@ -1,0 +1,47 @@
+{
+ "a silent live process": {
+  "silent": {
+   "content": "before the silence,",
+   "open": true
+  },
+  "after": {
+   "content": "before the silence, after it",
+   "open": false
+  },
+  "timedOut": false
+ },
+ "a silent endpoint": {
+  "content": "⚠️ Response timed out. The AI service took too long to respond. Please try again.",
+  "open": false
+ },
+ "the background work of an idle chat": [
+  {
+   "ok": true,
+   "reason": "background_stopped",
+   "cleared": false
+  },
+  {
+   "ok": false,
+   "reason": "no_active_stream",
+   "cleared": false
+  }
+ ],
+ "a background shell": {
+  "running": [
+   {
+    "scriptName": "npm run contract-server",
+    "status": "running",
+    "source": "shell",
+    "shell": "c0ntract"
+   }
+  ],
+  "killed": [
+   {
+    "scriptName": "npm run contract-server",
+    "status": "error",
+    "source": "shell",
+    "shell": "c0ntract"
+   }
+  ]
+ }
+}
