@@ -558,7 +558,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
       await page.keyboard.press("Tab");
       await expect(list).toBeFocused();
       expect(await list.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
-      expect(await list.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+      // The app's one focus ring is an outline (DESIGN.md, one rule for what has the focus).
+      expect(await list.evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`)).toBe("solid 2px");
       expect(await axeViolations(page, '[data-testid="provider-detail-topics"]')).toEqual([]);
       await list.scrollIntoViewIfNeeded();
       await page.evaluate(() => document.fonts.ready);
