@@ -355,6 +355,12 @@ fn judge(session: &str, cwd: &str, tool: &str, input: Value) -> Verdict {
     pre_tool(&dirs::topics_home().join("hooks.json"), session, cwd, tool, input)
 }
 
+/// What the `pre-tool` hooks see of a `run_command`: the command and the name the
+/// agent gave it, empty when none (a name guard judges it).
+fn run_command_input(command: &str, body: &Value) -> Value {
+    json!({ "command": command, "description": body["description"].as_str().unwrap_or_default() })
+}
+
 /// `POST /api/sessions/:sessionKey/scripts/run`: the MCP bridge. Only a script
 /// the project declares.
 async fn run_session_script(state: State, session: String, bytes: Bytes) -> Response {
@@ -411,7 +417,7 @@ async fn run_command(state: State, session: String, bytes: Bytes) -> Response {
             return failed(400, format!("cwd must be an existing directory inside {root}"));
         };
         let cwd = cwd.to_string_lossy().into_owned();
-        let verdict = judge(&session, &cwd, "run_command", json!({ "command": command }));
+        let verdict = judge(&session, &cwd, "run_command", run_command_input(&command, &body));
         if let Some(reason) = verdict.veto {
             return failed(403, reason);
         }
@@ -921,3 +927,14 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         .route("/api/processes", get(route!(|s, q: RawQuery| topic_processes(s, q.0))))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pre_tool_input_of_run_command_carries_the_description() {
+        let named = json!({ "description": "Say hi" });
+        assert_eq!(run_command_input("echo hi", &named), json!({ "command": "echo hi", "description": "Say hi" }));
+        assert_eq!(run_command_input("echo hi", &json!({})), json!({ "command": "echo hi", "description": "" }));
+    }
+}
