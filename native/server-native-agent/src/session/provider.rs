@@ -17,7 +17,7 @@ use topics_server_core::{js, Db};
 
 use super::detached::{cause_text, detached_turn_end, Detached, DetachedTurnResult, ReattachOutcome, RunOptions, TurnError};
 use super::journal::{truthy, OnUsage};
-use super::spec::{Policy, ServerRef, TurnSpec};
+use super::spec::{ChatProcesses, Policy, ServerRef, TurnSpec};
 use crate::access::usage_window::parse_iso;
 use crate::access::Access;
 use crate::api::{AbortSignal, AgentMessage, Content, StopCause, StreamHandler, ToolSpec};
@@ -909,6 +909,8 @@ impl NativeProvider {
         let delegate = topics.is_some() && !policy.as_ref().is_some_and(|p| p.no_delegation);
         let delegation_text = delegate.then(|| host.delegation_policy());
         let server = &deps.tools.server;
+        // Read now: the route wrote this turn's row, with who sent it, before calling.
+        let person_words = topics_server_core::off_the_loop(|| deps.threads.as_deref().and_then(|t| t.person_words(session_key)));
         let spec = {
             let mut s = lock(session);
             let prompt = native_system_prompt(&SystemPromptArgs {
@@ -934,6 +936,7 @@ impl NativeProvider {
                 history: s.history.clone(),
                 calibration: s.calibration.clone(),
                 compact_at_tokens: profile.compact_at_tokens,
+                person_words,
                 delegation,
                 tools: own_tools(),
                 mcp_tools: if !global && fleet_allowed { turn_mcp() } else { Vec::new() },
@@ -945,6 +948,7 @@ impl NativeProvider {
                 server: ServerRef { base_url: server.base_url(), topics_home: server.topics_home() },
                 hold: host.provider_hold(),
                 guards: host.host_guards(),
+                processes: ChatProcesses { server_pid: std::process::id(), owned: deps.tools.commands.owned_processes(session_key) },
             }
         };
         let requested_at = js::now_ms();

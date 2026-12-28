@@ -25,6 +25,7 @@ mod discord;
 mod follow;
 mod freezer;
 mod leftovers;
+mod placement;
 mod terminals;
 mod timers;
 mod translation;
@@ -42,13 +43,14 @@ pub fn install(app: &Arc<App>) {
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    terminals::router(app).merge(translation::router(app))
+    terminals::router(app).merge(translation::router(app)).merge(placement::router(app))
 }
 
 pub fn start(app: &Arc<App>) {
     boot::start(app);
     timers::start(app);
     translation::start(app);
+    placement::start(app);
 }
 
 /// `process.env.TOPICS_E2E === "1"`: the test server holds many timers still.

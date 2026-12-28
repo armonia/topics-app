@@ -44,6 +44,8 @@ export interface UserRowOrigin {
   cards?: MessageParty[];
   /** True when the board drives this turn (`runHeadlessTurn`). */
   dispatched?: boolean;
+  /** A trusted channel says a person typed the message this dispatch relays. */
+  byPerson?: boolean;
   /** The card comments this envelope delivers, when it is a resume. */
   commentIds?: unknown;
   /**
@@ -154,7 +156,8 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
     // A channel's relay dispatches the words of whoever wrote there, and a session may say
     // `dispatched` too: who wrote the row is on it all the same.
     const from = origin.route ? { route: origin.route } : {};
-    blocks.push(ids.length ? { kind: "dispatched-envelope", commentIds: ids, ...from } : { kind: "dispatched-envelope", ...from });
+    const who = origin.byPerson === true ? { byPerson: true as const } : {};
+    blocks.push({ kind: "dispatched-envelope", ...(ids.length ? { commentIds: ids } : {}), ...who, ...from });
   } else if (origin.cardOutcome === true) {
     // A card's outcome or a mail wait: the row IS the wake (SUBAGENT-33), so a
     // nudge or a budget resume after it continues an unattended turn.
@@ -195,7 +198,7 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
         blocks.push({ ...mark, byPerson: true });
         continue;
       }
-      blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : withoutWake(mark));
+      blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope", ...(mark.byPerson ? { byPerson: true as const } : {}) } : withoutWake(mark));
     }
   }
   return blocks.length ? blocks : undefined;

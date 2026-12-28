@@ -289,13 +289,33 @@ impl LocalWaits {
         self.change(id, sql, vec![Some(state.into()), Some(text), Some(id.into())]).await
     }
 
-    fn deliver(self: &Arc<Self>, wait: LocalWait) {
+    /// The wakes not delivered yet.
+    pub(super) async fn owed(&self) -> Result<Vec<LocalWait>, DbError> {
+        self.db
+            .read(|db| {
+                let mut query = db.prepare("SELECT * FROM local_waits WHERE wake_state = 'pending'")?;
+                let rows = query.query_map([], to_wait)?.collect();
+                rows
+            })
+            .await
+    }
+
+    pub(super) fn deliver(self: &Arc<Self>, wait: LocalWait) {
         if !self.delivering.lock().unwrap_or_else(PoisonError::into_inner).insert(wait.id.clone()) {
             return;
         }
         let under_way = UnderWay(self.clone(), wait.id.clone());
         tokio::spawn(async move {
             let waits = &under_way.0;
+            // A wake that ended after the round read `wait` is marked by now: it must not go out again.
+            match waits.get(&wait.id).await {
+                Ok(Some(now)) if now.wake_state == "pending" => {}
+                Ok(_) => return,
+                Err(error) => {
+                    eprintln!("[local-wait] reading {} before its wake failed: {error}", wait.id);
+                    return;
+                }
+            }
             let target = ChatWakeTarget { id: wait.id.clone(), owner_id: wait.session_key, wake_text: wait.wake_text };
             let mark = match waits.ports.wake_chat(target).await {
                 Wake::Retry => return,
@@ -330,15 +350,7 @@ impl LocalWaits {
                 self.close(&w.id, "expired", text).await?;
             }
         }
-        let owed: Vec<LocalWait> = self
-            .db
-            .read(|db| {
-                let mut query = db.prepare("SELECT * FROM local_waits WHERE wake_state = 'pending'")?;
-                let rows = query.query_map([], to_wait)?.collect();
-                rows
-            })
-            .await?;
-        owed.into_iter().for_each(|w| self.deliver(w));
+        self.owed().await?.into_iter().for_each(|w| self.deliver(w));
         Ok(())
     }
 

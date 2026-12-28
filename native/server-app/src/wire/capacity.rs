@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use topics_server_capacity::api::{available_mem_gb, probe_vm, BlockSignal, CapacityMeter, DispatchHold};
+use topics_server_capacity::api::{probe_vm, BlockSignal, CapacityMeter, DispatchHold};
 use topics_server_capacity::ports::MemReading;
 use topics_server_core::Ctx;
 use topics_server_dispatcher::api::Dispatch;
@@ -82,7 +82,7 @@ pub fn install(app: &Arc<App>) {
     let reading = host.clone();
     meter.set_available_mem_reader(Some(Box::new(move || {
         let sampled = reading.app.services.find::<MemSignal>().and_then(|signal| signal.latest_avail_gb());
-        Ok(sampled.or_else(|| available_mem_gb(&reading)))
+        Ok(sampled.or_else(|| reading.available_mem_gb()))
     })));
     app.services.put(Arc::new(meter));
     app.services.put(Arc::new(DispatchHold::default()));

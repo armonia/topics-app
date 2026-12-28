@@ -216,6 +216,9 @@ pub fn reap_attempt_workspace(ports: &dyn Ports, attempt: &Value) {
         if let Err(error) = ports.stop_topic_processes(topic["id"].clone()) {
             eprintln!("[attempts] stop topic processes {topic_id}: {error}");
         }
+        if let Err(error) = ports.stop_session_processes(topic["sessionKey"].clone()) {
+            eprintln!("[attempts] stop chat processes {topic_id}: {error}");
+        }
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }))?;
         ports.set_closed_topic(topic["id"].clone())?;
         ports.record_retirement(topic["id"].clone(), json!(at))?;

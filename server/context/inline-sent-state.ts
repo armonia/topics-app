@@ -71,6 +71,9 @@ function correctedSlots(sessionKey: string, scope: string): ReadonlySet<string> 
   return found && found.history === historyOf(scope) ? found.slots : new Set();
 }
 
+/** The session part of a scope composed before the CLI session exists. */
+const NO_SESSION = "(none)";
+
 /** Hash del contenuto di uno slot. Troncato: qui si confrontano stringhe, non si firma nulla. */
 export function hashSlot(content: string): string {
   return createHash("sha256").update(content).digest("hex").slice(0, 16);
@@ -100,7 +103,7 @@ export function inlineScope(
   // new CLI session id to say so: its epoch is the third event that clears
   // the map. It sits after `#`, so a rekey never carries marks across it.
   const epoch = contextEpoch === undefined ? "" : `@${contextEpoch}`;
-  return `${claudeSessionId ?? "(none)"}#${compactionCount}${epoch}`;
+  return `${claudeSessionId ?? NO_SESSION}#${compactionCount}${epoch}`;
 }
 
 /**
@@ -210,6 +213,11 @@ export function rekeyInlineSent(sessionKey: string, fromScope: string, toScope: 
   // resta sotto il vecchio scope e il turno successivo lo scarta, che è l'esito
   // giusto.
   if (compactionPart(fromScope) !== compactionPart(toScope)) return;
+  // Only a session born during the turn is followed. A known one that changed is
+  // another conversation: a `/clear` can land between the end of the stream and
+  // this call, and the new session would be told it already holds the context.
+  const from = sessionPart(fromScope);
+  if (from !== NO_SESSION && from !== sessionPart(toScope)) return;
   existing.scope = toScope;
   const correction = corrections.get(sessionKey);
   if (correction?.history === historyOf(fromScope)) {
@@ -221,6 +229,12 @@ export function rekeyInlineSent(sessionKey: string, fromScope: string, toScope: 
 function compactionPart(scope: string): string {
   const i = scope.lastIndexOf("#");
   return i < 0 ? "" : scope.slice(i + 1);
+}
+
+/** The CLI session a scope is bound to: what comes before `#<n>`. */
+function sessionPart(scope: string): string {
+  const i = scope.lastIndexOf("#");
+  return i < 0 ? scope : scope.slice(0, i);
 }
 
 /** @internal Solo per i test: svuota tutto. */

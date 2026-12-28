@@ -97,6 +97,8 @@ struct CardState {
     person_pin: bool,
     stay_local: bool,
     waiting_on_someone_else: bool,
+    /// Delivered and waiting for CI: not stuck until the ceiling written on the card has passed.
+    awaits_ci: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -139,13 +141,15 @@ fn read(db: &Connection, host: &dyn CureHost, task_id: &str) -> Result<Option<Ca
     let Some(task) = host.get(task_id) else { return Ok(None) };
     let found = row(
         db,
-        "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil FROM tasks WHERE id = ?",
+        "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil, review_wait_until AS reviewWait FROM tasks WHERE id = ?",
         params![task_id],
     )?;
     let Some(found) = found.filter(|r| !has(r, "archived")) else { return Ok(None) };
     let person_assignee = task_text(&task, "status") == "in_progress" && text(&task, "assignedTo").is_some_and(|a| !a.is_empty() && !is_agent_assignee(a));
     let expired = text(&found, "stayLocalUntil").filter(|u| !u.is_empty()).and_then(parse_date).is_some_and(|u| u <= host.now());
+    let awaits_ci = task_text(&task, "status") == "in_progress" && text(&found, "reviewWait").and_then(parse_date).is_some_and(|u| u > host.now());
     Ok(Some(CardState {
+        awaits_ci,
         run_open: found.get("open").and_then(Value::as_i64) == Some(1),
         bound: has(&found, "delegated") || text(&found, "cid").is_some_and(|c| c.starts_with("node-run:")),
         person_pin: has(&task, "machineId") && !has(&found, "overflowed"),
@@ -188,7 +192,7 @@ fn unknown_retries(db: &Connection, host: &dyn CureHost, task_id: &str) -> Resul
 /// The cure of one cause; `false` when there is none or it had nothing to do.
 // The notes and reasons below are board text, in the language of the app.
 fn cure(db: &Connection, host: &dyn CureHost, p: &Problem, state: &CardState) -> Result<bool, String> {
-    let CardState { task, run_open, bound, person_pin, stay_local, waiting_on_someone_else } = state;
+    let CardState { task, run_open, bound, person_pin, stay_local, waiting_on_someone_else, awaits_ci: _ } = state;
     let (run_open, bound, person_pin, stay_local, waiting) = (*run_open, *bound, *person_pin, *stay_local, *waiting_on_someone_else);
     let id = task_text(task, "id").to_string();
     let status = task_text(task, "status");
@@ -417,6 +421,9 @@ impl Cures {
                 continue;
             }
             let Some(mut state) = read(db, host, &raw.task_id)? else { continue };
+            if state.awaits_ci {
+                continue;
+            }
             if cause == "bounce" && task_text(&state.task, "status") != "todo" {
                 continue;
             }

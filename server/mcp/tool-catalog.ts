@@ -5,6 +5,7 @@ import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES 
 import { GOAL_STEP_STATUSES } from "../../shared/types";
 import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
+import { DISK_TOOLS } from "./disk-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIG_CARD_TOOLS } from "./big-card-tools";
@@ -188,7 +189,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
-  ...COMMAND_TOOLS,
+  ...COMMAND_TOOLS, ...DISK_TOOLS,
   {
     name: "list_processes",
     description:
@@ -332,7 +333,7 @@ export const TOOLS = [
   {
     name: "ask_open_question",
     description:
-      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
     inputSchema: {
       type: "object",
       properties: {

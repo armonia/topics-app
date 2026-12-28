@@ -534,6 +534,10 @@ impl StreamPorts for Fake {
     fn goal_on_turn_end(&self, turn: Value) {
         self.say("goalTurnEnd", json!([turn]));
     }
+    fn reconcile_declared_wait(&self, _: &str, request: Value) -> bool {
+        self.say("reconcileWait", json!([request]));
+        self.cfg["askToPin"] == true
+    }
     fn run_turn_end_hook(&self, event: Value) {
         self.say("runHook", json!([event]));
     }

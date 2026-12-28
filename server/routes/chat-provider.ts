@@ -1,4 +1,7 @@
+import { automaticModel, forgetAutomaticModel } from "../lib/auto-model";
+import { newestClaudeId } from "../providers/native/model-catalog";
 import { TopicsRoutingIncompatibleError } from "../providers/resolve-topic-provider";
+import { resolveClaudeModel } from "../services/app-settings";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Resolves the provider and the model that serve a turn, or refuses it. */
@@ -118,4 +121,30 @@ export function resolveTurnProvider(turn: ChatTurnScope): Response | undefined {
     broadcastToAll({ type: "topic:updated", topic: matchedTopic });
     console.log(`[Chat] ${sessionKey}: runtime fissato su "${turn.topicProvider.name}" al primo turno (era il default della macchina, che si ricalcola a ogni boot)`);
   }
+}
+
+/**
+ * The model of a turn nobody named one for: the native engine starts on the
+ * everyday family and moves the chat up once when its work grew
+ * (`lib/auto-model.ts`). A default chosen in Settings is a choice by hand, and
+ * stays; so does every other engine.
+ */
+export function automaticTurnModel(turn: ChatTurnScope): string | undefined {
+  const { adottaTurnoVivo, broadcastToAll, db, matchedTopic, sessionKey, topicProvider } = turn;
+  if (topicProvider.name !== "topics" || !matchedTopic) return undefined;
+  if (resolveClaudeModel()) {
+    if (matchedTopic.autoModel) {
+      forgetAutomaticModel(db, matchedTopic.id);
+      delete matchedTopic.autoModel;
+      broadcastToAll({ type: "topic:updated", topic: matchedTopic });
+    }
+    return undefined;
+  }
+  const { model, climbed } = automaticModel(db, { topicId: matchedTopic.id, sessionKey }, { mayClimb: !adottaTurnoVivo, newest: newestClaudeId });
+  if (climbed) {
+    matchedTopic.autoModel = model;
+    broadcastToAll({ type: "topic:updated", topic: matchedTopic });
+    console.log(`[Chat] ${sessionKey}: Automatic moved this chat up to ${model}`);
+  }
+  return model;
 }

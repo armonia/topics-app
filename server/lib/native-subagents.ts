@@ -22,6 +22,7 @@
  * holds no slot, and `send_to_agent` sends it the next turn.
  */
 import { getDatabase } from "../db";
+import { openChatTabTopicIds } from "./open-chat-tabs";
 import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from "./permission-policy";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
@@ -779,12 +780,16 @@ function holdsProject(topic: Topic): boolean {
  * 122 such chats, 82 of them as loose top-level rows because their parent had
  * been archived. A child leaves once its parent's chat is archived, or once it
  * is past the 24-hour window in which `send_to_agent` could still resume it.
+ * A chat whose tab is open in a saved layout stays: the person is looking at
+ * it, and the first sweep after the tab is closed takes it.
  * Runs at boot and every hour, so a restart loses nothing. Returns how many
  * chats it archived.
  */
 export function archiveEndedChildChats(now = Date.now()): number {
   const d = deps;
   if (!d) return 0;
+  const openTabs = openChatTabTopicIds(getDatabase());
+  if (!openTabs) return 0;
   let archived = 0;
   for (const row of endedNativeChildren(getDatabase())) {
     const sessionKey = row.sessionKey!;
@@ -797,7 +802,7 @@ export function archiveEndedChildChats(now = Date.now()): number {
     if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
     if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
     const topic = d.getTopicBySessionKey(sessionKey);
-    if (!topic || topic.archived || holdsProject(topic)) continue;
+    if (!topic || topic.archived || holdsProject(topic) || openTabs.has(topic.id)) continue;
     const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
     const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
     const parentArchived = d.getTopicBySessionKey(row.parentSessionKey)?.archived === true;
