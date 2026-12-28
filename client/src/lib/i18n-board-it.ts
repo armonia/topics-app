@@ -239,6 +239,8 @@ const BOARD_TOOLS_IT: Dict = {
   'board.review.yours': "Tocca a te",
   'board.review.moving': "Vanno avanti da sole",
   'board.review.nothing': "Niente da decidere",
+  'board.review.correct': "Correggi",
+  'board.review.reply': "Rispondi",
   'board.review.when': "Quando vuoi decidere tu?",
   'board.review.when.needed': "Solo quando serve",
   'board.review.when.neededWhy': "Soldi, cose pubbliche, persone, aspetto, ciò che non si annulla.",
