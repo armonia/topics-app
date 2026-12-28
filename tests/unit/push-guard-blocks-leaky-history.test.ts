@@ -132,7 +132,7 @@ describe("push guard", () => {
 /**
  * The published-history gate, and the ref that made it lie.
  *
- * `check:history-clean` used to ask `git log --all`, which on this machine means
+ * `check history-clean` used to ask `git log --all`, which on this machine means
  * 268 local branches: red forever, and therefore read by nobody. It now asks
  * only the refs of remotes that are actually configured. That last word is not
  * decoration: a leftover `selfcheck/main`, from a remote removed right after the

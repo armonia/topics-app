@@ -1030,12 +1030,12 @@ jobs:
       #    con un file taggato male esce 1 elencando le tre violazioni. Il suo
       #    fratello sulle spec, `lint:openspec`, invece gira (sotto, dopo
       #    `check:spec-coverage`).
-      #  · `check:lockfile` — è la versione «una botta sola» per l'umano (root,
+      #  · `check lockfile` — è la versione «una botta sola» per l'umano (root,
       #    client, landing). In CI gli stessi tre lockfile sono già coperti dai
       #    due install qui sopra più il passo `landing/` dedicato, senza pagare
       #    un terzo `bun install` completo.
-      #  · `check:contrast`, `check:field`, `check:painted`, `check:landing`,
-      #    `check:copy` — girano su `landing/dist`, cioè su un sito GIÀ
+      #  · `check contrast`, `check field`, `check painted`, `check landing`,
+      #    `check copy` — girano su `landing/dist`, cioè su un sito GIÀ
       #    costruito che nessun workflow costruisce: vivono nel deploy manuale
       #    del sito, non nella CI dell'app.
       #

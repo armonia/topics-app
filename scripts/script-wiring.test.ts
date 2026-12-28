@@ -50,6 +50,36 @@ describe("a program somebody names", () => {
     ]);
   });
 
+  it("is not named by a comment or by somebody else's test, whatever the language", () => {
+    expect(
+      unnamed({
+        "scripts/probe.sh": "#!/bin/sh",
+        "server/a.ts": "// see scripts/probe.sh\n/* probe.sh */",
+        "server/a.test.ts": 'spawn("scripts/probe.sh");',
+        ".github/workflows/ci.yml": "# bash scripts/probe.sh",
+        "crates/a.rs": "fn f<'a>() {} // probe.sh",
+        "landing/a.astro": "<!-- scripts/probe.sh -->",
+      }),
+    ).toEqual(["scripts/probe.sh"]);
+  });
+
+  it("keeps a name that follows a # or // inside a string", () => {
+    expect(
+      unnamed({
+        "scripts/a.sh": "#!/bin/sh",
+        "scripts/b.sh": "#!/bin/sh",
+        ".github/workflows/ci.yml": 'run: echo "step #1" && bash scripts/a.sh',
+        "server/x.ts": 'const url = "http://x"; run(/["\']/, "scripts/b.sh");',
+      }),
+    ).toEqual([]);
+  });
+
+  it("lets a test name the program that only serves tests", () => {
+    expect(
+      unnamed({ "scripts/x.fixture.ts": "", "server/x.test.ts": 'spawn("scripts/x.fixture.ts");' }),
+    ).toEqual([]);
+  });
+
   it("sees a program with a shebang and no extension", () => {
     expect(unnamed({ "scripts/tool": "#!/bin/sh\necho", "scripts/notes": "text" })).toEqual(["scripts/tool"]);
   });
@@ -75,7 +105,8 @@ describe("this checkout", () => {
 
   it("has nothing unnamed and no folder over its ceiling", () => {
     expect(scriptWiringProblems(root)).toEqual([]);
-  });
+    // It reads the whole tree: well over the default 5 s on a loaded runner.
+  }, 60_000);
 
   it("raises no ceiling for a folder other than the one waiting for its move", () => {
     expect(Object.keys(FOLDER_CEILINGS)).toEqual(["scripts"]);
