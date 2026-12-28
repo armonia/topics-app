@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use topics_server_core::Recent;
 
 use super::jsish;
 
@@ -166,9 +167,21 @@ pub fn outside_peers_of(rows: &[Peer], tree: &HashSet<i64>) -> Vec<i64> {
     out
 }
 
+/// The freezer asks this for every tree of one pass, some seventeen in a row, and
+/// each `lsof` lists the whole machine: one listing answers the pass. A mute
+/// `lsof` stays mute only for who was already waiting for it.
+const SHARED_LISTING: Duration = Duration::from_secs(1);
+
 pub fn established_peers(timeout_ms: u64) -> Option<Vec<Peer>> {
-    let capture = capture_with_deadline(&["/usr/sbin/lsof", "-nP", "-FpPn", "-iTCP", "-sTCP:ESTABLISHED"], timeout_ms, &[])?;
-    Some(parse_established_peers(&capture.text))
+    static LAST: Recent<Vec<Peer>> = Recent::new();
+    shared_peers(&LAST, &|argv| capture_with_deadline(argv, timeout_ms, &[]))
+}
+
+fn shared_peers(last: &Recent<Vec<Peer>>, run: &dyn Fn(&[&str]) -> Option<Capture>) -> Option<Vec<Peer>> {
+    last.get(SHARED_LISTING, || {
+        let capture = run(&["/usr/sbin/lsof", "-nP", "-FpPn", "-iTCP", "-sTCP:ESTABLISHED"])?;
+        Some(parse_established_peers(&capture.text))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -294,4 +307,37 @@ pub fn pinned_bun_path(cwd: &str, base_path: Option<&str>, root: &str) -> Pinned
         _ => dir,
     };
     PinnedBunPath { path: Some(path), note: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn one_pass_of_the_freezer_starts_one_lsof() {
+        let (last, started) = (Recent::new(), Cell::new(0));
+        let run = |argv: &[&str]| {
+            assert_eq!(argv[0], "/usr/sbin/lsof");
+            started.set(started.get() + 1);
+            Some(Capture { text: "p42\nn127.0.0.1:5000->127.0.0.1:6000\n".into(), exit_code: Some(0) })
+        };
+        for _ in 0..17 {
+            let peers = shared_peers(&last, &run).expect("a listing");
+            assert_eq!(peers, [Peer { pid: 42, peer: "127.0.0.1:5000->127.0.0.1:6000".into() }]);
+        }
+        assert_eq!(started.get(), 1);
+    }
+
+    #[test]
+    fn a_mute_lsof_is_asked_again_and_never_reads_as_nobody() {
+        let (last, started) = (Recent::new(), Cell::new(0));
+        let mute = |_: &[&str]| {
+            started.set(started.get() + 1);
+            None
+        };
+        assert_eq!((shared_peers(&last, &mute), shared_peers(&last, &mute)), (None, None));
+        assert_eq!(started.get(), 2);
+    }
 }

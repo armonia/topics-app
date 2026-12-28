@@ -309,6 +309,7 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         return drop(answer.send(respond(reply)));
     }
     finish_scope(&mut scope);
+    ports.automatic_turn_model(&mut scope);
     let Some(provider) = ports.provider() else {
         api::end_request(&ports, &scope);
         return drop(answer.send(respond(api::Answer::Thrown("not wired: server-providers::Registry".into()))));
