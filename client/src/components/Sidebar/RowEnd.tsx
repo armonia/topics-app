@@ -3,6 +3,7 @@ import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
 import { RelativeTime } from '../Shared/RelativeTime';
 import { StateSign } from '../Shared/StateSign';
+import type { WaitingWords } from '../Shared/SessionActivity';
 import { formatBadgeCount } from '../Shared/NotificationBadge';
 
 /** The sign's width in pixels: a dot, a round pill, or as wide as its figures. */
@@ -10,8 +11,7 @@ const signWidth = (state: RowState, count = 1) => (state === 'still' ? 0 : state
 
 /**
  * THE END OF A ROW, the same on every one: the sign of its one state, then the
- * time of that state, flush right and centred on the row. The time has a width
- * of its own, so the signs of a column stand under one another.
+ * time of that state, one step apart, flush right and centred on the row.
  *
  * It also DECLARES THE ROW'S COLOUR: `data-fill` on this element paints the row
  * that holds it (index.css), so every kind of row takes it by drawing its end.
@@ -21,7 +21,7 @@ const signWidth = (state: RowState, count = 1) => (state === 'still' ? 0 : state
  * The time follows the sign: at work since, waiting for you since, finished
  * since; alone it is the last time something happened.
  */
-export function RowEnd({ state, since, last, count, label, time, word, onPress, plain }: {
+export function RowEnd({ state, since, last, count, label, time, word, onPress, plain, waits }: {
   state: RowState;
   /** When the state began, in ms. */
   since?: number | null;
@@ -30,6 +30,8 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
   /** How many rows a folded one speaks for. */
   count?: number;
   label?: string;
+  /** What a chat with its turn closed waits for (`useWaitingWords`): said by the moving mark, the row being one line of words. */
+  waits?: WaitingWords | null;
   /** In place of the time: a clock with its own rule (the minutes worked on a card). */
   time?: ReactNode;
   /** What a press on the sign does. */
@@ -41,7 +43,7 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
 }) {
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined} style={{ '--sign': `${signWidth(state, count)}px` } as CSSProperties}>
-      <StateSign state={state} count={count} label={label} onPress={onPress} />
+      <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} />
       {word && state === 'error' ? <span className="row-end-word">{word}</span>
         : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
     </div>

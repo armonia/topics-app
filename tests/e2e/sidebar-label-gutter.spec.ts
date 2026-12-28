@@ -57,7 +57,9 @@ async function readLabels(page: import("@playwright/test").Page): Promise<LabelM
     const scope = tree?.parentElement ?? tree;
     if (!scope) return [];
     const sidebarLeft = scope.getBoundingClientRect().left;
+    // A door of the first line is centred in its half of the column: it has no gutter to keep.
     return Array.from(scope.querySelectorAll("[data-row-name]"))
+      .filter((el) => !el.closest(".nav-tile"))
       .map((el) => {
         const box = el.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) return null;

@@ -4,6 +4,7 @@ import { addCatalogue } from '../../lib/i18n';
 import ROW_STATE_EN from '../../lib/i18n-row-state-en';
 import ROW_STATE_IT from '../../lib/i18n-row-state-it';
 import type { RowState } from '../../lib/rowState';
+import type { WaitingWords } from './SessionActivity';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { formatBadgeCount } from './NotificationBadge';
 
@@ -18,14 +19,14 @@ addCatalogue('en', ROW_STATE_EN);
  *
  * `onPress`: the way to who asks, where the row itself leads elsewhere (a shut project).
  */
-export function StateSign({ state, count = 1, label, testId = 'row-state', onPress }: { state: RowState; count?: number; label?: string; testId?: string; onPress?: () => void }) {
+export function StateSign({ state, count = 1, label, testId = 'row-state', onPress, waits }: { state: RowState; count?: number; label?: string; testId?: string; onPress?: () => void; waits?: WaitingWords | null }) {
   const tr = useT();
   if (state === 'still') return null;
   const many = formatBadgeCount(Math.max(1, count));
-  const say = label ?? [tr(`rowState.${state}`), count > 1 && many].filter(Boolean).join(' · ');
+  const say = label ?? [tr(`rowState.${state}`), waits?.text, count > 1 && many].filter(Boolean).join(' · ');
   const Tag = onPress ? 'button' : 'span';
   return (
-    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
+    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-waiting-on={waits?.on} data-agents={waits?.agents || undefined} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
       {state === 'working' && <SparkLoader size={12} activity="think" />}
       {state !== 'working' && <span className="cap-box">{many}</span>}
     </Tag>

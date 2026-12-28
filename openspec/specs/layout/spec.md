@@ -2177,7 +2177,8 @@ Lo stacco sotto l'intestazione della colonna SHALL essere misurato fra due
 elementi DIPINTI, non fra due scatole: una scatola che non dipinge niente non è
 il bordo che si vede, e misurarla dà un numero che non corrisponde all'occhio.
 
-Lo stacco SHALL essere quello dichiarato a OGNI larghezza.
+Lo stacco SHALL essere quello dichiarato a OGNI larghezza. Sul telefono la colonna comincia con le sue due porte, 44 px
+di bersaglio con l'aria dentro: SHALL stare a filo in cima, e la prima riga a filo sotto di loro.
 
 #### Scenario: più larghezze di finestra
 - **GIVEN** una serie di larghezze

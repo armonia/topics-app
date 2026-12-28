@@ -6,7 +6,8 @@ che segue il nome SHALL stare sulla mezzeria della riga, entro un decimo di punt
 
 DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
 altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. Le altezze SHALL essere: una riga 32 px col
-mouse e 40 col dito, due righe 42 e 50 (48 sul telefono), un progetto 34 e 40. A 390x844 la scena di prova SHALL
+mouse e 40 col dito, due righe 42 e 50 (48 sul telefono), un progetto e una tessera fissata in forma di riga 34 e 40 (44 la tessera, col dito); la freccia di un progetto
+risponde comunque su 44. A 390x844 la scena di prova SHALL
 mostrare almeno sedici righe intere sopra la barra.
 
 LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», rosso «errore». Ogni testo, glifo e conto
@@ -30,7 +31,8 @@ dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della press
 #### Scenario: una riga ferma e una che ha bisogno di te
 - **GIVEN** una chat ferma, una che ha fatto una domanda, una al lavoro, una finita male e una finita da leggere
 - **WHEN** la colonna si disegna a 256 px, su un tablet a 834 e su un telefono a 390
-- **THEN** ogni riga ha al più un segno, i segni stanno in una colonna sola e i tempi finiscono sulla stessa linea
+- **THEN** ogni riga ha al più un segno, il tempo sta a un passo dal suo segno qualunque sia la sua lunghezza, e i tempi
+  finiscono sulla stessa linea
 - **AND** la riga che chiede è ambra per intero e la sua seconda riga è «Ti chiede:» con la domanda, quella da leggere è
   blu, quella finita male rossa, e le altre due stanno su una riga di testo sola
 

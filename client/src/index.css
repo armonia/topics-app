@@ -2677,11 +2677,12 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* As wide as the command that comes over it, where there are pills it would reach. */
 .row-counts ~ .row-end { min-width: max(22px, var(--sign, 0px)); }
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
-/* Beside a sign the time keeps one width, and the moving mark takes a pill's: the signs of a column stand under one another. */
-.state-sign ~ .row-end-time { min-width: 36px; text-align: right; }
-/* IN A NARROW COLUMN THE TIME LEAVES FIRST: before a pill, before a letter of the name. */
+/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
+.row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
+/* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
+@media (pointer: coarse) { .row-head { overflow: visible; } }
+/* In a narrow column the moving mark says enough. */
 @container row (width < 300px) {
-  .row-counts ~ .row-end:has(> .state-sign) > .row-end-time,
   .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
 }
 /* On a phone the moving mark beside the pills is enough. */
@@ -2701,7 +2702,6 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
   .state-sign:not([data-state="working"]) { min-width: 23px; }
   .state-sign[data-state="working"] { margin-inline: 4.5px; }
-  .state-sign ~ .row-end-time { min-width: 41px; }
   .row-end, .row-end::before { height: 23px; }
   .row-end { line-height: 23px; font-size: 13px; }
 }

@@ -232,7 +232,7 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
  * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `ROW_H` (a
  * header is a row since 25/11: 34 with the mouse, iOS's 44 with the finger). */
 
-test("CODA-6: una tessera fissata in forma di riga è alta quanto una riga con un testo solo", async ({ page, request }) => {
+test("CODA-6: una tessera fissata in forma di riga è alta quanto un progetto, una chat ferma sta su una riga di testo", async ({ page, request }) => {
   // Due pixel fra card impilate nella stessa colonna — 36 contro 34 — che
   // venivano da un'invariante tutta della tessera. Si semina un fissato, o non
   // c'è niente da misurare.
@@ -248,9 +248,9 @@ test("CODA-6: una tessera fissata in forma di riga è alta quanto una riga con u
   await page.mouse.move(1200, 850);
   const rt = await settledRectangle(tessera, 'tessera fissata');
   const rr = await settledRectangle(rigaDi(page, nomi[0]), 'riga di chat');
-  // The two heights of the column (LAYOUT-47): a tile says a name alone, a chat keeps the room of its second line.
-  expect(rt.h, 'the height of a row with one line').toBeCloseTo(34, 0);
-  expect(rr.h, 'the height of a row with two').toBeCloseTo(40, 0);
+  // LAYOUT-47: a tile is as tall as a project's header, a chat with nothing new is one line of words.
+  expect(rt.h, 'the height of a header').toBeCloseTo(34, 0);
+  expect(rr.h, 'the height of a row with one line').toBeCloseTo(32, 0);
 });
 
 test("CODA-4: fra due card adiacenti della colonna passa COLUMN_GAP", async ({ page }) => {

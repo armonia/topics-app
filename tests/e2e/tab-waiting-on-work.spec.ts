@@ -104,7 +104,7 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       const row = page.getByRole("treeitem", { name: new RegExp(chat.name) }).first();
       const tab = page.locator('[role="tab"][data-pane-id]', { hasText: chat.name });
       await expect(row).toBeVisible({ timeout: 15_000 });
-      // The tab says it with its glyph, the row in words under the name.
+      // The tab says it with its glyph, the row with its moving mark, in words in its name.
       const waitingOn = (kind: string) => `[data-loader-state][data-waiting-on="${kind}"]`;
 
       // a) The turn launches a background job and ends: the tab waits for a job, it does not "write".
@@ -112,15 +112,15 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       await chatPage.sendMessage("bgkeep-start");
       await expect(page.getByText("BG-LAUNCHED").first()).toBeVisible({ timeout: 30_000 });
       await expect(tab.locator(waitingOn("job")), "the tab does not say it waits for the job").toBeVisible({ timeout: 20_000 });
-      await expect(row.getByTestId("topic-waiting-on").and(row.locator('[data-waiting-on="job"]')), "the row does not say it waits for the job").toBeVisible({ timeout: 10_000 });
+      await expect(row.locator(".state-sign[data-waiting-on]").and(row.locator('[data-waiting-on="job"]')), "the row does not say it waits for the job").toBeVisible({ timeout: 10_000 });
 
       // A sub-agent starts: what the chat waits for first is the child.
       childId = await spawnChild(request, sessionKey);
       await caption(page, "a) + un sottoagente vivo: aspetta il sottoagente");
       await expect(tab.locator(waitingOn("subagent")), "the tab does not say it waits for the sub-agent").toBeVisible({ timeout: 20_000 });
       // The row says it in words, next to the tab: what the chat waits for.
-      await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 10_000 });
-      await expect(row.getByTestId("topic-waiting-on")).not.toBeEmpty();
+      await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 10_000 });
+      await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("title", /\S · \S/);
       await shot(page, "a");
 
       // b) A message wakes the chat: while the turn is open the glyph is the writing one, with no wait on it.
@@ -130,14 +130,14 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       await expect(tab.locator('[data-loader-state="working"]'), "the tab does not show the chat writing").toBeVisible({ timeout: 10_000 });
       await expect(tab.locator("[data-waiting-on]"), "a chat that writes is drawn as waiting").toHaveCount(0);
       await expect(row.locator("[data-waiting-on]")).toHaveCount(0);
-      await expect(row.getByTestId("topic-waiting-on")).toHaveCount(0);
+      await expect(row.locator(".state-sign[data-waiting-on]")).toHaveCount(0);
       await shot(page, "b");
       writeFileSync(join(dir, "release"), "");
       await expect(page.getByText("HOLD-DONE").first()).toBeVisible({ timeout: 30_000 });
       // The turn is over again, the child and the job are still there: the wait is back.
       await caption(page, "b) turno chiuso: torna ad aspettare");
       await expect(tab.locator(waitingOn("subagent"))).toBeVisible({ timeout: 20_000 });
-      await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-waiting-on", "subagent");
+      await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-waiting-on", "subagent");
 
       // The job reports and the CLI answers; only the child is left.
       writeFileSync(join(dir, "end-job"), "");
@@ -153,7 +153,7 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       await expect(tab.locator("[data-loader-state]")).toHaveCount(0);
       await expect(row.locator("[data-waiting-on]")).toHaveCount(0);
       await expect(row.locator("[data-loader-state]")).toHaveCount(0);
-      await expect(row.getByTestId("topic-waiting-on")).toHaveCount(0);
+      await expect(row.locator(".state-sign[data-waiting-on]")).toHaveCount(0);
       // The child that ended is told once: its result card says how, and the strip has no second row for it.
       const resultCard = page.locator(`[data-testid="session-message"][data-what="result"][data-agent-id="${endedId}"]`);
       await expect(resultCard.first(), "the result card of the stopped child is not in the transcript").toBeVisible({ timeout: 30_000 });
