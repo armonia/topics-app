@@ -15,6 +15,8 @@ use crate::ports::Runner;
 
 /// How long a card waits for the learner to read its group. Past it, the learner is taken as down.
 pub const UNREAD_MINUTES: i64 = 30;
+/// `MAX_HOLD_HOURS`: how long a queue red may hold a pull request.
+pub const MAX_HOLD_HOURS: i64 = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -24,6 +26,8 @@ pub enum QueueRedVerdict {
     Unread,
     Hold { tests: Vec<String> },
     Cured { tests: Vec<String> },
+    /// The card waited past the cap for a repair that is not on main: judged as any other.
+    Expired { tests: Vec<String> },
 }
 
 /// `Date.parse` of the times GitHub, the board and the learner write.
@@ -36,9 +40,10 @@ fn items(v: &Value) -> &[Value] {
 }
 
 /// `repaired_at(test, since)` = when the board closed the repair card of that red. A group that
-/// carried a known red says nothing about the card, unless the card's own diff reaches a red test.
+/// carried a known red says nothing about the card, unless the card's own diff reaches a red test or a job
+/// went red without naming one. A `repair` card is never held: two repairs would wait for each other.
 /// A state that cannot be read judges nothing: the queue is judged as before.
-pub fn judge_queue_red(state: &str, run_id: u64, ejected_at: Option<&str>, repaired_at: &dyn Fn(&str, &str) -> Option<String>, now: i64) -> QueueRedVerdict {
+pub fn judge_queue_red(state: &str, run_id: u64, ejected_at: Option<&str>, repaired_at: &dyn Fn(&str, &str) -> Option<String>, now: i64, repair: bool) -> QueueRedVerdict {
     let state: Value = serde_json::from_str(state).unwrap_or(Value::Null);
     let runs: Vec<&Value> = items(&state["queueRuns"]).iter().filter(|r| r["id"].is_string() && r["reds"].is_array() && r["members"].is_array()).collect();
     // No run ever read: this repository has no learner.
@@ -53,7 +58,7 @@ pub fn judge_queue_red(state: &str, run_id: u64, ejected_at: Option<&str>, repai
             _ => QueueRedVerdict::None,
         };
     };
-    if !items(&seen["own"]).is_empty() {
+    if !items(&seen["own"]).is_empty() || !items(&seen["unnamed"]).is_empty() {
         return QueueRedVerdict::None;
     }
     let after_left = |at: &str| matches!((millis(at), left), (Some(at), Some(left)) if at > left);
@@ -79,7 +84,13 @@ pub fn judge_queue_red(state: &str, run_id: u64, ejected_at: Option<&str>, repai
         }
     }
     if !standing.is_empty() {
-        QueueRedVerdict::Hold { tests: standing }
+        if repair {
+            QueueRedVerdict::None
+        } else if left.is_some_and(|left| now - left >= MAX_HOLD_HOURS * 3_600_000) {
+            QueueRedVerdict::Expired { tests: standing }
+        } else {
+            QueueRedVerdict::Hold { tests: standing }
+        }
     } else if cured.is_empty() {
         QueueRedVerdict::None
     } else {
@@ -89,16 +100,20 @@ pub fn judge_queue_red(state: &str, run_id: u64, ejected_at: Option<&str>, repai
 
 /// `quarantine.json` of the checkout's `origin/ci-state`; `None` when it cannot be read.
 pub fn ci_state(runner: &dyn Runner, repo_path: &str) -> Option<String> {
-    if spawn(runner, &["git", "fetch", "--quiet", "origin", "ci-state"], repo_path).code != 0 {
+    // By its own ref, never `FETCH_HEAD`: another fetch of the checkout in between rewrites that one.
+    if spawn(runner, &["git", "fetch", "--quiet", "origin", "+refs/heads/ci-state:refs/remotes/origin/ci-state"], repo_path).code != 0 {
         return None;
     }
-    let shown = spawn(runner, &["git", "show", "FETCH_HEAD:quarantine.json"], repo_path);
+    let shown = spawn(runner, &["git", "show", "origin/ci-state:quarantine.json"], repo_path);
     (shown.code == 0).then_some(shown.stdout)
 }
 
+/// A branch whose card repairs a red of the queue or of main. Bound to `?1` = the branch.
+pub const IS_REPAIR_BRANCH: &str = "SELECT 1 FROM tasks WHERE delivery_branch = ?1 AND (claude_task_id LIKE 'ci-queue-red:%' OR claude_task_id LIKE 'main-ci-red:%') LIMIT 1";
+
 /// A recurrence reopens the same card (its key keeps the first date): the test names it, the date of
 /// the close decides. Bound to `?1` = the test, `?2` = since when the red stands.
-pub const REPAIR_CLOSED_AT: &str = "SELECT completed_at FROM tasks WHERE claude_task_id LIKE 'ci-queue-red:%' AND instr(claude_task_id, ':' || ?1 || ':') > 0 AND status = 'done' AND completed_at >= ?2 ORDER BY completed_at DESC LIMIT 1";
+pub const REPAIR_CLOSED_AT: &str = "SELECT completed_at FROM tasks WHERE claude_task_id LIKE 'ci-queue-red:%' AND instr(claude_task_id, ':' || ?1 || ':') > 0 AND status = 'done' AND completed_at >= ?2 AND NOT EXISTS (SELECT 1 FROM tasks WHERE claude_task_id LIKE 'ci-queue-red:%' AND instr(claude_task_id, ':' || ?1 || ':') > 0 AND status != 'done' AND archived = 0) ORDER BY completed_at DESC LIMIT 1";
 
 #[cfg(test)]
 mod tests {
@@ -113,7 +128,7 @@ mod tests {
 
     fn judge(run: u64, repaired: Option<&str>, minutes_later: i64) -> QueueRedVerdict {
         let repaired = repaired.map(str::to_string);
-        judge_queue_red(STATE, run, Some(LEFT), &|_, _| repaired.clone(), millis(LEFT).unwrap() + minutes_later * 60_000)
+        judge_queue_red(STATE, run, Some(LEFT), &|_, _| repaired.clone(), millis(LEFT).unwrap() + minutes_later * 60_000, false)
     }
 
     #[test]
@@ -126,6 +141,56 @@ mod tests {
         assert_eq!(judge(3, None, 1), QueueRedVerdict::None);
         assert_eq!(judge(4, None, 29), QueueRedVerdict::Unread);
         assert_eq!(judge(4, None, 30), QueueRedVerdict::None);
-        assert_eq!(judge_queue_red("{}", 1, Some(LEFT), &|_, _| None, 0), QueueRedVerdict::None);
+        assert_eq!(judge_queue_red("{}", 1, Some(LEFT), &|_, _| None, 0, false), QueueRedVerdict::None);
+    }
+
+    #[test]
+    fn a_job_red_without_a_test_is_not_covered_by_a_known_red() {
+        let state = STATE.replace(r#""id":"1","members":[1],"own":[]"#, r#""id":"1","members":[1],"own":[],"unnamed":["gates"]"#);
+        assert_eq!(judge_queue_red(&state, 1, Some(LEFT), &|_, _| None, millis(LEFT).unwrap(), false), QueueRedVerdict::None);
+    }
+
+    #[test]
+    fn the_wait_ends_at_the_cap_and_a_repair_is_never_held() {
+        let a = vec!["t/a.test.ts".to_string()];
+        let at = |minutes: i64, repair: bool| judge_queue_red(STATE, 1, Some(LEFT), &|_, _| None, millis(LEFT).unwrap() + minutes * 60_000, repair);
+        assert_eq!(at(359, false), QueueRedVerdict::Hold { tests: a.clone() });
+        assert_eq!(at(360, false), QueueRedVerdict::Expired { tests: a });
+        assert_eq!(at(1, true), QueueRedVerdict::None);
+    }
+
+    /// Another fetch of the same checkout right after ours: `FETCH_HEAD` then names `main`.
+    struct Busy;
+    impl Runner for Busy {
+        fn run(&self, command: &crate::ports::Command<'_>) -> crate::ports::Output {
+            let out = crate::testing::LocalRunner.run(command);
+            if command.argv.get(1) == Some(&"fetch") {
+                spawn(&crate::testing::LocalRunner, &["git", "fetch", "--quiet", "origin", "main"], command.cwd.unwrap_or("."));
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn the_state_is_read_from_its_own_ref_whatever_was_fetched_after_it() {
+        let root = std::env::temp_dir().join(format!("queue-red-ref-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("origin")).unwrap();
+        let git = |dir: &str, args: &[&str]| {
+            let cwd = root.join(dir);
+            let argv: Vec<&str> = ["git", "-c", "user.name=t", "-c", "user.email=t@t"].into_iter().chain(args.iter().copied()).collect();
+            let out = spawn(&crate::testing::LocalRunner, &argv, &cwd.to_string_lossy());
+            assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+        };
+        git("origin", &["init", "-q", "-b", "main"]);
+        git("origin", &["commit", "-q", "--allow-empty", "-m", "main"]);
+        git("origin", &["switch", "-qc", "ci-state"]);
+        std::fs::write(root.join("origin/quarantine.json"), "{}").unwrap();
+        git("origin", &["add", "quarantine.json"]);
+        git("origin", &["commit", "-qm", "state"]);
+        git("origin", &["switch", "-q", "main"]);
+        git("", &["clone", "-q", "origin", "repo"]);
+        assert_eq!(ci_state(&Busy, &root.join("repo").to_string_lossy()).as_deref(), Some("{}"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

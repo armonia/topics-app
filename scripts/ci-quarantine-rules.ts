@@ -3,7 +3,7 @@
  * (scripts/ci-quarantine.ts) need and the server never calls. Kept out of shared/ so production
  * ships only the rules the board reads.
  */
-import { RELEASE_AFTER_GREENS, type Cause, type QueueRed, type QueueRun, type State, type Suspect } from "../shared/ci-quarantine.ts";
+import { independent, RELEASE_AFTER_GREENS, type Cause, type QueueRed, type QueueRun, type State, type Suspect } from "../shared/ci-quarantine.ts";
 
 /** What one run saw. `pass`/`fail` are about ids quarantined or suspect; `suspect` is a main red not yet proven. */
 export type Event =
@@ -19,10 +19,6 @@ export type QueueEvent = ({ kind: "group" } & QueueRun) | { kind: "queue-changed
 const isQueueEvent = (e: Event): e is QueueEvent => e.kind === "group" || e.kind === "queue-changed";
 
 const RUNS_KEPT = 200;
-
-/** Two groups are independent evidence when they share no pull request and no commit. */
-const independent = (a: QueueRun, b: QueueRun): boolean =>
-  !a.members.some((pr) => b.members.includes(pr)) && !a.commits.some((c) => b.commits.includes(c));
 
 /**
  * The queue's half of the state. A test enters when it is red in two independent groups whose members'

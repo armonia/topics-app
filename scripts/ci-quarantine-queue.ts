@@ -19,6 +19,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseState, type QueueSighting, type RunnerKind, type State } from "../shared/ci-quarantine.ts";
 import { failedTestsOf } from "../server/services/approval-merge-group.ts";
+import type { GithubJob } from "../server/services/ci-evidence.ts";
+import { isSetupStep, stuckStep } from "../server/services/merge-queue-ejection.ts";
 import { trimLog, type QueueEvent } from "./ci-quarantine-rules.ts";
 import { graphFiles, isTestFile, pathLiterals, resolveSpecifier, specifiersOf } from "./test-touched.ts";
 
@@ -65,7 +67,7 @@ export function reachedBy(tests: readonly string[], changed: readonly string[], 
 }
 
 export interface GroupRun { id: number; html_url: string; head_branch: string; head_sha: string; created_at: string; conclusion: string | null }
-export interface GroupJob { id: number; name: string; conclusion: string | null; runner_name?: string | null; labels?: string[] }
+export interface GroupJob { id: number; name: string; conclusion: string | null; runner_name?: string | null; labels?: string[]; steps?: GithubJob["steps"] }
 
 /** What the collector asks of GitHub and git. A read that fails throws: the run is read next time. */
 export interface QueueSource {
@@ -84,6 +86,12 @@ const SUMMARY_JOBS = new Set(["unit", "check", "verdict", "living-doc"]);
 
 const runnerKind = (job: GroupJob): RunnerKind =>
   job.labels?.some((l) => l.startsWith("pc-")) ? "pc" : /^GitHub Actions /.test(job.runner_name ?? "") ? "github-hosted" : "self-hosted";
+
+/** A job the code made fail: a runner that was lost or fell while setting up is not this. */
+function failedOnCode(job: GroupJob): boolean {
+  const step = stuckStep(job as GithubJob);
+  return !!step && (step.how === "failure" || step.how === "timed_out") && !isSetupStep(step.name);
+}
 
 /** The lines of a job log that speak of the failure of `test`, without timestamps. */
 export function excerptOf(log: string, test: string): string {
@@ -127,14 +135,18 @@ export async function collect(state: State, source: QueueSource): Promise<QueueE
       const event: QueueEvent = { kind: "group", id: String(run.id), pr, at: run.created_at, url: run.html_url, green: run.conclusion === "success", members, commits: [], reds: [], reached: [], own: [] };
       if (run.conclusion === "failure") {
         const reds: QueueSighting[] = [];
+        const unnamed: string[] = [];
         for (const job of await source.jobs(run.id)) {
-          if (job.conclusion !== "failure" || SUMMARY_JOBS.has(job.name)) continue;
+          if ((job.conclusion !== "failure" && job.conclusion !== "timed_out") || SUMMARY_JOBS.has(job.name)) continue;
           const log = await source.log(job.id);
-          for (const test of new Set(failedTestsOf(log).map((t) => t.file))) {
+          const failed = new Set(failedTestsOf(log).map((t) => t.file));
+          if (!failed.size && failedOnCode(job)) unnamed.push(job.name);
+          for (const test of failed) {
             reds.push({ test, job: job.name, runner: job.runner_name ?? "?", runnerKind: runnerKind(job), log: trimLog(excerptOf(log, test)).slice(-1500) });
           }
         }
         event.reds = reds;
+        if (unnamed.length) event.unnamed = unnamed;
         const tests = [...new Set(reds.map((r) => r.test))];
         if (tests.length) {
           const diffs = await Promise.all(members.filter(Boolean).map(pull));

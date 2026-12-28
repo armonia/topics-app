@@ -185,7 +185,7 @@ export async function mergeQueueHold(
     : slug;
   const retry = rearm ? { earlierRed: pr.value.ejected.earlierFailedChecks > 0, enqueue: rearm.enqueue } : undefined;
   const gate = ports.queueRed;
-  const queueRed = gate && ((runId: number) => gate(repoPath, runId, pr.value!.ejected!.at ?? null));
+  const queueRed = gate && ((runId: number) => gate(repoPath, runId, pr.value!.ejected!.at ?? null, branch));
   return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>", retry, queueRed);
 }
 

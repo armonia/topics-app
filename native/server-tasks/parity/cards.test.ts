@@ -434,7 +434,7 @@ describe("pull requests", () => {
     const decision = { code: "pull-request-red", reason: "r" };
     const said = await rust("pr_hold", { pr: pulls[8], localTip: "h1", repo: "/repo", branch: "feat", rearm: {}, answers: { queue_ejection: decision } });
     expect(said.value).toEqual(decision);
-    expect(said.calls).toEqual([{ ejection: { repoPath: "/repo", number: 8, head: "h1", ejectedAt: "2026-07-09T09:00:00Z", earlierRed: true, retry: true } }]);
+    expect(said.calls).toEqual([{ ejection: { repoPath: "/repo", branch: "feat", number: 8, head: "h1", ejectedAt: "2026-07-09T09:00:00Z", earlierRed: true, retry: true } }]);
   });
 
   test("the query asked of gh and its failures", async () => {
