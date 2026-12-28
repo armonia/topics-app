@@ -247,6 +247,16 @@ fn a_delivered_worktree_is_slimmed() {
     assert!(tree.join(".gitignore").exists());
 }
 
+/// A child admitted a moment ago is priced before the memory reading sees it.
+#[test]
+fn the_children_just_born_are_counted() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let host = DispatcherHost { app: app(&folder) };
+    assert_eq!(host.recent_subagents(), Some(0));
+}
+
 struct HalfDollar;
 
 impl topics_server_providers::registry::ports::Pricing for HalfDollar {

@@ -469,8 +469,8 @@ impl HostPorts for DispatcherHost {
     }
 
     fn memory_consumers(&self) -> Option<Value> {
-        not_wired("server-prompt::memory_gate owners sampler");
-        None
+        let owners = self.app.services.find::<crate::wire::capacity::Owners>()?;
+        serde_json::to_value(owners.latest(&self.app)).ok()
     }
 
     fn live_local_subagents(&self) -> Option<u32> {
@@ -478,9 +478,13 @@ impl HostPorts for DispatcherHost {
         read.ok().map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX))
     }
 
+    /// Children admitted a moment ago: the memory reading has not seen them yet.
     fn recent_subagents(&self) -> Option<u32> {
-        not_wired("server-subagents::count_child_births");
-        None
+        let Some(subagents) = self.app.services.find::<topics_server_subagents::Subagents>() else {
+            not_wired("server-subagents::Subagents");
+            return None;
+        };
+        u32::try_from(subagents.count_child_births()).ok()
     }
 
     fn is_cli_runtime(&self) -> bool {

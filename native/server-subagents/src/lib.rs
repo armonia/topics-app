@@ -226,6 +226,11 @@ impl Subagents {
         self.inner.runtime.clone()
     }
 
+    /// `countChildBirths`: every parent's admissions of the last two minutes.
+    pub fn count_child_births(&self) -> usize {
+        self.inner.births.lock().unwrap_or_else(std::sync::PoisonError::into_inner).count(None, topics_server_core::js::now_ms() as f64)
+    }
+
     /// The tick that reads the turns of the live children (`startChildWatch`).
     pub fn start(&self) {
         self.inner.runtime.start_child_watch();
