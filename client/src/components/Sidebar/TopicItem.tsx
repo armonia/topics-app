@@ -16,6 +16,7 @@ import { useTopicAttention } from '@/state/attention';
 import { fillsRow, mostUrgent, rowState } from '@/lib/rowState';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useChildRow } from '@/state/childWork';
 import { useSubjectWork } from '@/state/subjectWork';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
@@ -193,6 +194,8 @@ export const TopicItem = memo(function TopicItem({
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
   /** The card this chat works for, or the sub-agent it is: its row says for how long, against what. */
   const work = useSubjectWork(topic.id);
+  /** A sub-agent works by the list of live work too: its turn may never reach this window. */
+  const childWorks = useChildRow(topic.id)?.state === 'working';
   // The server's attention state, the same one the chat's tab reads. `lit` goes
   // when the chat has been SEEN in any window (ATTN-06), except for `needs-you`:
   // only the answer takes that away.
@@ -207,7 +210,7 @@ export const TopicItem = memo(function TopicItem({
     rowState({
       tier: attention.lit ? attention.tier as AttentionTier : null,
       // A command Topics holds stopped is not working: the second line says what it waits for.
-      working: loaderState !== null && !swapFreeze,
+      working: (loaderState !== null || childWorks) && !swapFreeze,
       asks: here.length > 0,
       news: shownCount,
     }),
