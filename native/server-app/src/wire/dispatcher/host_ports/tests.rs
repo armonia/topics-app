@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Ctx;
 use topics_server_dispatcher::ports::{HostPorts, TaskStore};
+use topics_server_providers::registry::small::{TurnUsage, NATIVE_USAGE};
 
 use super::super::DispatcherHost;
 use crate::App;
@@ -124,6 +125,38 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
         assert!(missing.is_err());
         assert!(host.archive_topic("t1").is_err());
     });
+}
+
+struct HalfDollar;
+
+impl topics_server_providers::registry::ports::Pricing for HalfDollar {
+    fn api_call_cost_usd(&self, _: Option<&str>, _: &TurnUsage) -> Option<f64> {
+        Some(0.5)
+    }
+    fn output_rates(&self, _: &str) -> Option<(f64, Option<f64>)> {
+        None
+    }
+}
+
+/// The ceiling of a card stands on this reading: zero before the first round of
+/// the engine «topics», which writes no transcript, then what its rounds spent.
+#[test]
+fn the_spend_of_a_card_on_the_native_engine_is_read() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let host = DispatcherHost { app: app(&folder) };
+    let read = || host.get_session_usage("topic:native-spend").map(|usage| usage.unwrap());
+    let before = read().expect("an anchor for the first turn");
+    assert_eq!((before["billableTokens"].as_f64(), before["costUsd"].as_f64()), (Some(0.0), Some(0.0)));
+    let round = TurnUsage { input: 10.0, output: 20.0, cache_read: 1000.0, cache_write: 30.0, cache_write_1h: 5.0 };
+    for _ in 0..2 {
+        NATIVE_USAGE.record("topic:native-spend", round, Some("claude-opus"), &HalfDollar);
+    }
+    let after = read().expect("the reading of the engine");
+    let expected = json!({ "inputTokens": 20.0, "outputTokens": 40.0, "cacheWriteTokens": 60.0, "cacheWrite1hTokens": 10.0,
+        "cacheReadTokens": 2000.0, "billableTokens": 120.0, "costUsd": 1.0 });
+    assert_eq!(after, expected);
 }
 
 #[test]
