@@ -711,9 +711,7 @@ impl IntakePort for Ports {
         let choice = topic.map(|t| TopicChoice { provider: text("provider"), model: text("model"), topics_routing: t["topicsRouting"].as_bool() });
         let snapshots = self.app.services.find::<SnapshotManager>();
         let lookup = RegistryLookup { registry: &registry, snapshot: || snapshots.as_ref().map_or(Value::Null, |s| s.snapshot()) };
-        // A message sent in the first instants of the server can be ahead of its engine.
-        let resolve = || resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting);
-        let provider = registry.retry_after_boot(crate::wire::chat::PROVIDERS_BOOT, resolve).map_err(|error| match error {
+        let provider = registry.retry_after_boot(crate::wire::chat::PROVIDERS_BOOT, || resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting)).map_err(|error| match error {
             RouteError::TopicsRoutingIncompatible { provider, reason } => {
                 ResolveError::RoutingIncompatible { message: reason, code: "topics_routing_incompatible".into(), provider: Some(provider) }
             }
