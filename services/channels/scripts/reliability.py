@@ -176,6 +176,8 @@ def analyse(args):
         lasciano solo `risposta_in_streaming` nel registro."""
         xs = [r["at"] for r in out.get(tid, []) if r["kind"] in REPLY_PREFIXES and r["delivered"]]
         xs += [x for x, what, _ in logs.get(tid, []) if what == "risposta_in_streaming"]
+        # answered by the turn its message had joined, under that turn's id: the line ends with the time of that send
+        xs += [int(d.rsplit(" ", 1)[1]) for _, what, d in logs.get(tid, []) if what == "risposta_dal_turno_in_volo"]
         if after is not None:
             xs = [x for x in xs if x >= after] or xs
         return xs
