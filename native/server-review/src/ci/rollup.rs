@@ -54,16 +54,6 @@ pub async fn read_pr_checks_now(cwd: &str, branch: &str, run: &dyn Spawn) -> PrC
     }
 }
 
-/// Did the latest CI run of a commit complete with success?
-pub async fn commit_ci_green(run: &dyn Spawn, cwd: &str, commit: &str) -> bool {
-    if cwd.is_empty() {
-        return false;
-    }
-    let query = r#".[0] | [.status, .conclusion] | join(":")"#;
-    let r = run.run(&argv(&["gh", "run", "list", "--commit", commit, "--workflow", "ci.yml", "--limit", "1", "--json", "status,conclusion", "-q", query]), cwd, CALL_TIMEOUT_MS).await;
-    r.code == 0 && js::trim(&r.out) == "completed:success"
-}
-
 /// The id of the latest ci.yml run of `commit`, as `gh` prints it.
 pub(super) async fn latest_run_id(run: &dyn Spawn, cwd: &str, commit: &str) -> Option<String> {
     let words = ["gh", "run", "list", "--commit", commit, "--workflow", "ci.yml", "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"];

@@ -278,6 +278,8 @@ fn schema_for(request: &ConfirmRequest) -> Value {
         "questions": [{
             "question": confirm_question(&request.summary, &request.digest),
             "header": request.header,
+            // The panel words its free-text box for a send: what is typed there stops it.
+            "confirmation": true,
             "options": [
                 { "label": CONFIRM_LABEL, "description": "L'azione parte adesso, una volta sola." }, // allow-italian
                 { "label": REFUSE_LABEL, "description": "Non parte niente." }, // allow-italian
@@ -437,5 +439,25 @@ async fn confirm_held(
             end_my_question(port, hold_key, hold, CONFIRM_ENDED_LINE);
             Ok(Held::Refused(failure.message))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers OUTBOUND-06
+    #[test]
+    fn the_panel_is_told_the_question_confirms_a_send() {
+        let request = ConfirmRequest {
+            session_key: "s".into(),
+            tool_name: "mcp__topics__google_call".into(),
+            header: "Google".into(),
+            summary: "Create an event.".into(),
+            digest: "abcd1234".into(),
+            leg_ms: 1.0,
+            hold: None,
+        };
+        assert_eq!(schema_for(&request)["questions"][0]["confirmation"], true);
     }
 }

@@ -29,6 +29,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -256,7 +257,7 @@ test.describe("Scelte sempre presenti sulla card", () => {
     // cui lo dice: il chip è passato da «in attesa di: X» ad «aspetta: X»
     // (12/08, vedi lib/board.ts) e un'asserzione sulla frase intera si rompeva
     // senza che niente fosse rotto.
-    await expect(bloccata.getByTestId("card-blocked-by")).toContainText(BLOCKING_T);
+    await expect(blockedBy(bloccata)).toContainText(BLOCKING_T);
     // Here too the choices live behind the `⋯` at the end of the chip row, and
     // for one reason more than the working card's: the row of buttons was the
     // LAST thing on the card, that is the geometric centre of a short one, so
@@ -272,7 +273,7 @@ test.describe("Scelte sempre presenti sulla card", () => {
     // Un click: il legame cade e la card è in Todo, pronta a partire.
     await expect(page.getByTestId("kanban-column-body-todo").locator(`[data-task-card="${taskIds.bloccata}"]`))
       .toBeVisible({ timeout: 10000 });
-    await expect(bloccata.getByTestId("card-blocked-by")).toHaveCount(0);
+    await expect(blockedBy(bloccata)).toHaveCount(0);
     await beat(page, 1800);
   });
 });

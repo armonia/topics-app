@@ -15,6 +15,7 @@
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
+use crate::user_words::{self, PersonWord, MAX_TOKENS_RESUME_PROMPT};
 use crate::retry::Failure;
 use crate::round::{model_max_output_tokens, round_with_retry, RoundErr, DEFAULT_MAX_TOKENS};
 use crate::sse::Round;
@@ -53,8 +54,6 @@ fn max_iterations() -> usize {
 
 /// `MAX_TOKENS_RETRIES`: resumes after a round cut by the output cap, per turn.
 const MAX_TOKENS_RETRIES: u32 = 3;
-const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. \
-    Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
 /// The result of a call the cap cut while the model was writing it.
 const CUT_CALL: &str = "Tool call discarded: the output token limit cut it off; asking again.";
 
@@ -127,6 +126,15 @@ impl Ctl {
             }
         }
     }
+}
+
+/// `wroteByPerson` of `turn-steer.ts`: a channel's person, or no route (another chat or
+/// channel), no agent, not the board's envelope.
+fn wrote_by_person(meta: &Value) -> bool {
+    if meta["replay"]["byPerson"] == true {
+        return true;
+    }
+    meta["route"].is_null() && meta["dispatched"] != true && meta["replay"]["fromAgent"] != true
 }
 
 fn append_reminder(history: &mut [Value], text: &str) {
@@ -210,13 +218,15 @@ struct Window {
     /// Recompactions spent on "prompt is too long" (`RecoveryState`).
     recoveries: u32,
     images_stripped: bool,
+    /// What the person wrote in this chat, as the spec said plus what was steered in.
+    person_words: Option<Vec<PersonWord>>,
 }
 
 impl Window {
     /// `compactIfNeeded`: journaled and logged as the server's loop (`agent-loop.ts`) does.
     /// True when it compacted.
     fn before_round(&mut self, history: &mut Vec<Value>, overhead: usize, cap: Option<f64>, session: &str, emit: Emit<'_>) -> bool {
-        if let Some((pre, post, capped)) = compaction::compact_if_needed(history, self.tokens, overhead, self.cal, cap) {
+        if let Some((pre, post, capped)) = compaction::compact_if_needed(history, self.tokens, overhead, self.cal, cap, self.person_words.as_deref()) {
             let cap_note = match cap.filter(|_| capped) {
                 Some(c) => format!(" cap={c}"),
                 None => String::new(),
@@ -233,7 +243,7 @@ impl Window {
 
     /// A failed round that a lighter history can save: true = redo it.
     fn recover(&mut self, f: &Failure, history: &mut Vec<Value>, overhead: usize, sent: usize, session: &str, emit: Emit<'_>) -> Result<(), String> {
-        match compaction::recover_from_full_context(f.message(), history, self.tokens, overhead, sent, &mut self.cal, &mut self.recoveries) {
+        match compaction::recover_from_full_context(f.message(), history, self.tokens, overhead, sent, &mut self.cal, &mut self.recoveries, self.person_words.as_deref()) {
             Recovery::Compacted { before, after, attempt, tokens, max } => {
                 log(&format!(
                     "prompt troppo lungo ({tokens} > {max}): at={} session_key={session} pre_tokens={before} post_tokens={after}, ricalibrato a {:.2} char/token, compattato ~{before} → ~{after}, rifaccio il giro",
@@ -313,6 +323,7 @@ async fn agent_loop(
         cal: Calibration::from_spec(&spec["calibration"]),
         recoveries: 0,
         images_stripped: false,
+        person_words: user_words::person_words(&spec["personWords"]),
     };
 
     let ending = 'turn: {
@@ -552,6 +563,11 @@ async fn agent_loop(
                 let taken: Vec<Value> = std::mem::take(&mut ctl.steer);
                 log(&format!("steer: session_key={session} round={} messages={}", i + 1, taken.len()));
                 emit(json!({"e":"steered","items":taken}));
+                if let Some(words) = window.person_words.as_mut() {
+                    words.extend(taken.iter().filter(|m| wrote_by_person(&m["meta"])).filter_map(|m| {
+                        Some(PersonWord { at: Some(compaction::iso_now(now_ms())), text: m["text"].as_str()?.trim().to_string(), files: Vec::new() })
+                    }));
+                }
                 // `prompt`, when sent, is the text with what its mentions refer to.
                 content.extend(taken.iter().map(|m| json!({"type":"text","text":m.get("prompt").unwrap_or(&m["text"])})));
             }

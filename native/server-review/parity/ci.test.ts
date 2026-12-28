@@ -198,7 +198,7 @@ mock.module(`${S}/github-gate`, () => ({ ...gate, ...pureOf(gate) }));
 const SOURCES = [
   "ci-evidence-wait", "ci-evidence-verdict", "ci-evidence-workflows", "ci-evidence-redelivery", "ci-evidence-remeasure",
   "ci-evidence-visual", "ci-evidence-stopped-shards", "ci-evidence-gates", "ci-evidence", "ci-evidence-fault",
-  "ci-fail-log", "ci-supersede", "ci-zero-job-rerun",
+  "ci-fail-log", "ci-supersede", "ci-zero-job-rerun", "ci-evidence-rust",
 ];
 for (const name of SOURCES) await describe(`inputs of ${name}.test.ts`, async () => { await import(`${S}/${name}.test.ts`); });
 
@@ -264,7 +264,7 @@ const OTHER = "b".repeat(40);
 const UNIT_STEP = evidence.UNIT_STEP;
 const STEPS = [UNIT_STEP, ...Object.values(evidence.GATES_STEPS), "E2E dei file toccati (pull request, per gli scatti)", "Warn on a red touched spec", "Bundle size budget", "Setup Bun", "spec-flow check"];
 const JOBS = ["prepare-e2e", "changes", "e2e", "e2e (0)", "e2e (1)", "e2e (12)", "e2e (x)", "e2e ()", "check", "gates", "unit", "unit (1)", evidence.PR_SCREENS_JOB, "screens", "regenerate", "commit-baselines", "build", "build (20)"];
-const PATHS = [".github/workflows/ci.yml", ".github/workflows/ci.yml@refs/heads/main", ".github/workflows/visual.yml", ".github/workflows/visual.yml@x", ".github/workflows/chain.yml", ".github/workflows/ci.yml.bak"];
+const PATHS = [".github/workflows/ci.yml", ".github/workflows/ci.yml@refs/heads/main", ".github/workflows/visual.yml", ".github/workflows/visual.yml@x", ".github/workflows/chain.yml", ".github/workflows/ci.yml.bak", ".github/workflows/server-rs.yml"];
 const CHECKS = ["github-ci:e2e", "github-ci:unit", "github-ci:gates", "github-ci:build", "github-ci:chain.yml/build", " github-ci:e2e ", "github-ci:visual.yml/screens", "github-ci:", "github-ci:chain.yml/", "github-ci:a/b.yml/c", "bun run test"].map((cmd, i) => ({ name: `row-${i}`, cmd }));
 
 type Rand = ReturnType<typeof seeded>;
@@ -377,7 +377,7 @@ function randomPort(r: Rand, stop: { now: boolean }) {
   const tick = () => { if (++calls === stopOn) stop.now = true; };
   let poll = 0;
   let runs: any[] = [];
-  const workflows = [".github/workflows/ci.yml", ".github/workflows/ci.yml", ".github/workflows/visual.yml", ".github/workflows/chain.yml"];
+  const workflows = [".github/workflows/ci.yml", ".github/workflows/ci.yml", ".github/workflows/visual.yml", ".github/workflows/chain.yml", ".github/workflows/server-rs.yml"];
   let current = [randomRun(r, 10)];
   const frame = () => {
     poll += 1;
@@ -509,7 +509,6 @@ describe("the real port on fake gh and git", () => {
     tools.answer(...replies);
     const ts = await withFakes<any>(() =>
       method === "readPrChecksNow" ? reread.readPrChecksNow(args[0] as string, args[1] as string)
-        : method === "commitCiGreen" ? import("../../../server/services/commit-ci-green").then((m) => m.commitCiGreen(args[0] as string, args[1] as string))
           : (port as any)[method](...args));
     tools.reset();
     const rust = await (how.driver ?? driver).call("port", { method, args, home: process.cwd() });
@@ -564,8 +563,6 @@ describe("the real port on fake gh and git", () => {
     await sweep("readPrChecksNow", [w, "topics/card"], [
       JSON.stringify({ headRefOid: SHA, statusCheckRollup: [{ name: "a", status: "COMPLETED", conclusion: "SUCCESS" }] }),
       JSON.stringify({ headRefOid: SHA, statusCheckRollup: [{ context: "ci", state: "FAILURE" }] }), JSON.stringify({ statusCheckRollup: null }), "x"].map(one));
-    await sweep("commitCiGreen", [w, SHA], ["completed:success\n", "completed:failure\n", ""].map(one));
-    await both("commitCiGreen", ["", SHA], [{}]);
   }, 300_000);
 
   test("runs, jobs and branchRuns: ETag kept, 304, errors, bodies without the list", async () => {

@@ -1,15 +1,18 @@
 /**
- * A file path in a tool row, interactive (CHAT-USAB-03): on hover or focus a
- * card shows the first lines of the file with «Open» (a tab) and «Go to folder»
- * (the file explorer). The same two buttons answer a tap on touch.
+ * A file path in the chat, interactive: in a tool row (CHAT-USAB-03) and in the
+ * text of a message (CHAT-USAB-19). A card shows the first lines of the file,
+ * or the picture, with «Open» (a tab) and «Go to folder» (the file explorer).
+ * `useHoverCard` says when it opens.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { Button } from '../../ui/primitives/Button';
 import { filesApi } from '../../lib/apiWorkspace';
+import { getMediaUrl } from '../../lib/api';
 import { menuWidthPx, POPOVER_PANEL } from '../../lib/popoverStyles';
 import { useExitGhost } from '../../lib/exitGhost';
+import { useHoverCard } from '../../hooks/useHoverCard';
 
 const PREVIEW_LINES = 12;
 const CARD_HEIGHT_ESTIMATE = 260;
@@ -25,57 +28,73 @@ function cardPlacement(rect: DOMRect): CSSProperties {
     : { position: 'fixed', left, width, bottom: window.innerHeight - rect.top };
 }
 
-export function FilePathPreview({ path, children }: { path: string; children: ReactNode }) {
+type Peek = Awaited<ReturnType<typeof filesApi.peek>>;
+
+/** A path inside a sentence flows with it, and says it can be asked about. */
+const IN_TEXT = 'cursor-pointer break-words underline decoration-dotted underline-offset-2 [-webkit-touch-callout:none] pointer-coarse:select-none';
+
+export function FilePathPreview({ path, inline = false, children }: { path: string; inline?: boolean; children: ReactNode }) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string | null | undefined>(undefined);
-  const asked = useRef(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const card = useRef<HTMLSpanElement>(null);
+  const hover = useHoverCard(anchor, card);
+  const { open } = hover;
+  const [peek, setPeek] = useState<Peek | null>(null);
   useExitGhost(card, open);
   const [placement, setPlacement] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (open && anchor.current) setPlacement(cardPlacement(anchor.current.getBoundingClientRect()));
   }, [open]);
+  // Asked at every opening: a file changes, or goes, while the chat stays.
   useEffect(() => {
-    if (!open || asked.current) return;
-    asked.current = true;
-    filesApi.content(path)
-      .then((t) => setText(t.split('\n').slice(0, PREVIEW_LINES).join('\n')))
-      .catch(() => setText(null));
+    if (!open) return;
+    let live = true;
+    filesApi.peek(path)
+      .then((answer) => { if (live) setPeek(answer); })
+      .catch(() => { if (live) setPeek({ state: 'unavailable' }); });
+    return () => { live = false; };
   }, [open, path]);
   const act = (name: 'open-file' | 'reveal-in-explorer') => () => {
     window.dispatchEvent(new CustomEvent(name, { detail: { path } }));
-    setOpen(false);
+    hover.close();
   };
+  const note = !peek ? tr('chat.filePreview.loading')
+    : peek.state === 'missing' ? tr('chat.filePreview.missing')
+    : peek.state === 'protected' ? tr('chat.filePreview.protected')
+    : peek.state === 'large' ? tr('chat.filePreview.large')
+    : tr('chat.filePreview.unavailable');
   return (
     <span
       ref={anchor}
       data-testid="file-path-preview"
       className="tap-expand-y min-w-0 flex items-baseline"
       tabIndex={0}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}
-      onClick={() => setOpen(true)}
+      {...hover.handlers}
+      {...(inline ? { className: IN_TEXT } : null)}
     >
       {children}
       {open && placement && createPortal(
         <span
           ref={card}
           data-testid="file-preview-card"
+          data-state={peek?.state ?? 'loading'}
           style={placement}
-          onMouseEnter={() => setOpen(true)}
-          onMouseLeave={() => setOpen(false)}
+          onMouseEnter={hover.show}
+          onClick={(e) => e.stopPropagation()}
           className={`z-50 block p-2 text-mini whitespace-normal font-sans ${POPOVER_PANEL}`}
         >
           <span className="block truncate font-mono text-app-text-secondary">{path}</span>
-          <pre className="mt-1 max-h-40 overflow-auto rounded bg-app-bg p-1.5 font-mono text-app-text-muted whitespace-pre">
-            {text === undefined ? tr('chat.filePreview.loading') : text === null ? tr('chat.filePreview.unavailable') : text}
-          </pre>
-          <span className="mt-1.5 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <Button variant="outline" size="sm" testId="file-preview-open" onClick={act('open-file')}>{tr('chat.filePreview.open')}</Button>
+          {peek?.state === 'picture' ? (
+            <img data-testid="file-preview-image" src={getMediaUrl(path)} alt="" className="mt-1 block max-h-40 max-w-full rounded object-contain" />
+          ) : peek?.state === 'text' ? (
+            <pre className="mt-1 max-h-40 overflow-auto rounded bg-app-bg p-1.5 font-mono text-app-text-muted whitespace-pre">
+              {peek.text.split('\n').slice(0, PREVIEW_LINES).join('\n')}
+            </pre>
+          ) : (
+            <span className="mt-1 block rounded bg-app-bg p-1.5 text-app-text-muted">{note}</span>
+          )}
+          <span className="mt-1.5 flex gap-1.5">
+            {peek?.state !== 'missing' && <Button variant="outline" size="sm" testId="file-preview-open" onClick={act('open-file')}>{tr('chat.filePreview.open')}</Button>}
             <Button variant="outline" size="sm" testId="file-preview-folder" onClick={act('reveal-in-explorer')}>{tr('chat.filePreview.folder')}</Button>
           </span>
         </span>,

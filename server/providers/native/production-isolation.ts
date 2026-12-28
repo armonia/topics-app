@@ -36,13 +36,14 @@ import { claimNativeChat, isNativeChatLive, lastNativeChatClaim, withNativeChatL
 import { reasonToKeep } from "../../services/native-chat-sweep";
 import { defaultRunGit } from "../../services/own-commits";
 import { worktreeRepoOf } from "../../lib/worktree-discard";
+import { addDetachedWorktree } from "../../services/worktree-add";
 
-export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: number; stderr: string }>;
+export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: number; stdout?: string; stderr: string }>;
 
 const defaultGit: IsolationGit = async (cwd, args) => {
-  const p = spawnBounded(["git", "-C", cwd, ...args], { cwd, stdout: "ignore", stderr: "pipe", timeoutMs: 120_000 });
-  const stderr = await new Response(p.stderr).text();
-  return { code: (await p.exited) ?? 1, stderr };
+  const p = spawnBounded(["git", "-C", cwd, ...args], { cwd, stdout: "pipe", stderr: "pipe", timeoutMs: 120_000 });
+  const [stdout, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  return { code: (await p.exited) ?? 1, stdout, stderr };
 };
 
 /** A checkout quiet for this long may be taken over by a new chat (the sweep waits 12 h before removing). */
@@ -171,10 +172,12 @@ export async function ensureIsolatedWorkspace(
     claimNativeChat(id);
     if (existsSync(join(path, ".git"))) return path;
     const git = opts.git ?? defaultGit;
+    // An injected git stands for all of git: the birth goes through it too.
+    const birth = opts.git ? null : undefined;
     await freeTakenPath(path, git);
     if (await adoptIdleCheckout(path, productionRoot!, git, Date.now()).catch(() => false)) return path;
-    let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
-    if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
+    let r = await addDetachedWorktree(git, productionRoot!, path, "origin/main", birth);
+    if (r.code !== 0) r = await addDetachedWorktree(git, productionRoot!, path, "main", birth);
     if (r.code !== 0) {
       throw new Error(`This chat's project is the checkout the Topics server runs from, and its own checkout could not be made at ${path}: ${r.stderr.trim()}`);
     }

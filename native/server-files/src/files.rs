@@ -20,6 +20,7 @@ pub const HEAVY_DIRS: [&str; 13] = [
     ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target",
 ];
 const MAX_CONTENT: u64 = 100 * 1024;
+const PICTURES: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico"];
 const MAX_BACKUPS_PER_FILE: usize = 5;
 const MAX_TOTAL_BACKUP_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UPLOAD_PART: usize = 5 * 1024 * 1024 * 1024;
@@ -239,9 +240,19 @@ fn content(host: &dyn Host, request: &Request) -> Answer {
     let raw = request.filled("path").ok_or_else(|| fail(400, "path parameter required"))?;
     let path = allowed_path(host, raw)?;
     let plain = |status, text: &str| Response::new(status, vec![("content-type", "text/plain;charset=utf-8".into())], text);
+    // A hover card (`preview=1`) reads on its own: it stays out of other apps' data.
+    let preview = request.param("preview") == Some("1");
+    let protected = |p: &Path| paths::is_in_protected_area(p, &exec::home_dir());
+    if preview && (protected(&path) || paths::real_for_new_entry(&path).is_some_and(|real| protected(&real))) {
+        return Err(plain(403, "Protected folder"));
+    }
     let Some(meta) = fs::metadata(&path).ok().filter(|m| m.is_file()) else {
         return Err(plain(404, "File not found"));
     };
+    // A picture is drawn from `/api/media`: here it only has to exist.
+    if preview && PICTURES.iter().any(|ext| path.extension().is_some_and(|own| own.eq_ignore_ascii_case(ext))) {
+        return Ok(Response::new(204, vec![], ""));
+    }
     if meta.len() > MAX_CONTENT {
         return Err(plain(413, "File too large (max 100KB)"));
     }

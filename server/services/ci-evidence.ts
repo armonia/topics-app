@@ -41,6 +41,9 @@
  * has said it, and re-running it would throw that verdict away and answer with the
  * next attempt instead: "retry until it passes" on a CI gate.
  *
+ * EVERY ROW ALSO WAITS FOR THE «RUST SERVER» RUN of the commit, when there is
+ * one: server-rs.yml builds and tests what ci.yml does not.
+ *
  * A CARD DOES NOT SAY GREEN ON A COMMIT WHOSE CI IS RED (KANBAN-86). The rows read
  * a SLICE of the run, which is right for what they measure and narrower than what
  * the card then writes: on 17/09/2026 two deliveries closed `pass` with their own
@@ -493,11 +496,30 @@ export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Ma
   return null;
 }
 
-/** The outcome a declared CI row reads from the same run. */
+/** The workflow that builds and tests the Rust server; ci.yml runs neither. */
+export const RUST_WORKFLOW = "server-rs.yml";
+const isRustRun = (run: GithubRun): boolean => run.path.split("@")[0] === `.github/workflows/${RUST_WORKFLOW}`;
+
+/** The «Rust server» run of `sha` as a verdict on any row; null when there is none or it passed. */
+export function readRustEvidence(sha: string, runs: GithubRun[], jobsOfRun: Map<number, GithubJob[]>): CiEvidence | null {
+  const run = latestCiRun(sha, runs, RUST_WORKFLOW);
+  if (!run) return null;
+  if (run.status !== "completed") return { kind: "pending", run };
+  if (run.conclusion === "success") return null;
+  if (run.conclusion !== "failure" && run.conclusion !== "timed_out") {
+    return { kind: "notMeasured", run, reason: `the Rust server run of this commit concluded ${run.conclusion ?? "without a conclusion"}` };
+  }
+  const jobs = jobsOfRun.get(run.id) ?? [];
+  return { kind: "fail", run, jobs, failed: jobs.filter((j) => j.conclusion === "failure" || j.conclusion === "timed_out") };
+}
+
+/** The outcome a declared CI row reads from the runs of its commit. */
 export function readCiEvidence(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
   const base = readCiEvidenceOfCi(check, sha, runs, jobs, jobsOfRun);
-  if (check.cmd.trim() !== E2E_CI_CHECK.cmd || (base.kind !== "pass" && base.kind !== "deferred")) return base;
-  return readVisualEvidence(sha, runs, jobsOfRun ?? new Map()) ?? base;
+  if (base.kind !== "pass" && base.kind !== "deferred") return base;
+  const others = jobsOfRun ?? new Map<number, GithubJob[]>();
+  const visual = check.cmd.trim() === E2E_CI_CHECK.cmd ? readVisualEvidence(sha, runs, others) : null;
+  return visual ?? readRustEvidence(sha, runs, others) ?? base;
 }
 
 function readCiEvidenceOfCi(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
@@ -573,10 +595,12 @@ export function ciDeferredToQueue(check: ReviewCheck, reason: string, ctx: RunCo
 export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}, failRows: readonly string[] = []): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   if (outcome.kind === "deferred") return ciDeferredToQueue(check, outcome.reason, { ...ctx, ms, run: outcome.run });
-  const unit = isUnitRow(check);
-  const gates = isGatesRow(check);
+  // A verdict of the Rust server run has its own jobs, not the steps the row reads in ci.yml.
+  const rust = !!outcome.run && isRustRun(outcome.run);
+  const unit = !rust && isUnitRow(check);
+  const gates = !rust && isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
-  const label = unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
+  const label = rust ? "Rust server" : unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
   const gateSteps = gates ? [
     ...Object.values(GATES_STEPS).map((name) => `${name} ${outcome.jobs[0]?.steps?.find((candidate) => candidate.name === name)?.conclusion ?? "without a conclusion"}`),
     ...(outcome.jobs[0]?.steps ?? []).filter((extra) => extra.conclusion === "failure" && !(Object.values(GATES_STEPS) as string[]).includes(extra.name)).map((extra) => `${extra.name} failure`), // a red step outside GATES_STEPS, e.g. a spec-flow check
@@ -1112,7 +1136,7 @@ export async function awaitCiEvidence(
       const extra = new Map<number, GithubJob[]>();
       let extraError: string | null = null;
       const visual = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd) ? [VISUAL_WORKFLOW] : [];
-      for (const file of new Set([...checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f), ...visual])) {
+      for (const file of new Set([...checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f), ...visual, RUST_WORKFLOW])) {
         const others = file === VISUAL_WORKFLOW ? visualRuns(sha, runs.value) : [latestCiRun(sha, runs.value, file)].filter((r): r is GithubRun => !!r);
         for (const other of others) {
           const got = await port.jobs(repo.value, other.id);
@@ -1173,8 +1197,10 @@ export async function awaitCiEvidence(
       // opposite of ONE RED ENDS THE ROUND a few lines down. Reachable: the
       // `check` job dies before its unit step (Setup Bun, typecheck,
       // `cancel-in-progress`) while an e2e shard fails for real.
-      // The run a row reads: ci.yml, or the workflow its row names.
+      // The run a row reads: ci.yml, the workflow its row names, or the Rust server run that holds it back.
       const runOf = (c: ReviewCheck): GithubRun | null => {
+        const read = readNow(c);
+        if (read.run && isRustRun(read.run)) return read.run;
         const file = ciEvidenceWorkflow(c);
         return file ? latestCiRun(sha, page.runs, file) : run;
       };
@@ -1221,7 +1247,7 @@ export async function awaitCiEvidence(
           if (runAttempt(target) !== 1) continue;
           const again = await port.rerun(repo.value, target.id);
           if (again.ok) {
-            rerunAwaited.push({ file: ciEvidenceWorkflow(row), attempt: runAttempt(target) });
+            rerunAwaited.push({ file: isRustRun(target) ? RUST_WORKFLOW : ciEvidenceWorkflow(row), attempt: runAttempt(target) });
             asked = true;
           } else rerunError = again.error;
         }

@@ -13,6 +13,14 @@ fn main() {
         println!("{}", topics_server_rs::program::identity());
         return;
     }
+    // The process of one round of the disk map: nothing of the server starts.
+    if std::env::args().nth(1).as_deref() == Some(topics_server_fleet::nodes::disk_map::round::ROUND_FLAG) {
+        if let Err(error) = topics_server_fleet::nodes::disk_map::round::run_child() {
+            eprintln!("[disk-map] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // Before anybody opens a database.
     topics_server_rs::memory::give_sqlite_the_allocator();
     // Before the runtime: it changes the environment, which no thread may be reading.
