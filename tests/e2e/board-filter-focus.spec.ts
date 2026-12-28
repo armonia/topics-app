@@ -138,7 +138,7 @@ test.describe("il fuoco su un filtro della board", () => {
     expect(read).toBeGreaterThan(3);
   });
 
-  test("LAYOUT-FOCUS-01: in an open task the reply and the title have room for their halo", async ({ page }) => {
+  test("LAYOUT-FOCUS-01b: in an open task the reply and the title have room for their halo", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
     await page.goto("/");
     await openProjectBoard(page);
