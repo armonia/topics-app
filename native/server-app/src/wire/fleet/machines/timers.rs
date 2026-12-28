@@ -114,5 +114,6 @@ pub fn start(m: &Arc<Machines>) {
 
     if !std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
         drop(m.disk.clone().start());
+        drop(m.disk_map.clone().start());
     }
 }

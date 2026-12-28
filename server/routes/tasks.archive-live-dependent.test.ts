@@ -1,5 +1,6 @@
 /**
  * @covers KANBAN-123
+ * @covers KANBAN-OWNER-ARCHIVE-01
  *
  * ARCHIVING A LIVE BLOCKER MUST NOT DETACH FIRST AND REJECT AFTER.
  *
@@ -20,6 +21,17 @@
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
+
+describe("DELETE on a card that quotes the owner", () => {
+  test("goes through with no note: no quote is asked yet", async () => {
+    const db = freshDb();
+    const r = createTasksRouter(makeCtx(db, []), { onEnterTodo() {}, onLeaveTodo() {}, resume: async () => {} } as any);
+    const card = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "sidebar", description: "The owner: «put the area picker in the sidebar»" }))!.json();
+    const res = await call(r, "DELETE", `/api/boards/pX/tasks/${card.id}`);
+    expect(res!.status).toBe(200);
+    expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(card.id) as any).archived).toBe(1);
+  });
+});
 
 describe("DELETE on a card that still blocks a live dependent", () => {
   test("rejects 409 and leaves the agent and the open child untouched", async () => {

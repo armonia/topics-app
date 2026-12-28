@@ -4,7 +4,7 @@
  * @covers RUSTSRV-01
  */
 import { describe, expect, test } from "bun:test";
-import { withoutAdditions } from "./additions";
+import { withoutAdditions, withoutRustOnly } from "./additions";
 
 const want = { request: "GET /x", status: 200, headers: { "content-type": "application/json" }, body: { settings: { theme: "string" }, list: [{ id: 1 }] } };
 const judge = (got: unknown, recorded: unknown = want, match: "value" | "shape" | "keys" = "shape") => {
@@ -34,4 +34,17 @@ describe("everything else still fails", () => {
     ["one more string in a value", { ...want, body: ["a", "b"] }, { ...want, body: ["a"] }, "value"],
   ];
   for (const [name, got, recorded, match] of cases) test(name, () => expect(judge(got, recorded ?? want, match ?? "shape").same).toBe(false));
+});
+
+describe("a field only the Rust server computes", () => {
+  test("is left out when the recording does not have it, by key and by the list of keys", () => {
+    const got = { ...want, body: { ...want.body, waitsOn: { kind: "cards" }, list: [{ id: 1, blockers: [] }] } };
+    expect(withoutRustOnly(got, want)).toEqual(want);
+    expect(withoutRustOnly({ body: ["a", "waitsOn"] }, { body: ["a"] })).toEqual({ body: ["a"] });
+  });
+  test("any other added field stays, and a recorded one is compared", () => {
+    const extra = { ...want, body: { ...want.body, other: 1 } };
+    expect(withoutRustOnly(extra, want)).toEqual(extra);
+    expect(withoutRustOnly({ body: { waitsOn: 2 } }, { body: { waitsOn: 1 } })).toEqual({ body: { waitsOn: 2 } });
+  });
 });
