@@ -12,6 +12,8 @@ import type { ContentBlock } from "../../../shared/types";
 export interface PersonWord {
   at?: string;
   text: string;
+  /** The files named in the replies this message answers: what a «yes, this one» was said about. */
+  files?: string[];
 }
 
 /** Characters all the quoted words may take together; the oldest give way first. */
@@ -25,6 +27,11 @@ const PERSON_WORD_MIN = 80;
 export const MAX_TOKENS_RESUME_PROMPT =
   "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
   + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+
+/** Files one message keeps next to its words. */
+const FILES_PER_WORD = 3;
+/** A path of something one looks at or listens to: in backticks or a link (spaces allowed), or bare. */
+const FILE_MENTION = /`([^`\n]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))`|\]\(<?([^)\n>]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))>?\)|([^\s`"'()<>\[\]*|]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))\b/gi;
 
 /** How the notice of a cut opens, and the count it gives. */
 const NOTICE = /\n*\[(\d+) earlier messages of this conversation were removed/;
@@ -51,7 +58,14 @@ export function droppedNotice(n: number, words: readonly PersonWord[] = [], budg
   if (!words.length) return base;
   // The person's own words, verbatim: feedback they gave, a term they used.
   // Once gone, the agent undid what they had approved or asked them again.
-  const quoted = fitted(words, budget).map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}${w.text}`).join("\n");
+  // The files take a quarter of the budget at most, the newest first.
+  const files = words.map((w) => (w.files?.length ? ` [files in the reply before: ${w.files.join(", ")}]` : ""));
+  let spent = 0;
+  for (let i = files.length - 1; i >= 0; i--) {
+    if (spent + files[i]!.length > budget / 4) files[i] = "";
+    else spent += files[i]!.length;
+  }
+  const quoted = fitted(words, budget - spent).map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}${w.text}${files[i]}`).join("\n");
   return `${base}\n[What the person wrote that is no longer above (${words.length} messages, oldest first, dates in UTC). `
     + `Older ones may be shortened, none is missing. `
     + `Re-read them before you ask for any clarification: the answer is probably there.\n${quoted}]`;
@@ -127,13 +141,28 @@ export interface PersonRow {
  */
 export function personWordsOfThread(rows: readonly PersonRow[]): PersonWord[] {
   const out: PersonWord[] = [];
+  // Named by the assistant since the person last wrote, latest mention last.
+  const named = new Set<string>();
   for (const r of rows) {
     const text = typeof r.content === "string" ? r.content.trim() : "";
+    if (r.role === "assistant") {
+      for (const m of text.matchAll(FILE_MENTION)) {
+        const path = (m[1] ?? m[2] ?? m[3])!;
+        named.delete(path);
+        named.add(path);
+      }
+      continue;
+    }
     const blocks = Array.isArray(r.blocks) ? r.blocks as ContentBlock[] : [];
-    if (!text || !isPersonPrompt({ id: "", role: r.role, content: text, blocks })) continue;
+    // A channel relays a person's message as a dispatch, and a guest's steered one
+    // carries its route: `byPerson` on the envelope says somebody typed it.
+    const relayed = r.role === "user" && blocks.some((b) => b.kind === "dispatched-envelope" && b.byPerson === true);
+    if (!text || (!relayed && !isPersonPrompt({ id: "", role: r.role, content: text, blocks }))) continue;
     // The one resume after our tool budget continues a turn: not typed either.
     if (blocks.some((b) => b.kind === "tool-budget-resume" && !(b as { byPerson?: boolean }).byPerson)) continue;
-    out.push({ ...(r.timestamp ? { at: r.timestamp } : {}), text });
+    const files = [...named].slice(-FILES_PER_WORD);
+    named.clear();
+    out.push({ ...(r.timestamp ? { at: r.timestamp } : {}), text, ...(files.length ? { files } : {}) });
   }
   return out;
 }

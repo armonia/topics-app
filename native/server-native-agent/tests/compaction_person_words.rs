@@ -133,6 +133,27 @@ async fn thirty_messages_among_two_hundred_automatic_ones_all_come_back_dated() 
     assert!(quoted >= 20, "only {quoted} messages were in the removed part");
 }
 
+#[tokio::test]
+async fn a_yes_keeps_the_files_it_was_said_about_and_a_channels_person_counts() {
+    let named = "Draft: `/tmp/Reel Rocco/v3.mp4`, cover ![](/tmp/cover.png). Source: notes.ts";
+    let relayed = json!([{ "kind": "dispatched-envelope", "byPerson": true, "route": {} }, { "kind": "steered", "route": {} }]);
+    let mut rows = vec![
+        user(0, "Make the reel.".into(), Value::Null),
+        json!({ "id": "a1", "role": "assistant", "content": named }),
+        user(2, "wow <yes>".into(), Value::Null),
+        reply(3),
+        user(4, "relayed <channel>".into(), relayed),
+    ];
+    for _ in 0..40 {
+        rows.push(reply(rows.len()));
+        rows.push(user(rows.len(), "go".into(), json!([{ "kind": "goal-nudge", "attempt": 1 }])));
+    }
+    let sent = after_the_cut(rows).await;
+    assert!(sent.head.contains("wow <yes> [files in the reply before: /tmp/Reel Rocco/v3.mp4, /tmp/cover.png]"), "{}", sent.head);
+    assert!(sent.all.contains("relayed <channel>"), "{}", sent.head);
+    assert!(!sent.head.contains("notes.ts"), "{}", sent.head);
+}
+
 /// The read made at every turn: the lean thread plus the marks of its rows, on the real schema.
 #[tokio::test]
 async fn the_store_reads_the_persons_words_and_dates_off_the_database() {

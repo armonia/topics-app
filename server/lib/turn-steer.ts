@@ -211,8 +211,9 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
   };
 }
 
-/** A steered message a person typed: no route (another chat or channel), no agent, not the board's envelope. */
+/** A steered message a person typed: a channel's person, or no route (another chat or channel), no agent, not the board's envelope. */
 function wroteByPerson(meta: SteerMeta): boolean {
+  if (meta.replay?.byPerson === true) return true;
   return !meta.route && !meta.dispatched && meta.replay?.fromAgent !== true;
 }
 
