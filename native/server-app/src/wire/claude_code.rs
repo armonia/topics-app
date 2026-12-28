@@ -884,6 +884,10 @@ impl PromptHost for Prompt<'_> {
 }
 
 impl EngineHost for Around {
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        self.app.upgrade()?.services.find::<topics_server_chat::api::TurnSteer>().map(|steer| (*steer).clone())
+    }
+
     fn is_global_coordinator(&self, session_key: &str) -> bool {
         self.read("global coordinator", |c| Ok(is_global_orchestrator_session(c, session_key)))
     }

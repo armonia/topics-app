@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use super::{bump_topic_activity, js, obj, Answer, ChatRequest, IntakeState};
+use super::{bump_topic_activity, js, obj, Answer, ChatRequest, IntakeState, Waiting};
 use crate::ports::IntakePort;
 
 /// A held turn sent again meets a chat still answering: when it asks again.
@@ -204,6 +204,15 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     if !item.meta.dispatched_for.is_empty() {
         payload["dispatchedFor"] = json!(item.meta.dispatched_for);
     }
+    // In line until a turn has it: whoever opens one first takes it along.
+    let mut kept = payload.clone();
+    if let Some(kept) = kept.as_object_mut() {
+        kept.remove("messages");
+    }
+    state.room.join(session_key, Waiting {
+        id: item.id.clone(), key: key.clone(), text: item.text.clone(), author: item.meta.author.clone(),
+        sender: item.meta.route.as_ref().map_or_else(|| json!({}), |route| json!({ "route": route })), body: kept,
+    });
     let mut failures = 0u32;
     loop {
         let wait = if port.is_streaming(session_key).is_some() {
@@ -213,6 +222,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
             match port.topic_by_session_key(session_key) {
                 Some(topic) if port.chat_takes_turns(&topic, session_key) => {}
                 _ => {
+                    state.room.leave(session_key, &key);
                     port.note_steer_failed(session_key, &item.id);
                     return ReplayOutcome::ChatGone;
                 }
@@ -222,14 +232,16 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 replay_author: Some(item.meta.author.clone()),
                 declared_sender: declared_again(&item.meta),
                 trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
+                from_waiting: true,
                 ..ChatRequest::default()
             };
             let refused = match route.post(request).await {
                 Ok(Answer::Sse { .. }) => None,
                 Ok(Answer::Json { status, .. }) if (200..300).contains(&status) => None,
                 Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => {
+                    state.room.leave(session_key, &key);
                     if let Some(row) = body["messageId"].as_str() {
-                        port.note_steer_message(session_key, &item.id, row);
+                        port.waiting_taken(session_key, &item.id, row);
                     }
                     return ReplayOutcome::AlreadyStored;
                 }
@@ -240,14 +252,16 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 None => {
                     let slot = format!("{session_key} {key}");
                     if let Some(row) = port.idempotency_lookup(&slot).or_else(|| port.row_stored_under_key(session_key, &key)) {
-                        port.note_steer_message(session_key, &item.id, &row);
+                        port.waiting_taken(session_key, &item.id, &row);
                     }
+                    state.room.leave(session_key, &key);
                     return ReplayOutcome::Sent;
                 }
                 Some(false) => 5_000,
                 Some(true) => {
                     failures += 1;
                     if failures >= 5 {
+                        state.room.leave(session_key, &key);
                         port.note_steer_failed(session_key, &item.id);
                         return ReplayOutcome::GaveUp;
                     }
@@ -274,7 +288,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
 /// is not in it.
 pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> Result<bool, String> {
     let body = serde_json::from_str(payload).ok();
-    match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), ..ChatRequest::default() }).await? {
+    match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), from_waiting: true, ..ChatRequest::default() }).await? {
         // Busy: the turn in flight ends by itself.
         Answer::Json { status: 409, body } if body["code"] == "stream_in_flight" => Ok(false),
         // An earlier try was taken.

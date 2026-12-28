@@ -162,7 +162,21 @@ export function steerState(sessionKey: string, id: string): SteerState | null {
   return st && st.sessionKey === sessionKey ? st.s : null;
 }
 
+/** A message the chat route holds in line for a later turn. */
+export function waitingInLine(sessionKey: string, id: string): void {
+  setState(sessionKey, id, { state: "pending" });
+}
+
+/** A turn carries it: its row is `messageId`. An outcome already said stays. */
+export function waitingCarried(sessionKey: string, id: string, messageId: string): void {
+  const state = steerState(sessionKey, id)?.state;
+  if (state === undefined || state === "pending") setState(sessionKey, id, { state: "taken" });
+  noteSteerMessage(sessionKey, id, messageId);
+}
+
 export interface SteerTarget {
+  /** The host gave a forwarded message back unread. */
+  takeBack: (id: string) => void;
   /**
    * The detached turn's control channel: every message waiting and every
    * later one goes there, and the host acknowledges through `steerTaken`.
@@ -186,6 +200,10 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
   const target: Target = { forward: null };
   targets.set(sessionKey, target);
   return {
+    takeBack(id) {
+      if (targets.get(sessionKey) !== target) return;
+      for (const it of queues.get(sessionKey) ?? []) if (it.id === id) it.forwarded = false;
+    },
     forwardTo(forward) {
       if (targets.get(sessionKey) !== target) return;
       target.forward = forward;
@@ -225,10 +243,4 @@ export function resetTurnSteer(): void {
   targets.clear();
   queues.clear();
   states.clear();
-}
-
-/** The text of the request's last message when it is the person's, else empty. */
-export function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
-  const last = messages[messages.length - 1];
-  return last?.role === "user" && typeof last.content === "string" ? last.content : "";
 }
