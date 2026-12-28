@@ -50,7 +50,9 @@ pub struct Modes {
 
 impl Modes {
     /// A board with no open version is new: it proposes everything. One with a
-    /// version applies what places a card and proposes what changes the Plan.
+    /// version applies what places a card and proposes what changes the Plan. A
+    /// duplicate is proposed on every board: archiving takes a card out of sight,
+    /// and the younger of two may be what a person has just asked for.
     /// What a person set wins over both.
     pub fn resolve(has_open_version: bool, set: &Map<String, Value>) -> Self {
         let placing = if has_open_version { Mode::Apply } else { Mode::Propose };
@@ -64,7 +66,7 @@ impl Modes {
             version: pick("version", placing),
             branch: pick("branch", placing),
             dependency: pick("dependency", placing),
-            duplicate: pick("duplicate", placing),
+            duplicate: pick("duplicate", Mode::Propose),
             new_version: pick("newVersion", Mode::Propose),
             close_version: pick("closeVersion", Mode::Propose),
             move_date: pick("moveDate", Mode::Propose),
