@@ -72,8 +72,8 @@ test("a waiting parent says it at its end, and its arrow is an arrow like the ot
       await expect(async () => {
         for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
         await expect(row(parent.name)).toHaveAttribute("data-row-state", "needs-you", { timeout: 1_000 });
-        await expect(row(parent.name).getByTestId("ask-ground")).toBeAttached({ timeout: 1_000 });
-        const quiet = await page.evaluate(() => { const el = document.createElement("span"); el.style.color = "var(--text-secondary)"; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return c; });
+        await expect(row(parent.name).locator(".row-end")).toHaveAttribute("data-fill", "needs-you", { timeout: 1_000 });
+        const quiet = await page.evaluate(() => { const el = document.createElement("span"); el.style.color = "var(--text-secondary)"; document.querySelector('.row-end[data-fill="needs-you"]')!.closest(".row-card")!.append(el); const c = getComputedStyle(el).color; el.remove(); return c; });
         expect(await arrow.evaluate(ink), `${theme}: the state is at the end of the row, never in its arrow`).toBe(quiet);
         await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
       }).toPass({ timeout: 15_000 });

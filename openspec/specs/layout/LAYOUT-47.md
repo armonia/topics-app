@@ -24,16 +24,17 @@ IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, intero, poi
 urgente prima; il nome SHALL tenere comunque le sue prime sedici lettere. La prima pillola resta sempre e il suo
 suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
-Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire la capsula. Col
+Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire le pillole. Col
 dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della pressione lunga, che comprende «Chiudi».
 
 #### Scenario: una riga ferma e una che ha bisogno di te
 - **GIVEN** una chat ferma, una che ha fatto una domanda, una al lavoro, una finita male e una finita da leggere
 - **WHEN** la colonna si disegna a 256 px, su un tablet a 834 e su un telefono a 390
 - **THEN** ogni riga ha al più un segno, i segni stanno in una colonna sola e i tempi finiscono sulla stessa linea
-- **AND** solo la riga che ha fatto la domanda ha il velo, e la sua seconda riga è «Ti chiede:» con la domanda
+- **AND** la riga che chiede è ambra per intero e la sua seconda riga è «Ti chiede:» con la domanda, quella da leggere è
+  blu, quella finita male rossa, e le altre due stanno su una riga di testo sola
 
 #### Scenario: più conti che spazio
 - **GIVEN** una chat dal nome lungo con sotto-agenti, card e pagine, a 256 px
-- **THEN** si leggono almeno sedici lettere del nome, la capsula mostra il conto più urgente intero e nessuno a metà
+- **THEN** si leggono almeno sedici lettere del nome, l'orario è uscito, e resta intera la pillola più urgente
 - **AND** il suo suggerimento dice tutti i conti

@@ -13,6 +13,8 @@ import { hermetic } from "./fixtures/hermetic";
 import { archiveTopic, createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
+import { attentionUpdated, stageAttention } from "./helpers/attention";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 
@@ -306,7 +308,10 @@ test.describe("messages between sessions", () => {
     await received(request, design, closing, "Four touches left.");
     await resetPaneStore(request, [design.id, closing.id]);
     await page.setViewportSize({ width: 1440, height: 900 });
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
     await open(page, design);
+    // The last line is on the row while nobody has read it.
+    await stageAttention(ws, attentionUpdated(`topic:${closing.id}`, { state: "finished", unread: 1 }));
     const line = page.getByTestId("topic-preview").filter({ hasText: "Four touches left." });
     await expect(line.first()).toContainText(new RegExp(`(Da|From) ${design.name}: Four touches left\\.`));
   });

@@ -484,22 +484,14 @@ test.describe("Sidebar col dito — audit misurato", () => {
     expect(lefts, `bordi sinistri disallineati: ${JSON.stringify(geom)}`).toHaveLength(1);
   });
 
-  /**
-   * LA RIGA DICE SEMPRE QUALCOSA. `SessionActivity` si auto-nasconde appena la
-   * sessione è ferma — cioè quasi sempre — e la riga restava muta: per sapere di
-   * cosa parlasse una chat bisognava aprirla. Qui la sessione è ferma per
-   * costruzione (nessun turno in corso), quindi sotto al nome deve esserci
-   * l'ultimo messaggio.
-   */
-  test("SIDEBAR-SUBLINE-01: a sessione ferma sotto al nome c'è l'ultimo messaggio", async ({ page }) => {
+  /** A chat at rest is one line of words, its name and when it was last touched: the last message is there while it is news (LAYOUT-47). */
+  test("SIDEBAR-SUBLINE-01: a chat at rest is its name and its time", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
     await openSidebarOnPhone(page);
     const row = page.getByRole("treeitem", { name: topicName });
     await expect(row).toBeVisible({ timeout: 10_000 });
-
-    const preview = row.locator('[data-testid="topic-preview"]');
-    await expect(preview).toBeVisible({ timeout: 10_000 });
-    await expect(preview).toHaveText(new RegExp(LAST_MESSAGE.slice(0, 40)));
+    await expect(row.locator(".row-end-time")).toBeVisible();
+    await expect(row.getByTestId("topic-preview")).toHaveCount(0);
   });
 
   /**
