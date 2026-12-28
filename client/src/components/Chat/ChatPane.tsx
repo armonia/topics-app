@@ -1141,6 +1141,7 @@ function ChatPaneComponent({
   const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
   const goalPrefs = useGoalBarPrefs(topic.id);
   const planRows = goal && goalPrefs.hidden ? [] : goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
+  const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
   const workSurface = !isGlobalOrchestrator && work.open && (
     <ChatWorkSurface layout={work.layout} onClose={() => work.setOpen(false)}>
       {goal && goalPrefs.hidden ? (
@@ -1170,7 +1171,6 @@ function ChatPaneComponent({
     </ChatWorkSurface>
   );
   const stripsInTranscript = currentMessages.length > 0;
-  const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
 
   return (
     <div
