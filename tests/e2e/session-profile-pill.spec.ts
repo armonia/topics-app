@@ -167,10 +167,11 @@ test.describe("session profile pill", () => {
   test("(h) with little room the profile folds under one row, and opens in place", async ({ page, request }) => {
     await openChat(page, request);
     const pill = page.getByTestId("session-profile-pill");
-    const room = await pill.evaluate((el) => { const r = el.getBoundingClientRect(); return Math.max(r.top, window.innerHeight - r.bottom); });
     await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await panel.waitFor({ state: "visible", timeout: 10_000 });
+    // Read with the panel open: before, an empty chat may still be settling its field in the middle.
+    const room = await pill.evaluate((el) => { const r = el.getBoundingClientRect(); return Math.max(r.top, window.innerHeight - r.bottom); });
     const more = panel.getByTestId("session-profile-more");
     if (room >= 560) {
       await expect(more).toHaveCount(0);
