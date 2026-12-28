@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use topics_server_core::js::now_ms;
 
-use super::evidence::{latest_ci_run, read_ci_evidence, row_kind, run_attempt, run_red_elsewhere, visual_runs, CiEvidence, JobsOfRun, RowKind, VISUAL_WORKFLOW};
+use super::evidence::{is_rust_run, latest_ci_run, read_ci_evidence, row_kind, run_attempt, run_red_elsewhere, visual_runs, CiEvidence, JobsOfRun, RowKind, RUST_WORKFLOW, VISUAL_WORKFLOW};
 use super::fail_log::red_log_rows;
 use super::fault::{report_step_fault, CiStep, OnFault};
 use super::github::{GithubJob, GithubPort, GithubRun, PullRequestRef, Pushed};
@@ -252,7 +252,7 @@ impl Wait<'_> {
         };
         let mut files: Vec<String> = Vec::new();
         let e2e = self.input.checks.iter().any(|c| js::trim(&c.cmd) == E2E_CI_CMD).then(|| VISUAL_WORKFLOW.to_string());
-        for file in self.input.checks.iter().filter_map(|c| self.workflow(c)).chain(e2e) {
+        for file in self.input.checks.iter().filter_map(|c| self.workflow(c)).chain(e2e).chain([RUST_WORKFLOW.to_string()]) {
             if !files.contains(&file) {
                 files.push(file);
             }
@@ -279,8 +279,12 @@ impl Wait<'_> {
         self.deps.contract.workflow(&check.cmd).filter(|f| !f.is_empty())
     }
 
-    /// The run a row reads: ci.yml, or the workflow its row names.
+    /// The run a row reads: ci.yml, the workflow its row names, or the Rust server
+    /// run that holds it back.
     fn run_of<'p>(&self, page: &'p Page, row: usize) -> Option<&'p GithubRun> {
+        if let Some(id) = self.read_row(page, row).run().filter(|r| is_rust_run(r)).map(|r| r.id) {
+            return page.runs.iter().find(|r| r.id == id);
+        }
         latest_ci_run(&self.input.sha, &page.runs, self.workflow(&self.input.checks[row]).as_deref())
     }
 
@@ -396,7 +400,10 @@ impl Wait<'_> {
                         // survives a restart of this server, a local flag does not.
                         for (target, row) in targets.into_iter().filter(|(t, _)| run_attempt(t) == 1) {
                             match port.rerun(&repo, target.id).await {
-                                Ok(()) => awaited.push(Awaited { workflow: self.workflow(&self.input.checks[row]), attempt: run_attempt(target) }),
+                                Ok(()) => {
+                                    let workflow = if is_rust_run(target) { Some(RUST_WORKFLOW.to_string()) } else { self.workflow(&self.input.checks[row]) };
+                                    awaited.push(Awaited { workflow, attempt: run_attempt(target) });
+                                }
                                 Err(e) => rerun_error = e,
                             }
                         }

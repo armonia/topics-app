@@ -87,14 +87,22 @@ async function judgeListed(repo: string, commit: string, runs: CiRun[] | null, r
   return isRunOf(run, commit) ? read(repo, run) : { state: "absent" };
 }
 
+/** Cancelled runs GitHub accepted to run again: it can keep listing the old attempt for a while. */
+const rerunAsked = new Set<string>();
+
 /**
- * Asks GitHub once to run a cancelled run again. Never for a commit its branch has moved past: the rerun
- * would enter the concurrency group of the newer run and cancel it.
+ * Asks GitHub once to run a cancelled run again, and says whether a new attempt is coming. Never for a commit
+ * its branch has moved past: the rerun would enter the concurrency group of the newer run and cancel it.
  */
-async function rerunCancelled(repo: string, commit: string, run: CiRun): Promise<void> {
-  if (run.attempt !== 1 || !run.headBranch) return;
+async function rerunCancelled(repo: string, commit: string, run: CiRun): Promise<boolean> {
+  if (run.attempt !== 1 || !run.headBranch) return false;
+  const key = `${repo}:${run.databaseId}`;
+  if (rerunAsked.has(key)) return true;
   const newest = await listRuns(repo, ["--workflow", "server-rs.yml", "--branch", run.headBranch, "--limit", "1"]);
-  if (newest?.[0] && isRunOf(newest[0], commit)) await spawnCapped(["gh", "run", "rerun", String(run.databaseId)], repo);
+  if (!newest?.[0] || !isRunOf(newest[0], commit)) return false;
+  if ((await spawnCapped(["gh", "run", "rerun", String(run.databaseId)], repo)).code !== 0) return false;
+  rerunAsked.add(key);
+  return true;
 }
 
 /**
@@ -107,7 +115,8 @@ async function withRust(repo: string, commit: string, ci: CommitCi, read: Judge)
   if (!runs) return { state: "unread" };
   const rust = runs.find((r) => r.workflowName === RUST_WORKFLOW && isRunOf(r, commit));
   if (!rust) return ci;
-  if (rust.status === "completed" && rust.conclusion === "cancelled") await rerunCancelled(repo, commit, rust);
+  // Waited for like a run in progress: "no verdict" would send the card to a local measure without Rust tests.
+  if (rust.status === "completed" && rust.conclusion === "cancelled" && await rerunCancelled(repo, commit, rust)) return { state: "running" };
   return read(repo, rust);
 }
 

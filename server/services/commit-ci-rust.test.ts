@@ -41,16 +41,17 @@ esac
   beforeEach(() => writeFileSync(join(dir, "reruns.log"), ""));
   afterAll(() => { process.env.PATH = oldPath; rmSync(dir, { recursive: true, force: true }); });
 
-  test("cancelled: no verdict, and GitHub is asked to run it again", async () => {
+  test("cancelled: run again once and waited for, even while the old attempt is still listed", async () => {
     github([rust("cancelled")]);
-    expect(await commitCi(dir, SHA)).toEqual({ state: "absent" });
+    expect((await commitCi(dir, SHA)).state).toBe("running");
+    expect((await commitCi(dir, SHA)).state).toBe("running");
     expect(reruns()).toBe("2\n");
   });
 
   test("cancelled twice, or its branch moved on: not run again", async () => {
     github([rust("cancelled", { attempt: 2 })]);
     expect((await commitCi(dir, SHA)).state).toBe("absent");
-    github([rust("cancelled")], [rust("", { headSha: "b".repeat(40) })]);
+    github([rust("cancelled", { databaseId: 3 })], [rust("", { headSha: "b".repeat(40) })]);
     expect((await commitCi(dir, SHA)).state).toBe("absent");
     expect(reruns()).toBe("");
   });
