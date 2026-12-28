@@ -5,7 +5,6 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, unarchiveTopic } from "./helpers/api-fixtures";
 import { seedMessage, type SeedMessageOpts } from "./helpers/seed-messages";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
-import { canonicalTmpRoot } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { faults, frameCount, installProbe, measure, sampleFor, startProbe, stopProbe, waitStill, type Frame, type Measure, type Probe } from "./helpers/fold-probe";
 import { hermetic } from "./fixtures/hermetic";
