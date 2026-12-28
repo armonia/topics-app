@@ -106,6 +106,19 @@ describe('a command with nothing to show says what is happening', () => {
   });
 });
 
+describe('a call that is not a shell', () => {
+  // @covers CHAT-TOOL-18
+  test('shows its partial while it runs, once, and not after', () => {
+    const paint = (over: Partial<ToolCall>) => renderToStaticMarkup(createElement(ToolCallRow, {
+      toolCall: { id: 't', name: 'mcp__srv__check', args: { a: 1 }, status: 'running', detail: { type: 'mcp', server: 'srv', tool: 'check', args: { a: 1 } }, result: 'Check 2/5', ...over }, sessionKey: 'sk', highlighted: true,
+    }));
+    expect(paint({})).toContain('data-testid="tool-call-partial"');
+    // With no typed detail the card already prints it as its result.
+    expect(paint({ detail: undefined }).split('Check 2/5').length - 1).toBe(1);
+    expect(paint({ status: 'success' })).not.toContain('tool-call-partial');
+  });
+});
+
 describe('the row hands its partial to the card', () => {
   /** The row's markup with its body open. */
   function paint(tc: ToolCall): string {
