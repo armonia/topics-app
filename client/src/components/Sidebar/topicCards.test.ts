@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { BoardTask } from '@/lib/board';
-import { cardsNestSignal, openCardsByTopic } from './topicCards';
+import { openCardsByTopic } from './topicCards';
 
 function card(id: string, status: BoardTask['status'], openerTopicId?: string, dispatchState?: BoardTask['dispatchState']): BoardTask {
   return { id, text: id, status, projectId: 'p', openerTopicId, dispatchState } as BoardTask;
@@ -46,14 +46,5 @@ describe('openCardsByTopic', () => {
 
   test('a card nobody opened from a chat nests nowhere', () => {
     expect(openCardsByTopic([card('x', 'todo')]).size).toBe(0);
-  });
-});
-
-describe('cardsNestSignal', () => {
-  test('work beats a review waiting, which beats a queue', () => {
-    expect(cardsNestSignal([card('a', 'todo'), card('b', 'review'), card('c', 'in_progress', undefined, 'running')])).toBe('working');
-    expect(cardsNestSignal([card('a', 'todo'), card('b', 'review')])).toBe('review');
-    expect(cardsNestSignal([card('a', 'todo')])).toBe('todo');
-    expect(cardsNestSignal([])).toBeNull();
   });
 });

@@ -21,13 +21,14 @@ mod reattach;
 mod resume;
 pub(crate) mod route;
 mod stale;
+mod stall;
 mod state;
 mod sweeps;
 mod turns;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
-pub(crate) use state::TurnEnds;
+pub(crate) use state::{set_turn, TurnEnds};
 
 /// Within the shutdown's limit for one step.
 const STOP_GRACE: Duration = Duration::from_millis(3500);
@@ -122,6 +123,10 @@ pub(crate) fn resume_turns(app: &Arc<App>, after_decision: impl FnOnce() + Send 
 pub(crate) fn hold_at_boot(app: &App, session_key: &str, held: bool) {
     state::set_turn(app, session_key, topics_server_chat::api::TurnSource::Boot, held);
 }
+
+#[cfg(all(test, unix))]
+#[path = "chat/engine_tests.rs"]
+mod engine_tests;
 
 #[cfg(test)]
 mod tests {

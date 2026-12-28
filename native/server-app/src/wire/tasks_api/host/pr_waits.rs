@@ -4,32 +4,24 @@
 //! Armed at boot, and again (a no-op) when the routes ask about their doors.
 
 use std::future::Future;
-use std::net::Ipv4Addr;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
-use axum::Router;
 use topics_server_attention::api::{ChatWakeTarget, Wake};
-use topics_server_attention::post::chat_door::wake_through_router;
 use topics_server_core::rusqlite::OptionalExtension;
-use topics_server_core::{Caller, Ctx, Db, Role};
-use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_core::Db;
 use topics_server_review::api::ci::{GhPrReader, PrWaits};
 use topics_server_review::ports::ci::{Chats, Got, Wake as Woken};
 use topics_server_shared::server::quiet_mode::quiet_skip;
 
 use crate::App;
 
-const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
-
-struct Door {
+pub(super) struct Door {
     app: Weak<App>,
     db: Db,
-    /// Every area's routes, for the in-process wake.
-    routes: OnceLock<Router<Ctx>>,
 }
 
-fn quiet(what: &str) -> bool {
+pub(super) fn quiet(what: &str) -> bool {
     quiet_skip(what, &topics_server_shared::api::process_env())
 }
 
@@ -42,21 +34,20 @@ fn open_in(db: &Db, session_key: &str) -> Result<bool, String> {
 }
 
 impl Door {
-    async fn turn(&self, target: ChatWakeTarget) -> Woken {
-        let Some(app) = self.app.upgrade() else { return Woken::Retry };
-        if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
-            return Woken::Retry;
-        }
-        let routes = self.routes.get_or_init(|| crate::wire::chat_api::turn::own_routes(&app)).clone();
-        let owner = Caller { role: Some(Role::Owner), address: Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
+    pub(super) fn new(app: &Arc<App>) -> Self {
+        Self { app: Arc::downgrade(app), db: app.ctx.db.clone() }
+    }
+
+    /// One turn in a chat `is_open` says may take one, through the server's own routes.
+    pub(super) async fn wake(&self, target: ChatWakeTarget, is_open: fn(&Db, &str) -> bool) -> Wake {
+        let Some(app) = self.app.upgrade() else { return Wake::Retry };
         let db = self.db.clone();
+        crate::wire::chat_wakes::wake_chat(&app, &target, Arc::new(move |key: &str| is_open(&db, key))).await
+    }
+
+    async fn turn(&self, target: ChatWakeTarget) -> Woken {
         // A wake that cannot read the chat is told "gone" by nobody: it retries.
-        let open = Arc::new(move |key: &str| open_in(&db, key).unwrap_or(true));
-        // Over the machine ceiling the wake stays owed, its place in line kept.
-        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
-            return Woken::Retry;
-        }
-        match wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
+        match self.wake(target, |db, key| open_in(db, key).unwrap_or(true)).await {
             Wake::Done => Woken::Done,
             Wake::Retry => Woken::Retry,
             Wake::Gone => Woken::Gone,
@@ -98,7 +89,7 @@ pub(in crate::wire::tasks_api) fn arm(app: &Arc<App>) {
     if app.services.find::<PrWaits>().is_some() || tokio::runtime::Handle::try_current().is_err() {
         return;
     }
-    let door = Door { app: Arc::downgrade(app), db: app.ctx.db.clone(), routes: OnceLock::new() };
+    let door = Door::new(app);
     let reader = GhPrReader { spawn: super::card::spawner(), cwd: app.root.to_string_lossy().into_owned() };
     // `onChanged` of Bun rereads the external waits, which `server-attention` does not have armed.
     let waits = Arc::new(PrWaits::new(app.ctx.db.clone(), Arc::new(reader), Arc::new(door), Arc::new(|_: &str| {})));

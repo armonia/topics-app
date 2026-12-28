@@ -16,6 +16,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { openTopic } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -86,6 +87,7 @@ for (const width of [375, 1440]) {
     expect((await notice.boundingBox())!.y, "at the foot of the window, never over its title bar").toBeGreaterThan(450);
     expect(posts, "the notice alone asks nobody").toHaveLength(0);
 
+    await openNotices(page);
     await page.getByTestId("person-key-action").click();
     const dialog = page.getByTestId("person-key-dialog");
     await expect(dialog).toHaveAttribute("data-step", "phone");
@@ -126,7 +128,9 @@ test("the server trusts another key: an alarm in the sidebar that pushes nothing
   await page.keyboard.press("ControlOrMeta+b");
   await expect.poll(async () => (await sidebar.boundingBox())?.x ?? -1).toBeLessThan(0);
   await expect(page.locator("[data-update-slot-main]").getByTestId("person-key-notice")).toBeInViewport();
-  await notice.getByTestId("update-banner-dismiss").click();
+  await openNotices(page);
+  await noticePanel(page).screenshot({ path: test.info().outputPath("key-notice.png") });
+  await noticeDetail(page, "key").getByRole("button", { name: "Chiudi", exact: true }).click();
   await expect(anything(page)).toHaveCount(0);
 });
 
@@ -166,6 +170,7 @@ test("closed while it prepares the key and opened again: the late answer starts 
     await route.fulfill({ json: { enrolled: false, fingerprint: null, codeChannel: false } });
   });
   const dialog = page.getByTestId("person-key-dialog");
+  await openNotices(page);
   await page.getByTestId("person-key-action").click();
   await expect(dialog).toHaveAttribute("data-step", "working");
   await expect.poll(() => held.length).toBe(1);
@@ -183,6 +188,7 @@ test("closed while it prepares the key and opened again: the late answer starts 
   held.slice(1).forEach((go) => go());
   expect(await refused).toBe(403);
   const before = held.length;
+  await openNotices(page);
   await page.getByTestId("person-key-action").click();
   await expect.poll(() => held.length).toBeGreaterThan(before);
   held.slice(before).forEach((go) => go());

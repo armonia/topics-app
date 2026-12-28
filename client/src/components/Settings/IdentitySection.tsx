@@ -1,3 +1,4 @@
+import '../../lib/i18n-people-words';
 import { useCallback, useEffect, useState } from 'react';
 import { User, UserRound, Pencil, Plus, X, Trash2, Lock } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -419,7 +420,7 @@ export function IdentitySection({ onOrgChange }: {
   // I due elenchi. `tolti` esiste per un gesto solo: cancellare davvero.
   const { presenti, tolti } = splitMembri(membri);
   const soloTu = presenti.length <= 1;
-  const campo = 'w-full rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text outline-none focus:border-primary';
+  const campo = 'w-full rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text';
 
   return (
     <div className="space-y-3">

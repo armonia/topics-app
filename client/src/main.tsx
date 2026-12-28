@@ -14,6 +14,7 @@ import { installPaneAttachTraceSink } from './lib/paneAttachTrace';
 import { startEventTiming } from './lib/eventTiming';
 import { startInteractionReport } from './lib/eventTimingReport';
 import { installStorageLedger } from './lib/storageLedger';
+import { loadToolWords } from './lib/toolWords';
 import { getTabId } from './state/pane/middleware/syncCrossTab';
 import { isInternalDrag } from './lib/dndTypes';
 import { installPaneDragFlag } from './lib/paneDragFlag';
@@ -29,6 +30,7 @@ import { standaloneViewId } from './components/Views/viewRoute';
 import { loadScreenMachine } from './lib/loadScreen';
 import { askDesktopApp, desktopHandoffPath } from './lib/desktopHandoff';
 import { isTauri } from './lib/shell';
+import { watchStatusBar } from './lib/statusBarInset';
 
 // Shim di rete: sotto Tauri riscrive le fetch relative verso l'origine del data
 // server. Deve girare prima di ogni fetch di bootstrap. Su web non si installa —
@@ -51,6 +53,8 @@ const container = document.getElementById('root')
 if (!container) {
   throw new Error('Root element not found')
 }
+// Before the first frame: the column's header starts where this says.
+watchStatusBar();
 
 // Prevent browser default file drop behavior (navigating to file:// URL).
 // Individual drop zones (e.g. FileExplorer) call e.preventDefault() themselves and
@@ -174,7 +178,7 @@ function bootApp(container: HTMLElement): void {
   const guestScreenWarm = cachedSession.status === 'paired' && cachedSession.role === 'guest'
     ? warmGuestView()
     : Promise.resolve();
-  void awaitWithCap(Promise.all([paneChunksWarm(), guestScreenWarm]), FIRST_FRAME_WARM_CAP_MS).then(async (outcome) => {
+  void awaitWithCap(Promise.all([paneChunksWarm(), guestScreenWarm, loadToolWords()]), FIRST_FRAME_WARM_CAP_MS).then(async (outcome) => {
     // The gate's own cost, written down where a probe can read it back — it used
     // to be thrown away, and from the outside a change to the warm set was
     // indistinguishable from noise in the rest of the boot. See `firstFrameGate`.

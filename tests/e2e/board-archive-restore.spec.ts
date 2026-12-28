@@ -29,6 +29,7 @@
  *
  * @covers KANBAN-01
  */
+import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
@@ -142,7 +143,10 @@ test.describe("Archivio della board · andata e ritorno", () => {
     await expect(todo.locator(`[data-task-card="${viaggia.id}"]`)).toContainText(VIAGGIA);
     await expect(banner).toHaveCount(0);
     // L'interruttore parte SPENTO: l'archivio è una scelta, non il default.
+    // At 1120 it is in the sheet of the bar's button (KANBAN-TABLET-BAR-01).
+    await openBoardSheet(page);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await closeBoardSheet(page);
     await beat(page, 1400);
 
     // ── 2. Tasto destro → «Archivia»: la card esce dalla board ──────────────
@@ -162,9 +166,11 @@ test.describe("Archivio della board · andata e ritorno", () => {
     await beat(page, 1300);
 
     // ── 3. L'interruttore: la stessa board, popolata dall'archivio ──────────
+    await openBoardSheet(page);
     await toggle.click();
     await expect(banner).toBeVisible({ timeout: 10000 });
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await closeBoardSheet(page);
     // Il conto è il prodotto che misura se stesso: uno solo, quello archiviato.
     await expect(banner).toContainText("Archivio: 1 task");
     // La card è tornata a farsi vedere, e NELLA SUA COLONNA — l'archivio non è
@@ -193,7 +199,9 @@ test.describe("Archivio della board · andata e ritorno", () => {
     // ── 5. Ritorno alla board viva: la card è di nuovo al suo posto ─────────
     await banner.getByRole("button", { name: "Torna alla board" }).click();
     await expect(banner).toHaveCount(0, { timeout: 10000 });
+    await openBoardSheet(page);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await closeBoardSheet(page);
     await expect(todo.locator(`[data-task-card="${viaggia.id}"]`)).toBeVisible({ timeout: 10000 });
     await expect(todo.locator(`[data-task-card="${viaggia.id}"]`)).toContainText(VIAGGIA);
     await expect(todo.locator(`[data-task-card="${resta.id}"]`)).toBeVisible();

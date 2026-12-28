@@ -19,7 +19,7 @@ use topics_server_native_agent::engine::history_rehydrate::*;
 use topics_server_native_agent::engine::request::*;
 use topics_server_native_agent::engine::retry::*;
 use topics_server_native_agent::engine::sse::{RoundUsage, StopDetails};
-use topics_server_native_agent::engine::{long_window, repair, user_words, wire, Engine};
+use topics_server_native_agent::engine::{history_source, long_window, repair, user_words, wire, Engine};
 use topics_server_native_agent::guard::{ToolDecision, TurnScope};
 use topics_server_native_agent::ports::*;
 
@@ -45,6 +45,10 @@ fn call(name: &str, args: Value) -> Value {
 
 fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
+}
+
+fn person_words(v: &Value) -> Option<Vec<user_words::PersonWord>> {
+    serde_json::from_value(v.clone()).ok()
 }
 
 fn messages(v: &Value) -> Vec<AgentMessage> {
@@ -405,10 +409,14 @@ async fn run(engine: &Engine, c: &Value) -> Value {
         "betaHeader" => long_window::beta_header(a[0] == true).into(),
         "spiegaErrore" => long_window::explain_error(n(0) as u16, s(1), s(2)).into(),
         "droppedNotice" => {
-            let words: Vec<String> = serde_json::from_value(a[1].clone()).unwrap_or_default();
-            user_words::dropped_notice(n(0), &words).into()
+            user_words::dropped_notice(n(0), &person_words(&a[1]).unwrap_or_default(), n(2)).into()
         }
-        "recentUserWords" => json!(user_words::recent_user_words(&messages(&a[0]))),
+        "wordsInHistory" => json!(user_words::words_in_history(&messages(&a[0]))),
+        "wordsNotIn" => {
+            let kept = messages(&a[1]);
+            json!(user_words::words_not_in(&person_words(&a[0]).unwrap_or_default(), &kept.iter().collect::<Vec<_>>()))
+        }
+        "personWordsOfThread" => json!(history_source::person_words(a[0].as_array().map_or(&[], Vec::as_slice))),
         "orphanToolUseIds" => json!(repair::orphan_tool_use_ids(&messages(&a[0]))),
         "pruneDanglingToolUses" => {
             let mut history = messages(&a[0]);
@@ -434,9 +442,9 @@ async fn run(engine: &Engine, c: &Value) -> Value {
                 compact_to: o["compactTo"].as_f64(),
                 clip_at: o["clipAt"].as_f64(),
             };
-            compaction(compact(&messages(&a[0]), options, engine))
+            compaction(compact_with_words(&messages(&a[0]), options, person_words(&o["personWords"]).as_deref(), engine))
         }
-        "compactToBudget" => compaction(compact_to_budget(&messages(&a[0]), a[1].as_u64().unwrap_or(0), engine)),
+        "compactToBudget" => compaction(compact_to_budget(&messages(&a[0]), a[1].as_u64().unwrap_or(0), person_words(&a[2]).as_deref(), engine)),
         "windowFor" => window_for(s(0), engine.host.as_ref()).into(),
         "enforceImageHistoryBudget" => {
             let history = messages(&a[0]);
@@ -530,7 +538,9 @@ async fn run(engine: &Engine, c: &Value) -> Value {
                 attempts: a["attempts"].as_u64().unwrap_or(0) as u32,
                 images_stripped: a["imagesStripped"] == true,
             };
+            let words = person_words(&a["personWords"]);
             let context = WindowContext {
+                person_words: words.as_deref(),
                 window_tokens: a["windowTokens"].as_f64().unwrap_or(0.0),
                 overhead_chars: a["overheadChars"].as_u64().unwrap_or(0) as usize,
                 session_id: None,
@@ -619,6 +629,7 @@ async fn turn(engine: &Engine, a: &Value) -> Value {
         })),
         retry_policy: policy(&a["retryPolicy"]),
         headers_timeout_ms: a["headersTimeoutMs"].as_u64(),
+        person_words: person_words(&a["personWords"]),
         compact_at_tokens: a["compactAtTokens"].as_f64(),
         reminder: text(&a["reminder"]),
         take_steer: Some(Arc::new(move || {

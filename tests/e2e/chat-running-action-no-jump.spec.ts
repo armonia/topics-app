@@ -84,7 +84,7 @@ function watchSizes(page: Page): Promise<void> {
     const roots = [
       document.querySelector("[data-virtuoso-scroller]"),
       document.querySelector('[data-testid="live-turn-dock"]'),
-      document.querySelector('[data-testid="goal-bar"]'),
+      document.querySelector('[data-testid="chat-work-row"]'),
       document.querySelector("textarea")?.parentElement?.parentElement?.parentElement,
     ];
     for (const root of roots) if (root) { ro.observe(root); root.querySelectorAll("*").forEach((n) => ro.observe(n)); }
@@ -115,7 +115,7 @@ async function openScene(page: Page, request: APIRequestContext, chatPage: { mes
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(name));
   await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
-  await expect(page.getByTestId("chat-end-strips").getByTestId("goal-bar")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("chat-work-plan")).toHaveText("5 di 7", { timeout: 15_000 });
   await chatPage.sendMessage("scene 60");
   await expect(page.getByTestId("tool-call-row-toolu_silent").getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("turn-usage").first()).toBeVisible({ timeout: 15_000 });

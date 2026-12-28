@@ -123,6 +123,10 @@ pub fn router(machines: Arc<Machines>) -> Router<Ctx> {
         .route("/api/system/machine-security", any(security))
         .route("/api/disk-space", any(disk_space))
         .route("/api/disk-space/measure", any(disk_measure))
+        .route("/api/disk-space/machines", any(disk_machines))
+        .route("/api/disk-space/map", any(disk_map))
+        .route("/api/disk-space/map/measure", any(disk_map_measure))
+        .route("/api/disk-space/map/stop", any(disk_map_stop))
         .route("/api/disk-space/entries/{id}", any(disk_auto))
         .route("/api/disk-space/entries/{id}/clear", any(disk_clear))
         .merge(routes_delegated::router())
@@ -795,6 +799,44 @@ async fn disk_measure(Extension(m): St, method: Method) -> Response {
 /// An entry id as the route's pattern takes it, `[a-z-]+`.
 fn is_entry_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
+/// The map of this machine and the last one each node sent.
+async fn machines_maps(m: &Machines) -> Value {
+    let map = m.disk_map.state().await;
+    json!({ "map": map, "peers": m.disk_peers.list() })
+}
+
+async fn disk_machines(Extension(m): St, method: Method) -> Response {
+    if method != Method::GET {
+        return not_found();
+    }
+    ok(machines_maps(&m).await)
+}
+
+/// This machine's alone: what a node answers to its primary.
+async fn disk_map(Extension(m): St, method: Method) -> Response {
+    if method != Method::GET {
+        return not_found();
+    }
+    ok(m.disk_map.state().await)
+}
+
+async fn disk_map_measure(Extension(m): St, method: Method) -> Response {
+    if method != Method::POST {
+        return not_found();
+    }
+    // Minutes of work: the answer says it started, `measuring` says when it is over.
+    m.disk_map.measure_behind();
+    answer(202, machines_maps(&m).await)
+}
+
+async fn disk_map_stop(Extension(m): St, method: Method) -> Response {
+    if method != Method::POST {
+        return not_found();
+    }
+    m.disk_map.stop();
+    ok(machines_maps(&m).await)
 }
 
 fn disk_refusal(choice: Choice) -> Response {

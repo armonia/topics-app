@@ -3,7 +3,8 @@ import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
 import { reasoningTextsOf } from './reasoningTexts';
-import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
+import { backgroundNoticeOf, cardBornOf, processExitOf, subagentResultOf } from './machineRow';
+import { CardBornLine } from './CardBornLine';
 import { ReceivedMessages } from './ReceivedMessages';
 import { ShownResultsLine } from './ShownResultsLine';
 import { ReplyCallsContext } from './replyCallsContext';
@@ -347,6 +348,9 @@ export const MessageBubble = memo(function MessageBubble({
   // or the work a clock closed. A service line (server/lib/background-notice.ts).
   const backgroundNotice = backgroundNoticeOf(msg.blocks);
   if (backgroundNotice) return <BackgroundNoticeLine notice={backgroundNotice} />;
+
+  const cardBorn = cardBornOf(msg.blocks);
+  if (cardBorn) return <CardBornLine card={cardBorn} />;
 
   // WHAT ANOTHER SESSION WROTE IS NOT THE PERSON'S EITHER: a chat, a card, a
   // channel, a sub-agent's result, an automation. One row, the same for all of
@@ -746,7 +750,7 @@ export const MessageBubble = memo(function MessageBubble({
                 cacheCreationTokens={msg.cacheCreationTokens}
                 cacheCreation1hTokens={msg.cacheCreation1hTokens}
                 model={msg.model}
-                runningTool={runningToolLabel(msg)}
+                runningTool={runningToolLabel(msg, tr)}
               />
             </div>
           )}

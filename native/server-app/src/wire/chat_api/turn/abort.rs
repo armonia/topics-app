@@ -7,15 +7,18 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use topics_server_chat::turn::shared_clear_messages_policy::should_honor_clear_messages;
 use topics_server_chat_api::ports::{AbortPorts, ActiveStreamView, IntakePort, SessionStore, StreamPorts};
+use topics_server_chat_around::goal_continuation::GoalContinuation;
 use topics_server_chat_around::subagent_wake::SubagentWakeHub;
 use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_db::{activity_log, SystemEnv};
 use topics_server_prompt::EndStreamOpts;
+use topics_server_providers::openai::background_probes;
 use topics_server_shared::server::abort_cause;
 use topics_server_shared::server::background_notice::BackgroundNotices;
 
 use super::around;
 use super::ports::{lock, skipped, Ports};
+use super::stream::abort_reason;
 
 fn token(message_id: &str, started_at: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -76,13 +79,16 @@ impl AbortPorts for Ports {
         Ok(connected)
     }
 
-    fn stops_subagents(&self, headers: &HeaderMap, cause: &Value) -> bool {
-        AbortPorts::stop_cause(self, headers, cause) == "user"
+    fn stops_subagents(&self, _headers: &HeaderMap, cause: &Value) -> bool {
+        abort_cause::stop_reaches_subagents(self.internal, cause)
     }
 
     fn stop_cause(&self, _headers: &HeaderMap, cause: &Value) -> String {
-        let cause = abort_cause::stop_cause_of(self.internal, cause);
-        format!("{cause:?}").chars().enumerate().flat_map(|(i, c)| (c.is_uppercase() && i > 0).then_some('-').into_iter().chain(c.to_lowercase())).collect()
+        abort_cause::stop_cause_of(self.internal, cause)
+    }
+
+    fn is_internal_request(&self, _headers: &HeaderMap) -> bool {
+        self.internal
     }
 
     fn is_machine_stop(&self, cause: &str) -> bool {
@@ -109,9 +115,18 @@ impl AbortPorts for Ports {
         tokio::runtime::Handle::current().block_on(natives.stop_native_children_of(session_key)) as i64
     }
 
-    fn stop_background_only(&self, _session_key: &str, _cause: &str) -> Option<Value> {
-        skipped("server-providers::stopBackgroundWork (the background work of an idle chat is not stopped)");
-        None
+    /// Asked of every provider: the chat's own may have changed since.
+    fn stop_background_only(&self, session_key: &str, cause: &str) -> Option<Value> {
+        let probes = background_probes::stop_probes(self.registry().ok()?.registered());
+        let stop = background_probes::stop_background_only(&probes, session_key, abort_reason(cause), || {
+            match self.app.services.find::<GoalContinuation>() {
+                Some(goals) => goals.stop_waiting(session_key),
+                None => skipped("server-chat-around::GoalContinuation"),
+            }
+        });
+        // The abort runs on a blocking thread of the runtime.
+        let answer = tokio::runtime::Handle::current().block_on(stop)?;
+        serde_json::to_value(answer).ok()
     }
 
     fn message_parent_id(&self, message_id: &str) -> Option<String> {

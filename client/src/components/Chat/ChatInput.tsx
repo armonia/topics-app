@@ -4,7 +4,9 @@ import { useServerUnreachable } from '../../lib/connectionProgress';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
+import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { RowButton } from '../../ui/primitives/Button';
+import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
@@ -51,7 +53,6 @@ import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { TurnQueuedStrip } from './TurnQueuedStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
-import { PermissionPolicyLabel } from './PermissionPolicyLabel';
 import { fastModeUi } from '../../lib/fastMode';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { shortcut } from '../../lib/shortcutLabel';
@@ -111,6 +112,7 @@ function AddMenu({
   allowSlashCommands,
   openToolsRef,
   paneFocused,
+  profile, fast, policy,
 }: {
   isCallActive: boolean; isListening: boolean; isSpeaking: boolean; autoTTS: boolean;
   voiceCallSupported: boolean; sttSupported: boolean; uploading: boolean;
@@ -135,6 +137,11 @@ function AddMenu({
   openToolsRef?: React.MutableRefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This composer's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused: boolean;
+  /** The model and effort in use, and the panel that changes them. */
+  profile?: { said: string; open: () => void };
+  fast?: { on: boolean; toggle: () => void };
+  /** Set only when this chat departs from the usual permissions: a click takes it back. */
+  policy?: { said: string; reset: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -148,7 +155,8 @@ function AddMenu({
     return () => { openToolsRef.current = null; };
   }, [openToolsRef, allowSlashCommands]);
 
-  const anyActive = isCallActive || isListening || isSpeaking || autoTTS;
+  // The permissions decide whether the agent may touch the files: departing from the usual shows on the «+» itself.
+  const anyActive = isCallActive || isListening || isSpeaking || autoTTS || !!policy;
   // `coarse:min-h-11`: a menu row is 44 tall under a finger (it was 30, usability audit 04/10).
   const rowClass = 'w-full px-3 py-1.5 text-left flex items-center gap-2.5 text-compact transition-colors hover:bg-app-hover disabled:opacity-40 disabled:pointer-events-none coarse:min-h-11';
 
@@ -159,6 +167,8 @@ function AddMenu({
         type="button"
         onClick={() => setOpen(!open)}
         data-testid="composer-add-menu"
+        data-composer-more=""
+        data-departs={policy ? '' : undefined}
         {...{
           [HOME_ANCHOR_ATTR]: allowSlashCommands ? 'tools' : undefined,
           [HOME_ANCHOR_FOCUSED_ATTR]: allowSlashCommands && paneFocused ? '' : undefined,
@@ -183,7 +193,29 @@ function AddMenu({
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
       <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
-        {/* Allegare è la ragione per cui questo menu si apre: prima riga. */}
+        {profile && (
+          <RowButton data-testid="composer-model-row" onClick={() => { setOpen(false); requestAnimationFrame(profile.open); }} className={`${rowClass} text-app-text`}>
+            <Cpu size={14} />
+            <span className="shrink-0">{tr('chat.composer.model')}</span>
+            <span data-testid="composer-model-said" className="ml-auto min-w-0 truncate pl-3 text-mini text-app-text-secondary">{profile.said}</span>
+          </RowButton>
+        )}
+        {fast && (
+          <RowButton role="menuitemcheckbox" aria-checked={fast.on} data-testid="composer-fast-row" onClick={() => { fast.toggle(); setOpen(false); }} className={`${rowClass} ${fast.on ? 'text-amber-600 dark:text-amber-400' : 'text-app-text'}`}>
+            <Zap size={14} fill={fast.on ? 'currentColor' : 'none'} />
+            {tr('chat.profile.fast')}
+            {fast.on && <Check size={14} className="ml-auto" aria-hidden="true" />}
+          </RowButton>
+        )}
+        {policy && (
+          <RowButton data-testid="composer-permission-policy" title={tr('permissionPolicy.composerReset')} onClick={() => { policy.reset(); setOpen(false); }} className={`${rowClass} text-primary`}>
+            <ShieldCheck size={14} />
+            <span className="min-w-0 truncate">{policy.said}</span>
+            <span className="ml-auto shrink-0 pl-3 text-mini text-app-text-secondary">{tr('chat.composer.policyReset')}</span>
+          </RowButton>
+        )}
+        {(profile || fast || policy) && <div className="my-1 h-px bg-app-border" />}
+        {/* Allegare è la ragione per cui questo menu si apre: prima delle azioni. */}
         {allowAttachments && <button
           type="button"
           onClick={() => { onAttach(); setOpen(false); }}
@@ -195,7 +227,7 @@ function AddMenu({
         >
           <Paperclip size={14} />
           {tr('chat.composer.attachFile')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('U')}</span>
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('U')}</span>
         </button>}
         {/* «Registra voce» NON sta qui: è il tasto col microfono in fondo alla
             riga, l'unico ammesso prima dell'invio. Due porte per lo stesso
@@ -214,7 +246,7 @@ function AddMenu({
           >
             {isCallActive ? <PhoneOff size={14} /> : <Phone size={14} />}
             {isCallActive ? tr('chat.call.end') : tr('chat.call.start')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('C', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('C', { shift: true })}</span>
           </button>
         )}
         {sttSupported && !isCallActive && (
@@ -234,7 +266,7 @@ function AddMenu({
           >
             {isListening ? <MicOff size={14} /> : <MessageSquare size={14} />}
             {isListening ? tr('chat.dictation.menuStop') : tr('chat.dictation.menuStart')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('D', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('D', { shift: true })}</span>
           </button>
         )}
         <button
@@ -249,7 +281,7 @@ function AddMenu({
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
           {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('S', { shift: true })}</span>
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (
           <button
@@ -633,6 +665,7 @@ export function ChatInput({
   // `/model` text, a red «Uso: /effort», an envelope estimate that disagreed
   // with the ring). The picker and the popover own their open state, so they
   // hand their door up; the inspector's state lives here.
+  const [profileSaid, setProfileSaid] = useState('');
   const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
@@ -1619,7 +1652,7 @@ export function ChatInput({
                 `items-end`: quando il testo va a capo la colonna cresce verso
                 l'alto e i bottoni restano incollati al fondo, allineati alla
                 riga che stai scrivendo. */}
-            <div className="relative flex items-end gap-1 px-1.5 py-1.5">
+            <div data-testid="composer-row" className="relative flex items-end gap-1 px-1.5 py-1.5 coarse:gap-1.5">
               {/* Over the column of the send buttons, which is empty that high
                   up: it covers no text and the row keeps its width. */}
               {fieldHeight.overflows && (
@@ -1658,6 +1691,9 @@ export function ChatInput({
                 allowSlashCommands={!isGlobalOrchestrator}
                 openToolsRef={openToolsRef}
                 paneFocused={isFocused}
+                profile={onProviderOverrideChange && !isGlobalOrchestrator ? { said: profileSaid, open: () => openModelRef.current?.() } : undefined}
+                fast={fastUi && onToggleFastMode ? { on: !!fastMode, toggle: onToggleFastMode } : undefined}
+                policy={onPermissionPolicyChange && topicOverridesPolicy(topic.permissionPolicy) ? { said: tr(policyLabelKey(topic.permissionPolicy)), reset: () => onPermissionPolicyChange(null) } : undefined}
               />
 
               {/* `min-w-16` è il pavimento del campo: con `flex-1` la base è
@@ -1668,6 +1704,7 @@ export function ChatInput({
               <textarea
                 ref={textareaRef}
                 data-testid="chat-message-input"
+                data-sole-field=""
                 value={message}
                 onChange={handleMessageChange}
                 onKeyDown={handleKeyDown}
@@ -1685,6 +1722,82 @@ export function ChatInput({
               {/* In coda alla riga: il microfono e l'invio, e nient'altro.
                   `flex-shrink-0`: questi due non si stringono MAI. */}
               <div className="flex items-center gap-0.5 flex-shrink-0">
+                {/* What the message leaves with, inside the card: the model when it is not the usual one, and how full the context is. */}
+                {!isGlobalOrchestrator && <>
+                {onProviderOverrideChange && (
+                  <SessionProfilePill
+                    override={providerOverride ?? null}
+                    defaultProviderLabel={defaultProviderLabel}
+                    pinnedModel={pinnedModel}
+                    autoModel={topic.autoModel}
+                    onChange={onProviderOverrideChange}
+                    onProviderOnly={onProviderOnlyChange}
+                    topicsRouting={topicsRouting ?? null}
+                    onTopicsRoutingChange={onTopicsRoutingChange}
+                    effort={effort ?? null}
+                    onEffortChange={onEffortChange}
+                    fastMode={!!fastMode}
+                    fast={fastUi}
+                    onToggleFastMode={onToggleFastMode}
+                    projectId={profileProjectId}
+                    openRef={openModelRef}
+                    openProvidersRef={openProvidersRef}
+                    paneFocused={isFocused}
+                    onSaid={setProfileSaid}
+                  />
+                )}
+                {!isDraftTopic && (
+                  <button
+                    ref={contextBtnRef}
+                    type="button"
+                    onClick={handleContextRingClick}
+                    className={`h-8 coarse:h-11 coarse:min-w-11 flex-shrink-0 flex items-center justify-center gap-1 rounded-lg transition-colors ${
+                      // La pastiglia allarga il bottone da quadrato a pillola:
+                      // senza padding orizzontale la percentuale toccherebbe i
+                      // bordi. Senza avviso resta il quadrato di sempre.
+                      contextNotice ? 'w-auto px-1.5' : 'w-8'
+                    } ${
+                      showContextPopover
+                        ? 'bg-primary/10 text-primary'
+                        : contextNotice
+                          ? contextNotice.severe
+                            ? 'text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20'
+                            : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20'
+                          : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
+                    }`}
+                    title={ringTitle}
+                    aria-label={tr('chat.contextInspector.toggle')}
+                    aria-haspopup="dialog"
+                    aria-expanded={showContextPopover}
+                    data-testid="chat-input-context-ring"
+                    data-context-percent={ringPercent}
+                    data-context-source={realContext ? 'model' : 'envelope'}
+                  >
+                    <ContextRing percent={ringPercent} level={realContext?.level} size={14} />
+                    {/* L'AVVISO, RIDOTTO A UN NUMERO ACCANTO ALLA SUA MISURA.
+                        Il riquadro di prima aveva due bottoni e quattro righe di
+                        prosa; qui c'è la sola cosa che cambia una decisione — a
+                        che punto è — nel posto in cui la si sta già guardando.
+                        Il perché (capienza o costo per chiamata) e il cosa fare
+                        stanno nel tooltip e, un click più in là, nell'ispettore
+                        col suo bottone per compattare.
+                        `pointer-events-none`: il bersaglio da toccare resta uno
+                        solo, il bottone che apre l'ispettore. */}
+                    {contextNotice && (
+                      <span
+                        data-testid="context-notice"
+                        data-context-level={contextNotice.level}
+                        data-context-reason={contextNotice.reason}
+                        className="pointer-events-none text-mini font-semibold leading-none tabular-nums"
+                      >
+                        {contextNotice.reason === 'cost'
+                          ? formatTokens(contextNotice.used)
+                          : `${contextNotice.percent}%`}
+                      </span>
+                    )}
+                  </button>
+                )}
+                </>}
                 {/* Il tasto per DETTARE, l'unico ammesso prima dell'invio: è la
                     seconda strada per riempire questo campo, quindi sta dove
                     finisce di riempirsi. Il resto della voce (dettatura del
@@ -1789,119 +1902,6 @@ export function ChatInput({
             </div>
           </div>
 
-            {/* FUORI DALLA CARD, in una barra bassa (card 067a1f5b): le condizioni con cui il messaggio parte.
-                Non sono il messaggio — chi risponde, quanto può fare da sé,
-                quanto ci pensa — quindi non stanno nel recinto di quello che
-                scrivi. Dentro la card restano i tre gesti che agiscono su di
-                lui: aggiungere, dettare, spedire.
-                min-w-0 le lascia stringere sotto la loro larghezza naturale e
-                overflow-x-auto le fa SCORRERE invece di tagliarle quando la
-                pane non le tiene tutte. Perché scorra davvero, i bottoni
-                dentro devono essere `flex-shrink-0`: senza, il default
-                `flex-shrink: 1` li SCHIACCIAVA invece di farli traboccare — a
-                390px di viewport i quadrati da 32px misuravano 20.9px
-                (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
-                24px), con l'icona da 16px in un box storto. */}
-            {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible yields-to-keyboard" data-testid="composer-controls">
-              {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
-              {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
-                  decide se l'agente può toccare i tuoi file, ed è quindi la
-                  cosa da guardare prima di premere invio — non l'ultima
-                  pastiglia in fondo alla fila. Le altre tre dicono COME
-                  risponde (veloce, quale modello, quanto ci pensa) e stanno
-                  dietro, nell'ordine in cui le si cambia. */}
-              {onPermissionPolicyChange && (
-                <PermissionPolicyLabel policy={topic.permissionPolicy} onReset={() => onPermissionPolicyChange(null)} />
-              )}
-              {/* Il «Plan Mode» stava QUI, ed era il secondo modo di fare la
-                  stessa cosa: un interruttore in localStorage che iniettava
-                  una RICHIESTA nel prompt («sei in plan mode, non toccare
-                  niente») e che nessuno faceva rispettare, a quattro bottoni
-                  di distanza dal selettore di autonomia — stessa icona, colore
-                  diverso — che invece passa `--permission-mode plan` alla CLI
-                  e i file non li fa proprio scrivere. Potevano contraddirsi,
-                  e non si sincronizzava fra dispositivi.
-                  La leva ora è una: «Propone prima» nel selettore qui accanto.
-                  Il blocco di prompt non è andato perso — lo inietta la route
-                  quando l'autonomia è `ask` (routes/chat.ts), così il piano
-                  esce nel formato di sempre. */}
-              {!isDraftTopic && (
-                <button
-                  ref={contextBtnRef}
-                  type="button"
-                  onClick={handleContextRingClick}
-                  className={`h-8 coarse:h-11 coarse:min-w-11 flex-shrink-0 flex items-center justify-center gap-1 rounded-lg transition-colors ${
-                    // La pastiglia allarga il bottone da quadrato a pillola:
-                    // senza padding orizzontale la percentuale toccherebbe i
-                    // bordi. Senza avviso resta il quadrato di sempre.
-                    contextNotice ? 'w-auto px-1.5' : 'w-8'
-                  } ${
-                    showContextPopover
-                      ? 'bg-primary/10 text-primary'
-                      : contextNotice
-                        ? contextNotice.severe
-                          ? 'text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20'
-                          : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20'
-                        : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={ringTitle}
-                  aria-label={tr('chat.contextInspector.toggle')}
-                  aria-haspopup="dialog"
-                  aria-expanded={showContextPopover}
-                  data-testid="chat-input-context-ring"
-                  data-context-percent={ringPercent}
-                  data-context-source={realContext ? 'model' : 'envelope'}
-                >
-                  <ContextRing percent={ringPercent} level={realContext?.level} size={14} />
-                  {/* L'AVVISO, RIDOTTO A UN NUMERO ACCANTO ALLA SUA MISURA.
-                      Il riquadro di prima aveva due bottoni e quattro righe di
-                      prosa; qui c'è la sola cosa che cambia una decisione — a
-                      che punto è — nel posto in cui la si sta già guardando.
-                      Il perché (capienza o costo per chiamata) e il cosa fare
-                      stanno nel tooltip e, un click più in là, nell'ispettore
-                      col suo bottone per compattare.
-                      `pointer-events-none`: il bersaglio da toccare resta uno
-                      solo, il bottone che apre l'ispettore. */}
-                  {contextNotice && (
-                    <span
-                      data-testid="context-notice"
-                      data-context-level={contextNotice.level}
-                      data-context-reason={contextNotice.reason}
-                      className="pointer-events-none text-mini font-semibold leading-none tabular-nums"
-                    >
-                      {contextNotice.reason === 'cost'
-                        ? formatTokens(contextNotice.used)
-                        : `${contextNotice.percent}%`}
-                    </span>
-                  )}
-                </button>
-              )}
-              {/* How this chat answers, in one pill: the model, and effort
-                  and Fast only when they depart from the default profile.
-                  One panel holds the four of them (card 2e4d42e3). */}
-              {onProviderOverrideChange && (
-                <SessionProfilePill
-                  override={providerOverride ?? null}
-                  defaultProviderLabel={defaultProviderLabel}
-                  pinnedModel={pinnedModel}
-                  onChange={onProviderOverrideChange}
-                  onProviderOnly={onProviderOnlyChange}
-                  topicsRouting={topicsRouting ?? null}
-                  onTopicsRoutingChange={onTopicsRoutingChange}
-                  effort={effort ?? null}
-                  onEffortChange={onEffortChange}
-                  fastMode={!!fastMode}
-                  fast={fastUi}
-                  onToggleFastMode={onToggleFastMode}
-                  projectId={profileProjectId}
-                  openRef={openModelRef}
-                  openProvidersRef={openProvidersRef}
-                  paneFocused={isFocused}
-                />
-              )}
-              </div>
-            )}
 
             {/* Popover menus (anchored to form) */}
             {/* The «/» menu (CMDUI-01, CMDUI-07): the shell every «type, see,

@@ -252,6 +252,8 @@ pub trait CureHost {
     fn wake_fail_threshold(&self) -> u32;
     /// See `resource_floor_active`.
     fn resource_floor_active(&self) -> bool;
+    /// `memory_silence_reason` on the dispatcher's readings of now.
+    fn memory_silence(&self) -> Option<String>;
     /// `createSilentNodeCure(...).run` (`services/topics-check-silent-nodes.ts`).
     fn run_silent_node_cure(&self, sample: &crate::checks::topics_check::Sample) -> Result<Vec<crate::checks::topics_check::CureReport>, String>;
 }

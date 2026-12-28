@@ -31,6 +31,8 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Map, Value};
+use tokio::runtime::Handle;
+use topics_server_native_agent::host::chat_processes;
 use topics_server_attention::api::topic_subject;
 use topics_server_attention::attention::store::AttentionStore;
 use topics_server_browser::socket::PaneHub;
@@ -50,7 +52,6 @@ use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
-use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::slash_command_source::EngineCommand;
 use topics_server_shared::server::tab_resolver::{resolve_tab_ref, BrowserContext, ResolvedTab, TabResolverDeps};
@@ -72,10 +73,15 @@ impl ports::BoardIds for SharedPorts {
     }
 }
 
-impl ProcessTree for SharedPorts {
+/// The runtime is the one of the install: a hook past its ceiling is ended from
+/// a thread that has none.
+struct HookTree(Option<Handle>);
+
+impl ProcessTree for HookTree {
     fn kill_process_tree(&self, pid: u32) {
+        let Some(runtime) = &self.0 else { return eprintln!("[lifecycle-hooks] no tokio runtime: process {pid} is left running") };
         // `killProcessTree` with its defaults: two seconds of grace, the whole group.
-        tokio::spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, Duration::from_secs(2), true));
+        runtime.spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, Duration::from_secs(2), true));
     }
 }
 
@@ -253,6 +259,24 @@ impl TopicPorts for Topics {
     }
 }
 
+/// `stop_session_processes` for a chat known by its topic.
+pub(crate) fn stop_chat_processes(app: &Arc<App>, topic_id: &str) {
+    let key = app.ctx.db.read_blocking(|c| c.query_row("SELECT session_key FROM topics WHERE id = ?1", [topic_id], |r| r.get::<_, Option<String>>(0)));
+    if let Ok(Some(key)) = key {
+        stop_session_processes(app, &key);
+    }
+}
+
+/// Stops, off this thread, what the chat's commands left running and did not declare to stay.
+pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
+    // No session key, nothing was recorded for it.
+    if session_key.is_empty() {
+        return;
+    }
+    let (db, key) = (app.ctx.db.clone(), session_key.to_string());
+    std::thread::spawn(move || chat_processes::stop(&db, &key));
+}
+
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.
 struct Archive<'a> {
     app: &'a Arc<App>,
@@ -340,6 +364,9 @@ impl ArchiveHost for Archive<'_> {
             None => eprintln!("[retirement] not wired: server-review::preview::ChatPreviewWiring"),
         }
     }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        stop_chat_processes(self.app, topic_id);
+    }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         if let Err(error) = retirement::record_retirement(self.db, "topic", topic_id, Some(at), Some(self.reason)) {
             eprintln!("[retirement] topic {topic_id} not recorded: {error}");
@@ -351,9 +378,7 @@ impl ArchiveHost for Archive<'_> {
         }
     }
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         match self.app.services.find::<Mutex<AttentionStore>>() {
@@ -415,7 +440,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ShutdownHooks::default()));
     let home = dirs::topics_home().to_string_lossy().into_owned();
-    app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(SharedPorts))));
+    app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(HookTree(Handle::try_current().ok())))));
     app.services.put(Arc::new(Mutex::new(ProfileStatsCache::default())));
     app.services.put(Arc::new(SharedPorts));
 }
@@ -476,14 +501,54 @@ mod tests {
              INSERT INTO retirements (kind, ref_id, retired_at, reason) VALUES ('topic', 't1', 'now', 'tab-close'), ('terminal', 'p1', 'now', 'tab-close');",
         )
         .unwrap();
+        // What a command of that chat left running: archiving stops it.
+        #[cfg(unix)]
+        let mut left = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+        #[cfg(unix)]
+        db.execute(
+            "INSERT INTO chat_processes (session_key, pid, started) VALUES ('s1', ?1, ?2)",
+            rusqlite::params![left.id(), topics_server_native_agent::chat_procs::started_of(left.id()).unwrap()],
+        )
+        .unwrap();
 
         let done = retirement::reconcile(db, &Registries { app: &app, db }).unwrap();
 
+        #[cfg(unix)]
+        {
+            let stopped = (0..80).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                left.try_wait().unwrap().is_some()
+            });
+            let _ = left.kill();
+            assert!(stopped, "the archived chat's process still runs");
+        }
         assert_eq!((done.topics_archived, done.terminals_retired), (1, 1));
         let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(count("SELECT archived FROM topics WHERE id = 't1'"), 1);
         assert_eq!(count("SELECT COUNT(*) FROM terminal_sessions"), 0);
         assert_eq!(count("SELECT COUNT(*) FROM ui_state WHERE key = 'topic-browser:t1'"), 0);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A hook past its ceiling, and the board write of a collector: both come
+    /// from threads the runtime does not know.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_outside_the_runtime_ends_a_process_and_writes_on_the_board() {
+        let app = crate::wire::nodes::test_app("bare-thread");
+        let mut child = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+        let (tree, pid) = (HookTree(Handle::try_current().ok()), child.id());
+        std::thread::spawn(move || tree.kill_process_tree(pid)).join().expect("the kill panicked");
+        for _ in 0..200 {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(child.try_wait().unwrap().is_some(), "the process of the hook is still there");
+
+        let board = app.services.find::<crate::wire::tasks::Board>().expect("board");
+        let written = std::thread::spawn(move || crate::wire::review::on_board(board, |_| Ok(7))).join().expect("the write panicked");
+        assert_eq!(written, Ok(7));
     }
 }

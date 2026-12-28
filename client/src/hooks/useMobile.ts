@@ -68,6 +68,9 @@ const STANDALONE_QUERY = '(display-mode: standalone)';
  */
 export const LAYOUT_MOBILE_WIDTH = 768;
 
+/** Below this a screen under a finger is a phone or an upright tablet. */
+export const TOUCH_NARROW_WIDTH = 1024;
+
 /**
  * ONE ANSWER TO «how many columns fit on this screen», and it is a width, not a
  * finger. Every layout branch of the shell reads this one: the sidebar
@@ -78,10 +81,15 @@ export const LAYOUT_MOBILE_WIDTH = 768;
  * mistake; the copies agreed, the fifth did not.
  */
 export function useLayoutMobile(): boolean {
+  return useWindowNarrowerThan();
+}
+
+/** The same reading at another width, for a surface with a step of its own (the board's bar). */
+export function useWindowNarrowerThan(limit: number = LAYOUT_MOBILE_WIDTH): boolean {
   const [narrow, setNarrow] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < LAYOUT_MOBILE_WIDTH);
+    typeof window !== 'undefined' && window.innerWidth < limit);
   useEffect(() => {
-    const read = () => setNarrow(window.innerWidth < LAYOUT_MOBILE_WIDTH);
+    const read = () => setNarrow(window.innerWidth < limit);
     // Read once on mount too: between the initial state and this effect the
     // window may already have been resized (a restored window, a rotation
     // during boot).
@@ -94,7 +102,7 @@ export function useLayoutMobile(): boolean {
       window.removeEventListener('resize', read);
       window.removeEventListener('orientationchange', read);
     };
-  }, []);
+  }, [limit]);
   return narrow;
 }
 
@@ -188,7 +196,7 @@ function getInitialState(): MobileState {
   const hasHover = typeof window.matchMedia === 'function'
     ? mediaQueryMatches(HOVER_QUERY)
     : true;
-  const isMobile = window.innerWidth < 768 || (isTouch && window.innerWidth < 1024);
+  const isMobile = window.innerWidth < 768 || (isTouch && window.innerWidth < TOUCH_NARROW_WIDTH);
   const isStandalone = mediaQueryMatches(STANDALONE_QUERY) ||
     // `navigator.standalone` is a non-standard iOS Safari flag (PWA installed to home screen).
     (navigator as Navigator & { standalone?: boolean }).standalone === true;

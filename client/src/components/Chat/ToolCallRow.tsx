@@ -1,11 +1,12 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { useT, useLocale } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, HelpCircle, ShieldOff, X } from 'lucide-react';
+import { HelpCircle, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
-import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
+import { resolveToolDetail, buildToolDisplayLabel, rowSentence } from './toolDetail';
 import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
@@ -27,6 +28,8 @@ import { shortTokens } from '../../lib/formatTokens';
 import { formatDurationMs, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
+import { SendOutcomeLine } from './SendOutcomeLine';
+import { sendOutcomeOf } from '../../../../shared/outbound-confirm';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -196,13 +199,15 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
   return cut;
 }
 
+const isQuestion = (name: string): boolean => name === 'AskUserQuestion' || name === 'ask_user_question' || name.endsWith('__ask_user_question');
+
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
-  const settledMetricClass = useSettledMetricClass('tool');
+  const settledMetricClass = useSettledMetricClass();
   // The row the failure badge opened the group on opens itself, so the error
   // reads without a second click. Two cases: mounted highlighted (the group
   // was closed, its rows are born with that click) or highlighted later (the
@@ -256,8 +261,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const baseDetail = resolveToolDetail(withoutHeldLine(wholeCall));
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
   const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
+  // The row says what the call does, in words; the command, the folder or the address stays beside it, quieter.
+  const sentence = label || isQuestion(toolCall.name) ? null : rowSentence(tr, toolCall, detail, display.summary);
+  const beside = sentence ? sentence.beside : display.summary;
   const summaryRef = useRef<HTMLSpanElement>(null);
-  const summaryCut = useIsTextCut(summaryRef, display.summary);
+  const summaryCut = useIsTextCut(summaryRef, beside);
   const Icon = iconForCall(toolCall.name, detail);
   const workKind = workKindOf(toolCall.name, detail);
   const status = toolCall.status ?? 'pending';
@@ -295,9 +303,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // server/providers/ask-user-detector.ts, which matches the same three names.
   // For those the args and the form are the same content, so the row shows
   // the form alone; every other suspended tool keeps its card too.
-  const isQuestionTool = toolCall.name === 'AskUserQuestion'
-    || toolCall.name === 'ask_user_question'
-    || toolCall.name.endsWith('__ask_user_question');
+  const isQuestionTool = isQuestion(toolCall.name);
+  // A send confirmation that expired, or was answered without the yes.
+  const sendOutcome = sendOutcomeOf(toolCall);
   const askIsTheWholeCall = toolCall.userInputSchema?.kind === 'questions' && isQuestionTool;
   // A QUESTION THAT ENDED WITHOUT AN ANSWER says so in plain words, not as a
   // red stack of "Error" text: the person needs to know the panel is closed
@@ -494,7 +502,13 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
         {/* `Icon` is a stable Lucide component from iconForDetail()'s static
             lookup, not one defined during render; createElement is the
             lint-clean equivalent of `<Icon/>` (react-hooks/static-components). */}
-        {createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+        {hasBody ? (
+          <FoldIcon open={effectiveOpen}>
+            {revealing
+              ? <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
+              : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+          </FoldIcon>
+        ) : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
         {/* Claude Code-style header: `Shell(bun test)` / `Read(App.tsx)` — la
             COSA sta dentro le parentesi a pieno contrasto, non come ripensamento
             smorto accanto.
@@ -512,11 +526,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`flex-shrink-0 truncate font-medium ${display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`${sentence ? 'min-w-0' : `flex-shrink-0 ${display.summary ? 'max-w-[55%]' : ''}`} truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
+            {sentence?.text ?? label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
-          {display.summary && isSubAgent && (
+          {display.summary && isSubAgent && !sentence && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"
               title={`${toolNameLabel(display.name, tr)}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
@@ -526,24 +540,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               <span ref={summaryRef} className="min-w-0 truncate">{display.summary}</span>
             </span>
           )}
-          {display.summary && !isSubAgent && (
-            <RowSummary detail={detail} display={display} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
+          {beside && !isSubAgent && (
+            <RowSummary detail={detail} text={beside} tooltip={display.tooltip} plain={!!sentence} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
-        </span>
-        {/* The chevron is a hover/focus cue, hidden until the row is hovered or
-            focused, but its 12px slot is always reserved so nothing shifts when
-            it appears and the rows with no body keep the same columns. Touch
-            (`coarse:`) shows it always. It sits AFTER the text, as in the
-            Thinking row: no empty column on the left. The `revealing` spinner
-            is a state and always shows. */}
-        <span className="w-3 flex-shrink-0 inline-flex justify-center" aria-hidden={hasBody && revealing ? undefined : true}>
-          {hasBody && revealing ? (
-            <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
-          ) : hasBody ? (
-            effectiveOpen
-              ? <ChevronDown size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-              : <ChevronRight size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-          ) : null}
         </span>
         <span className="flex-shrink-0 inline-flex items-center gap-1.5">
           {/* Cronometro vivo SOLO mentre l'agente è davvero dentro al tool.
@@ -645,12 +644,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           onPointerDown={onPointerDown}
           aria-expanded={effectiveOpen}
           aria-busy={revealing || undefined}
-          className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
+          className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
         >
           {headerInner}
         </button>
       ) : (
-        <div className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
+        <div className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
           {headerInner}
         </div>
       )}
@@ -701,6 +700,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {isQuestionTool && toolCall.answerRelay === 'queued' && (
         <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">{tr('chat.question.answerQueued')}</div>
       )}
+      {/* Outside the body as well: whether something left has to read on the closed row. */}
+      {sendOutcome && <SendOutcomeLine toolCall={toolCall} outcome={sendOutcome} />}
       <FindToolIdContext.Provider value={toolCall.id}>
       <DisclosureBody open={effectiveOpen} className="ml-5 pb-1.5" onMotion={onRowResize ?? undefined}>
           {/* Pending input form takes precedence: when the agent is asking
@@ -728,7 +729,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           ) : isWaiting && deckAskId === toolCall.id ? (
             <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
-          ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
+          ) : isWaiting && sendOutcome !== 'expired' && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}
             <ErrorBoundary fallbackMessageKey="crash.toolInput">
@@ -780,12 +781,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           )}
           <ToolDetailFetchStatus state={fetchState.state} error={fetchState.error} />
-          {isWaiting && toolCall.askerGone && (
+          {isWaiting && toolCall.askerGone && sendOutcome !== 'expired' && (
             <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">{tr('chat.question.askerGone')}</div>
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
-          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && (
+          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && sendOutcome !== 'expired' && (
             <div className="mt-1.5">
               <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">

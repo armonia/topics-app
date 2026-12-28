@@ -22,7 +22,7 @@ import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
 import { conditionalJson } from "../lib/conditional-json";
-import { isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
+import { isInProtectedArea, isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
 // il watcher doveva importare una ROUTE — chiudendo il ciclo
@@ -339,9 +339,16 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!filePath) return json({ error: "path parameter required" }, 400);
       const resolvedFile = resolveProjectPath(filePath);
       if (!resolvedFile) return errorResponse(400, "Invalid path");
+      // A hover card (`preview=1`) reads on its own: it stays out of other apps' data.
+      const preview = url.searchParams.get("preview") === "1";
+      if (preview && (isInProtectedArea(resolvedFile) || isInProtectedArea(realPathForNewEntry(resolvedFile) ?? resolvedFile))) {
+        return new Response("Protected folder", { status: 403 });
+      }
       try {
         const file = Bun.file(resolvedFile);
         if (!(await file.exists())) return new Response("File not found", { status: 404 });
+        // A picture is drawn from `/api/media`: here it only has to exist.
+        if (preview && /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i.test(resolvedFile)) return new Response(null, { status: 204 });
         if (file.size > 100 * 1024) return new Response("File too large (max 100KB)", { status: 413 });
         const content = await file.text();
         // Which file this really is, for whoever keeps text not saved yet by file.

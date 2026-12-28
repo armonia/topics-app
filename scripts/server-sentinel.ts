@@ -29,7 +29,14 @@ export interface Limits {
   exitsMs: number;
 }
 
-/** The numbers of the table; the environment overrides them for tests. */
+/**
+ * The numbers of the table; the environment overrides them.
+ *
+ * Memory and CPU come from the real server at work, 27 and 28/12, all chats
+ * open: Bun at 82% of a core and 1.5 to 2.9 GB, Rust between 45% and 90% and at
+ * 0.6 to 0.85 GB. The first values, 956 MB and 37%, were below the ordinary
+ * use of either server.
+ */
 export function limits(env: Record<string, string | undefined> = process.env): Limits {
   const n = (name: string, fallback: number) => Number(env[name] || fallback);
   return {
@@ -39,8 +46,8 @@ export function limits(env: Record<string, string | undefined> = process.env): L
     routes: 3,
     routesMs: 3_600_000,
     windowMs: n("TOPICS_SENTINEL_WINDOW_S", 1800) * 1000,
-    memoryBytes: n("TOPICS_SENTINEL_MEMORY_MB", 956) * 1024 * 1024,
-    cpuShare: n("TOPICS_SENTINEL_CPU_PCT", 37) / 100,
+    memoryBytes: n("TOPICS_SENTINEL_MEMORY_MB", 1400) * 1024 * 1024,
+    cpuShare: n("TOPICS_SENTINEL_CPU_PCT", 100) / 100,
     integrityEveryMs: n("TOPICS_SENTINEL_INTEGRITY_S", 3600) * 1000,
     exits: 2,
     exitsMs: 3_600_000,
@@ -141,11 +148,14 @@ export function overload(samples: Sample[], l: Limits): string | null {
 /**
  * Watches one Rust server until a threshold is passed. `null` when there is
  * nothing left to watch: the process ended, or Bun was selected.
+ *
+ * `foundHealthy`: the boot check already saw the server answer. Without it a
+ * server that hangs before the first probe here gets the boot window again.
  */
-export async function sentinel(pid: number, deps: SentinelDeps, l: Limits): Promise<Signal | null> {
+export async function sentinel(pid: number, deps: SentinelDeps, l: Limits, foundHealthy = false): Promise<Signal | null> {
   const start = deps.now();
   let strikes = 0;
-  let answered = false;
+  let answered = foundHealthy;
   let samples: Sample[] = [];
   let checkedAt: number | null = null;
   let findings: string[] = [];

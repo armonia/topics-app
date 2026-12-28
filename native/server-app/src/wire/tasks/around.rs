@@ -7,25 +7,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
-use topics_server_shared::ports::BoardIds;
-use topics_server_shared::services::project_path_resolver::{build_project_candidates, resolve_project_path, AliasPathFinder};
-use topics_server_tasks::pure::board_base::project_id_for_path;
+use topics_server_shared::services::project_path_resolver::{build_project_candidates, ProjectCandidate};
 
 use super::Board;
+use crate::wire::project_reads::ProjectReads;
 
 /// Said on the log and handed back, so no caller takes the silence for an answer.
 pub(super) fn not_wired(what: &str) -> String {
     let line = format!("not wired: {what}");
     eprintln!("[tasks] {line}");
     line
-}
-
-struct Ids;
-
-impl BoardIds for Ids {
-    fn project_id_for_path(&self, path: &str) -> String {
-        project_id_for_path(path)
-    }
 }
 
 fn texts(db: &Connection, sql: &str) -> Vec<String> {
@@ -41,14 +32,14 @@ impl Board {
 
     /// The answer of an async neighbour. `None` without a runtime.
     pub(super) fn wait<T: Send>(&self, answer: impl Future<Output = T> + Send) -> Option<T> {
-        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let runtime = self.runtime()?;
         std::thread::scope(|scope| scope.spawn(move || runtime.block_on(answer)).join().ok())
     }
 
     /// Runs on a thread of its own, after the write this thread may be inside:
     /// the job sees the committed card and may write.
     pub(super) fn detach(&self, what: &'static str, job: impl FnOnce(Board) + Send + 'static) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.runtime() else {
             eprintln!("[tasks] {what}: no runtime to run on");
             return;
         };
@@ -69,6 +60,11 @@ impl Board {
     /// The folder of a board id: the registered projects, the workspace, then the
     /// folders topics and terminals name (`buildProjectCandidates`).
     pub(super) fn project_folder(&self, project_id: &str) -> Option<String> {
+        let reads = self.find::<ProjectReads>().unwrap_or_default();
+        reads.find("tasks", project_id, &self.app.ctx.home, &|| self.project_candidates()).map(|found| found.path)
+    }
+
+    fn project_candidates(&self) -> Option<Vec<ProjectCandidate>> {
         let (registered, extra) = self.side(|c| {
             let mut registered = Vec::new();
             if let Ok(mut query) = c.prepare("SELECT path, id FROM projects WHERE archived = 0 ORDER BY updated_at DESC") {
@@ -80,9 +76,7 @@ impl Board {
             Ok((registered, extra))
         })?;
         let workspace = self.app.ctx.data_dir.join("workspace");
-        let candidates = build_project_candidates(&registered, &workspace.to_string_lossy(), &extra);
-        let mut aliases = AliasPathFinder::new(&self.app.ctx.home.to_string_lossy());
-        resolve_project_path(&Ids, project_id, &candidates, |path| aliases.alias_paths_of(path)).map(|found| found.path)
+        Some(build_project_candidates(&registered, &workspace.to_string_lossy(), &extra))
     }
 
     /// `repoRootForCard`: the agent's worktree, else its repository, else the board's.

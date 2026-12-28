@@ -1,4 +1,5 @@
-import { ChevronDown, CircleCheck, CircleDashed, MessageSquare, Send } from 'lucide-react';
+import { CircleCheck, CircleDashed, MessageSquare, Send } from 'lucide-react';
+import { FoldArrow } from '../primitives/FoldArrow';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useState, type ReactNode } from 'react';
 import type { UiCopy } from '../copy/types';
@@ -6,7 +7,6 @@ import clsx from 'clsx';
 import type { Action, SourceModel } from '../types';
 import { RichText } from '../primitives/RichText';
 import { PanelHeading, SectionLabel, SidePanel } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import type { RecordModel } from './model';
 
 /** Brings the newest line into view when it mounts: a new turn is a new key, so this runs once per turn. */
@@ -39,7 +39,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
 }) {
   const [checklistOpen, setChecklistOpen] = useState(true);
   const composer = (
-    <label data-tip={onSend === false ? copy.preview.unavailable : undefined} className={clsx('flex h-10 items-center gap-2 rounded-xl bg-black/[0.05] pl-3.5 pr-2 dark:bg-white/[0.06]', onSend === false && 'cursor-default opacity-50')}>
+    <label data-tip={onSend === false ? copy.preview.unavailable : undefined} className={clsx('focus-box flex h-10 items-center gap-2 rounded-xl bg-black/[0.05] pl-3.5 pr-2 dark:bg-white/[0.06]', onSend === false && 'cursor-default opacity-50')}>
       <input
         value={message}
         disabled={onSend === false}
@@ -52,7 +52,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
           }
         }}
         placeholder={copy.record.composer}
-        className="min-w-0 flex-1 bg-transparent text-prose text-app-text outline-none placeholder:text-app-placeholder"
+        className="min-w-0 flex-1 bg-transparent text-prose text-app-text placeholder:text-app-placeholder"
       />
       <button
         type="button"
@@ -74,9 +74,9 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
         type="button"
         aria-expanded={checklistOpen}
         onClick={() => setChecklistOpen((v) => !v)}
-        className={clsx('-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-left', FOCUS_RING)}
+        className={clsx('-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-left')}
       >
-        <ChevronDown size={13} className={clsx('shrink-0 text-app-text-tertiary transition-transform', !checklistOpen && '-rotate-90')} aria-hidden="true" />
+        <FoldArrow open={checklistOpen} className="text-app-text-tertiary" />
         <SectionLabel>{assistant.checklistLabel}</SectionLabel>
         {assistant.checklistProgress && <span className="ml-auto text-mini tabular-nums text-app-text-tertiary">{assistant.checklistProgress}</span>}
       </button>
@@ -92,7 +92,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
                   type="button"
                   aria-pressed={c.done}
                   onClick={() => onToggleCheck(c.id)}
-                  className={clsx('-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-md px-1 py-1 text-left text-prose text-app-text hover:bg-app-hover', FOCUS_RING)}
+                  className={clsx('-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-md px-1 py-1 text-left text-prose text-app-text hover:bg-app-hover')}
                 >
                   {icon}
                   <span className={c.done ? 'text-app-text-secondary line-through decoration-app-text-faint' : undefined}>{c.text}</span>
@@ -116,7 +116,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
           key={q}
           type="button"
           onClick={() => onAsk(q)}
-          className={clsx('inline-flex h-6 items-center rounded-full border border-app-border bg-surface px-2.5 text-compact text-app-text-secondary transition-colors hover:border-primary/40 hover:text-app-text', FOCUS_RING)}
+          className={clsx('inline-flex h-6 items-center rounded-full border border-app-border bg-surface px-2.5 text-compact text-app-text-secondary transition-colors hover:border-primary/40 hover:text-app-text')}
         >
           {q}
         </button>

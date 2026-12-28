@@ -1,4 +1,5 @@
 import { blocksForGuest } from "../lib/message-route";
+import { stopChatProcesses } from "../lib/chat-processes";
 import { hasGrant } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
@@ -983,13 +984,15 @@ export function createTopicsRouter(
     // POST /api/topics/bulk-archive
     if (method === "POST" && pathname === "/api/topics/bulk-archive") {
       const body = await readJSON(req);
-      if (!body || !body.projectPath || typeof body.archived !== 'boolean') {
+      if (!body || typeof body.projectPath !== "string" || !body.projectPath || typeof body.archived !== 'boolean') {
         return json({ error: "projectPath and archived (boolean) required" }, 400);
       }
       const { projectPath, archived } = body;
       // Only the project's topics, on `idx_topics_project_path`: the whole
       // table was built (archive included, relations included) to keep these.
-      const projectTopicIds = typeof projectPath === "string" ? topicIdsInProject(projectPath) : [];
+      // A project with no chats (just created, or a folder of other projects)
+      // is not an error: it answers 200 with nothing done, so it can be archived.
+      const projectTopicIds = topicIdsInProject(projectPath);
       const unread: UnreadData = {};
       const updatedTopics: Topic[] = [];
       const now = new Date().toISOString();
@@ -1009,7 +1012,6 @@ export function createTopicsRouter(
           }
         }
       }
-      if (updatedTopics.length === 0) return json({ error: "no topics found for projectPath" }, 404);
       if (!archived) {
         try {
           for (const topic of updatedTopics) {
@@ -1038,6 +1040,7 @@ export function createTopicsRouter(
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
           extra.stopTopicProcesses?.(topic.id);
+          void stopChatProcesses(topic.sessionKey);
           // Stesso passo 4 del percorso singolo (services/archive-topic.ts).
           // È QUESTA la strada che ha prodotto la perdita misurata: le 28
           // sessioni rimaste vive su chat chiuse portavano tutte la data di

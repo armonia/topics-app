@@ -2,6 +2,8 @@
 //! bookkeeping they read. Timers are deadlines; [`ChatStream::advance`] fires them.
 
 use serde_json::{json, Value};
+use topics_server_chat::api::declared_wait::PIN_YOUR_QUESTION;
+use topics_server_shared::shared::channel_origin::channel_kind_of_icon;
 
 use super::js::{object, truthy};
 use super::{ChatStream, Deferred, PendingHook, State};
@@ -96,6 +98,15 @@ impl ChatStream {
         // The turn's last word, fixed before the goal loop can write anything.
         let hook = (self.input.has_hooks && self.input.provider_name == "topics").then(|| ports.hook_chain(&self.input.session_key));
         ports.goal_on_turn_end(goal_turn.clone());
+        // What the report says it waits for is pinned above the chat (OPENQ-14).
+        let ended_cleanly = goal_turn["end"] == "end_turn" && !truthy(&goal_turn["discarded"]) && !turn_error;
+        let own_chat = !self.input.dispatched && !self.input.board_agent_turn && !self.input.native_child_chat && channel_kind_of_icon(topic["icon"].as_str()).is_none();
+        let ask_to_pin = ended_cleanly
+            && own_chat
+            && ports.reconcile_declared_wait(
+                &self.input.session_key,
+                json!({ "topicId": topic_id, "report": goal_turn["lastAssistantText"], "byPerson": truthy(&goal_turn["fromHuman"]), "startedAtMs": self.request_start_ms }),
+            );
         let Some(hook) = hook else { return };
         let chain_length = hook["chainLength"].clone();
         let cwd = if topic["projectPath"].is_null() { json!(self.input.workspace_dir) } else { topic["projectPath"].clone() };
@@ -105,7 +116,7 @@ impl ChatStream {
             "cwd": cwd,
             "stop_hook_active": chain_length.as_f64().is_some_and(|n| n > 0.0),
         }));
-        self.pending_hook = Some(PendingHook { chain_length, turn_last_row_id: hook["turnLastRowId"].clone(), goal_turn, turn_error });
+        self.pending_hook = Some(PendingHook { chain_length, turn_last_row_id: hook["turnLastRowId"].clone(), goal_turn, turn_error, ask_to_pin });
     }
 
     /// The `turn-end` hook answered; `goal_bought_turn` is `goalBoughtTurn` of
@@ -114,14 +125,16 @@ impl ChatStream {
         let Some(pending) = self.pending_hook.take() else { return };
         let session_key = self.input.session_key.clone();
         if truthy(&verdict["ok"]) {
-            if !truthy(&verdict["continueWith"]) {
+            let asked = verdict["continueWith"].as_str().filter(|t| !t.is_empty());
+            let text: Vec<&str> = asked.into_iter().chain(pending.ask_to_pin.then_some(PIN_YOUR_QUESTION)).collect();
+            if text.is_empty() {
                 return;
             }
             let goal = &pending.goal_turn;
             let mut request = object([
                 ("sessionKey", json!(session_key)),
                 ("subagentChat", json!(self.input.native_child_chat)),
-                ("text", verdict["continueWith"].clone()),
+                ("text", json!(text.join("\n\n"))),
                 ("chainLength", pending.chain_length),
                 ("turnLastRowId", pending.turn_last_row_id),
                 ("endedCleanly", json!(goal["end"] == "end_turn" && !truthy(&goal["discarded"]) && !pending.turn_error)),
@@ -226,12 +239,14 @@ impl ChatStream {
         let session_key = self.input.session_key.clone();
         // A live child is silent, not dead (compaction, a long tool): extend,
         // after asking the provider to re-attach in case we stopped hearing it.
-        if self.ports.provider_process_alive() {
+        if self.ports.provider_process_alive(&session_key) {
+            eprintln!("[StreamWS] Grace expired but provider process is alive on {session_key}: extending grace {}s", self.windows.grace_ms / 1000);
             self.ports.provider_resync(&session_key);
             self.ports.update_stream_content(&session_key, &self.content, &self.thinking);
             self.arm(GRACE, self.windows.grace_ms);
             return;
         }
+        eprintln!("[StreamWS] Grace expired without recovery on {session_key}: finalize as timeout");
         const MESSAGE: &str = "⚠️ Response timed out. The AI service took too long to respond. Please try again.";
         self.watchdog_close("grace expired", "grace-expiry", MESSAGE, "\n\n---\n*[Response timed out]*");
     }
@@ -242,7 +257,8 @@ impl ChatStream {
         }
         let session_key = self.input.session_key.clone();
         // Never kill a turn whose child process is alive.
-        if self.ports.provider_process_alive() {
+        if self.ports.provider_process_alive(&session_key) {
+            eprintln!("[StreamWS] Hard cap reached but provider process is alive on {session_key}: extending");
             self.ports.update_stream_content(&session_key, &self.content, &self.thinking);
             self.arm(HARD, self.windows.hard_ms);
             return;

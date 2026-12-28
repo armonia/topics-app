@@ -1,3 +1,4 @@
+import '../../lib/i18n-share-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { componiLink } from '../../../../shared/relay-crypto';
 import { Share2, X, UserPlus, Globe, Copy, Check, Link2 } from 'lucide-react';
@@ -461,7 +462,7 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
                       value={appenaCreato}
                       onFocus={(e) => e.currentTarget.select()}
                       aria-label={t('share.linkToShare')}
-                      className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-1 font-mono text-mini text-app-text outline-none"
+                      className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-1 font-mono text-mini text-app-text"
                     />
                     <button
                       onClick={() => { void copyGuestLink(); }}

@@ -55,8 +55,6 @@ import { hasQueuePersistError, type QueuedTurn } from '../../state/chatQueue';
 import { QueuedTurns } from './QueuedTurns';
 import { isMachineRow, lastConversationMessage } from './machineRow';
 import { ForkOriginDivider } from './ForkOriginDivider';
-import { BackgroundWorkLine } from './BackgroundWorkLine';
-import { CloseChatButton } from './CloseChatButton';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
@@ -422,7 +420,6 @@ export function MessageList({
   const queued = queuedTurns ?? NO_QUEUED;
   const footerHead = useMemo(() => (
     <>
-      <BackgroundWorkLine topicId={topic.id} sessionKey={topic.sessionKey} isMobile={isMobile} />
       <QueuedTurns
         turns={queued}
         isMobile={isMobile}
@@ -2286,7 +2283,6 @@ export function MessageList({
   const footerHeadWithClose = useMemo(() => (
     <>
       {footerHead}
-      <CloseChatButton topicId={topic.id} isMobile={isMobile} />
     </>
   ), [footerHead, topic.id, isMobile]);
   const footer = useMemo(() => ({ head: footerHeadWithClose, strips: footerStrips }), [footerHeadWithClose, footerStrips]);
@@ -2556,7 +2552,7 @@ export function MessageList({
               <div
                 data-row-body
                 className={
-                  (isMobile ? 'px-2' : 'px-4') +
+                  (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')
                 }
                 data-jump-highlight={msg.id === jumpHighlightId ? 'true' : undefined}

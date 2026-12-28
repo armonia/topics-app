@@ -181,7 +181,7 @@ export function GuestCard({ task, onChanged }: {
             aria-label={tr('guest.editText')}
             data-testid="guest-edit-text"
             rows={3}
-            className="w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-prose leading-snug text-app-text outline-none focus:border-primary"
+            className="w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-prose leading-snug text-app-text"
           />
           <div className="flex gap-1.5">
             <button
@@ -238,7 +238,7 @@ export function GuestCard({ task, onChanged }: {
               type="button"
               onClick={() => void start()}
               data-testid="guest-start"
-              className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-violet-600 px-2.5 py-1 text-mini font-medium text-white outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-app-bg"
+              className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-violet-600 px-2.5 py-1 text-mini font-medium text-white"
             >
               <Bot size={12} /> {tr('guest.start.action')}
             </button>
@@ -295,7 +295,7 @@ export function GuestCard({ task, onChanged }: {
               aria-label={tr('guest.commentPlaceholder')}
               data-testid="guest-comment-input"
               rows={2}
-              className="min-w-0 flex-1 resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
+              className="min-w-0 flex-1 resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text"
             />
             <button
               disabled={busy || comment.trim().length === 0}

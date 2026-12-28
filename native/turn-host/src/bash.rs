@@ -62,7 +62,8 @@ const ENV_DENY: &[&str] = &["API_KEY", "TOKEN", "SECRET", "PASSWORD", "PRIVATE_K
 #[derive(Debug)]
 pub enum CmdControl {
     Freeze(u64),
-    Thaw(u64, u64),
+    /// Pid, how long it was stopped, and why in the server's words (empty from an older server).
+    Thaw(u64, u64, String),
 }
 
 pub struct Outcome {
@@ -113,23 +114,18 @@ fn fnv(parts: &[&str]) -> u64 {
     h
 }
 
+#[cfg(unix)]
+#[path = "bash_guard_files.rs"]
+mod guard_files;
+#[cfg(unix)]
+use guard_files::write_guard;
+
 /// Writes the guard scripts once per content version and returns their directory.
 #[cfg(unix)]
 fn signal_guard_dir() -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let guard = GUARD.replace("__MAX__", GUARD_MAX_BY_CWD);
     let dir = std::env::temp_dir().join(format!("topics-signal-guard-rs-{:012x}", fnv(&[&guard, PREAMBLE]) & 0xffff_ffff_ffff));
-    if dir.join("preamble.sh").exists() {
-        return Some(dir);
-    }
-    std::fs::create_dir_all(&dir).ok()?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
-    for name in ["kill", "pkill", "killall"] {
-        let p = dir.join(name);
-        std::fs::write(&p, &guard).ok()?;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).ok()?;
-    }
-    std::fs::write(dir.join("preamble.sh"), PREAMBLE).ok()?;
+    write_guard(&dir, &guard).ok()?;
     Some(dir)
 }
 
@@ -546,8 +542,9 @@ pub(crate) async fn run_command(
                         left = d.saturating_duration_since(Instant::now());
                     }
                 }
-                CmdControl::Thaw(p, frozen_ms) if p as u32 == pid => {
-                    collected.append(&format!("\n[fermo {} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]", (frozen_ms as f64 / 1000.0).round() as u64));
+                CmdControl::Thaw(p, frozen_ms, why) if p as u32 == pid => {
+                    let why = if why.is_empty() { why } else { format!(" {why}") };
+                    collected.append(&format!("\n[fermo {} s: Topics lo ha congelato{why}, poi e' ripreso]", (frozen_ms as f64 / 1000.0).round() as u64));
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }
@@ -575,6 +572,31 @@ pub(crate) async fn run_command(
     Ran { out, code, cancelled }
 }
 
+/// What this host saw each chat leave running: the spec's list is from the
+/// start of the turn, so a later command of the same turn reads this one too.
+static STARTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember(session: &str, left: &[crate::chat_procs::ChatProcess]) {
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    started.extend(left.iter().map(|p| (session.to_string(), p.key())));
+}
+
+/// The server's list (`spec.processes.owned`) plus this host's, space separated.
+fn owned(session: &str, listed: &Value) -> String {
+    let started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let mine = started.iter().filter(|(s, _)| s == session).map(|(_, key)| key.as_str());
+    listed.as_array().into_iter().flatten().filter_map(Value::as_str).chain(mine).collect::<Vec<_>>().join(" ")
+}
+
+/// What marks a command's processes, and what its signal guard reads.
+fn chat_env(mark: &str, server_pid: u32, owned: &str) -> [(String, String); 3] {
+    [
+        (crate::chat_procs::MARK_ENV.into(), mark.into()),
+        ("TOPICS_SIGNAL_GUARD_OWNED".into(), owned.into()),
+        ("TOPICS_SIGNAL_GUARD_PROTECT".into(), server_pid.to_string()),
+    ]
+}
+
 /// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
@@ -598,17 +620,36 @@ pub async fn run(
     let Some(shell) = crate::platform::bash_program() else {
         return Outcome { content: NO_BASH.into(), is_error: true };
     };
+    let session = spec["sessionKey"].as_str().unwrap_or("unknown");
+    let server_pid = spec["processes"]["serverPid"].as_u64().unwrap_or(0) as u32;
+    let mark = crate::chat_procs::new_mark();
+    let mut env = agent_env(Some(session), home);
+    env.extend(chat_env(&mark, server_pid, &owned(session, &spec["processes"]["owned"])));
     let job = Job {
         argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &crate::tools::normalized(workspace))]),
         cwd: &cwd,
         timeout: timeout_ms(&input["timeout"]),
-        env: agent_env(Some(spec["sessionKey"].as_str().unwrap_or("unknown")), home),
+        env,
         announce: Some(command),
         line: spec["server"]["baseUrl"].as_str(),
         live: Some(call),
         kill_note: Some(TIMEOUT_HINT),
     };
-    let ran = run_command(job, abort, ctl, emit).await;
+    let mut shell_pid = 0;
+    let ran = run_command(job, abort, ctl, &mut |e: Value| {
+        if e["e"] == "cmd_start" {
+            shell_pid = e["pid"].as_u64().unwrap_or(0) as u32;
+        }
+        emit(e);
+    })
+    .await;
+    let keep = command.contains("TOPICS_KEEP=1");
+    let left = tokio::task::spawn_blocking(move || crate::chat_procs::left_behind(&mark, server_pid, shell_pid, keep)).await.unwrap_or_default();
+    if !left.is_empty() {
+        remember(session, &left);
+        let list: Vec<Value> = left.iter().map(|p| json!({"pid": p.pid, "started": p.started, "keep": p.keep})).collect();
+        emit(json!({"e": "procs_started", "list": list, "at": crate::turn::now_ms()}));
+    }
     let trimmed = ran.out.trim();
     let body = truncate(if trimmed.is_empty() { "(nessun output)" } else { trimmed }, MAX_OUTPUT_CHARS);
     // A cancelled command did not fail: `[exit null]` would send the model looking for a fault that never was.
@@ -754,3 +795,8 @@ mod windows_guard_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// `server/lib/chat-processes.test.ts` on the road every native turn takes.
+#[cfg(all(test, unix))]
+#[path = "bash_chat_tests.rs"]
+mod chat_process_tests;

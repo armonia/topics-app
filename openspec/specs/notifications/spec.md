@@ -143,17 +143,17 @@ dipende da quale scheda è stata aperta per prima.
 - **WHEN** entrambe finiscono un turno
 - **THEN** ENTRAMBE SHALL avere `data-attention="done"` sulla tab
 
-### Requirement: PARITY-01 — Same count on the tab bar and the sidebar row
+### Requirement: PARITY-01 — Same news on the tab bar and the sidebar row
 
-The system SHALL show the same number for a topic on its pane tab and on its sidebar row,
-computed by the same `attentionOf` from the same frame, and SHALL NOT render the retired
+The system SHALL say a topic's news on its pane tab, with their number, and on its sidebar row, with
+the sign of its state (LAYOUT-47, since 27/12 a dot with no number), from the same frame, and SHALL NOT render the retired
 per-Claude phase dot on any surface — the phase signal is folded into the attention tier.
 
-#### Scenario: One unread event paints both surfaces with the same number
+#### Scenario: One unread event paints both surfaces
 - **GIVEN** topics A and B are open as pane tabs and B is active, leaving A unfocused on both surfaces
 - **WHEN** the server sends `attention:updated` for topic A as `finished(done)` with an unread count of 2
 - **THEN** A's pane tab shows a badge of "2"
-- **AND** A's sidebar row shows a badge of "2"
+- **AND** A's sidebar row ends with the «unread» sign
 
 #### Scenario: No legacy phase dot survives anywhere
 - **GIVEN** the app is rendered with the badge above in place
@@ -374,7 +374,8 @@ copia non rigenerata è una copia che si comporta diversamente.
 
 ### Requirement: NOTIF-HIST-01 — La cronologia degli avvisi non si sdoppia, e non stampa numeri finti
 
-Una riga nuova SHALL andare in TESTA alla cronologia.
+Una riga nuova SHALL andare in TESTA alla cronologia, anche quando ha lo stesso
+istante di quella prima: a pari istante decide l'ordine di scrittura.
 
 Una riga che QUESTA finestra ha appena scritto NON SHALL essere duplicata quando
 torna indietro dal server: sono lo stesso avviso visto due volte.
@@ -391,6 +392,10 @@ un difetto arriva fino agli occhi di chi guarda.
 #### Scenario: una data illeggibile
 - **GIVEN** un istante non interpretabile
 - **THEN** NON SHALL comparire un valore non-numerico
+
+#### Scenario: due avvisi nello stesso millisecondo
+- **GIVEN** due avvisi scritti con lo stesso istante
+- **THEN** quello scritto dopo SHALL comparire per primo
 
 ### Requirement: QUIET-01 — Con «Non disturbare» acceso non si bussa, ma solo su una lettura VERA
 

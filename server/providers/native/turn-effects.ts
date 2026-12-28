@@ -27,14 +27,16 @@ import {
 } from "../../lib/provider-hold";
 import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
+import { freezeWhy } from "../../../shared/freeze-cause";
 import type { JournalEvent } from "./turn-journal";
 import { recordEndedJob } from "../../lib/server-jobs";
+import { recordProcesses } from "../../lib/chat-processes";
 
 /** A control line the server sends to the host on stdin. */
 export type HostControl =
   | { t: "abort"; cause: string }
   | { t: "freeze"; pid: number }
-  | { t: "thaw"; pid: number; frozenMs: number }
+  | { t: "thaw"; pid: number; frozenMs: number; why: string }
   /** A message the person wrote meanwhile, for the next round (`lib/turn-steer.ts`). */
   | { t: "steer"; item: SteerItem };
 
@@ -88,10 +90,13 @@ export function applyTurnEffects(sessionKey: string, control: (msg: HostControl)
           command: ev.command,
           startedAt: ev.at,
           onFreeze: () => control({ t: "freeze", pid: ev.pid }),
-          onThaw: (frozenMs) => control({ t: "thaw", pid: ev.pid, frozenMs }),
+          onThaw: (frozenMs, cause) => control({ t: "thaw", pid: ev.pid, frozenMs, why: freezeWhy(cause) }),
         }));
         return;
       }
+      case "procs_started":
+        recordProcesses(sessionKey, ev.list);
+        break;
       case "cmd_end": {
         commands.get(ev.pid)?.();
         commands.delete(ev.pid);

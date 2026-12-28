@@ -19,6 +19,16 @@ const COLUMN_EN = {
   'sidebar.projectUsage': 'Usage and limits',
   'sidebar.projectNamed': '{name} project',
   'sidebar.projectLastActivity': 'Last activity: {when}',
+  'notices.title': 'System notices',
+  'notices.more': '{n} more notices',
+  'notices.hold': 'Writes are held',
+  'notices.hold.for': 'Writes held · waiting for {names}',
+  'notices.degraded': 'The server does not start by itself',
+  'notices.chunkFailed': 'A part of the app is missing',
+  'notices.build.why': 'Reload when it suits you: nothing you wrote is lost.',
+  'notices.link.lost': 'Connection lost',
+  'notices.link.retryIn': 'trying again in {s} s',
+  'notices.link.retrying': 'trying again now',
 } satisfies Dict;
 
 export default COLUMN_EN;

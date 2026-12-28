@@ -5,6 +5,8 @@
 //! yet is named `not wired: <area>::<function>` where it would be used.
 
 mod agents;
+mod dependency_audit;
+mod disk_map;
 mod memory;
 mod ports;
 pub(crate) mod road;
@@ -43,6 +45,7 @@ pub fn start(app: &Arc<App>) {
     if let Some(machines) = app.services.find::<services::Machines>() {
         timers::start(&machines);
     }
+    dependency_audit::start(app);
 }
 
 #[cfg(test)]

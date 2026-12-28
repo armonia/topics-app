@@ -492,6 +492,8 @@ pub trait TopicsPorts: Send + Sync {
     // Closing a chat.
     fn drop_turn_checkpoints(&self, project: &str, session_key: &str);
     fn stop_topic_processes(&self, topic_id: &str);
+    /// `stopChatProcesses`: what the chat's commands left running.
+    fn stop_session_processes(&self, session_key: &str);
     fn park_topic_session(&self, session_key: &str);
     fn record_retirement(&self, topic_id: &str, at: &str, why: &str);
     fn clear_retirement(&self, topic_id: &str);
@@ -591,6 +593,8 @@ pub trait StreamPorts: Send + Sync {
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value>;
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value>;
     fn record_session_context(&self, row: Value);
+    /// The prompt size of the latest call of the Topics engine (`recordPromptSize`).
+    fn record_prompt_size(&self, _topic_id: &str, _tokens: f64) {}
 
     // Topic and its side effects.
     fn finalize_turn_activity(&self, topic: &Value, visible: Option<bool>);
@@ -622,7 +626,8 @@ pub trait StreamPorts: Send + Sync {
 
     // Provider of this turn and the provider registry.
     fn provider_has_capability(&self, capability: &str) -> bool;
-    fn provider_process_alive(&self) -> bool;
+    /// A provider that cannot tell counts as not alive.
+    fn provider_process_alive(&self, session_key: &str) -> bool;
     fn provider_resync(&self, session_key: &str);
     fn provider_unregister_handler(&self, session_key: &str);
     fn provider_abort(&self, session_key: &str, reason: &str);
@@ -726,6 +731,9 @@ pub trait StreamPorts: Send + Sync {
     fn hook_chain(&self, session_key: &str) -> Value;
     /// The goal loop's end of turn; its outcome comes back with the hook verdict.
     fn goal_on_turn_end(&self, turn: Value);
+    /// `reconcileDeclaredWait` with `{topicId, report, byPerson, startedAtMs}`.
+    /// True when the agent has to be asked to pin its question.
+    fn reconcile_declared_wait(&self, session_key: &str, request: Value) -> bool;
     /// The verdict comes back as `ChatStream::on_hook_verdict`.
     fn run_turn_end_hook(&self, event: Value);
     fn continue_after_turn_end_hook(&self, request: Value);
@@ -1155,12 +1163,15 @@ pub struct MessageColumns {
 
 pub trait HistoryPorts: SessionStore {
     /// `loadThreadSkeleton(key, {forPrompts: true})`: id, role, partial, ctxPrefix, siblingCount, activeBranchIndex.
+    /// With `machine`, whether `not_person_row_sql` holds, the history does not ask for those rows again.
     fn load_thread_skeleton(&self, session_key: &str) -> Vec<Value>;
     /// `loadThreadRows`: the lean rows of these skeleton rows.
     fn load_thread_rows(&self, rows: &[Value]) -> Vec<Value>;
     fn load_local_messages(&self, session_key: &str, columns: MessageColumns) -> Vec<Value>;
     /// `hydrateMessageBodies`: blocks and tool calls read back into these rows.
     fn hydrate_message_bodies(&self, rows: Vec<Value>, tool_outputs: bool) -> Vec<Value>;
+    /// The ids `sql` selects among the messages of a session, its one parameter. `None`: the read failed.
+    fn message_ids(&self, sql: &str, session_key: &str) -> Option<Vec<String>>;
     fn get_message_by_id(&self, id: &str) -> Option<Value>;
     /// `decodeCol` (`shared/message-blob.ts`).
     fn decode_column(&self, value: rusqlite::types::Value) -> Option<String>;
@@ -1260,6 +1271,8 @@ pub trait AbortPorts: SessionStore {
     fn abort_provider_connected(&self, session_key: &str, coordinator: bool) -> Result<bool, String>;
     fn stops_subagents(&self, headers: &HeaderMap, cause: &Value) -> bool;
     fn stop_cause(&self, headers: &HeaderMap, cause: &Value) -> String;
+    /// `isInternalRequest`: built by the server itself, never a client.
+    fn is_internal_request(&self, headers: &HeaderMap) -> bool;
     fn is_machine_stop(&self, cause: &str) -> bool;
     fn machine_stop_tool_error(&self, cause: &str) -> String;
     fn write_queued_wakes_as_rows(&self, session_key: &str);

@@ -107,7 +107,7 @@ function Reading({ channel }: { channel: Channel }) {
           {down && <span className={`ml-auto flex flex-none items-center gap-1 text-mini ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}><Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}</span>}
         </div>
       </div>
-      <div ref={scroller} onScroll={settle} tabIndex={0} role="log" aria-label={name} className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
+      <div ref={scroller} onScroll={settle} tabIndex={0} role="log" aria-label={name} className="min-h-0 flex-1 overflow-y-auto">
         <div className={`${WIDTH} pb-6 pt-4`}>
           {failed && !talk && (
             <p role="alert" className="m-0 flex flex-wrap items-center gap-2 text-compact text-app-text-secondary">{tr('channel.failed')}<Button size="compact" className="coarse:min-h-11" onClick={() => { void read(); }}>{tr('channel.retry')}</Button></p>

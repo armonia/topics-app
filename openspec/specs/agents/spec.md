@@ -1508,7 +1508,7 @@ At start the app SHALL only look at its signing key: it SHALL NOT make one, SHAL
 
 The one exception off macOS: a first software key that nobody has to approve registers itself.
 
-The alarm, and the offer to register a first key, SHALL be a notice in the place of the update notices: at the foot of the sidebar, or under the panes when the sidebar is closed. It SHALL NOT cover the window's title bar nor push the layout. It carries a short title, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
+The alarm, and the offer to register a first key, SHALL be one of the system notices (LAYOUT-49). It SHALL NOT cover the window's title bar nor push the layout. It carries a short title and, in its explanation, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
 
 The registration SHALL run in a dialog opened by the action. While it waits for the phone it says what to do there, and shows the key's fingerprint on a line of its own, in groups of four. An expired wait says that the phone did not answer, with "Try again" and "Close". Closing the dialog SHALL stop the wait, and nothing SHALL come back by itself. No text for the person SHALL name an environment variable.
 

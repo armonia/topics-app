@@ -1308,6 +1308,12 @@ const boardSettingsSchema = z.looseObject({
   settings: z.looseObject({}),
 });
 
+// A decision of the placement triage was made or changed (`shared/triage.ts`).
+const triageUpdatedSchema = z.looseObject({
+  type: z.literal('triage:updated'),
+  projectId: z.string(),
+});
+
 // ---- Dev bundle hot-delivery ----------------------------------------------
 
 // Il bundle client è cambiato su disco. `rev` (i nomi ordinati di /assets/*)
@@ -1492,7 +1498,7 @@ const turnSnapshotSchema = z.looseObject({
 
 /** The heat ladder of the server's computer (`shared/machine-heat.ts`). */
 const heatJobSchema = z.looseObject({ name: z.string(), project: z.nullable(z.string()), sessionKey: z.nullable(z.string()) });
-const heatStateSchema = z.looseObject({ type: z.literal('heat:state'), level: z.number(), since: z.nullable(z.number()), cause: z.nullable(heatJobSchema), resumeAt: z.nullable(z.number()), paused: z.array(heatJobSchema), stuckSince: z.nullable(z.number()), machine: z.string() });
+const heatStateSchema = z.looseObject({ type: z.literal('heat:state'), level: z.number(), since: z.nullable(z.number()), cause: z.nullable(heatJobSchema), causeSince: z.nullish(z.number()), outside: z.nullish(z.string()), waiting: z.optional(z.number()), resumeAt: z.nullable(z.number()), paused: z.array(heatJobSchema), stuckSince: z.nullable(z.number()), machine: z.string() });
 /** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
 const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
 
@@ -1650,6 +1656,7 @@ const OUTBOUND_SCHEMAS = {
   'provider:hold': providerHoldSchema,
   'provider:usage': providerUsageSchema,
   'board:settings': boardSettingsSchema,
+  'triage:updated': triageUpdatedSchema,
   // The swap freeze: which trees are stopped right now, as a whole list.
   'swap-freeze:state': swapFreezeStateSchema,
   'memory:pressure': memoryPressureSchema,
@@ -1701,6 +1708,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'board:dispatch': 'board',
   'board:global-cap': 'board',
   'board:settings': 'board',
+  'triage:updated': 'board',
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',

@@ -46,14 +46,27 @@ describe("the native bash deadline stops while the command is frozen", () => {
     await Bun.sleep(1_200);
     // Still alive: without the pause it would have been killed at 700 ms.
     expect(listNativeCommands()).toHaveLength(1);
-    entry.onThaw(1_200);
+    entry.onThaw(1_200, "swap");
 
     const out = await running;
     const elapsed = Date.now() - startedAt;
-    expect(out.content).toContain("[fermo 1 s");
+    expect(out.content).toContain("[fermo 1 s: Topics lo ha congelato con il Mac in swap,");
     expect(out.content).toContain("ucciso dopo 700ms");
     expect(elapsed, "the 500 ms left were re-armed after the thaw, not spent during it").toBeGreaterThan(1_600);
     expect(listNativeCommands(), "the registration ends with the command").toHaveLength(0);
+  }, 30_000);
+
+  test.each([
+    ["cpu", "[fermo 2 s: Topics lo ha congelato perche' i suoi lavori usavano troppo processore, poi e' ripreso]"],
+    ["heat", "[fermo 2 s: Topics lo ha congelato perche' il computer era troppo carico, poi e' ripreso]"],
+  ] as const)("a brake that is not about swap (%s) says its own cause", async (cause, line) => {
+    const running = executeTool("bash", { command: "sleep 0.6" }, { workspace: process.cwd(), sessionKey: "topic:freeze" });
+    const entry = await waitForRegistration();
+    entry.onFreeze();
+    entry.onThaw(2_000, cause);
+    const out = await running;
+    expect(out.content).toContain(line);
+    expect(out.content).not.toContain("swap");
   }, 30_000);
 
   test("without a session nothing is registered: a command with no owner is not a candidate", async () => {

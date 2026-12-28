@@ -345,7 +345,21 @@ const redMain = (more: Partial<MainScript> = {}): Script => ({ ...BASE, main: { 
 const watched = (name: string, seed: Seed, script: Script, steps: Step[] = [on("watchMain")]): Scenario => [`watch: ${name}`, seed, script, steps];
 const GREEN_MAIN = { verdicts: { [M1]: { state: "pass" } } };
 const FORGET_KEYS = change("UPDATE tasks SET claude_task_id = 'older' WHERE claude_task_id IS NOT NULL");
+/** One red of the merge queue, seen again by two independent groups half an hour ago. */
+const HOURS_AGO = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+const queueState = (since: number) => {
+  const group = (id: string, pr: number) => ({ id, pr, at: HOURS_AGO(0.5), members: [pr], commits: [`c${pr}`], reds: [{ test: "t/a.test.ts" }], reached: [], own: [] });
+  return JSON.stringify({ entries: [], queue: [{ id: "t/a.test.ts", since: HOURS_AGO(since), url: "u", log: "L", prs: [1, 2], runners: ["r"], onlyOn: null }], queueRuns: [group("1", 1), group("2", 2)] });
+};
+const closeRepair = (hoursAgo: number) => change(`UPDATE tasks SET status = 'done', completed_at = '${HOURS_AGO(hoursAgo)}' WHERE claude_task_id LIKE 'ci-queue-red:%'`);
+const repairs = (...statuses: string[]): Step => (side: Side) => {
+  const found = side.db.query("SELECT status FROM tasks WHERE claude_task_id LIKE 'ci-queue-red%' ORDER BY rowid").all() as Array<{ status: string }>;
+  expect(found.map((t) => (t.status === "done" ? "done" : "open"))).toEqual(statuses);
+};
 const WATCH: Scenario[] = [
+  watched("queue red: a closed repair stays closed, and reopens once when the red comes back", { rules: AFTER, cards: [card()] }, redMain({ ...GREEN_MAIN, quarantine: queueState(3) }),
+    [on("watchMain"), repairs("open"), closeRepair(0.1), on("watchMain"), on("watchMain"), repairs("done"), closeRepair(2), on("watchMain"), repairs("open"), on("watchMain"), repairs("open")]),
+  watched("queue red: past the cap one card says so", { rules: AFTER, cards: [card()] }, redMain({ ...GREEN_MAIN, quarantine: queueState(7) }), [on("watchMain"), on("watchMain"), repairs("open", "open")]),
   watched("a red nobody owns opens one card", { rules: AFTER, cards: [card()] }, redMain(), [on("watchMain"), on("watchMain"), change("UPDATE tasks SET archived = 1 WHERE created_by = 'cron:main-ci'"), on("watchMain")]),
   watched("another red with the card still open is a comment", { rules: AFTER, cards: [card()] }, redMain(), [on("watchMain"), FORGET_KEYS, on("watchMain")]),
   watched("without a dispatcher", { rules: AFTER, cards: [card()] }, { ...redMain(), dispatcher: false }),
@@ -611,6 +625,12 @@ describe("watch of main", () => {
       return e;
     };
     const states = [null, "", "{", "[]", "null", "1", '{"entries":{}}', '{"entries":[null,1,"x",{}]}', '{"entries":[]}', ...Array.from({ length: 600 }, () => JSON.stringify({ entries: r.some(r.chance(0.2) ? 14 : 3, entry), suspects: [], released: [] }))];
+    const red = () => {
+      const q: Record<string, unknown> = { id: r.pick(["scripts/a.test.ts", "x/y/", "è/ù.ts"]), since: since(), url: "https://run/2", log: r.pick(["boom", " a\nb ", ""]), prs: r.some(3, () => r.int(9000)), runners: r.some(2, () => r.pick(["mac-1", "GitHub Actions 3"])), onlyOn: r.pick([null, "self-hosted", "github-hosted", "pc"]) };
+      if (r.chance(0.15)) delete q[r.pick(["id", "since", "log", "prs", "runners", "url", "onlyOn"])];
+      return q;
+    };
+    states.push(...Array.from({ length: 400 }, () => JSON.stringify({ entries: r.some(2, entry), queue: r.some(3, red) })));
     // The words of a JavaScript exception are its own: both sides must refuse, not say it alike.
     const plain = (o: any) => (o.ok ? o : { ok: false });
     for (const state of states) {
@@ -825,12 +845,17 @@ describe("pictures of a card", () => {
       "no card": { task: null }, "no commit": { task: {} }, "no repository": { repo: null }, "an empty repository": { repo: "" }, "a repository door that fails": { repo: "throw" }, "at a commit of its own": { gh: { diff: ui, screens: shot }, at: { sha: OTHER, cwd: "/at" }, task: null },
       "brought already": { gh: { diff: ui, screens: shot }, there: true }, "a comment that fails": { gh: { diff: ui, screens: shot }, fails: "addComment" }, "an update that fails": { gh: { diff: ui, screens: shot }, fails: "update" }, "a read that fails": { gh: { diff: ui, screens: shot }, fails: "get" },
       "the real sample": { gh: { diff: { code: 0, out: lines("touched-files.txt").join("\n") }, screens: real }, repo: checkout() },
+      // `<home>` is each side's own: a shot this function put on the card for an earlier commit.
+      "over an earlier commit's shot": { gh: { diff: ui, screens: shot }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
+      "no picture over an earlier commit's shot": { gh: { diff: { code: 0, out: "server/x.ts\n" } }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
+      "no matching shot over an earlier one": { gh: { diff: ui, screens: { "e2e-screens/other.png": "x" } }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
     };
     for (const [name, c] of Object.entries(cases)) {
       const seenBy = async (side: "ts" | "rust") => {
         const home = scratch(`home-${side}`);
         const seen: unknown[] = [];
-        const task = c.task === undefined ? { deliveryCommit: COMMIT } : c.task;
+        const given = c.task === undefined ? { deliveryCommit: COMMIT } : c.task;
+        const task = given && typeof given.previewImage === "string" ? { ...given, previewImage: given.previewImage.replace("<home>", home) } : given;
         const told = (what: string, value: unknown) => { seen.push([what, value]); if (c.fails === what) throw new Error(`${what} failed`); };
         const svc = { get: () => { if (c.fails === "get") throw new Error("get failed"); return task ? { task, comments: [] } : undefined; }, addComment: (x: any) => told("addComment", x), update: (x: any) => { told("update", x); return {}; } };
         const sha = c.at?.sha ?? COMMIT;

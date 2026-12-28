@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use topics_server_shared::server::freeze_cause::FreezeCause;
+
 use super::budget::{freeze_plan, FreezeKind, FreezeState, FreezeTarget};
 use super::ports::{GovernorHost, ProcessTree};
 use super::util::{js_round, lock};
@@ -39,7 +41,8 @@ pub struct FreezableRun {
     pub tree_kb: Option<f64>,
     pub queued: bool,
     pub on_freeze: Option<Hook>,
-    pub on_thaw: Option<Hook>,
+    /// Told which brake let it go.
+    pub on_thaw: Option<Arc<dyn Fn(FreezeCause) + Send + Sync>>,
 }
 
 /// In registration order.
@@ -80,6 +83,14 @@ pub fn set_active_budget_governor(governor: Option<Arc<BudgetGovernor>>) {
 
 pub fn active_frozen_count() -> usize {
     lock(&ACTIVE).as_ref().map_or(0, |g| g.frozen_count())
+}
+
+/// The frozen runs a new card has to wait for: the checks of the cards. The
+/// command of a chat is not one of them: while Topics stays over its budget some
+/// command is always stopped, and the queue would never move again.
+pub fn active_frozen_check_count() -> usize {
+    let frozen = lock(&ACTIVE).as_ref().map(|g| g.frozen_ids()).unwrap_or_default();
+    freezable_runs().iter().filter(|r| frozen.contains(&r.id)).count()
 }
 
 /// Stops or continues a whole tree: the group, then the descendants, twice on
@@ -190,7 +201,7 @@ impl BudgetGovernor {
         } else {
             self.host.release(id);
             if let Some(hook) = &run.on_thaw {
-                hook();
+                hook(FreezeCause::Cpu);
             }
             if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
                 self.host.work_thawed(task, run.pid);
@@ -287,6 +298,7 @@ mod work_clock_tests {
         over: std::sync::atomic::AtomicBool,
         at: std::sync::atomic::AtomicU64,
         said: Mutex<Vec<String>>,
+        causes: Arc<Mutex<Vec<FreezeCause>>>,
     }
 
     impl GovernorHost for Machine {
@@ -300,7 +312,9 @@ mod work_clock_tests {
         }
         fn log(&self, _message: &str) {}
         fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
-            Some(Ok(vec![FreezableRun { id: "cmd:41".into(), pid: 41, task_id: Some("c1".into()), ..Default::default() }]))
+            let causes = self.causes.clone();
+            let on_thaw = Some(Arc::new(move |cause| lock(&causes).push(cause)) as Arc<dyn Fn(FreezeCause) + Send + Sync>);
+            Some(Ok(vec![FreezableRun { id: "cmd:41".into(), pid: 41, task_id: Some("c1".into()), on_thaw, ..Default::default() }]))
         }
         fn work_frozen(&self, task_id: &str, pid: i32) {
             lock(&self.said).push(format!("frozen {task_id} {pid}"));
@@ -322,5 +336,28 @@ mod work_clock_tests {
         machine.over.store(false, std::sync::atomic::Ordering::SeqCst);
         governor.thaw_all();
         assert_eq!(*lock(&machine.said), ["frozen c1 41", "thawed c1 41"]);
+        assert_eq!(*lock(&machine.causes), [FreezeCause::Cpu], "this brake is about the processor, not about swap");
+    }
+
+    #[test]
+    fn a_frozen_command_of_a_chat_is_not_a_check_the_queue_waits_for() {
+        let machine = Arc::new(Machine::default());
+        let governor = Arc::new(BudgetGovernor::new(machine.clone()));
+        machine.over.store(true, std::sync::atomic::Ordering::SeqCst);
+        set_active_budget_governor(Some(governor.clone()));
+        for _ in 0..4 {
+            governor.sample_once();
+        }
+        assert_eq!((active_frozen_count(), active_frozen_check_count()), (1, 0));
+        // Two checks: the governor never stops the last tree still running.
+        let first = register_freezable_run(FreezableRun { id: "lint".into(), pid: 4, ..Default::default() });
+        let second = register_freezable_run(FreezableRun { id: "typecheck".into(), pid: 5, ..Default::default() });
+        for _ in 0..4 {
+            governor.sample_once();
+        }
+        assert_eq!((active_frozen_count(), active_frozen_check_count()), (2, 1));
+        first();
+        second();
+        set_active_budget_governor(None);
     }
 }

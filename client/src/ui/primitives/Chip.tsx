@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { FieldRef, Tone } from '../types';
@@ -31,6 +31,14 @@ export function Chip({ tone = 'neutral', icon: Icon, strong, title, className, c
       {children}
     </span>
   );
+}
+
+/**
+ * A chip that is pressed: a filter of a toolbar, a card named inside another.
+ * Shape and colour are the caller's; the button type is not, and the focus is drawn by the one rule of index.css.
+ */
+export function ChipButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
+  return <button type="button" {...rest} className={className} />;
 }
 
 /**

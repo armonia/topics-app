@@ -14,8 +14,8 @@
  * questo file tiene la struttura e le sezioni, non i singoli interruttori.
  */
 import '../../lib/i18n-board-words';
-import { useId, useRef, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { CalendarClock, ChevronDown, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
@@ -25,6 +25,7 @@ import { DraftConflict } from '../Shared/DraftConflict';
 import { SettingRow } from './SettingRow';
 import { useFieldHelp } from './useFieldHelp';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
+import { useTriage } from './useTriage';
 import { BoardStepOwners } from './StepOwners';
 import { CardAutonomyLine } from './CardAutonomyLine';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
@@ -42,6 +43,7 @@ import {
   SettingsPanelHead,
   SETTINGS_PANEL_SHELL,
 } from './BoardSettingsSections';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models, onToggleDispatch, onChanged, onClose, onError, tasks, onOpenTask, workflow, onWorkflowChanged }: {
   onOpenTask?: (id: string) => void;
@@ -97,7 +99,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       {/* The per-board rows sit under their own divider, closed by default. */}
       <details className="group border-t border-app-border-subtle pt-2" data-testid="settings-this-board">
       <summary className="mb-2 flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted coarse:min-h-11">
-        <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.settings.sec.thisBoard')}
       </summary>
       <div className="space-y-2">
@@ -463,6 +465,35 @@ function WorkflowSettings({ projectId, workflow, onChanged, onError }: {
   return (
     <div className="space-y-2" data-testid="board-workflow-rules">
       <WorkflowRulesEditor projectId={projectId} workflow={workflow} onChanged={onChanged} onError={onError} chip={chip} />
+      <TriageModesEditor projectId={projectId} onError={onError} chip={chip} />
+    </div>
+  );
+}
+
+const TRIAGE_KINDS = ['version', 'branch', 'dependency', 'duplicate', 'newVersion', 'closeVersion', 'moveDate'] as const;
+const TRIAGE_MODES = ['apply', 'propose', 'off'] as const;
+
+/** For each thing the triage decides: apply it, propose it, or leave it alone. */
+function TriageModesEditor({ projectId, onError, chip }: { projectId: string; onError: (e: string) => void; chip: (on: boolean) => string }) {
+  const tr = useT();
+  const boards = useMemo(() => [projectId], [projectId]);
+  const { modes, setMode } = useTriage(boards);
+  if (!modes) return null;
+  return (
+    <div className="space-y-1.5" data-testid="board-triage-modes">
+      <p className="text-compact font-medium text-app-text">{tr('board.settings.triage')}</p>
+      {TRIAGE_KINDS.map((kind) => (
+        <div key={kind} role="radiogroup" aria-label={tr(`board.settings.triage.${kind}`)} className="flex flex-wrap items-center gap-1 text-mini">
+          <span className="min-w-0 flex-1 text-app-text-secondary">{tr(`board.settings.triage.${kind}`)}</span>
+          {TRIAGE_MODES.map((mode) => (
+            <button
+              key={mode} type="button" role="radio" aria-checked={modes[kind] === mode} data-testid={`triage-mode-${kind}-${mode}`}
+              className={`${chip(modes[kind] === mode)} coarse:min-h-11 coarse:min-w-11`}
+              onClick={() => void setMode(kind, mode).catch((e) => onError(e instanceof Error ? e.message : String(e)))}
+            >{tr(`board.settings.triage.mode.${mode}`)}</button>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

@@ -6,11 +6,13 @@
  * public/) so the 350KB+ history never bloats the JS bundle. Renders the Italian
  * (`it`) copy — the public English rendering lives on the landing site.
  */
+import '../lib/i18n-modals-words';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openLink, isExternalLinkGesture } from '../lib/openLink';
 import { useT } from '../hooks/useT';
-import { Sparkles, Wrench, Zap, Cog, ChevronRight } from 'lucide-react';
+import { Sparkles, Wrench, Zap, Cog } from 'lucide-react';
 import { Dialog } from './Shared/Dialog';
+import { FoldArrow } from '../ui/primitives/FoldArrow';
 
 // The public changelog page, opened as a pane of the app rather than outside it.
 const CHANGELOG_URL = 'https://topics.armonia.io/changelog.html';
@@ -171,7 +173,7 @@ export function ChangelogModal({
                         onClick={() => setShowInternal((s) => !s)}
                         className="flex items-center gap-1 text-mini uppercase tracking-wide text-app-text-muted hover:text-app-text-secondary transition-colors"
                       >
-                        <ChevronRight size={11} className={`transition-transform ${showInternal ? 'rotate-90' : ''}`} />
+                        <FoldArrow open={showInternal} />
                         <Cog size={11} />
                         {tr('changelog.internal', { n: active.sections.internal.length })}
                       </button>

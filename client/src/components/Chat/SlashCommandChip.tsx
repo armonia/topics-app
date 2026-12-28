@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, Sparkles, Terminal } from 'lucide-react';
+import { Sparkles, Terminal } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { slashCommandsApi } from '../../lib/api';
 import { DisclosureBody } from './DisclosureBody';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * How long a click waits for the command's file before opening anyway, on the
@@ -110,14 +111,10 @@ export function SlashCommandChip({ command, args }: { command: string; args?: st
           aria-expanded={open}
           className="inline-flex items-center gap-1.5 font-mono text-[0.92em] text-left"
         >
+          {revealing ? <SparkLoader className="flex-shrink-0 opacity-60" /> : <FoldArrow open={open} className="opacity-60" />}
           <Icon size={12} className="flex-shrink-0 opacity-70" />
           <span className="font-medium">/{command}</span>
           {args && <span className="opacity-80">{args}</span>}
-          {revealing
-            ? <SparkLoader className="flex-shrink-0 opacity-60" />
-            : open
-              ? <ChevronDown size={12} className="flex-shrink-0 opacity-60" />
-              : <ChevronRight size={12} className="flex-shrink-0 opacity-60" />}
         </button>
       </div>
       {/* Niente etichetta sopra il corpo: l'intestazione dice già `/recap`, e
