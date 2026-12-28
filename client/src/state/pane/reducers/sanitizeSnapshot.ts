@@ -216,6 +216,23 @@ function sanitizeTombstones(raw: unknown): Record<string, TombstoneMark> | null 
   return capped;
 }
 
+/**
+ * A close without a seq gets the highest seq of the snapshot that carries it.
+ * It happened at or before that point: it still beats every pane opened until
+ * then, and loses to one reopened after. Left at 0 it won FOREVER, and a window
+ * still holding it closed the reopened tab again within 2 s, on every device
+ * (28/12: a project closed on 20/11 could not be opened any more).
+ *
+ * The seq then travels in `tombstoneSeqs`, so it is given once and not again,
+ * later, at every load. No `server_seq`: the marker keeps 0 and wins, as before.
+ */
+function dateUndatedCloses(out: SanitizedSnapshot): void {
+  if (!out.server_seq || out.server_seq <= 0) return;
+  const seq = Math.max(out.server_seq, out.lastSeq ?? 0);
+  for (const mark of Object.values(out.tombstones ?? {})) if (mark.seq <= 0) mark.seq = seq;
+  for (const record of out.closedStack ?? []) if (record.seq <= 0) record.seq = seq;
+}
+
 function sanitizeGroup(raw: unknown, keepDrafts: boolean): Group | null {
   if (!isPlainObject(raw)) return null;
   if (typeof raw.id !== 'string' || !raw.id) return null;
@@ -414,8 +431,7 @@ export function sanitizeSnapshot(raw: unknown, { keepDrafts = false }: { keepDra
     if (tb) {
       // La chiave parallela `tombstoneSeqs` porta la grandezza causale accanto
       // alla mappa di numeri retrocompatibile (vedi selectors.ts). Un client
-      // vecchio non la scrive: allora ogni seq resta 0 e decide il marcatore,
-      // che e' la direzione sicura.
+      // vecchio non la scrive: allora il seq lo mette `dateUndatedCloses`, in fondo.
       if (isPlainObject(raw.tombstoneSeqs)) {
         for (const [id, v] of Object.entries(raw.tombstoneSeqs)) {
           if (tb[id] && typeof v === 'number' && Number.isFinite(v) && v > 0) tb[id].seq = v;
@@ -439,6 +455,7 @@ export function sanitizeSnapshot(raw: unknown, { keepDrafts = false }: { keepDra
   if (typeof raw.server_seq === 'number' && Number.isFinite(raw.server_seq)) {
     out.server_seq = raw.server_seq;
   }
+  dateUndatedCloses(out);
   // Top-level `focusedPaneId` is DEVICE-LOCAL — intentionally ignored, not
   // propagated from the server side. Drop it silently.
   // Top-level `activeSpaceId` is likewise DEVICE-LOCAL (the focusedPaneId

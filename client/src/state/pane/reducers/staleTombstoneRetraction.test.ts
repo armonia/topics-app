@@ -310,14 +310,14 @@ describe("formato del filo: retrocompatibile, e il seq viaggia a fianco", () => 
     expect(b.tombstones["topic-X"]).toEqual(mark(T_CLOSE, S_CLOSE));
   });
 
-  test("client vecchio (nessun `tombstoneSeqs`): seq 0, e decide il marcatore", () => {
+  test("client vecchio (nessun `tombstoneSeqs`): vince il marcatore, col seq dello snapshot", () => {
     const s = blank();
     openPane(s, "topic-X", { openedAt: T_REOPEN, openedSeq: S_REOPEN });
 
     // Lo snapshot di un peer sul bundle precedente: solo la mappa di numeri.
     hydrate(s, snapshotWith({}, { tombstones: { "topic-X": T_CLOSE as unknown as never } }));
 
-    expect(s.tombstones["topic-X"]).toEqual(mark(T_CLOSE, 0));
+    expect(s.tombstones["topic-X"]).toEqual(mark(T_CLOSE, 999));
     expect(s.panes["topic-X"]).toBeUndefined();
   });
 });
@@ -382,16 +382,16 @@ describe("il caso Japan: un dispositivo dormiente non resuscita piu' nulla", () 
   });
 
   test("marcatore LEGACY (senza seq): vince il marcatore, che e' la direzione sicura", () => {
-    // Migrazione: i 381 marcatori gia' sul server sono numeri nudi. Normalizzati
-    // a seq 0, e con seq 0 nessun openedSeq li scavalca. Al massimo si richiude
-    // una pane davvero riaperta — l'utente la riapre — mai il contrario.
+    // Un numero nudo prende il seq dello snapshot che lo porta (999): batte ogni
+    // pane aperta fin li'. Al massimo si richiude una pane davvero riaperta,
+    // l'utente la riapre e resta (vedi "a close without a seq" in fondo).
     const s = blank();
     openPane(s, "topic-X", { openedAt: T_REOPEN, openedSeq: S_REOPEN });
 
     hydrate(s, snapshotWith({}, { tombstones: { "topic-X": T_CLOSE as unknown as never } }));
 
     expect(s.panes["topic-X"]).toBeUndefined();
-    expect(s.tombstones["topic-X"]).toEqual(mark(T_CLOSE, 0));
+    expect(s.tombstones["topic-X"]).toEqual(mark(T_CLOSE, 999));
   });
 });
 
@@ -470,5 +470,65 @@ describe("end-to-end: the reported bug, two stores through the LWW blob", () => 
     hydrate(desktop, { ...webappPut }, 1001);
     expect(desktop.panes["topic-X"]).toBeDefined();
     expect(paneIds(desktop)).toContain("topic-X");
+  });
+});
+
+describe("a close without a seq does not win forever", () => {
+  // Measured on 28/12: a project closed on 20/11 without a seq. Opened in the
+  // app, a second window that still held the marker closed it 1.5 s later, at
+  // every click, and the focus went to another tab.
+  const ID = "project:%2Fp%2Fold-close";
+  const wire = (s: PaneState) => ({ ...selectLocalSnapshot(s) });
+  /** What syncWS.ts hands the reducer for a frame of the server. */
+  const receive = (s: PaneState, snap: Record<string, unknown>, serverSeq: number) =>
+    paneReducer(s, {
+      type: "HYDRATE_FROM_SNAPSHOT",
+      payload: { snapshot: { ...snap, server_seq: serverSeq, lastSeq: Math.max(s.lastSeq, serverSeq) } },
+    });
+  const undated = () => ({ ...snapshotWith({ other: { id: "other" } }), tombstones: { [ID]: T_CLOSE }, lastSeq: 100 });
+
+  test("reopened in one window, it stays open when the other one answers", () => {
+    const app = blank();
+    const web = blank();
+    receive(app, undated(), 100);
+    receive(web, undated(), 100);
+
+    openPane(app, ID, { type: "project" });
+    receive(web, wire(app), 101);
+    expect(web.panes[ID]).toBeDefined();
+    receive(app, wire(web), 102);
+
+    expect(paneIds(app)).toContain(ID);
+    expect(app.tombstones[ID]).toBeUndefined();
+  });
+
+  test("a window that slept with the marker in its storage does not close it either", () => {
+    const app = blank();
+    receive(app, snapshotWith({ other: { id: "other" } }), 200);
+    openPane(app, ID, { type: "project" });
+
+    const web = blank();
+    hydrate(web, undated(), 100); // its own storage, read at boot
+    receive(web, wire(app), 201);
+    receive(app, wire(web), 202);
+
+    expect(paneIds(web)).toContain(ID);
+    expect(paneIds(app)).toContain(ID);
+  });
+
+  test("it still closes a pane that was open before it", () => {
+    const app = blank();
+    receive(app, snapshotWith({ [ID]: { id: ID, type: "project", openedSeq: 50 } }), 100);
+    receive(app, undated(), 101);
+    expect(app.panes[ID]).toBeUndefined();
+  });
+
+  test("a closed record without a seq follows the same rule", () => {
+    const record = {
+      id: ID, closedAt: T_CLOSE, pane: { id: ID, type: "project" }, groupId: "group:default",
+      groupIndex: 0, level: "app", focusedAtClose: false, tabOrderSnapshot: [],
+    };
+    const clean = sanitizeSnapshot({ closedStack: [record], server_seq: 100, lastSeq: 120 });
+    expect(clean?.closedStack?.[0].seq).toBe(120);
   });
 });
