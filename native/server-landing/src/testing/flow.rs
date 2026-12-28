@@ -274,7 +274,7 @@ impl FlowCards for World {
         let runs = record.runs.as_ref().map(|rows| rows.iter().map(|r| json!([r["name"], r["ok"], r["tail"]])).collect::<Vec<_>>());
         // The clock is each side's own: only that there is a time counts.
         let mut progress = json!(record.progress);
-        for step in progress["steps"].as_array_mut().into_iter().flatten() {
+        for step in progress.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
             if step.get("since").is_some() {
                 step["since"] = json!(true);
             }

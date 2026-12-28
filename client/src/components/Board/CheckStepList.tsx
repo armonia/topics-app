@@ -12,6 +12,7 @@ import { Spinner } from '../Shared/Spinner';
 import { useElapsedMs } from '../Chat/useElapsedMs';
 import { formatDurationMs } from '../Chat/toolGrouping';
 import type { CheckStep, CheckStepState } from '../../../../shared/check-steps';
+import '../../lib/i18n-live-words';
 
 const LOOK: Record<Exclude<CheckStepState, 'running'>, { icon: LucideIcon; ink: string }> = {
   waiting: { icon: CircleDashed, ink: 'text-app-text-muted' },

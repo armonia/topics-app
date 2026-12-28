@@ -2,6 +2,7 @@ import { useT } from '../../hooks/useT';
 import { formatDurationMs } from './toolGrouping';
 import { formatTimeLeft, sleepLeftMs, type ShellPhase } from './silentShell';
 import { useElapsedMs } from './useElapsedMs';
+import '../../lib/i18n-live-words';
 
 /** The sentence of each phase, with its time and before there is one. */
 const WORDS = {

@@ -1,6 +1,6 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, HelpCircle, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
@@ -13,6 +13,8 @@ import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
 import { callSaysItRuns, heldCommandOf, receivedBytesOf, withoutHeldLine } from './runningShellTail';
 import { RunningCallStatus } from './RunningCallStatus';
+import { RowPhaseChip } from './RowPhaseChip';
+import { hasFileText, hasNothingWritten } from './callBeingWritten';
 import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
@@ -265,16 +267,13 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // call queued behind a long shell reads as stuck on a command that never
   // ran. A row with no status at all (old rows) keeps reading as running.
   const isQueued = toolCall.status === 'pending';
-  // A shell call with no command yet is not waiting for its turn: it is being
-  // written, even before the first piece of the command has arrived.
   // Claude Code announces its calls `running`, clock included, while the model
   // still writes them: the row says the same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
-  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command) || (detail.type === 'write' && !detail.content));
+  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || hasNothingWritten(detail));
   // A file fills its card while it is written, and stays open through the
   // moment it waits for its turn (CHAT-TOOL-19).
-  const isFileCall = detail.type === 'write' || detail.type === 'edit';
-  const showsFile = isQueued && isFileCall && (detail.type === 'write' ? !!detail.content : !!(detail.newString || detail.oldString));
+  const showsFile = isQueued && hasFileText(detail);
   const held = heldCommandOf(toolCall);
   const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
   const saysItRuns = isRunning && !isWriting && callSaysItRuns(detail);
@@ -559,16 +558,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <ElapsedTimer since={toolCall.startedAt} />
           )}
           {/* Not started yet: what it is waiting for, in words. */}
-          {(isQueued || isWriting) && (
-            <span
-              data-testid="tool-queued"
-              data-phase={isWriting ? 'writing' : 'queued'}
-              className="inline-flex items-center gap-1 text-mini text-app-text-muted"
-            >
-              {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(!isWriting ? 'tool.queued' : detail.type === 'shell' ? 'tool.writingInput' : isFileCall ? 'tool.writingFile' : 'tool.writingCall')}
-            </span>
-          )}
+          {(isQueued || isWriting) && <RowPhaseChip isWriting={isWriting} detail={detail} />}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
             <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
               {formatDurationMs(toolCall.endedAt - toolCall.startedAt, locale)}
