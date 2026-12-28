@@ -11,7 +11,7 @@
  * @covers HOOKS-02, CMDRUN-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 
@@ -73,6 +73,20 @@ describe("run_command / run_script and the pre-tool hooks", () => {
     expect(script.body.error).toContain("fermato dal guard");
     await Bun.sleep(200);
     expect(existsSync(marker)).toBe(false);
+  });
+
+  test("the payload of run_command carries the description, empty when none was given", async () => {
+    const seen = join(HOME_DIR, "payload.json");
+    const hook = join(HOME_DIR, "record.sh");
+    // Refuses after recording: the payload is read without starting anything.
+    writeFileSync(hook, `#!/bin/sh\ncat > '${seen}'; exit 2\n`);
+    chmodSync(hook, 0o755);
+    hooks([{ event: "pre-tool", tool: "run_command", cmd: hook }]);
+    const input = () => (JSON.parse(readFileSync(seen, "utf8")) as { tool_input: unknown }).tool_input;
+    await post("commands", { command: "echo hi", description: "Say hi", wake: false });
+    expect(input()).toEqual({ command: "echo hi", description: "Say hi" });
+    await post("commands", { command: "echo hi", wake: false });
+    expect(input()).toEqual({ command: "echo hi", description: "" });
   });
 
   test("a rewrite (updatedInput.command) is what runs", async () => {

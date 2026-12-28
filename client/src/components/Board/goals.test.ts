@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { goalsView, type PlanCard, type PlanTree } from '../../../../shared/plan';
 import type { BoardTask } from '../../lib/board';
 import { NO_FILTERS } from './constants';
-import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, type GoalForecast } from './goals';
+import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, unversionedIds, versionByTask, waitsOnMachine, type GoalForecast } from './goals';
 
 const card = (id: string, status: PlanCard['status'], signals: PlanCard['signals'] = []): PlanCard =>
   ({ id, text: id, status, signals }) as PlanCard;
@@ -32,7 +32,7 @@ const tasks = new Map([
 describe('goals of the board', () => {
   test('one card per title of a project, the areas as its groups in their order', () => {
     const goals = goalsFromPlan(tree, tasks);
-    expect(goals.map((g) => [g.title, g.done, g.total])).toEqual([['Ship it', 1, 3]]);
+    expect(goals.map((g) => [g.title, g.done, g.total, g.closed])).toEqual([['Ship it', 1, 3, false], ['Old one', 0, 1, true]]);
     expect(goals[0]!.groups.map((g) => g.areaName)).toEqual(['Screens', 'Server']);
     expect(goals[0]!.waiting.map((t) => t.id)).toEqual(['asks']);
     expect(goals[0]!.attention.map((c) => c.id)).toEqual(['asks']);
@@ -47,10 +47,11 @@ describe('goals of the board', () => {
   });
 
   test('only a goal with something left, or waiting, takes room in the columns', () => {
-    expect(isLive({ done: 1, total: 3, waiting: [] })).toBe(true);
-    expect(isLive({ done: 3, total: 3, waiting: [] })).toBe(false);
-    expect(isLive({ done: 0, total: 0, waiting: [] })).toBe(false);
-    expect(isLive({ done: 3, total: 3, waiting: [{} as BoardTask] })).toBe(true);
+    expect(isLive({ done: 1, total: 3, waiting: [], closed: false })).toBe(true);
+    expect(isLive({ done: 3, total: 3, waiting: [], closed: false })).toBe(false);
+    expect(isLive({ done: 0, total: 0, waiting: [], closed: false })).toBe(false);
+    expect(isLive({ done: 3, total: 3, waiting: [{} as BoardTask], closed: false })).toBe(true);
+    expect(isLive({ done: 1, total: 3, waiting: [], closed: true })).toBe(false);
   });
 
   test('the cards with no area are a group of their goal, and a goal made only of them shows', () => {
@@ -59,7 +60,7 @@ describe('goals of the board', () => {
       { title: 'Only free', branches: [{ areaId: null, cards: [{ id: 'shut', text: 'shut', status: 'done' }, { id: 'left', text: 'left', status: 'todo' }] }] },
     ]]]);
     const goals = goalsFromPlan(tree, tasks, bigCards);
-    expect(goals.map((g) => [g.title, g.done, g.total]).sort()).toEqual([['Only free', 1, 2], ['Ship it', 1, 4]]);
+    expect(goals.filter((g) => !g.closed).map((g) => [g.title, g.done, g.total]).sort()).toEqual([['Only free', 1, 2], ['Ship it', 1, 4]]);
     expect(goals.find((g) => g.title === 'Ship it')!.groups.map((g) => g.milestoneId)).toEqual(['m1', 'm2', null]);
     expect([...gatheredIds(goals, tasks)]).toEqual(expect.arrayContaining(['free', 'left', 'shut']));
   });
@@ -132,4 +133,64 @@ test('the reduced plan reads like the whole one', () => {
   expect([...new Set(goal!.cardIds)].sort()).toEqual(['child', 'mother']);
   expect(goal!.attention).toEqual([]);
   expect(goalsView(whole).projects[0]!.unplaced.tasks.map((c) => c.id)).toEqual(['free']);
+});
+
+describe('versions', () => {
+  const held = (extra: Partial<BoardTask>) => new Map([['asks', { id: 'asks', ...extra } as BoardTask]]);
+
+  test('a technical wait stays inside its version, marked; only a person takes a card out', () => {
+    for (const extra of [
+      { waitOnPerson: { reason: 'human_ask', detail: 'Land fermo: la coda non parte' } },
+      { waitOnPerson: { reason: 'human_ask', detail: 'x' }, humanAskClass: 'system' },
+      { waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'proposal', why: 'landing' } },
+      { waitsOn: { kind: 'time', why: 'ci' } },
+    ] as Partial<BoardTask>[]) {
+      const goals = goalsFromPlan(tree, held(extra));
+      expect(gatheredIds(goals, held(extra)).has('asks')).toBe(true);
+      expect(goals[0]!.waiting).toEqual([]);
+      expect(goals[0]!.technical.map((t) => t.id)).toEqual(['asks']);
+    }
+    const person = held({ waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'person', why: 'review' } });
+    expect(gatheredIds(goalsFromPlan(tree, person), person).has('asks')).toBe(false);
+    expect(waitsOnMachine(person.get('asks')!)).toBe(false);
+  });
+
+  test('no version counts the open root cards of projects that use versions', () => {
+    const goals = goalsFromPlan(tree, tasks);
+    const card = (id: string, extra: Partial<BoardTask> = {}) => ({ id, projectId: 'p', status: 'todo', ...extra }) as BoardTask;
+    const list = [card('loose'), card('shut', { status: 'done' }), card('step', { parentTaskId: 'loose' }),
+      card('quiet'), card('other'), card('elsewhere', { projectId: 'q' })];
+    expect([...unversionedIds(goals, list)]).toEqual(['loose']);
+    expect(versionByTask(goals).get('quiet')).toBe('Ship it');
+    expect(versionByTask(goals).get('other')).toBe('Old one');
+  });
+
+  test('a review that waits for another card stays inside, and so does a queued or parked one, all marked', () => {
+    for (const extra of [
+      { status: 'review', waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'todo', waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'backlog', waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'backlog', waitsOn: { kind: 'time' } },
+    ] as Partial<BoardTask>[]) {
+      const goals = goalsFromPlan(tree, held(extra));
+      expect(gatheredIds(goals, held(extra)).has('asks')).toBe(true);
+      expect(goals[0]!.waiting).toEqual([]);
+      expect(goals[0]!.technical.map((t) => t.id)).toEqual(['asks']);
+    }
+  });
+
+  test('a version made only of cards with no area carries its date and its end', () => {
+    const free = { areaId: null, cards: [{ id: 'free', text: 'free', status: 'todo' }] };
+    const bigCards = new Map([['p', [
+      { title: 'Dated', targetDate: '2026-07-01', branches: [free] },
+      { title: 'Shut', closed: true, branches: [{ ...free, cards: [{ id: 'gone', text: 'gone', status: 'todo' }] }] },
+      // One with milestones: they say it, not the leftover row.
+      { title: 'Ship it', closed: true, branches: [] },
+    ]]]);
+    const goals = goalsFromPlan(tree, tasks, bigCards);
+    expect(goals.find((g) => g.title === 'Dated')!.targetDate).toBe('2026-07-01');
+    expect(goals.find((g) => g.title === 'Shut')!.closed).toBe(true);
+    expect(goals.find((g) => g.title === 'Ship it')!.closed).toBe(false);
+    expect(gatheredIds(goals, tasks).has('gone')).toBe(false);
+  });
 });

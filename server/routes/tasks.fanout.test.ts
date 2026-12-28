@@ -105,13 +105,13 @@ function call(router: any, method: string, path: string, body?: any) {
 describe("route del fan-out", () => {
   let db: Database, topics: Map<string, Topic>, broadcasts: any[], deleted: string[];
   let router: any, svc: ReturnType<typeof createTaskService>, attempts: ReturnType<typeof createTaskAttemptStore>;
-  let previewed: string[], stoppedTopics: string[];
+  let previewed: string[], stoppedTopics: string[], stoppedSessions: string[];
 
   beforeEach(() => {
     db = freshDb();
-    broadcasts = []; deleted = []; previewed = []; stoppedTopics = [];
+    broadcasts = []; deleted = []; previewed = []; stoppedTopics = []; stoppedSessions = [];
     topics = new Map([
-      ["topic-1", { id: "topic-1", name: "t1", projectPath: "/Users/x/Projects/alpha" }],
+      ["topic-1", { id: "topic-1", sessionKey: "topic:topic-1", name: "t1", projectPath: "/Users/x/Projects/alpha" }],
       ["topic-2", { id: "topic-2", name: "t2", projectPath: "/Users/x/Projects/alpha" }],
     ]);
     for (const id of topics.keys()) db.run("INSERT INTO topics (id) VALUES (?)", [id]);
@@ -121,6 +121,7 @@ describe("route del fan-out", () => {
       taskDeliveryRef: async () => ({ branch: "task/wt-2", commit: "deadbeef" }),
       preparePreview: async (taskId: string) => { previewed.push(taskId); },
       stopTopicProcesses: (topicId: string) => { stoppedTopics.push(topicId); },
+      stopSessionProcesses: (sessionKey: string) => { stoppedSessions.push(sessionKey); },
     });
   });
 
@@ -179,6 +180,7 @@ describe("route del fan-out", () => {
     expect(topics.get("topic-1")!.archived).toBe(true);
     expect(topics.get("topic-2")!.archived).toBeUndefined();
     expect(stoppedTopics).toEqual(["topic-1"]);
+    expect(stoppedSessions).toEqual(["topic:topic-1"]);
     expect(broadcasts.some((b) => b.type === "topic:archived" && b.topic.id === "topic-1")).toBe(true);
 
     // La fotografia di consegna si ri-scatta sul vincitore: `captureDelivery`

@@ -255,6 +255,7 @@ impl Bridge {
             "resolve_tab" => self.resolve_tab(args).await,
             "show_view" => self.show_view_text(args).await,
             "phone_test" => self.phone_test(args).await,
+            "disk_usage" => self.disk_usage().await,
             _ => return None,
         })
     }

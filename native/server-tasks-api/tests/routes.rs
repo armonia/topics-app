@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use topics_server_core::Db;
 use topics_server_tasks_api::{
-    error_status, is_server_repo, match_guest_task_action, own_changes_between, own_commit_files, own_commits_since, Answer, Forward,
+    error_status, is_server_repo, match_guest_task_action, own_changes_between, own_commit_files, own_commits_since, reap_attempt_workspace, Answer, Forward,
     GuestAction, Identity, PortError, Request, TasksApi, NAMES, ROUTES,
 };
 
@@ -257,4 +257,21 @@ fn the_reconciler_is_switched_on_by_a_person_only() {
         }
         assert_eq!(written(), 2 + usize::from(person));
     }
+}
+
+#[test]
+fn a_discarded_attempt_stops_what_its_chat_left_running() {
+    let stopped = Calls::default();
+    let seen = stopped.clone();
+    let call = move |name: &str, args: Vec<Value>| -> Answer {
+        if name == "stop_session_processes" {
+            seen.lock().unwrap().push(args[0].as_str().unwrap_or_default().to_string());
+        }
+        Ok(match name {
+            "topic_by_id" => json!({ "id": "t1", "sessionKey": "topic:t1", "archived": false }),
+            _ => Value::Null,
+        })
+    };
+    reap_attempt_workspace(&Forward { call, db: Db::new(None, []) }, &json!({ "topicId": "t1" }));
+    assert_eq!(*stopped.lock().unwrap(), ["topic:t1"]);
 }

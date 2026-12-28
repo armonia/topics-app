@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Target } from "./target";
 import type { Case } from "./cases";
-import { withoutAdditions } from "./additions";
+import { withoutAdditions, withoutRustOnly } from "./additions";
 import { headersOf, normalize, normalizeString, shapeOf, sortLists } from "./normalize";
 
 export const record = process.env.TOPICS_CONTRACT_RECORD === "1";
@@ -75,7 +75,7 @@ export function openGolden(file: string) {
       }
       expect(golden[name], `no golden for "${name}": record it against Bun`).toBeDefined();
       const added: string[] = [];
-      expect(strict ? got : withoutAdditions(got, golden[name], match, added)).toEqual(golden[name] as object);
+      expect(strict ? withoutRustOnly(got, golden[name]) : withoutAdditions(got, golden[name], match, added)).toEqual(golden[name] as object);
       if (added.length) console.log(`[contract] ${name}: fields the golden does not have yet: ${added.join(", ")}`);
     },
     save(): void {
