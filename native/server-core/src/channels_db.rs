@@ -35,6 +35,8 @@ fn file_url(path: &Path) -> String {
 
 fn untouched(path: &Path) -> rusqlite::Result<Connection> {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    // SQLite opens no `file://` address with the `\\?\` of a canonical Windows path.
+    let path = if cfg!(windows) { crate::paths::real_or_same(&path) } else { path };
     Connection::open_with_flags(format!("{}?immutable=1", file_url(&path)), READ | OpenFlags::SQLITE_OPEN_URI)
 }
 

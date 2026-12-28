@@ -191,7 +191,9 @@ fn a_save_cut_in_half_is_finished_only_when_it_is_certainly_ours() {
 fn an_instant_reads_the_same_from_every_clock_of_a_file() {
     for (secs, nanos) in [(1_798_388_713_u64, 281_377_395_u32), (1_798_384_000, 1), (1_798_384_001, 999_999_999)] {
         let at = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
-        assert_eq!(super::disk::ms(Ok(at)), secs as f64 * 1000.0 + f64::from(nanos) / 1e6, "{secs}.{nanos}");
+        // Read back from the clock: Windows keeps tenths of a microsecond, not nanoseconds.
+        let kept = at.duration_since(std::time::UNIX_EPOCH).expect("after the epoch");
+        assert_eq!(super::disk::ms(Ok(at)), kept.as_secs() as f64 * 1000.0 + f64::from(kept.subsec_nanos()) / 1e6, "{secs}.{nanos}");
     }
 }
 

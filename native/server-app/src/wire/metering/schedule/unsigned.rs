@@ -38,7 +38,8 @@ fn digest_of(project_id: Option<&str>, action: &Value) -> String {
 /// `..`, which would lend a folder the policy of a project it only passes through.
 fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
     let plain = |p: &str| topics_server_core::paths::resolve(p).to_string_lossy().into_owned();
-    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| plain(p));
+    // `paths::real`: without the `\\?\` of Windows, which no stored project path carries.
+    let real_of = |p: &str| topics_server_core::paths::real(Path::new(p)).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| plain(p));
     let real = real_of(path);
     let mut spellings = vec![plain(path), real.clone()];
     let projects: Vec<String> = db
@@ -47,7 +48,7 @@ fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
         .unwrap_or_default();
     for project in projects {
         let base = real_of(&project);
-        if let Some(rest) = real.strip_prefix(&base).filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+        if let Some(rest) = real.strip_prefix(&base).filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator)) {
             spellings.push(format!("{}{rest}", project.trim_end_matches('/')));
         }
     }
@@ -240,16 +241,24 @@ mod tests {
         topics_server_metering::schedule::command::normalize_command_action(&json!({ "kind": "command", "argv": argv, "env": { "B": "two words", "A": "1" } })).unwrap()
     }
 
+    /// The project's folder, stored as this system writes one: on Windows with its drive.
+    fn root() -> String {
+        topics_server_core::paths::resolve("/p/a").to_string_lossy().into_owned()
+    }
+    /// Windows has no command guard yet, so there every command is refused.
+    const NO_GUARD: &str = "not available on Windows yet";
+
     fn database(record: &str) -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
+        let root = root();
+        db.execute_batch(&format!(
             "CREATE TABLE topics (session_key TEXT, permission_policy TEXT, project_path TEXT);
              CREATE TABLE projects (id TEXT, path TEXT, permission_policy TEXT, archived INTEGER DEFAULT 0);
              CREATE TABLE app_settings (id INTEGER, default_permission_policy TEXT);
              CREATE TABLE scheduled_jobs (id TEXT, unsigned_start TEXT);
-             INSERT INTO projects (id, path, permission_policy) VALUES ('p', '/p/a', 'auto-apply');
-             INSERT INTO topics VALUES ('topic:strict', 'ask', '/p/a'), ('topic:loose', 'yolo', '/p/a');",
-        )
+             INSERT INTO projects (id, path, permission_policy) VALUES ('p', '{root}', 'auto-apply');
+             INSERT INTO topics VALUES ('topic:strict', 'ask', '{root}'), ('topic:loose', 'yolo', '{root}');",
+        ))
         .unwrap();
         db.execute("INSERT INTO scheduled_jobs VALUES ('person', NULL), ('j', ?)", [record]).unwrap();
         db
@@ -263,7 +272,12 @@ mod tests {
     fn a_job_nobody_signed_starts_only_as_it_was_judged() {
         let db = database(&json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string());
         assert_eq!(refusal(&db, "person", &["anything"]), None);
-        assert_eq!(refusal(&db, "j", &["git", "status"]), None, "the digest Bun wrote is not the one read here");
+        let unchanged = refusal(&db, "j", &["git", "status"]);
+        if cfg!(windows) {
+            assert!(unchanged.as_deref().is_some_and(|r| r.contains(NO_GUARD)), "{unchanged:?}");
+        } else {
+            assert_eq!(unchanged, None, "the digest Bun wrote is not the one read here");
+        }
         assert!(refusal(&db, "j", &["git", "push"]).is_some_and(|r| r.contains("changed")));
         db.execute("UPDATE projects SET permission_policy = 'ask'", []).unwrap();
         assert!(refusal(&db, "j", &["git", "status"]).is_some_and(|r| r.contains("stricter")));
@@ -284,8 +298,8 @@ mod tests {
     #[test]
     fn its_chat_is_held_to_the_judgement() {
         let db = database(&json!({ "policy": "review", "digest": "x" }).to_string());
-        assert_eq!(agent_chat_pin(&db, "j", Some("/p/a")), Some("review"));
-        assert_eq!(agent_chat_pin(&db, "person", Some("/p/a")), None);
+        assert_eq!(agent_chat_pin(&db, "j", Some(&root())), Some("review"));
+        assert_eq!(agent_chat_pin(&db, "person", Some(&root())), None);
         assert!(chat_is_looser(&db, "j", "topic:loose"));
         assert!(!chat_is_looser(&db, "j", "topic:strict"));
         assert!(!chat_is_looser(&db, "person", "topic:loose"));
@@ -313,6 +327,11 @@ mod tests {
     async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
         let db = database("{}");
         let allowed = judged(&db, &["git", "status"], None, "unused").await;
+        if cfg!(windows) {
+            assert_eq!(allowed.verdict, Verdict::Deny);
+            assert!(allowed.reason.contains(NO_GUARD), "{}", allowed.reason);
+            return;
+        }
         assert_eq!(allowed.verdict, Verdict::Allow, "{}", allowed.reason);
         assert_eq!(allowed.record, json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string(), "Bun reads it on the way back");
         // The chat that asks holds more control than the folder.

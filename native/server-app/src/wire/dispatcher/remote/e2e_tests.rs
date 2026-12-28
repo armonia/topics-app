@@ -228,7 +228,7 @@ impl World {
         let path = std::env::temp_dir().join(format!("remote-lane-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        let real = std::fs::canonicalize(path).unwrap();
+        let real = topics_server_core::paths::real(&path).unwrap();
         // Windows answers with a `\\?\` path, which takes no forward slash: the server's own folders never are.
         let folder = Folder(PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\")));
         let root = folder.0.clone();
@@ -383,6 +383,13 @@ fn a_restart_mid_run_takes_the_run_back_without_a_second_launch() {
     assert_eq!(world.card()["status"], "in_progress");
 }
 
+/// Windows has no `/bin/sh`: as in Bun the check never starts, and the delivery
+/// reaches the person with that said, never as green.
+fn not_measured(world: &World) {
+    world.until("delivery", |w| w.card()["status"] == "review" && said(w, "non è partito") > 0); // allow-italian: the line on the card
+    assert_ne!(world.card()["checksState"], "pass", "{}", world.card());
+}
+
 #[test]
 fn a_green_delivery_enters_review_with_its_checks_measured_on_the_delivered_commit() {
     let node = FakeNode::start(Mode::Works);
@@ -391,6 +398,9 @@ fn a_green_delivery_enters_review_with_its_checks_measured_on_the_delivered_comm
     world.declare_check("test -f done.txt");
     world.until("launch on the node", |w| !node.creates().is_empty() && w.card()["status"] == "in_progress");
     let (_, commit) = node.deliver(&world.folder.0);
+    if cfg!(windows) {
+        return not_measured(&world);
+    }
     world.until("delivery", |w| w.card()["status"] == "review" && w.card()["checksState"] == "pass");
     let card = world.card();
     assert_eq!(card["checksCommit"], commit.as_str(), "{card}");
@@ -404,6 +414,9 @@ fn a_red_delivery_goes_back_to_its_agent_before_review() {
     world.declare_check("echo the-bar-is-red && test -f nowhere.txt");
     world.until("launch on the node", |w| !node.creates().is_empty() && w.card()["status"] == "in_progress");
     node.deliver(&world.folder.0);
+    if cfg!(windows) {
+        return not_measured(&world);
+    }
     let note = "Consegna dal nodo non entrata in review: i check sono rossi";
     world.until("sent back", |w| {
         assert_ne!(w.card()["status"], "review", "a red delivery entered review: {:#?}", w.thread());

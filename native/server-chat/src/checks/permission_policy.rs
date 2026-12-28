@@ -59,10 +59,13 @@ fn live_projects(db: &Connection) -> rusqlite::Result<Vec<Project>> {
 
 /// Exact path first, then the longest project path that contains it (a worktree lives under its repo).
 fn best_project<'a>(projects: &'a [Project], here: Option<&str>) -> Option<&'a Project> {
-    let here = here.filter(|p| !p.is_empty())?;
+    // On Windows a folder arrives with either separator, and both name it.
+    let slashed = |p: &str| if cfg!(windows) { p.replace('\\', "/") } else { p.to_owned() };
+    let here = slashed(here.filter(|p| !p.is_empty())?);
     let mut best: Option<(&Project, usize)> = None;
     for project in projects {
-        let base = project.path.trim_end_matches('/');
+        let base = slashed(&project.path);
+        let base = base.trim_end_matches('/');
         let inside = here == base || here.strip_prefix(base).is_some_and(|rest| rest.starts_with('/'));
         if inside && best.is_none_or(|(_, len)| base.len() > len) {
             best = Some((project, base.len()));

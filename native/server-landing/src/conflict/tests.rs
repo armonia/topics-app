@@ -49,7 +49,7 @@ impl Repo {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let root = std::env::temp_dir().join(format!("conflict-git-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&root).unwrap();
-        let repo = Self(std::fs::canonicalize(&root).unwrap());
+        let repo = Self(topics_server_core::paths::real(&root).unwrap());
         git(&repo.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
         git(&repo.0, &["init", "-q", "-b", "main", "work"]);
         for (file, content) in files {

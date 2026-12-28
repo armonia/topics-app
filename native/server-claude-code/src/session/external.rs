@@ -57,7 +57,8 @@ pub fn parse_transcript_facts(text: &str) -> TranscriptFacts {
             f.permission_mode = filled(&obj, "permissionMode").map(str::to_string);
         }
         if f.cwd.is_none() {
-            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).is_absolute()) {
+            // `path.isAbsolute`: on Windows a rooted path with no drive counts too.
+            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).has_root()) {
                 f.cwd = Some(cwd.to_string());
                 f.sidechain = obj.get("isSidechain") == Some(&Value::Bool(true));
                 f.branch = filled(&obj, "gitBranch").map(str::to_string).or(f.branch);

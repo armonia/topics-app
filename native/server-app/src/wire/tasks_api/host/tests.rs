@@ -14,7 +14,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("wire-host-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&path).expect("temp folder");
-        Self(std::fs::canonicalize(path).expect("temp folder"))
+        Self(topics_server_core::paths::real(&path).expect("temp folder"))
     }
 }
 

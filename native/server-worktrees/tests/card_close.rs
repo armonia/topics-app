@@ -45,6 +45,8 @@ fn text(path: &Path) -> String {
 /// Card `t` closed, its chat on the published worktree `wt`, its evidence folder
 /// with one screenshot attached to the thread and one loose frame.
 struct Bench {
+    /// Processes left working inside the checkout: declared first, so they end before the folder goes.
+    at_work: std::sync::Mutex<Vec<KillOnDrop>>,
     _dir: TempDir,
     base: PathBuf,
     repo: PathBuf,
@@ -52,7 +54,22 @@ struct Bench {
     evidence: PathBuf,
 }
 
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 impl Bench {
+    /// A git that waits on its input, working in the checkout.
+    fn leave_a_process_inside(&self) {
+        let child = Command::new("git").args(["cat-file", "--batch"]).current_dir(&self.wt).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().expect("git");
+        self.at_work.lock().expect("children").push(KillOnDrop(child));
+    }
+
     fn new() -> Bench {
         let dir = TempDir::new().expect("temp dir");
         let base = canonical_path(dir.path());
@@ -70,7 +87,7 @@ impl Bench {
         write(&evidence.join("after.png"), "png");
         write(&evidence.join("frame.png"), "png");
         write(&evidence.join("words/kickoff.prompt"), "the prompt");
-        let bench = Bench { _dir: dir, base, repo, wt, evidence };
+        let bench = Bench { at_work: Default::default(), _dir: dir, base, repo, wt, evidence };
         bench.sql(
             "CREATE TABLE worktrees (id TEXT, abs_path TEXT, branch_name TEXT, mode TEXT, archived_checkout_ref TEXT);
              CREATE TABLE topics (id TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER, session_key TEXT);
@@ -84,7 +101,8 @@ impl Bench {
         );
         bench.sql(&format!("INSERT INTO worktrees VALUES ('w', '{}', 'work', 'branch', NULL)", text(&bench.wt)));
         let shot = bench.evidence.join("after.png");
-        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '[\"{0}\"]')", text(&shot)));
+        // As JSON: a Windows path carries backslashes.
+        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '{}')", text(&shot), json!([text(&shot)])));
         bench
     }
 
@@ -216,7 +234,15 @@ fn a_doubt_keeps_both_folders_and_the_card_says_why() {
             write(&b.wt.join("new.txt"), "x");
             json!({})
         }),
-        ("processo nella cartella: node", |b| json!({ "processes": [["node", text(&b.wt)]] })),
+        // Windows has no list of where processes work: it refuses to move a folder one is in.
+        if cfg!(windows) {
+            ("un processo o un file aperto nella cartella", |b| {
+                b.leave_a_process_inside();
+                json!({})
+            })
+        } else {
+            ("processo nella cartella: node", |b| json!({ "processes": [["node", text(&b.wt)]] }))
+        },
         ("processi non leggibili", |_| json!({ "processesUnread": "lsof" })),
         ("copia registrata", |b| {
             git(&b.repo, &["worktree", "add", "-q", "-b", "inner", &text(&b.wt.join("inner")), "main"]);
