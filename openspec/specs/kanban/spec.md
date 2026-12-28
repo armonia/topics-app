@@ -5480,7 +5480,14 @@ card chiusa che il land riporta in review SHALL aspettare la persona.
 
 Quando una card è aperta da una chat o dal coordinatore, la chat d'origine SHALL ricevere una riga
 d'assistente «È diventata una card» con titolo e link, senza avviare nessun turno, e il log attività
-SHALL registrare da quale chat è arrivata.
+SHALL registrare da quale chat è arrivata. La riga SHALL essere una riga di servizio: nata a turno
+aperto, sta sotto il resoconto e SHALL NOT contare come ultima parola della chat (verdetto di chiusura,
+archiviazione automatica, anteprima).
+
+#### Scenario: la card nasce a metà turno
+- **GIVEN** un turno aperto che apre una card e poi chiude con «puoi chiuderla»
+- **WHEN** il verdetto di chiusura legge la chat
+- **THEN** SHALL leggere il resoconto del turno, non la riga della card
 
 #### Scenario: la chat che ha chiesto lo sa
 - **GIVEN** una chat di un progetto aperta

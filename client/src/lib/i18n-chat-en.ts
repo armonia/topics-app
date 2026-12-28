@@ -189,6 +189,7 @@ const CHAT_EN: Dict = {
   'chat.browserMarker.state.offscreen': 'not on screen',
   'chat.taskCard.title': 'Card',
   'chat.taskCard.open': 'Open the card',
+  'chat.cardBorn.line': 'Became a card: “{title}”.',
   'chat.taskCard.loading': 'loading',
   'chat.taskCard.unknown': 'not on the board',
   'chat.taskCard.refused': 'refused',
