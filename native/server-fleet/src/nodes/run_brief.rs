@@ -39,6 +39,17 @@ fn entry(c: &ThreadComment, limit: usize) -> String {
     format!("[{who}, {}]\n{}{files}", c.created_at, clip(&c.content, limit))
 }
 
+/// When the card's current round opened: its last move into or out of review, or the
+/// system's last send-back (a delivery refused before review never gets there). Only
+/// rows this board stamps with its own clock count: a node's delivery carries the node's.
+pub fn last_round_at(words: &impl ThreadWords, thread: &[ThreadComment]) -> Option<String> {
+    let opens = |c: &&ThreadComment| match c.kind.as_deref() {
+        Some("status") => words.crosses_review(&c.content),
+        _ => c.author == "system" && words.is_system_send_back(&c.content),
+    };
+    thread.iter().filter(opens).map(|c| c.created_at.clone()).max()
+}
+
 /// The card's own description and bar, then what was said on it.
 pub fn node_run_description(words: &impl ThreadWords, description: Option<&str>, thread: &[ThreadComment], bar: Option<&str>) -> String {
     let own = match bar.filter(|b| !b.is_empty()) {

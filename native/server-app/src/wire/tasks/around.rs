@@ -41,14 +41,14 @@ impl Board {
 
     /// The answer of an async neighbour. `None` without a runtime.
     pub(super) fn wait<T: Send>(&self, answer: impl Future<Output = T> + Send) -> Option<T> {
-        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let runtime = self.runtime()?;
         std::thread::scope(|scope| scope.spawn(move || runtime.block_on(answer)).join().ok())
     }
 
     /// Runs on a thread of its own, after the write this thread may be inside:
     /// the job sees the committed card and may write.
     pub(super) fn detach(&self, what: &'static str, job: impl FnOnce(Board) + Send + 'static) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.runtime() else {
             eprintln!("[tasks] {what}: no runtime to run on");
             return;
         };

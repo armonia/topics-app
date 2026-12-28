@@ -45,6 +45,10 @@ pub struct App {
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub async fn run() -> Result<(), Error> {
+    // This program carries two of them, and `rustls` picks neither by itself.
+    if rustls::crypto::ring::default_provider().install_default().is_err() {
+        eprintln!("[front] the process already had a TLS provider");
+    }
     let config = Config::from_env()?;
     if solo::enabled() {
         return boot::run(config).await;
