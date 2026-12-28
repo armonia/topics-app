@@ -8,7 +8,6 @@ description = "Settings, notifications, calendar and views of the Topics server 
 
 [dependencies]
 # For the one decision on how JSON numbers are read (`float_roundtrip`).
-topics-server-core = { path = "../server-core" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }
 futures-util = { version = "0.3", default-features = false }
