@@ -60,6 +60,16 @@
     "reference": "new-tab-before-1440.jpg"
   },
   {
+    "component": "client/src/components/Chat/OpenQuestionAnswer.tsx",
+    "widths": {
+      "375": "open-question-375.jpg",
+      "768": "open-question-768.jpg",
+      "1440": "open-question-1440.jpg",
+      "3440": "open-question-3440.jpg"
+    },
+    "reference": "open-question-before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Editor/EditorTabs.tsx",
     "widths": {
       "375": "editor-375.jpg",

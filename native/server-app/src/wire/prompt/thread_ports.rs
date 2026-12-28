@@ -188,6 +188,12 @@ impl ThreadPorts for Threads {
             eprintln!("[tool-outputs] message {message_id} not restored: {error:?}");
         }
     }
+    fn restore_session_answers(&self, db: &Connection, message_id: &str, blocks: &mut Value) {
+        let Some(list) = blocks.as_array_mut() else { return };
+        if let Err(error) = tool_output_store::restore_session_answers(db, OUTPUT, message_id, list, &lean_tool_call::holds_session_answer) {
+            eprintln!("[tool-outputs] message {message_id}: the answers of other sessions are not restored: {error:?}");
+        }
+    }
     fn walk_active_thread(&self, rows: &[SkeletonRow], active_branch_of: &dyn Fn(&str) -> Option<i64>) -> Vec<SkeletonEntry> {
         let walked: Vec<thread_skeleton::SkeletonRow> =
             rows.iter().map(|r| thread_skeleton::SkeletonRow { id: r.id.clone(), parent_id: r.parent_id.clone(), branch_index: r.branch_index }).collect();

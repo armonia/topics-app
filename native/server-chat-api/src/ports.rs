@@ -49,6 +49,16 @@ pub trait IntakePort {
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;
+    /// The session whose token the request carries (`provenSessionKey`).
+    fn proven_session_key(&self) -> Option<String> {
+        None
+    }
+    /// `senderOfRequest`: `{route, cards}` as `server-shared` works them out, read
+    /// while the sender's turn is still running. `channel` is the trusted sender of
+    /// a channel turn who is not the owner. No `route`: a person wrote it.
+    fn sender_of_request(&self, _to_session: &str, _declared: Option<&Value>, _sent_by_agent: bool, _channel: Option<&Value>) -> Value {
+        serde_json::json!({})
+    }
     fn request_identity(&self) -> Value;
     fn parse_sender(&self, raw: &Value) -> Option<Value>;
     fn sender_allowed(&self, identity: &Value) -> bool;
@@ -137,7 +147,7 @@ pub trait IntakePort {
     fn new_uuid(&self) -> String;
     fn chat_turn_origin(&self, input: Value) -> Value;
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool;
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value);
     /// The machine ceiling on turns (`turn-ceiling.ts`): may a turn nobody typed
     /// start now? Takes the place when it may.
     fn machine_has_room(&self, _session_key: &str) -> bool {
@@ -145,7 +155,7 @@ pub trait IntakePort {
     }
     /// Parks the message until its turn comes (`holdAtCeiling`); false when it
     /// may start now.
-    fn hold_at_ceiling(&self, _session_key: &str, _key: &str, _payload: String) -> bool {
+    fn hold_at_ceiling(&self, _session_key: &str, _key: &str, _payload: String, _sender: &Value) -> bool {
         false
     }
     /// The turn the ceiling let through is opening.
@@ -616,7 +626,8 @@ pub trait StreamPorts: Send + Sync {
 
     // Provider of this turn and the provider registry.
     fn provider_has_capability(&self, capability: &str) -> bool;
-    fn provider_process_alive(&self) -> bool;
+    /// A provider that cannot tell counts as not alive.
+    fn provider_process_alive(&self, session_key: &str) -> bool;
     fn provider_resync(&self, session_key: &str);
     fn provider_unregister_handler(&self, session_key: &str);
     fn provider_abort(&self, session_key: &str, reason: &str);

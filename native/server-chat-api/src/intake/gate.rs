@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::{json, Value};
 use topics_server_core::js::stringify;
 
+use super::own_words::drop_server_fields;
 use super::steering::{replay_fields, steer_into_running_turn, SteerItem, SteerMeta, SteerRequest};
 use super::{js, obj, Answer, TurnScope};
 use crate::ports::{IntakePort, ResolveError};
@@ -27,6 +28,11 @@ pub struct ChatRequest {
     pub trusted_recall_replay: bool,
     /// The author a trusted caller declared with `sender`; filled by the intake.
     pub sender_author: Option<Option<Value>>,
+    /// The server built this request, so the marks of its own wakes are true. Only
+    /// server code can say it: no header and no body does.
+    pub server_built: bool,
+    /// Who the server says is writing (`server-shared`, `message_route`).
+    pub declared_sender: Option<Value>,
 }
 
 impl ChatRequest {
@@ -98,6 +104,9 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         Some(body) if js::truthy(&body) => body,
         _ => return refuse(Answer::json(400, json!({ "error": "body required" }))),
     };
+    if !req.server_built {
+        drop_server_fields(&mut body);
+    }
     // A sender of a channel turn: only whoever administers the machine may declare it.
     let sender = port.parse_sender(body.get("sender").unwrap_or(&Value::Null));
     let sender_trusted = sender.is_some() && port.sender_allowed(&port.request_identity());
@@ -242,9 +251,12 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     let is_reattach = body["mode"] == "reattach";
     let is_woken = body["mode"] == "woken";
     let adotta = is_reattach || is_woken;
-    let sent_by_agent = !port.is_internal() && (body["fromAgent"] == Value::Bool(true) || port.agent_auth_ok());
+    // A session token is an agent's credential too.
+    let sent_by_agent = !port.is_internal() && (body["fromAgent"] == Value::Bool(true) || port.agent_auth_ok() || port.proven_session_key().is_some());
     let continuation = ["goalNudge", "hookNudge", "processExit", "subagentResults", "cardOutcome"].iter().any(|k| js::truthy(&body[*k])) || resume_attempt != 0;
     let sent_by_person = !sent_by_agent && !is_woken && !is_reattach && (!dispatched || person_dispatch) && !continuation && !port.is_machine_body(&body);
+    let channel = sender.as_ref().filter(|s| sender_trusted && s["owner"] != Value::Bool(true));
+    let message_sender = port.sender_of_request(&session_key, req.declared_sender.as_ref(), sent_by_agent, channel);
 
     let Some(list) = messages.as_array().filter(|a| !a.is_empty() || adotta) else {
         return refuse(Answer::json(400, json!({ "error": "messages array required" })));
@@ -287,7 +299,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                         }
                     }
                     let text = idempotency_key.clone().unwrap_or_else(|| last["content"].as_str().unwrap_or("").to_string());
-                    port.hold_until_resumed(&project, &format!("chat:{session_key}:{text}"), &session_key, stringify(&replay));
+                    port.hold_until_resumed(&project, &format!("chat:{session_key}:{text}"), &session_key, stringify(&replay), &message_sender);
                     return refuse(Answer::json(202, json!({ "held": true, "code": "project_paused", "projectId": project })));
                 }
             }
@@ -331,7 +343,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
         let key = idempotency_key.clone().unwrap_or_else(|| last["content"].as_str().unwrap_or("").to_string());
-        if port.hold_at_ceiling(&session_key, &key, stringify(&replay)) {
+        if port.hold_at_ceiling(&session_key, &key, stringify(&replay), &message_sender) {
             return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" })));
         }
     }
@@ -363,7 +375,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             if body["steer"] == Value::Bool(true) {
                 let steer = SteerRequest {
                     key: idempotency_key.clone(), slot: slot.clone(), dispatched, dispatched_for: dispatched_for.clone(),
-                    live_message_id: live_message.clone(), sent_by_agent,
+                    live_message_id: live_message.clone(), sent_by_agent, route: message_sender.get("route").cloned(),
                 };
                 if let Some(answer) = steer_into_running_turn(port, state, req, &body, &session_key, steer) {
                     register_recall(&session_key);
@@ -380,6 +392,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                         key: idempotency_key.clone(), dispatched, dispatched_for: dispatched_for.clone(),
                         author: req.author(port), into: None,
                         replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal()),
+                        route: message_sender.get("route").cloned(),
                     },
                 };
                 let answer = Answer::json(202, json!({ "queued": true, "steerId": item.id, "code": "queued_until_idle" }));
@@ -418,8 +431,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             for answer in carry.iter().flat_map(|c| c["answers"].as_array().into_iter().flatten()) {
                 let content = answer["content"].clone();
                 let author = req.author(port);
-                let marks = port.user_row_marks(json!({ "repeats": port.repeated_row_marks(&session_key, &content) }));
-                let stored = match port.append_local_message(&session_key, "user", &content, author.as_ref(), marks.as_ref(), None) {
+                let stored = match port.append_local_message(&session_key, "user", &content, author.as_ref(), None, None) {
                     Ok(stored) => stored,
                     Err(error) => return refuse(Answer::Thrown(error)),
                 };
@@ -450,7 +462,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         idempotency_key, idempotency_slot: slot, resume_attempt, dispatched, dispatched_for, board_agent_turn,
         global_orchestrator, forced_global_provider: forced, explicit_provider: explicit, turn_model_override,
         plan_mode, fast_mode_requested, is_reattach, is_woken, adotta_turno_vivo: adotta,
-        native_child_chat: native_child, sent_by_agent, sent_by_person, continuation, carry, carried,
+        native_child_chat: native_child, sent_by_agent, sent_by_person, sender: message_sender, continuation, carry, carried,
         ..TurnScope::default()
     };
     match super::prepare_turn_messages(port, req, &mut scope) {

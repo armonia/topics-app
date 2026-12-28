@@ -79,6 +79,7 @@ fn world(rig: &Rig, patch: &Value) {
             "parkOk" => w.park_ok = v == true,
             "live" => w.live = parse(v),
             "dormant" => w.dormant = v.as_array().into_iter().flatten().map(|r| (owned(&r["id"]).unwrap_or_default(), owned(&r["created_at"]))).collect(),
+            "pointsPerUsd" => w.points_per_usd = v.as_f64(),
             "quota" => w.quota = v.as_array().map(|rows| rows.iter().map(|r| (r["points7d"].as_f64(), r["weighted7d"].as_f64().unwrap_or(0.0))).collect()),
             "topics" => {
                 for t in v.as_array().into_iter().flatten() {
@@ -183,19 +184,20 @@ async fn call(rig: &Rig, op: &str, a: &Value) -> Value {
                 prompt_snippet: owned(&v["promptSnippet"]),
                 runtime_reason: owned(&v["runtimeReason"]),
                 migrate: v["migrate"] == true,
+                sender: None,
             };
             match subagents.spawn_native_child(&spawn) {
                 Ok((session_key, topic)) => json!({ "sessionKey": session_key, "topic": topic }),
                 Err(e) => json!({ "error": e.message }),
             }
         }
-        "send" => match subagents.send_to_native_child(&row(), s(&a["input"]).unwrap_or_default()).await {
+        "send" => match subagents.send_to_native_child(&row(), s(&a["input"]).unwrap_or_default(), None).await {
             Ok(sent) => json!({ "ok": true, "resumed": sent.resumed }),
             Err(e) => refused(e),
         },
         "move" => {
             let moved = subagents
-                .move_cli_child_to_engine(&row(), s(&a["input"]).unwrap_or_default(), a["parentTopic"].as_object().cloned(), s(&a["parentCwd"]), &|p| known.iter().any(|k| k == p), &|_, _| None)
+                .move_cli_child_to_engine(&row(), s(&a["input"]).unwrap_or_default(), a["parentTopic"].as_object().cloned(), s(&a["parentCwd"]), &|p| known.iter().any(|k| k == p), &|_, _| None, None)
                 .await;
             json!(moved.map(|k| json!({ "sessionKey": k })))
         }

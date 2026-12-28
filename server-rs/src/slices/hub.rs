@@ -93,8 +93,9 @@ async fn open(State(app): State<Arc<App>>, Extension(hub): Extension<Hub>, Conne
     let protocol = every(req.headers(), SEC_WEBSOCKET_PROTOCOL);
     let upgrade = hyper::upgrade::on(&mut req);
     tokio::spawn(async move {
-        if let Ok(upgraded) = upgrade.await {
-            hub.serve(TokioIo::new(upgraded), data, deflate).await;
+        match upgrade.await {
+            Ok(upgraded) => hub.serve(TokioIo::new(upgraded), data, deflate).await,
+            Err(_) => hub.abandon(&data),
         }
     });
 

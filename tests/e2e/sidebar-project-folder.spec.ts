@@ -160,6 +160,46 @@ test.describe("Project folder in the sidebar", () => {
     }
   });
 
+  test("TOPIC-FOLDER-01d: a folder created while the page is open appears without a reload", async ({ page, request }) => {
+    const box = "e2e-folder-late-box";
+    const kid = "e2e-folder-late-kid";
+    const ids: string[] = [];
+    let chatId: string | null = null;
+    const register = async (name: string) => {
+      const path = `${ROOT}/${name}`;
+      mkdirSync(path, { recursive: true });
+      const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${STAMP}`, path } });
+      expect(res.status(), await res.text()).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      ids.push(id);
+      return id;
+    };
+    try {
+      const kidId = await register(kid);
+      chatId = (await createTopic(request, `late-${STAMP}`, { projectPath: `${ROOT}/${kid}` })).id;
+      await page.goto("/");
+      await openSidebar(page);
+      await expect(projectRow(page, exactly(kid))).toBeVisible({ timeout: 15_000 });
+      await expect(anyRow(page, box)).toHaveCount(0);
+      let loads = 0;
+      page.on("load", () => { loads++; });
+
+      const boxId = await register(box);
+      const merged = await request.patch(`${E2E_BASE}/api/projects/${kidId}`, { data: { parentId: boxId, mergeMode: "accorpa" } });
+      expect(merged.ok(), await merged.text()).toBe(true);
+
+      await expect(projectRow(page, exactly(box))).toBeVisible({ timeout: 15_000 });
+      const chevron = page.getByTestId(`project-chevron-${box}`);
+      if ((await chevron.getAttribute("aria-expanded")) === "false") await chevron.click();
+      await expect(member(page, kid)).toBeVisible();
+      await expect(anyRow(page, kid)).toHaveCount(1);
+      expect(loads).toBe(0);
+    } finally {
+      if (chatId) await deleteTopic(request, chatId).catch(() => {});
+      for (const id of [...ids].reverse()) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
+    }
+  });
+
   test("TOPIC-FOLDER-02b: dropping on a project that only has a worktree merges nothing", async ({ page, request }) => {
     const repo = `${ROOT}/e2e-folder-repo`;
     const tree = `${ROOT}/e2e-folder-tree`;

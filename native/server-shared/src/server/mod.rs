@@ -23,6 +23,7 @@ pub mod human_hold;
 pub mod human_hold_events;
 pub mod instance_files;
 pub mod low_priority;
+pub mod message_route;
 pub mod native_parity;
 pub mod orgs;
 pub mod outbound_gate;

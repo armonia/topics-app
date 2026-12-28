@@ -500,10 +500,13 @@ impl AttentionStore {
         Some(row)
     }
 
-    /// How many subjects are lit.
-    pub fn lit_subject_count(&mut self) -> usize {
+    /// How many subjects are lit; with `only_waiting`, those that wait for the
+    /// person: the number of the push badge, as of the Dock. A finished turn and
+    /// a card only in review or parked are not in it.
+    pub fn lit_subject_count(&mut self, only_waiting: bool) -> usize {
         self.ensure_loaded();
-        self.entries.list.iter().filter(|e| is_lit(&e.row.state)).count()
+        let waits = |e: &Entry| e.row.state == "needs-you" && !(task_id_of_subject(&e.row.subject).is_some() && matches!(e.row.reason.as_deref(), Some("review" | "parked")));
+        self.entries.list.iter().filter(|e| is_lit(&e.row.state) && (!only_waiting || waits(e))).count()
     }
 
     /// Every subject that is not idle.
@@ -518,7 +521,7 @@ impl AttentionStore {
         self.entries.list.iter().filter(|e| e.row.background.values().any(|t| is_external_wait_kind(kind_of(t)))).map(|e| e.row.subject.clone()).collect()
     }
 
-    /// Who says the number the push badge carries; none: the lit subjects.
+    /// Who says the number the push badge carries; none: the lit subjects that wait for the person.
     pub fn set_badge_source(&mut self, source: Option<BadgeSource>) {
         self.badge_source = source;
     }
@@ -527,7 +530,7 @@ impl AttentionStore {
         if let Some(Ok(n)) = self.badge_source.as_ref().map(|f| f()) {
             return n;
         }
-        self.lit_subject_count() as i64
+        self.lit_subject_count(true) as i64
     }
 
     /// Finished subjects older than `after_hours` become seen. Returns how many.
