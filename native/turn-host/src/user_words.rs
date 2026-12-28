@@ -30,11 +30,14 @@ const NOTICE_TAIL: &str = " earlier messages of this conversation were removed";
 pub struct PersonWord {
     pub at: Option<String>,
     pub text: String,
+    /// The files named in the replies this message answers.
+    pub files: Vec<String>,
 }
 
 /// The spec's `personWords`; `None` when the server sent none.
 pub fn person_words(v: &Value) -> Option<Vec<PersonWord>> {
-    let word = |w: &Value| Some(PersonWord { at: w["at"].as_str().map(str::to_owned), text: w["text"].as_str()?.to_owned() });
+    let files = |w: &Value| w["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let word = |w: &Value| Some(PersonWord { at: w["at"].as_str().map(str::to_owned), text: w["text"].as_str()?.to_owned(), files: files(w) });
     Some(v.as_array()?.iter().filter_map(word).collect())
 }
 
@@ -70,13 +73,27 @@ pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
     if words.is_empty() {
         return base;
     }
+    // The files take a quarter of the budget at most, the newest first.
+    let mut files: Vec<String> = words
+        .iter()
+        .map(|w| if w.files.is_empty() { String::new() } else { format!(" [files in the reply before: {}]", w.files.join(", ")) })
+        .collect();
+    let mut spent = 0;
+    for suffix in files.iter_mut().rev() {
+        if spent + units(suffix) > budget / 4 {
+            suffix.clear();
+        } else {
+            spent += units(suffix);
+        }
+    }
     let quoted: Vec<String> = words
         .iter()
-        .zip(fitted(words, budget))
+        .zip(fitted(words, budget.saturating_sub(spent)))
+        .zip(files)
         .enumerate()
-        .map(|(i, (w, text))| match w.at.as_deref().filter(|a| !a.is_empty()) {
-            Some(at) => format!("{}. [{}] {text}", i + 1, stamp(at)),
-            None => format!("{}. {text}", i + 1),
+        .map(|(i, ((w, text), files))| match w.at.as_deref().filter(|a| !a.is_empty()) {
+            Some(at) => format!("{}. [{}] {text}{files}", i + 1, stamp(at)),
+            None => format!("{}. {text}{files}", i + 1),
         })
         .collect();
     format!(
@@ -117,7 +134,7 @@ pub fn words_in_history(removed: &[Value]) -> Vec<PersonWord> {
         .iter()
         .flat_map(user_texts)
         .filter(|t| *t != MAX_TOKENS_RESUME_PROMPT && !MACHINE_TEXT_PREFIXES.iter().any(|p| t.starts_with(p)))
-        .map(|text| PersonWord { at: None, text: text.to_string() })
+        .map(|text| PersonWord { at: None, text: text.to_string(), files: Vec::new() })
         .collect()
 }
 
