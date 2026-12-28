@@ -101,6 +101,7 @@ test("the badge, the bell and the first part say one number, and a card that sta
   const says = async (n: number) => {
     await expect(yours(page).getByTestId("review-yours-count")).toHaveText(String(n), { timeout: 15_000 });
     await expect(badge, "the board's badge").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
+    await expect(page.getByTestId("board-count-review").first(), "the board's row in the sidebar").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
     await expect(page.getByTestId("inbox-count"), "the bell").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
   };
   await says(2);
