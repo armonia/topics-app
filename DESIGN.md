@@ -139,6 +139,12 @@ barra dei menu.
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 
+**La pagina Consumi.** Risponde in fila a tre domande: quanto mi resta e basta fino al rinnovo, chi lo
+sta usando (una lista sola, col selettore), sta andando più veloce del solito. Sopra solo ciò che
+aspetta la persona, col suo pulsante; il resto è chiuso in «Dettagli tecnici». La frase promette solo
+ciò che è stato letto: con letture poche o vecchie dice che non lo sa. L'arancione è per una fine
+entro 24 ore, non per ogni account che finisce prima del rinnovo.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).
@@ -208,6 +214,9 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 
 ## Feedback di Attilio
 
+- 28/12 «vedo ancora la pagina consumi che è completa ma un iper casino da un punto di vista di ux
+  ui» → una pagina risponde a poche domande in ordine; i numeri in più non spariscono, stanno un
+  tocco più in là. Il disegno è approvato: «Sì, costruiscila così».
 - 21/12 «avevamo messo lo strumento per fare domande e poi ne abbiamo messo uno che fa restare le
   domande assieme.. è grave che l'hai fatto invece di aggiornare e fare meglio l'esistente»
   (7843a323) → si migliora il componente che c'è, mai uno nuovo accanto: le domande (aperte e
