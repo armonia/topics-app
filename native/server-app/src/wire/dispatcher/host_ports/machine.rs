@@ -155,3 +155,12 @@ impl DispatcherHost {
         trees.into_iter().find(|t| t.task_id == task_id).map(|t| t.mem_mb / MB_PER_GB)
     }
 }
+
+/// The alarm another process of the machine writes in the log this names.
+pub(super) fn fseventsd_alarm(now_ms: f64) -> bool {
+    let log = std::env::var("TOPICS_FSEVENTSD_LOG").ok();
+    topics_server_agents_around::terminals::fseventsd_alarm::fseventsd_alarm_active(log.as_deref(), now_ms)
+}
+
+#[cfg(test)]
+mod env_tests;
