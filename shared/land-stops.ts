@@ -121,7 +121,7 @@ export function personSpokeSinceReview(reviewAt: string | null, thread: Readonly
 /** Start of the question line; deduplication and cleanup key on it, never on the counter. */
 export const BOUNCE_ASK_MARKER = " — Questa card è già tornata in lavoro"; // allow-italian: matches the parked-wait text; allow-emdash: separator of the aspetta line
 
-const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(BOUNCE_ASK_MARKER);
+const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(BOUNCE_ASK_MARKER); // allow-italian: the wait line agents write, matched by value
 
 /** Is the card waiting for a person because the cap refused a send back? Nothing may bounce or land it until one moves it. */
 export const isHeldByBounceCap = (description: string | null | undefined): boolean => (description ?? "").split("\n").some(isAskLine);
