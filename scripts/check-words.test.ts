@@ -2,7 +2,7 @@
  * The two gates on the words of the app: no English in the Italian app, and no
  * text off the words standard. Each must see what it exists for.
  *
- * @covers I18N-01
+ * @covers I18N-06
  */
 import { describe, expect, test } from "bun:test";
 import { copiedEntries, scanEnglish } from "./ui-english-scan";

@@ -2,7 +2,7 @@
  * The screens whose words changed with the no-English and words-standard pass,
  * in Italian, at the four widths, light and dark (visual-proof.json).
  *
- * @covers I18N-01
+ * @covers I18N-06
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/browser-v2.fixture";
