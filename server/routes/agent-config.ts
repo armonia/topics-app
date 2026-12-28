@@ -344,9 +344,12 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<
         return ctx.json({ error: `config not readable: ${String(err)}` }, 500);
       }
     }
+    // Each address in full: the Rust server reads this list to tell a route it
+    // lacks from an address somebody made up (`scripts/rust-port/bun-routes.ts`).
     if (method !== "POST") return null;
-    const kind = pathname.slice("/api/agent-config/".length);
-    if (!["chat", "job", "persona", "route"].includes(kind)) return null;
+    const kind = pathname === "/api/agent-config/chat" ? "chat" : pathname === "/api/agent-config/job" ? "job"
+      : pathname === "/api/agent-config/persona" ? "persona" : pathname === "/api/agent-config/route" ? "route" : null;
+    if (!kind) return null;
     let body: Json;
     try { body = await req.json(); } catch { return ctx.json({ error: "invalid JSON body" }, 400); }
     // R33: the edit would switch a job on again in the old scheduler while Topics already runs it.
