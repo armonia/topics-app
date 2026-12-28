@@ -157,6 +157,10 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "worktree_ready" => Ok(worktree_ready(env, &text(0))),
         "stop_card_processes" => stop_processes(env, &text(0), false),
         "stop_topic_processes" => stop_processes(env, &text(0), true),
+        "stop_session_processes" => {
+            crate::wire::shared::stop_session_processes(&env.app, &text(0));
+            Ok(Value::Null)
+        }
         "teardown_task_browser_state" => teardown_browser_state(env, text(0)),
         "teardown_preview" => teardown_preview(env, text(0)),
         "machine_payment" => Ok(json!(crate::wire::providers::machine_payment(&env.app))),

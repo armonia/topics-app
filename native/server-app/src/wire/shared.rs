@@ -254,14 +254,22 @@ impl TopicPorts for Topics {
     }
 }
 
-/// Stops, off this thread, what the chat's commands left running and did not declare to stay.
+/// `stop_session_processes` for a chat known by its topic.
 pub(crate) fn stop_chat_processes(app: &Arc<App>, topic_id: &str) {
-    let db = app.ctx.db.clone();
-    let key = db.read_blocking(|c| c.query_row("SELECT session_key FROM topics WHERE id = ?1", [topic_id], |r| r.get::<_, Option<String>>(0)));
-    // No session key, nothing was recorded for it.
+    let key = app.ctx.db.read_blocking(|c| c.query_row("SELECT session_key FROM topics WHERE id = ?1", [topic_id], |r| r.get::<_, Option<String>>(0)));
     if let Ok(Some(key)) = key {
-        std::thread::spawn(move || chat_processes::stop(&db, &key));
+        stop_session_processes(app, &key);
     }
+}
+
+/// Stops, off this thread, what the chat's commands left running and did not declare to stay.
+pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
+    // No session key, nothing was recorded for it.
+    if session_key.is_empty() {
+        return;
+    }
+    let (db, key) = (app.ctx.db.clone(), session_key.to_string());
+    std::thread::spawn(move || chat_processes::stop(&db, &key));
 }
 
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.

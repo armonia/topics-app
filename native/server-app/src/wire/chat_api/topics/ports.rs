@@ -814,6 +814,9 @@ impl TopicsPorts for Ports<'_> {
             None => self.0.skipped("server-review::ChatPreviewWiring"),
         }
     }
+    fn stop_session_processes(&self, session_key: &str) {
+        crate::wire::shared::stop_session_processes(&self.0.app, session_key);
+    }
     /// `parkTopicSession`: the tracked session goes dormant, no process is touched.
     fn park_topic_session(&self, session_key: &str) {
         let Some(tracker) = self.0.app.services.find::<Tracker>() else { return self.0.skipped("server-claude-code::Tracker") };
