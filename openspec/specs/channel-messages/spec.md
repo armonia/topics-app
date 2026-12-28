@@ -109,6 +109,8 @@ no joined message keeps streaming its final text into its own progress message.
 When the channel threshold check has a Topics board configured, each red
 threshold SHALL appear on that board in review with a question that says when
 it was first detected. Repeated checks SHALL leave one open card per threshold.
+When the text of a red threshold changes, the question of its open card SHALL be
+rewritten without changing the card status; an unchanged text SHALL NOT write.
 When a threshold turns green, only its own card SHALL close. When a threshold
 returns red within the configured recurrence window, the same card SHALL return
 to review with its question restored. A failed board sync SHALL have a distinct

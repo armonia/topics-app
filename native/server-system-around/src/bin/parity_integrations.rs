@@ -349,6 +349,9 @@ impl Triage for Fake {
         self.call(json!(["archive", id]));
         Ok(())
     }
+    fn owner_asked(&self, id: &str) -> Result<bool, String> {
+        Ok(self.input["ownerAsked"].as_array().is_some_and(|l| l.iter().any(|c| c == id)))
+    }
 }
 
 impl FollowModels for Fake {

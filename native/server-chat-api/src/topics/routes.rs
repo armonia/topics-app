@@ -8,7 +8,7 @@ use topics_server_core::js::iso_time;
 
 use super::list::{archived_wanted, get_topics};
 use super::update::{self, clean_initial_message, is_effort_tier};
-use super::{js, projects, ui_state, Answer, Body, Request};
+use super::{js, projects, project_archive, ui_state, Answer, Body, Request};
 use crate::ports::{AdoptedSession, DiffTarget, TopicChangeInputs, TopicsPorts};
 
 const LIMITED_CHAT_PROVIDER: &str = "topics";
@@ -381,21 +381,51 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
     let (Some(path), Some(archived)) = (body["projectPath"].as_str().filter(|p| !p.is_empty()), body["archived"].as_bool()) else {
         return Answer::error(400, "projectPath and archived (boolean) required");
     };
-    let project = Some(path);
+    // «Restore project» reopens what «Archive project» closed, never the chats
+    // that were archived before it: the note says which ones those are.
+    let notes = if archived { Ok(Vec::new()) } else { project_archive::project_archive_notes(ports, path) };
+    let notes = match notes {
+        Ok(notes) => notes,
+        Err(error) => return Answer::error(500, &error),
+    };
+    let noted = (!archived && body["restoreGesture"].as_bool() == Some(true)).then(|| {
+        let mut ids: Vec<String> = notes.iter().flat_map(|n| n["topicIds"].as_array().into_iter().flatten()).map(js::to_string).collect();
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|id| seen.insert(id.clone()));
+        ids
+    });
     // A project with no chats answers 200 with nothing done, so it can be archived.
-    let ids = ports.topic_ids_in_project(path);
+    let by_note = noted.is_some();
+    let ids = noted.unwrap_or_else(|| ports.topic_ids_in_project(path));
     let now = iso_time(ports.now_ms());
-    let mut updated = Vec::new();
+    let (mut updated, mut in_project, mut closing) = (Vec::new(), Vec::new(), Vec::new());
     for id in ids {
         let Some(mut topic) = ports.topic_by_id(&id) else { continue };
         // Bulk archive is not a path around the coordinator invariant.
-        if ports.is_global_orchestrator_topic(&js::to_string(&topic["id"])) || topic["projectPath"].as_str() != project {
+        if ports.is_global_orchestrator_topic(&js::to_string(&topic["id"])) || (!by_note && topic["projectPath"].as_str() != Some(path)) {
             continue;
         }
+        let id = js::to_string(&topic["id"]);
+        in_project.push(id.clone());
+        // Archiving sweeps the already archived too (a process or a tab may
+        // still hang on one), and dates only what it closes.
+        let was = js::truthy(&topic["archived"]);
+        if !archived && !was {
+            continue;
+        }
+        if was != archived {
+            js::set(&mut topic, "updatedAt", Some(json!(now)));
+            if archived {
+                closing.push(id);
+            }
+        }
         js::set(&mut topic, "archived", Some(Value::Bool(archived)));
-        js::set(&mut topic, "updatedAt", Some(json!(now)));
         updated.push(topic);
     }
+    let unpin = (archived && body["unpinContents"].as_bool() == Some(true)).then(|| project_archive::UnpinContents {
+        topic_ids: in_project.clone(),
+        pane_ids: body["unpinPaneIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id| id.starts_with("browser:")).map(str::to_string).collect(),
+    });
     if !archived {
         let checkout = |topic: &Value| {
             let id = topic["worktreeId"].as_str().filter(|w| !w.is_empty())?;
@@ -415,6 +445,19 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
     let unread: Vec<String> = if archived { updated.iter().map(|t| js::to_string(&t["id"])).collect() } else { Vec::new() };
     ports.save_topics_and_unread(&updated, &unread, &now);
     let mut failures = Vec::new();
+    // Before the purge, which already takes tabs and windows away.
+    if archived {
+        let gesture = project_archive::Closing {
+            topic_ids: &closing,
+            window_ids: &in_project,
+            root: body["root"].as_str(),
+            remember: body.get("remember"),
+            unpin: unpin.as_ref(),
+        };
+        if let Err(error) = project_archive::note_project_archive(ports, path, &gesture) {
+            return Answer::error(500, &error);
+        }
+    }
     for topic in &updated {
         let id = js::to_string(&topic["id"]);
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }));
@@ -433,6 +476,15 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
             ports.set_topic_closed(&id, false);
         }
     }
+    // The project's own tabs and pin, after the chats' purge (PROJECT-16).
+    let project = if archived {
+        project_archive::clear_project_from_ui_state(ports, path, unpin.as_ref())
+    } else {
+        project_archive::restore_project_archive(ports, &notes)
+    };
+    if let Err(error) = project {
+        failures.push(json!({ "topicId": path, "error": error }));
+    }
     let count = updated.len();
     if !failures.is_empty() {
         return Answer::status(500, json!({
@@ -441,7 +493,11 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
             "purgeFailures": failures,
         }));
     }
-    Answer::ok(json!({ "ok": true, "count": count, "topics": updated }))
+    let mut answer = json!({ "ok": true, "count": count, "topics": updated });
+    if let Some(remember) = notes.iter().find(|n| n["path"].as_str() == Some(path)).and_then(|n| n.get("remember")) {
+        answer["remember"] = remember.clone();
+    }
+    Answer::ok(answer)
 }
 
 fn links(topic: &Value) -> Vec<Value> {
