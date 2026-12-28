@@ -43,11 +43,11 @@ const openTurn = () => useSignalsStore.setState({ liveStreamTopics: new Set([TOP
 const NONE: WorkCounts = { agents: 0, atWork: 0, commands: 0, servers: 0, waits: [], done: 0, steps: 0, files: 0, questions: 0, questionInView: false, resuming: false, silentMs: 0 };
 let resumed = 0;
 
-function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open = false) {
+function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open = false, inFlow = false) {
   setCloseState(TOPIC, state);
   harness?.unmount();
   harness = mount(createElement(ChatWorkRow, {
-    topicId: TOPIC, counts: { ...NONE, ...counts }, hasContent: !!(counts.steps || counts.agents || counts.files), open, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => { resumed++; },
+    topicId: TOPIC, counts: { ...NONE, ...counts }, hasContent: !!(counts.steps || counts.agents || counts.files), open, inFlow, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => { resumed++; },
   }));
   const { hosts } = harness.last();
   const byId = (id: string) => hosts.find((h) => h.props['data-testid'] === id);
@@ -79,6 +79,10 @@ describe('the row of a chat', () => {
     expect(row.byId('chat-work-silent')).toBeDefined();
     openTurn();
     expect(draw(null, { resuming: true }).says()).toContain('Sta per riprendere');
+  });
+  test('in a chat with no message yet it takes no place, and a goal set there is reachable', () => {
+    expect(draw(null, {}, false, true).byId('chat-work-row')).toBeUndefined();
+    expect(draw(null, { steps: 2 }, false, true).byId('chat-work-toggle')).toBeDefined();
   });
   test('what the person has to do comes before who is at work', () => {
     const row = draw({ phase: 'working', waits: [wait({ kind: 'question' })], handoff: null }, { agents: 6, atWork: 5, questions: 2 });

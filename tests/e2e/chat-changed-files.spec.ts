@@ -156,8 +156,9 @@ test.describe("I file che questa conversazione ha toccato", () => {
     const chip = page.getByTestId("chat-changes-chip");
     await expect(chip).toContainText("Vedi diff");
     await expect.poll(async () => (await chip.boundingBox())?.height).toBe(44);
-    // The row is the whole strip: nothing under it but the box's own border.
-    expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(46);
+    // The row is the whole strip: nothing under it but a border.
+    const [whole, head] = [(await strip.boundingBox())!, (await chip.boundingBox())!];
+    expect(whole.y + whole.height - (head.y + head.height)).toBeLessThanOrEqual(2);
     await chip.click();
     await expect(page.getByTestId("chat-changes-panel")).toBeVisible();
     await context.close();

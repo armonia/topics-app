@@ -1,6 +1,10 @@
 /**
- * THE CHAT'S STRIPS ARE THE END OF THE TRANSCRIPT, AND A COMMAND OF THE STRIP
- * OPENS ITS LIVE LOG IN ITS OWN ROW (chat-strips-in-transcript).
+ * THE CHAT'S STRIPS ARE IN ITS WORK PANEL, WHERE THEY MOVE NO TEXT, AND A
+ * COMMAND OF THE STRIP OPENS ITS LIVE LOG IN ITS OWN ROW.
+ *
+ * Until 28/12 they were the end of the transcript (CHAT-END-01): each one that
+ * came, grew or left had to keep the reader where they were. The same promise is
+ * measured here on the panel beside the text (CHAT-WORK-01).
  *
  * Attilio, 08/10, on the Prince of Persia chat: a row of the live-work strip
  * opened a second log over the strip «instead of using the one the agent
@@ -20,7 +24,7 @@
  * or from a fake CLI turn that calls `run_command` through the bridge's own code
  * (`helpers/fake-claude-command.ts`), so the card is the one a real turn draws.
  *
- * @covers CHAT-END-01 SUBSTRIP-02
+ * @covers CHAT-WORK-01 SUBSTRIP-02
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,9 +39,11 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
-test.use({ video: VIDEO_ON });
+// Wide enough for the panel beside the text, with the project's own column open.
+test.use({ video: VIDEO_ON, viewport: { width: 1800, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
 
 const STAMP = Date.now();
@@ -138,8 +144,8 @@ async function firstInSight(page: Page): Promise<string> {
   return label!;
 }
 
-test("the strips are the end of the transcript: after the last message, out of the composer's block, and a reader at the bottom stays there while they change, one further up does not move", async ({ page, request }) => {
-  test.info().annotations.push({ type: "spec", description: "CHAT-END-01" });
+test("the strips are beside the text, out of the transcript and of the composer's block, and no reader moves while they come and go", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHAT-WORK-01" });
   await chatWithProject(request, "end");
   for (let i = 0; i < 30; i++) {
     await seedMessage(request, {
@@ -153,30 +159,43 @@ test("the strips are the end of the transcript: after the last message, out of t
   await expect(last).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => fromBottom(page), { timeout: 10_000 }).toBeLessThanOrEqual(1);
 
-  // A command starts while the reader is at the bottom: its row is in sight, and the reader still at the bottom.
-  const first = await runCommand(request, "sleep 600", `E2E first ${STAMP}`);
-  await expect(commandRow(page, first)).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => fromBottom(page), { timeout: 2_000 }).toBeLessThanOrEqual(1);
-
-  // Where it is: in the transcript, after its last message, above the composer and on its column; not in the composer's block.
-  const transcript = page.getByTestId("chat-scroll-container").filter({ has: strip(page) });
-  await expect(transcript.getByTestId("chat-end-strips").getByTestId("subagents-strip")).toHaveCount(1);
+  // A command starts while the reader is at the bottom: the row over the composer says so, and no text moves.
   const inputArea = page.getByTestId("chat-input-area").filter({ visible: true });
+  const [restLast, restArea] = [await box(last), await box(inputArea)];
+  const first = await runCommand(request, "sleep 600", `E2E first ${STAMP}`);
+  await expect(page.locator(WORK_LINE)).toContainText("1 comando in corso", { timeout: 20_000 });
+  await still(page);
+  expect(await fromBottom(page)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await box(last)).bottom - restLast.bottom), "the last words stay where they were").toBeLessThanOrEqual(1);
+  expect(await box(inputArea), "and so does the composer's block").toEqual(restArea);
+  // The line rises over the air under the last words, never over the words.
+  const words = await last.getByText("Reply 29.").first().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().bottom;
+  });
+  expect((await box(page.locator(WORK_LINE))).top, "over the air, not over the words").toBeGreaterThanOrEqual(words - 1);
+
+  // Where the strips are: in the panel, beside the text; not in the transcript, not in the composer's block.
+  const panel = await openChatWork(page);
+  await expect(panel).toHaveAttribute("data-testid", "chat-work-panel");
+  await expect(commandRow(page, first)).toBeVisible();
+  await expect(panel.getByTestId("subagents-strip")).toHaveCount(1);
+  await expect(page.getByTestId("chat-scroll-container").getByTestId("subagents-strip")).toHaveCount(0);
   await expect(inputArea.getByTestId("subagents-strip")).toHaveCount(0);
   const stripBox = await box(strip(page));
-  const areaBox = await box(inputArea);
-  expect(stripBox.top).toBeGreaterThanOrEqual((await box(last)).bottom - 1);
-  expect(stripBox.bottom).toBeLessThanOrEqual(areaBox.top + 1);
-  expect(stripBox.left).toBeGreaterThanOrEqual(areaBox.left - 1);
-  expect(stripBox.right).toBeLessThanOrEqual(areaBox.right + 1);
+  expect(stripBox.left, "beside the last message").toBeGreaterThanOrEqual((await box(last)).right - 1);
+  expect(stripBox.left, "and beside the composer").toBeGreaterThanOrEqual((await box(inputArea)).right - 1);
 
-  // The goal arrives: one more strip at the end, the reader still at the bottom and the goal in sight.
+  // The goal arrives: one more strip in the panel, and the reader still at the bottom.
+  const openLast = await box(last);
   const goal = await request.put(`${E2E_BASE}/api/topics/${topicId}/goal`, { data: { content: `E2E goal ${STAMP}: ship the strips` } });
   expect(goal.ok(), "the goal is set").toBe(true);
-  await expect(transcript.getByTestId("chat-end-strips").getByTestId("goal-bar")).toBeVisible({ timeout: 15_000 });
+  await expect(panel.getByTestId("goal-bar")).toBeVisible({ timeout: 15_000 });
   await expect(inputArea.getByTestId("goal-bar")).toHaveCount(0);
-  await expect.poll(() => fromBottom(page), { timeout: 2_000 }).toBeLessThanOrEqual(1);
-  expect((await box(page.getByTestId("goal-bar"))).bottom).toBeLessThanOrEqual(areaBox.top + 1);
+  await still(page);
+  expect(await fromBottom(page)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await box(last)).bottom - openLast.bottom), "the goal moves no text").toBeLessThanOrEqual(1);
 
   // A reader further up: the strips change under them and nothing on screen moves.
   // Up in the middle of the history, not at its top: at scrollTop 0 a shift up
@@ -207,16 +226,18 @@ test("the strips are the end of the transcript: after the last message, out of t
 });
 
 /**
- * Where the transcript is and where `header` is on screen, read in one frame:
- * the log of a command row grows by itself, so two reads could straddle a line.
+ * Where the panel and the transcript are and where `header` is on screen, read
+ * in one frame: the log of a command row grows by itself, so two reads could
+ * straddle a line.
  */
 const place = (header: Locator) => header.evaluate((el) => {
-  const list = el.closest('[data-testid="chat-message-list"]');
+  const panel = el.closest('[data-testid="chat-work-panel"]')?.querySelector(".work-flat");
   const rows = el.closest('[data-testid="subagents-strip"]');
-  if (!list || !rows) throw new Error("the row is not in a transcript's strip");
+  const chat = [...document.querySelectorAll('[data-testid="chat-message-list"]')].find((x) => x.getBoundingClientRect().height > 0);
+  if (!panel || !rows || !chat) throw new Error("the row is not in a chat's work panel");
   return {
-    scrollTop: list.scrollTop,
-    fromBottom: list.scrollHeight - list.scrollTop - list.clientHeight,
+    scrollTop: panel.scrollTop,
+    chat: chat.scrollTop,
     strip: rows.getBoundingClientRect().height,
     header: el.getBoundingClientRect().top,
   };
@@ -237,9 +258,8 @@ const logRoom = (live: Locator, side: "start" | "end") =>
  */
 async function wheelLog(page: Page, live: Locator, side: "start" | "end"): Promise<void> {
   const logBox = await box(live);
-  const view = await box(scroller(page));
-  const composer = await box(page.getByTestId("chat-input-area").filter({ visible: true }));
-  await page.mouse.move((logBox.left + logBox.right) / 2, (Math.max(logBox.top, view.top) + Math.min(logBox.bottom, composer.top)) / 2);
+  const view = await box(page.getByTestId("chat-work-panel"));
+  await page.mouse.move((logBox.left + logBox.right) / 2, (Math.max(logBox.top, view.top) + Math.min(logBox.bottom, view.bottom)) / 2);
   for (let i = 0; i < 40; i++) {
     const room = await logRoom(live, side);
     if (room <= 1) return;
@@ -263,6 +283,7 @@ test("a command's row opens its live log under itself, as the row's own content:
   await chatPage.sendMessage("cmdwatch-start");
   await expect(page.getByText("HOLDING").first()).toBeVisible({ timeout: 30_000 });
   writeFileSync(join(switches, "run"), "");
+  const panel = await openChatWork(page);
   const row = strip(page).locator('[data-testid="live-command-row"]').filter({ hasText: "CMDWATCH-JOB" });
   await expect(row).toHaveCount(1, { timeout: 15_000 });
   await expect(page.getByText("STARTED").first()).toBeVisible({ timeout: 30_000 });
@@ -282,12 +303,10 @@ test("a command's row opens its live log under itself, as the row's own content:
   expect(!out || out.y + out.height < sc.top + 40, "the card is out of sight before the click").toBe(true);
 
   // The click opens the log UNDER its row («it opens above, not below», 08/10), with the tail the
-  // card shows, moving. The reader at the bottom stays there: the transcript moves up by the log's room
-  // and nothing else, so the log comes into sight above the composer with its row right on top of it.
+  // card shows, moving. The row stays under the pointer, and neither the panel nor the chat scrolls.
   const header = row.getByRole("button").first();
   const log = row.getByTestId("live-command-log");
   const live = row.getByTestId("shell-live-output");
-  const inputArea = page.getByTestId("chat-input-area").filter({ visible: true });
   await still(page);
   const before = await place(header);
   await header.click();
@@ -300,12 +319,11 @@ test("a command's row opens its live log under itself, as the row's own content:
   expect(await header.getAttribute("aria-controls"), "the row's button names the log it opens").toBe(await log.getAttribute("id"));
   const headerBox = await box(header);
   expect((await box(log)).top, "the log is under its row").toBeGreaterThanOrEqual(headerBox.bottom - 1);
-  expect(headerBox.top, "the row clicked is in sight").toBeGreaterThanOrEqual((await box(scroller(page))).top - 1);
-  expect((await box(log)).bottom, "its log is in sight, above the composer").toBeLessThanOrEqual((await box(inputArea)).top + 1);
-  expect(after.fromBottom, "the reader at the bottom stays there").toBeLessThanOrEqual(1);
+  expect((await box(log)).top, "its log is in sight").toBeLessThan((await box(panel)).bottom);
   expect(after.strip - before.strip, "the log took room in the strip").toBeGreaterThan(40);
-  expect(Math.abs(after.scrollTop - before.scrollTop - (after.strip - before.strip)), "the transcript moved by the log's room and nothing else").toBeLessThanOrEqual(1);
-  expect(Math.abs(before.header - after.header - (after.strip - before.strip)), "the row went up by the log under it").toBeLessThanOrEqual(1);
+  expect(Math.abs(after.header - before.header), "the row stays under the pointer").toBeLessThanOrEqual(1);
+  expect(Math.abs(after.scrollTop - before.scrollTop), "the panel does not scroll").toBeLessThanOrEqual(1);
+  expect(Math.abs(after.chat - before.chat), "nor does the chat").toBeLessThanOrEqual(1);
   // The row's own content, not a terminal of its own («it looks like a terminal»): no box of its own, on the
   // open row's surface, indented under the row's name.
   expect(await surface(live), "the log has no box of its own").toBe(CLEAR);
@@ -383,40 +401,28 @@ test("a command's row opens its live log under itself, as the row's own content:
     else await expect(log).toHaveCount(0);
     await still(page);
   };
-  // A reader at the bottom: the same bottom, the row at the same height, no room left under the strip.
   const p0 = await place(header);
   await toggle(true);
   await toggle(false);
   const p1 = await place(header);
-  expect(Math.abs(p1.scrollTop - p0.scrollTop), "the view is back where it was").toBeLessThanOrEqual(1);
+  expect(Math.abs(p1.scrollTop - p0.scrollTop), "the panel is back where it was").toBeLessThanOrEqual(1);
   expect(Math.abs(p1.header - p0.header), "the row is back at its height").toBeLessThanOrEqual(1);
-  expect(p1.fromBottom, "at the bottom").toBeLessThanOrEqual(1);
+  expect(Math.abs(p1.strip - p0.strip), "with no room left under it").toBeLessThanOrEqual(1);
   expect(await surface(row), "shut, the row has no surface of its own").toBe(CLEAR);
-  // A reader who went up the chat with the log open: shutting it lets the end come down instead of
-  // keeping empty room under the strip, and the view is back at the bottom the log was opened from.
-  await toggle(true);
+  // A reader further up the chat: opening and shutting the log beside it moves neither the row nor the chat.
   const view = await box(scroller(page));
   await page.mouse.move((view.left + view.right) / 2, view.top + 60);
   await page.mouse.wheel(0, -100);
   await still(page);
   expect(await fromBottom(page), "the reader went up").toBeGreaterThan(4);
-  await toggle(false);
-  const p2 = await place(header);
-  expect(Math.abs(p2.scrollTop - p0.scrollTop), "the view is back at the bottom the log was opened from").toBeLessThanOrEqual(1);
-  expect(p2.fromBottom).toBeLessThanOrEqual(1);
-  // A reader further up: the row stays where it is, open and shut, and so does the view.
-  await page.mouse.move((view.left + view.right) / 2, view.top + 60);
-  await page.mouse.wheel(0, -100);
-  await still(page);
   const q0 = await place(header);
-  expect(q0.fromBottom, "the reader is above the end").toBeGreaterThan(4);
-  await toggle(true);
-  expect(Math.abs((await place(header)).header - q0.header), "the row stays where it was").toBeLessThanOrEqual(1);
-  expect((await box(log)).top, "its log under it").toBeGreaterThanOrEqual((await box(header)).bottom - 1);
-  await toggle(false);
-  const q1 = await place(header);
-  expect(Math.abs(q1.header - q0.header), "shut, the row is where it was").toBeLessThanOrEqual(1);
-  expect(Math.abs(q1.scrollTop - q0.scrollTop), "and so is the view").toBeLessThanOrEqual(1);
+  for (const open of [true, false]) {
+    await toggle(open);
+    const q = await place(header);
+    expect(Math.abs(q.header - q0.header), "the row stays where it was").toBeLessThanOrEqual(1);
+    expect(Math.abs(q.chat - q0.chat), "and so does the chat").toBeLessThanOrEqual(1);
+  }
+  await page.mouse.move((view.left + view.right) / 2, view.top + 60);
   for (let i = 0; i < 6 && (await fromBottom(page)) > 1; i++) {
     await page.mouse.wheel(0, 300);
     await still(page);

@@ -93,7 +93,7 @@ const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
  * the text.
  */
 const PLACE = 'yields-to-keyboard relative mx-2 h-2 coarse:h-3';
-/** Under a plan to approve there is no air to rise over: the row takes its height. */
+/** Under a plan to approve, or a greeting, there is no air to rise over: the row takes its height. */
 const IN_FLOW = 'yields-to-keyboard relative mx-2 mb-1 h-8 coarse:h-11';
 /** Something to open and nothing to say: the way in alone, with no row drawn around it. */
 const QUIET: { tone?: StatusTone; ground: string } = { ground: 'border-transparent' };
@@ -136,6 +136,7 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
   const drawn = !!said || hasContent;
   const place = useRowRise(drawn);
   // Nothing to say and nothing to open: nothing is drawn.
+  if (!drawn && inFlow) return null;
   if (!drawn) return <div ref={place} data-testid="chat-work-row" data-empty="" aria-hidden="true" className={PLACE} />;
   const look = standing ? LOOK[standing.kind] : said ? LOOK.onItsOwn : QUIET;
   const Icon = look.tone && STATUS_ICON[look.tone];

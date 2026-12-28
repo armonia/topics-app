@@ -111,7 +111,10 @@ test.describe("a Monitor in the chat", () => {
       await expect(ended).toContainText("MONWATCH-JOB");
       await expect(ended).toContainText("EVT-LAST build done");
       await expect(banner).toHaveCount(2);
-      await expect(line).toHaveCount(0, { timeout: 20_000 });
+      // The panel this test opened stays, empty, with the way to close it: nothing is said to be going.
+      await expect(monitor).toHaveCount(0, { timeout: 20_000 });
+      await expect(line.locator("[data-loader-state]")).toHaveCount(0);
+      await expect(line).not.toContainText("MONWATCH-JOB");
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
     }
