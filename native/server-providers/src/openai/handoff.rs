@@ -158,7 +158,7 @@ pub fn handoff_from_store(source: &dyn HandoffSource, session_key: &str, budget_
     let mut budget = target;
     let mut written = String::new();
     for _ in 0..MAX_FIT_ROUNDS {
-        let cut = source.compact_to_budget(&turns, budget);
+        let cut = source.compact_to_budget(session_key, &turns, budget);
         let shortened = cut.messages.iter().any(|m| {
             m["content"].as_array().is_some_and(|c| c.iter().any(|b| str_of(b, "type") == Some("tool_result") && result_text(b.get("content")) == marker))
         });

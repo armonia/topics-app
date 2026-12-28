@@ -19,6 +19,7 @@ pub mod merge_queue_graphql;
 pub mod node_delivery_meter;
 pub mod node_delivery_proof;
 pub mod person_ok_land;
+pub mod queue_red_hold;
 pub mod same_red_redelivery;
 mod slots;
 mod text;

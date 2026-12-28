@@ -17,6 +17,7 @@
  * Also owns the `open-all-boards` custom event listener.
  */
 
+import { openPopoverCount } from '../lib/popoverRegistry';
 import { stepPrompt } from '../state/promptStep';
 import { go } from '../state/navTrail';
 import { openNewTab } from '../lib/openNewTab';
@@ -682,6 +683,9 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         // first, and would stop the turn of the chat behind it.
         if (e.target instanceof Element && e.target.closest('[data-rename-field]')) return;
         const m = modalsRef.current;
+        // A panel open inside ⌘K (the project, the models) takes this Escape: it
+        // listens after us, and closing the field here lost what was written.
+        if ((m.showSearch || m.showFileSearch !== false) && openPopoverCount() > 0) return;
         if (m.showFileSearch !== false) { setShowFileSearch(false); e.preventDefault(); return; }
         if (m.showShortcuts) { setShowShortcuts(false); e.preventDefault(); return; }
         if (m.showSearch) { setShowSearch(false); e.preventDefault(); return; }

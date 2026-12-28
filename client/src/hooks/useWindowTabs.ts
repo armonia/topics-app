@@ -8,10 +8,11 @@ import type { Topic } from '../types';
 import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
+import { flushPaneStoreNow } from '../state/pane/middleware';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
-import { asStray, findProjectPane, isStrayProjectPane } from '../lib/projectPanes';
+import { askInFront, asStray, findProjectPane, isProjectTabOut, isStrayProjectPane, paneIdInProject } from '../lib/projectPanes';
 import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
 import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersistence';
 import { DND_TYPES } from '../lib/dndTypes';
@@ -117,8 +118,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
     if (!isLiveSpaceId(spaceId, s.spaces)) return;
     const { topicsRef, opensAsProjectPane, openTopic } = latest.current;
     const members = membersOf(spaceId);
-    const toProject = members.filter((id) => opensAsProjectPane(topicsRef.current[id]));
-    const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => projectRootOf(p.projectPath));
+    // A tab of a project stays in the store until its project takes it.
+    const toProject = members.filter((id) => !isProjectTabOut(s.panes[id]) && opensAsProjectPane(topicsRef.current[id]));
+    const strays = members.map((id) => s.panes[id]).filter(isProjectTabOut).map((p) => projectRootOf(p.projectPath));
     s.dispatch({ type: 'SPACE_DELETE', payload: { id: spaceId } });
     clearPanelGridStorage(spaceId);
     openHome(strays);
@@ -259,30 +261,42 @@ export function useWindowTabs(args: WindowTabsArgs) {
   }, [isDetached, holderOf, latest, tearOff, projectOf, canLandOn]);
 
   // ── Asked by another window, through the shell ────────────────────────────
+  // Tabs handed to this window before it has read the chats: taken for loose
+  // ones, a project's chat would lose its project and be drawn twice.
+  const early = useRef<ShowPaneDetail[]>([]);
+  useEffect(() => {
+    if (!ready) return;
+    for (const detail of early.current.splice(0)) window.dispatchEvent(new CustomEvent(SHOW_PANE_EVENT, { detail }));
+  }, [ready]);
   useEffect(() => {
     if (!isTauri) return;
     const onShow = (e: Event) => {
       const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
-      const { topicsRef, opensAsProjectPane, openTopic, showHere } = latest.current;
+      const { topicsRef, opensAsProjectPane, openTopic, showHere, ready: read } = latest.current;
       const s = usePaneStore.getState();
+      if (adopt && !read) { early.current.push({ paneId, adopt, pane }); return; }
       if (adopt) {
         const own = spaceWindowId();
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {
           if (!isWindowSpace(own)) {
-            releaseStray(paneId);
-            openTopic(paneId);
-            return;
-          }
-          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
+            if (!isProjectTabOut(s.panes[paneId])) { openTopic(paneId); return; }
+          } else if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
         }
         if (pane && !s.panes[paneId]) {
           s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
         } else {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
+        // At once: the window that asked is saving too, and its copy would
+        // undo a move still waiting for the debounce.
+        void flushPaneStoreNow();
         const stray = usePaneStore.getState().panes[paneId];
-        if (!isWindowSpace(own) && isStrayProjectPane(stray)) { openHome([projectRootOf(stray.projectPath)]); return; }
+        if (!isWindowSpace(own) && isProjectTabOut(stray)) {
+          askInFront(paneIdInProject(stray));
+          openHome([projectRootOf(stray.projectPath)]);
+          return;
+        }
       }
       showHere(paneId);
     };

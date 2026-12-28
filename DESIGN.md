@@ -136,6 +136,11 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
 
+**Le scelte di ⌘K e della nuova tab** sono una riga sola, alta come una tab (34, 44 col dito):
+icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la scorciatoia. Icone e
+nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
+stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
+
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 
@@ -447,3 +452,11 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
 - 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
   uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.
+- 27/12 «secondo me non è ancora al top ui ux e ben impaginata, e inoltre ha il bug dell'outline, che
+  anche possiamo studiare e valutare sugli input se e come farlo» (⌘K) → una forma sola per ogni
+  scelta, su un asse solo, senza riquadri.
+- 27/12 «quando mi dice "crea chat con.." nel cmd k e n potrebbe esserci selettore direttamente anche
+  lì» → dove una riga dice con chi si apre una chat, lì si cambia, senza passare dalla chat.
+- 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
+  ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
+  comunque, senza di lei (TOPIC-LISTED-02).

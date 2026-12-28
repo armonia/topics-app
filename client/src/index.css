@@ -39,6 +39,11 @@
  * affordance touch → isTouch. */
 @custom-variant coarse (@media (any-pointer: coarse));
 
+/* `any-hover:`: something here can pass over without pressing, so there are keys
+   beside it too (a Mac, a PC, a tablet with its keyboard). For what only a
+   keyboard reads: the captions of the keys. */
+@custom-variant any-hover (@media (any-hover: hover));
+
 @utility scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -1327,7 +1332,8 @@ html {
   .sidebar-float-bottom > .sidebar-float-ground {
     top: 0;
     bottom: var(--sidebar-float-inset);
-    background-image: linear-gradient(to top, var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
+    /* Solid in the band under the home indicator: nothing is written there, so a row passing behind read as a stain. */
+    background-image: linear-gradient(to top, rgb(from var(--chrome-bg) r g b) calc(var(--sab, 0px) * 0.6), var(--sidebar-veil) var(--sab, 0px), var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
   }
   /* No slivers of rows past the shapes, over the header or under the foot. Menus are portaled, so not cut. */
   .sidebar-float-list { clip-path: inset(var(--sidebar-head-inset) 0 var(--sidebar-float-inset)); }
@@ -4770,6 +4776,36 @@ html.native-frost [role="region"][aria-label$=" panel"] > .bg-surface {
 .cursor-col-resize.is-resizing::after,
 .cursor-row-resize.is-resizing::after {
   opacity: 1;
+}
+
+/* THE MARK OF AN EDGE A FINGER CAN MOVE (`EdgeGripMark`). The bar above answers a hover, and a finger has none:
+ * the edges looked like nothing and did nothing under it. Only where the pointer is a finger: on the desktop a
+ * line at rest was turned down, and stays away. Blue while it is held, as the bar is. */
+.edge-grip-mark { display: none; }
+@media (pointer: coarse) {
+  .edge-grip-mark {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+    border-radius: 9999px;
+    background: var(--text-muted);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity var(--motion-fast), background-color var(--motion-fast);
+  }
+  .edge-grip-mark[data-axis='y'] { width: 40px; height: 4px; }
+  [data-held] > .edge-grip-mark,
+  .is-resizing > .edge-grip-mark { background: var(--primary); opacity: 1; }
+}
+
+/* The way back into a hidden browser window floats over the transcript (`TopicBrowserReopen`): under a finger the
+ * rows stop before it. With a mouse nothing moves. */
+@media (pointer: coarse) {
+  [data-chat-topic-id]:has(> [data-browser-reopen]) { --chat-gutter-end: 48px; }
 }
 
 /* ─── Floating splits (experimental, desktop-only) ──────────────────────────

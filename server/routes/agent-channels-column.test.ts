@@ -29,14 +29,17 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-async function get(route: string) {
+const router = () => {
   const ctx = {
     json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
     db: new Database(":memory:"), requestIdentity: () => null, projectStore: { list: () => projects },
   };
-  const router = createAgentChannelsRouter(ctx as never, () => path, { health: async () => health, agentName: (id) => id.toUpperCase() });
+  return createAgentChannelsRouter(ctx as never, () => path, { health: async () => health, agentName: (id) => id.toUpperCase() });
+};
+/** `served`: the same server asked twice, with what it remembers. A new one otherwise. */
+async function get(route: string, served = router()) {
   const url = new URL(`http://x/api/agent-channels/${route}`);
-  const res = (await router(new Request(url), url, url.pathname, "GET"))!;
+  const res = (await served(new Request(url), url, url.pathname, "GET"))!;
   return { status: res.status, body: await res.json() };
 }
 
@@ -46,6 +49,16 @@ test("a row per linked channel, with who is answering; one nobody wrote in is th
     { projectPath: "/w/site", chat: "7", service: "discord", name: "#lancio", last: 5000, state: "working", arrivals: [5000], down: false, why: null },
     { projectPath: "/w/site", chat: "9", service: "", name: null, last: 0, state: null, arrivals: [], down: false, why: null },
   ]);
+});
+
+test("a channel nobody had written in has its name at the next reading, not a minute later", async () => {
+  const served = router();
+  const names = async () => (await get("column", served)).body.rows.map((r: { name: string | null }) => r.name);
+  expect(await names()).toEqual(["#lancio", null]);
+  const db = new Database(path);
+  db.run(`INSERT INTO turns VALUES (2, 'discord', '9', '', 'group', 'eccoci', 'done', 6000, '{"chat_title":"#clienti"}')`);
+  db.close();
+  expect(await names()).toEqual(["#lancio", "#clienti"]);
 });
 
 test("no channel under any project: nothing, and the service is not even asked", async () => {

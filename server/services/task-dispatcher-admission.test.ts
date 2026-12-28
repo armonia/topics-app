@@ -292,7 +292,7 @@ describe("the exemption and the floor", () => {
 
   it("card 10469e3e: the preview says blockedBy frozen while the tick holds the queue for the frozen checks", async () => {
     let frozen = 1;
-    setActiveBudgetGovernor({ frozenCount: () => frozen } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => frozen } as unknown as BudgetGovernor);
     try {
       const h = harness({ agentCostSamples: () => [1] });
       h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.5 });
@@ -303,7 +303,7 @@ describe("the exemption and the floor", () => {
   });
 
   it("card 10469e3e: a frozen hold does not log \"the first starts anyway\" and the preview is not exempt", async () => {
-    setActiveBudgetGovernor({ frozenCount: () => 1 } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => 1 } as unknown as BudgetGovernor);
     try {
       const h = harness({ agentCostSamples: () => [1] });
       h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.5 });
@@ -319,7 +319,7 @@ describe("the exemption and the floor", () => {
 
   it("card 10469e3e: the queue log tells the truth across CPU hold, frozen hold and release", async () => {
     let frozen = 0;
-    setActiveBudgetGovernor({ frozenCount: () => frozen } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => frozen } as unknown as BudgetGovernor);
     try {
       const h = harness({ agentCostSamples: () => [1] });
       h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.5 });
@@ -351,7 +351,7 @@ describe("the exemption and the floor", () => {
 
   it("card 10469e3e: room freed by a freeze goes to the frozen checks first, not to a new agent", async () => {
     let frozen = 1;
-    setActiveBudgetGovernor({ frozenCount: () => frozen } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => frozen } as unknown as BudgetGovernor);
     try {
       const h = harness({ agentCostSamples: () => [1] });
       h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.5 });

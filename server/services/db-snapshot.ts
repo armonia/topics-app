@@ -123,6 +123,13 @@ export function restoreDb(db: Database, snap: DbSnapshot, opts: RestoreOptions =
     db.transaction(() => {
       opts.beforeDelete?.(db);
 
+      // The snapshot already holds what the triggers derived: left in place they
+      // would write it a second time. Recreated below; a rollback restores them.
+      const triggers = db
+        .query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+        .all() as Array<{ name: string; sql: string }>;
+      for (const trigger of triggers) db.run(`DROP TRIGGER "${trigger.name}"`);
+
       // Prima si svuota TUTTO, poi si riscrive: un `DELETE` tabella-per-tabella
       // intercalato agli `INSERT` reintrodurrebbe dipendenze appena cancellate.
       for (const name of present) db.run(`DELETE FROM "${name}"`);
@@ -140,6 +147,7 @@ export function restoreDb(db: Database, snap: DbSnapshot, opts: RestoreOptions =
         }
       }
 
+      for (const trigger of triggers) db.run(trigger.sql);
       opts.afterInsert?.(db);
     }).immediate();
   } finally {

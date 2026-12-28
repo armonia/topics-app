@@ -10,7 +10,7 @@ use topics_server_core::rusqlite::params;
 use super::merge_note::merged_into_note;
 use super::path::{record_path_event, PathEvent};
 use super::text::{js_trim, utf16_prefix};
-use super::{full, get, int_of, is_null, str_of, RecordError, Records};
+use super::{full, get, int_of, is_null, rows, str_of, RecordError, Records};
 use crate::api::LandingState;
 use crate::ports::{BoardWrite, NewComment, StatusEvent, DEPLOY_ACTION_LABEL, STAGE_CI};
 
@@ -209,12 +209,14 @@ impl Records<'_> {
         // Whoever the survivor itself waits for keeps its pointer: moved, it would close a ring.
         let mut except = vec![into.to_string()];
         let mut seen = HashSet::from([into.to_string()]);
-        let mut next = full(&winner, "blocked_by_task_id").map(str::to_string);
-        for _ in 0..100 {
-            let Some(blocker) = next else { break };
-            next = self.row(&blocker)?.and_then(|r| full(&r, "blocked_by_task_id").map(str::to_string));
-            if seen.insert(blocker.clone()) {
-                except.push(blocker);
+        let mut queue = vec![into.to_string()];
+        while let Some(at) = queue.pop() {
+            for row in rows(self.db, "SELECT blocker_id AS b FROM task_dependencies WHERE task_id = ?", [&at])? {
+                let Some(blocker) = full(&row, "b").map(str::to_string) else { continue };
+                if seen.insert(blocker.clone()) {
+                    except.push(blocker.clone());
+                    queue.push(blocker);
+                }
             }
         }
 

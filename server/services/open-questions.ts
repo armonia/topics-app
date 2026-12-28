@@ -18,22 +18,33 @@ export type OpenQuestionOption = OpenQuestion["options"][number];
 const MAX_OPTIONS = 6;
 const MAX_QUESTION_CHARS = 600;
 
-type QuestionBody = Pick<OpenQuestion, "class" | "options" | "images">;
+/** `declared`: the server pinned it from a report (OPENQ-14) and may withdraw it. */
+type QuestionBody = Pick<OpenQuestion, "class" | "options" | "images"> & { declared?: boolean };
 
 /**
- * `options_json` holds `{ class, images, options }`. Rows written before the
- * class are a plain option list, or `{ images, options }`, and still read.
+ * `options_json` holds `{ class, images, declared, options }`. Rows written before
+ * the class are a plain option list, or `{ images, options }`, and still read.
  */
-function encodeBody({ class: askClass, images, options }: QuestionBody): string {
-  if (!askClass && !images?.length) return JSON.stringify(options);
-  return JSON.stringify({ ...(askClass ? { class: askClass } : {}), ...(images?.length ? { images } : {}), options });
+function encodeBody({ class: askClass, images, options, declared }: QuestionBody): string {
+  if (!askClass && !images?.length && !declared) return JSON.stringify(options);
+  return JSON.stringify({
+    ...(askClass ? { class: askClass } : {}),
+    ...(images?.length ? { images } : {}),
+    ...(declared ? { declared: true } : {}),
+    options,
+  });
 }
 
 function decodeBody(json: string): QuestionBody {
   try {
     const body = JSON.parse(json) as OpenQuestionOption[] | QuestionBody;
     if (Array.isArray(body)) return { options: body };
-    return { class: parsePersonAskClass(body.class) ?? undefined, images: cleanImageRefs(body.images), options: body.options ?? [] };
+    return {
+      class: parsePersonAskClass(body.class) ?? undefined,
+      images: cleanImageRefs(body.images),
+      declared: body.declared === true,
+      options: body.options ?? [],
+    };
   } catch {
     return { options: [] }; // a bad row shows no options
   }
@@ -88,6 +99,40 @@ export function listAllOpenQuestions(db: Database): OpenQuestion[] {
   return rows.map(mapRow);
 }
 
+/** The open questions the server pinned from a report, oldest first. */
+export function listDeclaredQuestions(db: Database, topicId: string): OpenQuestion[] {
+  const rows = db
+    .prepare("SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open' ORDER BY created_at ASC, rowid ASC")
+    .all(topicId) as Record<string, unknown>[];
+  return rows.filter((r) => decodeBody(String(r.options_json)).declared).map(mapRow);
+}
+
+/** How long a question has been waiting, in the agent's words. */
+function formatAge(createdAt: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(createdAt)) / 60_000);
+  if (!(minutes >= 1)) return "open for less than a minute";
+  if (minutes < 60) return `open for ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `open for ${hours} h` : `open for ${Math.floor(hours / 24)} days`;
+}
+
+/** What the agent reads on every turn about its unanswered questions (OPENQ-15). */
+export function openQuestionsContextContent(questions: OpenQuestion[], now = Date.now()): string | null {
+  if (questions.length === 0) return null;
+  const lines = ["Questions you pinned above the chat that the person has not answered yet:", ""];
+  for (const q of questions) {
+    lines.push(`- id ${q.id} (${formatAge(q.createdAt, now)}): ${q.question}`);
+    const pick = q.options.find((o) => o.recommended);
+    if (pick) lines.push(`  Your recommended option: ${pick.label}`);
+  }
+  lines.push(
+    "",
+    "If a question is overtaken, or you are already doing its recommended option, withdraw it now with withdraw_open_question(id): a question left open asks the person to decide something already decided.",
+    "If the answer is still needed, leave it pinned and do not ask it again.",
+  );
+  return lines.join("\n");
+}
+
 export function askOpenQuestion(
   db: Database,
   input: { topicId: string; question: string } & QuestionBody,
@@ -99,7 +144,9 @@ export function askOpenQuestion(
   const same = listOpenQuestions(db, input.topicId).find((q) => q.question === question);
   if (same) {
     // Without pictures only the class moves: options and pictures already there stay.
-    const body = questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class };
+    // A question the server had pinned from a report becomes the agent's, options and all.
+    const wasDeclared = listDeclaredQuestions(db, input.topicId).some((q) => q.id === same.id);
+    const body = wasDeclared || questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class };
     db.prepare("UPDATE open_questions SET options_json = ? WHERE id = ?").run(encodeBody(body), same.id);
     return read(same.id);
   }
