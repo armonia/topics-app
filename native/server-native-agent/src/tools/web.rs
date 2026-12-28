@@ -112,7 +112,7 @@ async fn exchange(url: reqwest::Url, cap: f64, on_output: Option<&OnOutput>) -> 
             chunk = stream.next() => match chunk {
                 Some(Ok(chunk)) => {
                     bytes.extend_from_slice(&chunk);
-                    note.say(received_line(bytes.len()));
+                    note.say(received_line(bytes.len()), on_output);
                 }
                 Some(Err(e)) => return failed(e),
                 None => break,
