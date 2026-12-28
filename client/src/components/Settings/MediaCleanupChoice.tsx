@@ -1,6 +1,8 @@
 import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
+import { usePageRows } from '../Shared/rowLook';
+import { SettingLine } from '../../ui/settings/SettingList';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '@/ui/primitives/Button';
 import { TextField } from '@/ui/primitives/Field';
@@ -25,6 +27,7 @@ const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.rou
  */
 export function MediaCleanupChoice() {
   const tr = useT();
+  const page = usePageRows();
   const [state, setState] = useState<CleanupState | null>(null);
   const pendingId = useId();
   const load = useCallback(() => apiFetch('/api/media-cleanup')
@@ -41,27 +44,34 @@ export function MediaCleanupChoice() {
   };
   const run = () => { void apiFetch('/api/media-cleanup', { method: 'POST' }).then(load).catch(() => undefined); };
   if (!state) return null;
-  const days = (key: 'proofDays' | 'videoDays', label: string) => (
-    <label className="flex items-center justify-between gap-2 text-mini text-app-text-secondary">
+  const field = (key: 'proofDays' | 'videoDays', label: string) => (
+    <TextField
+      type="number" size="sm" ariaLabel={`${label} (${tr('settings.mediaCleanup.days')})`} testId={`media-cleanup-${key}`} className="w-20"
+      value={String(state.rule[key])}
+      onChange={(v) => { const n = Number(v); if (n >= 1 && n <= 3650) save({ [key]: n }); }}
+    />
+  );
+  const days = (key: 'proofDays' | 'videoDays', label: string) => page ? (
+    <SettingLine key={key} label={label} control={<span className="flex items-center gap-2 text-compact text-app-text-secondary">{field(key, label)}{tr('settings.mediaCleanup.days')}</span>} />
+  ) : (
+    <label key={key} className="flex items-center justify-between gap-2 text-mini text-app-text-secondary">
       {label}
-      <TextField
-        type="number" size="sm" ariaLabel={label} testId={`media-cleanup-${key}`} className="w-20"
-        value={String(state.rule[key])}
-        onChange={(v) => { const n = Number(v); if (n >= 1 && n <= 3650) save({ [key]: n }); }}
-      />
+      <span className="flex items-center gap-1.5">{field(key, label)}{tr('settings.mediaCleanup.days')}</span>
     </label>
   );
+  const ages = state.rule.enabled && [days('proofDays', tr('settings.mediaCleanup.proofs')), days('videoDays', tr('settings.mediaCleanup.videos'))];
   return (
-    <div className="border-t border-app-border pt-2" data-testid="media-cleanup">
+    <div className={page ? 'divide-y divide-app-border' : 'border-t border-app-border pt-2'} data-testid="media-cleanup">
       <ToggleRow
+        setting="mediaCleanup"
         label={tr('settings.mediaCleanup.label')}
         description={tr('settings.mediaCleanup.blurb')}
         value={state.rule.enabled}
         onChange={(v) => save({ enabled: v })}
       />
-      <div className="mt-1 flex flex-col gap-1">
-        {days('proofDays', tr('settings.mediaCleanup.proofDays'))}
-        {days('videoDays', tr('settings.mediaCleanup.videoDays'))}
+      {page && ages}
+      {state.rule.enabled && <div className={`flex flex-col gap-1 ${page ? 'px-3.5 py-3' : 'mt-1'}`}>
+        {!page && ages}
         <p id={pendingId} data-testid="media-cleanup-pending" className="text-mini text-app-text-secondary">
           {tr('settings.mediaCleanup.pending', { n: String(state.pendingCount), size: mb(state.pendingBytes) })}
         </p>
@@ -88,12 +98,10 @@ export function MediaCleanupChoice() {
             {tr('settings.mediaCleanup.last', { n: String(state.lastRun.count), size: mb(state.lastRun.freedBytes) })}
           </p>
         )}
-        {state.rule.enabled && (
-          <div data-testid="media-cleanup-run" className="self-start">
-            <Button size="sm" onClick={run}>{tr('settings.mediaCleanup.run')}</Button>
-          </div>
-        )}
-      </div>
+        <div data-testid="media-cleanup-run" className="self-start">
+          <Button size="sm" onClick={run}>{tr('settings.mediaCleanup.run')}</Button>
+        </div>
+      </div>}
     </div>
   );
 }
