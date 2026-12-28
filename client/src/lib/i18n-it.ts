@@ -1298,8 +1298,6 @@ const IT: Dict = {
   //    Con due lingue che pluralizzano allo stesso modo, un plurale a regole
   //    (Intl.PluralRules, categorie `few`/`many`) sarebbe macchinario per una
   //    distinzione che qui è un `=== 1`.
-  'board.task.checks.running': 'Checks pre-review in corso…',
-  'board.task.checks.runningProgress': 'Checks pre-review {done}/{total}',
   'board.task.checks.numbered': 'check {n}',
   'board.task.checks.pass': 'Checks verdi',
   'board.task.checks.fail': 'Checks ROSSI',

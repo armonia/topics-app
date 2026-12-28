@@ -5,6 +5,7 @@ import { Spinner } from '../Shared/Spinner';
 import { type BoardTask, NOT_MEASURED_EXIT, type CheckRun } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { CheckStepList } from './CheckStepList';
+import '../../lib/i18n-live-words';
 import { X, Check, CircleHelp } from 'lucide-react';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 

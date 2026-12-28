@@ -10,7 +10,8 @@ load), each but the first with the time it began. Over: `pass`, `fail`, `unknown
   ends, and only when it changes. `done` counts the checks that are over.
 - The rows waited on GitHub SHALL read `running` from the moment the wait starts:
   GitHub gives their outcome together, so they change together.
-- The drawer SHALL show the list at its top (`task-checks-live`) whatever the
+- The drawer SHALL show the list under the title (`task-checks-live`), headed
+  «Controlli prima della revisione, 2 di 3», in the place of the checks chip, whatever the
   status of the card: the round runs while the card is still in progress. Every
   row is there from the start, so a check that starts does not push down what is
   under the list; the card on the board SHALL name the check under way.

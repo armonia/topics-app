@@ -1,5 +1,5 @@
 import { useT } from '../../hooks/useT';
-import { formatDurationMs } from './toolGrouping';
+import { formatTurnElapsed } from '../../state/turnClock';
 import { formatTimeLeft, sleepLeftMs, type ShellPhase } from './silentShell';
 import { useElapsedMs } from './useElapsedMs';
 import '../../lib/i18n-live-words';
@@ -28,7 +28,7 @@ export function SilentShellStatus({ phase, since, command }: { phase: ShellPhase
   const left = running && since !== undefined ? sleepLeftMs(command, ms) : undefined;
   return (
     <div data-testid="shell-silent-status" data-phase={phase} className="mt-1 text-mini text-app-text-muted tabular-nums">
-      {since !== undefined && ms >= 1000 ? tr(timed, { elapsed: formatDurationMs(ms) }) : tr(untimed)}
+      {since !== undefined && ms >= 1000 ? tr(timed, { elapsed: formatTurnElapsed(ms) }) : tr(untimed)}
       {left !== undefined && (
         <span data-testid="shell-sleep-countdown">{tr('tool.shell.sleepLeft', { left: formatTimeLeft(left) })}</span>
       )}
