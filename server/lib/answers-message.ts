@@ -28,10 +28,10 @@ export function answersPersonsMessage(db: Pick<Database, "query">, sessionKey: s
     const parent = parentOf.get(below, sessionKey) as { id: string; role: string; machine: number; blocks: unknown } | undefined | null;
     if (!parent) return false;
     if (parent.role === "user") return !parent.machine && !compactionCarriedOut(db, sessionKey, parent.id);
-    // A cut answer the sweep already sent the same message again for.
+    // A cut answer the sweep already sent the same message again for, or a notice under one.
     let blocks: ContentBlock[] | null = null;
     try { blocks = JSON.parse(decodeCol(parent.blocks) ?? "null") as ContentBlock[] | null; } catch { return false; }
-    if (!blocks?.some((b) => b.kind === "ripreso")) return false;
+    if (!blocks?.some((b) => b.kind === "ripreso") && !(blocks?.length && blocks.every((b) => b.kind === "background-notice"))) return false;
     below = parent.id;
   }
   return false;
@@ -43,4 +43,9 @@ export function compactionCarriedOut(db: Pick<Database, "query">, sessionKey: st
   return !!db.query(
     `SELECT 1 FROM compaction_markers WHERE session_key = ? AND after_message_id = ? AND trigger = 'manual' LIMIT 1`,
   ).get(sessionKey, messageId);
+}
+
+/** The row carries the machine's mark: its words are not a person's. */
+export function machineRow(db: Pick<Database, "query">, messageId: string): boolean {
+  return !!(db.query(`SELECT ${MACHINE_ROW_SQL} AS machine FROM messages WHERE id = ?`).get(messageId) as { machine: number } | null)?.machine;
 }

@@ -405,7 +405,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   registerHeldSender(resendHeldChat);
   onHeldTurnRestored(listHeld);
   // After the boot has wired the providers this route sends through.
-  setTimeout(sendStoredLine, 1_000).unref?.();
+  setImmediate(sendStoredLine);
 
   return chatRouter;
 
