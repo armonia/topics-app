@@ -49,12 +49,13 @@ const READABLE_FIELDS = [
 export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n.ts",
   "client/src/lib/i18n-it.ts",
+  "client/src/lib/i18n-board-en.ts",
   "client/src/lib/i18n-board-it.ts",
   "client/src/lib/i18n-code-it.ts",
   "client/src/lib/i18n-first-run-it.ts",
   "client/src/lib/i18n-settings-it.ts", "client/src/lib/i18n-disk-it.ts", "client/src/lib/i18n-disk-en.ts", "client/src/lib/i18n-modals-it.ts", "client/src/lib/i18n-people-it.ts", "client/src/lib/i18n-perf-it.ts", "client/src/lib/i18n-share-it.ts",
   "client/src/lib/i18n-en.ts",
-  "client/src/lib/i18n-types.ts",
+  "client/src/lib/i18n-types.ts", "client/src/lib/i18n-surface-it.ts", "client/src/lib/i18n-surface-en.ts",
   "client/src/lib/i18n-mail-waits-it.ts", "client/src/lib/i18n-mail-rules-it.ts", "client/src/lib/i18n-mail-rules-en.ts", "client/src/lib/i18n-mail-waits-en.ts", "client/src/lib/i18n-local-waits-it.ts", "client/src/lib/i18n-local-waits-en.ts",
   "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts",
   "client/src/lib/i18n-channel-it.ts", "client/src/lib/i18n-channel-en.ts", "client/src/lib/i18n-column-it.ts", "client/src/lib/i18n-column-en.ts", "client/src/lib/i18n-row-state-it.ts", "client/src/lib/i18n-row-state-en.ts",
@@ -378,7 +379,7 @@ function lineOf(starts: number[], offset: number): number {
  * hyphen would hand back "non", the commonest Italian word there is. allow-italian: the quoted token IS the false positive. Italian
  * copy in this repo does not hyphenate, so nothing real is lost.
  */
-function italianWords(text: string): string[] {
+export function italianWords(text: string): string[] {
   const found = new Set<string>();
   if (ACCENTS.test(text)) found.add("<accent>");
   for (const raw of text.toLowerCase().split(/[^a-zàèéìòù-]+/)) {
@@ -772,8 +773,7 @@ export function scanFile(file: string): Hit[] {
   hits.push(...scanKeyedValues(file, src, lexed, starts, rawLines, READABLE_FIELDS, "field"));
   if (!file.endsWith(".tsx") && !file.startsWith("server/routes/")) {
     // The server routes keep their narrow payload scan: their literals are SQL,
-    // column names and ids by the hundred, and only what the client prints
-    // verbatim is copy.
+    // column names and ids by the hundred, and only what the client prints verbatim is copy.
     hits.push(...scanModuleLiterals(file, src, lexed, starts, rawLines));
   }
   hits.push(...scanUntranslated(file, src, lexed, starts, rawLines));

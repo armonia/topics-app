@@ -33,7 +33,7 @@ const ATTENTION_IT: Dict = {
   'inbox.loadError': 'Non riesco a caricare le cose in attesa.',
   'inbox.section.waiting': 'Decidi tu',
   'inbox.section.finished': 'Finite',
-  'inbox.markAll': 'Segna tutte viste',
+  'inbox.markAll': 'Segna viste',
   'inbox.markAll.hint': 'Segna viste le finite elencate qui (⇧E)',
   'inbox.markSeen': 'Segna visto (E)',
   'inbox.markSeenOf': 'Segna visto: {name}',

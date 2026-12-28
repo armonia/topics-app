@@ -1,3 +1,4 @@
+import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { NavArrow } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
@@ -469,7 +470,7 @@ export function StandaloneChatGroup({
           type: 'chat' as PaneType,
           // Born of a new tab it keeps that tab's key, which its topic takes too.
           stableKey: conversationViewKey(id),
-          title: 'New Chat',
+          title: UNNAMED_CHAT,
           preview: false,
         };
       }
@@ -484,7 +485,7 @@ export function StandaloneChatGroup({
         // One placeholder for an as-yet-unnamed chat everywhere ("New Chat" —
         // the server's own default topic name), so a loading/draft tab never
         // flips between "Chat" and "New Chat" across surfaces.
-        title: topics[id]?.name || 'New Chat',
+        title: topics[id]?.name || UNNAMED_CHAT,
         preview: isPreview,
       };
     });

@@ -1,13 +1,21 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { ContextWarning } from '../../lib/api';
+import '../../lib/i18n-surface-words';
+import { useLocale, useT } from '../../hooks/useT';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { warningText } from './contextSourceView';
+import type { ContextSource } from '../../lib/api';
 
 interface ContextWarningsProps {
   warnings: ContextWarning[];
+  /** The numbers of the same answer: the sentences are rebuilt from them. */
+  analysis: { sources: ContextSource[]; totalTokens: number; budgetLimit: number; budgetPercent: number };
 }
 
-export function ContextWarnings({ warnings }: ContextWarningsProps) {
+export function ContextWarnings({ warnings, analysis }: ContextWarningsProps) {
+  const tr = useT();
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
 
   if (warnings.length === 0) return null;
@@ -21,7 +29,7 @@ export function ContextWarnings({ warnings }: ContextWarningsProps) {
         <FoldArrow open={expanded} className="text-app-text-tertiary" />
         <AlertTriangle size={14} className="text-amber-500 flex-shrink-0" />
         <span className="text-compact font-medium text-amber-600 dark:text-amber-400">
-          {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
+          {tr('context.warnings.count', { n: warnings.length })}
         </span>
       </button>
       {expanded && (
@@ -31,7 +39,7 @@ export function ContextWarnings({ warnings }: ContextWarningsProps) {
               <span className="text-amber-500 mt-0.5">
                 {w.type === 'budget' ? '!' : w.type === 'large-source' ? '~' : '?'}
               </span>
-              <span>{w.detail}</span>
+              <span>{warningText(w, analysis, tr, locale)}</span>
             </div>
           ))}
         </div>

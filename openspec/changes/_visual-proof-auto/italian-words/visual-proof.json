@@ -1,0 +1,102 @@
+[
+  {
+    "component": "client/src/components/Chat/DiffBlock.tsx",
+    "widths": {
+      "375": "edit-375.jpg",
+      "768": "edit-768.jpg",
+      "1440": "edit-1440.jpg",
+      "3440": "edit-3440.jpg"
+    },
+    "reference": "before-edit.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SuggestionMenu.tsx",
+    "widths": {
+      "375": "slash-375.jpg",
+      "768": "slash-768.jpg",
+      "1440": "slash-1440.jpg",
+      "3440": "slash-3440.jpg"
+    },
+    "reference": "before-slash.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/DropFilesOverlay.tsx",
+    "widths": {
+      "375": "drop-375.jpg",
+      "768": "drop-768.jpg",
+      "1440": "drop-1440.jpg",
+      "3440": "drop-3440.jpg"
+    },
+    "reference": "before-drop.jpg"
+  },
+  {
+    "component": "client/src/components/Context/ContextWarnings.tsx",
+    "widths": {
+      "375": "warnings-375.jpg",
+      "768": "warnings-768.jpg",
+      "1440": "warnings-1440.jpg",
+      "3440": "warnings-3440.jpg"
+    },
+    "reference": "before-warnings.jpg"
+  },
+  {
+    "component": "client/src/components/Context/ContextEnvelopeView.tsx",
+    "widths": {
+      "375": "envelope-375.jpg",
+      "768": "envelope-768.jpg",
+      "1440": "envelope-1440.jpg",
+      "3440": "envelope-3440.jpg"
+    },
+    "reference": "before-envelope.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectPicker.tsx",
+    "widths": {
+      "375": "picker-375.jpg",
+      "768": "picker-768.jpg",
+      "1440": "picker-1440.jpg",
+      "3440": "picker-3440.jpg"
+    },
+    "reference": "before-picker.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/SpaceElsewherePanel.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "before-elsewhere.jpg"
+  },
+  {
+    "component": "client/src/components/ReloadedFlash.tsx",
+    "widths": {
+      "375": "reloaded-375.jpg",
+      "768": "reloaded-768.jpg",
+      "1440": "reloaded-1440.jpg",
+      "3440": "reloaded-3440.jpg"
+    },
+    "reference": "before-reloaded.jpg"
+  },
+  {
+    "component": "client/src/components/Notifications/PushEnrollPrompt.tsx",
+    "widths": {
+      "375": "push-375.jpg",
+      "768": "push-768.jpg",
+      "1440": "push-1440.jpg",
+      "3440": "push-3440.jpg"
+    },
+    "reference": "before-push.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/SelectElementOverlay.tsx",
+    "widths": {
+      "375": "element-375.jpg",
+      "768": "element-768.jpg",
+      "1440": "element-1440.jpg",
+      "3440": "element-3440.jpg"
+    },
+    "reference": "before-element.jpg"
+  }
+]

@@ -98,7 +98,7 @@ test.describe("l'albero dei file sopravvive alla chiusura", () => {
     await expect(albero.getByText("newfile.txt")).toBeVisible({ timeout: 5000 });
     // E lo spinner non deve esserci mai stato: se i dati arrivano dallo store,
     // `loading` resta falso.
-    await expect(page.getByText("Loading files...")).toHaveCount(0);
+    await expect(page.getByText("Carico i file…")).toHaveCount(0);
 
     await page.unroute("**/api/files?**");
   });

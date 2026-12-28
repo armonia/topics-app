@@ -5,7 +5,8 @@
  */
 import { Bot, Brain, Layers, MessageSquare, ScrollText, Wrench, type LucideIcon } from 'lucide-react';
 import type { ContextLayer } from '../../../../shared/context-layers';
-import type { ContextSource } from '../../lib/api';
+import type { ContextSource, ContextWarning } from '../../lib/api';
+import { shortTokens } from '../../lib/formatTokens';
 
 export const LAYER_ICON: Record<ContextLayer, LucideIcon> = {
   base: Layers, rules: ScrollText, agent: Bot, tools: Wrench, memory: Brain, turn: MessageSquare,
@@ -31,7 +32,9 @@ const SOURCE_KEY: Record<string, string> = {
   'project:awareness': 'project',
   'synthetic:goal': 'goal',
   'synthetic:goal-hint': 'goalHint',
+  'synthetic:open-questions': 'openQuestions',
   'synthetic:browser-instruction': 'browser',
+  'synthetic:reply-shape': 'replyShape',
   'synthetic:project-markers': 'projectMarkers',
   [TOPIC_SWITCH_SOURCE]: 'topicSwitch',
   'synthetic:output-language': 'language',
@@ -39,6 +42,13 @@ const SOURCE_KEY: Record<string, string> = {
   'synthetic:global-board-snapshot': 'board',
   'synthetic:skills': 'skills',
 };
+
+/**
+ * Sources the server labels with a path or a file name, which reads the same in every language.
+ * Every other source id the assemblers write needs an entry above: `check:ui-language` holds it.
+ * @knipignore read as text by `scripts/ui-context-names-scan.ts`
+ */
+export const PATH_NAMED_SOURCES: readonly string[] = ['user:CLAUDE.md', 'user:MEMORY.md'];
 
 /** The source's name in the reader's language; a file keeps the name the server gave it. */
 export function sourceName(
@@ -52,6 +62,32 @@ export function sourceName(
     n: source.label.match(/\((\d+)\)$/)?.[1] ?? '',
     name: source.label.replace(/^Project: /, ''),
   });
+}
+
+type Say = (key: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * A warning in the reader's language. The server writes it in English for the logs, so the screen rebuilds
+ * the sentence from the numbers of the same answer; one it cannot rebuild stays as the server wrote it.
+ */
+export function warningText(
+  warning: ContextWarning,
+  analysis: { sources: readonly ContextSource[]; totalTokens: number; budgetLimit: number; budgetPercent: number },
+  tr: Say,
+  locale: string,
+): string {
+  if (warning.type === 'budget') {
+    return tr('system.harness.warning.budget', {
+      percent: analysis.budgetPercent,
+      used: shortTokens(analysis.totalTokens, locale),
+      limit: shortTokens(analysis.budgetLimit, locale),
+    });
+  }
+  if (warning.type === 'large-source') {
+    const source = analysis.sources.find((s) => warning.detail === `"${s.label}" is very large (${s.tokens} tokens)`);
+    if (source) return tr('system.harness.warning.largeSource', { name: sourceName(source, tr), n: shortTokens(source.tokens, locale) });
+  }
+  return warning.detail;
 }
 
 /**
