@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { useT } from '../../hooks/useT';
 import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
 import { RelativeTime } from '../Shared/RelativeTime';
@@ -10,9 +9,11 @@ import { StateSign } from '../Shared/StateSign';
  * time of that state, flush right and centred on the row. The time has a width
  * of its own, so the signs of a column stand under one another.
  *
- * What the time says follows the sign: at work since, waiting for you since,
- * finished since. Alone it is the last time something happened, and says «fa»
- * so it never reads as a duration. A failure says its word instead of a time.
+ * It also DECLARES THE ROW'S COLOUR: `data-fill` on this element paints the row
+ * that holds it (index.css), so every kind of row takes it by drawing its end.
+ *
+ * The time follows the sign: at work since, waiting for you since, finished
+ * since; alone it is the last time something happened.
  */
 export function RowEnd({ state, since, last, count, label, time, word, onPress, plain }: {
   state: RowState;
@@ -32,7 +33,6 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
 }) {
-  const tr = useT();
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
       <StateSign state={state} count={count} label={label} onPress={onPress} />
