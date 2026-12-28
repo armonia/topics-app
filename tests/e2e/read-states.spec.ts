@@ -69,8 +69,8 @@ const sticksOut = (view: Locator) => view.evaluate((root) => {
 });
 
 /** `at`: the box the picture is about, brought into the frame when it is further down the page. */
-async function shoot(page: Page, name: string, view: Locator, at?: Locator) {
-  for (const width of WIDTHS) {
+async function shoot(page: Page, name: string, view: Locator, at?: Locator, widths = WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await expect(view).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `${name} overflows at ${width}` }).toBe(true);
@@ -215,7 +215,8 @@ test.describe("with the hub", () => {
     // The widest row of the details: name, requests, tokens and the source.
     await page.getByTestId("usage-details-toggle").click();
     await page.getByTestId("usage-detail-origin").click();
-    await shoot(page, "read-consumi-proxy", page.getByTestId("hub-usage-section"), page.getByTestId("hub-usage-proxy"));
+    // From a tablet up: on a phone the page is mounted again, closed (`usage-page.spec.ts` opens it there).
+    await shoot(page, "read-consumi-proxy", page.getByTestId("hub-usage-section"), page.getByTestId("hub-usage-proxy"), WIDTHS.filter((w) => w >= 768));
 
     await openUtility(page, "accounts", "accounts-pane");
     await expect(page.getByTestId("accounts-updated")).toHaveText(FRESH, { timeout: 20_000 });
