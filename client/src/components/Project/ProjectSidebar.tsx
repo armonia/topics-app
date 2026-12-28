@@ -3,8 +3,7 @@ import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
 import { capSezione, clampSidebarWidth, projectSidebarWidthKey, readProjectSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
@@ -20,6 +19,7 @@ import { EdgeGripMark } from '../Layout/EdgeGripMark';
 import type { WSMessage } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { GitSectionSkeleton } from './GitSectionSkeleton';
 import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
@@ -91,7 +91,6 @@ interface ProjectSidebarProps {
 }
 
 type SectionId = 'files' | 'git' | 'processes';
-
 
 /**
  * Sotto questa altezza una sezione aperta non mostra nulla: è solo chrome.
@@ -524,7 +523,8 @@ export function ProjectSidebar({
   // (`touch: 'shown'`) invece di restare bersagli invisibili sull'header.
   const filesHeaderReveal = useHoverReveal('files', { touch: 'shown' });
   // Project name = the display override (task title) or the path's folder name.
-  const projectName = displayName || projectPath.split('/').filter(Boolean).pop() || tr('common.project');
+  useProjectNames();
+  const projectName = displayName || getProjectLabel(projectPath) || tr('common.project');
   // Auto-collapse on mobile
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {

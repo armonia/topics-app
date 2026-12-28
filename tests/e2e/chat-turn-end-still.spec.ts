@@ -37,7 +37,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
-import { judge, judgeFromText, framesOf, nativeRuntime, nativeTopic, openChat, startSampler, spread } from "./helpers/turn-end-sampler";
+import { judge, judgeFromText, framesOf, recordingStarted, nativeRuntime, nativeTopic, openChat, startSampler, spread } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
 
 hermetic(test);
@@ -53,21 +53,19 @@ const ANSWER_QUICK = "ANSWER-QUICK the answer, and the turn ends right behind it
 const echo = (word: string) => ({ name: "bash", input: { command: `echo ${word}` } });
 
 /**
- * How long the fake model keeps a turn live after its answer. The sampler
- * needs the answer on screen and 10 still frames WHILE the turn is live
- * ("the turn ended before it settled" otherwise); with 3 s, two WebKit pages
- * on a loaded CI runner did not always get there (the fold tests, and the
- * wheel test on other commits). A longer hold changes nothing that is judged:
- * recording still ends 1.5 s after the loader goes.
+ * The cap on how long the fake model keeps a turn live after its answer. The
+ * test releases it as soon as both samplers record (the live turn has settled),
+ * so the cap is only reached when a sampler never settles.
  */
 const LIVE_HOLD_MS = 20_000;
+const HELD = { holdMs: LIVE_HOLD_MS, releasable: "hold" } as const;
 
 const SCRIPTS: Record<string, FakeRound[]> = {
   // The reasoning alone for a while, then the answer, then the turn stays
   // live long enough to settle before it ends.
-  still: [{ thinking: REASONING, afterThinkingMs: 1_000, text: ANSWER, holdMs: LIVE_HOLD_MS }],
+  still: [{ thinking: REASONING, afterThinkingMs: 1_000, text: ANSWER, ...HELD }],
   // A block that never carries text: nothing to reserve, nothing to vanish.
-  redacted: [{ redactedThinking: true, afterThinkingMs: 1_000, text: ANSWER_REDACTED, holdMs: LIVE_HOLD_MS }],
+  redacted: [{ redactedThinking: true, afterThinkingMs: 1_000, text: ANSWER_REDACTED, ...HELD }],
   // Work enough to fold (`turnFold.ts`, two tools or more), then a last round
   // with the answer alone. The turn this window watched must not fold when
   // its reload renames it: the check of 31/10 saw the reasoning row vanish
@@ -75,19 +73,19 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   // transcript above jump 107 px (2 tools) and 218 px (3 tools).
   twotool: [
     { thinking: REASONING, afterThinkingMs: 500, tools: [echo("one"), echo("two")] },
-    { text: ANSWER_TOOLS, holdMs: LIVE_HOLD_MS },
+    { text: ANSWER_TOOLS, ...HELD },
   ],
   // The answer's text and the end of the turn back to back, no pause: on
   // the wire they reach the client in the same read. The check of 31/10 saw
   // the text drawn only in the frame the loader went, the row 27 px higher.
   // The sampler (`settleOn: "row"`) needs the reasoning row held for 10 frames
-  // before the text: with 2 s, two WebKit pages on a loaded runner did not
-  // always get there and the test failed all 3 tries (run 49195304996). The
-  // pause before the text is not judged; text and end still come together.
-  quick: [{ thinking: REASONING, afterThinkingMs: 6_000, text: ANSWER_QUICK }],
+  // before the text: with a fixed 2 s, two WebKit pages on a loaded runner did
+  // not always get there (run 49195304996), so the test releases the pause once
+  // both record. The pause is not judged; text and end still come together.
+  quick: [{ thinking: REASONING, afterThinkingMs: 20_000, releasable: "afterThinking", text: ANSWER_QUICK }],
   manytool: [
     { thinking: REASONING, afterThinkingMs: 500, tools: [echo("one"), echo("two"), echo("three")] },
-    { text: ANSWER_TOOLS, holdMs: LIVE_HOLD_MS },
+    { text: ANSWER_TOOLS, ...HELD },
   ],
 };
 
@@ -126,6 +124,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
     await expect(live.getByTestId("reasoning-row")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("chat-streaming-indicator")).toBeVisible();
 
+    await recordingStarted(page, viewer);
+    fake!.release("still");
     const sender = await framesOf(page);
     const second = await framesOf(viewer);
     await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0);
@@ -146,6 +146,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
     await startSampler(viewer, "ANSWER-REDACTED");
     await chatPage.sendMessage("SCEN:redacted go");
 
+    await recordingStarted(page, viewer);
+    fake!.release("redacted");
     const sender = await framesOf(page);
     const second = await framesOf(viewer);
     judge("sender", sender, { row: false });
@@ -164,6 +166,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
     await startSampler(viewer, "ANSWER-QUICK", "row");
     await chatPage.sendMessage("SCEN:quick go");
 
+    await recordingStarted(page, viewer);
+    fake!.release("quick");
     const sender = await framesOf(page);
     const second = await framesOf(viewer);
     judgeFromText("sender", sender);
@@ -188,6 +192,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
     await expect(page.getByTestId("chat-streaming-indicator")).toBeVisible();
 
     await startSampler(page, "ANSWER-STILL");
+    await recordingStarted(page);
+    fake!.release("still");
     const frames = await framesOf(page);
     const report = `wheel: ${frames.length} frames, scroll ${frames[0]?.scroll} -> ${frames[frames.length - 1]?.scroll}, row ${spread(frames.map((f) => f.row)).toFixed(2)} px, above ${spread(frames.map((f) => f.above)).toFixed(2)} px`;
     console.log(`TURN-END ${report}`);
@@ -211,6 +217,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
       await startSampler(viewer, "ANSWER-TOOLS");
       await chatPage.sendMessage(`SCEN:${scenario} go`);
 
+      await recordingStarted(page, viewer);
+      fake!.release(scenario);
       const sender = await framesOf(page);
       const second = await framesOf(viewer);
       judge("sender", sender, { row: true });

@@ -8,7 +8,7 @@
  * the forecast, the 24 hours and the per-model windows, the bonus, the login
  * and who spent the last 24 hours.
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Archive, ArrowDown, ArrowLeftRight, ArrowUp, Gauge, LogIn, Minus, MoreHorizontal, Plus, Power, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -39,8 +39,8 @@ function resetCaption(fiveH: QuotaWindow | null, week: QuotaWindow | null, tr: T
  * each, how much of the window went through the proxy and its trend; the
  * hub's pace, forecast and extra windows; the proxy's commands.
  */
-export function ClaudeCard({ account: a, trail, readAt, board, run, clock }: {
-  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; run: Run; clock: Clock;
+export function ClaudeCard({ account: a, trail, readAt, board, run, clock, resets }: {
+  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; run: Run; clock: Clock; resets: ReactNode;
 }) {
   const tr = useT();
   const confirm = useConfirm();
@@ -79,6 +79,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, run, clock }: {
       {board && <BoardExtras board={board} />}
       {!a.fiveH && !a.week && <div className="mt-1 text-app-text-secondary" data-testid="account-no-windows">{tr(a.dormant ? 'accounts.dormant' : 'accounts.noLimits')}</div>}
       <div className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${a.state === 'expired' ? DANGER_TEXT : 'text-app-text-secondary'}`} data-testid="account-caption">{caption}</div>
+      {resets}
       {/* The credit is a reserve beside the plan: after the window's own sentence, not between its forecast and it. */}
       {board?.api && <ApiCredit credit={board.api} />}
       {notes.map((n) => (
