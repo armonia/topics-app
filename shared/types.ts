@@ -1174,8 +1174,7 @@ export type ContentBlock =
    * is rendered translated by the client; `content` carries the English text,
    * which is what the model reads on the next turn.
    */
-  // The request of this chat became a card (`services/card-origin-notice.ts`):
-  // a service line with the link, never the chat's last word.
+  // This chat's request became a card (`services/card-origin-notice.ts`): a link, never the last word.
   | { kind: 'card-born'; taskId: string; title: string }
   | { kind: 'goal-stop'; reason: 'capped' | 'stalled' }
   /**
@@ -1205,8 +1204,7 @@ export type ContentBlock =
    * are session crons closed two hours after their arming (their fires do not
    * extend them); it goes with `silent`, never a reason of its own: a client
    * reads `why` as a key, and one older than the reason threw in the render
-   * (review of 27/09). The row's `content` is empty: it is a service line
-   * (server/lib/background-notice.ts).
+   * (review of 27/09). The row's `content` is empty: it is a service line.
    *
    * `text` is the English sentence, for clients older than this block: their
    * renderer takes a block it does not know for prose, and one without `text`
@@ -1236,9 +1234,7 @@ export type ContentBlock =
    * ids means the reader can draw those words once, as the comments they are,
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
-  /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
-   * in front of that turn (SUBAGENT-33), never on a copy of it. */
-  /* `byPerson`: a channel relayed what a person typed (`sender.kind: "person"`). */
+  /* `wake`: written by a card's outcome or a mail wait, nobody in front (SUBAGENT-33), never on a copy. `byPerson`: a person typed it, a channel relayed it (`sender.kind: "person"`). */
   | { kind: 'dispatched-envelope'; commentIds?: string[]; byPerson?: true; wake?: true; cards?: MessageParty[]; route?: MessageRoute }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
@@ -1251,10 +1247,9 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
-   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
-   * `send_to_agent`): a `user` row because that is the role a provider
-   * answers. The client draws it as a message, with its markdown, instead of
-   * the person's plain text (CHAT-AGENTMSG-01).
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`, `send_to_agent`): a `user` row
+   * because that is the role a provider answers. The client draws it as a message, with its markdown,
+   * instead of the person's plain text (CHAT-AGENTMSG-01).
    */
   | { kind: 'agent-message'; route?: MessageRoute }
   /**
