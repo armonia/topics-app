@@ -17,7 +17,6 @@ import { useEffect, useState } from 'react';
 import { TaskActionLoader } from '../Layout/StreamingIndicator';
 import type { LoaderActivity } from '../Layout/squareLoader';
 import { TurnLoader } from '../Chat/TurnLoader';
-import { useT } from '../../hooks/useT';
 import { fmtLive } from './format';
 import { startVisibleInterval } from '../../state/documentVisibility';
 
@@ -44,7 +43,6 @@ export function SessionLiveRow({ phase, since, tool, taskId, activity }: {
   /** Overrides the task's action (previews); without either the loader thinks. */
   activity?: LoaderActivity;
 }) {
-  const tr = useT();
   return (
     <TurnLoader
       testId="task-session-live"
@@ -52,7 +50,6 @@ export function SessionLiveRow({ phase, since, tool, taskId, activity }: {
       phrase={phase}
       phraseClassName="turn-activity-phrase font-medium"
       tool={tool}
-      runningLabel={tr('turn.running')}
     >
       {since && <span className="tabular-nums text-app-text-muted whitespace-nowrap"><Ticker since={since} /></span>}
     </TurnLoader>

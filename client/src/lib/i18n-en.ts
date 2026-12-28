@@ -32,6 +32,7 @@ import COLUMN_EN from './i18n-column-en';
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
+  'doing.any': 'At work', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
   ...FIND_EN,
@@ -560,7 +561,6 @@ const EN = {
   'turn.waitingYou': 'The assistant is waiting for your answer',
   'turn.slow': 'The stream is slow, the provider is still connected',
   'turn.retrying': 'The provider failed temporarily, trying again ({n}/{max})',
-  'turn.running': 'Running:',
   'turn.working': 'The assistant is working',
   'turn.call': 'call',
   'turn.calls': 'calls',
@@ -1483,7 +1483,6 @@ const EN = {
   'chat.taskWork.action': '{n} action',
   'chat.taskWork.actions': '{n} actions',
   'chat.taskWork.reasoning': 'Reasoning',
-  'chat.shellHover.piped': " (the output goes on to the next command)",
   'chat.turnOutcome.ok': "Succeeded",
   'chat.shellHover.cwd': "Folder",
   'chat.shellHover.exit': "Exit code",
