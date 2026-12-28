@@ -339,3 +339,28 @@ test("CHROME-UNDER-04: a channel has no second row under its tab, and what peopl
   for (const by of [60, 90, 120, 160, 220]) if (!passed.length) passed = (await behindTheBar(page, by)).behind;
   expect(passed, "the conversation passes behind the bar").not.toEqual([]);
 });
+
+for (const width of [834, 390]) test(`CHROME-UNDER-04h: at ${width} the project is still named beside the channel's mark, cut when it is long`, async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await page.setViewportSize({ width, height: 844 });
+  await openColumn(page);
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const place = page.locator(".pane-chrome-bar").getByTestId("channel-place");
+  const name = place.getByText("bosco", { exact: true });
+  await expect(name).toBeVisible({ timeout: 20_000 });
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "a short name is whole").toBe(true);
+  const cut = await name.evaluate((el) => {
+    el.textContent = "un-progetto-con-un-nome-che-non-finisce-piu";
+    const own = el.getBoundingClientRect();
+    return { width: own.width, right: own.right, cut: el.scrollWidth > el.clientWidth };
+  });
+  expect(cut.cut).toBe(true);
+  expect(cut.width, "enough letters to know it").toBeGreaterThan(60);
+  expect(cut.right).toBeLessThanOrEqual(width);
+  if (width === 390) {
+    const title = page.getByTestId("mobile-pane-title-text");
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "the channel keeps its name").toBe(true);
+  }
+});

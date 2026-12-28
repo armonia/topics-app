@@ -9,7 +9,9 @@ come un errore. Contro la riga del proprio messaggio, nella chat, il velo SHALL 
 la barra.
 
 Il velo lo dipinge la cella, non la barra, che resta senza fondo e senza sfocatura
-(`CHROME-01`). La striscia di tab ha le sue card e NON SHALL avere il velo. Il nome SHALL
+(`CHROME-01`). La striscia di tab ha le sue card e NON SHALL avere il velo; fra una
+tab e l'altra, mentre qualcosa passa, SHALL esserci il fondo della pagina, perché in sei
+pixel si leggerebbe solo mezza cifra. Oltre l'ultima tab la barra resta trasparente. Il nome SHALL
 restare almeno a 4,5:1 nel punto peggiore dello scorrimento, in chiaro e in scuro.
 
 #### Scenario: una pagina che scorre dietro il titolo
@@ -18,3 +20,10 @@ restare almeno a 4,5:1 nel punto peggiore dello scorrimento, in chiaro e in scur
 - **THEN** la riga ha il velo, il titolo non ha un riquadro, e il contrasto peggiore resta sopra 4,5:1
 - **WHEN** torna in cima
 - **THEN** il velo non c'è più
+
+#### Scenario: la striscia di tab
+- **GIVEN** più tab in alto, in chiaro e in scuro
+- **WHEN** la pagina scorre dietro la barra
+- **THEN** fra una tab e l'altra non si legge niente
+- **WHEN** torna in cima
+- **THEN** fra le tab non c'è nessun fondo aggiunto

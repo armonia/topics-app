@@ -232,6 +232,51 @@ test.describe("with the tabs in a strip", () => {
     await expect(page.getByTestId("board-filters-open")).toBeVisible();
     await expect(onBar).toHaveCount(0);
   });
+
+  for (const dark of [false, true]) test(`CHROME-UNDER-02c-${dark ? "dark" : "light"}: nothing is read in the gap between two tabs while the page goes by`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
+    const files = Array.from({ length: 3 }, (_, i) => ({ id: `file:e2e-${i}`, type: "file", title: `ordine-${i}.txt`, filePath: join(dir, `ordine-${i}.txt`) }));
+    await open(page, request, { ...SCENES.log!, more: files });
+    await setTheme(page, dark);
+    await page.mouse.move(4, 700);
+    const gaps = await page.locator('.pane-chrome-bar [data-command-row="strip"] [data-tab-list]').last().evaluate((list) => {
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]')).map((t) => t.getBoundingClientRect());
+      return tabs.slice(1).map((t, i) => ({ x: tabs[i]!.right, y: t.top + 3, width: t.left - tabs[i]!.right, height: t.height - 6 }));
+    });
+    expect(gaps.length).toBe(3);
+    const scrollTo = (top: number) => page.getByTestId("process-log-output").evaluate((el, y) => {
+      const box = el.closest<HTMLElement>(".under-chrome-scroll") ?? el.querySelector<HTMLElement>(".under-chrome-scroll") ?? (el as HTMLElement);
+      box.scrollTop = y;
+      return new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(box.scrollTop))));
+    }, top);
+    const shoot = () => Promise.all(gaps.map(async (clip) => (await page.screenshot({ clip, animations: "disabled" })).toString("base64")));
+    await scrollTo(0);
+    const rest = await shoot();
+    let most = 0;
+    for (let top = 200; top < 224; top += 4) {
+      expect(await scrollTo(top), "the log scrolls").toBe(top);
+      const passing = await shoot();
+      // The most any pixel of a gap moved from what it is at rest, of 255.
+      most = Math.max(most, await page.evaluate(async ([a, b]) => {
+        const read = async (png: string) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+          const ctx = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d")!;
+          ctx.drawImage(img, 0, 0);
+          return ctx.getImageData(0, 0, img.width, img.height).data;
+        };
+        let far = 0;
+        for (let g = 0; g < a!.length; g++) {
+          const [p, q] = [await read(a![g]!), await read(b![g]!)];
+          for (let i = 0; i < p.length; i++) far = Math.max(far, Math.abs(p[i]! - q[i]!));
+        }
+        return far;
+      }, [rest, passing]));
+    }
+    console.log(`[GAP ${dark ? "dark" : "light"}] ${most}`);
+    expect(most, "levels, of 255, a gap moves by").toBeLessThanOrEqual(16);
+    await scrollTo(0);
+    expect(await page.locator('.pane-chrome-bar [data-command-row="strip"] [role="tab"]').last().evaluate((t) => getComputedStyle(t).boxShadow), "at rest there is no veil").toBe("none");
+  });
 });
 
 test("CHROME-UNDER-04e: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
@@ -295,9 +340,9 @@ for (const dark of [false, true]) {
         ctx.drawImage(img, 0, 0);
         return ctx.getImageData(0, 0, img.width, img.height).data;
       }));
-      const colour = (px: Uint8ClampedArray, i: number) => Math.max(px[i]!, px[i + 1]!, px[i + 2]!) - Math.min(px[i]!, px[i + 1]!, px[i + 2]!);
+      const saturation = (px: Uint8ClampedArray, i: number) => Math.max(px[i]!, px[i + 1]!, px[i + 2]!) - Math.min(px[i]!, px[i + 1]!, px[i + 2]!);
       let most = 0;
-      for (let i = 0; i < a!.length; i += 4) most = Math.max(most, colour(b!, i) - colour(a!, i));
+      for (let i = 0; i < a!.length; i += 4) most = Math.max(most, saturation(b!, i) - saturation(a!, i));
       return most;
     }, [rest, passing]);
     console.log(`[TINT ${dark ? "dark" : "light"}] ${tint}`);

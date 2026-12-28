@@ -108,7 +108,8 @@ function Reading({ channel }: { channel: Channel }) {
         {(tier) => (
           <span data-testid="channel-place" className="flex min-w-0 items-center gap-2 px-2 text-compact text-app-text-secondary">
             <ChannelMark channel={channel.service} className="h-4 w-4 flex-none" />
-            {tier > 0 && <span className="min-w-0 truncate">{getProjectLabel(channel.projectPath)}</span>}
+            {/* Never the mark alone: short of room the project is cut, not dropped. */}
+            <span className={`min-w-0 truncate ${tier > 0 ? 'max-w-60' : down ? 'max-w-16' : 'max-w-24'}`} title={getProjectLabel(channel.projectPath)}>{getProjectLabel(channel.projectPath)}</span>
             {down && <span className={`flex flex-none items-center gap-1 text-mini ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}><Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}</span>}
           </span>
         )}
