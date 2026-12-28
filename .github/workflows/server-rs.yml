@@ -14,6 +14,13 @@ on:
   pull_request:
     paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
 
+  # THE MERGE QUEUE runs the two contracts and nothing else (RUSTSRV-12), and only when the group
+  # changes server/ or shared/: the Bun side moves what the contract compares, and the pull request
+  # trigger above does not watch it. No path filter exists for this event: `scope` decides. Never on
+  # the pushes of the card branches, and no Mac or Windows build, which held the queue.
+  merge_group:
+    types: [checks_requested]
+
 concurrency:
   group: server-rs-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -22,8 +29,28 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: merge group scope
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contract: ${{ steps.diff.outputs.contract }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Does the group change server/ or shared/?
+        id: diff
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$GROUP_BASE"
+          files=$(git diff --name-only "$GROUP_BASE" HEAD)
+          if grep -qE '^(server|shared)/' <<<"$files"; then answer=true; else answer=false; fi
+          echo "contract=$answer" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.os }})
+    if: github.event_name != 'merge_group'
     # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
     # 25/12, all cancelled): it gets its own ceiling.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || 75 }}
@@ -108,7 +135,7 @@ jobs:
   macos-arm64:
     name: build (macos arm64)
     # The program a release runs is built from main or topics/rust-port, never from a pull request.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     # A cold cross-compile of the two crates takes longer than 45 minutes: run 52035039648 was cut there.
     timeout-minutes: 110
     runs-on: macos-26-intel
@@ -154,6 +181,9 @@ jobs:
   # It needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
   contract:
     name: contract (${{ matrix.part }})
+    needs: [scope]
+    # `scope` is skipped outside the merge queue. A scope that failed answers nothing: the contract runs.
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.scope.outputs.contract != 'false') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
