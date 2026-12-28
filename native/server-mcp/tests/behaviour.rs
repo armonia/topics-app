@@ -399,3 +399,71 @@ async fn a_held_tool_call_writes_a_space_while_it_waits() {
     assert_eq!(&first[..], b" ");
     assert!(started.elapsed() >= Duration::from_secs(20), "{:?}", started.elapsed());
 }
+
+/// Answers by path and keeps every request line with its body.
+async fn board(answers: &'static [(&'static str, &'static str)]) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let mut buffer = vec![0; 65536];
+            let n = socket.read(&mut buffer).await.unwrap_or(0);
+            let text = String::from_utf8_lossy(&buffer[..n]).into_owned();
+            let line = text.lines().next().unwrap_or("").replace(" HTTP/1.1", "");
+            let sent = text.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+            kept.lock().unwrap().push(format!("{line} {sent}").trim().to_string());
+            let body = answers.iter().find(|(path, _)| line.contains(path)).map_or("{}", |(_, body)| body);
+            let answer = format!("HTTP/1.1 200 X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn the_board_and_the_scripts_are_asked_as_this_session() {
+    let (url, seen) = board(&[
+        ("/tasks", r#"{"tasks":[{"id":"abc","text":"Fix the pane","status":"todo","priority":2}]}"#),
+        ("/scripts/run", r#"{"processId":"p1","pid":42}"#),
+    ])
+    .await;
+    let b = bridge(url);
+    let (failed, listed) = text_of(&b, "list_tasks", json!({ "status": "todo" })).await;
+    assert!(!failed && listed.contains("Fix the pane"), "{listed}");
+    let (failed, ran) = text_of(&b, "run_script", json!({ "script": "test" })).await;
+    assert!(!failed && ran.starts_with("started · processId=p1 · pid=42"), "{ran}");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0], "GET /api/sessions/topic%3At/tasks?status=todo");
+    assert_eq!(seen[1], r#"POST /api/sessions/topic%3At/scripts/run {"scriptName":"test"}"#);
+}
+
+#[tokio::test]
+async fn a_login_is_asked_of_the_person_and_ends_when_the_page_leaves_it() {
+    let (url, seen) = board(&[
+        ("/browser/open-pane", r#"{"url":"https://example.com/login","contextId":"c1"}"#),
+        ("/browser/status", r#"{"url":"https://example.com/home"}"#),
+    ])
+    .await;
+    let mut b = bridge(url);
+    b.timings.login_poll = Duration::from_millis(5);
+    let (failed, text) = text_of(&b, "request_login", json!({ "url": "https://example.com/login" })).await;
+    assert!(!failed && text.starts_with("logged_in"), "{text}");
+    let seen = seen.lock().unwrap();
+    for path in ["/browser/open-pane", "/browser/focus-pane", "/browser/status", "/browser/login-done"] {
+        assert!(seen.iter().any(|line| line.contains(path)), "{path}: {seen:?}");
+    }
+}
+
+/// The port behind `phone_test` gets the action and only what was said.
+#[tokio::test]
+async fn a_phone_test_reaches_the_port_with_what_was_said() {
+    let (url, _) = board(&[]).await;
+    let b = bridge(url);
+    let (failed, refused) = text_of(&b, "phone_test", json!({ "action": "fly" })).await;
+    assert!(failed && refused.starts_with("phone_test: 'action' must be one of"), "{refused}");
+    let (failed, _) = text_of(&b, "phone_test", json!({ "action": "status", "backend": "auto" })).await;
+    assert!(!failed);
+}

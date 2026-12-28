@@ -18,5 +18,21 @@
  "agent tools: browser_verify": {
   "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_verify\"",
   "rust": "native/server-browser-api/src/dispatch.rs#\"browser_verify\" => verify("
+ },
+ "agent tools: list_tasks": {
+  "rust": "native/server-mcp/src/server.rs#\"list_tasks\" => self.list_tasks",
+  "proof": "native/server-mcp/tests/behaviour.rs#text_of(&b, \"list_tasks\""
+ },
+ "agent tools: phone_test": {
+  "rust": "native/server-native-agent/src/mcp_host.rs#async fn phone_test",
+  "proof": "native/server-mcp/tests/behaviour.rs#text_of(&b, \"phone_test\", json!({ \"action\": \"status\""
+ },
+ "agent tools: request_login": {
+  "rust": "native/server-mcp/src/server.rs#\"request_login\" => self.request_login",
+  "proof": "native/server-mcp/tests/behaviour.rs#text_of(&b, \"request_login\""
+ },
+ "agent tools: run_script": {
+  "rust": "native/server-mcp/src/server.rs#\"run_script\" => self.run_script",
+  "proof": "native/server-mcp/tests/behaviour.rs#text_of(&b, \"run_script\", json!({ \"script\": \"test\" })"
  }
 }

@@ -168,3 +168,21 @@ mod column_tests {
         let _ = std::fs::remove_file(path);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `getOpenAIModel`: the setting, then the variable, then nothing.
+    #[test]
+    fn the_openai_model_is_the_setting_and_else_the_variable() {
+        let chosen = |model: &str| Settings { openai_model: Some(model.into()), ..Settings::default() };
+        std::env::remove_var("OPENAI_MODEL");
+        assert_eq!(openai_model(&Settings::default()), None);
+        std::env::set_var("OPENAI_MODEL", "gpt-env");
+        assert_eq!(openai_model(&Settings::default()).as_deref(), Some("gpt-env"));
+        assert_eq!(openai_model(&chosen("")).as_deref(), Some("gpt-env"), "an empty setting is none");
+        assert_eq!(openai_model(&chosen("gpt-set")).as_deref(), Some("gpt-set"));
+        std::env::remove_var("OPENAI_MODEL");
+    }
+}
