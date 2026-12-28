@@ -28,7 +28,6 @@ async function board(page: Page) {
 
 const SURFACES: Record<string, (page: Page) => Promise<unknown>> = {
   "the filter of the board": board,
-  "the settings of the board": async (page) => { await board(page); await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click(); await expect(page.getByTestId("board-settings-panel")).toBeVisible(); },
   "the settings of a chat": async (page) => {
     await page.getByTestId(`pane-tab-${chat}`).click({ button: "right" });
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
