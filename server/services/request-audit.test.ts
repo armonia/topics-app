@@ -16,11 +16,11 @@ const ASK = "1 blue button, 2 export csv, 3 dark mode, 4 faster search, 5 remove
 
 function world() {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER)");
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
   let order = 0;
   const say = (id: string, role: string, content: string, blocks: unknown[] | null = null) =>
-    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
+    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
   say("m1", "user", ASK);
   say("a1", "assistant", "Done: button, csv, dark mode, search. You can close it.");
   return { db, say };
@@ -85,6 +85,41 @@ describe("the gate of the automatic archive", () => {
     });
     expect([...(await held(["s"]))]).toEqual(["s"]);
     expect(parseSense('{"verdict":"ok"}', "n1").kind).toBe("unmeasured");
+  });
+
+  const shown = async (db: Database) => {
+    let prompt = "";
+    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", verdict: "ok" }); });
+    await held(["s"]);
+    const block = (name: string) => prompt.split(`<<<${name}-n1\n`)[1]!.split(`\n${name}-n1>>>`)[0]!;
+    return { requests: block("MESSAGE"), delivered: block("DELIVERED") };
+  };
+
+  test("the commands run are part of what was delivered", async () => {
+    const { db, say } = world();
+    say("a2", "assistant", "", [{ kind: "tool", toolCall: { name: "Bash", args: { command: "rm  banner.tsx" } } }]);
+    db.run(`UPDATE messages SET tool_calls = '[{"name":"Edit","args":{"file_path":"theme.css"},"status":"error"}]' WHERE id = 'a1'`);
+    expect((await shown(db)).delivered).toContain("> Edit theme.css [failed]\n> Bash rm banner.tsx");
+  });
+
+  test("requests and answers are cut over the same stretch of the chat", async () => {
+    const { db, say } = world();
+    db.run("DELETE FROM messages");
+    say("m1", "user", `OLD ASK ${"o".repeat(12_000)}`);
+    say("a1", "assistant", "OLD ANSWER");
+    say("m2", "user", `BIG ASK ${"b".repeat(12_000)} LAST-ITEM`);
+    say("a2", "assistant", `FIRST-LINE ${"w".repeat(40_000)} LAST-LINE`);
+    say("m3", "user", "SMALL ASK");
+    say("a3", "assistant", "SMALL ANSWER");
+    const { requests, delivered } = await shown(db);
+    expect(requests).not.toContain("OLD ASK");
+    expect(delivered).not.toContain("OLD ANSWER");
+    expect(requests).toContain("LAST-ITEM");
+    expect(requests).toContain("#3 SMALL ASK");
+    expect(delivered).toContain("#2\nFIRST-LINE");
+    expect(delivered).toContain("LAST-LINE");
+    expect(delivered).toContain("#3\nSMALL ANSWER");
+    expect(delivered.length).toBeLessThanOrEqual(16_000);
   });
 
   test("a judge that never answers does not keep the chat for ever", async () => {

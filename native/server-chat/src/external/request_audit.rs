@@ -5,8 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::request_audit::{build_chat_audit, RequestSources};
+use topics_server_shared::shared::request_audit::{build_chat_audit, fit_exchanges, Exchange, RequestSources};
 
 use super::util::js_trim;
 use crate::close_state::tail::is_person_row;
@@ -16,6 +17,10 @@ const MAX_CARDS: usize = 40;
 /// Past this many answers that could not be read, the chat is archived as before: an archive can be undone.
 const MAX_UNREAD: u32 = 3;
 const MAX_LINE: usize = 600;
+
+const MAX_COMMAND: usize = 200;
+/// The argument that says what a tool call did: the first of these it carries.
+const COMMAND_KEYS: [&str; 10] = ["command", "cmd", "file_path", "filePath", "path", "url", "query", "pattern", "title", "description"];
 
 const MARKS: &str = "CASE WHEN typeof(blocks) = 'text' THEN blocks END";
 
@@ -83,19 +88,70 @@ pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<
     Ok(Some(RequestSources { requests, other_cards, later: person_words(&later).join("\n\n") }))
 }
 
+fn parsed(row: &Row, at: usize) -> rusqlite::Result<Vec<Value>> {
+    let text = decode_col(row.get_ref(at)?).ok().flatten().unwrap_or_default();
+    Ok(serde_json::from_str(&text).unwrap_or_default())
+}
+
+/// One line per tool call of a row. A row with blocks keeps its calls there (`tool_calls_column_for_row`).
+fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
+    if calls.is_empty() {
+        calls = blocks.into_iter().filter(|b| b["kind"] == "tool").map(|b| b["toolCall"].clone()).collect();
+    }
+    calls
+        .iter()
+        .filter_map(|call| {
+            let name = call["name"].as_str().filter(|n| !n.is_empty())?;
+            let value = COMMAND_KEYS.iter().find_map(|k| call["args"][*k].as_str().filter(|v| !js_trim(v).is_empty()));
+            let what = value.map_or_else(String::new, |v| {
+                let line = v.split_whitespace().collect::<Vec<_>>().join(" ");
+                let units: Vec<u16> = line.encode_utf16().take(MAX_COMMAND).collect();
+                format!(" {}", String::from_utf16_lossy(&units))
+            });
+            let failed = if call["status"] == "error" { " [failed]" } else { "" };
+            Some(format!("> {name}{what}{failed}"))
+        })
+        .collect()
+}
+
 /// A whole chat: what the person asked and the cards born from it, and what was
 /// answered. `None` when nobody asked anything.
 pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Option<(RequestSources, String)>> {
-    let sql = format!("SELECT id, role, content, {MARKS} FROM messages WHERE session_key = ? ORDER BY sort_order, rowid");
-    let rows: Vec<Said> = db.prepare(&sql)?.query_map([session_key], said)?.collect::<rusqlite::Result<_>>()?;
-    let asked = person_words(&rows);
-    if asked.is_empty() {
+    let sql = format!(
+        "SELECT id, role, content, {MARKS}, tool_calls, CASE WHEN role = 'assistant' THEN blocks END FROM messages WHERE session_key = ? ORDER BY sort_order, rowid"
+    );
+    let rows: Vec<(Said, Vec<String>)> = db
+        .prepare(&sql)?
+        .query_map([session_key], |r| Ok((said(r)?, commands_of(parsed(r, 4)?, parsed(r, 5)?))))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut exchanges: Vec<Exchange> = Vec::new();
+    let mut answered = true;
+    for (row, commands) in &rows {
+        if let Some(words) = person_words(std::slice::from_ref(row)).first() {
+            match exchanges.last_mut() {
+                Some(open) if !answered => open.asked.push(words.to_string()),
+                _ => exchanges.push(Exchange { asked: vec![words.to_string()], ..Exchange::default() }),
+            }
+            answered = false;
+        } else if let Some(open) = exchanges.last_mut().filter(|_| row.role == "assistant") {
+            // A command run again moves to where it ran last.
+            for line in commands {
+                open.ran.retain(|seen| seen != line);
+                open.ran.push(line.clone());
+            }
+            if !row.text.is_empty() {
+                open.said.push(row.text.clone());
+            }
+            answered |= !row.text.is_empty() || !commands.is_empty();
+        }
+    }
+    if exchanges.is_empty() {
         return Ok(None);
     }
-    let delivered: Vec<&str> = rows.iter().filter(|r| r.role == "assistant" && !r.text.is_empty()).map(|r| r.text.as_str()).collect();
-    let ids: Vec<String> = rows.iter().filter(|r| r.role == "user").map(|r| format!("message:{}", r.id)).collect();
-    let sources = RequestSources { requests: asked.join("\n\n"), other_cards: cards_of(db, &ids, "")?, later: String::new() };
-    Ok(Some((sources, delivered.join("\n\n"))))
+    let (requests, delivered) = fit_exchanges(&exchanges);
+    let ids: Vec<String> = rows.iter().filter(|(r, _)| r.role == "user").map(|(r, _)| format!("message:{}", r.id)).collect();
+    let sources = RequestSources { requests, other_cards: cards_of(db, &ids, "")?, later: String::new() };
+    Ok(Some((sources, delivered)))
 }
 
 /// What the judge of a chat answered.
@@ -173,7 +229,7 @@ mod tests {
 
     fn say(db: &Connection, id: &str, role: &str, content: &str, blocks: Option<&str>) {
         db.execute(
-            "INSERT INTO messages VALUES (?1, 's', ?2, ?3, ?4, (SELECT COUNT(*) FROM messages) + 1)",
+            "INSERT INTO messages VALUES (?1, 's', ?2, ?3, ?4, (SELECT COUNT(*) FROM messages) + 1, NULL)",
             params![id, role, content, blocks],
         )
         .expect("row");
@@ -182,7 +238,7 @@ mod tests {
     fn world() -> Connection {
         let db = Connection::open_in_memory().expect("db");
         db.execute_batch(
-            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER);
+            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT);
              CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0);",
         )
         .expect("schema");
@@ -246,6 +302,33 @@ mod tests {
         let (held, _, shown) = run(&mut ChatRequestAudit::default(), &db, Judged::Unmeasured("no nonce in the answer".to_string()));
         assert!(held);
         assert!(shown.find(ORDER) > shown.find("<<<DELIVERED-n1"));
+    }
+
+    #[test]
+    fn the_commands_run_are_part_of_what_was_delivered() {
+        let db = world();
+        say(&db, "a2", "assistant", "", Some(r#"[{"kind":"tool","toolCall":{"name":"Bash","args":{"command":"rm  banner.tsx"}}}]"#));
+        db.execute(r#"UPDATE messages SET tool_calls = '[{"name":"Edit","args":{"file_path":"theme.css"},"status":"error"}]' WHERE id = 'a1'"#, [])
+            .expect("calls");
+        let (_, delivered) = chat_request_sources(&db, "s").expect("read").expect("sources");
+        assert!(delivered.contains("> Edit theme.css [failed]\n> Bash rm banner.tsx"), "{delivered}");
+    }
+
+    #[test]
+    fn requests_and_answers_are_cut_over_the_same_stretch() {
+        let db = world();
+        db.execute_batch("DELETE FROM messages").expect("empty");
+        say(&db, "m1", "user", &format!("OLD ASK {}", "o".repeat(12_000)), None);
+        say(&db, "a1", "assistant", "OLD ANSWER", None);
+        say(&db, "m2", "user", &format!("BIG ASK {} LAST-ITEM", "b".repeat(12_000)), None);
+        say(&db, "a2", "assistant", &format!("FIRST-LINE {} LAST-LINE", "w".repeat(40_000)), None);
+        say(&db, "m3", "user", "SMALL ASK", None);
+        say(&db, "a3", "assistant", "SMALL ANSWER", None);
+        let (sources, delivered) = chat_request_sources(&db, "s").expect("read").expect("sources");
+        assert!(!sources.requests.contains("OLD ASK") && !delivered.contains("OLD ANSWER"));
+        assert!(sources.requests.contains("LAST-ITEM") && sources.requests.contains("#3 SMALL ASK"));
+        assert!(delivered.contains("#2\nFIRST-LINE") && delivered.contains("LAST-LINE") && delivered.contains("#3\nSMALL ANSWER"));
+        assert!(delivered.len() <= 16_000, "{}", delivered.len());
     }
 
     #[test]
