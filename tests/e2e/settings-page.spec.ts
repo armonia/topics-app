@@ -403,8 +403,12 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await page.setViewportSize({ width, height });
     await stageAgents(page, false);
     await goToApp(page);
+    // A fixed theme ignores the system's scheme, and the "dark" pass would measure the light page.
+    await openSettings(page);
+    await page.getByTestId("settings-theme-system").click();
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await expect(page.locator("html")).toHaveClass(scheme === "dark" ? /dark/ : /^(?!.*dark)/);
       // The last address brings the cleanup of the working copies into view: it is measured too.
       for (const place of ["appearance", "sidebar", "notifications", "agents", "agents/rustBuild"]) {
         await openSettings(page, place);
@@ -425,7 +429,10 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
         if (width === 3440 && !place.startsWith("agents")) await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
         expect.soft(await axeViolations(page), `${place} ${scheme}`).toEqual([]);
         // Uploaded by the CI as `visual-proof-shots-<shard>`: the pages, light and dark, at the four widths.
-        if (!place.includes("/")) await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
+        if (!place.includes("/")) {
+          await page.getByTestId("settings-body").evaluate((body) => body.scrollTo(0, 0));
+          await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
+        }
       }
     }
   });
