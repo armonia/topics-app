@@ -2,9 +2,10 @@
 import { useRef, useState } from 'react';
 import { Dialog, DialogButton } from '../Shared/Dialog';
 import { useT } from '../../hooks/useT';
-import { openFolderDialog, useFolderDialog, type FolderDialogRequest } from '../../lib/folderDialog';
-
-const COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
+import { useMobile } from '../../hooks/useMobile';
+import { TextField } from '../../ui/primitives/Field';
+import { ColorSwatches } from '../Shared/ColorSwatches';
+import { FOLDER_COLORS, openFolderDialog, useFolderDialog, type FolderDialogRequest } from '../../lib/folderDialog';
 
 export function FolderDialogHost() {
   const request = useFolderDialog();
@@ -23,7 +24,8 @@ function FolderForm({ request }: { request: FolderDialogRequest }) {
     close();
     request.submit({ name: name.trim(), color, icon: icon.trim() || null });
   };
-  const field = 'rounded-md border border-app-border bg-transparent px-2.5 py-1.5 text-prose text-app-text coarse:min-h-11';
+  // A finger gets the 44px field.
+  const size = useMobile().isTouch ? 'lg' : 'md';
 
   return (
     <Dialog
@@ -39,27 +41,13 @@ function FolderForm({ request }: { request: FolderDialogRequest }) {
         </>
       )}
     >
-      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="flex flex-col gap-3">
         <div className="flex gap-2">
-          <input value={icon} onChange={(e) => setIcon(e.target.value)} maxLength={16} aria-label={tr('folders.icon')} placeholder="📁" data-testid="folder-dialog-icon" className={`${field} w-14 text-center`} />
-          <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} aria-label={tr('folders.name')} placeholder={tr('folders.name')} data-testid="folder-dialog-name" className={`${field} min-w-0 flex-1`} />
+          <TextField value={icon} onChange={(v) => setIcon(v.slice(0, 16))} onEnter={save} size={size} ariaLabel={tr('folders.icon')} placeholder={tr('folders.icon')} testId="folder-dialog-icon" className="w-20 shrink-0" verbatim />
+          <TextField inputRef={nameRef} value={name} onChange={(v) => setName(v.slice(0, 200))} onEnter={save} size={size} ariaLabel={tr('folders.name')} placeholder={tr('folders.name')} testId="folder-dialog-name" className="min-w-0 flex-1" verbatim />
         </div>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr('folders.color')}>
-          {[null, ...COLORS].map((c) => (
-            <button
-              key={c ?? 'none'}
-              type="button"
-              role="radio"
-              aria-checked={color === c}
-              aria-label={c ?? tr('folders.noColor')}
-              onClick={() => setColor(c)}
-              className={`h-6 w-6 coarse:h-9 coarse:w-9 rounded-full border ${color === c ? 'ring-2 ring-primary ring-offset-1' : 'border-app-border'}`}
-              style={c ? { backgroundColor: c } : undefined}
-            />
-          ))}
-        </div>
-        <button type="submit" hidden />
-      </form>
+        <ColorSwatches colors={FOLDER_COLORS} value={color} onChange={setColor} label={tr('folders.color')} noneLabel={tr('folders.noColor')} />
+      </div>
     </Dialog>
   );
 }
