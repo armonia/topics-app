@@ -44,9 +44,7 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
         connected: provider.connected(),
         streaming: provider.capabilities().contains(&Capability::Streaming),
         can_reattach: provider.reattaches(),
-        // `Provider` carries no adoption of a woken turn (`adopt_woken_turn` of
-        // the CLI engine has no observer either): a wake is refused as gone.
-        can_adopt_woken: false,
+        can_adopt_woken: provider.adopts_woken_turns(),
         default_model: provider.default_model(),
         // `streamHTTP` exists on these two adapters alone, as in Bun.
         has_stream_http: passthrough(provider.name()),
@@ -63,6 +61,18 @@ pub(crate) fn proven_session(header: impl Fn(&str) -> Option<String>) -> Option<
     let key = claimed_session_key(header(SESSION_KEY_HEADER).as_deref())?;
     let proof = session_proof(header(SESSION_TOKEN_HEADER).as_deref(), &topics_server_core::dirs::topics_home(), &key);
     matches!(proof, Ok(SessionProof::Valid)).then_some(key)
+}
+
+impl Ports {
+    /// Is the shared context of this conversation still in its system prompt? Not
+    /// after a restart, nor once the engine has let an idle session go.
+    pub(super) fn holds_shared_context(&self, provider: &str, key: &str) -> bool {
+        if self.inline_dedup_off() {
+            return false;
+        }
+        let scope = self.inline_scope(self.claude_session_id(key).as_deref(), self.compaction_count(key), self.context_epoch(provider, key));
+        self.prompt.inline_sent.pinned(key, &scope).is_some()
+    }
 }
 
 struct ActingPerson(Option<String>);
@@ -617,8 +627,19 @@ impl IntakePort for Ports {
         chat_turn_origin::steered_mark(meta["into"].as_str(), meta.get("replay"), meta.get("route"))
     }
 
-    fn attended_by_steer(&self, _key: &str, _meta: &Value) {
-        // A woken, unattended turn cannot be opened here: no provider adopts one yet.
+    fn attended_by_steer(&self, key: &str, meta: &Value) {
+        if meta["replay"]["fromAgent"] == true {
+            return;
+        }
+        let into = meta["into"].as_str().filter(|row| !row.is_empty());
+        let mut streams = self.prompt.streams();
+        let mut next = streams.entry_mut(key);
+        while let Some(stream) = next {
+            if into.is_none_or(|row| row == stream.message_id) {
+                stream.unattended = false;
+            }
+            next = stream.shadowed.as_deref_mut();
+        }
     }
 
     async fn turn_ended(&self, key: &str) {

@@ -160,8 +160,9 @@ pub async fn drive_outcome(port: &impl IntakePort, seam: &mut impl StreamSeam, t
         // Stopped in the provider's queue: the context never reached the session.
         DriveEnd::Done { not_sent: true, .. } => seam.undo_inline_mark(),
         DriveEnd::Done { run_id, .. } => {
-            // The send resolves when the turn is over: no dead handler back.
-            if !seam.is_finalized() {
+            // The send resolves when the turn is over: no dead handler back. An
+            // adopted wake put its handler in place itself, and may be over too.
+            if !seam.is_finalized() && !turn.is_woken {
                 port.register_stream_handler(provider, key, run_id.as_deref());
             }
             if let Some(from) = &plan.rekey_from {

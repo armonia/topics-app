@@ -211,6 +211,14 @@ impl server::Provider for ClaudeCodeAdapter {
         })
     }
 
+    fn adopts_woken_turns(&self) -> bool {
+        true
+    }
+
+    fn adopt_woken_turn(&self, session_key: &str, handler: server::Handler, row_id: Option<&str>) -> bool {
+        self.engine.adopt_woken_turn(session_key, self.sink_for(handler), row_id)
+    }
+
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
         Some(self.engine.is_turn_process_alive(session_key))
     }

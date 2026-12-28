@@ -8,7 +8,8 @@ sistema SHALL restare quello con cui la conversazione è partita: un documento c
 viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando la cronologia viene
 ricostruita (sessione ricostruita dal database, riavvio): una compattazione la tiene, e dopo di
 essa un documento già corretto in un messaggio viaggia di nuovo nella versione attuale. Un turno
-di ripresa senza contesto (lean) non la tocca e non dichiara ritirato nulla.
+di ripresa senza contesto (lean) non la tocca e non dichiara ritirato nulla. Se la copia non c'è
+più (riavvio, sessione uscita dalla memoria) il turno lean SHALL portare il contesto intero.
 La memoria di ciò che è stato inviato SHALL tenere le chat usate più di recente; una chat uscita da
 quella memoria che riprende SHALL ricevere nel messaggio la versione attuale dei documenti che le
 erano già stati corretti.
@@ -57,6 +58,12 @@ erano già stati corretti.
 - **GIVEN** una chat con un documento corretto in un messaggio (B) che continua a lavorare
 - **WHEN** nel frattempo passano più di 256 altre chat e il documento cambia (C)
 - **THEN** il messaggio porta C e il prompt di sistema resta quello di partenza
+
+#### Scenario: Una card ferma da più di un'ora riprende
+
+- **GIVEN** una chat nativa la cui sessione è uscita dalla memoria, o un server riavviato
+- **WHEN** il dispatcher la riprende con un turno lean
+- **THEN** il prompt di sistema porta le regole, le skill, la memoria e i file di progetto
 
 #### Scenario: Una chat dimenticata riprende
 
