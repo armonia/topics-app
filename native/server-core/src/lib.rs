@@ -34,7 +34,7 @@ pub use caller::{Caller, Role};
 pub use channels_db::open_channels_db;
 pub use db::{Db, DbError, SOLE_WRITER};
 pub use events::Events;
-pub use off_loop::off_the_loop;
+pub use off_loop::{off_the_loop, open_paths, OpenPath};
 pub use recent::Recent;
 pub use reply::Reply;
 pub use rusqlite;
