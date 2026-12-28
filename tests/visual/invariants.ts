@@ -75,7 +75,19 @@ export async function layoutViolations(
       const s = getComputedStyle(e);
       if (s.visibility === "hidden" || Number(s.opacity) === 0) return false;
       if (e.closest("[aria-hidden=true], [inert]")) return false;
+      if (scrolledAway(e, r)) return false;
       return r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+    };
+    /** Scrolled wholly out of its scroller: not drawn, so not on the screen even
+     *  when its box falls in a safe-area band. A fixed box escapes the clipping. */
+    const scrolledAway = (e: Element, r: DOMRect) => {
+      for (let c: Element | null = e, p = e.parentElement; p && p !== document.body; c = p, p = p.parentElement) {
+        if (getComputedStyle(c).position === "fixed") return false;
+        if (!/auto|scroll/.test(getComputedStyle(p).overflowY)) continue;
+        const clip = p.getBoundingClientRect();
+        if (r.bottom <= clip.top || r.top >= clip.bottom) return true;
+      }
+      return false;
     };
     /** Inside a box that scrolls or clips sideways: its own business. */
     const inSideScroller = (e: Element) => {
