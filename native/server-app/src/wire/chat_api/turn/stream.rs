@@ -1038,7 +1038,11 @@ impl StreamPorts for Ports {
         out
     }
 
-    fn undo_inline_mark(&self) {}
+    fn undo_inline_mark(&self) {
+        if let Some(rollback) = lock(&self.live).inline_mark.take() {
+            self.prompt.inline_sent.rollback(rollback);
+        }
+    }
 
     fn human_wait_open(&self, tool_call_id: &str, at: i64) {
         lock(&self.live).wait.open(tool_call_id, at);
