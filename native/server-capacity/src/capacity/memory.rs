@@ -27,7 +27,7 @@ pub const SYSCTL_BIN: &str = "/usr/sbin/sysctl";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long one synchronous reading answers everybody. Every agent waiting for a
-/// heavy slot asks about once a second, each with a `vm_stat` of its own.
+/// heavy slot asks again every 400 ms, each with a `vm_stat` of its own.
 const SHARED_READING: Duration = Duration::from_secs(2);
 
 /// One `vm_stat` answer. `None` = the line is missing.
