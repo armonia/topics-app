@@ -129,6 +129,17 @@ fn an_idle_delivery_is_queued() {
 }
 
 #[test]
+fn the_row_of_a_waiting_message_keeps_that_a_person_dispatched_it() {
+    let port = FakePort::new(world(json!({ "recordMarks": true })));
+    let state = IntakeState::default();
+    let sender = json!({ "byPerson": true });
+    state.room.join("topic:t1", Waiting { id: "w1".into(), key: "k1".into(), text: "from the card".into(), sender, ..Waiting::default() });
+    assert!(matches!(intake(&port, &state, request(say("go"))), Outcome::Proceed(_)));
+    let marks: Vec<Value> = port.recorded().into_iter().filter(|e| e[0] == "marks").map(|e| e[1]["byPerson"].clone()).collect();
+    assert_eq!(marks.first(), Some(&json!(true)), "{marks:?}");
+}
+
+#[test]
 fn a_resend_of_a_pending_steer_gets_the_same_answer() {
     let port = FakePort::new(world(json!({ "streaming": { "messageId": "m" }, "steerId": "s1", "steerStates": { "topic:t1 s1": { "state": "pending" } } })));
     let state = IntakeState::default();
