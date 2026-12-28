@@ -22,7 +22,7 @@ export interface ReviewPlace {
 /** `always`: every finished piece of work waits for a person. `needed`: the board merges by itself. */
 export type DecideWhen = "needed" | "always";
 
-/** Read off the board's own merge switch: nothing new is stored and no board changes value. */
+/** @knipignore no reader yet: the board's settings screen comes with the interface step. Read off the board's own merge switch: nothing new is stored and no board changes value. */
 export const decideWhenOf = (autoMerge: boolean): DecideWhen => (autoMerge ? "needed" : "always");
 
 /** What the land reads off a card, plus who is coming for it. An absent fact means "nobody". */
@@ -140,7 +140,7 @@ export function decideReview(card: ReviewFacts, board: AutoLandBoard, thread: Re
   return stops.length === 0 ? moving("queued") : you("approve");
 }
 
-/** The place as the interface draws it. `say` is the reader's translator (`board.review.ask.*`, `board.review.at.*`). */
+/** @knipignore no reader yet: the drawing comes with the interface step. The place as the interface draws it. `say` is the reader's translator (`board.review.ask.*`, `board.review.at.*`). */
 export function reviewPlace(
   card: ReviewFacts,
   board: AutoLandBoard,
