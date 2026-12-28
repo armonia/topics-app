@@ -61,6 +61,7 @@ import {
 } from '../../../state/pane/adapters';
 import type { ClosedTabRecord } from '../../../state/pane/adapters/hooks/useClosedTabs';
 import { findPreviewPane, replacePaneInGroup } from '../../../lib/previewTabs';
+import { nestsUnderParent } from '../../../lib/parentRow';
 import { planPreviewChatTab } from '../../../lib/agentTabs';
 import { buildTerminalSessionBody, normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../../lib/terminalAgents';
 import { pushUndo } from '../../../contexts/UndoContext';
@@ -333,7 +334,8 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // when topicIds is empty, so nothing ever cleaned it up.
       if (t && (!isInProject(t.projectPath, projectPath) || t.archived)) continue;
       // Sub-agents live in the sidebar under their parent, never as a restored tab.
-      if (t?.subagentOf) continue;
+      // One with no parent row to sit under keeps its tab (TOPIC-LISTED-02).
+      if (nestsUnderParent(t, topics, [...seenIds, ...(initial?.openChatTopicIds ?? [])])) continue;
       const id = createPaneId('chat', topicId);
       if (seenIds.has(id)) continue;
       seenIds.add(id);
