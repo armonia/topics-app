@@ -6,7 +6,6 @@ import { Card } from '../primitives/Card';
 import { Chip, FieldChip } from '../primitives/Chip';
 import { Select, TextField, Toggle } from '../primitives/Field';
 import { PanelHeading, PanelSection, SectionLabel, SidePanel } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import type { RobotStepModel, RunBars } from './model';
 import { FactRow, SettingRow } from './common';
 
@@ -98,7 +97,6 @@ export function RobotPanel({ copy, view, handlers, editable, deniedTitle }: {
                 className={clsx(
                   'flex min-w-0 flex-col gap-2 rounded-lg border bg-surface p-2.5 text-left transition-colors',
                   on ? 'border-emerald-600/70 shadow-[0_0_0_3px_rgba(5,150,105,0.14)]' : 'border-app-border hover:border-app-border-light',
-                  FOCUS_RING,
                 )}
               >
                 {s.result ? (
@@ -179,7 +177,7 @@ export function RobotPanel({ copy, view, handlers, editable, deniedTitle }: {
             type="button"
             onClick={handlers.onOpenRuns}
             data-tip={c.openRuns}
-            className={clsx('flex h-9 w-full items-end gap-0.5 rounded', FOCUS_RING)}
+            className={clsx('flex h-9 w-full items-end gap-0.5 rounded')}
           >
             {view.runs.days.map((d, i) => (
               <span

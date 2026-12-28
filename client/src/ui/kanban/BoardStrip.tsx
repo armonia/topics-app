@@ -2,7 +2,6 @@ import { ChevronLeft } from 'lucide-react';
 import clsx from 'clsx';
 import type { StageGlyph } from './model';
 import { StageIcon } from './parts';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface StripGroupModel {
   id: string;
@@ -38,7 +37,7 @@ export function BoardStrip({ title, backLabel, groups, onBack, onOpen, openLabel
         type="button"
         onClick={onBack}
         data-tip={backLabel}
-        className={clsx('flex h-11 shrink-0 items-center gap-1.5 border-b border-app-border px-3 text-left text-prose font-semibold text-app-text transition-colors hover:bg-app-hover', FOCUS_RING)}
+        className={clsx('flex h-11 shrink-0 items-center gap-1.5 border-b border-app-border px-3 text-left text-prose font-semibold text-app-text transition-colors hover:bg-app-hover')}
       >
         <ChevronLeft size={15} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="truncate">{title}</span>
@@ -75,7 +74,7 @@ export function BoardStrip({ title, backLabel, groups, onBack, onOpen, openLabel
                         onClick={() => onOpen(c.id)}
                         aria-label={openLabel(c.id)}
                         data-strip-card={c.id}
-                        className={clsx(row, 'transition-colors hover:bg-app-hover', FOCUS_RING)}
+                        className={clsx(row, 'transition-colors hover:bg-app-hover')}
                       >
                         {body}
                       </button>

@@ -11,6 +11,7 @@ import { createTopic, deleteTopic, resetPaneStore } from './helpers/api-fixtures
 import { goToApp, openTopic } from './helpers';
 import { mockChatStream } from './helpers/sse-helpers';
 import { openHomePanel } from './helpers/user-menu';
+import { clickModel } from './helpers/chat-work';
 
 hermetic(test);
 
@@ -143,7 +144,7 @@ for (const device of [
           await route.fallback();
         });
         const picker = page.getByTestId('session-profile-pill');
-        await picker.click();
+        await clickModel(page);
         // One panel (MSEL-02): the row names its engine, no engine level to open.
         await page.getByTestId('session-profile-panel').locator('[data-testid="model-row"][data-model="gpt-test"][data-provider="openai"]').click();
         await expect(picker).toHaveAttribute('data-model', 'gpt-test');

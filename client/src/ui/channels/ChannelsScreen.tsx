@@ -10,7 +10,6 @@ import { KeyValue, PanelHeading, PanelSection, SidePanel } from '../primitives/P
 import { ProgressBar } from '../primitives/Progress';
 import { Table } from '../primitives/Table';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { CHANNEL_ICON } from './channelIcons';
 import type { ChannelDetailModel, ChannelRowModel, SamePersonModel } from './model';
 
@@ -100,7 +99,7 @@ export function ChannelsScreen({ copy, rows, stats, detail, actions, job, samePe
             return (
               <li key={it.id}>
                 {it.onOpen ? (
-                  <button type="button" onClick={it.onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-app-hover', FOCUS_RING)}>{body}</button>
+                  <button type="button" onClick={it.onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-app-hover')}>{body}</button>
                 ) : <div className="flex items-center gap-2 px-1.5 py-1.5">{body}</div>}
               </li>
             );
@@ -128,7 +127,7 @@ export function ChannelsScreen({ copy, rows, stats, detail, actions, job, samePe
         <KeyValue
           label={c.columns.flow}
           value={detail.onOpenFlow
-            ? <button type="button" onClick={detail.onOpenFlow} className={clsx('inline-flex items-center gap-1 text-sky-700 hover:underline dark:text-sky-300', FOCUS_RING)}>{detail.flow}<ArrowRight size={12} aria-hidden="true" /></button>
+            ? <button type="button" onClick={detail.onOpenFlow} className={clsx('inline-flex items-center gap-1 text-sky-700 hover:underline dark:text-sky-300')}>{detail.flow}<ArrowRight size={12} aria-hidden="true" /></button>
             : detail.flow}
         />
         <KeyValue label={c.columns.before} value={detail.beforeExit} />
@@ -175,7 +174,7 @@ export function ChannelsScreen({ copy, rows, stats, detail, actions, job, samePe
               return (
                 <li key={m.id}>
                   {m.onOpen
-                    ? <button type="button" onClick={m.onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-app-hover', FOCUS_RING)}>{body}</button>
+                    ? <button type="button" onClick={m.onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-app-hover')}>{body}</button>
                     : <div className="flex items-center gap-2 px-1.5 py-1.5">{body}</div>}
                 </li>
               );
@@ -192,7 +191,7 @@ export function ChannelsScreen({ copy, rows, stats, detail, actions, job, samePe
               <div className="min-w-0 flex-1 text-compact leading-5">
                 <div className="text-app-text"><span className="text-app-text-tertiary">{c.ruleWhen}</span> {r.when}</div>
                 <div className="text-app-text"><span className="text-app-text-tertiary">{c.ruleThen}</span> {r.then}</div>
-                {r.onOpenFlow && <button type="button" onClick={r.onOpenFlow} className={clsx('mt-0.5 inline-flex items-center gap-1 text-mini text-sky-700 hover:underline dark:text-sky-300', FOCUS_RING)}>{c.openFlow}<ArrowRight size={11} aria-hidden="true" /></button>}
+                {r.onOpenFlow && <button type="button" onClick={r.onOpenFlow} className={clsx('mt-0.5 inline-flex items-center gap-1 text-mini text-sky-700 hover:underline dark:text-sky-300')}>{c.openFlow}<ArrowRight size={11} aria-hidden="true" /></button>}
               </div>
               <Toggle checked={r.on} onChange={() => r.onToggle && r.onToggle()} disabled={r.onToggle === false} title={r.onToggle === false ? deniedTitle : c.toggleRule} />
               <IconButton icon={Trash2} label={c.deleteRule} onClick={r.onDelete} className="!h-7 !w-7 border-0 bg-transparent shadow-none" />

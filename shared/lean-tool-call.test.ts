@@ -2,6 +2,7 @@
  * @covers LEAN-01
  */
 import { describe, expect, test } from 'bun:test';
+import { COMMAND_PREVIEW_CHARS } from './command-preview';
 import {
   ANSWER_PREVIEW_CHARS,
   WIRE_STRING_PREVIEW_CHARS,
@@ -220,10 +221,10 @@ describe('stripDetailText: text fields blank, other long fields cut, one counter
     const lean = stripDetailText(tc);
     const detail = lean.detail as { command: string; cwd: string; output: string; type: string };
     expect(detail.output).toBe('');
-    expect(detail.command).toBe(SCRIPT.slice(0, WIRE_STRING_PREVIEW_CHARS));
+    expect(detail.command).toBe(SCRIPT.slice(0, COMMAND_PREVIEW_CHARS));
     expect(detail.cwd).toBe('/repo');
     expect(detail.type).toBe('shell');
-    expect(lean.detailBytes).toBe(out.length + SCRIPT.length - WIRE_STRING_PREVIEW_CHARS);
+    expect(lean.detailBytes).toBe(out.length + SCRIPT.length - COMMAND_PREVIEW_CHARS);
   });
 
   test('an edit: oldString and newString are cut, filePath stays', () => {
@@ -266,8 +267,8 @@ describe('leanToolCallForHistory / leanMessagesForHistory', () => {
   test('both counters land on the same call, and both copies of the script are cut', () => {
     const lean = leanToolCallForHistory(heavy());
     expect(lean.argsBytes).toBe(SCRIPT.length - WIRE_STRING_PREVIEW_CHARS);
-    expect(lean.detailBytes).toBe(SCRIPT.length - WIRE_STRING_PREVIEW_CHARS + 'ok'.length);
-    expect(JSON.stringify(lean).length).toBeLessThan(3 * WIRE_STRING_PREVIEW_CHARS);
+    expect(lean.detailBytes).toBe(SCRIPT.length - COMMAND_PREVIEW_CHARS + 'ok'.length);
+    expect(JSON.stringify(lean).length).toBeLessThan(COMMAND_PREVIEW_CHARS + WIRE_STRING_PREVIEW_CHARS);
   });
 
   test('a TYPED detail travels alone: args go empty, the counter stays', () => {
@@ -277,7 +278,7 @@ describe('leanToolCallForHistory / leanMessagesForHistory', () => {
     // the row it has a body to fetch.
     expect(lean.args).toEqual({});
     expect(lean.argsBytes).toBe(SCRIPT.length - WIRE_STRING_PREVIEW_CHARS);
-    expect((lean.detail as { command: string }).command.length).toBe(WIRE_STRING_PREVIEW_CHARS);
+    expect((lean.detail as { command: string }).command.length).toBe(COMMAND_PREVIEW_CHARS);
   });
 
   test('an UNTYPED call keeps the head of its args: there is nothing else to draw the row with', () => {
@@ -312,7 +313,7 @@ describe('leanToolCallForHistory / leanMessagesForHistory', () => {
     const tc = (lean[0].blocks[1] as { toolCall: WireCall }).toolCall;
     expect(tc.argsBytes).toBeGreaterThan(0);
     expect(tc.args).toEqual({});
-    expect((tc.detail as { command: string }).command.length).toBe(WIRE_STRING_PREVIEW_CHARS);
+    expect((tc.detail as { command: string }).command.length).toBe(COMMAND_PREVIEW_CHARS);
   });
 
   test('the legacy toolCalls bucket is trimmed too: a message from before blocks has its calls only there', () => {

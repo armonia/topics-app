@@ -4,6 +4,7 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -84,7 +85,7 @@ const FAST_SERVIBILE = { state: "off", reason: null, costMultiplier: 2 } as cons
 /** Opens the session profile panel and returns its Fast switch. */
 async function openFastSwitch(page: Page) {
   const pill = page.getByTestId("session-profile-pill");
-  if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
+  if ((await pill.getAttribute("aria-expanded")) !== "true") await clickModel(page);
   const panel = page.getByTestId("session-profile-panel");
   await panel.waitFor({ state: "visible", timeout: 10_000 });
   await unfoldProfile(page);
@@ -126,7 +127,7 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
 
     // The row lost its lightning button: the old order check (+ / Fast / ring)
     // has nothing to measure any more, Fast lives in the panel.
-    const row = page.getByTestId("composer-controls");
+    const row = page.getByTestId("composer-row");
     await expect(row.getByTestId("chat-input-fast-mode")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /toggle plan mode/i })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Allega un file/i })).toHaveCount(0);
@@ -263,7 +264,7 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     await page.getByRole("textbox", { name: /Campo del messaggio/ }).waitFor({ state: "visible", timeout: 15_000 });
 
     // Non c'è proprio: un comando che non si può usare non occupa una riga.
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await unfoldProfile(page);
     await expect(panel.getByTestId("session-profile-section-effort")).toBeVisible({ timeout: 10_000 });

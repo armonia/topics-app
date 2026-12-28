@@ -60,8 +60,8 @@ const REVEAL_BY_GROUP = {
   row: 'group-hover/row:opacity-100 focus:opacity-100',
   prev: 'group-hover/prev:opacity-100',
   preview: 'group-hover/preview:opacity-100',
-  tool: 'group-hover/tool:opacity-100 group-focus-within/tool:opacity-100',
-  toolgroup: 'group-hover/toolgroup:opacity-100 group-focus-within/toolgroup:opacity-100',
+  /** A row that opens (`FoldIcon`): its arrow and its figures come out together. */
+  fold: 'group-hover/fold:opacity-100 group-focus-within/fold:opacity-100',
 } as const;
 
 export type HoverRevealGroup = keyof typeof REVEAL_BY_GROUP;

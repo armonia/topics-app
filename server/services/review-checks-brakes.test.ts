@@ -185,7 +185,7 @@ describe("checks under load: the semaphore, the memory floor, the shutdown", () 
     // Fake freeze: the callbacks only, no signal, as the governor would call them.
     run!.onFreeze?.();
     await Bun.sleep(cap + 400);
-    run!.onThaw?.();
+    run!.onThaw?.("cpu");
     const [res] = await round;
     expect(res!.timedOut).toBe(false);
     expect(res!.ok).toBe(true);

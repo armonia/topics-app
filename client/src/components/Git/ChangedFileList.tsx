@@ -213,7 +213,7 @@ export function ChangedFileList({ rows, onOpen, loading, error, emptyLabel, test
           onKeyDown={(e) => e.stopPropagation()}
           placeholder={tr('git.files.filter', { n: String(all.length) })}
           aria-label={tr('git.files.filter', { n: String(all.length) })}
-          className="mb-1 w-full rounded border border-app-border bg-transparent px-1.5 py-0.5 text-mini text-app-text outline-none placeholder:text-app-placeholder focus:border-app-text-muted"
+          className="mb-1 w-full rounded border border-app-border bg-transparent px-1.5 py-0.5 text-mini text-app-text placeholder:text-app-placeholder"
         />
       )}
       {long && query.trim() && shown.length === 0 && (

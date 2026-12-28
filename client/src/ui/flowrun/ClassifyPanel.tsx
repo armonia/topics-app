@@ -8,7 +8,6 @@ import { FieldChip } from '../primitives/Chip';
 import { TextField } from '../primitives/Field';
 import { PanelHeading, PanelSection, SidePanel } from '../primitives/Panel';
 import { Table, type TableColumnModel } from '../primitives/Table';
-import { FOCUS_RING } from '../shell/pressable';
 import type { ClassifyType, PreRule } from './model';
 import { FactRow, Slider } from './common';
 import { KnowledgeChips } from './KnowledgeChips';
@@ -54,7 +53,7 @@ function GrowingText({ value, onChange, placeholder }: { value: string; onChange
         placeholder={placeholder}
         aria-label={placeholder}
         rows={1}
-        className={clsx(box, 'h-full w-full resize-none overflow-hidden border-app-border-input bg-surface text-app-text placeholder:text-app-placeholder transition-colors hover:border-black/20 dark:hover:border-white/20', FOCUS_RING)}
+        className={clsx(box, 'h-full w-full resize-none overflow-hidden border-app-border-input bg-surface text-app-text placeholder:text-app-placeholder transition-colors hover:border-black/20 dark:hover:border-white/20')}
       />
     </div>
   );
@@ -92,7 +91,7 @@ export function ClassifyPanel({ copy, view, handlers, editable, deniedTitle, dra
     cells: {
       type: (
         <span className="flex min-w-0 flex-col gap-0.5">
-          <button type="button" onClick={() => handlers.onOpenType(t.letter)} data-tip={c.seeCases(t.letter)} className="text-left font-semibold hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+          <button type="button" onClick={() => handlers.onOpenType(t.letter)} data-tip={c.seeCases(t.letter)} className="text-left font-semibold hover:underline underline-offset-2">
             {glueLetter(t.letter, t.name)}
           </button>
           <span className="text-compact leading-4 text-app-text-tertiary">{c.typeFacts(t.perMonth ? String(t.perMonth) : '-', view.perMonth ? `${t.correct}%` : '-')}</span>
