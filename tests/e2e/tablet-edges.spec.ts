@@ -83,10 +83,11 @@ test.describe("with a finger", () => {
     expect(await visibleWidth(page), "a tap moves no edge").toBe(LINE);
     // Only Chromium's finger is a real one, and only a real one scrolls (`drawFinger`).
     if (browserName !== "chromium") return;
-    await page.setViewportSize({ width: LYING.width, height: 340 });
+    // Short enough for the column to overflow: a chat at rest is one line (LAYOUT-47).
+    await page.setViewportSize({ width: LYING.width, height: 300 });
     const list = page.locator(`${COLUMN} .sidebar-column`);
     await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(40);
-    await drawFinger(page, [[LINE - 14, 250], [LINE - 12, 130]]);
+    await drawFinger(page, [[LINE - 14, 220], [LINE - 12, 100]]);
     await expect.poll(() => list.evaluate((el) => el.scrollTop), { message: "the list scrolled" }).toBeGreaterThan(20);
     expect(await visibleWidth(page), "and the edge stayed").toBe(LINE);
   });
