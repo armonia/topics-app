@@ -326,10 +326,9 @@ copertura.
 La colonna, la fascia e il piano delle pane SHALL essere lo STESSO pixel: tre
 superfici che dovrebbero combaciare e non combaciano si vedono come una crepa.
 
-Tutte le righe SHALL avere la STESSA altezza — quella del dito — e lo stesso
-bordo sinistro.
-
-A sessione ferma, sotto il nome, SHALL esserci la seconda riga dichiarata.
+Le righe SHALL avere due altezze sole, quelle di LAYOUT-47 (40 con un testo,
+48 con due sul telefono), e lo stesso bordo sinistro. A sessione ferma la riga
+SHALL essere il nome e il suo orario, senza seconda riga (SIDEBAR-SUBLINE-01).
 
 Tenendo premuto SHALL aprirsi il menu COMPLETO, non un suo sottoinsieme: un menu
 ridotto col dito è un comando che sparisce su un dispositivo intero.

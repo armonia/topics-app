@@ -104,6 +104,9 @@ const EXCEPTIONS: Exception[] = [
   { kind: "target-size", selector: /topic-row-(archive|close)/, viewport: "desktop", floor: { w: 22, h: 28 }, why: "the sidebar resize handle (App.tsx, `left: sidebarWidth - 8`) covers the last 6px of the row's circle (archive, or close on an open tab): its band sits INSIDE the sidebar because a native WKWebView pane flush on the content side eats every pixel past the edge, so moving it out would leave nothing to grab next to a browser pane (pre-existing on main, seen once rows were measured hovered)" },
   { kind: "target-size", selector: /mobile-pane-find|sidebar-reopen/, viewport: "phone", floor: { w: 36, h: 36 }, why: "the pane's chrome row is 40 tall (CHROME-METRIC-01): a 44 box does not fit in it, and its overflow clips the projected area" },
   { kind: "target-steal", selector: /testid=scroll-to-bottom$/, viewport: "phone", why: "the arrow floats over the transcript: its 44px area takes that square from the full-width row under it, which stays tappable on both sides" },
+  // A one-line row of the column, and the arrow, name and count of a project's header.
+  { kind: "target-size", selector: /row-card\.@container\/row testid=sidebar-timeline$|testid=project-(chevron|toggle|board)-/, viewport: "phone", floor: { w: 44, h: 40 }, why: "drawn and answering 40 tall under a finger so a phone holds sixteen rows of the column (LAYOUT-47, sidebar-row-anatomy)" },
+  { kind: "target-size", selector: /testid=sidebar-(agents|board-generale)$/, viewport: "phone", floor: { w: 44, h: 39 }, why: "the column's two doors lie 2px over the first row, whose item then covers their last 5px; without the overlap a phone shows 15 rows of the column instead of 16 (LAYOUT-43, sidebar-row-anatomy)" },
   // (The board toolbar's two phone exceptions are gone since 05/10: under a finger its
   // controls are 44 tall themselves, KANBAN-MOBILE-02.)
 ];

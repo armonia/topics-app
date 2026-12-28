@@ -11,9 +11,19 @@ import { useT } from '../../hooks/useT';
 import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
 
-export function BoardFiltersSheet({ anchorRef, active, show, view, more }: { anchorRef: RefObject<HTMLButtonElement | null>; active: number; show: ReactNode; view: ReactNode; more: ReactNode }) {
+export function BoardFiltersSheet({ anchorRef, active, panel, show, view, more }: {
+  anchorRef: RefObject<HTMLButtonElement | null>; active: number;
+  /** Which side panel the board shows: a control of the sheet that opens one closes the sheet, or it would cover it. */
+  panel: string;
+  show: ReactNode; view: ReactNode; more: ReactNode;
+}) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  const [seenPanel, setSeenPanel] = useState(panel);
+  if (panel !== seenPanel) {
+    setSeenPanel(panel);
+    setOpen(false);
+  }
   const label = tr('board.sheet.title');
   return (
     <>

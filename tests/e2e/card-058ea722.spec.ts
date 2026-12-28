@@ -276,15 +276,24 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       // LAYOUT-26: a chat with no sub-agents reserves no empty accordion box, so
       // its name opens the row where a project's arrow does.
       expect(Math.abs(darkroom!.gutter + 16 - finance!.gutter), `a chat's name opens its row: ${JSON.stringify({ darkroom, finance })}`).toBeLessThanOrEqual(1);
-      // The Board is a tile of the nav row (LAYOUT-43): its glyph sits OVER its name.
+      // The Board is a tile of the nav row (LAYOUT-43): one line, glyph then name on
+      // one middle line; with three tiles the glyph goes back over the name.
       // Under 210px of nav row the label steps aside and the tile is named by aria-label.
       const boardTile = await page.getByTestId("sidebar-board-generale").evaluate((tile) => {
         const glyph = tile.querySelector("svg")!.getBoundingClientRect();
         const name = tile.querySelector("[data-row-name]")!.getBoundingClientRect();
-        return { glyphBottom: glyph.bottom, nameTop: name.top, nameShown: name.height > 0, label: tile.getAttribute("aria-label") };
+        return {
+          glyphBottom: glyph.bottom, glyphRight: glyph.right, glyphMiddle: (glyph.top + glyph.bottom) / 2,
+          nameTop: name.top, nameLeft: name.left, nameMiddle: (name.top + name.bottom) / 2,
+          nameShown: name.height > 0, label: tile.getAttribute("aria-label"),
+          tiles: tile.closest('[data-testid="sidebar-nav-row"]')!.children.length,
+        };
       });
-      if (boardTile.nameShown) expect(boardTile.glyphBottom, `${width}px: the Board glyph is over its name`).toBeLessThanOrEqual(boardTile.nameTop + 0.5);
-      else expect(boardTile.label, `${width}px: an icon-only Board tile is named`).toMatch(/Board/);
+      if (boardTile.nameShown && boardTile.tiles >= 3) expect(boardTile.glyphBottom, `${width}px: the Board glyph is over its name`).toBeLessThanOrEqual(boardTile.nameTop + 0.5);
+      else if (boardTile.nameShown) {
+        expect(Math.abs(boardTile.glyphMiddle - boardTile.nameMiddle), `${width}px: the Board glyph and name share a middle line: ${JSON.stringify(boardTile)}`).toBeLessThanOrEqual(1);
+        expect(boardTile.glyphRight, `${width}px: the Board glyph leads its name`).toBeLessThanOrEqual(boardTile.nameLeft + 0.5);
+      } else expect(boardTile.label, `${width}px: an icon-only Board tile is named`).toMatch(/Board/);
 
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/sidebar-${width}.png` });
     }
