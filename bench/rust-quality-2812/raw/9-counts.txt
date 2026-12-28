@@ -1,0 +1,7 @@
+fn truthy 64
+fn quiet_skip 25
+fn js_trim 25
+fn js_string 18
+js helper files 43 non-blank lines 5763
+native crates with their own [profile] 27
+allow(dead_code) top [('desktop-tauri/src-tauri', 54), ('native/server-native-agent', 33)]

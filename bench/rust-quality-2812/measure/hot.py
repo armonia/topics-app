@@ -12,6 +12,9 @@ for f in sorted(files, key=lambda f: (-touch[f] * size[f], f))[:20]:
 over = [f for f in files if size[f] > 800]
 prod = set(prod_files(R, ['.']))
 print('== files over 800 lines:', len(over), 'of which non-test', sum(f in prod for f in over))
+print('== server only (native + server-rs), top 8')
+for f in sorted((f for f in files if f in prod and f.startswith(('native/', 'server-rs/'))), key=lambda f: (-touch[f] * size[f], f))[:8]:
+    print(touch[f] * size[f], touch[f], size[f], f)
 long = []
 for f in sorted(prod):
     s = strip_tests(open(f'{R}/{f}').read()); m = mask(s)

@@ -9,6 +9,7 @@ questo è stato portato (`server-chat-around/src/block_persist_throttle.rs`) e n
 Il requisito `MEMGROW-01` (`openspec/specs/performance/spec.md:1813`) chiede che un tool non faccia riscrivere la riga intera.
 
 Rifare tutto: `bench/rust-quality-2812/measure/run.sh <cartella vuota>`; grezzi in `raw/`, i giri a orologio in `loops.md`.
+Misure prese il 28/12 su Linux a 4 core; rilanciate sullo stesso commit, gli stessi numeri (i tempi di build no).
 
 ## 1. I controlli leggono il Rust? (dove si decide)
 | sì | |
@@ -37,7 +38,7 @@ Unico crate non linto: `services/channels/vendor/serenity` (vendorizzato, esce 1
 ## 4. Cloni — `npx jscpd@5.4.3 --format rust --min-lines 5 --min-tokens 50` sui sorgenti senza prove (`prep.py`)
 504 mila righe non vuote: **874 cloni, 1,39%**. Fra crate diversi 413 gruppi, 4333 righe ridondanti. I 15 più grandi: `raw/4-clones.txt`
 (primi: 7×10 righe fra `chat-around`, `claude-code`…; 9×7 fra `browser-api`, `chat-api`, `dispatcher`…; 18×4 `context`/`prefs`/`projects`).
-jscpd sottostima la ripetizione vera: `fn truthy` è definita **64 volte**, `quiet_skip` 28, `js_trim` 25, `js_string` 18; 41 file `js*.rs`, 6334 righe.
+jscpd sottostima la ripetizione vera: `fn truthy` è definita **64 volte**, `quiet_skip` e `js_trim` 25, `js_string` 18; 43 file di aiuti `js*.rs`, 5763 righe (`extra.py`).
 
 ## 5. Punti caldi — `hot.py` (`git log` dal 07/12, commit × righe)
 Tutto il repo: `services/channels/src/turn.rs` 22×4304, `engine.rs` 18×4035, `sidecar_boot.rs` 14×3284, `browser_panes.rs` 5×5985 …
@@ -67,7 +68,7 @@ Mac: `gh api repos/armonia/topics-app/actions/runs/{id}/jobs` sulle corse in `ra
 52 `Cargo.lock` (46 in server+native), nessun workspace committato (la CI se lo genera: `scripts/rust-port/one-workspace.py`).
 Versioni doppie: 42 nomi nel solo `server-rs`; 142 fra i 46 lock. 27 crate di `native/` hanno un `[profile]` proprio, ignorato quando li compila `server-rs`.
 Mac (`build (macos arm64)`, 12 corse riuscite): passo Build **1024–2931 s** (run 52194474591: 49 min). Qui, 4 core, LTO off e 16 cgu: 10m49;
-i 47 crate nostri sono il 64% dei secondi di CPU; `server-app` (91 mila righe) compila da solo per 175 s, poi `server-rs` 41 s.
+i 50 crate nostri sono il 64% dei secondi di CPU; `server-app` (91 mila righe) compila da solo per 175 s, poi `server-rs` 41 s.
 
 # GIUDIZIO: dieci cure, per guadagno su costo
 Guadagni: **stime**, salvo dove c'è un numero misurato. «1 PR» = sì se non detto.

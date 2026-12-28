@@ -19,6 +19,7 @@ git -C rn grep -nE '#!?\[(cfg_attr\([^]]*)?allow\([^]]*dead_code' -- '*.rs' | wc
 python3 groups.py > out/4-clones.txt
 python3 hot.py > out/5-hot.txt
 python3 load.py > out/6-load.txt; python3 clock.py > out/6-clock.txt
+python3 extra.py > out/9-counts.txt
 python3 safety.py > out/7-safety.txt
 python3 locks.py > out/8-locks.txt
 python3 machete_verify.py > out/3-machete-verified.txt

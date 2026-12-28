@@ -21,6 +21,15 @@ rs files 3301 lines 819736
     5232 =   4 x  1308  services/channels/tests/handoff.rs
     5110 =  10 x   511  services/channels/src/store.rs
 == files over 800 lines: 103 of which non-test 95
+== server only (native + server-rs), top 8
+8280 12 690 native/turn-host/src/turn.rs
+8103 3 2701 native/server-app/src/wire/review.rs
+5645 1 5645 native/server-landing/bun-glob/src/matcher.rs
+4389 3 1463 native/server-tasks-api/src/routes.rs
+4332 6 722 native/turn-host/src/rm_guard.rs
+4248 3 1416 native/server-chat-api/src/ports.rs
+3615 5 723 native/turn-host/src/bash.rs
+3419 13 263 native/turn-host/src/main.rs
 == production functions over 120 lines: 181
  1077 services/channels/src/voice/call.rs:349 run
   806 desktop-tauri/src-tauri/src/sidecar_boot.rs:1648 app_setup
@@ -37,12 +46,3 @@ rs files 3301 lines 819736
   367 native/server-chat-api/src/intake/gate.rs:102 route_chat
   362 native/server-dispatcher/src/tick.rs:121 prepare_pass
   353 native/server-chat-api/src/stream/finalize.rs:51 finalize
-== server only (native + server-rs), top 8
-8280 12 690 native/turn-host/src/turn.rs
-8103 3 2701 native/server-app/src/wire/review.rs
-5645 1 5645 native/server-landing/bun-glob/src/matcher.rs
-4389 3 1463 native/server-tasks-api/src/routes.rs
-4332 6 722 native/turn-host/src/rm_guard.rs
-4248 3 1416 native/server-chat-api/src/ports.rs
-3615 5 723 native/turn-host/src/bash.rs
-3419 13 263 native/turn-host/src/main.rs
