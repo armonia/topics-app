@@ -101,7 +101,7 @@ import { popOutTopic } from '../../../lib/popOutTopic';
 import { usePaneStore } from '../../../state/pane/store';
 import { useShallow } from 'zustand/react/shallow';
 import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
-import { isStrayProjectPane, registerProjectPanes } from '../../../lib/projectPanes';
+import { isProjectTabOut, paneIdInProject, registerProjectPanes, takeAskedInFront } from '../../../lib/projectPanes';
 import { releaseStray } from '../spaceHelpers';
 import { createTerminalSession } from '../../../lib/terminalActions';
 import { dismissSubAgent } from '../../../state/endedSubAgents';
@@ -1590,24 +1590,38 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     setPanes(prev => (prev.some(away) ? prev.filter(p => !away(p)) : prev));
   }, [tornOff, panes]);
 
-  // And comes back when its window is gone. In two steps, so the tab is always
-  // in one place at least: first it is in this layout, only then it stops being
-  // a tab of the main window.
+  // And comes back when its window is gone, or when asked back. In two steps, so
+  // the tab is always in one place at least: first it is in this layout, only
+  // then it stops being a tab of the main window. Chats too: the store holds it
+  // until a project, mounted now or later, has it, so no signal can be missed.
   const strays = usePaneStore(useShallow((s) => (s.groups['group:default']?.paneIds ?? [])
     .map((id) => s.panes[id])
-    .filter((p) => isStrayProjectPane(p) && isInProject(p.projectPath, projectPath)
+    .filter((p) => isProjectTabOut(p) && isInProject(p.projectPath, projectPath)
       && !(isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted))));
   useEffect(() => {
-    const missing = strays.filter((s) => !panes.some((p) => p.id === s.id));
+    const missing = strays.filter((s) => !panes.some((p) => p.id === paneIdInProject(s)));
     if (missing.length > 0) {
       setPanes(prev => [...prev, ...missing
-        .filter((m) => !prev.some((p) => p.id === m.id))
-        .map(({ spaceId: _space, stableKey: _brand, ...pane }) => ({ ...pane, title: pane.title ?? '', preview: false }))]);
+        .filter((m) => !prev.some((p) => p.id === paneIdInProject(m)))
+        .map(({ spaceId: _space, stableKey: _brand, ...pane }): Pane => (pane.type === 'chat'
+          ? { id: paneIdInProject(pane), type: 'chat', topicId: pane.id, title: pane.title ?? '', preview: false }
+          : { ...pane, title: pane.title ?? '', preview: false }))]);
     }
     for (const s of strays) {
-      if (panes.some((p) => p.id === s.id)) releaseStray(s.id);
+      if (panes.some((p) => p.id === paneIdInProject(s))) releaseStray(s.id);
     }
   }, [strays, panes]);
+
+  // The one asked back comes to the front, once it has a cell.
+  useEffect(() => {
+    for (const g of groups) {
+      for (const id of g.paneIds) {
+        if (!takeAskedInFront(id)) continue;
+        setGroups(prev => prev.map(gg => (gg.id === g.id ? { ...gg, activePaneId: id } : gg)));
+        setFocusedGroupId(g.id);
+      }
+    }
+  }, [groups]);
 
   useEffect(() => registerProjectPanes(projectPath, () => panesRef.current ?? []), [projectPath, panesRef]);
 
