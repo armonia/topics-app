@@ -167,7 +167,7 @@ pub fn home_dir() -> PathBuf {
 
 /// A write run from a folder that is not a repository of its own must not climb
 /// into a repository above it (HOME under git, a removed worktree).
-fn ceiling_env(argv: &[&str], cwd: Option<&Path>) -> Option<(String, String)> {
+pub fn ceiling_env(argv: &[&str], cwd: Option<&Path>) -> Option<(String, String)> {
     if argv.first() != Some(&"git") || std::env::var_os("GIT_DIR").is_some() || std::env::var_os("GIT_CEILING_DIRECTORIES").is_some() {
         return None;
     }
