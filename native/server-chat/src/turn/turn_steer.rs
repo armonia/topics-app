@@ -220,6 +220,21 @@ impl TurnSteer {
         self.lock().state(session_key, id)
     }
 
+    /// A message the chat route holds in line for a later turn.
+    pub fn in_line(&self, session_key: &str, id: &str) {
+        let now = (self.clock)();
+        self.lock().set_state(session_key, id, SteerState::Pending, now);
+    }
+
+    /// A turn carries it: its row is `message_id`. An outcome already said stays.
+    pub fn carried(&self, session_key: &str, id: &str, message_id: &str) {
+        if self.state(session_key, id).is_none_or(|s| s == SteerState::Pending) {
+            let now = (self.clock)();
+            self.lock().set_state(session_key, id, SteerState::Done { outcome: SteerOutcome::Taken, message_id: None }, now);
+        }
+        self.note_message(session_key, id, message_id);
+    }
+
     /// Opens the session to steering for the length of one turn.
     pub fn open(&self, session_key: &str) -> SteerTarget {
         let mut inner = self.lock();
@@ -262,6 +277,19 @@ impl TurnSteer {
             .into_iter()
             .map(|i| i.meta["prompt"].as_str().map_or_else(|| topics_server_shared::shared::mention::with_mention_note(&i.text), str::to_string))
             .collect()
+    }
+
+    /// The host gave a forwarded message back unread.
+    pub fn take_back(&self, target: &SteerTarget, id: &str) {
+        let mut inner = self.lock();
+        if !inner.current(target) {
+            return;
+        }
+        for pending in inner.queues.get_mut(&target.session_key).into_iter().flatten() {
+            if pending.item.id == id {
+                pending.forwarded = false;
+            }
+        }
     }
 
     /// The turn is over: what it did not take is handed back, held after a

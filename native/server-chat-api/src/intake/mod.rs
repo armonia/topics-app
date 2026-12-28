@@ -17,9 +17,11 @@ mod provider;
 mod run;
 mod saving;
 mod steering;
+mod waiting;
 
 pub use fallback::{gateway_done, gateway_stream_end, run_http_fallback, FallbackFail, GatewayTools};
 pub use gate::{intake, steer_status, ChatRequest, IntakeState, Outcome};
+pub use waiting::{Opening, Waiting, WaitingRoom};
 pub use notices::{background_for_attention, bump_topic_activity, end_turn_attention, finalize_turn_activity, start_turn_attention, supersede_open_questions, close_crashed_turn};
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
 pub use provider::{end_request, finish_scope, resolve_turn_provider};
@@ -82,8 +84,11 @@ pub struct TurnScope {
     pub carry: Option<Value>,
     /// Set by the stream half at the first model event: the answers reached it.
     pub turn_started: bool,
-    /// `(rowId, content)` of the answers this message carries.
+    /// `(rowId, content)` of the rows this message carries: owed answers, and
+    /// the messages that waited for the chat.
     pub carried: Vec<(String, String)>,
+    /// Holds the chat until the turn's stream is registered.
+    pub opening: Option<std::sync::Arc<Opening>>,
     /// `(projectPath, label)` of the checkpoint to take.
     pub turn_checkpoint_mark: Option<(String, String)>,
     // filled after the context assembly

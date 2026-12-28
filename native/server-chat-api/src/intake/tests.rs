@@ -303,7 +303,7 @@ fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_star
     internal["internal"] = true.into();
     let port = FakePort::new(world(internal));
     let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built: true, ..request(wake) });
-    assert!(matches!(outcome, Outcome::WaitPlace(key) if key == "topic:t1"));
+    assert!(matches!(outcome, Outcome::WaitPlace { session_key, .. } if session_key == "topic:t1"));
 }
 
 #[test]

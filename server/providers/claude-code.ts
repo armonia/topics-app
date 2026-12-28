@@ -31,6 +31,7 @@ import { agentWorkspaceForSession } from "../lib/agent-workspace";
 import { demoteAgentCli } from "./agent-cli-priority";
 import { SidechainTracker, isSubAgentToolName } from "./claude/sidechain-tracker";
 import { parseCompactBoundary } from "./claude/compaction";
+import { steerIntoCli } from "./claude/steering";
 import { foldRowTurns, isDeliveryMark, isNotificationTurnEnd, isWakeMark, rowTurn, wakeMark } from "./claude/row-turn";
 import { autonomousCompactWindow, buildClaudeArgs, resolveToolTrim } from "./claude/args";
 import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath } from "../lib/topics-hook-script";
@@ -967,12 +968,22 @@ export class ClaudeCodeProvider implements AIProvider {
       pp.io.writeStdin(input, rowId);
     });
 
+    // A message written in this chat from here joins the turn at its next tool boundary.
+    const steering = steerIntoCli(sessionKey, (line) => pp.io.writeStdin(line));
+    pp.steering = steering;
+    const closeSteering = (stopped: string | null) => {
+      const closed = steering.close(stopped, () => pp.alive);
+      return closed.finally(() => { if (pp.steering === steering) pp.steering = undefined; });
+    };
+
     try {
       await Promise.race([messagePromise, timeoutPromise]);
       clearTimeout(messageTimeout);
+      await closeSteering(null);
     } catch (err: any) {
       clearTimeout(messageTimeout);
       const errMsg = err?.message ?? "";
+      await closeSteering(errMsg === "ABORTED" ? pp.abortReason ?? "user" : "watchdog");
       this.releaseStreamHandler(pp);
       pp.pendingResolve = null;
       pp.pendingReject = null;
@@ -2861,6 +2872,7 @@ export class ClaudeCodeProvider implements AIProvider {
     // Background work first, in every mode: the reattach scan rebuilds it from
     // the store the same way live traffic keeps it (`claude/background-work.ts`).
     const workBefore = backgroundWorkKey(pp.background);
+    if (!pp.replayMute) pp.steering?.heard(event);
     noteBackgroundLine(pp.background ??= newBackgroundWork(), event, Date.now(), { unattended: !pp.streamHandler });
     if (!pp.replayMute && !pp.replaySilent && backgroundWorkKey(pp.background) !== workBefore) this.sayBackgroundChanged(pp.sessionKey);
     this.armWakeExpiry(pp);
