@@ -14,6 +14,8 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
+import { openChatWork } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 import { dropTabletScene, seedTabletScene, stubTabletWork, type TabletScene } from "./helpers/tablet-scene";
 
 hermetic(test);
@@ -28,26 +30,23 @@ async function openChat(page: Page): Promise<void> {
   await goToApp(page);
   // A file opened by the test before is still the tab in front.
   await page.getByRole("treeitem", { name: new RegExp(scene.topicName) }).first().click();
-  await expect(page.getByTestId("subagents-strip")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("chat-changes-strip")).toBeVisible();
-  await expect(page.getByTestId("goal-bar")).toBeVisible();
+  await expect(page.getByTestId("chat-work-toggle")).toBeVisible({ timeout: 20_000 });
 }
 
-/** Every pair of things on the goal's row that share pixels. */
-const goalOverlaps = (page: Page) => page.getByTestId("goal-bar-toggle").evaluate((toggle) => {
-  const row = toggle.parentElement!;
-  const parts = [...row.querySelectorAll<HTMLElement>('[data-testid="goal-by-agent"], [data-testid="goal-bar-text"], .tabular-nums, :scope > button:not([data-testid="goal-bar-toggle"])')]
-    .map((el) => ({ name: el.dataset.testid ?? el.title ?? el.textContent ?? "", box: el.getBoundingClientRect() })).filter((p) => p.box.width > 0);
-  return parts.flatMap((a, i) => parts.slice(i + 1).filter((b) =>
+/** Every pair of things on the goal's head that share pixels, but for what sits inside another. */
+const goalOverlaps = (page: Page) => page.getByTestId("goal-bar").evaluate((head) => {
+  const parts = [...head.querySelectorAll<HTMLElement>('[data-testid="goal-by-agent"], [data-testid="goal-bar-text"], [data-testid="goal-count"], button')]
+    .map((el) => ({ el, name: el.dataset.testid ?? el.getAttribute("aria-label") ?? el.textContent ?? "", box: el.getBoundingClientRect() })).filter((p) => p.box.width > 0);
+  return parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => !a.el.contains(b.el) && !b.el.contains(a.el) &&
     Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1).map((b) => `${a.name} over ${b.name}`));
 });
 
-/** The share of the pane, from its top to the field, that is above the first strip: the conversation. */
+/** The share of the pane, from its top to the field, that is above the work row: the conversation. */
 const talkShare = (page: Page) => page.evaluate((topicId) => {
   const pane = document.querySelector(`[data-chat-topic-id="${topicId}"]`)!.getBoundingClientRect();
-  const goal = document.querySelector('[data-testid="goal-bar"]')!.getBoundingClientRect();
+  const row = document.querySelector(`[data-chat-topic-id="${topicId}"] [data-testid="chat-work-row"]`)!.getBoundingClientRect();
   const field = document.querySelector(`[data-chat-topic-id="${topicId}"] textarea`)!.getBoundingClientRect();
-  return (goal.top - pane.top) / (field.top - pane.top);
+  return (row.top - pane.top) / (field.top - pane.top);
 }, scene.topicId);
 
 for (const [turn, viewport] of Object.entries(TURNS)) {
@@ -57,6 +56,8 @@ for (const [turn, viewport] of Object.entries(TURNS)) {
     test("the conversation keeps more than half of the height, and the rows are still a finger tall", async ({ page }) => {
       await openChat(page);
       await expect.poll(() => talkShare(page)).toBeGreaterThan(0.6);
+      const work = await openChatWork(page);
+      await expect(work.getByTestId("chat-changes-strip")).toBeVisible();
       for (const row of await page.getByTestId("subagent-row").getByRole("button").all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const strip = (await page.getByTestId("subagents-strip").boundingBox())!;
       const times = await page.getByTestId("subagents-strip").getByTestId("work-line").evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right));
@@ -67,9 +68,11 @@ for (const [turn, viewport] of Object.entries(TURNS)) {
 
     test("nothing on the goal's row is drawn over something else, and its commands open with it", async ({ page }) => {
       await openChat(page);
+      const goal = (await openChatWork(page)).getByTestId("goal-bar");
+      await expect(goal).toBeVisible();
       expect(await goalOverlaps(page)).toEqual([]);
-      await page.getByTestId("goal-bar-toggle").tap();
-      const commands = page.getByTestId("goal-actions-phone").getByRole("button");
+      await goal.getByRole("button", { name: IT["goal.menu.title"] }).tap();
+      const commands = page.getByRole("menuitem");
       await expect(commands.first()).toBeVisible();
       for (const box of await commands.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
     });

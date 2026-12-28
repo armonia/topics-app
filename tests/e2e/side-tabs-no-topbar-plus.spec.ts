@@ -7,8 +7,7 @@
  * can be in is walked here: column open, column closed, divided in two cells,
  * and a project with nothing in it (its own bar stays, without the "+").
  *
- * The title of a loose chat is NOT covered: its "+" is meant to be there
- * (TABROW-01).
+ * The titles of loose panes are walked by `title-no-plus.spec.ts` (PLUS-01).
  *
  * @covers SPLIT-03
  */
