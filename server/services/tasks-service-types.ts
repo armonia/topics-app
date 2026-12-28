@@ -43,7 +43,7 @@ export interface ServiceOpts {
    * The branch checked out in a worktree root when it has commits ahead of main
    * (`null` otherwise). Lets a card that declares a wait keep its work as `prior_branch`.
    */
-  branchAheadOf?: (root: string) => string | null;
+  branchAheadOf?: (root: string) => Promise<string | null>;
   /** How a root becomes a probe (tests pass a fake). */
   probeFor?: (root: string) => RepoProbe;
   /**
@@ -705,7 +705,12 @@ export interface TaskService {
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
-  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string; untilTaskId?: string }): Task;
+  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string; untilTaskId?: string; keepBranch?: string | null }): Task;
+  /**
+   * The branch the card's worktree carries, for the `keepBranch` of `deferForWait`: asked
+   * BEFORE it, since git is asynchronous and the wait frees the topic that leads to the worktree.
+   */
+  branchToKeep(taskId: string): Promise<string | null>;
   /**
    * Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic).
    * `ownChat`: the chat was made for THIS card (a fresh launch, the chosen attempt), so it
