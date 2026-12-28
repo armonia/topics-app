@@ -10,8 +10,10 @@
  * a person key is registered (`isPersonForOwnSetting`).
  */
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { shownFolder } from "../lib/chat-mentions";
+import { clearWatches } from "../lib/chat-rows";
 import { moveToTrash, type TrashResult } from "../lib/trash";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
@@ -50,6 +52,13 @@ export function setDeleteChatTrashForTests(trash: typeof trashForTests): void {
   trashForTests = trash;
 }
 
+let startupDirForTests: string | null = null;
+
+/** @internal Test seam: a test never reads the LaunchAgents of whoever runs it. */
+export function setDeleteChatStartupDirForTests(dir: string | null): void {
+  startupDirForTests = dir;
+}
+
 const systemTrash = () => (usesSystemTrash() ? (path: string) => moveToTrash(path) : null);
 
 export function createDeleteChatRoutes(
@@ -66,6 +75,7 @@ export function createDeleteChatRoutes(
   /** `files`: what the person was shown, set by the files request. */
   const tokens = new Map<string, { topicId: string; expiresAt: number; files?: ReadonlySet<string> }>();
   const running = new Set<string>();
+  clearWatches(db);
 
   const turnRunning = (sessionKey: string) => activeStreams.has(sessionKey) || turnInLine(sessionKey);
 
@@ -98,6 +108,7 @@ export function createDeleteChatRoutes(
       uploadsDir: ctx.UPLOADS_DIR,
       contextDir: ctx.CONTEXT_DIR,
       mediaDirs: [...new Set([join(ctx.APP_DATA_DIR, "media"), join(topicsHome(), "media")])],
+      startupDir: startupDirForTests ?? join(homedir(), "Library", "LaunchAgents"),
     },
     topicMemoryDir: instanceEntryPath(TOPIC_MEMORY, { stateDir: ctx.STATE_DIR }),
     legacySessionsDir: ctx.SESSIONS_DIR,
@@ -171,7 +182,12 @@ export function createDeleteChatRoutes(
       const files = await surveyChatFiles(serviceDeps(), found.topic);
       grant.files = new Set(files.own);
       grant.expiresAt = Date.now() + TOKEN_TTL_MS;
-      return json({ files: files.own.map(shown), sharedFiles: files.shared.map(shown) } satisfies DeletionFiles);
+      const sharedFiles = [
+        ...files.shared.map(shown),
+        ...files.startup.map((p) => ({ ...shown(p), reason: "startup" as const })),
+        ...files.brokenLinks.map((p) => ({ ...shown(p), reason: "brokenLink" as const })),
+      ];
+      return json({ files: files.own.map(shown), sharedFiles } satisfies DeletionFiles);
     }
 
     const params = matchRoute(pathname, "/api/topics/:id/deletion");

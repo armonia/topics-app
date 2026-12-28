@@ -15,7 +15,8 @@ pub fn exists(path: &Path) -> bool {
 pub fn discard(trash: Option<&TrashDoor>, path: &Path) -> Result<(), String> {
     let Ok(meta) = fs::symlink_metadata(path) else { return Ok(()) };
     if let Some(trash) = trash {
-        return trash(path);
+        // A link to nowhere cannot go to the Trash (its target may have just gone): it is left.
+        return if meta.is_symlink() && !path.exists() { Ok(()) } else { trash(path) };
     }
     let gone = if meta.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
     match gone {
@@ -39,7 +40,8 @@ pub fn remove_files(
             Err(why) => first = first.or(Some(why)),
         }
     }
-    match paths.iter().find(|p| !kept.contains(p) && exists(p)) {
+    // `Path::exists` follows a link: one to nowhere is not something still there.
+    match paths.iter().find(|p| !kept.contains(p) && p.exists()) {
         Some(left) => Err(format!("still on disk: {}", left.display())),
         None => first.map_or(Ok(kept), Err),
     }

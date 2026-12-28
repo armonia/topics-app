@@ -7,12 +7,15 @@
  * its own CREATED, as the call's result proves: rewriting a file that was there
  * makes nothing its own. A download, a cited logo or another chat's photo are
  * never candidates. Any of its own that somebody else names, itself or its
- * folder (`chat-mentions.ts`), stays. In doubt the file stays.
+ * folder (`chat-mentions.ts`), stays. So does one under a project's or another
+ * chat's folder, and one the machine starts on its own. In doubt the file stays.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { Claims } from "./chat-mentions";
+import { survivingTables } from "./chat-rows";
+import { startupTexts } from "./startup-items";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -20,6 +23,8 @@ export interface ChatFileRoots {
   uploadsDir: string;
   contextDir: string;
   mediaDirs: string[];
+  /** The person's LaunchAgents. */
+  startupDir: string;
 }
 
 export interface ChatFilesInput {
@@ -34,6 +39,10 @@ export interface ChatFiles {
   own: string[];
   /** Another chat or a card uses them too: they stay. */
   shared: string[];
+  /** The machine starts them on its own: they stay. */
+  startup: string[];
+  /** Links to nowhere: the Trash cannot take them, so they are left. */
+  brokenLinks: string[];
 }
 
 export interface ChatScan extends ChatFiles {
@@ -73,8 +82,17 @@ const inside = (path: string, dir: string): boolean => {
 
 const text = (value: unknown): string => {
   if (value == null) return "";
-  return decodeCol(value as string) ?? "";
+  try {
+    return decodeCol(value) ?? "";
+  } catch {
+    // Bytes of some other kind: read as they are.
+    return Buffer.from(value as Uint8Array).toString("utf8");
+  }
 };
+
+/** A column that holds a working folder, by its name. */
+const folderColumn = (table: string, column: string) =>
+  column === "cwd" || column === "abs_path" || column.endsWith("project_path") || (table === "projects" && column === "path");
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -168,35 +186,6 @@ function breather(): () => Promise<void> {
   };
 }
 
-/**
- * Where, besides the messages, a chat or a card can name a file. `$key` is the
- * chat's session key, `$id` its topic id. `touched` is the table whose watch
- * triggers cover the rows of the query (migration `delete-chat-watch`).
- */
-const ELSEWHERE: ReadonlyArray<{ touched: string; sql: string }> = [
-  { touched: "messages", sql: "SELECT rowid AS _row, content, media, blocks, tool_calls FROM messages WHERE session_key != $key" },
-  // The long output of a tool is not in its message (`tool-output-store.ts`).
-  {
-    touched: "message_tool_outputs",
-    sql: `SELECT rowid AS _row, body FROM message_tool_outputs AS o
-          WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = o.message_id AND m.session_key = $key)`,
-  },
-  { touched: "tasks", sql: "SELECT rowid AS _row, * FROM tasks WHERE 1" },
-  { touched: "task_comments", sql: "SELECT rowid AS _row, * FROM task_comments WHERE 1" },
-  { touched: "task_attempts", sql: "SELECT rowid AS _row, * FROM task_attempts WHERE topic_id IS NOT $id" },
-  { touched: "topic_context_files", sql: "SELECT rowid AS _row, * FROM topic_context_files WHERE topic_id != $id" },
-  { touched: "scheduled_jobs", sql: "SELECT rowid AS _row, * FROM scheduled_jobs WHERE 1" },
-  { touched: "board_memory", sql: "SELECT rowid AS _row, * FROM board_memory WHERE 1" },
-  { touched: "topic_goals", sql: "SELECT rowid AS _row, * FROM topic_goals WHERE topic_id != $id" },
-  {
-    touched: "topic_goal_steps",
-    sql: "SELECT rowid AS _row, * FROM topic_goal_steps WHERE goal_id NOT IN (SELECT id FROM topic_goals WHERE topic_id = $id)",
-  },
-  { touched: "ui_state", sql: "SELECT rowid AS _row, key, value FROM ui_state WHERE instr(key, $id) = 0" },
-  { touched: "memory", sql: "SELECT rowid AS _row, content FROM memory WHERE topic_id != $id" },
-  { touched: "topics", sql: "SELECT rowid AS _row, system_prompt FROM topics WHERE id != $id" },
-];
-
 export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat: ChatFilesInput): Promise<ChatScan> {
   const owned = [...new Set([roots.uploadsDir, roots.contextDir, ...roots.mediaDirs].map((r) => resolve(r)))];
   const found = new Set<string>();
@@ -227,46 +216,78 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     for (const file of filesUnder(join(dir, "agent-screenshots"))) if (shot.test(basename(file))) found.add(resolve(file));
   }
 
-  const candidates = [...found].filter((p) => removable(p, owned));
+  const removableFiles = [...found].filter((p) => removable(p, owned));
+  const brokenLinks = removableFiles.filter((p) => !existsSync(p));
+  const candidates = removableFiles.filter((p) => existsSync(p));
   const claims = new Claims(candidates, owned);
   const named = { $key: chat.sessionKey, $id: chat.topicId };
   /** Only the names a query uses can be bound to it. */
-  const bound = (sql: string, more: Record<string, string | number>) => ({
+  const bound = (sql: string, more: Record<string, string | number> = {}) => ({
     ...(sql.includes("$key") && { $key: named.$key }),
     ...(sql.includes("$id") && { $id: named.$id }),
     ...more,
   });
-  const claim = (row: Record<string, unknown>) => {
-    for (const value of Object.values(row)) if (typeof value !== "number") claims.read(text(value));
+  const claim = (table: string, row: Record<string, unknown>) => {
+    for (const [column, value] of Object.entries(row)) {
+      if (value == null || typeof value === "number") continue;
+      const read = text(value);
+      claims.read(read);
+      if (folderColumn(table, column)) claims.under(read);
+    }
   };
 
   // Who else names them: their tool results count, a file another chat made is often named nowhere else.
-  for (const { sql } of ELSEWHERE) {
-    const page = db.query(`${sql} AND rowid > $after ORDER BY rowid LIMIT ${PAGE}`);
+  const tables = survivingTables(db);
+  for (const { name, rowid, sql } of tables) {
+    if (!rowid) {
+      if (claims.open) for (const row of db.query(sql).all(bound(sql)) as Array<Record<string, unknown>>) claim(name, row);
+      continue;
+    }
+    const page = db.query(`${sql} AND t.rowid > $after ORDER BY t.rowid LIMIT ${PAGE}`);
     for (let after = 0; claims.open;) {
       const rows = page.all(bound(sql, { $after: after })) as Array<Record<string, unknown> & { _row: number }>;
       if (rows.length === 0) break;
       for (const row of rows) {
-        claim(row);
+        claim(name, row);
         await breathe();
       }
       after = rows[rows.length - 1]!._row;
     }
   }
+  // Another chat's context folder is its own, named anywhere or not.
+  for (const { id } of db.query("SELECT id FROM topics WHERE id != ?").all(chat.topicId) as Array<{ id: string }>) {
+    claims.under(join(roots.contextDir, id));
+  }
 
+  const startup = new Claims(candidates, owned);
+  for (const said of startupTexts(roots.startupDir)) startup.read(said);
+
+  const watched = (db.query("SELECT MAX(id) AS id FROM chat_deletion_watch").get() as { id: number | null }).id;
   let mark = 0;
   /** Synchronous: nothing may be written between this reading and the removal that follows it. */
   const recheck = (): ReadonlySet<string> => {
+    // Its watch was cleared under it: what was written meanwhile is not known.
+    if (watched === null || !db.query("SELECT 1 FROM chat_deletion_watch WHERE id = ?").get(watched)) return new Set(candidates);
     const last = (db.query("SELECT COALESCE(MAX(seq), 0) AS n FROM chat_deletion_touched").get() as { n: number }).n;
     if (last > mark) {
-      for (const { touched, sql } of ELSEWHERE) {
-        const changed = `${sql} AND rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '${touched}' AND seq > $mark)`;
-        for (const row of db.query(changed).all(bound(sql, { $mark: mark })) as Array<Record<string, unknown>>) claim(row);
+      for (const { name, rowid, sql } of tables) {
+        if (!rowid) {
+          for (const row of db.query(sql).all(bound(sql)) as Array<Record<string, unknown>>) claim(name, row);
+          continue;
+        }
+        const changed = `${sql} AND t.rowid IN (SELECT row_id FROM chat_deletion_touched WHERE tbl = '${name}' AND seq > $mark)`;
+        for (const row of db.query(changed).all(bound(sql, { $mark: mark })) as Array<Record<string, unknown>>) claim(name, row);
       }
       mark = last;
     }
     return claims.shared;
   };
 
-  return { own: candidates.filter((p) => !claims.shared.has(p)), shared: [...claims.shared], recheck };
+  return {
+    own: candidates.filter((p) => !claims.shared.has(p) && !startup.shared.has(p)),
+    shared: [...claims.shared],
+    startup: [...startup.shared].filter((p) => !claims.shared.has(p)),
+    brokenLinks,
+    recheck,
+  };
 }

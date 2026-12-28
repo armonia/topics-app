@@ -16,6 +16,8 @@ mod disk;
 mod files;
 mod mentions;
 mod rows;
+mod startup;
+mod tables;
 mod transcripts;
 
 use std::collections::HashSet;
@@ -29,6 +31,7 @@ pub use cards::{Card, CardStore};
 pub use files::{ChatFiles, Decode, FileRoots};
 pub use rows::subagents;
 pub use rows::{is_deleted_chat, remove_rows};
+pub use tables::{begin_watch, clear_watches, end_watch};
 pub use transcripts::TranscriptHomes;
 
 /// The folders a chat leaves something in.

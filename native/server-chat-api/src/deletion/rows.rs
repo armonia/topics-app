@@ -3,21 +3,8 @@
 
 use rusqlite::{params, Connection, TransactionBehavior};
 
+use super::tables::{BY_SESSION_KEY, BY_TOPIC_ID};
 use super::transcripts::EngineSession;
-
-/// Tables holding rows of one chat, keyed by its session key.
-const BY_SESSION_KEY: [&str; 23] = [
-    "messages", "active_branches", "activity_log", "agent_sessions", "card_outcome_told", "channel_recalls",
-    "chat_move_grants", "chat_tool_limits", "chat_forks", "claude_code_sessions", "codex_sessions", "muse_sessions",
-    "provider_sessions", "compaction_markers", "engine_session_log", "heartbeats", "mentions", "owed_answers",
-    "local_waits", "pr_waits", "resend_counts", "session_context", "command_runs",
-];
-
-/// The same, keyed by topic id.
-const BY_TOPIC_ID: [&str; 11] = [
-    "agent_assignments", "chat_close_declarations", "compaction_markers", "memory", "open_questions", "system_chats",
-    "topic_context_files", "topic_disabled_sources", "topic_goals", "topic_pinned_messages", "unread",
-];
 
 /// A card outlives the chat it points at: the link goes, the card stays.
 const UNLINK: [(&str, &str); 8] = [

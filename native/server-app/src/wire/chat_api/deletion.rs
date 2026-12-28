@@ -91,7 +91,7 @@ fn places(app: &App) -> Places {
         trash: topics_server_files::has_trash(&|name| std::env::var(name).ok())
             .then(|| -> TrashDoor { Arc::new(|path: &std::path::Path| topics_server_files::move_to_trash(path)) }),
         folders: Folders {
-            files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone() },
+            files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone(), startup: home.join("Library/LaunchAgents") },
             topic_memory: state.join("memory"),
             legacy_sessions: set("SESSIONS_DIR").map_or_else(|| dirs::app_data_dir().join("agents/main/sessions"), PathBuf::from),
             legacy_messages: state.join("messages"),
@@ -101,7 +101,28 @@ fn places(app: &App) -> Places {
     }
 }
 
+/// A connection apart for what the server's one writer may not do (schema, the
+/// rows of a deleted chat). While it lasts the writer waits: the other writes
+/// queue behind it instead of finding the file locked.
+fn on_own_connection<T: Send + 'static>(ctx: &Ctx, work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send) -> Result<T, String> {
+    let done = ctx.db.write_blocking(|writer| {
+        let Some(file) = writer.path() else { return Err(rusqlite::Error::InvalidQuery) };
+        let mut db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_secs(10))?;
+        work(&mut db)
+    });
+    done.map_err(|e| e.to_string())
+}
+
+/// At boot: a server that died half way through a deletion left its watch on.
+fn clear_stale_watches(ctx: &Ctx) {
+    if let Err(error) = on_own_connection(ctx, deletion::clear_watches) {
+        eprintln!("[delete-chat] the watches of a dead deletion stay until the next one: {error}");
+    }
+}
+
 pub(super) fn install(app: &Arc<App>) {
+    clear_stale_watches(&app.ctx);
     app.services.put(Arc::new(Deletions { tokens: Mutex::default(), running: Mutex::default(), places: places(app) }));
 }
 
@@ -213,10 +234,17 @@ fn list_files(work: &Work<'_>, deletions: &Deletions, db: &Connection, query: &s
         grant.files = Some(found.own.iter().cloned().collect());
         grant.expires_at = Instant::now() + TOKEN_TTL;
     }
-    let names = |list: &[PathBuf]| {
-        list.iter().map(|p| json!({ "name": deletion::shown_name(folders, p), "folder": deletion::shown_folder(folders, p) })).collect::<Vec<_>>()
+    let shown = |p: &PathBuf| json!({ "name": deletion::shown_name(folders, p), "folder": deletion::shown_folder(folders, p) });
+    let because = |p: &PathBuf, reason: &str| {
+        let mut file = shown(p);
+        file["reason"] = reason.into();
+        file
     };
-    Ok(Reply::json_status(200, json!({ "files": names(&found.own), "sharedFiles": names(&found.shared) })))
+    let own: Vec<Value> = found.own.iter().map(shown).collect();
+    let mut shared: Vec<Value> = found.shared.iter().map(shown).collect();
+    shared.extend(found.startup.iter().map(|p| because(p, "startup")));
+    shared.extend(found.broken_links.iter().map(|p| because(p, "brokenLink")));
+    Ok(Reply::json_status(200, json!({ "files": own, "sharedFiles": shared })))
 }
 
 /// The chat is being deleted until this is dropped.
@@ -268,7 +296,8 @@ fn remove(work: &Work<'_>, deletions: &Deletions, db: &Connection, body: &Bytes)
 /// The column whole, however large: a cut one would hide who names a file.
 fn decode(value: ValueRef<'_>) -> Result<Option<String>, String> {
     match value {
-        ValueRef::Blob(bytes) => topics_server_db::decode_col(&Sql::Blob(bytes.to_vec())).map_err(|e| e.to_string()),
+        // Bytes of some other kind are read as they are.
+        ValueRef::Blob(bytes) => Ok(topics_server_db::decode_col(&Sql::Blob(bytes.to_vec())).unwrap_or_else(|_| Some(String::from_utf8_lossy(bytes).into_owned()))),
         // Not `Value::from`, which panics on a text that is not UTF-8.
         ValueRef::Text(bytes) => Ok(Some(String::from_utf8_lossy(bytes).into_owned())),
         ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) => Ok(None),
@@ -313,24 +342,14 @@ impl DeletionHost for Work<'_> {
     fn begin_watch(&self) -> Result<i64, String> {
         let now = js::now_ms();
         let (started, stale) = (js::iso_time(now), js::iso_time(now - 3_600_000));
-        let begun = self.host.ctx.db.write_blocking(move |db| {
-            db.execute("DELETE FROM chat_deletion_watch WHERE started_at < ?", [stale])?;
-            db.execute("INSERT INTO chat_deletion_watch (started_at) VALUES (?)", [started])?;
-            Ok(db.last_insert_rowid())
-        });
-        begun.map_err(|e| e.to_string())
+        on_own_connection(&self.host.ctx, |db| deletion::begin_watch(db, &started, &stale))
     }
 
     fn end_watch(&self, id: i64) {
-        let ended = self.host.ctx.db.write_blocking(move |db| {
-            db.execute("DELETE FROM chat_deletion_watch WHERE id = ?", [id])?;
-            db.execute("DELETE FROM chat_deletion_touched WHERE NOT EXISTS (SELECT 1 FROM chat_deletion_watch)", [])
-        });
-        if let Err(error) = ended {
+        if let Err(error) = on_own_connection(&self.host.ctx, |db| deletion::end_watch(db, id)) {
             eprintln!("[delete-chat] the watch {id} stays until the next deletion: {error}");
         }
     }
-
     fn turn_running(&self) -> bool {
         let ceiling = turn_ceiling::door(&self.host.app).and_then(|d| d.ceiling().cloned());
         self.streaming() || ceiling.is_some_and(|c| c.is_queued(self.text("sessionKey")))
@@ -413,15 +432,7 @@ impl DeletionHost for Work<'_> {
         }
     }
 
-    /// While it lasts the server's one writer waits: the other writes queue
-    /// behind it instead of finding the file locked.
     fn remove_rows(&self) -> Result<(), String> {
-        let done = self.host.ctx.db.write_blocking(|writer| {
-            let Some(file) = writer.path() else { return Err(rusqlite::Error::InvalidQuery) };
-            let mut db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-            db.busy_timeout(Duration::from_secs(10))?;
-            deletion::remove_rows(&mut db, self.text("sessionKey"), self.text("id"), &js::iso_time(js::now_ms()))
-        });
-        done.map_err(|e| e.to_string())
+        on_own_connection(&self.host.ctx, |db| deletion::remove_rows(db, self.text("sessionKey"), self.text("id"), &js::iso_time(js::now_ms())))
     }
 }

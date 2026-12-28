@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use unicode_normalization::UnicodeNormalization;
 
+use super::files::lexical;
+
 /// A name shorter than this says nothing alone: it counts with its folder.
 const DISTINCTIVE_NAME: usize = 8;
 
@@ -114,8 +116,9 @@ fn below(path: &Path, dir: &Path) -> bool {
 
 struct Wanted {
     path: PathBuf,
-    /// A text that holds this names the file itself.
-    form: String,
+    /// A text that holds one of these names the file itself: an upload also
+    /// goes by the name the person sees.
+    forms: Vec<String>,
     /// Folders between the file and its root: naming one keeps it.
     folders: Vec<String>,
     /// Roots above it, and whether it lies right in them: a pattern there keeps
@@ -137,18 +140,51 @@ fn wanted(path: &Path, roots: &[PathBuf]) -> Wanted {
             dir = found.parent();
         }
     }
-    Wanted { path: path.to_path_buf(), form: if short { tail(path) } else { normalize(&name) }, folders, roots: above, short }
+    let mut forms = vec![if short { tail(path) } else { normalize(&name) }];
+    if let Some(visible) = visible_name(&name) {
+        let parent = path.parent().map(name_of).unwrap_or_default();
+        let cited = if visible.encode_utf16().count() < DISTINCTIVE_NAME { format!("{parent}/{visible}") } else { visible.to_string() };
+        forms.push(normalize(&cited));
+    }
+    Wanted { path: path.to_path_buf(), forms, folders, roots: above, short }
+}
+
+/// An upload is stored behind the time it arrived: what follows it.
+fn visible_name(name: &str) -> Option<&str> {
+    let stamp = name.as_bytes().get(..14)?;
+    (stamp[..13].iter().all(u8::is_ascii_digit) && stamp[13] == b'-').then(|| &name[14..])
 }
 
 /// The candidates nobody has named yet, and those somebody has.
 pub struct Claims {
     left: Vec<Wanted>,
+    owned: Vec<PathBuf>,
     pub shared: HashSet<PathBuf>,
 }
 
 impl Claims {
     pub fn new(candidates: &[PathBuf], roots: &[PathBuf]) -> Self {
-        Self { left: candidates.iter().map(|p| wanted(p, roots)).collect(), shared: HashSet::new() }
+        Self { left: candidates.iter().map(|p| wanted(p, roots)).collect(), owned: roots.to_vec(), shared: HashSet::new() }
+    }
+
+    /// Every candidate under the working folder `dir` stays. A folder that holds a
+    /// whole owned root (the home, the disk) says nothing about the files in it.
+    pub fn under(&mut self, dir: &str, home: &Path) {
+        let value = dir.strip_prefix("~/").map_or_else(|| PathBuf::from(dir), |rest| home.join(rest));
+        if !self.open() || !value.is_absolute() {
+            return;
+        }
+        let plain = normalize(&lexical(&value).to_string_lossy());
+        let folder = format!("{}/", plain.trim_end_matches('/'));
+        let within = |path: &Path| normalize(&path.to_string_lossy()).starts_with(&folder);
+        let (owned, shared) = (&self.owned, &mut self.shared);
+        self.left.retain(|w| {
+            let kept = within(&w.path) && !owned.iter().any(|root| below(&w.path, root) && within(root));
+            if kept {
+                shared.insert(w.path.clone());
+            }
+            !kept
+        });
     }
 
     pub fn open(&self) -> bool {
@@ -165,7 +201,7 @@ impl Claims {
             let mut cited = |key: &String| *seen.entry(key.clone()).or_insert_with(|| citation_of(&reading, key));
             let shared = &mut self.shared;
             self.left.retain(|w| {
-                let named = reading.contains(&w.form)
+                let named = w.forms.iter().any(|form| reading.contains(form.as_str()))
                     || w.folders.iter().any(|f| cited(f) != Citation::None)
                     || w.roots.iter().any(|(key, direct)| {
                         let c = cited(key);

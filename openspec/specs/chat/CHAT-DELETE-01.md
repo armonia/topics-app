@@ -19,7 +19,8 @@ SHALL be listed with its folder.
 A sub-agent with no chat of its own SHALL be counted by the confirmation; while
 one is at work the deletion SHALL be refused, saying so, before anything is
 stopped or removed. Once a person key is registered, deleting
-SHALL require the person's signature.
+SHALL require the person's signature. Accepted limit: without a registered
+person key, a local request that poses as the interface passes.
 
 Confirmed, the system SHALL stop a running turn and then remove the messages,
 reasoning and tool calls, the attachments, voice notes and screenshots, the chat
@@ -29,8 +30,16 @@ when the Trash refuses it; the confirmation SHALL say so. A file another chat or
 a card also names, in a tool result, a goal, the interface state, a memory or a
 system prompt too, SHALL stay, whether it is named itself or through a folder of
 it below an owned root, whatever the escaping, the composition of accents or the
-case. What is written while the deletion runs SHALL count too. Only files the
-confirmation listed SHALL be removed. A general memory card SHALL be listed only
+case; an attachment also by the name the person sees. Every table of the
+database SHALL be read for this, one added later too, and a file under a
+project's folder or under another chat's working or context folder SHALL stay,
+named or not (a folder that holds every folder of the app, like the home, says
+nothing). A file named by something the person's machine starts on its own SHALL
+stay, listed with that reason. A link to nowhere SHALL be left, listed as such,
+and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
+count too, and a watch left by a server that died SHALL be cleared at boot.
+Lines other sessions add to a shared prompt history while it is rewritten SHALL
+be kept. Only files the confirmation listed SHALL be removed. A general memory card SHALL be listed only
 when its recorded origin is a session of this chat, unticked, and removed only
 when ticked; cards with no recorded origin SHALL be counted, never guessed.
 
@@ -82,3 +91,22 @@ be refused, and no agent tool offers it.
 - **GIVEN** a chat with a sub-agent with no chat of its own that is working
 - **WHEN** the person confirms
 - **THEN** nothing is stopped or removed and the refusal says why
+
+#### Scenario: a file another chat waits for, or keeps in its working folder
+
+- **GIVEN** a file the chat created that another chat is waiting for, and a script it created in another chat's working folder
+- **WHEN** the person confirms
+- **THEN** both are still on disk
+
+#### Scenario: a file the machine starts on its own
+
+- **GIVEN** a script the chat created that a LaunchAgent of the person runs
+- **WHEN** the confirmation lists the files
+- **THEN** the script is among those that stay, with that reason
+- **AND** it is still on disk after the deletion
+
+#### Scenario: a link to nowhere
+
+- **GIVEN** a chat whose context folder holds a link whose target is gone
+- **WHEN** the person confirms
+- **THEN** the chat is deleted and the link is left and listed

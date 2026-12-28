@@ -9,11 +9,12 @@ const cardKey = (c: { storeId: string; file: string }) => `${c.storeId}\n${c.fil
 const asError = (e: unknown) => (e instanceof DeletionError ? e : new DeletionError(String(e)));
 
 function Files({ label, files, testId }: { label: string; files: readonly DeletionFile[]; testId: string }) {
+  const tr = useT();
   return (
     <div data-testid={testId}>
       <p>{label}</p>
       <ul className="max-h-28 overflow-y-auto list-disc pl-4 text-compact break-all">
-        {files.map((file, i) => <li key={`${i}-${file.name}`}>{file.name} <span className="text-app-text-muted">{file.folder}</span></li>)}
+        {files.map((file, i) => <li key={`${i}-${file.name}`}>{file.name} <span className="text-app-text-muted">{file.folder}{file.reason && ` · ${tr(`deleteChat.reason.${file.reason}`)}`}</span></li>)}
       </ul>
     </div>
   );
