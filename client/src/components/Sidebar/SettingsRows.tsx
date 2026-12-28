@@ -5,8 +5,8 @@
 import { Bell, Bot, Palette, PanelLeft, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
-import SETTINGS_IT from '../../lib/i18n-settings-page-it';
-import SETTINGS_EN from '../../lib/i18n-settings-page-en';
+import SETTINGS_IT from '../../lib/i18n-settings-rows-it';
+import SETTINGS_EN from '../../lib/i18n-settings-rows-en';
 import { openSettingsPlace, type SettingsSection } from '../SettingsPage/settingsNav';
 import { PressArea } from '../../ui/primitives/Bare';
 import { menuRowClass } from './menuRow';

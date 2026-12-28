@@ -3,6 +3,7 @@
  * `words.<id>` are the synonyms the search matches, separated by spaces.
  */
 import type { Dict } from './i18n-types';
+import SETTINGS_ROWS_EN from './i18n-settings-rows-en';
 
 const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.title': 'Settings',
@@ -19,10 +20,7 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.saveFailed': 'It was not saved. Try again.',
   'settingsPage.on': 'on',
   'settingsPage.off': 'off',
-  'settingsPage.section.appearance': 'Appearance',
-  'settingsPage.section.sidebar': 'Column and tabs',
-  'settingsPage.section.notifications': 'Notifications',
-  'settingsPage.section.agents': 'Models and accounts',
+  ...SETTINGS_ROWS_EN,
   'settingsPage.sectionHint.appearance': 'Theme, text, language',
   'settingsPage.sectionHint.sidebar': 'What shows, and in which order',
   'settingsPage.sectionHint.notifications': 'What arrives, and where',
