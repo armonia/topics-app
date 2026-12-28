@@ -37,6 +37,8 @@ const machine = (over: Partial<DispatchCapacity> = {}): DispatchCapacity => ({
   usedCoreUnits: 0,
   usedMemGB: 4,
   otherCoreUnits: 1,
+  agentCostMemGB: 3,
+  freeQuotaMemGB: null,
   frozen: 0,
   reason: '12 core, base 4',
   ...over,
