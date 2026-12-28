@@ -28,6 +28,7 @@ fn label(slot: &str) -> &str {
         "memory" => "memory",
         "pinned" => "pinned messages",
         "goal" => "goal",
+        "open-questions" => "open questions",
         "plan-mode" => "plan mode",
         "global-board" => "global board snapshot",
         other => other,
@@ -36,7 +37,7 @@ fn label(slot: &str) -> &str {
 
 /// Current state, not a document: never deduplicated.
 fn is_volatile(slot: &str) -> bool {
-    matches!(slot, "plan-mode" | "global-board")
+    matches!(slot, "plan-mode" | "global-board" | "open-questions")
 }
 
 /// Built-ins the CLI parses at the start of the message: they travel bare.
@@ -127,6 +128,9 @@ pub fn compose_system_slots(blocks: &[SystemBlock]) -> Vec<SystemSlot> {
     }
     if let Some(b) = find("synthetic:goal").or_else(|| find("synthetic:goal-hint")) {
         push("goal", b.content.clone());
+    }
+    if let Some(b) = find("synthetic:open-questions") {
+        push("open-questions", b.content.clone());
     }
     if let Some(b) = find("synthetic:plan-mode") {
         push("plan-mode", b.content.clone());
