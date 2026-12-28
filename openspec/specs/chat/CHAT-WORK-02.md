@@ -8,6 +8,10 @@ che cosa si aspetta («Aspetta: PR #12», col link), se è finita («Finita», c
 - Il dato SHALL essere il verdetto del server (`CloseState`) e l'elenco dei lavori, mai il testo
   di un messaggio (`standingOf`, `client/src/state/chatStanding.ts`).
 - Una chat con agenti o attese in corso NON SHALL dirsi ferma né finita.
+- Di un'attesa di una mail o di un fatto di questo computer la riga SHALL dire chi o cosa si
+  aspetta e fino a quando, anche a pannello chiuso e dalla stessa lettura dei banner. Se un posto
+  solo non basta (agenti al lavoro, una domanda alla persona, una seconda attesa) SHALL contarla: non
+  sparisce mai. «Annulla» sta nel pannello, a un tocco.
 - La riga NON SHALL ripetere il titolo dell'obiettivo. Col pannello aperto NON SHALL ripetere i
   conti che stanno lì accanto.
 - Senza niente da dire NON SHALL esserci una riga: né in corso, né un'attesa, né una domanda, né una
@@ -26,3 +30,7 @@ che cosa si aspetta («Aspetta: PR #12», col link), se è finita («Finita», c
 #### Scenario: l'obiettivo è aperto e gli agenti lavorano
 - **GIVEN** una chat che aspetta solo il suo obiettivo, con 4 agenti al lavoro
 - **THEN** la riga dice «4 agenti al lavoro», non «Ferma»
+
+#### Scenario: la chat aspetta una mail e il pannello è chiuso
+- **GIVEN** un'attesa aperta per una mail, a 375 di larghezza
+- **THEN** la riga dice da chi aspetta la mail e quando scade, con l'ora intera

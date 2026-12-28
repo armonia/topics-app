@@ -1,7 +1,7 @@
 import { ageText } from '../../../../shared/duration';
 import { useState, useEffect, useCallback } from 'react';
 import { Clock, RotateCcw, Plus } from 'lucide-react';
-import { useCheckpoints, type Checkpoint } from '../../hooks/useCheckpoints';
+import type { useCheckpoints, Checkpoint } from '../../hooks/useCheckpoints';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useT } from '../../hooks/useT';
@@ -10,7 +10,8 @@ import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
 
 interface CheckpointTimelineProps {
-  topicId: string;
+  /** Held by the chat, which counts them with the panel shut. */
+  state: ReturnType<typeof useCheckpoints>;
   onRollback?: () => void;
 }
 
@@ -19,8 +20,8 @@ function formatTimeAgo(ts: string): string {
   return age < 60_000 ? 'just now' : `${ageText(age)} ago`;
 }
 
-export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelineProps) {
-  const { checkpoints, loading: _loading, error, load, create, rollback, fetchPlan, plans } = useCheckpoints(topicId);
+export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProps) {
+  const { checkpoints, loading: _loading, error, load, create, rollback, fetchPlan, plans } = state;
   const [expanded, setExpanded] = useState(false);
   const disclose = useDisclosureToggle();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);

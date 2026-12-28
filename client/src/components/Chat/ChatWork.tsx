@@ -5,12 +5,13 @@
  * opens by hand only: work that starts or ends never moves the text.
  */
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Activity, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, PanelRight, Play, Server, Target, X, type LucideIcon } from 'lucide-react';
+import { Activity, AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, PanelRight, Play, Server, Target, X, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
 import { STATUS_ICON, STATUS_INK, type StatusTone } from '../../lib/statusVisual';
 import { CHAT_ROW_RISE_PROPERTY } from '../../lib/selectionStyles';
 import { WORK_PANEL_WIDTH, type WorkLayout } from '../../lib/chatWorkLayout';
+import type { OwnWait } from '../../state/chatOwnWaits';
 import type { ChatWait } from '../../state/chatWaits';
 import { standingOf, type Standing, type StandingKind } from '../../state/chatStanding';
 import { useCloseState } from '../../state/closeStates';
@@ -32,6 +33,8 @@ const LOOK: Record<StandingKind, { tone?: StatusTone; ground: string }> = {
 export interface WorkCounts {
   agents: number; atWork: number; commands: number; servers: number; done: number; steps: number; files: number; questions: number;
   waits: readonly ChatWait[];
+  /** A mail or a fact of this computer it waits for: they have their own words and their hour. */
+  own: readonly OwnWait[];
   /** The question is whole on screen: the row does not repeat it. */
   questionInView: boolean;
   resuming: boolean;
@@ -48,10 +51,16 @@ const STOPPED_WHY: Partial<Record<CloseWait['kind'], string>> = { unfinished: 'c
 /** Waits the row names; the panel has them all. */
 const NAMED = 2;
 
+interface Said { text: string; waits: readonly CloseWait[]; own?: OwnWait }
+
+/** The row's words: the counts, with the waits that have no banner apart from the one of theirs to be named. */
+type SaidCounts = WorkCounts & { named?: OwnWait };
+
 /** Who is at work for this chat, or what its work waits for: said with a turn open too. */
-function going(tr: Tr, c: WorkCounts): { text: string; waits: readonly CloseWait[] } | null {
+function going(tr: Tr, c: SaidCounts): Said | null {
   const only = (text: string) => ({ text, waits: NO_WAITS });
   if (c.atWork) return only(many(tr, 'chat.standing.atWork', c.atWork));
+  if (c.named) return { text: c.named.text, waits: NO_WAITS, own: c.named };
   if (c.waits.length) {
     const more = c.waits.length - NAMED;
     const shown = c.waits.slice(0, NAMED).map((w) => w.label).join(', ');
@@ -64,7 +73,7 @@ function going(tr: Tr, c: WorkCounts): { text: string; waits: readonly CloseWait
 }
 
 /** What is going on or what is needed, as one sentence: never the title of the goal. */
-function sentence(tr: Tr, locale: string, standing: Standing, c: WorkCounts): { text: string; waits: readonly CloseWait[] } {
+function sentence(tr: Tr, locale: string, standing: Standing, c: SaidCounts): Said {
   const only = (text: string) => ({ text, waits: NO_WAITS });
   switch (standing.kind) {
     case 'needsYou': {
@@ -119,17 +128,27 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
   const locale = useLocale();
   const state = useCloseState(topicId);
   const turnOpen = useTopicLoading(topicId);
-  const busy = counts.agents + counts.waits.length + counts.commands > 0 || counts.resuming;
+  // The banner's reading speaks for its kinds: the same wait is not told again by the background list.
+  const others = counts.waits.filter((w) => !counts.own.some((o) => o.kind === w.kind));
+  const live = counts.own.filter((w) => !w.expired);
+  const waiting = others.length + live.length;
+  const busy = counts.agents + waiting + counts.commands > 0 || counts.resuming;
   const standing = standingOf(state, turnOpen, busy, counts.questionInView);
   // With a turn open the chat's own line says what it does: here only who else is at work.
-  const said = standing ? sentence(tr, locale, standing, counts)
-    : busy ? going(tr, counts) : null;
-  const agentsSaid = !!said && standing?.kind !== 'needsYou' && counts.agents > 0 && (counts.atWork > 0 || !counts.waits.length);
-  const waitsSaid = !!said && standing?.kind !== 'needsYou' && !counts.atWork && counts.waits.length > 0;
+  const told: SaidCounts = { ...counts, waits: others, named: live[0] };
+  const lapsed = counts.own.find((w) => w.expired);
+  const said: Said | null = standing ? sentence(tr, locale, standing, told)
+    : busy ? going(tr, told)
+    // A wait that ran out with nothing else to say: the mail did not come.
+    : lapsed && !turnOpen ? { text: lapsed.text, waits: NO_WAITS, own: lapsed } : null;
+  const agentsSaid = !!said && standing?.kind !== 'needsYou' && counts.agents > 0 && (counts.atWork > 0 || !waiting);
+  // How many waits the words name: what is left is counted.
+  const named = !said || standing?.kind === 'needsYou' || counts.atWork ? 0 : said.own ? (said.own.expired ? 0 : 1) : others.length;
+  const unsaid = waiting - named;
   // Open, the counts are in the panel beside: the row says only how the chat stands.
   const chips: { id: string; icon: LucideIcon; text: string; name: string }[] = open ? [] : [
     ...(counts.agents && !agentsSaid ? [{ id: 'agents', icon: Bot, text: String(counts.agents), name: tr(counts.agents === 1 ? 'chat.work.agent' : 'chat.work.agents') }] : []),
-    ...(counts.waits.length && !waitsSaid ? [{ id: 'waits', icon: Clock, text: String(counts.waits.length), name: tr(counts.waits.length === 1 ? 'chat.work.wait' : 'chat.work.waits') }] : []),
+    ...(unsaid > 0 ? [{ id: 'waits', icon: Clock, text: String(unsaid), name: tr(unsaid === 1 ? 'chat.work.wait' : 'chat.work.waits') }] : []),
     ...(counts.servers ? [{ id: 'servers', icon: Server, text: String(counts.servers), name: tr('chat.work.servers') }] : []),
     ...(counts.steps ? [{ id: 'plan', icon: Target, text: tr('chat.work.of', { done: String(counts.done), total: String(counts.steps) }), name: tr('chat.work.steps') }] : []),
     ...(counts.files ? [{ id: 'files', icon: FileDiff, text: String(counts.files), name: tr('chat.work.files') }] : []),
@@ -151,10 +170,12 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
       {busy && standing?.kind !== 'needsYou'
         ? <span data-loader-state={counts.atWork ? 'working' : 'pending'} className="mr-1 flex shrink-0"><SparkLoader size={13} state={counts.atWork ? 'working' : 'pending'} /></span>
         : standing && Icon && look.tone && <Icon size={13} aria-hidden="true" className={`mr-1 shrink-0 ${STATUS_INK[look.tone]}`} />}
-      <span data-testid="chat-standing" className={`min-w-0 truncate ${standing?.kind === 'needsYou' ? `font-medium ${STATUS_INK.wait}` : ''}`}>
-        {said?.text}
-        {said?.waits.map((w, i) => <span key={w.key}>{i ? ', ' : ' '}<WaitName wait={w} text={waitText(w, tr, locale)} /></span>)}
-      </span>
+      {said?.own ? <OwnWaitSaid wait={said.own} /> : (
+        <span data-testid="chat-standing" className={`min-w-0 truncate ${standing?.kind === 'needsYou' ? `font-medium ${STATUS_INK.wait}` : ''}`}>
+          {said?.text}
+          {said?.waits.map((w, i) => <span key={w.key}>{i ? ', ' : ' '}<WaitName wait={w} text={waitText(w, tr, locale)} /></span>)}
+        </span>
+      )}
       {counts.silentMs > 0 && <span data-testid="chat-work-silent" className={`shrink-0 text-mini tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(counts.silentMs) })}</span>}
       {/* The rest of the row is the way in, apart from the words: those can hold links. */}
       {hasContent && <RowButton data-testid="chat-work-toggle" data-row-way="" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle}
@@ -176,6 +197,17 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
     </div>
     </div>
     </div>
+  );
+}
+
+/** Who or what is waited for, cut when it must be, and until when, whole. */
+function OwnWaitSaid({ wait }: { wait: OwnWait }) {
+  return (
+    <span data-testid="chat-standing" title={`${wait.text}, ${wait.until}`} className="flex min-w-0 items-center gap-1.5">
+      <span className="min-w-0 truncate">{wait.text}</span>
+      {wait.trouble && <AlertTriangle size={13} role="img" aria-label={wait.trouble} className={`shrink-0 ${STATUS_INK.wait}`} />}
+      <span data-testid="chat-standing-until" className="shrink-0 whitespace-nowrap text-app-text-secondary">{wait.until}</span>
+    </span>
   );
 }
 

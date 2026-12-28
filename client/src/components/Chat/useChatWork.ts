@@ -1,9 +1,14 @@
 /** What the chat's work row and its panel need: where they go, whether they are open, what is going. */
 import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useCheckpoints } from '../../hooks/useCheckpoints';
+import { useLocale, useT } from '../../hooks/useT';
 import { workLayout } from '../../lib/chatWorkLayout';
+import { ownWaits } from '../../state/chatOwnWaits';
 import { useChatWaits, useWorkPulse } from '../../state/chatWaits';
 import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
+import { useLocalWaits } from '../../state/localWaits';
+import { useMailWaits } from '../../state/mailWaits';
 import type { Topic } from '../../types';
 
 const openKey = (topicId: string) => `topics.chatWork.${topicId}`;
@@ -13,7 +18,8 @@ function leftOpen(topicId: string): boolean {
   try { return localStorage.getItem(openKey(topicId)) === 'open'; } catch { return false; }
 }
 
-export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefObject<HTMLElement | null>, taken: number) {
+/** `saves`: this chat keeps checkpoints (the coordinator's does not, and its routes refuse to say). */
+export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefObject<HTMLElement | null>, taken: number, saves: boolean) {
   const [size, setSize] = useState({ width: 0, measure: Number.NaN });
   useEffect(() => {
     const el = pane.current;
@@ -47,5 +53,14 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const commands = rows.filter((r) => r.kind === 'command').length - servers;
   const waits = useChatWaits(topic.id, topic.sessionKey);
   const pulse = useWorkPulse(topic.id);
-  return { layout, open: wide ? panel : sheet, setOpen, rows: rows.length, agents, atWork, commands, servers, waits, ...pulse };
+  // Read here, shut panel or not: the row tells them, the door counts them, the panel draws them.
+  const mail = useMailWaits({ kind: 'chat', id: topic.sessionKey });
+  const local = useLocalWaits(topic.sessionKey);
+  const tr = useT();
+  const locale = useLocale();
+  const own = useMemo(() => ownWaits(mail.waits, local.waits, tr, locale), [mail.waits, local.waits, tr, locale]);
+  const checkpoints = useCheckpoints(topic.id);
+  const loadCheckpoints = checkpoints.load;
+  useEffect(() => { if (saves) void loadCheckpoints(); }, [saves, loadCheckpoints]);
+  return { layout, open: wide ? panel : sheet, setOpen, rows: rows.length, agents, atWork, commands, servers, waits, own, mail, local, checkpoints, ...pulse };
 }
