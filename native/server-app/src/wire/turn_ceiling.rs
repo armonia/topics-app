@@ -182,6 +182,16 @@ fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
 struct StillCurrent<R> {
     route: R,
     db: Db,
+    app: Weak<App>,
+}
+
+impl<R> StillCurrent<R> {
+    /// A dropped message is not carried by the chat's next turn either.
+    fn dropped(&self, session_key: &str, body: &Value) {
+        if let Some(app) = self.app.upgrade() {
+            crate::wire::chat_api::turn::drop_from_line(&app, session_key, body);
+        }
+    }
 }
 
 impl<R: Route + Sync> Route for StillCurrent<R> {
@@ -191,6 +201,7 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
                 let (session, goal) = (session_key.to_string(), goal_id.to_string());
                 if self.db.read(move |c| Ok(goal_is_gone(c, &session, &goal))).await.unwrap_or(false) {
                     println!("[turn-ceiling] {session_key}: held goal nudge dropped, its goal no longer runs");
+                    self.dropped(session_key, body);
                     return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
                 }
             }
@@ -221,7 +232,8 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
             let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, session_key, payload, sender).await
+            let weak = Arc::downgrade(&app);
+            send_held(StillCurrent { route: Again(app), db, app: weak }, session_key, payload, sender).await
         })
     })
 }
@@ -229,6 +241,9 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
 /// The messages a restart found still in line.
 pub(crate) fn restore_held(app: &Arc<App>) {
     if let Some(door) = door(app) {
+        for turn in door.held() {
+            crate::wire::chat_api::turn::hold_in_line(app, &turn.session_key, &turn.payload, turn.sender.as_ref());
+        }
         door.restore(held_sender(app));
     }
 }
@@ -270,7 +285,7 @@ mod tests {
     }
 
     fn sender(db: Db, route: Posted) -> SendHeld {
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload, from)))
+        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new() }, session_key, payload, from)))
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {

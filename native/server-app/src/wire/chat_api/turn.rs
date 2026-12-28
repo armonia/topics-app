@@ -38,7 +38,7 @@ use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
-use topics_server_chat_api::intake::{finish_scope, SteerMeta};
+use topics_server_chat_api::intake::{finish_scope, SteerMeta, Waiting};
 use topics_server_chat_api::ports::StreamPorts;
 use topics_server_core::{Caller, Ctx, Reply, Role};
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
@@ -297,18 +297,25 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     }
     let state = router_state(&app);
     let session_key = request.body.as_ref().and_then(|b| b["sessionKey"].as_str()).unwrap_or_default().to_string();
+    let mut request = request;
     let outcome = loop {
         match api::intake(&ports, &state.intake, request.clone()) {
             // Nobody holds a socket for it: it waits here, and its sender keeps its own copy.
-            Outcome::WaitPlace(waiting) => {
+            Outcome::WaitPlace { session_key: waiting, key } => {
                 crate::wire::turn_ceiling::wait_place(&app, &waiting).await;
+                // Another turn of the chat may have carried it meanwhile: it is
+                // then found under its key.
+                if let Some(key) = key {
+                    request.idempotency_header = Some(key);
+                    request.from_waiting = true;
+                }
             }
             outcome => break outcome,
         }
     };
     let mut scope = match outcome {
         Outcome::Answer(reply) => return drop(answer.send(respond(reply))),
-        Outcome::WaitPlace(_) => unreachable!("the loop above waits it out"),
+        Outcome::WaitPlace { .. } => unreachable!("the loop above waits it out"),
         Outcome::Queued { answer: reply, item } => {
             let session_key = ports.topic_by_session_key(&session_key).and_then(|t| t["sessionKey"].as_str().map(str::to_string)).unwrap_or(session_key);
             let _ = answer.send(respond(reply));
@@ -373,6 +380,8 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     let input = stream_input(&ports, &scope);
     let stream = ChatStream::start(ports.clone() as Arc<dyn StreamPorts>, input, Windows::from_env());
     let row_id = stream.row_id().to_string();
+    // The stream is registered: the gate asks it from here on.
+    scope.opening = None;
     // The message that carries an owed answer has its stream.
     let carry = scope.carry.as_ref().and_then(super::approvals::relay::carry_of);
     if let (Some(relay), Some(carry)) = (ports.app.services.find::<topics_server_chat_around::answer_relay::AnswerRelay>(), carry) {
@@ -432,6 +441,33 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
         native_child_chat: scope.native_child_chat,
         checkpoint_mark: scope.turn_checkpoint_mark.as_ref().map(|(project, label)| json!({ "projectPath": project, "label": label })),
         workspace_dir: topics_server_core::dirs::home().to_string_lossy().into_owned(),
+    }
+}
+
+/// A message the machine ceiling held, listed again after a restart: the chat's
+/// next turn carries it with the others.
+pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: Option<&Value>) {
+    let Ok(mut body) = serde_json::from_str::<Value>(payload) else { return };
+    let last = body["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or(Value::Null);
+    let (Some(text), Some(key)) = (last["content"].as_str().filter(|_| last["role"] == "user"), body["clientMessageId"].as_str()) else { return };
+    let (text, key) = (text.to_string(), key.to_string());
+    if text.trim().starts_with('/') || !body["questionAnswer"].is_null() || !body["scheduledJob"].is_null() || !body["hookNudge"].is_null() {
+        return;
+    }
+    if let Some(body) = body.as_object_mut() {
+        body.remove("messages");
+    }
+    let waiting = Waiting { id: key.clone(), key, text, author: None, sender: sender.cloned().unwrap_or_else(|| json!({})), body };
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        steer.in_line(session_key, &waiting.id);
+    }
+    router_state(app).intake.room.join(session_key, waiting);
+}
+
+/// A held message that is not going to be sent leaves the line too.
+pub(crate) fn drop_from_line(app: &App, session_key: &str, body: &Value) {
+    if let Some(key) = body["clientMessageId"].as_str() {
+        router_state(app).intake.room.leave(session_key, key);
     }
 }
 

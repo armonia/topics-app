@@ -173,6 +173,10 @@ pub trait IntakePort {
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String>;
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str);
     fn note_steer_failed(&self, key: &str, id: &str);
+    /// A message waits for a turn: `GET /api/chat/steer` answers `pending`.
+    fn waiting_in_line(&self, _key: &str, _id: &str) {}
+    /// Its row was written and a turn carries it.
+    fn waiting_taken(&self, _key: &str, _id: &str, _row_id: &str) {}
     fn steered_mark(&self, meta: &Value) -> Value;
     fn attended_by_steer(&self, key: &str, meta: &Value);
     /// Resolves at the next turn end of this session.
