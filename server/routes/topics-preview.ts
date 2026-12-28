@@ -1,6 +1,8 @@
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import { readableAnswers } from "../../shared/open-questions";
 import { readableErrorText } from "../../shared/error-text";
+import { receivedSessionMessage, withoutFormulas } from "../../shared/session-message";
+import type { ContentBlock, MessageParty } from "../../shared/types";
 
 /** Quanti caratteri grezzi leggere per ricavarne {@link PREVIEW_MAX_CHARS} puliti.
  *  Largo abbastanza da sopravvivere a un blocco di codice in testa al messaggio,
@@ -94,7 +96,18 @@ export function topicPreviewText(raw: string): string {
 /** Topics read per synchronous slice of the previews build. */
 const PREVIEW_SLICE_TOPICS = 25;
 
-type TopicPreviewsBody = Record<string, { text: string; role: "user" | "assistant"; at: number }>;
+type PreviewSender = Pick<MessageParty, "kind" | "name">;
+type TopicPreviewsBody = Record<string, { text: string; role: "user" | "assistant"; at: number; from?: PreviewSender }>;
+
+/** The marks of a `user` row, the only ones that can name another session. Never compressed (`encodeCol`). */
+const MARKS_SQL = (row: string) => `CASE WHEN ${row}role = 'user' AND typeof(${row}blocks) = 'text' THEN ${row}blocks END AS marks`;
+
+/** The other session that wrote the row, or null for a person's. */
+function senderOf(marks: string | null): PreviewSender | null {
+  if (!marks) return null;
+  const from = receivedSessionMessage(JSON.parse(marks) as ContentBlock[])?.from;
+  return from ? { kind: from.kind, name: from.name } : null;
+}
 type PreviewCacheEntry = { until: number; stamp: string; body: TopicPreviewsBody };
 
 /** The boot photograph of every chat's last message, with its own cache. */
@@ -138,10 +151,10 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
    * lo compra la forma della query, non il `substr`: le righe toccate dai filtri
    * passano da tutte e 13.348 a una manciata per topic.
    */
-  function topicPreviewsQuery(archived: boolean, afterRowid: number, limit: number): { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string }[] {
+  function topicPreviewsQuery(archived: boolean, afterRowid: number, limit: number): { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string; marks: string | null }[] {
     return db.prepare(`
       SELECT t.rowid AS rowid, t.id AS topicId, t.session_key AS sessionKey,
-             m.role AS role, substr(m.content, 1, ${PREVIEW_SOURCE_CHARS}) AS text, m.timestamp AS at
+             m.role AS role, substr(m.content, 1, ${PREVIEW_SOURCE_CHARS}) AS text, m.timestamp AS at, ${MARKS_SQL("m.")}
       FROM topics t
       JOIN messages m ON m.rowid = (
         SELECT p.rowid FROM messages p
@@ -156,14 +169,14 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
       WHERE t.archived = ? AND t.rowid > ?
       ORDER BY t.rowid
       LIMIT ?
-    `).all(archived ? 1 : 0, afterRowid, limit) as { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string }[];
+    `).all(archived ? 1 : 0, afterRowid, limit) as { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string; marks: string | null }[];
   }
 
   /** Le righe SUCCESSIVE alla prima, per il ripiego di {@link topicPreviewsPayload}.
    *  Stessi filtri, stesso indice: cambia solo il `LIMIT`. */
-  function topicPreviewCandidates(sessionKey: string): { role: string; text: string; at: string }[] {
+  function topicPreviewCandidates(sessionKey: string): { role: string; text: string; at: string; marks: string | null }[] {
     return db.prepare(`
-      SELECT role, substr(content, 1, ${PREVIEW_SOURCE_CHARS}) AS text, timestamp AS at
+      SELECT role, substr(content, 1, ${PREVIEW_SOURCE_CHARS}) AS text, timestamp AS at, ${MARKS_SQL("")}
       FROM messages
       WHERE session_key = ?
         AND COALESCE(partial, 0) = 0
@@ -172,7 +185,7 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
         AND ${NOT_MACHINE_ROW_SQL}
       ORDER BY sort_order DESC
       LIMIT ${PREVIEW_FALLBACK_DEPTH}
-    `).all(sessionKey) as { role: string; text: string; at: string }[];
+    `).all(sessionKey) as { role: string; text: string; at: string; marks: string | null }[];
   }
 
   /**
@@ -234,16 +247,18 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
       const rows = topicPreviewsQuery(archived, after, PREVIEW_SLICE_TOPICS);
       for (const r of rows) {
         after = r.rowid;
-        let text = topicPreviewText(r.text);
+        let from = senderOf(r.marks);
+        let text = topicPreviewText(from ? withoutFormulas(r.text) : r.text);
         let role = r.role;
         let at = r.at;
         // The row picked has `content` in SQL but may have no prose left after
         // the pruning (it was all a code block): show the previous one that speaks.
         if (!text) {
           for (const c of topicPreviewCandidates(r.sessionKey)) {
-            const t = topicPreviewText(c.text);
+            const sender = senderOf(c.marks);
+            const t = topicPreviewText(sender ? withoutFormulas(c.text) : c.text);
             if (!t) continue;
-            text = t; role = c.role; at = c.at;
+            text = t; role = c.role; at = c.at; from = sender;
             break;
           }
         }
@@ -253,6 +268,7 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
           text,
           role: role === "user" ? "user" : "assistant",
           at: Date.parse(at) || 0,
+          ...(from ? { from } : {}),
         };
       }
       if (rows.length < PREVIEW_SLICE_TOPICS) break;

@@ -31,6 +31,8 @@ import { boardTaskForSession } from "./agent-census";
 
 /** Una domanda in attesa di risposta dal thread di un task. */
 interface RoutedAsk {
+  /** Its turn was closed (`releaseRoutedAsks`): nobody waits for the reply. */
+  askerGone?: boolean;
   /**
    * THE ID OF THIS QUESTION, and it is the thread row that carries it.
    *
@@ -418,6 +420,8 @@ export function answerRoutedAsk(
 ): RoutedAnswer {
   const r = routed.get(taskId);
   if (!r) return { delivered: false };
+  // Nobody waits any more: the reply is an ordinary comment, which reaches the card.
+  if (r.askerGone) { routed.delete(taskId); return { delivered: false }; }
   const named = typeof opts.askId === "string" ? opts.askId.trim() : "";
   if (named && named !== r.askId) return { delivered: false, stale: { askId: named, open: r.askId } };
   routed.delete(taskId);
@@ -427,6 +431,20 @@ export function answerRoutedAsk(
     return { delivered: deps.deliver(r.sessionKey, { [r.questionKey]: body }) };
   } catch {
     return { delivered: false };
+  }
+}
+
+/**
+ * The turn of this session was closed with its question still unanswered. The
+ * thread keeps the question and its buttons; a reply must not be handed to the
+ * rendez-vous, which would buffer it for a leg that never comes. A send
+ * confirmation is dropped instead: it is answered from its register row.
+ */
+export function releaseRoutedAsks(sessionKey: string): void {
+  for (const [taskId, r] of routed) {
+    if (r.sessionKey !== sessionKey) continue;
+    if (r.options.includes("Conferma")) routed.delete(taskId);
+    else r.askerGone = true;
   }
 }
 
@@ -497,6 +515,8 @@ export function closeRoutedAsk(deps: AskRoutingDeps, askId: string | undefined, 
   if (!askId) return false;
   for (const [taskId, r] of routed) {
     if (r.askId !== askId) continue;
+    // Left open on purpose (`releaseRoutedAsks`): its cancelled leg ends nothing.
+    if (r.askerGone) return false;
     routed.delete(taskId);
     try {
       deps.comment({ taskId, projectId: r.projectId, content: line, options: [], sessionKey: r.sessionKey });

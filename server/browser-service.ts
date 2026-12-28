@@ -3,6 +3,7 @@ import { loadPlaywrightCore } from "./lib/playwright-loader";
 import { discoverChromiumEngines, pickChromiumEngine, type ChromiumEngine } from "./browser-chromium-sidecar";
 import { browserReapable } from "./lib/browser-idle-reap";
 import { connectBrowserOnPc, needsLocalEngine, remoteBrowserEnabled } from "./lib/browser-remote-pc";
+import { createPageLimit, type PageLimitOptions } from "./browser-page-limit";
 import { rewriteDomEventResources } from "./lib/dom-resource-rewrite";
 import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./browser-network-log";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
@@ -111,7 +112,7 @@ interface BrowserContextEntry {
   navHistory?: NavHistoryPublisher;
 }
 
-interface BrowserServiceOptions {
+interface BrowserServiceOptions extends PageLimitOptions {
   maxContexts?: number;
   cleanupIntervalMs?: number;
   inactivityTimeoutMs?: number;
@@ -130,6 +131,9 @@ interface BrowserServiceOptions {
    *  caches (e.g. the browser_observe IndexedElement cache) so a recreated
    *  same-id context can't act on stale element coordinates. */
   onDestroy?: (contextId: string) => void;
+  /** A live context moved to the other engine: its viewers are attached to the
+   *  old page and have to be put on the new one. */
+  onRebuilt?: (contextId: string) => void;
   /** Override Chromium executable path (highest priority). Falls back to env CHROMIUM_PATH, then chromium.executablePath(), then legacy macOS hardcoded path. */
   chromiumPath?: string;
   /** Test seam for the PC engine: whether it is on, and how it connects. */
@@ -378,6 +382,9 @@ export interface BrowserService {
    *  destroyContext → (client remounts) → getOrCreate → createContext picks it up.
    *  engine 'default' clears the hint. */
   setEngineHint(id: string, engine: "default" | "chromium", cdpEndpoint?: string): void;
+  /** Where a viewer says its pane is going, before anything is created: the
+   *  engine is chosen for that address instead of moving the page afterwards. */
+  expectUrl(id: string, url: string): void;
   getOrCreate(id: string): Promise<BrowserContextEntry>;
   /** `error` present when goto failed (refused connection, DNS, timeout…):
    *  the page then still reports the PREVIOUS url/title, so callers must
@@ -587,6 +594,11 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // Set by the tool dispatcher (setAgentAction) right before a handler runs,
   // attached to the next agent_active=true broadcast, cleared on active=false.
   const agentActionHints = new Map<string, string>();
+  const pageLimit = createPageLimit(opts, {
+    contexts,
+    isStreaming: (id) => screencastSessions.has(id),
+    destroy: (id) => service.destroyContext(id),
+  });
   const navFlight = createNavFlight({ publish: (id, msg) => opts.broadcastToBrowserWs?.(id, msg) });
   // Phase 30 BROWSER-CHAT-02 — active CDP screencast sessions. Keyed by
   // contextId. Set by startScreencast, deleted by stopScreencast (idempotent).
@@ -910,6 +922,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     targetIds.delete(id);
     navFlight.forget(id);
     agentActionHints.delete(id);
+    pageLimit.setDriven(id, false);
     pendingViewportHints.delete(id);
     try { opts.onDestroy?.(id); } catch (err: any) {
       console.warn(`[BrowserService] onDestroy callback failed for ${id}:`, err.message);
@@ -1373,7 +1386,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       if (inflight) return inflight;
       const create = (async () => {
       if (contexts.has(id)) return;
-      if (contexts.size >= maxContexts) {
+      if (contexts.size >= maxContexts && !(await pageLimit.evictOne())) {
         throw new Error(`Max contexts (${maxContexts}) reached`);
       }
 
@@ -1429,6 +1442,9 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         }
       }
 
+      // A context coming back after a reap or a restart reopens its last url:
+      // that address picks the engine here too.
+      service.expectUrl(id, loadLastUrl(id) ?? "");
       const b = localCtxIds.has(id) ? await ensureLocalBrowser() : await ensureBrowser();
       // Prefer the client's latest resize hint (real pane size + DPR) over the
       // caller viewport/default, so the FIRST-open render already matches the
@@ -1695,6 +1711,10 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       }
     },
 
+    expectUrl(id, url) {
+      if (url && remoteOn() && needsLocalEngine(url)) localCtxIds.add(id);
+    },
+
     async getOrCreate(id) {
       let entry = contexts.get(id);
       // Discard a dead entry (its page/context closed — Chromium crash, or the
@@ -1763,8 +1783,12 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       return navFlight.run(id, url, async () => {
         // A loopback address the PC browser cannot reach moves the pane to the
         // engine on this machine (card 4f19a728): the context is rebuilt there.
+        let moved = false;
         if (remoteOn() && !localCtxIds.has(id) && needsLocalEngine(url)) {
           localCtxIds.add(id);
+          // A creation still in flight finishes on the PC: wait for it first.
+          await pendingCreates.get(id)?.catch(() => {});
+          moved = contexts.has(id);
           await service.destroyContext(id);
         }
         const entry = await service.getOrCreate(id);
@@ -1789,6 +1813,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         entry.url = entry.page.url();
         try { entry.title = await entry.page.title(); } catch { entry.title = ""; }
         touchActivity(entry);
+        if (moved) opts.onRebuilt?.(id);
         // Persist topic.browserState via callback (best effort).
         if (opts.onNavigate) {
           try {
@@ -2389,6 +2414,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // Phase 30 BROWSER-CHAT-03 — agent_active broadcast over /ws/browser/:contextId.
     // Server.ts wires opts.broadcastToBrowserWs (no-op when absent).
     broadcastAgentActive(contextId, active) {
+      pageLimit.setDriven(contextId, active);
       // Read-then-retain the action hint on entry; clear it on exit so a later
       // call without a fresh setAgentAction can't leak a stale label.
       const action = active ? agentActionHints.get(contextId) : undefined;

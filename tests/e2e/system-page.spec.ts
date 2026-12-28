@@ -46,8 +46,8 @@ const STORES = [
   { id: "agent:gtm", kind: "agent", ownerAgentId: "gtm", path: "/tmp/g", index: null, cards: [{ file: "lost.md", name: "lost", description: "d", type: "user" }], receivedBy: [], readableBy: [] },
 ];
 
-async function stage(page: Page) {
-  let problems = [
+async function stage(page: Page, only?: unknown[]) {
+  let problems: unknown[] = only ?? [
     { id: "job-without-agent:j1", type: "job-without-agent", severity: "error", sentence: "The scheduled job \"Morning brief\" has no agent to run it.", destination: { section: "jobs", ref: "j1" } },
     { id: "memory-unreceived:agent:gtm", type: "memory-unreceived", severity: "warning", sentence: "agent:gtm has cards but nobody receives it.", destination: { section: "memory", agentId: "gtm" } },
   ];
@@ -132,14 +132,14 @@ test("una memoria che nessuno riceve (SYSTEM-03)", async ({ page }) => {
   await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 10_000 });
 });
 
-test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", async ({ page }) => {
+test("tutto ciò che è rotto in un posto, e la campanella non le conta (SYSTEM-04)", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "SYSTEM-PAGE-01" });
   await page.setViewportSize({ width: 1440, height: 900 });
   const { fix } = await stage(page);
 
-  // The bell counts the one that asks something of the person (the job with no agent).
+  // The system's problems ask no question: the bell has no number for them.
   const count = page.getByTestId("inbox-count");
-  await expect(count).toHaveText("1", { timeout: 10_000 });
+  await expect(count).toHaveCount(0);
   const rows = page.getByTestId("system-health-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.first().getByTestId("system-health-open")).toBeVisible();
@@ -147,7 +147,6 @@ test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", asyn
   fix();
   await page.getByTestId("system-health-refresh").click();
   await expect(rows).toHaveCount(1);
-  await expect(count).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("memorie spiegate e cercabili (SYSTEM-05)", async ({ page }, info) => {
@@ -186,4 +185,19 @@ test("registro del motore filtrabile (SYSTEM-04)", async ({ page }) => {
   await page.getByTestId("log-level").click();
   await page.getByRole("option").last().click();
   await expect(page.getByTestId("log-agent")).toBeVisible();
+});
+
+test("salute: il server Rust che non resta in piedi porta al suo interruttore (RUSTSRV-03)", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "RUSTSRV-03" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stage(page, [{ id: "rust-front-down:boot", type: "rust-front-down", severity: "error", sentence: "The Rust front server is switched on but not running.", vars: {}, destination: { section: "performance" } }]);
+  const row = page.getByTestId("system-health-row");
+  await expect(row).toContainText("Rust");
+  for (const width of [375, 768, 3440, 1440]) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 1000 });
+    await expect(row).toBeVisible();
+    await page.screenshot({ path: `test-results/visual-proof/rust-front-health-${width}.png` });
+  }
+  await row.getByTestId("system-health-open").click();
+  await expect(page.getByTestId("perf-rust-front")).toBeVisible({ timeout: 15_000 });
 });

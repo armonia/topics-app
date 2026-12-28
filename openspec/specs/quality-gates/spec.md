@@ -1537,6 +1537,20 @@ come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
+Un job annullato con l'annotazione «exceeded the maximum execution time» SHALL contare come affamato quando
+l'unico passo annullato o fallito è `actions/checkout`: non ha giudicato niente. Una scadenza in un altro passo e
+un annullamento a mano restano rossi. Il 26/12 `unit-scope` (301 s) e `changes` (605 s) restarono fermi sul
+checkout fino al tempo massimo (run 51994720409, 51985586746).
+
+#### Scenario: il checkout scaduto
+- **THEN** la run SHALL essere rilanciata
+
+#### Scenario: la scadenza dentro i test
+- **THEN** nessun rilancio
+
+#### Scenario: il checkout annullato a mano
+- **THEN** nessun rilancio
+
 ### Requirement: GATE-40 — Un repo apt esterno giù non fa cadere un job
 
 Ogni `apt-get update` di un workflow su un runner GitHub SHALL essere preceduto da
@@ -1596,7 +1610,7 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 #### Scenario: coda sempre occupata
 - **GIVEN** la CI della punta di `main` verde e la merge queue sempre a 1-3 gruppi (21/12/2026: quattro verdi in cinque ore, mai coda vuota, nessuna versione)
 - **WHEN** `auto-bump.yml` ha un bump da pubblicare
-- **THEN** `scripts/bot-push-main.sh` con `BOT_PUSH_ENQUEUE=1` SHALL aprire una PR `release-bump/<versione>` e metterla nella coda come una PR qualunque, senza nessun push su `main`, e SHALL aspettarne l'unione (tetto `BOT_PUSH_ENQUEUE_TIMEOUT_MIN`, 120) e scrivere il commit di unione in `BOT_PUSH_RESULT_FILE`, che e' quello che la release costruisce. Scaduto il tetto o PR uscita dalla coda SHALL uscire 4 (il tick dopo riprende la stessa PR o ricomincia). La PR SHALL essere aperta con un token i cui eventi avviano la CI (`RELEASE_BUMP_TOKEN`, in tampone `RUNNER_ADMIN_TOKEN`; senza nessuno dei due vale la vecchia regola, coda occupata = tick dopo) e, se entro 15 minuti non ha il check `verdict` o, in coda, il suo gruppo non ha una run `merge_group`, SHALL essere tolta dalla coda, chiusa, con exit 4 (mai una coda ferma per il bump). Con la coda illeggibile SHALL restare rosso (exit 1)
+- **THEN** `scripts/bot-push-main.sh` con `BOT_PUSH_ENQUEUE=1` SHALL aprire una PR `release-bump/<versione>` e metterla nella coda come una PR qualunque, senza nessun push su `main`, e SHALL aspettarne l'unione (tetto `BOT_PUSH_ENQUEUE_TIMEOUT_MIN`, 120) e scrivere il commit di unione in `BOT_PUSH_RESULT_FILE`, che e' quello che la release costruisce. Scaduto il tetto o PR uscita dalla coda SHALL uscire 4 (il tick dopo riprende la stessa PR o ricomincia). La PR SHALL essere aperta con un token i cui eventi avviano la CI (`RELEASE_BUMP_TOKEN`, in tampone `RUNNER_ADMIN_TOKEN`; senza nessuno dei due vale la vecchia regola, coda occupata = tick dopo) e, se entro 15 minuti non ha il check `verdict` o, con la voce in coda in attesa dei controlli (`AWAITING_CHECKS`: il tempo di attesa del turno non conta), il suo gruppo non ha una run `merge_group` entro altri 15 minuti, SHALL essere tolta dalla coda, chiusa, con exit 4 (mai una coda ferma per il bump). Lo stato della voce SHALL essere letto via GraphQL; una lettura fallita (voce o run) SHALL finire nel log e NON SHALL far ritirare la PR. Con la coda illeggibile SHALL restare rosso (exit 1)
 
 #### Scenario: PR di versione con la CI rossa
 - **GIVEN** la PR `release-bump/<versione>` aperta e la run di `ci.yml` sul suo commit conclusa rossa (25/12/2026: un download scaduto, nessuna versione per ore)
@@ -1621,8 +1635,10 @@ aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccat
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
-stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in
-`.github/ci-queue-changes.txt`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in un file `.txt` suo sotto
+`.github/ci-queue-changes/`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+Un file per modifica, mai un elenco unico: GitHub non applica `merge=union` e due PR che aggiungevano righe allo stesso
+file finivano in conflitto.
 Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lasciata da una PR vecchia non dichiara niente.
 Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
@@ -1643,7 +1659,7 @@ Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenz
 - **THEN** il test SHALL passare senza che il ramo unisca main
 
 #### Scenario: una PR che cambia la coda di proposito
-- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
+- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in un file nuovo sotto `.github/ci-queue-changes/`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
 > Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).

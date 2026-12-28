@@ -355,17 +355,42 @@ fn close(db: &Db, ids: &[i64], wake: Option<&str>) {
     }
 }
 
+/// `close` for a job no wake delivered (its outcome went out by another road, or never came). There is no wake to read on
+/// from, so the row keeps the time up to which its wakes are dealt with. On 27/12 (job 3573) the agent of a job closed like
+/// this was put back to work, finished, and the answer with its outcome stayed in Topics: `later_owed` skipped the row.
+fn close_without_wake(db: &Db, ids: &[i64], read_to: i64) {
+    for id in ids {
+        add_note(db, *id, &format!("{READ_TO}{read_to}"));
+    }
+    close(db, ids, None);
+}
+
+const READ_TO: &str = "read_to:";
+
+/// The time `close_without_wake` left on this job, the latest one if it was closed more than once.
+fn read_to(db: &Db, id: i64) -> Option<i64> {
+    let c = db.lock().unwrap();
+    c.query_row("SELECT MAX(CAST(substr(mark, length(?2) + 1) AS INTEGER)) FROM bg_notes WHERE job_id = ?1 AND mark LIKE ?2 || '%'", (id, READ_TO), |r| r.get(0)).ok().flatten()
+}
+
 /// How long after the last wake read a closed agent is still looked at, and how often its chat is read.
 const LATER_FOR_MS: i64 = 24 * 3_600_000;
 const LATER_EVERY_MS: i64 = 2 * 60_000;
 
-/// The agents closed by a wake whose chat is due for a new look (`TurnQueue::later_turns`). Those closed as stalled or
-/// stopped are not here: `stale_back` puts them back to running.
+/// A chat looked at by `wake_launches`: when, and the work found there that no wake of ours launched.
+#[derive(Default)]
+pub(crate) struct Looked {
+    at: i64,
+    not_ours: std::collections::HashSet<String>,
+}
+
+/// The closed agents whose chat is due for a new look (`TurnQueue::later_turns`), with a wake or a time to read on from.
+/// Those closed as stalled or stopped are not here: `stale_back` puts them back to running.
 fn later_owed(db: &Db, now: i64) -> Vec<Job> {
     crate::tick::jobs_where(
         db,
         &format!(
-            "kind = 'agent' AND state = 'closed' AND wake_msg IS NOT NULL AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
+            "kind = 'agent' AND state = 'closed' AND (wake_msg IS NOT NULL OR id IN (SELECT job_id FROM bg_notes WHERE mark LIKE '{READ_TO}%')) AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
              AND id NOT IN (SELECT job_id FROM bg_notes WHERE mark IN ('{STALE}', 'fermato'))",
             now - LATER_FOR_MS,
             now - LATER_EVERY_MS
@@ -375,9 +400,9 @@ fn later_owed(db: &Db, now: i64) -> Vec<Job> {
 
 /// The wakes of a closed agent after the one that closed it: the most recent one the parent answered with words (a NO_REPLY
 /// after it does not take it back), and the last one read. A wake whose answer is still in flight stops the reading there;
-/// one whose answer ended badly was read by nobody and does not move the mark.
-fn later_wake<'a>(wakes: &'a [Wake], j: &'a Job, now: i64) -> Option<(Option<&'a Wake>, &'a Wake)> {
-    let settled = wakes_of(wakes, j).map(|(_, w)| w).take_while(|w| w.reply != Reply::Pending || now - w.at >= CAP_MS);
+/// one whose answer ended badly was read by nobody and does not move the mark. `after`: see `read_to`.
+fn later_wake<'a>(wakes: &'a [Wake], j: &'a Job, after: i64, now: i64) -> Option<(Option<&'a Wake>, &'a Wake)> {
+    let settled = wakes_of(wakes, j).map(|(_, w)| w).filter(|w| w.at > after).take_while(|w| w.reply != Reply::Pending || now - w.at >= CAP_MS);
     let read: Vec<&Wake> = settled.filter(|w| matches!(w.reply, Reply::Done { .. })).collect();
     let speaks = |w: &&&Wake| matches!(&w.reply, Reply::Done { text, .. } if !matches!(crate::policy::decide(text), crate::policy::Verdict::Cancel(_)));
     Some((read.iter().rev().find(speaks).copied(), *read.last()?))
@@ -580,6 +605,76 @@ impl TurnQueue {
         self.finished_wakes(probe, now).await;
         // after the finished jobs: a wake that also closes one of them is theirs
         self.later_turns(probe, now).await;
+        // last: what the answer to a closing wake launched is registered by that road, which must see it as new
+        self.wake_launches(probe, now).await;
+    }
+
+    /// The work launched while answering a wake that closed nothing: an agent that comes back in the middle of its job, or
+    /// after it was closed. The two roads above read only the wake that closes a job or that is answered with words, so an
+    /// agent born in the others (almost always NO_REPLY) was in no registry, and everything it brought stayed in Topics: 18
+    /// of the 47 agents born in the answer to a wake between 12/12 and 26/12, against 2 of the 90 born in a message's turn.
+    /// Only chats with an agent: a command wakes once, and that wake closes it.
+    /// Messages are heavy: they are read only when Topics lists work of the chat that the registry does not know. Night
+    /// included, since only the last messages can be read and in the morning the wake may be out of them.
+    async fn wake_launches(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
+        let mut topics: Vec<String> = crate::tick::jobs_where(
+            &self.db,
+            &format!("kind = 'agent' AND topic_id <> '' AND (state IN ('running', 'ended', 'failed') OR (state = 'closed' AND ended > {}))", now - LATER_FOR_MS),
+        )
+        .into_iter()
+        .map(|j| j.topic_id)
+        .collect();
+        topics.sort_unstable();
+        topics.dedup();
+        {
+            let mut looked = self.launches_looked.lock().unwrap();
+            looked.retain(|t, _| topics.contains(t));
+            topics.retain(|t| looked.get(t).is_none_or(|l| now - l.at >= LATER_EVERY_MS));
+            for t in &topics {
+                looked.entry(t.clone()).or_default().at = now;
+            }
+        }
+        if topics.is_empty() {
+            return;
+        }
+        let p = Arc::clone(probe);
+        let Ok(Ok(scripts)) = tokio::task::spawn_blocking(move || p.scripts()).await else { return };
+        for topic in topics {
+            let (p, t) = (Arc::clone(probe), topic.clone());
+            let Ok(Ok(live)) = tokio::task::spawn_blocking(move || p.live_work(&t)).await else { continue };
+            let mut unknown = launch::launches_from(&scripts, &live, &topic, now - LATER_FOR_MS, None);
+            unknown.retain(|l| crate::bg::find(&self.db, &topic, &l.reference).is_none());
+            unknown.retain(|l| !self.launches_looked.lock().unwrap().get(&topic).is_some_and(|k| k.not_ours.contains(&l.reference)));
+            if unknown.is_empty() {
+                continue;
+            }
+            let (p, t) = (Arc::clone(probe), topic.clone());
+            let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || p.messages(&t)).await else { continue };
+            let mut waiting = false;
+            // oldest first: an agent registered here gives its destination to what the answer to its own wake launched
+            for w in wakes_in(&messages).iter().filter(|w| !w.orphan) {
+                match w.reply {
+                    Reply::Pending => waiting |= now - w.at < CAP_MS,
+                    Reply::Done { until, .. } if unknown.iter().any(|l| (w.at..=until).contains(&l.started)) => {
+                        let Some(id) = w.refs.iter().find_map(|r| crate::bg::find(&self.db, &topic, r)) else { continue };
+                        let Some(from) = crate::tick::jobs_where(&self.db, &format!("id = {id}")).pop() else { continue };
+                        // an extra task given to a known agent is not ours to register: it would take the place of the closed
+                        // row, and `later_turns` finds there where the words of this very answer must go
+                        let (fresh, _) = self.chain_from(probe, &topic, (w.at, until), &from, &[&from], true).await;
+                        if !fresh.is_empty() {
+                            note(&self.db, "lanci_da_risveglio", &format!("lavoro:{id} {}", fresh.len()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // what is left was born elsewhere (a turn registers its own at its end, a message written in Topics has no chat to
+            // answer to): not asked again, unless an answer still in flight may be the one that launched it
+            if !waiting {
+                unknown.retain(|l| crate::bg::find(&self.db, &topic, &l.reference).is_none());
+                self.launches_looked.lock().unwrap().entry(topic).or_default().not_ours.extend(unknown.into_iter().map(|l| l.reference));
+            }
+        }
     }
 
     async fn finished_wakes(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
@@ -624,7 +719,8 @@ impl TurnQueue {
                 match wakes[i].reply {
                     Reply::Done { .. } => self.consume_wake(probe, &topic, &wakes[i], &js).await,
                     // risposta in volo: si aspetta, ma non per sempre (una chat che non risponde più non va riletta a ogni giro)
-                    _ if now - wakes[i].at >= CAP_MS => close(&self.db, &js.iter().map(|j| j.id).collect::<Vec<_>>(), None),
+                    // (this wake stays unread: an answer that ends later still leaves by `later_turns`)
+                    _ if now - wakes[i].at >= CAP_MS => close_without_wake(&self.db, &js.iter().map(|j| j.id).collect::<Vec<_>>(), wakes[i].at - 1),
                     _ => {}
                 }
             }
@@ -639,7 +735,7 @@ impl TurnQueue {
                 // risveglio da aspettare, il padre va svegliato adesso da qui. Non oltre `CAP_MS`, come `parent_cut`: con la
                 // quota che riapre il lavoro, una riga di ripiego in una chat ferma lo riproporrebbe per sempre
                 if let Some((_, r)) = orphan_result(&wakes, j).filter(|(w, _)| now - w.at < CAP_MS) {
-                    self.hand_over_orphan(j, r, "Topics non ti ha svegliato con il suo esito", &[]);
+                    self.hand_over_orphan(j, r, "Topics non ti ha svegliato con il suo esito", &[], now);
                     continue;
                 }
                 // il ripiego sta per partire: prima la chat del sottoagente, dove il suo esito c'è anche se il padre non
@@ -709,7 +805,7 @@ impl TurnQueue {
                 }
             }
             // prima si registra ciò che l'agente ha lanciato rispondendo (un nuovo tentativo): chi consegna lo deve sapere
-            let (fresh, pending) = self.chain_from(probe, topic, w.at, *until, from, js).await;
+            let (fresh, pending) = self.chain_from(probe, topic, (w.at, *until), from, js, false).await;
             later = pending;
             for rep in &reps {
                 if self.silent_success(rep, w, text, !fresh.is_empty() || !later.is_empty()) {
@@ -773,7 +869,9 @@ impl TurnQueue {
             let wakes = wakes_in(&messages);
             for j in jobs.iter().filter(|j| j.topic_id == topic) {
                 let _ = self.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", (j.id, now));
-                let Some((said, last)) = later_wake(&wakes, j, now) else { continue };
+                // a wake already read is the floor by itself (`wakes_of`); the time counts only where there is none
+                let after = if j.wake_msg.is_some() { 0 } else { read_to(&self.db, j.id).unwrap_or(0) };
+                let Some((said, last)) = later_wake(&wakes, j, after, now) else { continue };
                 if let Some(w) = said {
                     self.consume_wake(probe, &topic, w, &[j]).await;
                     note(&self.db, "esito_dopo_chiusura", &format!("lavoro:{} {}", j.id, j.label));
@@ -909,7 +1007,7 @@ impl TurnQueue {
     /// lui. Il numero d'ordine e la radice vengono solo da `retry_of`, scritti nel registro insieme alla riga.
     /// Torna i lavori nuovi.
     pub(crate) async fn chain(&self, probe: &Arc<dyn Probe>, topic: &str, at: i64, until: i64, from: &Job) -> Vec<i64> {
-        self.chain_from(probe, topic, at, until, from, &[from]).await.0
+        self.chain_from(probe, topic, (at, until), from, &[from], false).await.0
     }
 
     /// Come `chain`; `answered` sono i lavori a cui la risposta rispondeva (una sveglia può chiuderne più d'uno): un comando
@@ -917,7 +1015,8 @@ impl TurnQueue {
     /// An answer to one lost agent that spawns exactly one new agent relaunched it (`launch::attach_lone_agent`).
     /// Torna anche gli incarichi in più dati a uno degli agenti a cui la risposta rispondeva: la sua riga non è ancora chiusa
     /// e lo blocca, quindi entrano solo dopo la chiusura (`consume_wake`).
-    async fn chain_from(&self, probe: &Arc<dyn Probe>, topic: &str, at: i64, until: i64, from: &Job, answered: &[&Job]) -> (Vec<i64>, Vec<launch::Launch>) {
+    /// `new_only`: an extra task given to any agent the registry already has is held back too, closed row included.
+    async fn chain_from(&self, probe: &Arc<dyn Probe>, topic: &str, (at, until): (i64, i64), from: &Job, answered: &[&Job], new_only: bool) -> (Vec<i64>, Vec<launch::Launch>) {
         let failed: Vec<String> = answered.iter().filter(|j| matches!(j.state.as_str(), "failed" | "lost") && j.kind == "command").map(|j| j.reference.clone()).collect();
         // `spawn_agent` has no `retry_of`: the only agent born in the answer to a single lost agent is its relaunch
         let lost_agent: Option<String> = match answered {
@@ -939,7 +1038,8 @@ impl TurnQueue {
             if let Some(lost) = &lost_agent {
                 launch::attach_lone_agent(&mut found, lost);
             }
-            let (later, found): (Vec<launch::Launch>, Vec<launch::Launch>) = found.into_iter().partition(|l| l.kind == "agent" && waiting.contains(&l.reference));
+            let held = |l: &launch::Launch| l.kind == "agent" && (waiting.contains(&l.reference) || (new_only && crate::bg::find(&db, &t, &l.reference).is_some()));
+            let (later, found): (Vec<launch::Launch>, Vec<launch::Launch>) = found.into_iter().partition(held);
             let fresh = Origin::from_job(&db, job).map(|origin| launch::register_ids(&db, &t, &origin, &found)).unwrap_or_default();
             (errors, fresh, later)
         })
@@ -965,12 +1065,12 @@ impl TurnQueue {
     /// chiuso qui, il tick non lo riproponeva più e la conversazione restava ferma (22/11).
     /// `said`: ciò che il padre ha già mandato in quella chat rispondendo a un risveglio che portava anche altri agenti
     /// (`parent_cut`): non si sa di quale parlava, quindi lo decide lui, e il suo NO_REPLY vale (niente riga di ripiego).
-    fn hand_over_orphan(self: &Arc<Self>, j: &Job, r: &AgentResult, why: &str, said: &[String]) {
+    fn hand_over_orphan(self: &Arc<Self>, j: &Job, r: &AgentResult, why: &str, said: &[String], now: i64) {
         // fermato a metà e già sostituito: un secondo messaggio ha fatto fermare e rilanciare l'agente, il padre lo sa e l'esito
         // arriverà dal successore. Il 23/11 (lavori 1287→1288, 1295→1296) il giro qui finiva in «non ho l'esito dell'agente» e
         // in un «ospite_senza_risposta» per la salute, su un lavoro che nessuno aspettava più
         if r.status != "completed" && superseded(&self.db, j) {
-            close(&self.db, &[j.id], None);
+            close_without_wake(&self.db, &[j.id], now);
             note(&self.db, "esito_sostituito", &format!("lavoro:{} {}", j.id, j.label));
             return;
         }
@@ -1006,7 +1106,7 @@ impl TurnQueue {
             let _ = self.db.lock().unwrap().execute("DELETE FROM bg_notes WHERE job_id = ?1 AND mark IN ('esito_orfano', 'esito_forse_detto')", [j.id]);
             return;
         }
-        close(&self.db, &[j.id], None);
+        close_without_wake(&self.db, &[j.id], now);
         note(&self.db, "esito_orfano", &format!("lavoro:{} {}", j.id, j.label));
     }
 
@@ -1058,7 +1158,7 @@ impl TurnQueue {
             return waits("esito_attende_quota");
         }
         let why = format!("la tua risposta al suo esito si è interrotta ({}), quindi non l'hai letto", crate::tick::fit(&b.text, 200));
-        self.hand_over_orphan(j, r, &why, &said);
+        self.hand_over_orphan(j, r, &why, &said, now);
         true
     }
 
@@ -1171,7 +1271,7 @@ impl TurnQueue {
             let closed = Job { state: "closed".into(), ..j.clone() };
             if self.ask(closed, crate::tick::STALE_ROUND, prompt) {
                 crate::tick::set_stale_asked(&self.db, j);
-                close(&self.db, &[j.id], None);
+                close_without_wake(&self.db, &[j.id], now);
                 return;
             }
         }
@@ -1183,7 +1283,7 @@ impl TurnQueue {
                 // parent gets a round with that text instead; if it says nothing in chat, `orphan_fallback` sends the outcome
                 // line, so the chat never stays mute. Quota down: the old line below.
                 if self.hand_over_unwoken(j, wakes, reply.as_deref()) {
-                    close(&self.db, &[j.id], None);
+                    close_without_wake(&self.db, &[j.id], now);
                     return;
                 }
                 self.outbox.enqueue(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &self.last_word(j, wakes, reply.as_deref()), origin: &format!("bg:{}:esito", j.id), media: None });
@@ -1203,6 +1303,6 @@ impl TurnQueue {
                 }
             }
         }
-        close(&self.db, &[j.id], None);
+        close_without_wake(&self.db, &[j.id], now);
     }
 }

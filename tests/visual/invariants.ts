@@ -248,12 +248,24 @@ export async function expectSoundLayout(page: Page, view: string, opts: { touch:
 }
 
 /**
+ * Whether a focused field with no ring is a defect. One exception: a field that
+ * declares itself the only one of its surface (`data-sole-field`) and really is
+ * the single visible text field of its dialog, where the caret is mark enough.
+ * `dialogFields` is null when no dialog holds it.
+ */
+export function lacksFocusRing(field: { ring: boolean; declaredSole: boolean; dialogFields: number | null }): boolean {
+  return !field.ring && !(field.declaredSole && field.dialogFields === 1);
+}
+
+const TEXT_FIELDS = "input:not([type=hidden]):visible, textarea:visible, [contenteditable=true]:visible";
+
+/**
  * The pictures are taken with nothing focused (the ring depends on timing), so
  * the keyboard focus is checked here instead: every visible text field shows an
- * outline or a ring when it takes focus from the keyboard.
+ * outline or a ring when it takes focus from the keyboard (see `lacksFocusRing`).
  */
 export async function expectVisibleFocus(page: Page, view: string): Promise<void> {
-  const fields = page.locator("input:not([type=hidden]):visible, textarea:visible, [contenteditable=true]:visible");
+  const fields = page.locator(TEXT_FIELDS);
   const missing: string[] = [];
   for (const field of await fields.all()) {
     await field.focus();
@@ -269,7 +281,10 @@ export async function expectVisibleFocus(page: Page, view: string): Promise<void
       }
       return outline || shadow || parentRing;
     });
-    if (!ring) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}] shows no focus ring`));
+    const declaredSole = (await field.getAttribute("data-sole-field")) !== null;
+    const dialog = field.locator('xpath=ancestor::*[@role="dialog"][1]');
+    const dialogFields = (await dialog.count()) > 0 ? await dialog.locator(TEXT_FIELDS).count() : null;
+    if (lacksFocusRing({ ring, declaredSole, dialogFields })) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}] shows no focus ring`));
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const r = ratchet(view, missing, KNOWN.filter((k) => k.line.endsWith("shows no focus ring")));

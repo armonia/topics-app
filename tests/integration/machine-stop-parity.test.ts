@@ -21,6 +21,7 @@
  * @covers RESUME-02
  * @covers CHAT-01
  */
+import { chatRequest } from "../../server/lib/chat-request-test-support";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { setupTestDataDir, createTestAppContext, testTmpDir } from "./helpers";
 import { createChatRouter } from "../../server/routes/chat";
@@ -93,7 +94,7 @@ async function chatWith(sessionKey: string, rows: StoredMessage[] = [], topicId 
 
   const post = async (body: Record<string, unknown>) => {
     const url = new URL("http://localhost/api/chat");
-    const resp = await chat(new Request(url, {
+    const resp = await chat(chatRequest(url, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey, ...body }),
     }), url, "/api/chat", "POST");
     expect(resp?.status).toBe(200);
@@ -502,8 +503,8 @@ describe("an empty turn the machine stopped offers no retry, after a reload too"
     bindCard(c, sk);
     await c.post({ messages: [{ role: "user", content: "KICKOFF envelope: implement the card" }], dispatched: true });
     captured!.onError("Process exited with code 137");
-    // What the client's Retry sends: the last user row's text, nothing else.
-    await c.post({ messages: [{ role: "user", content: "KICKOFF envelope: implement the card" }] });
+    // What the client's Retry sends: the last user row's text, and that it is a repeat.
+    await c.post({ retry: true, messages: [{ role: "user", content: "KICKOFF envelope: implement the card" }] });
 
     await c.abort(internalAbortRequest(sk, "superseded"));
 

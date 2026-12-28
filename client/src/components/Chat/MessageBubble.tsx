@@ -4,14 +4,20 @@ import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, Rota
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
 import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
-import { SubAgentResultRow } from './SubAgentResultCard';
+import { ReceivedMessages } from './ReceivedMessages';
+import { ShownResultsLine } from './ShownResultsLine';
+import { ReplyCallsContext } from './replyCallsContext';
+import { getDateSeparator } from './dateSeparator';
+import { holdsSessionMessage, receivedEntries } from './sessionMessageEntry';
+import type { SessionRunItem } from './sessionRuns';
 import { ProcessExitRow } from './ProcessExitRow';
 import { BackgroundNoticeLine } from './BackgroundNoticeLine';
 import type { Topic, ChatMessage, WSMessage } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { MessageMetaFooter } from './MessageMetaFooter';
 import { isWorkOnlyAssistant } from './coalesceToolRun';
-import { MessageContent } from '../MessageContent';
+import { MessageContent, markdownComponents } from '../MessageContent';
+import { MessageMarkdownContext } from './messageMarkdownContext';
 import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -36,6 +42,8 @@ import { hoverRevealClass } from '../../lib/hoverReveal';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
+import { useLiveFloor } from './useLiveFloor';
+import { wasWatchedLive } from './turnFold';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -80,30 +88,8 @@ const formatTimestamp = (ts: string, tr: (key: string, vars?: Record<string, str
   }
 };
 
-const getDateSeparator = (ts: string, prevTs: string | undefined, tr: (key: string) => string, loc: string): string | null => {
-  try {
-    const date = new Date(ts);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const yesterday = new Date(today.getTime() - 86400000);
-    const msgDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-    if (prevTs) {
-      const prevDate = new Date(prevTs);
-      const prevMsgDate = new Date(prevDate.getFullYear(), prevDate.getMonth(), prevDate.getDate());
-      if (msgDate.getTime() === prevMsgDate.getTime()) return null;
-    }
-
-    if (msgDate.getTime() === today.getTime()) return tr('chat.date.today');
-    if (msgDate.getTime() === yesterday.getTime()) return tr('chat.date.yesterday');
-    return date.toLocaleDateString([loc], { weekday: 'long', month: 'short', day: 'numeric' });
-  } catch {
-    return null;
-  }
-};
-
 interface MessageBubbleProps {
-  msg: ChatMessage;
+  msg: SessionRunItem;
   prev?: ChatMessage;
   idx: number;
   topic: Topic;
@@ -137,6 +123,8 @@ interface MessageBubbleProps {
   /** Which prompt of the person this bubble is in the whole thread («#50»),
    *  or undefined when it is not a person prompt or is not known yet. */
   promptNumber?: number;
+  /** The calls of this answer that reply to another session (`replyCalls`). */
+  answers?: string;
   /** The message just came in while the list was on screen: its row plays the
    *  entrance. False for every row of history (see `messageEntrance.ts`). */
   entering?: boolean;
@@ -158,6 +146,18 @@ function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; ch
   );
 }
 
+
+/** pointer-events-none: purely decorative; must never win hit-tests against the
+ *  floating message-action toolbars that overlap this row. */
+function DateDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 my-3 pointer-events-none">
+      <div className="flex-1 h-px bg-app-border" />
+      <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{label}</span>
+      <div className="flex-1 h-px bg-app-border" />
+    </div>
+  );
+}
 
 export const MessageBubble = memo(function MessageBubble({
   msg,
@@ -181,6 +181,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   isLast,
   promptNumber,
+  answers,
   entering,
 }: MessageBubbleProps) {
   const tr = useT();
@@ -215,6 +216,11 @@ export const MessageBubble = memo(function MessageBubble({
       || (msg.toolCalls ?? []).some((tc) => isAwaitingHuman(tc.status))
     ),
     [liveTurn, msg.blocks, msg.toolCalls],
+  );
+
+  const wide = useMemo(
+    () => msg.role === 'assistant' && (messageHasView(msg.blocks, msg.toolCalls) || holdsSessionMessage(msg)),
+    [msg],
   );
 
   const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
@@ -261,6 +267,8 @@ export const MessageBubble = memo(function MessageBubble({
   // (lib/popoverRegistry), quindi tenere premuto un ALTRO messaggio spegne
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
+  // Kept past the end too, while this is the last answer: `useLiveFloor` says why.
+  const contentRef = useLiveFloor(liveTurn, msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id));
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due
@@ -340,6 +348,20 @@ export const MessageBubble = memo(function MessageBubble({
   const backgroundNotice = backgroundNoticeOf(msg.blocks);
   if (backgroundNotice) return <BackgroundNoticeLine notice={backgroundNotice} />;
 
+  // WHAT ANOTHER SESSION WROTE IS NOT THE PERSON'S EITHER: a chat, a card, a
+  // channel, a sub-agent's result, an automation. One row, the same for all of
+  // them, and never a bubble (CHAT-AGENTMSG-03).
+  if (msg.sessionRun || receivedEntries(msg)) {
+    return (
+      <div ref={bubbleRef}>
+        {dateSep && <DateDivider label={dateSep} />}
+        <MessageMarkdownContext.Provider value={markdownComponents}>
+          <ReceivedMessages msg={msg} fontSize={fontSize} answers={answers} pinned={isPinned} onTogglePin={onTogglePin} onReply={onReply} />
+        </MessageMarkdownContext.Provider>
+      </div>
+    );
+  }
+
   // THE BOARD'S ENVELOPE TALKS, IT DOES NOT IMPERSONATE. The row itself lives
   // in `DispatchEnvelopeRow`, shared with the card's conversation: two surfaces
   // draw it, and a service line that looks different in each is a second thing
@@ -353,11 +375,9 @@ export const MessageBubble = memo(function MessageBubble({
   const processExit = processExitOf(msg.blocks);
   if (processExit) return <ProcessExitRow messageId={msg.id} block={processExit} content={msg.content} />;
 
-  // The results of the sub-agents this chat spawned: cards, whether the row
-  // woke the chat (`user`) or could not (`assistant`). See
-  // server/services/subagent-wake.ts.
-  const subagentResult = subagentResultOf(msg.blocks);
-  if (subagentResult) return <SubAgentResultRow messageId={msg.id} block={subagentResult} />;
+  // The late wake of a provider hold: its results are already above.
+  const shownResults = subagentResultOf(msg.blocks);
+  if (shownResults) return <ShownResultsLine messageId={msg.id} block={shownResults} />;
 
   return (
     <div
@@ -405,16 +425,7 @@ export const MessageBubble = memo(function MessageBubble({
       // perdono un clic.
       onClick={() => { if (longPress.consumeClick()) return; }}
     >
-      {/* Date separator */}
-      {dateSep && (
-        // pointer-events-none: purely decorative; must never win hit-tests
-        // against the floating message-action toolbars that overlap this row.
-        <div className="flex items-center gap-3 my-3 pointer-events-none">
-          <div className="flex-1 h-px bg-app-border" />
-          <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{dateSep}</span>
-          <div className="flex-1 h-px bg-app-border" />
-        </div>
-      )}
+      {dateSep && <DateDivider label={dateSep} />}
 
       <div
         className={`group flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} ${!grouped && entering ? 'message-appear' : ''} ${grouped && isCompact ? 'mt-0.5' : ''}`}
@@ -443,7 +454,7 @@ export const MessageBubble = memo(function MessageBubble({
           // Only the user's own messages are boxed into a bubble, so only
           // they need the 85% cap to look like a bubble; assistant replies
           // have no card to constrain and get the full row width instead.
-          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
+          className={`relative flex flex-col min-w-0 ${wide ? 'w-full' : ''}`}
           // Same cap on the phone. It used to be `calc(100vw - 5rem)` there,
           // from when the sidebar sat beside the chat on a phone: with the
           // sidebar now an overlay it only took 64px off every reply, and a
@@ -565,7 +576,7 @@ export const MessageBubble = memo(function MessageBubble({
             }`}
             style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
           >
-            <div className="message-content">
+            <div ref={contentRef} className="message-content">
               {/* In a task chat the machine work of the turn goes behind ONE
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
@@ -573,6 +584,7 @@ export const MessageBubble = memo(function MessageBubble({
               <TurnHeaderContext.Provider value={turnHeader}>
               <FoldWork fold={foldWork} msg={msg}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
+              <ReplyCallsContext.Provider value={answers}>
               <MessageContent
                 content={msg.content}
                 role={msg.role}
@@ -586,6 +598,7 @@ export const MessageBubble = memo(function MessageBubble({
                 messageId={msg.id}
                 runnable
               />
+              </ReplyCallsContext.Provider>
               </MediaSizesContext.Provider>
               </FoldWork>
               </TurnHeaderContext.Provider>
@@ -701,9 +714,9 @@ export const MessageBubble = memo(function MessageBubble({
             <div
               data-testid="message-meta-row"
               data-live="true"
-              // The loader inside has 8px padding above and below (27px tall); this
-              // box keeps the finished row's 14px footprint and lets it overflow,
-              // so the end of the turn moves nothing (chat-scroll-at-rest).
+              // This box and the loader inside it have the finished row's 14px, so
+              // the end of the turn moves nothing (chat-turn-end-still) and nothing
+              // spills over the row below (chat-turn-row-clear).
               // Parked on a question, the closing strip (tokens, cache, cost)
               // joins this row and wraps wherever the PANE is narrow (a phone,
               // or a desktop pane resized thin): inside a 14px box those lines
@@ -718,6 +731,7 @@ export const MessageBubble = memo(function MessageBubble({
               }`}
             >
               <TurnActivityIndicator
+                inMetaLine
                 since={Date.parse(msg.timestamp)}
                 sessionKey={topic.sessionKey}
                 topicId={topic.id}

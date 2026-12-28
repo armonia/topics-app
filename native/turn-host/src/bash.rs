@@ -133,18 +133,43 @@ fn signal_guard_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// No guard on Windows: it reads the process table with `ps -axo` and `lsof`, which
-/// Git Bash does not have, and a Windows process outside Git Bash is ended with
-/// `taskkill`, which the guard never covered on any platform.
+/// Windows cannot tell whose a process is (no `ps -axo`, no `lsof`), so its
+/// guard lets a signal reach only the shell's own jobs. `taskkill` is not covered,
+/// on any platform.
 #[cfg(windows)]
 fn signal_guard_dir() -> Option<PathBuf> {
-    None
+    let dir = std::env::temp_dir().join(format!("topics-signal-guard-rs-{}", std::process::id()));
+    if !dir.join("preamble.sh").exists() {
+        write_windows_guard(&dir).ok()?;
+    }
+    Some(dir)
+}
+
+#[cfg(any(windows, test))]
+fn write_windows_guard(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    // The scripts are LF whatever the checkout did: bash reads no CR.
+    for name in ["kill", "pkill", "killall"] {
+        std::fs::write(dir.join(name), include_str!("shell/refuse-windows.sh").replace('\r', ""))?;
+    }
+    // Last: its presence says the folder is whole.
+    std::fs::write(dir.join("preamble.sh"), include_str!("shell/preamble-windows.sh").replace('\r', ""))
+}
+
+fn shell_path(path: &Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
 }
 
 /// The agent's command with the guard sourced in front, on the same line.
 fn guarded_command(command: &str, workspace: &Path) -> String {
     match signal_guard_dir() {
-        Some(dir) => format!("source {} {}; {command}", single_quote(&dir.join("preamble.sh").to_string_lossy()), single_quote(&workspace.to_string_lossy())),
+        // Forward slashes: the preamble takes the folder of its own path.
+        Some(dir) => format!("source {} {}; {command}", single_quote(&shell_path(&dir.join("preamble.sh"))), single_quote(&workspace.to_string_lossy())),
         None => command.to_string(),
     }
 }
@@ -370,10 +395,10 @@ pub(crate) async fn run_command(
             }
         }
     }
-    // Held to the end of this function: dropped with the command's answer.
-    let _place = match (line, announce) {
+    // The place is held to the end of this function: dropped with the command's answer.
+    let crate::heavy::Queued { place: _place, note } = match (line, announce) {
         (Some(server), Some(command)) => crate::heavy::place_for(server, command, &abort).await,
-        _ => None,
+        _ => Default::default(),
     };
     if abort.borrow().is_some() {
         return Ran { out: CANCELLED.into(), code: None, cancelled: true };
@@ -510,7 +535,11 @@ pub(crate) async fn run_command(
     if announce.is_some() {
         emit(json!({"e":"cmd_end","pid":pid}));
     }
-    Ran { out: collected.text(), code, cancelled }
+    let out = match note {
+        Some(note) => format!("{note}\n{}", collected.text()),
+        None => collected.text(),
+    };
+    Ran { out, code, cancelled }
 }
 
 /// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
@@ -627,8 +656,68 @@ mod tests {
     }
 
     #[test]
+    fn the_wait_in_the_heavy_line_is_in_the_result_of_the_command() {
+        let granted = json!({"state": "granted", "id": "w1", "reason": "load high (2.4 per core)"});
+        let base = crate::heavy::tests::fake_line(vec![(1_100, granted)]);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = std::env::temp_dir();
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        // Heavy to the recogniser, instant to run: `cargo` is never reached.
+        let input = json!({"command": "echo ran; true || cargo test"});
+        let spec = json!({"sessionKey": "s", "server": {"baseUrl": base}});
+        let out = rt.block_on(run("call", &input, &dir, &dir, &spec, abort, ctl, &mut |_: Value| {}));
+        assert_eq!(out.content, "[heavy commands queue: waited 1s (load high (2.4 per core)), then got its place]\nran");
+    }
+
+    #[test]
     fn truncate_counts_utf16_units() {
         assert_eq!(truncate("abc", 5), "abc");
         assert_eq!(truncate("abcdef", 4), "abcd\n\n[...troncato: altri 2 caratteri]");
+    }
+}
+
+/// The Windows guard is plain bash, so its verdicts are checked wherever bash is.
+#[cfg(all(test, unix))]
+mod windows_guard_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_jobs_of_the_shell_take_a_signal() {
+        let dir = std::env::temp_dir().join(format!("topics-windows-guard-{}", std::process::id()));
+        write_windows_guard(&dir).unwrap();
+        for name in ["kill", "pkill", "killall"] {
+            std::fs::set_permissions(dir.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = other.id();
+        let run = |command: &str| {
+            let line = format!("source {}; {command}", single_quote(&dir.join("preamble.sh").to_string_lossy()));
+            let out = std::process::Command::new("/bin/bash").args(["-c", &line]).env_remove("BASH_ENV").output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        for command in [
+            format!("kill {pid}"),
+            format!("kill -9 {pid}"),
+            format!("kill -s TERM {pid}"),
+            format!("command kill {pid}"),
+            format!("env kill {pid}"),
+            format!("bash -c 'kill {pid}'"),
+            format!("sleep 5 & kill $! {pid}"),
+            "kill -9 -1".into(),
+            "pkill sleep".into(),
+            "killall sleep".into(),
+        ] {
+            let (ok, said) = run(&command);
+            assert!(!ok && said.contains("topics signal guard: refused"), "{command}: {ok} {said}");
+        }
+        assert!(other.try_wait().unwrap().is_none(), "a refused signal was sent");
+        for command in ["sleep 30 & kill $!", "sleep 30 & kill %1", "sleep 30 & kill -9 $!", "sleep 30 & kill -s TERM $!", "kill -l", &format!("kill -0 {pid}")] {
+            let (ok, said) = run(command);
+            assert!(ok, "{command}: {said}");
+        }
+        let _ = other.kill();
+        let _ = other.wait();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -172,6 +172,26 @@ describe("steer into a running native turn", () => {
   });
 });
 
+describe("a steered row belongs to who wrote it (CHAT-AGENTMSG-02)", () => {
+  test("the person's words are the person's, also when the last message said the same", async () => {
+    const sk = topic("steer-same-words");
+    ctx.appendLocalMessage(sk, "user", "carry on", undefined, [
+      { kind: "agent-message", route: { from: { kind: "chat", id: "x", name: "Design", topicId: "x" }, to: { kind: "chat", id: "y", name: "Here" } } },
+    ]);
+    ctx.activeStreams.set(sk, { sessionKey: sk, messageId: "turn" } as never);
+    const target = openSteerTarget(sk);
+    try {
+      expect((await post(sk, "carry on", { steer: true })).status).toBe(202);
+      target.take();
+      await Bun.sleep(10);
+      expect(userRows(sk, "carry on").at(-1)!.blocks!.map((b) => b.kind)).toEqual(["steered"]);
+    } finally {
+      ctx.activeStreams.delete(sk);
+      target.close();
+    }
+  });
+});
+
 describe("a steered row, once taken, stays answered", () => {
   test("the row carries the steered mark, the resume sweep skips it, the rebuilt history puts it before the answer", async () => {
     const sk = topic("steer-placement");

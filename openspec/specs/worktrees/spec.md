@@ -357,7 +357,8 @@ tool leftovers included; ANY ignored file but `node_modules`, judged by presence
 a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
 known script output or is byte-identical to the main checkout's (a precious name, a link, an
 unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
-its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
+its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`; held means
+reachable from a branch of it or from a `refs/pull/<n>/head` it exposes), a commit on
 a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
@@ -414,6 +415,11 @@ server down with it.
 - **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
 - **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
 - **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
+
+#### Scenario: the branch was deleted after a squash merge
+- **GIVEN** `saved`, a clean folder whose branch the remote has deleted, and whose tip the remote keeps in `refs/pull/7/head`
+- **THEN** its commits SHALL count as published and the folder MAY go
+- **AND** a commit made after that tip SHALL keep it
 
 #### Scenario: a process nobody registered works in the folder
 - **GIVEN** a clean folder already on main, no card, and a shell or a script started outside Topics in one of its subfolders
@@ -1173,8 +1179,13 @@ owns BY PREFIX (a running or still-resumable sub-agent, or an unarchived chat, w
 cwd or project folder is inside it), and worktrees of chats with an active turn.
 Once every check has passed, the processes with a working directory inside are stopped (SIGTERM,
 then SIGKILL), those outside it are not touched, and the last lsof still decides. The
-session reap can lift a Topics lock and restores it if removal fails. Other locks and
-the idle sweep's lock behavior stay as before. After removal, rows without a bound chat
+session reap can lift a Topics lock and restores it if removal fails. Other locks stay.
+
+The nightly round (the idle sweep of WORKTREE-19) lifts a Topics lock too, through these
+same checks, with three differences: it waits the idle days of WORKTREE-19, it never stops
+a process (one inside keeps the worktree), and after that wait a chat bound to the worktree
+lets go whoever archived it, since reopening it restores the checkout. An open chat, a live
+or still-resumable sub-agent and every check above still keep the folder and its lock. After removal, rows without a bound chat
 are deleted. A bound chat keeps its row and the Git reference needed for reopening.
 `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
 
@@ -1193,6 +1204,14 @@ are deleted. A bound chat keeps its row and the Git reference needed for reopeni
 #### Scenario: Stopped and lost wait the window out
 - **WHEN** a sub-agent is stopped or lost less than 24 hours ago, or a sibling is
 - **THEN** the worktree SHALL stay; at 25 hours it SHALL go
+
+#### Scenario: The nightly round removes a finished worktree that Topics had locked
+- **WHEN** a worktree locked `topics:` has been idle more than 7 days and passes every check, its chat archived
+- **THEN** the round SHALL remove it, keep the branch and keep what reopening the chat needs
+
+#### Scenario: The nightly round leaves a locked worktree that is still wanted
+- **WHEN** a worktree locked `topics:` has an open card, a process inside, unsaved work or an open chat
+- **THEN** the folder and its lock SHALL stay
 
 #### Scenario: An open chat protects its worktree through the last probe
 - **WHEN** a chat bound to the worktree is open or reopens during the final process probe

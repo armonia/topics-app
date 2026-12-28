@@ -117,6 +117,19 @@ quale ha usato, perché solo la prima include l'albero di lavoro.
 - **THEN** SHALL comparire solo i commit propri, e la base SHALL essere il padre
   del più vecchio commit proprio — non il merge-base con `main`
 
+#### Scenario: un ramo di treno o di gruppo ha fuso la card
+- **GIVEN** un altro ramo che contiene la punta consegnata della card solo
+  attraverso un commit di unione (non sulla sua catena di primi genitori)
+- **THEN** quel ramo è un integratore, non l'autore, e NON SHALL essere sottratto
+- **AND** il ramo da cui la card è nata, e quello nato da lei, SHALL restare
+  sottratti
+
+#### Scenario: PR aperta, verde e approvata con commit che non si sanno attribuire
+- **GIVEN** un land di una card la cui PR punta alla punta del ramo coi controlli
+  verdi, e la sottrazione che la rifiuterebbe
+- **THEN** il land SHALL passare dalla PR (e dalla merge queue), NON SHALL fondere
+  in locale e NON SHALL rimandare la card all'agente
+
 #### Scenario: zero commit propri, verificato
 - **GIVEN** un ramo che non ha commit propri
 - **THEN** la risposta SHALL essere `[]` / `0` / `{commit: null, filesChanged: 0}`
@@ -809,6 +822,18 @@ tornare in coda (mutation `enqueuePullRequest`, mai `gh pr merge`) al massimo un
 volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare il push e
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+Una PR la cui base non è il ramo principale NON SHALL essere landata dalla
+board: il land SHALL fallire nominando la base e chi la unisce, senza unire main
+nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
+risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
+il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
+altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: PR con base diversa da main
+- **GIVEN** una card la cui PR ha come base `topics/rust-port`
+- **WHEN** il land parte, con la PR aperta o già unita in quel ramo
+- **THEN** SHALL risultare fallito col nome della base, e il ramo SHALL restare com'era
 
 #### Scenario: coda attiva, il land mette in coda
 - **GIVEN** un repo con la merge queue su main e una card pronta al land

@@ -250,7 +250,7 @@ beforeAll(async () => {
   const { recordRetirement } = await import("../../server/services/retirement");
   const archiveDeps = {
     getTopicById: ctx.getTopicById, saveSingleTopic: ctx.saveSingleTopic, loadUnread: ctx.loadUnread,
-    saveUnreadEntries: ctx.saveUnreadEntries, broadcastToAll: () => {}, purgeFromUiState: () => ({ ok: true as const }),
+    saveUnreadEntries: ctx.saveUnreadEntries, broadcastToAll: () => {}, cancelPendingAsk: () => {}, purgeFromUiState: () => ({ ok: true as const }),
     recordRetirement: (id: string, at: string) => recordRetirement(ctx.db, "topic", id, at, "archive"),
   };
   const native = await import("../../server/lib/native-subagents");

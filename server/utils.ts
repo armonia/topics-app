@@ -1,3 +1,4 @@
+import { blocksForGuest } from "./lib/message-route";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
@@ -12,8 +13,7 @@ import { OUTBOUND_FRAME_CLASSES } from "../shared/ws-outbound";
 import { createStreamActionFeed } from "./lib/stream-action-feed";
 import type {
   WSData, GuestBroadcastFilter, Topic, TopicsData, TopicsFilter, UnreadData,
-  ActiveStream, ErrorResponseOptions, AppContext, Project,
-} from "./types";
+  ActiveStream, ErrorResponseOptions, AppContext, Project, ContentBlock } from "./types";
 import { initDatabase } from "./db";
 import { isGuestSocketData } from "./lib/grants";
 import { announceForEachPerson } from "./notices/person-announce";
@@ -589,13 +589,14 @@ export function createAppContext(baseDir: string): AppContext {
     return withMediaSizes(message, { uploadsDir: UPLOADS_DIR, isPathAllowed });
   }
 
-  /** A GUEST gets the frame without `mediaSizes`: each key is a picture served by `/uploads/` or `/api/media`, both
+  /** A GUEST gets a row without the names of the chats at its other end, and the frame without `mediaSizes`: each key is a picture served by `/uploads/` or `/api/media`, both
    *  closed to guests, so a size would only tell it what sits on the owner's disk (V3, D2). Not filtered key by key:
    *  the keys are disk paths too, and a disk path under `/media/` would pass the rule written for the `/media/` route. */
   function guestPayloadOf(message: OutboundMessage, payload: string): string {
-    if (!("mediaSizes" in message)) return payload;
-    const { mediaSizes: _ownerOnly, ...rest } = message as OutboundMessage & { mediaSizes?: unknown };
-    return JSON.stringify(rest);
+    const { mediaSizes, blocks, ...rest } = message as OutboundMessage & { mediaSizes?: unknown; blocks?: ContentBlock[] };
+    if (!mediaSizes && !blocks) return payload;
+    // One payload for every guest: nobody's own shares are looked up here, so no name goes out.
+    return JSON.stringify(blocks ? { ...rest, blocks: blocksForGuest(blocks, () => false) } : rest);
   }
 
   /** `ownFrame`: the frame as the person behind a device gets it (their notice preferences). Same type, never for guests. */
@@ -1345,6 +1346,7 @@ export function createAppContext(baseDir: string): AppContext {
     const types: Record<string, string> = {
       png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
       webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm",
+      m4v: "video/mp4", mov: "video/quicktime",
       mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
       aac: "audio/aac", opus: "audio/opus", pdf: "application/pdf",
       json: "application/json", txt: "text/plain", md: "text/markdown",

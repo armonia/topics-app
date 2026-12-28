@@ -5,8 +5,11 @@
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useT } from '../../hooks/useT';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { holdsSecretAnswer } from '../../lib/secretAnswer';
+import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
@@ -33,12 +36,15 @@ interface Props {
 export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true }: Props) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
-  const [other, setOther] = useState('');
+  // A card question has no free field and no chat: nothing to keep.
+  const secret = useCallback((text: string) => holdsSecretAnswer(question.question, text), [question.question]);
+  const [other, setOther, clearOther] = useTextDraft(allowOther ? questionDraftKey(question) : null, '', secret);
   const send = (answer: string) => {
     const text = answer.trim();
     if (busy || disabled || !text) return;
     setBusy(true);
-    onAnswer(text).then(() => setOther('')).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
+    // Cleared only once the send is confirmed; a failed one leaves the text.
+    onAnswer(text).then(() => clearOther()).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
   };
   const pictured = pictures && question.options.some((o) => o.image);
   const inRow = pictured && optionsInRow(question);
