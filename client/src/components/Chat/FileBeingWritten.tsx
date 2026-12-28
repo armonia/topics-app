@@ -7,6 +7,7 @@
  */
 import { useT } from '../../hooks/useT';
 import { RunningTail } from './RunningTail';
+import '../../lib/i18n-live-words';
 
 export function FileBeingWritten({ filePath, text, linesAbove = 0, side }: { filePath: string; text?: string; linesAbove?: number; side?: 'before' | 'after' }) {
   const tr = useT();

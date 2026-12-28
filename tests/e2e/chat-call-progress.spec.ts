@@ -86,7 +86,8 @@ test.describe("a call at work", () => {
         const first = await received();
         await photos.at("page-arriving", expect.poll(received, { timeout: 6_000 }).toBeGreaterThan(first));
         await expect(fetchRow).not.toContainText("[topics:");
-        await expect(page.getByText("FINE-slowpage").first()).toBeVisible({ timeout: 30_000 });
+        // In the chat, not in the preview of its row in the list.
+        await expect(page.getByTestId("chat-message-list").getByText("FINE-slowpage").first()).toBeVisible({ timeout: 30_000 });
         await expect(page.getByTestId("call-running-status")).toHaveCount(0);
 
         // The MCP tool: silent, then with its server's own words, one replacing the other.

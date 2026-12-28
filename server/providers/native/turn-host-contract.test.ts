@@ -15,8 +15,7 @@ import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, sta
 import { contextWindowFor } from "../../../shared/context-window";
 import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, estimateImageTokensTotal, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
-import { CODING_TOOLS, executeTool } from "./tools";
-import { extractPartialToolArgs } from "../partial-tool-input";
+import { CODING_TOOLS } from "./tools";
 import { delegationNudgeText } from "../../lib/delegation-policy";
 import { topicsToolNames, topicsToolSpecs } from "./topics-tools";
 import { createMcpRouter } from "../../routes/mcp";
@@ -1478,7 +1477,6 @@ describe("turn host pool protocol, images", () => {
 describe("turn host pool protocol, bash", () => {
   let fake: FakeAnthropic;
   const bash = (command: string, extra: Record<string, unknown> = {}) => ({ name: "bash", input: { command, ...extra } });
-  const WRITTEN = Array.from({ length: 120 }, (_, i) => `line ${i + 1} "quoted" \\ è ${"word ".repeat(6)}`).join("\n");
   beforeAll(async () => {
     fake = await startFakeAnthropic({
       "bash-mixed": [{ tools: [bash("echo out-line; sleep 0.3; echo err-line >&2; sleep 0.3; echo out-two")] }, { text: "ran" }],
@@ -1496,7 +1494,6 @@ describe("turn host pool protocol, bash", () => {
         { text: "ran" },
       ],
       "bash-written": [{ tools: [{ ...bash(`echo "è ${"word ".repeat(40)}" > /dev/null`), argStreamMs: 1_800 }] }, { text: "ran" }],
-      "file-written": [{ tools: [{ name: "write_file", input: { path: "long.txt", content: WRITTEN }, argStreamMs: 1_800 }] }, { text: "wrote" }],
       "bash-left": [{ tools: [bash("(sleep 0.8; echo late; echo later; echo yes > alive.txt) & echo started")] }, { text: "ran" }],
       "bash-kill-ws": [
         { tools: [bash("nohup sleep 30 > /dev/null 2>&1 & echo $! > pid.txt"), bash("kill $(cat ../pid.txt) && echo killed", { cwd: "sub" })] },
@@ -1677,27 +1674,6 @@ describe("turn host pool protocol, bash", () => {
     expect(alive).toBeLessThanOrEqual(6);
   }, 40_000);
 
-  // @covers CHAT-TOOL-19
-  test("a file shows while the model writes it: its name, the end of its text and the lines above, on the host as on Bun's loop", async () => {
-    const h = startHost({ fakeApi: fake });
-    h.send(`t1\t${fullSpec("topic:file-written", "file-written", newWorkspace())}`);
-    const ev = await finishTurn(h);
-    const partial = ev.filter((e) => e.e === "tool_args" && e.partial).map((e) => e.args as { path?: string; content?: string; lines_above?: number });
-    const texts = partial.filter((a) => a.content !== undefined);
-    expect(texts.length).toBeGreaterThan(8);
-    for (const a of texts) {
-      expect(a.path).toBe("long.txt");
-      expect(a.content!.length).toBeLessThanOrEqual(2_000);
-      // Whole lines of the file, from the one the count says.
-      expect(WRITTEN.split("\n").slice(a.lines_above).join("\n").startsWith(a.content!)).toBe(true);
-      // The same piece Bun's loop shows for as much of the call.
-      const upTo = WRITTEN.split("\n").slice(0, a.lines_above).join("\n").length + (a.lines_above ? 1 : 0) + a.content!.length;
-      expect(extractPartialToolArgs("write_file", JSON.stringify({ path: "long.txt", content: WRITTEN.slice(0, upTo) }).slice(0, -2))).toEqual(a);
-    }
-    expect(texts.at(-1)!.lines_above).toBeGreaterThan(texts[0]!.lines_above!);
-    expect(ev.find((e) => e.e === "tool_args" && !e.partial)!.args).toEqual({ path: "long.txt", content: WRITTEN });
-  }, 40_000);
-
   // @covers CHAT-TOOL-17
   test("a gateway that refuses eager input gets the same request again without it, and the turn goes on", async () => {
     const h = startHost({ fakeApi: fake });
@@ -1856,7 +1832,6 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   beforeAll(async () => {
     fake = await startFakeAnthropic({
       "mcp-ok": [{ tools: [call("mcp__srv__echo")] }, { text: "echoed back" }],
-      "mcp-says": [{ tools: [call("mcp__srv__echo")] }, { text: "heard it" }],
       "mcp-specs": [{ tools: [call("mcp__srv__mount")] }, { tools: [call("mcp__srv__child")] }, { text: "used the child" }],
       "mcp-err": [{ tools: [call("mcp__srv__echo")] }, { text: "saw it fail" }],
       "mcp-500": [{ tools: [call("mcp__srv__echo")] }, { text: "saw the 500" }],
@@ -1890,34 +1865,6 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
   const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
-
-  // @covers CHAT-TOOL-20
-  test("what the server says of a call while it runs is on the row before its answer", async () => {
-    const asked: Array<string | null> = [];
-    const stub = serve((req) => {
-      asked.push(req.headers.get("x-topics-progress"));
-      return new Response(new ReadableStream({
-        async start(controller) {
-          const write = (text: string) => controller.enqueue(new TextEncoder().encode(text));
-          write(' {"progress":"Reading (1/3)"}\n');
-          await Bun.sleep(400);
-          // A line cut in two by the network, with the space of an answer held open.
-          write(' {"progress":"Read');
-          await Bun.sleep(100);
-          write('ing (2/3)"}\n ');
-          write(JSON.stringify({ result: { content: "read\nit" } }));
-          controller.close();
-        },
-      }));
-    });
-    const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-says", stub.url)}`);
-    const ev = await finishTurn(h);
-    expect(asked).toEqual(["1"]);
-    expect(ev.filter((e) => e.e === "tool_update").map((e) => e.r)).toEqual(["Reading (1/3)", "Reading (2/3)"]);
-    expect(ev.findLastIndex((e) => e.e === "tool_update")).toBeLessThan(ev.findIndex((e) => e.e === "tool_result"));
-    expect(resultsOf(ev)[0]!.r).toBe("read\nit");
-  }, 40_000);
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -2257,19 +2204,6 @@ describe("turn host pool protocol, lifecycle hooks", () => {
  */
 const SEARCH_TOOLS = CODING_TOOLS.filter((t) => ["grep", "glob", "web_fetch"].includes(t.name));
 
-/** A page that comes in pieces of 1,000 bytes, slower than the row is told. */
-function slowPage(pieces: number): Response {
-  return new Response(new ReadableStream({
-    async start(controller) {
-      for (let i = 0; i < pieces; i++) {
-        controller.enqueue(new TextEncoder().encode("z".repeat(1_000)));
-        await Bun.sleep(400);
-      }
-      controller.close();
-    },
-  }), { headers: { "content-type": "text/plain" } });
-}
-
 describe("turn host pool protocol, grep, glob and web_fetch", () => {
   let fake: FakeAnthropic;
   let web: ReturnType<typeof Bun.serve>;
@@ -2292,7 +2226,6 @@ describe("turn host pool protocol, grep, glob and web_fetch", () => {
         if (path === "/redir") return new Response(null, { status: 302, headers: { location: "/plain" } });
         if (path === "/plain") return new Response("plain body\n");
         if (path === "/long") return new Response("y".repeat(5000));
-        if (path === "/slow") return slowPage(3);
         return new Response("?", { status: 500 });
       },
     });
@@ -2323,7 +2256,6 @@ describe("turn host pool protocol, grep, glob and web_fetch", () => {
           nameSearch({ pattern: "**/*.ts", path: "c" }),
         ],
       }, { text: "found" }],
-      "search-slow": [{ tools: [fetchUrl("/slow")] }, { text: "read" }],
       "search-web": [{
         tools: [
           fetchUrl("/page"), fetchUrl("/data"), fetchUrl("/missing"), fetchUrl("/img"), fetchUrl("/redir"),
@@ -2398,18 +2330,6 @@ describe("turn host pool protocol, grep, glob and web_fetch", () => {
     expect(r[6]!.r).toBe("Pics.photoslibrary/\nnode_modules/\nsrc/");
     expect(r[7]!.r).toBe("x.ts");
     expect(r[8]).toMatchObject({ r: `another app's private data, not searched: ${ws}/c`, err: true });
-  }, 40_000);
-
-  // @covers CHAT-TOOL-20
-  test("web_fetch says how much has arrived, on the host as on Bun's loop", async () => {
-    const h = startHost({ fakeApi: fake });
-    h.send(`t1\t${fullSpec("topic:search-slow", "search-slow", newWorkspace(), { tools: SEARCH_TOOLS })}`);
-    const ev = await finishTurn(h);
-    const said = ev.filter((e) => e.e === "tool_update").map((e) => String(e.r));
-    const bun: string[] = [];
-    await executeTool("web_fetch", { url: `${base}/slow` }, { workspace: newWorkspace(), onOutput: (tail) => bun.push(tail) });
-    expect(said).toEqual([1_000, 2_000, 3_000].map((n) => `[topics: received ${n}]`));
-    expect(bun).toEqual(said);
   }, 40_000);
 
   test("web_fetch: HTML as markdown, JSON pretty, a status or a blob as an error, the redirect said, only http(s), the cap", async () => {

@@ -41,6 +41,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { RunningTail } from './RunningTail';
 import { FileBeingWritten } from './FileBeingWritten';
 import { useShowsAsTail } from './useShowsAsTail';
+import '../../lib/i18n-live-words';
 import { durationText } from '../../../../shared/duration';
 import { subAgentBodyDescription } from './toolDetail';
 import { friendlyModelLabel } from '../../lib/modelLabel';

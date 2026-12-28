@@ -8,6 +8,7 @@ import { useT } from '../../hooks/useT';
 import { formatBytes } from './clampBody';
 import { formatDurationMs } from './toolGrouping';
 import { useElapsedMs } from './useElapsedMs';
+import '../../lib/i18n-live-words';
 
 export function RunningCallStatus({ since, received, hasProgress }: { since?: number; received?: number; hasProgress: boolean }) {
   const tr = useT();
