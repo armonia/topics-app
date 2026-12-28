@@ -43,6 +43,11 @@ test("the sweep keeps a chat whose checkout holds unsaved work", () => {
   expect(code).toMatch(/isLive:\s*\(sk\)\s*=>\s*unsaved\.has\(sk\)\s*\|\|\s*sessionIsLive\(\{/);
 });
 
+test("the sweep archives only a chat whose requests were checked and left nothing missing", () => {
+  expect(code).toMatch(/const held = await requestAudit\(\[\.\.\.asked\]\);/);
+  expect(code).toMatch(/\}, sk\) \|\| !asked\.has\(sk\) \|\| held\.has\(sk\),/);
+});
+
 test("the finished-session archive stops only the preview, every other archive keeps the full stop", () => {
   expect(code).toMatch(/stopProcesses:\s*reason === "finished-session" \? stopTopicPreview : stopTopicProcessesAndPreview/);
   const preview = readFileSync(join(ROOT, "server/boot/chat-preview.ts"), "utf8");

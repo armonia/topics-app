@@ -636,13 +636,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
         phrases: () => resolveFinishedSessionPhrases(),
         verdicts: () => closeStates.verdicts(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
-        isLive: (sk) => !asked.has(sk) || held.has(sk) || sessionIsLive({
+        isLive: (sk) => unsaved.has(sk) || sessionIsLive({
           turnRunning: (k) => activeStreams.has(k) || turnInLine(k),
           cliBackground: (k) => sessionBackgroundState(k) !== "none",
           childAgent: (k) => subagentWakeState(k) !== "none",
           commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),
           openTodos: (k) => hasOpenTodos(ctx.db, k),
-        }, sk),
+        }, sk) || !asked.has(sk) || held.has(sk),
         log: (m) => console.warn(m),
       });
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }

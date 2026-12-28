@@ -1,5 +1,5 @@
 /**
- * @covers SUBAGENT-24
+ * @covers SUBAGENT-24, SUBAGENT-43
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
@@ -68,6 +68,11 @@ describe("delegation in the prompts", () => {
     expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: false, language })).not.toContain("Delegate when it pays");
     expect(nativeSystemPrompt({ workspace: false, globalOrchestrator: false, language, delegate: true })).not.toContain("Delegate when it pays");
     expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: true, language, delegate: true })).not.toContain("Delegate when it pays");
+  });
+
+  /** @covers SUBAGENT-43 */
+  test("the mandate carries the person's message whole, never a summary of it", () => {
+    for (const part of ["message into the mandate whole and quoted", "never replaces their words"]) expect(delegationPolicy()).toContain(part);
   });
 
   test("the mandate asks for evidence, parallel pieces and a cheaper profile for mechanical work", () => {
