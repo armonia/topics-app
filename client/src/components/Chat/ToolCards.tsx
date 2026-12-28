@@ -41,6 +41,7 @@ import { liveShellTail } from './runningShellTail';
 import { durationText } from '../../../../shared/duration';
 import { subAgentBodyDescription } from './toolDetail';
 import { friendlyModelLabel } from '../../lib/modelLabel';
+import '../../lib/i18n-surface-words';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
@@ -86,7 +87,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
       ) : output && (
         <div>
           {typeof exitCode === 'number' && exitCode !== 0 && (
-            <div className="text-mini font-mono text-red-500 mb-0.5">exit {exitCode}</div>
+            <div className="text-mini font-mono text-red-500 mb-0.5">{tr('chat.tool.exit', { code: exitCode })}</div>
           )}
           <HighlightedPre
             testId="tool-call-result"
@@ -131,6 +132,7 @@ export function ReadCard({ filePath, content, offset, limit }: {
 export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
   filePath: string; oldString?: string; newString?: string; unifiedDiff?: string;
 }) {
+  const tr = useT();
   return (
     <div className="space-y-1">
       <div data-testid="tool-call-args" className="text-mini font-mono text-app-text-secondary truncate">{filePath}</div>
@@ -152,7 +154,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
         <div className={`grid gap-1.5 [&>*]:min-w-0 ${oldString && newString ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {oldString && (
             <div>
-              <div className="text-mini uppercase tracking-wide text-red-500/70 mb-0.5">- Before</div>
+              <div className="text-mini uppercase tracking-wide text-red-500/70 mb-0.5">- {tr('chat.tool.before')}</div>
               <HighlightedPre
                 className="text-mini font-mono whitespace-pre-wrap overflow-auto max-h-72 bg-red-500/5 rounded px-2 py-1.5 text-app-text-secondary border-l-2 border-red-500/40"
                 code={oldString}
@@ -162,7 +164,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
           )}
           {newString && (
             <div>
-              <div className="text-mini uppercase tracking-wide text-green-500/70 mb-0.5">+ After</div>
+              <div className="text-mini uppercase tracking-wide text-green-500/70 mb-0.5">+ {tr('chat.tool.after')}</div>
               <HighlightedPre
                 testId="tool-call-result"
                 className="text-mini font-mono whitespace-pre-wrap overflow-auto max-h-72 bg-green-500/5 rounded px-2 py-1.5 text-app-text-secondary border-l-2 border-green-500/40"
@@ -180,10 +182,11 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
 // ── Write ───────────────────────────────────────────────────────────────────
 
 export function WriteCard({ filePath, content }: { filePath: string; content?: string }) {
+  const tr = useT();
   return (
     <div className="space-y-1">
       <div data-testid="tool-call-args" className="text-mini font-mono text-app-text-secondary truncate">
-        {filePath}{content ? ` · ${content.length.toLocaleString()} chars` : ''}
+        {filePath}{content ? ` · ${tr('chat.tool.chars', { n: content.length.toLocaleString() })}` : ''}
       </div>
       {content && (
         <HighlightedPre
@@ -517,7 +520,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
             {tr('monitor.armed')}
           </span>
         )}
-        {persistent && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">persistent</span>}
+        {persistent && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.persistent')}</span>}
         {wsUrl && <span className="font-mono text-blue-500 break-all">{wsUrl}</span>}
       </div>
       {command && (
@@ -548,6 +551,7 @@ function elapsedLabel(fromIso: string | undefined, nowMs: number): string | unde
 export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
   processId: string; until?: string; timeoutMs?: number; result?: string; sessionKey?: string;
 }) {
+  const tr = useT();
   const live = useWaitedProcess(processId, sessionKey);
   const running = live.status === 'running';
   const [now, setNow] = useState(() => Date.now());
@@ -568,13 +572,13 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
           : <span className={`inline-block w-1.5 h-1.5 rounded-full ${live.status === 'error' ? 'bg-red-500' : 'bg-app-text-muted/50'}`} />}
         <span className="font-mono text-app-text-secondary">{live.scriptName || processId}</span>
         {live.known
-          ? <span>{running ? 'running' : live.status === 'error' ? 'failed' : 'finished'}{live.exitCode != null ? ` · exit ${live.exitCode}` : ''}</span>
-          : <span>waiting</span>}
+          ? <span>{running ? tr('chat.tool.running') : live.status === 'error' ? tr('chat.tool.failed') : tr('chat.tool.finished')}{live.exitCode != null ? ` · ${tr('chat.tool.exit', { code: live.exitCode })}` : ''}</span>
+          : <span>{tr('chat.tool.waiting')}</span>}
         {elapsed && <span className="font-mono">{elapsed}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
-        {until && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">until /{until}/</span>}
-        {timeoutMs != null && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">max {Math.round(timeoutMs / 1000)}s</span>}
+        {until && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.until', { pattern: until })}</span>}
+        {timeoutMs != null && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.max', { n: Math.round(timeoutMs / 1000) })}</span>}
       </div>
       {result && <ResultPre text={result} />}
     </div>
@@ -586,12 +590,13 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
 export function BashOutputCard({ shellId, filter, output, sessionKey }: {
   shellId: string; filter?: string; output?: string; sessionKey?: string;
 }) {
+  const tr = useT();
   const live = useBackgroundShell(shellId, sessionKey);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
         <span className="font-mono">shell <span className="text-app-text-secondary">{shellId}</span></span>
-        {filter && <span className="font-mono">filter <span className="text-app-text-secondary">/{filter}/</span></span>}
+        {filter && <span className="font-mono">{tr('chat.tool.filter')} <span className="text-app-text-secondary">/{filter}/</span></span>}
       </div>
       {/* Con il registro la lettura di allora è un doppione della coda viva, che
           contiene già quel pezzo e tutto quello venuto dopo: si mostra l'una O
@@ -618,13 +623,14 @@ export function KillShellCard({ shellId, result }: { shellId: string; result?: s
 export function NotebookEditCard({ notebookPath, cellId, editMode, cellType }: {
   notebookPath: string; cellId?: string; editMode?: string; cellType?: string;
 }) {
+  const tr = useT();
   return (
     <div className="space-y-1">
       <div className="text-mini font-mono text-app-text-secondary break-all">{notebookPath}</div>
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
         {editMode && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{editMode}</span>}
         {cellType && <span className="font-mono">{cellType}</span>}
-        {cellId && <span className="font-mono">cell <span className="text-app-text-secondary">{cellId}</span></span>}
+        {cellId && <span className="font-mono">{tr('chat.tool.cell')} <span className="text-app-text-secondary">{cellId}</span></span>}
       </div>
     </div>
   );

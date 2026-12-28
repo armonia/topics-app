@@ -450,7 +450,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
                     onContextMenu={e => onContextMenu(e, node)}
                     onClick={() => { if (nodeLongPress.consumeClick()) return; onExpandOverflow(node.path); }}
                   >
-                    Show {remaining.toLocaleString()} more items...
+                    {tr('files.showMore', { n: remaining.toLocaleString() })}
                   </div>
                 )}
               </>
@@ -742,11 +742,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       scrollToPath(fullPath);
     } catch (err: unknown) {
       console.error('Failed to create item:', err);
-      toast.error(`Create failed: ${errMessage(err)}`);
+      toast.error(tr('files.createFailed', { error: errMessage(err) }));
     }
     setNewItemParent(null);
     setNewItemType(null);
-  }, [newItemParent, newItemType, loadFiles, scrollToPath, toast]);
+  }, [newItemParent, newItemType, loadFiles, scrollToPath, toast, tr]);
 
   const handleNewItemCancel = useCallback(() => {
     setNewItemParent(null);
@@ -769,10 +769,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       scrollToPath(newPath);
     } catch (err: unknown) {
       console.error('Failed to rename:', err);
-      toast.error(`Rename failed: ${errMessage(err)}`);
+      toast.error(tr('files.renameFailed', { error: errMessage(err) }));
     }
     setRenamingPath(null);
-  }, [getParentDir, loadFiles, scrollToPath, toast]);
+  }, [getParentDir, loadFiles, scrollToPath, toast, tr]);
 
   const handleRenameCancel = useCallback(() => {
     setRenamingPath(null);
@@ -795,9 +795,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to delete:', err);
-      toast.error(`Delete failed: ${errMessage(err)}`);
+      toast.error(tr('files.deleteFailed', { error: errMessage(err) }));
     }
-  }, [loadFiles, toast]);
+  }, [loadFiles, toast, tr]);
 
   const handleOpenFile = useCallback(() => {
     if (!contextMenuNode || contextMenuNode.type === 'dir') { closeContextMenu(); return; }
@@ -813,9 +813,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // Guarded clipboard write — navigator.clipboard is undefined in non-secure contexts
   const copyToClipboard = useCallback((text: string) => {
     const p = navigator.clipboard?.writeText(text);
-    if (p) p.then(() => toast.success('Path copied')).catch(() => toast.error('Copy failed'));
-    else toast.error('Copy failed');
-  }, [toast]);
+    if (p) p.then(() => toast.success(tr('files.pathCopied'))).catch(() => toast.error(tr('files.copyFailed')));
+    else toast.error(tr('files.copyFailed'));
+  }, [toast, tr]);
 
   const handleCopyPath = useCallback(() => {
     if (!contextMenuNode) { closeContextMenu(); return; }
@@ -842,10 +842,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to duplicate:', err);
-      toast.error(`Duplicate failed: ${errMessage(err)}`);
+      toast.error(tr('files.duplicateFailed', { error: errMessage(err) }));
     }
     closeContextMenu();
-  }, [contextMenuNode, selectedPaths, closeContextMenu, loadFiles, toast]);
+  }, [contextMenuNode, selectedPaths, closeContextMenu, loadFiles, toast, tr]);
 
   // Collapse all
   const handleCollapseAll = useCallback(() => {
@@ -1045,29 +1045,29 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         allRelPaths.push(f.name);
       }
       if (skippedFolders > 0 && allFiles.length === 0) {
-        toast.warning('Folder drop not supported in this browser. Drag individual files instead.');
+        toast.warning(tr('files.folderDrop'));
         return;
       }
     }
 
     if (allFiles.length === 0 && emptyDirs.length === 0) {
-      toast.warning('No files detected in drop.');
+      toast.warning(tr('files.noFiles'));
       return;
     }
 
     const label = droppedDirNames.length > 0
       ? droppedDirNames.join(', ')
-      : allFiles.length === 1 ? allFiles[0].name : `${allFiles.length} files`;
-    toast.info(`Uploading ${label}...`);
+      : allFiles.length === 1 ? allFiles[0].name : tr('files.manyFiles', { n: allFiles.length });
+    toast.info(tr('files.uploading', { what: label }));
     try {
       await filesApi.uploadFiles(targetDir, allFiles, allRelPaths, emptyDirs);
       await loadFiles();
-      toast.success(`Uploaded ${label}`);
+      toast.success(tr('files.uploaded', { what: label }));
     } catch (err: unknown) {
       console.error('External file drop failed:', err);
-      toast.error(`Upload failed: ${errMessage(err) || 'Unknown error'}`);
+      toast.error(tr('files.uploadFailed', { error: errMessage(err) || tr('files.unknownError') }));
     }
-  }, [readDirectoryEntries, loadFiles, toast]);
+  }, [readDirectoryEntries, loadFiles, toast, tr]);
 
   const handleDrop = useCallback(async (e: React.DragEvent, node: FileNode) => {
     if (!fileTreeClaimsDrag(e.dataTransfer.types, draggedPathsRef.current.length > 0)) return;
@@ -1104,9 +1104,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to move:', err);
-      toast.error(`Move failed: ${errMessage(err)}`);
+      toast.error(tr('files.moveFailed', { error: errMessage(err) }));
     }
-  }, [isChildOf, loadFiles, uploadExternalFiles, toast]);
+  }, [isChildOf, loadFiles, uploadExternalFiles, toast, tr]);
 
   const handleDragEnd = useCallback((e: React.DragEvent) => {
     // Ridondante con le porte di spegnimento del contratto, e voluto: è l'unico
@@ -1164,9 +1164,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to paste:', err);
-      toast.error(`Paste failed: ${errMessage(err)}`);
+      toast.error(tr('files.pasteFailed', { error: errMessage(err) }));
     }
-  }, [getTargetDir, loadFiles, toast]);
+  }, [getTargetDir, loadFiles, toast, tr]);
 
   // Keyboard shortcuts for copy/cut/paste
   useEffect(() => {
@@ -1394,7 +1394,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <p className="text-red-500 text-prose">{error}</p>
-        <button onClick={loadFiles} className="text-compact text-primary hover:underline">Retry</button>
+        <button onClick={loadFiles} className="text-compact text-primary hover:underline">{tr('files.retry')}</button>
       </div>
     );
   }
@@ -1660,7 +1660,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
           onDrop={handleRootDrop}
         >
           <div className="flex items-center justify-between px-2 py-1.5 border-b border-app-border sticky top-0 bg-surface z-10">
-            <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">Explorer</span>
+            <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">{tr('files.title')}</span>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => handleNewItem('file')}

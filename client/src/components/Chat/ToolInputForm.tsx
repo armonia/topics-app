@@ -15,6 +15,7 @@ import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
 import { AskEnabledJobs } from './AskEnabledJobs';
+import '../../lib/i18n-surface-words';
 
 /** Extract a human-readable message from a rejected submit. `onSubmit`
  *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
@@ -366,7 +367,7 @@ function QuestionsForm({
         {!inDeck && <span>{tr('tool.agentWaits')}</span>}
         {stepped && (
           <span className="ml-auto normal-case tracking-normal text-app-text-muted" data-testid="ask-step-progress">
-            {step + 1} di {questions.length}
+            {tr('ask.step', { n: step + 1, total: questions.length })}
           </span>
         )}
       </div>}
@@ -403,7 +404,7 @@ function QuestionsForm({
         <div className="text-mini text-app-text-muted space-y-0.5" data-testid="ask-step-recap">
           {questions.slice(0, step).map((q, i) => (
             <div key={`${toolCallId}-recap-${i}`} className="truncate">
-              <span className="uppercase tracking-wide">{q.header || `Domanda ${i + 1}`}</span>
+              <span className="uppercase tracking-wide">{q.header || tr('ask.questionNumber', { n: i + 1 })}</span>
               <ArrowRight className="mx-1.5 inline-block w-3 h-3 align-[-2px]" aria-hidden="true" />
               <span className="text-app-text">{resolveAnswerFor(q) || '-'}</span>
             </div>
@@ -433,7 +434,7 @@ function QuestionsForm({
             )}
             <AskClassChip askClass={q.class} className="ml-2 align-middle font-normal" />
             {q.multiSelect && (
-              <span className="ml-2 text-mini normal-case tracking-normal text-app-text-muted">(scelta multipla)</span>
+              <span className="ml-2 text-mini normal-case tracking-normal text-app-text-muted">{tr('ask.multiSelect')}</span>
             )}
             {q.question.includes('\n') && (
               <div

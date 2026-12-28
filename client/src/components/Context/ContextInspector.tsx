@@ -21,6 +21,7 @@ import { useToast } from '../Shared/Toast';
 import { Spinner } from '../Shared/Spinner';
 import { ConsumptionTree } from '../Processes/ConsumptionTree';
 import { errMessage } from '../../lib/errMessage';
+import '../../lib/i18n-surface-words';
 
 /**
  * L'intestazione di una sezione: sempre la stessa, in un posto solo.
@@ -129,20 +130,20 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       }
       reload();
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to upload context file');
+      toast.error(errMessage(err) || tr('context.file.uploadFailed'));
     } finally {
       input.value = '';
     }
-  }, [topic.id, reload, toast]);
+  }, [topic.id, reload, toast, tr]);
 
   const handleRemoveContextFile = useCallback(async (filePath: string) => {
     try {
       await uploadApi.deleteContextFile(topic.id, filePath);
       reload();
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to remove context file');
+      toast.error(errMessage(err) || tr('context.file.removeFailed'));
     }
-  }, [topic.id, reload, toast]);
+  }, [topic.id, reload, toast, tr]);
 
   if (!isOpen) return null;
 

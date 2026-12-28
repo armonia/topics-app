@@ -977,7 +977,7 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
 
       // E si torna indietro dalla stessa voce, col verso opposto.
       await tessera.click({ button: "right" });
-      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Rimuovi dai Fissati/, { timeout: 5000 });
+      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Stacca/, { timeout: 5000 });
       await page.getByTestId("pin-toggle-item").click();
       await expect(page.getByTestId("sidebar-board-generale")).toBeVisible({ timeout: 15000 });
     } finally {

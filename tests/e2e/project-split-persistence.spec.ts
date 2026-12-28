@@ -101,7 +101,7 @@ test.describe("Split inside a project: it survives the return", () => {
     // What the old draft companion put on screen. A cell that says this holds
     // nothing at all, and it is how the defect announced itself.
     expect(
-      await projectWindow.getByText("Topic not found").count(),
+      await projectWindow.getByText("Topic non trovato").count(),
       "the companion cell holds a chat, not an error card",
     ).toBe(0);
 

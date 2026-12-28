@@ -67,6 +67,7 @@ const ComposerToolsRow = lazy(async () => {
 });
 import { HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, openHome } from '../../lib/openHome';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import '../../lib/i18n-surface-words';
 
 // Lazily loaded — the inspector pulls in the memory and context hooks; keep it out of
 // the composer's initial bundle and only fetch it the first time the popover opens.
@@ -1394,7 +1395,7 @@ export function ChatInput({
                 : 'bg-amber-500 text-white hover:bg-amber-600'
             }`}
           >
-            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? 'Riprendi' : 'Riprova'}
+            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? tr('chat.composer.resume') : tr('chat.composer.retry')}
           </button>
         </div>
       )}
@@ -1584,7 +1585,7 @@ export function ChatInput({
             {/* Row 0c: Context pills (inside card) */}
             {hasContext && (
               <div className="px-3 mt-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">Context</span>
+                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">{tr('chat.composer.context')}</span>
                 {contextFilePaths.length > 0 && (
                   <ContextPills
                     files={contextFilePaths.map(cf => ({

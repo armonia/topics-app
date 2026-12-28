@@ -97,6 +97,7 @@ export interface CommitHistoryProps {
 }
 
 export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 'section' }: CommitHistoryProps) {
+  const tr = useT();
   const t = useT();
   const inPopover = variant === 'popover';
   // Nel popover è sempre aperta: chi l'ha aperto ha già espresso l'intenzione.
@@ -184,7 +185,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
         // ripetizione dentro un contenitore alto quattro righe.
         loading && commits.length === 0 ? (
           <div className="px-3 py-2 flex items-center gap-2 text-mini text-app-text-muted">
-            <Spinner size="sm" /> Carico…
+            <Spinner size="sm" /> {tr('git.history.loading')}
           </div>
         ) : null
       ) : (
@@ -196,7 +197,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
           >
             {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
             <History size={10} />
-            Cronologia
+            {tr('git.history.heading')}
           </button>
           {expanded && loading && <Spinner size="sm" />}
         </div>

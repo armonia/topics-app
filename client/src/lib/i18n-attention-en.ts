@@ -33,7 +33,7 @@ const ATTENTION_EN: Dict = {
   'inbox.loadError': 'Could not load what waits for you.',
   'inbox.section.waiting': 'Decide',
   'inbox.section.finished': 'Finished',
-  'inbox.markAll': 'Mark all seen',
+  'inbox.markAll': 'Mark seen',
   'inbox.markAll.hint': 'Mark the finished ones listed here as seen (⇧E)',
   'inbox.markSeen': 'Mark seen (E)',
   'inbox.markSeenOf': 'Mark seen: {name}',
@@ -206,7 +206,7 @@ const ATTENTION_EN: Dict = {
   'bell.answer': 'Answer',
   'bell.stale.tick': 'Tick {title}',
   'bell.stale.close': 'Close the {n} ticked',
-  'bell.stale.closeOne': 'Close the ticked one',
+  'bell.stale.closeOne': 'Close ticked',
   'bell.history.finished': 'Finished chats',
 };
 

@@ -238,7 +238,7 @@ test.describe("Board · i pannelli condizionali del task parlano inglese", () =>
     await expect(first).toContainText("Attempt 1");
     await expect(first).toContainText("2 files · +4 −2");
     await expect(second).toContainText("7 files · +91 −13");
-    await expect(drawer.getByRole("button", { name: "Pick this one" }).first()).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Pick this" }).first()).toBeVisible();
     await first.getByRole("button", { name: "See the diff" }).click();
     await expect(first.getByRole("button", { name: "Close the diff" })).toBeVisible({ timeout: 10000 });
     await first.getByRole("button", { name: "Close the diff" }).click();

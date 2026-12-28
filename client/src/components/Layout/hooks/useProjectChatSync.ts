@@ -30,6 +30,7 @@
  * pane → topicId) requires it. Added as an additive arg — the component
  * already has it on `layout.state.focusedGroupId`, so no caller burden.
  */
+import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Pane, PaneGroup, PaneType, Topic } from '../../../types';
 import {
@@ -300,7 +301,7 @@ export function useProjectChatSync(
             id: createPaneId('chat', tid),
             type: 'chat' as PaneType,
             topicId: tid,
-            title: topic?.name || 'New Chat',
+            title: topic?.name || UNNAMED_CHAT,
             preview: false,
           });
           survivingChatTopicIds.add(tid);
@@ -354,7 +355,7 @@ export function useProjectChatSync(
           id: createPaneId('chat', tid),
           type: 'chat' as PaneType,
           topicId: tid,
-          title: topic?.name || 'New Chat',
+          title: topic?.name || UNNAMED_CHAT,
           preview: false,
         });
         survivingChatTopicIds.add(tid);
@@ -508,7 +509,7 @@ export function useProjectChatSync(
             id: createPaneId('chat', tid),
             type: 'chat' as PaneType,
             topicId: tid,
-            title: ftopic.name || 'New Chat',
+            title: ftopic.name || UNNAMED_CHAT,
             preview: false,
           });
         }
@@ -529,7 +530,7 @@ export function useProjectChatSync(
   // --- reopenTopic: delegates to layout's atomic placement helper ---
   const reopenTopic = useCallback(
     (topicId: string) => {
-      reopenChatPane(topicId, topics[topicId]?.name || 'New Chat');
+      reopenChatPane(topicId, topics[topicId]?.name || UNNAMED_CHAT);
     },
     [reopenChatPane, topics],
   );

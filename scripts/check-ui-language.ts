@@ -101,7 +101,10 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 
-import { ALLOW, I18N_CATALOGUES, scanFile, type Hit } from "./ui-language-scan";
+import { ALLOW, I18N_CATALOGUES, italianWords, scanFile, type Hit } from "./ui-language-scan";
+import {
+  checkEnglish, copiedEntries, ENGLISH_EXCEPTIONS_FILE, readCatalogues, readEnglishExceptions, scanEnglishIn,
+} from "./ui-english-scan";
 
 const ROOT = resolve(import.meta.dir, "..");
 const BASELINE_PATH = resolve(ROOT, "scripts/ui-language-baseline.json");
@@ -224,6 +227,29 @@ function writeBaseline(italian: Map<string, number>, untranslated: Map<string, n
 }
 
 // ---------------------------------------------------------------------------
+// No English in the Italian app: absolute, like the names
+// ---------------------------------------------------------------------------
+
+function checkNoEnglish(files: string[], whole: boolean): void {
+  const exceptions = readEnglishExceptions();
+  const allowed = new Set(exceptions.words);
+  const written = checkEnglish(scanEnglishIn(files, allowed, (text) => italianWords(text).length > 0), exceptions);
+  // A run on a few files says nothing about the catalogues or the other exceptions.
+  if (!whole) written.stale = [];
+  const copied = whole ? copiedEntries(readCatalogues(), allowed) : [];
+  if (written.unexplained.length + written.stale.length + copied.length === 0) return;
+  for (const h of written.unexplained) console.error(`  ${h.file}:${h.line}  [${h.where}]  ${JSON.stringify(h.text)}`);
+  for (const e of written.stale) console.error(`  ${e.file}  no longer says ${JSON.stringify(e.text)}: remove it from ${ENGLISH_EXCEPTIONS_FILE}`);
+  for (const c of copied) console.error(`  ${c.key}  is the English text in the Italian catalogue: ${JSON.stringify(c.text)}`);
+  console.error(
+    `[check-ui-language] FAIL - ${written.unexplained.length} English text(s) written by hand, ` +
+      `${copied.length} Italian entry(ies) left in English, ${written.stale.length} stale exception(s). ` +
+      `Add a key to both catalogues, or declare the word in ${ENGLISH_EXCEPTIONS_FILE} if Italian says it too.`,
+  );
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -249,6 +275,8 @@ function main(): void {
     );
     process.exit(1);
   }
+
+  if (!update) checkNoEnglish(files, explicit.length === 0);
 
   const hits: Hit[] = [];
   for (const file of files) hits.push(...scanFile(file));

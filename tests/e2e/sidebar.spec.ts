@@ -188,7 +188,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     //    non è una riga, e il pannello del progetto dice la stessa identica
     //    cosa. Le due superfici sono d'accordo: è QUESTO che il vecchio test
     //    leggeva come un buco.
-    const emptyProject = page.getByText("No chats open", { exact: true });
+    const emptyProject = page.getByText("Nessuna chat aperta", { exact: true });
     await expect(emptyProject).toBeVisible({ timeout: 10000 });
     await expect(
       page.getByRole("treeitem", { name: "E2E-AccordionClosed" }),
@@ -547,7 +547,7 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     await closedTile.click({ button: "right" });
     const menuUnpin = page.getByRole("menu");
     await menuUnpin.waitFor({ state: "visible" });
-    await menuUnpin.getByRole("menuitem", { name: "Rimuovi dai Fissati" }).click();
+    await menuUnpin.getByRole("menuitem", { name: "Stacca" }).click();
     await expectServerPin(request, t.id, false);
     await expect(pinnedSection.getByRole("treeitem", { name: new RegExp(name) })).toHaveCount(0, { timeout: 10000 });
   });

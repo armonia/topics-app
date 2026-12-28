@@ -13,6 +13,7 @@ import './i18n-bell-words';
 import './i18n-code-words';
 import './i18n-first-run-words';
 import './i18n-settings-words';
+import './i18n-surface-words';
 import {
   t,
   resolveLocale,

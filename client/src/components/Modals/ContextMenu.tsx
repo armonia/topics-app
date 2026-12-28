@@ -21,6 +21,7 @@ import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 import { isInProject, projectRootOf } from '../../state/projectRoots';
+import '../../lib/i18n-surface-words';
 
 interface ContextMenuProps {
   x: number;
@@ -143,7 +144,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           icon={isPinned ? PinOff : Pin}
           label={isPinned
             ? (unpinAlsoArchives ? 'Rimuovi dai Fissati e archivia' : 'Rimuovi dai Fissati')
-            : 'Fissa'}
+            : tr('pin.pin')}
           onClick={() => { onTogglePin(); onClose(); }}
         />
       )}

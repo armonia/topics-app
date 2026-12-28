@@ -44,6 +44,7 @@ import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
 import { useLiveFloor } from './useLiveFloor';
 import { wasWatchedLive } from './turnFold';
+import '../../lib/i18n-surface-words';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -641,7 +642,7 @@ export const MessageBubble = memo(function MessageBubble({
           {/* Queued indicator for offline messages */}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
-              Queued
+              {tr('chat.message.queued')}
             </div>
           )}
           {/* Branch navigation arrows */}

@@ -12,6 +12,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { PRIORITY_DOT, TOOLBAR_CONTROL_H } from './constants';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { MISSIONS, type Mission } from '../../lib/missions';
+import '../../lib/i18n-surface-words';
 
 /**
  * DELIVERY, IN A SINGLE CONTROL.
@@ -230,7 +231,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
                       {isOpen ? <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /> : <ChevronRight className="h-3 w-3 shrink-0 text-app-text-muted" />}
                       <span className="min-w-0 flex-1 truncate text-compact text-app-text">{p.name}<span className="ml-1 text-mini text-app-text-muted">{p.ahead} commit · {p.branch}</span></span>
                     </button>
-                    <button disabled={busy === p.projectId} onClick={() => doPublish(p)} className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-mini text-amber-200 hover:bg-amber-500/30 disabled:opacity-50">{busy === p.projectId ? '…' : 'Pubblica'}</button>
+                    <button disabled={busy === p.projectId} onClick={() => doPublish(p)} className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-mini text-amber-200 hover:bg-amber-500/30 disabled:opacity-50">{busy === p.projectId ? '…' : tr('board.publish.one')}</button>
                   </div>
                   {isOpen && (
                     <ul className="mb-1 ml-4 space-y-0.5 border-l border-app-border pl-2">

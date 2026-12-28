@@ -63,6 +63,7 @@ export interface HunkActionsProps {
 }
 
 export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onApplied, seed }: HunkActionsProps) {
+  const tr = useT();
   const t = useT();
   // Stage/scarta di un singolo blocco non hanno un altro percorso col dito (non
   // c'e' un menu di riga sugli hunk), quindi senza puntatore i comandi si
@@ -135,7 +136,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
   if (loading && hunks.length === 0) {
     return (
       <div className="px-3 py-1 border-b border-app-border flex items-center gap-2 text-mini text-app-text-muted">
-        <Spinner size="xs" /> Cerco i blocchi…
+        <Spinner size="xs" /> {tr('git.hunks.searching')}
       </div>
     );
   }
@@ -147,7 +148,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
     <div className="border-b border-app-border" data-testid="hunk-actions">
       <div className="px-3 py-1 flex items-center gap-1.5">
         <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
-          {hunks.length} blocchi
+          {tr('git.hunks.count', { n: hunks.length })}
         </span>
         <span className="text-mini text-app-text-muted">
           {side === 'unstaged' ? 'fuori dall’indice' : 'nell’indice'}

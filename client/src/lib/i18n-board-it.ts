@@ -81,7 +81,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.deployCommandPlaceholder': 'es. npm run deploy',
   'board.settings.deployCommandSuggestion': 'Il progetto ha già uno script `deploy`: {cmd}',
   'board.settings.deployCommandUseSuggestion': 'Usa questo',
-  'board.settings.autoDispatch': 'Auto-dispatch',
+  'board.settings.autoDispatch': 'Avvio automatico',
   'board.settings.sec.thisBoard': 'Questa board',
   'board.settings.title': 'Impostazioni della board',
   // The section titles: ten rows in a line had no hierarchy, and the first one
@@ -183,7 +183,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.workflow.ciOff': 'Fase CI spenta su questa board: il lavoro approvato atterra subito.',
   'board.workflow.ciAfter': 'Qui non si ferma: atterra subito e la CI legge main dopo.',
   'board.workflow.pathsNone': 'Solo la lista di sempre: dipendenze, CI, file di interfaccia, sicurezza e soldi.',
-  'board.workflow.settings': 'Cambia nelle impostazioni della board',
+  'board.workflow.settings': 'Impostazioni board',
   'board.toolbar.done.show': 'Mostra i task completati',
   'board.toolbar.done.hide': 'Nascondi i task completati',
   'board.scheduled.title': 'Card a calendario',

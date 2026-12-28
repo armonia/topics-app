@@ -26,6 +26,7 @@ import { hydrateTopicPreviews } from '../state/topicPreviews';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
 import { isInProject } from '../state/projectRoots';
+import { tNow } from './useT';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -250,12 +251,12 @@ export function useTopics() {
         // "it is not answering" than on "it answered no", starting with
         // opening the server log.
         setError(
-          isTimeout ? 'Server slow, showing cached data'
-            : httpStatus !== null ? `Using cached data, the server refused (${httpStatus})`
-              : 'Using cached data, server unreachable',
+          isTimeout ? tNow('topics.slowCached')
+            : httpStatus !== null ? tNow('topics.refusedCached', { status: httpStatus })
+              : tNow('topics.unreachableCached'),
         );
       } else {
-        setError(isTimeout ? 'Server not responding, retrying…' : (err instanceof Error ? err.message : 'Failed to load topics'));
+        setError(isTimeout ? tNow('topics.retrying') : (err instanceof Error ? err.message : tNow('topics.loadFailed')));
       }
       // RETRY, WITH A BRAKE. What decides lives in `topicsRetry.ts`, together
       // with the reason for every branch: an HTTP refusal is a failure like a
@@ -294,7 +295,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.error('Failed to create topic:', err);
-      setError(err instanceof Error ? err.message : 'Failed to create topic');
+      setError(err instanceof Error ? err.message : tNow('topics.createFailed'));
       return null;
     }
   }, []);
@@ -307,7 +308,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.error('Failed to update topic:', err);
-      setError(err instanceof Error ? err.message : 'Failed to update topic');
+      setError(err instanceof Error ? err.message : tNow('topics.updateFailed'));
       return null;
     }
   }, []);
@@ -335,7 +336,7 @@ export function useTopics() {
       console.error('Failed to archive topic:', err);
       // Rollback optimistic update on failure
       setBuckets(prev => flip(prev, !archived));
-      setError(err instanceof Error ? err.message : 'Failed to archive topic');
+      setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
       return false;
     }
   }, []);
@@ -369,7 +370,7 @@ export function useTopics() {
       console.error('Failed to archive project:', err);
       // Rollback optimistic update
       setBuckets(prev => flipProject(prev, !archived));
-      setError(err instanceof Error ? err.message : 'Failed to archive project');
+      setError(err instanceof Error ? err.message : tNow('topics.archiveProjectFailed'));
       return false;
     }
   }, [bucketsRef]);
@@ -382,7 +383,7 @@ export function useTopics() {
       return true;
     } catch (err) {
       console.error('Failed to link topics:', err);
-      setError(err instanceof Error ? err.message : 'Failed to link topics');
+      setError(err instanceof Error ? err.message : tNow('topics.linkFailed'));
       return false;
     }
   }, [loadTopics]);
@@ -395,7 +396,7 @@ export function useTopics() {
       return true;
     } catch (err) {
       console.error('Failed to unlink topics:', err);
-      setError(err instanceof Error ? err.message : 'Failed to unlink topics');
+      setError(err instanceof Error ? err.message : tNow('topics.unlinkFailed'));
       return false;
     }
   }, [loadTopics]);

@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import type { ContextWarning } from '../../lib/api';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 interface ContextWarningsProps {
   warnings: ContextWarning[];
 }
 
 export function ContextWarnings({ warnings }: ContextWarningsProps) {
+  const tr = useT();
   const [expanded, setExpanded] = useState(false);
 
   if (warnings.length === 0) return null;
@@ -19,7 +22,7 @@ export function ContextWarnings({ warnings }: ContextWarningsProps) {
       >
         <AlertTriangle size={14} className="text-amber-500 flex-shrink-0" />
         <span className="text-compact font-medium text-amber-600 dark:text-amber-400">
-          {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
+          {tr('context.warnings.count', { n: warnings.length })}
         </span>
         <div className="flex-1" />
         {expanded ? <ChevronDown size={14} className="text-app-text-tertiary" /> : <ChevronRight size={14} className="text-app-text-tertiary" />}

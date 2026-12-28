@@ -18,6 +18,8 @@ import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
+import '../../lib/i18n-code-words';
+import { useT } from '../../hooks/useT';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
 // asks for its chunk before React renders) and then stopped HERE, on a second
@@ -72,6 +74,7 @@ interface FilePaneProps {
 }
 
 export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }: FilePaneProps) {
+  const tr = useT();
   // ⌘F: the pane's id from its host (`PaneKeepAlive`), or the file's own.
   const findPaneId = useFindPaneId() ?? createPaneId('file', filePath);
   // THE SEED: the text of this file as it was the last time it was open, read
@@ -219,7 +222,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     };
     const fail = (err: unknown) => {
       if (cancelled) return;
-      setError(errorMessage(err) || 'Failed to load file');
+      setError(errorMessage(err) || tr('editor.loadFileFailed'));
       setLoading(false);
     };
     // Only when there is nothing to show: raising the curtain over a cached
@@ -257,14 +260,14 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         setShownPath(filePath);
       }).catch((err: unknown) => {
         if (cancelled) return;
-        setError(errorMessage(err) || 'Failed to load diff');
+        setError(errorMessage(err) || tr('editor.loadDiffFailed'));
         setLoading(false);
       });
     } else {
       openFile(unsaved, filePath).then(land).catch(fail);
     }
     return () => { cancelled = true; };
-  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick, readTick, unsaved, showOpened]);
+  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick, readTick, unsaved, showOpened, tr]);
 
   // Another file in this pane: the text of this one is for whoever opens it next.
   useEffect(() => () => {
@@ -359,7 +362,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             onClick={() => { setLoading(true); setError(null); setReadTick((n) => n + 1); }}
             className="text-primary hover:underline"
           >
-            Retry
+            {tr('editor.retry')}
           </button>
         </div>
       </div>
@@ -372,7 +375,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       <BreadcrumbNav filePath={displayPath} projectPath={projectPath} openFile={handleBreadcrumbOpen} actions={
         <>
           {switching && <Spinner size="xs" className="mr-1" />}
-          {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">Ln {cursorPos.line}, Col {cursorPos.col}</span>}
+          {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
           {!shownIsMedia && !(shownIsHtml && htmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
           {shownIsMd && <PreviewBtn previewing={mdPreview} onClick={togglePreview} />}
           {shownIsHtml && <PreviewBtn previewing={htmlPreview} onClick={toggleHtmlPreview} label="HTML" />}
@@ -456,12 +459,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
 
 /** The "Original (HEAD) | Modified (Working)" strip over a diff. */
 function DiffModeStrip() {
+  const tr = useT();
   return (
     <div className="flex items-center gap-2 px-3 py-1 border-b border-app-border bg-elevated flex-shrink-0 text-mini text-app-text-muted">
       <GitBranch size={12} className="text-amber-500 flex-shrink-0" />
-      <span>Original (HEAD)</span>
+      <span>{tr('editor.original')}</span>
       <span>|</span>
-      <span>Modified (Working)</span>
+      <span>{tr('editor.modified')}</span>
     </div>
   );
 }

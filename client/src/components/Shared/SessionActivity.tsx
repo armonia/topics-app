@@ -34,6 +34,7 @@ import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { ON_FILL_TEXT, ON_FILL_TEXT_SOFT, TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
 import { startVisibleInterval } from '../../state/documentVisibility';
+import '../../lib/i18n-surface-words';
 
 /** Map a Claude Code tool name to a short human verb. Unknown tools fall back to
  *  the raw name (MCP tools like `mcp__foo__bar` are trimmed to their last leg). */
@@ -291,7 +292,7 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
       >
         {preview.from
           ? <span className="opacity-70" data-testid="topic-preview-from">{preview.from.kind === 'unknown' ? `${tr('sessionMessage.unknown')}: ` : tr('sessionMessage.fromName', { name: preview.from.name ?? tr(`sessionMessage.untitled.${preview.from.kind}`) })}</span>
-          : preview.role === 'user' && <span className="opacity-70">Tu: </span>}
+          : preview.role === 'user' && <span className="opacity-70">{tr('activity.you')} </span>}
         {preview.text}
       </span>
       <FinishedAgo topicId={topicId} />

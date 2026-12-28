@@ -39,6 +39,7 @@ import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDo
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
+import '../../lib/i18n-surface-words';
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -781,7 +782,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               printed anything has only the error to say why (CHAT-TOOL-10). */}
           {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && (
             <div className="mt-1.5">
-              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
+              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">{tr('chat.tool.error')}</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">
                 {toolCall.error}
               </pre>

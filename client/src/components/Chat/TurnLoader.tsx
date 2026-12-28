@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 /**
  * The ONE "the agent is working" row, shared by the chat transcript and the
@@ -38,6 +40,7 @@ export function TurnLoader({
   inMetaLine?: boolean;
   className?: string;
 } & Partial<Record<`data-${string}` | `aria-${string}` | 'role', string | undefined>>) {
+  const tr = useT();
   return (
     <div
       data-testid={testId}
@@ -53,7 +56,7 @@ export function TurnLoader({
       <span className={`${phraseClassName} min-w-0 truncate`} data-testid="turn-phrase">{phrase}</span>
       {tool && (
         <span className="min-w-0 shrink-[999] truncate text-app-text-muted" data-testid="turn-running-tool" title={tool}>
-          {runningLabel ?? 'Esegue:'} {tool}
+          {runningLabel ?? tr('chat.turn.running')} {tool}
         </span>
       )}
       {children && (

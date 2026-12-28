@@ -286,7 +286,7 @@ test.describe("accounts and quotas", () => {
     await expect(decide.getByTestId("accounts-decide-title")).toHaveText("lavoro@example.com è al 92% della settimana");
     await expect(decide).toContainText("Dal 90% la board non avvia card nuove; si azzera");
     await expect(decide.getByTestId("accounts-decide-switch")).toHaveText("Passa a riserva@example.com");
-    await expect(decide.getByTestId("accounts-decide-hold")).toHaveText("Ferma il background per 2 h");
+    await expect(decide.getByTestId("accounts-decide-hold")).toHaveText("Ferma 2 h");
     const [decideBox, gridBox] = await Promise.all([decide.boundingBox(), pane.getByTestId("accounts-grid").boundingBox()]);
     expect(decideBox!.y).toBeLessThan(gridBox!.y);
     await expect(pane.getByTestId("account-card").first()).toHaveAttribute("data-account", "prof-a");
@@ -304,7 +304,7 @@ test.describe("accounts and quotas", () => {
       await expect(metered(page, p).getByTestId("account-card-use")).toHaveCount(0);
     }
     // Codex's subscription is active: the hub's unlock stays.
-    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca il freno per 2 ore");
+    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca 2 ore");
     await expect(metered(page, "codex").getByTestId("metered-subscription")).toHaveCount(0);
     // Muse's subscription expired: the chip and the hub's sentence say so, nothing to unlock.
     await expect(metered(page, "muse")).toHaveAttribute("data-braked", "true");

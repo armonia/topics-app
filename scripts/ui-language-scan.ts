@@ -378,7 +378,7 @@ function lineOf(starts: number[], offset: number): number {
  * hyphen would hand back "non", the commonest Italian word there is. allow-italian: the quoted token IS the false positive. Italian
  * copy in this repo does not hyphenate, so nothing real is lost.
  */
-function italianWords(text: string): string[] {
+export function italianWords(text: string): string[] {
   const found = new Set<string>();
   if (ACCENTS.test(text)) found.add("<accent>");
   for (const raw of text.toLowerCase().split(/[^a-zàèéìòù-]+/)) {

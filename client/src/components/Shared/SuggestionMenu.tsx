@@ -7,6 +7,8 @@ import { toFixed } from '@/lib/fixedFrame';
 import { useDismissable } from '@/hooks/useDismissable';
 import { useExitGhost } from '@/lib/exitGhost';
 import { Spinner } from './Spinner';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 /**
  * SuggestionMenu — the dropdown SHELL shared by every "type, see matches, pick
@@ -101,6 +103,7 @@ export function SuggestionMenu<T>({
   anchorRef, listboxId, listboxLabel, multiSelectable, maxHeightClass,
   groupOf, groupLabel, footer, testId, holdOpen = false,
 }: SuggestionMenuProps<T>) {
+  const tr = useT();
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -174,7 +177,7 @@ export function SuggestionMenu<T>({
         <span className="text-mini text-app-text-muted font-medium">{headerLabel}</span>
         {filterBadge && <span className="text-mini text-primary font-mono">{filterBadge}</span>}
         <div className="flex-1" />
-        <span className="text-mini text-app-text-muted">{hint ?? '↑↓ navigate · Enter select · Esc close'}</span>
+        <span className="text-mini text-app-text-muted">{hint ?? tr('suggest.hint')}</span>
       </div>
 
       <div
@@ -187,11 +190,11 @@ export function SuggestionMenu<T>({
         {loading ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
             <Spinner size="md" className="mx-auto mb-2" />
-            {loadingLabel ?? 'Loading…'}
+            {loadingLabel ?? tr('suggest.loading')}
           </div>
         ) : items.length === 0 ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
-            {emptyLabel ?? 'No matches'}
+            {emptyLabel ?? tr('suggest.empty')}
           </div>
         ) : groupOf ? (
           groupSegments(items, groupOf).map((seg) => (

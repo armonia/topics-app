@@ -75,7 +75,7 @@ const IDENTITY_IT: Dict = {
   'identity.deletePersonConfirm': 'Cancellare «{nome}» dalla rubrica? Togliere dal gruppo è reversibile, questo no: sparisce da ogni elenco e non la si può più rimettere dentro.',
   'identity.footnote': 'Aggiungere una persona non le dà accesso a questa macchina: le dà un nome con cui condividere. Per entrare deve comunque collegare un suo dispositivo e tu approvarlo. Resterà un ospite e vedrà solo ciò che le hai condiviso. L’email è un’etichetta, non un accesso.',
   // The account: attaching a remote identity to the person already here.
-  'account.notLinked': 'Nessun account collegato',
+  'account.notLinked': 'Non collegato',
   'account.emailLabel': 'Email',
   'account.emailPlaceholder': 'La tua email',
   'account.codeLabel': 'Codice ricevuto per email',
