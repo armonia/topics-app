@@ -1333,7 +1333,8 @@ function ChatPaneComponent({
             topicId={topic.id}
             mode={work.layout.mode}
             hasContent={workContent || work.open}
-            inFlow={!!pendingPlan || !stripsInTranscript}
+            // A chat still loading keeps the row's breath: taking it when the rows arrive moved what floats at the foot by 8 px.
+            inFlow={!!pendingPlan || showGreeting}
             counts={{
               agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, own: work.own, resuming: work.resuming, silentMs: work.silentMs,
               done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,
