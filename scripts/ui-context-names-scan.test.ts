@@ -2,7 +2,7 @@
  * The names of the context sources: every block and warning the two servers
  * write has a sentence of its own in the client.
  *
- * @covers I18N-01
+ * @covers I18N-06
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
