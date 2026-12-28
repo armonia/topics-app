@@ -256,11 +256,25 @@ impl LiveTail {
         self.due.get_or_insert(self.sent_at + LIVE_TAIL_EVERY);
     }
 
-    fn take_due(&mut self) -> String {
+    fn take_due(&mut self, held: Option<&str>) -> String {
         self.due = None;
         self.sent_at = Instant::now();
-        String::from_utf8_lossy(&self.bytes).into_owned()
+        let shown = String::from_utf8_lossy(&self.bytes).into_owned();
+        match held {
+            Some(line) if shown.is_empty() || shown.ends_with('\n') => shown + line,
+            Some(line) => format!("{shown}\n{line}"),
+            None => shown,
+        }
     }
+}
+
+/// A wait in the heavy line shorter than this is not shown.
+const QUEUE_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// The last line of a running tail while Topics holds the command (`heldLine`,
+/// `shared/held-command.ts`): the row turns it into words (CHAT-TOOL-16).
+fn held_line(state: &str, since: u64) -> String {
+    format!("[topics: {state} since {since}]")
 }
 
 /// Number of UTF-16 units, what JavaScript calls a string's length.
@@ -398,7 +412,21 @@ pub(crate) async fn run_command(
     }
     // The place is held to the end of this function: dropped with the command's answer.
     let crate::heavy::Queued { place: _place, note } = match (line, announce) {
-        (Some(server), Some(command)) => crate::heavy::place_for(server, command, &abort).await,
+        (Some(server), Some(command)) => {
+            let asked_at = crate::turn::now_ms();
+            let place = crate::heavy::place_for(server, command, &abort);
+            tokio::pin!(place);
+            tokio::select! {
+                got = &mut place => got,
+                // The row reads «running» already: it says the command stands in line, until it starts.
+                () = tokio::time::sleep(QUEUE_SHOWN_AFTER), if live.is_some() => {
+                    emit(json!({"e":"tool_update","id":live,"r":held_line("queued", asked_at)}));
+                    let got = place.await;
+                    emit(json!({"e":"tool_update","id":live,"r":""}));
+                    got
+                }
+            }
+        }
         _ => Default::default(),
     };
     if abort.borrow().is_some() {
@@ -430,6 +458,7 @@ pub(crate) async fn run_command(
 
     let mut collected = HeadTail::new();
     let mut tail = LiveTail::new();
+    let mut held: Option<String> = None;
     let mut decoders = [Utf8Stream::default(), Utf8Stream::default()];
     let mut cancelled = false;
     let mut code: Option<i32> = None;
@@ -462,7 +491,7 @@ pub(crate) async fn run_command(
         };
         tokio::select! {
             _ = wait_tail, if live.is_some() => {
-                emit(json!({"e":"tool_update","id":live,"r":tail.take_due()}));
+                emit(json!({"e":"tool_update","id":live,"r":tail.take_due(held.as_deref())}));
             }
             chunk = rx.recv(), if streams_open => match chunk {
                 Some((is_err, bytes)) => {
@@ -512,6 +541,8 @@ pub(crate) async fn run_command(
             }
             Some(c) = ctl.recv() => match c {
                 CmdControl::Freeze(p) if p as u32 == pid => {
+                    held = Some(held_line("frozen", crate::turn::now_ms()));
+                    tail.due = Some(Instant::now());
                     if let Some(d) = deadline.take() {
                         left = d.saturating_duration_since(Instant::now());
                     }
@@ -522,6 +553,8 @@ pub(crate) async fn run_command(
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }
+                    held = None;
+                    tail.due = Some(Instant::now());
                 }
                 _ => {}
             },

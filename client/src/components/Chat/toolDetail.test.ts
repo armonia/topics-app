@@ -76,6 +76,13 @@ describe('deriveToolDetail — background / harness tools', () => {
     expect(deriveToolDetail('mcp__topics__list_processes', {}).type).toBe('mcp');
   });
 
+  // @covers CHAT-TOOL-08
+  test('a Codex command, named after itself, is a shell call', () => {
+    expect(deriveToolDetail('make -j4', { command: 'make -j4' })).toMatchObject({ type: 'shell', command: 'make -j4' });
+    expect(deriveToolDetail('make', { command: 'make' }).type).toBe('shell');
+    expect(deriveToolDetail('make', { target: 'make' }).type).toBe('unknown');
+  });
+
   test('unknown tools still fall through', () => {
     expect(deriveToolDetail('WhoKnows', { x: 1 }).type).toBe('unknown');
   });

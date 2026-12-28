@@ -6290,7 +6290,7 @@ Il runtime nativo annuncia una chiamata quando il modello comincia a scriverla
 Mentre arrivano i frammenti `input_json_delta` di una chiamata, il runtime
 nativo SHALL anticipare il suo argomento principale (`file_path`, `path`,
 `command`, `url`, …) con `onToolArgsUpdate(id, { [chiave]: valore }, { partial: true })`,
-al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (500 ms) e solo quando il
+al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (50 ms, di più su un argomento lungo: CHAT-TOOL-17) e solo quando il
 valore è cambiato. Il valore SHALL valere anche se non è ancora chiuso,
 tagliato all'ultimo carattere intero: un escape a metà (`\`, `\u12`) non si
 mostra finché non arriva il resto.
@@ -6416,9 +6416,9 @@ Una riga `shell` con stato `pending` o `running`, il cui `detail` tipizzato non
 ha `output`, e con `tc.result` stringa non vuota, SHALL mostrare nel corpo
 aperto le **ultime 8 righe** di `tc.result`, sotto il comando. Vale per ogni
 provider che manda `stream:tool_update`, quando la sua riga è `shell`: il
-nativo sì. Codex e ACP no (corretto dopo la review del 27/09): codex chiama la
-riga col comando (`codex.ts:883-884`) e ACP col titolo (`acp/translate.ts:218`),
-quindi la riga resta `unknown`. Tipizzarle come `shell` è fuori da questa change.
+nativo sì, e Codex, che chiama la riga col comando stesso: `deriveToolDetail` la
+tipizza `shell` (`isCommandCall`). ACP no: chiama la riga col titolo
+(`acp/translate.ts`), quindi resta `unknown`.
 
 - Il taglio SHALL stare in una funzione pura raggiungibile da `bun:test`
   (in `client/src/components/Chat/toolDetail.ts` o accanto), che restituisce le
@@ -6570,11 +6570,12 @@ topic d740f8ae il 03/10).
 ### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice da quanto gira
 
 Una riga `shell` in corso con `startedAt`, senza coda viva e senza output,
-SHALL mostrare nel corpo `shell-silent-status`: «In esecuzione da {tempo} ·
-nessun output visibile», aggiornato ogni secondo e nascosto nel primo secondo.
-Il testo SHALL NOT affermare che il comando non ha stampato («nessun output
-finora»): una riga ricostruita dalla storia o da una riadozione senza coda non
-può saperlo, e su un comando che aveva stampato la frase era falsa. Una riga
+SHALL mostrare nel corpo `shell-silent-status`, aggiornato ogni secondo e presente
+dal primo istante (senza il tempo finché non c'è un secondo intero, o se la riga
+non ha `startedAt`). Sul motore nativo, che mostra l'output mentre esce e ne tiene
+la coda (CHAT-TOOL-11): «Sta girando da {tempo}, non ha ancora scritto niente».
+Sugli altri, che possono tenerlo per la fine, il testo SHALL NOT affermare che il
+comando non ha stampato: «Sta girando da {tempo}, l'uscita non è ancora arrivata». Una riga
 che ha la coda viva (da `stream:tool_update`, dal catch-up o dalla storia,
 CHAT-TOOL-11) SHALL NOT mostrare `shell-silent-status`.
 Se il comando comincia con `sleep N` (secondi, o suffisso `s`/`m`/`h`) seguito
@@ -6586,7 +6587,7 @@ comandi muti restano muti. I testi passano dall'i18n.
 #### Scenario: un sleep si conta alla rovescia
 - **GIVEN** la chat su `:13334` con la CLI finta che lancia `Bash` `sleep 30`
 - **WHEN** il tool gira
-- **THEN** la riga dice da quanto è in esecuzione e che non c'è output visibile
+- **THEN** la riga dice da quanto gira e che l'uscita non è ancora arrivata
 - **AND** il conto alla rovescia scende
 
 #### Scenario: un comando che ha stampato non si dice muto in un'altra finestra

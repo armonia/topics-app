@@ -4426,7 +4426,7 @@ Le tab di primo livello SHALL comparire in UN posto solo: nella colonna (default
 o nella barra in alto, a scelta dal menu Vista. Con le tab di lato la barra in
 alto NON SHALL esserci, nemmeno a colonna chiusa (25/11: «è o una o l'altra»), e
 ciò che serviva della barra SHALL restare raggiungibile dalla riga del titolo: il
-foglio della tab con Disposizione, il «+» che aggiunge nella cella, la chiusura.
+foglio della tab con Disposizione, la chiusura. Il «+» no: è in cima alla colonna (PLUS-01).
 A colonna chiusa la riga del titolo SHALL tenere la superficie davanti e il
 bottone che riapre la colonna.
 
@@ -4642,7 +4642,7 @@ window SHALL be a tab button and one `ROW_INSET` (6px) above and below it: 34 +
 2 × 6 = 46. Every command it holds SHALL be a tab button (34): in the sidebar
 header the column toggle, the bell, Search and «+»; on a cell's title row the
 title tab, the project's commands (its column toggle, File, Git, Processi), the
-cell's zoom and reattach, and «+». Between two commands, and from the last one
+cell's zoom and reattach. Between two commands, and from the last one
 to the row's edge, SHALL be the same 6px. The native traffic lights SHALL centre
 on that row: the client sends the row's height to the shell
 (`set_traffic_lights` with `row`), and the shell centres the disc, not its

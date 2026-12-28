@@ -12,6 +12,8 @@ import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
+import { heldCommandOf, withoutHeldLine } from './runningShellTail';
+import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
@@ -251,7 +253,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const bridging = strippedBytes > 0 && !fetched && lastWhole !== null && lastWhole.id === toolCall.id;
   const shownCall = bridging ? { ...toolCall, args: lastWhole.args, detail: lastWhole.detail, result: lastWhole.result } : toolCall;
   const wholeCall = fetched?.args ? { ...shownCall, args: fetched.args } : shownCall;
-  const baseDetail = resolveToolDetail(wholeCall);
+  const baseDetail = resolveToolDetail(withoutHeldLine(wholeCall));
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
   const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
   // The row says what the call does, in words; the command, the folder or the address stays beside it, quieter.
@@ -270,8 +272,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isQueued = toolCall.status === 'pending';
   // A shell call with no command yet is not waiting for its turn: it is being
   // written, even before the first piece of the command has arrived.
-  const isWriting = isQueued && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
+  // Claude Code announces its calls `running`, clock included, while the model
+  // still writes them: the row says the same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
+  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
+  const held = heldCommandOf(toolCall);
+  const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
   const [enteredLive] = useState(() => isQueued || (status === 'running' && !!toolCall.startedAt));
@@ -539,8 +545,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isRunning && typeof toolCall.startedAt === 'number' && (
             <ElapsedTimer since={toolCall.startedAt} />
           )}
-          {/* Not started yet: what it is waiting for, in words, and no clock. */}
-          {isQueued && (
+          {/* Not started yet: what it is waiting for, in words. */}
+          {(isQueued || isWriting) && (
             <span
               data-testid="tool-queued"
               data-phase={isWriting ? 'writing' : 'queued'}
@@ -757,10 +763,10 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <QuestionAnswerCard toolCallId={toolCall.id} asked={askedQuestions} response={answer} schema={toolCall.userInputSchema} />
           ) : (
             <>
-            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
-            {/* CHAT-TOOL-13: a running command with nothing printed yet says for how long. */}
-            {detail.type === 'shell' && isRunning && !detail.output && !runningShellOutput(toolCall) && typeof toolCall.startedAt === 'number' && (
-              <SilentShellStatus since={toolCall.startedAt} command={detail.command} />
+            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} isWriting={isWriting} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
+            {/* CHAT-TOOL-13/16: a command with nothing to show says what is happening. */}
+            {detail.type === 'shell' && shellPhase && (
+              <SilentShellStatus phase={shellPhase} since={held?.since ?? toolCall.startedAt} command={detail.command} />
             )}
             {/* A tool that asked something mid-work (the plan on a `Write`, an
                 MCP elicitation) keeps its card, with the answer and the options
