@@ -169,6 +169,7 @@
     "test:e2e:durations": "bun run scripts/e2e-record-durations.ts",
     "test:e2e:duration-regressions": "bun run scripts/e2e-duration-regressions.ts",
     "sidebar-folders:dry-run": "bun run scripts/sidebar-folders-dry-run.ts",
+    "sidebar-folders:restore": "bun run scripts/sidebar-folders-restore.ts",
     "hooks:install": "bun run scripts/install-claude-hooks.ts install",
     "hooks:uninstall": "bun run scripts/install-claude-hooks.ts uninstall",
     "test": "npx playwright test",

@@ -8,7 +8,7 @@ import { boardIdForPath } from '../../lib/board';
 import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge, Folder } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -119,6 +119,8 @@ import { SidebarFolders } from './SidebarFolders';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { FolderDialogHost } from './FolderDialogHost';
 import { withoutFiled } from '../../lib/sidebarFolderRows';
+import { revealSidebarFolder, useSidebarFolders } from '../../lib/sidebarFoldersStore';
+import { folderIdOfPin, folderPinKey } from '../../../../shared/sidebar-folders';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
@@ -189,6 +191,11 @@ function describeChildAttention(children: SidebarItem[] | undefined): string | u
   return `${total} da guardare: ${shown.join(' · ')}${rest > 0 ? ` · +altri ${rest}` : ''}`;
 }
 
+/** A pinned folder as a tile: a shortcut that opens the folder where it is. */
+function folderItem(folder: { id: string; name: string }): SidebarItem {
+  return { id: folderPinKey(folder.id), type: 'utility', name: folder.name, icon: 'Folder', lastActivity: 0, notificationCount: 0, archived: false, pinned: true };
+}
+
 // Utility-row glyphs, keyed by the icon NAME the builder lifts from
 // PANE_CONFIG — one lookup shared with the tab bar's config, no re-mapping
 // per utility type at the call sites.
@@ -196,6 +203,8 @@ const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
   Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, HardDrive, FileText,
   // A project's own views, when one is in another window (WINDOW-06).
   FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
+  // A pinned folder (`folderItem`).
+  Folder,
 };
 
 /** La pane della Board generale. È anche la sua chiave di fissaggio: al
@@ -931,6 +940,7 @@ export function TopicTree({
   // synthetic "closed tab" fallback.
   const openBrowserContextIds = useMemo(() => new Set(browserContexts.map(bc => bc.id)), [browserContexts]);
 
+  const folderTree = useSidebarFolders();
   const pinnedBlock = useMemo(() => {
     if (pinnedItems.length === 0) return [];
     const byId = new Map<string, SidebarItem>();
@@ -944,6 +954,11 @@ export function TopicTree({
     // utility dalle tab aperte, e la board ha già una riga dedicata sua — da lì
     // nascerebbero due «Board generale» nel momento in cui apri la tab. Fissata
     // vive nella griglia, non fissata nella sua riga in cima: mai in due posti.
+    const needle = searchQuery.trim().toLowerCase();
+    for (const folder of folderTree.folders) {
+      const pinned = pinnedItems.includes(folderPinKey(folder.id));
+      if (pinned && folder.name.toLowerCase().includes(needle)) byId.set(folderPinKey(folder.id), folderItem(folder));
+    }
     if (pinnedItems.includes(BOARD_ID)) {
       const q = searchQuery.trim().toLowerCase();
       if (q === '' || BOARD_LABEL.toLowerCase().includes(q)) {
@@ -961,7 +976,7 @@ export function TopicTree({
       const item = byId.get(id);
       return item && !stripPaneIds?.has(sidebarItemPaneId(item)) ? [item] : [];
     });
-  }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds]);
+  }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds, folderTree]);
   // The closed rows of no project close the list as one block of their own,
   // so none of them lands under a project row it has nothing to do with.
   const unpinnedAll = useMemo(() => {
@@ -2030,6 +2045,8 @@ export function TopicTree({
     // its kind: a project or browser tile left out opened its pane inside a
     // group the window was not showing. The board alone knows its own way to
     // its window (`onOpenBoard`), and a second detour there would be a double.
+    const folderId = folderIdOfPin(item.id);
+    if (folderId !== null) { void revealSidebarFolder(folderId); return; }
     if (!(item.type === 'utility' && item.id === BOARD_ID && onOpenBoard)) goToHomeSpaceOf(item);
     switch (item.type) {
       case 'project':
@@ -2078,7 +2095,8 @@ export function TopicTree({
     const out = list.map(orderRow);
     if (!unpinPreview) return out;
     const tessera = pinnedBlock.find(i => i.id === unpinPreview);
-    if (!tessera) return out;
+    // A folder is already drawn where it is: unpinned, no row joins the list.
+    if (!tessera || folderIdOfPin(tessera.id) !== null) return out;
     // Se il pin è l'unica ancora, la riga di dopo NON esiste, e disegnarla
     // sarebbe la promessa che ha fatto sparire «edm contratto»: si vede la
     // riga posarsi al suo posto, si lascia, e al suo posto non c'è niente.
@@ -2116,6 +2134,8 @@ export function TopicTree({
       nodes={folderRows.roots}
       countsOf={folderRows.countsOf}
       searching={!!searchQuery.trim()}
+      pinned={pinnedIds}
+      onTogglePin={onTogglePin}
       renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1))}
     />
   );
@@ -2190,6 +2210,8 @@ export function TopicTree({
       // superiore. E la board, che una riga nell'albero non ce l'ha.
       resolveItem={key => {
         if (key === BOARD_ID) return boardSidebarItem(boardTaskCount);
+        const folder = folderTree.folders.find((f) => folderPinKey(f.id) === key);
+        if (folder) return folderItem(folder);
         const stack = [...filteredItems];
         while (stack.length > 0) {
           const item = stack.pop()!;

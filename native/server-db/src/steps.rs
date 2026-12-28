@@ -6,6 +6,7 @@ use rusqlite::types::Value;
 use rusqlite::{params, Connection};
 use unicode_normalization::UnicodeNormalization as _;
 
+use crate::container_records::{self, Container};
 use crate::js::{self, Json};
 use crate::migrate::cell;
 use crate::{Env, Error, Result};
@@ -41,7 +42,7 @@ pub(crate) fn run(file: &str, db: &Connection, env: &dyn Env) -> Result<()> {
             }
         }
         "20261228120000-sidebar-folders.sql" => {
-            let converted = convert_container_projects(db)?;
+            let converted = convert_container_projects(db, env.now_ms())?;
             if converted > 0 {
                 env.log(&format!(
                     "[DB] {converted} container project(s) turned into sidebar folders"
@@ -70,36 +71,31 @@ fn holds_only_readme(path: &str) -> bool {
         && std::path::Path::new(path).join("README.md").is_file()
 }
 
-/// A pinned container would keep the row of an archived project alive.
-fn unpin_container(db: &Connection, path: &str) -> Result<()> {
-    let key = format!("project:{path}");
+/// The pins and the windows of the containers, in every saved record.
+fn rewrite_ui_state(db: &Connection, containers: &[Container], now: i64) -> Result<()> {
     let mut statement = db.prepare("SELECT key, value FROM ui_state")?;
     let records = statement
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+        .query_map([], |r| Ok((cell(r, 0)?, cell(r, 1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut sequence: i64 = db.query_row(
         "SELECT COALESCE(MAX(server_seq), 0) FROM ui_state",
         [],
         |r| r.get(0),
     )?;
-    for (record, raw) in records {
-        let Some(mut parsed) =
-            raw.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        else {
+    for record in records {
+        let (Value::Text(key), Value::Text(raw)) = record else {
             continue;
         };
-        let Some(pins) = parsed.get_mut("pinnedItems").and_then(|p| p.as_array_mut()) else {
-            continue;
-        };
-        let before = pins.len();
-        pins.retain(|pin| pin.as_str() != Some(key.as_str()));
-        if pins.len() == before {
-            continue;
-        }
+        let next = js::on_stack_for(&raw, || {
+            let mut parsed = js::parse(&raw)?;
+            container_records::rewrite(&key, &mut parsed, containers, now)
+                .then(|| parsed.stringify())
+        });
+        let Some(next) = next else { continue };
         sequence += 1;
         db.execute(
             "UPDATE ui_state SET value = ?, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
-            params![parsed.to_string(), sequence, record],
+            params![next, sequence, key],
         )?;
     }
     Ok(())
@@ -109,19 +105,23 @@ fn unpin_container(db: &Connection, path: &str) -> Result<()> {
 /// a project whose directory holds only a README.md, with no chat and no card
 /// of its own and projects under it, becomes a sidebar folder. Nothing on disk
 /// is touched.
-fn convert_container_projects(db: &Connection) -> Result<usize> {
-    type Container = (String, String, String, Option<String>, Option<String>, String);
-    let mut statement = db.prepare("SELECT id, name, path, color, icon, updated_at FROM projects WHERE archived = 0 AND parent_id IS NULL ORDER BY name COLLATE NOCASE, id")?;
-    let candidates: Vec<Container> = statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+fn convert_container_projects(db: &Connection, now: i64) -> Result<usize> {
+    let mut statement = db.prepare("SELECT id, name, path, color, icon, updated_at, org_id, owner_person_id, incognito FROM projects WHERE archived = 0 AND parent_id IS NULL ORDER BY name COLLATE NOCASE, id")?;
+    // Read as Bun reads them: text that is not UTF-8 must not stop the boot.
+    let candidates = statement
+        .query_map([], |r| (0..9).map(|i| cell(r, i)).collect::<rusqlite::Result<Vec<_>>>())?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut children_of = db.prepare(
         "SELECT id, path FROM projects WHERE parent_id = ? ORDER BY name COLLATE NOCASE, id",
     )?;
-    let mut converted = 0;
-    for (id, name, path, color, icon, updated_at) in candidates {
+    let mut containers: Vec<Container> = Vec::new();
+    for row in candidates {
+        let [id, name, path, color, icon, updated_at, org, owner, incognito] = &row[..] else {
+            continue;
+        };
+        let Value::Text(path) = path else { continue };
         let children = children_of
-            .query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .query_map([id], |r| Ok((cell(r, 0)?, cell(r, 1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let trimmed = path.trim_end_matches(['/', '\\']);
         if children.is_empty()
@@ -135,26 +135,32 @@ fn convert_container_projects(db: &Connection) -> Result<usize> {
         {
             continue;
         }
-        // The folder takes the project's id and date, as the Bun step does.
+        // The folder takes the project's id, date and visibility, as the Bun step does.
+        let position = containers.len() as i64;
         db.execute(
-            "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, 1, ?, ?, ?)",
-            params![id, name, color, icon, converted as i64, updated_at, updated_at],
+            "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, org_id, owner_person_id, incognito, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?, ?)",
+            params![id, name, color, icon, position, org, owner, incognito, updated_at, updated_at],
         )?;
         for (at, (child, child_path)) in children.iter().enumerate() {
             db.execute(
                 "INSERT OR REPLACE INTO sidebar_folder_items (item_key, folder_id, position) VALUES (?, ?, ?)",
-                params![format!("project:{child_path}"), id, at as i64],
+                params![format!("project:{}", js::to_string(child_path)), id, at as i64],
             )?;
             db.execute(
                 "UPDATE projects SET parent_id = NULL, merge_mode = 'separa' WHERE id = ?",
                 [child],
             )?;
         }
-        db.execute("UPDATE projects SET archived = 1 WHERE id = ?", [&id])?;
-        unpin_container(db, &path)?;
-        converted += 1;
+        db.execute("UPDATE projects SET archived = 1 WHERE id = ?", [id])?;
+        containers.push(Container {
+            path: path.clone(),
+            folder: js::to_string(id),
+        });
     }
-    Ok(converted)
+    if !containers.is_empty() {
+        rewrite_ui_state(db, &containers, now)?;
+    }
+    Ok(containers.len())
 }
 
 /// `markProvisionalNames`: marks 'auto' the old chats whose name is certainly

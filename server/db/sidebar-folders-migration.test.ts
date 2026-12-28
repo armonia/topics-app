@@ -71,7 +71,7 @@ test("a README-only project with children, no git, chats or cards becomes a fold
   expect(db.query("SELECT parent_id, merge_mode FROM projects WHERE id = 'box-kid'").get()).toEqual({ parent_id: null, merge_mode: "separa" });
   expect(db.query("SELECT parent_id FROM projects WHERE id = 'has-chat-kid'").get()).toEqual({ parent_id: "has-chat" });
   expect(db.query("SELECT value, server_seq FROM ui_state WHERE key = 'sidebar-state'").get()).toEqual({
-    value: JSON.stringify({ pinnedItems: ["keep"] }),
+    value: JSON.stringify({ pinnedItems: ["folder:box", "keep"] }),
     server_seq: 8,
   });
   // The directory stays on disk.

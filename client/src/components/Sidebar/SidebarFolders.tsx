@@ -5,7 +5,8 @@
  * every level summed.
  */
 import { useState, type ReactNode } from 'react';
-import { Folder, Pencil, Trash2 } from 'lucide-react';
+import { Folder, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { folderPinKey } from '../../../../shared/sidebar-folders';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useFolderActions } from '../../hooks/useFolderActions';
@@ -31,6 +32,9 @@ interface Props {
   countsOf: (items: SidebarItem[]) => FolderCounts;
   /** A search is on: every folder that matched is drawn open. */
   searching: boolean;
+  /** The pinned keys; a folder's pin is a shortcut to it. */
+  pinned: ReadonlySet<string>;
+  onTogglePin?: (key: string) => void;
 }
 
 export function SidebarFolders({ nodes, ...rest }: Props) {
@@ -42,7 +46,7 @@ export function SidebarFolders({ nodes, ...rest }: Props) {
   );
 }
 
-function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'nodes'> & { node: FolderNode }) {
+function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
   const tr = useT();
   const confirm = useConfirm();
   const { setOpen, edit, remove } = useFolderActions();
@@ -51,6 +55,7 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
   const press = useLongPress(openContextMenuAt, { enabled: isTouch });
   const { folder } = node;
   const open = folder.open || searching;
+  const pinKey = folderPinKey(folder.id);
   const counts = open ? null : countsOf(node.items);
 
   return (
@@ -99,7 +104,7 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
         <div className="flex flex-col" data-sidebar-folder-body="" style={{ gap: COLUMN_GAP / 2, paddingBottom: COLUMN_GAP / 2 }}>
           {node.entries.map((entry) => ('folder' in entry ? (
             <div key={entry.folder.folder.id} style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
-              <FolderBlock node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} />
+              <FolderBlock node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
             </div>
           ) : (
             // A project's row is a card: it ends where the loose cards do. A chat row brings its own inset.
@@ -117,6 +122,14 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="folder-menu">
           <RowMenuItem icon={Pencil} label={tr('folders.editEntry')} testId="folder-edit" onClick={() => { setMenu(null); edit(folder.id); }} />
           <MoveToFolderEntries entry={{ folder: folder.id }} onDone={() => setMenu(null)} />
+          {onTogglePin && (
+            <RowMenuItem
+              icon={pinned.has(pinKey) ? PinOff : Pin}
+              label={tr(pinned.has(pinKey) ? 'tab.menu.unpin' : 'tab.menu.pin')}
+              testId="folder-pin"
+              onClick={() => { setMenu(null); onTogglePin(pinKey); }}
+            />
+          )}
           <div className={POPOVER_DIVIDER} />
           <RowMenuItem
             icon={Trash2}
@@ -125,7 +138,12 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
             onClick={() => {
               setMenu(null);
               void confirm({ title: tr('folders.delete'), body: tr('folders.deleteBody', { name: folder.name }), confirmLabel: tr('folders.delete') })
-                .then((yes) => { if (yes) remove(folder.id); });
+                .then((yes) => {
+                  if (!yes) return;
+                  // Its shortcut goes with it.
+                  if (pinned.has(pinKey)) onTogglePin?.(pinKey);
+                  remove(folder.id);
+                });
             }}
           />
         </ContextMenuPortal>

@@ -124,8 +124,12 @@ export function patchSidebarFolder(id: string, patch: { name?: string; color?: s
   return send('PATCH', `/${encodeURIComponent(id)}`, patch, { ...tree, folders: tree.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
 }
 
-/** Opens a folder and the ones that hold it, and brings it into view (⌘K). */
+/** Heard by the app shell: the column opens, or the drawer on a phone. */
+export const SHOW_COLUMN_EVENT = 'topics:show-column';
+
+/** Opens the column, the folder and the ones that hold it, and brings it into view (⌘K, a pinned folder). */
 export async function revealSidebarFolder(id: string): Promise<void> {
+  window.dispatchEvent(new Event(SHOW_COLUMN_EVENT));
   for (const folder of folderPath(tree.folders, id)) {
     if (!folder.open) await patchSidebarFolder(folder.id, { open: true });
   }

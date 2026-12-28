@@ -1,5 +1,6 @@
+import { folderIdOfPin } from '../../../../shared/sidebar-folders';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
@@ -50,7 +51,7 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e
@@ -371,8 +372,11 @@ export function PinnedTile({
         // `PANEL_ID` porta la chiave della PANE, che per un progetto è un'altra
         // stringa: chi lo riceve apre o sposta una pane, e con l'id della riga
         // il drop cadrebbe su una pane che non esiste — senza un errore.
-        e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
-        rememberDraggedPane(sidebarItemPaneId(item));
+        // A pinned folder is no pane: it only moves within the grid and out of it.
+        if (folderIdOfPin(item.id) === null) {
+          e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
+          rememberDraggedPane(sidebarItemPaneId(item));
+        }
         e.dataTransfer.effectAllowed = 'move';
         // Qui non c'era nessuna `setDragImage`, quindi il fantasma lo sceglieva
         // macOS: l'icona generica di documento. La tessera è QUADRATA e spesso

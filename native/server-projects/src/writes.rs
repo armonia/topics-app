@@ -230,7 +230,7 @@ fn device_path_refused(env: &Env, db: &Connection, request: &Request, path: &str
 }
 
 /// `installationOrgId`.
-fn installation_org(db: &Connection) -> Option<String> {
+pub(crate) fn installation_org(db: &Connection) -> Option<String> {
     let first = |sql: &str| db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).optional();
     let pointed = first("SELECT i.org_id FROM installation i JOIN orgs o ON o.id = i.org_id WHERE i.singleton = 1 AND o.revoked_at IS NULL");
     match pointed {
@@ -247,7 +247,7 @@ fn installation_org(db: &Connection) -> Option<String> {
 }
 
 /// `actingPersonId`.
-fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
+pub(crate) fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
     let first = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         db.query_row(sql, values, |r| r.get::<_, Option<String>>(0)).optional().map(Option::flatten)
     };

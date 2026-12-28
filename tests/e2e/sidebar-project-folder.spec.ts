@@ -460,4 +460,43 @@ test.describe("Sidebar folders", () => {
     await field.fill(one!);
     await expect(page.getByRole("option", { name: new RegExp(`${one}.*In «e2e-findme»`) }).first()).toBeVisible();
   });
+
+  for (const [where, size] of [["a closed column", { width: 1360, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
+    test(`TOPIC-FOLDER-03i: Enter on a folder of command K shows it, from ${where}`, async ({ page }) => {
+      const [one] = KEPT;
+      await makeFolder(page.request, "e2e-hidden-away", { items: [key(one!)] });
+      await page.setViewportSize(size);
+      await open(page);
+      // A phone starts with the drawer shut; on a desktop the column is shut by hand.
+      if (size.width > 768) {
+        await expect(folderBox(page, "e2e-hidden-away")).toBeInViewport();
+        await page.keyboard.press("Meta+b");
+      }
+      await expect(folderBox(page, "e2e-hidden-away")).not.toBeInViewport();
+      await page.keyboard.press("Meta+k");
+      await page.getByPlaceholder("Scrivi, cerca, incolla").fill("e2e-hidden-away");
+      await expect(page.getByRole("option", { name: /e2e-hidden-away.*Cartella/ }).first()).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(folderBox(page, "e2e-hidden-away")).toBeInViewport();
+    });
+  }
+
+  test("TOPIC-FOLDER-03j: a folder is pinned from its menu, and its tile opens it", async ({ page }) => {
+    const [one] = KEPT;
+    const id = await makeFolder(page.request, "e2e-pinned", { items: [key(one!)] });
+    await open(page);
+    await head(page, "e2e-pinned").click({ button: "right" });
+    await page.getByTestId("folder-pin").click();
+    const tile = page.locator(`[data-pinned-tile="folder:${id}"]`);
+    await expect(tile).toBeVisible();
+    await head(page, "e2e-pinned").click();
+    await expect(head(page, "e2e-pinned")).toHaveAttribute("aria-expanded", "false");
+    await tile.click();
+    await expect(head(page, "e2e-pinned")).toHaveAttribute("aria-expanded", "true");
+    // Unpinned, the folder stays where it is.
+    await tile.click({ button: "right" });
+    await page.getByTestId("pin-toggle-item").click();
+    await expect(tile).toHaveCount(0);
+    await expect(within(page, "e2e-pinned", one!)).toBeVisible();
+  });
 });
