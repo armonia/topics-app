@@ -7,7 +7,6 @@ import { useContext, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReadSource } from '../../lib/readState';
 import { NotRead } from '../Shared/NotRead';
-import { tokenParts } from '../../lib/hubUsage';
 import { InsideRow } from './insideRow';
 
 export const CARD = 'rounded-lg border border-app-border bg-surface';
@@ -46,12 +45,6 @@ export function Bar({ pct, hot = false, tone, cap }: { pct: number; hot?: boolea
     </span>
   );
 }
-
-export function Tokens({ n, locale, unit }: { n: number; locale: string; unit: string }) {
-  const t = tokenParts(n, locale);
-  return <>{t.value}<small className="ml-0.75 text-mini font-normal text-app-text-muted">{t.unit ? `${t.unit} ${unit}` : unit}</small></>;
-}
-
 
 /**
  * «N more» at the foot of a box's rows: it sums what is not shown and opens
