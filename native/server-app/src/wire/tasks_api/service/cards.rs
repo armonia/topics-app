@@ -164,6 +164,12 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let detaching = first["detachingOpenChildren"] == json!(true);
             read(env, |s| s.assert_archivable(&task, project.as_deref(), detaching).map(|()| Value::Null))
         }
+        "check_archive_owner_quote" => {
+            let task = field("taskId");
+            let with_children = first["withChildren"] == json!(true);
+            let note = field("note");
+            read(env, |s| s.check_archive_owner_quote(&task, with_children, &note).map(|()| Value::Null))
+        }
         "detach_open_children" => {
             let (task, project) = (field("taskId"), project());
             write(env, move |s| Ok(json!(s.detach_open_children(&task, project.as_deref())?)))
