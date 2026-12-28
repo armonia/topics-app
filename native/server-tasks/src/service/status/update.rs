@@ -694,6 +694,9 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         &format!("UPDATE tasks SET {} WHERE id = ?", assignments.join(", ")),
         params_from_iter(sets.values.iter().map(|v| v as &dyn ToSql)),
     )?;
+    if to == Some("done") && current != "done" {
+        svc.ports.card_closed(task_id);
+    }
 
     // A permanent pin says why on the thread.
     if patch.stay_local == Some(true) && patch.stay_local_until.is_none() && by != "dispatcher" {

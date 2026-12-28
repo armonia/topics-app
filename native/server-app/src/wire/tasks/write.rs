@@ -17,7 +17,7 @@ use crate::App;
 impl Board {
     /// The same board for a job on another thread.
     pub(super) fn detached(&self) -> Board {
-        Board { app: std::sync::Arc::<App>::clone(&self.app), side: self.side.clone(), claims: self.claims.clone() }
+        Board { app: std::sync::Arc::<App>::clone(&self.app), side: self.side.clone(), claims: self.claims.clone(), runtime: self.runtime.clone() }
     }
 }
 

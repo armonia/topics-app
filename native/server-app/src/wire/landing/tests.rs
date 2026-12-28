@@ -464,6 +464,7 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
     (value(app, "SELECT status FROM tasks WHERE id = 't1'").unwrap(), value(app, "SELECT landing_state FROM tasks WHERE id = 't1'"))
 }
 
+mod approve;
 mod conflicts;
 mod nodes;
 mod other_base;

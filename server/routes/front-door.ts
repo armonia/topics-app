@@ -159,7 +159,7 @@ export function createFrontDoor(scope: AfterHttp) {
        * `ui-state:init` is 86,222 B and gzips to 20,872 (4.13x), `unread:init` is
        * 81,713 and gzips to 24,936 (3.28x), for about 1.5 ms of CPU in total.
        */
-      ...createFrontHub({ ...wsOpen, ...wsMessage, ...wsClose }, scope),
+      ...createFrontHub({ ...wsOpen, ...wsMessage, ...wsClose }, scope, scope.ctx.deviceSockets),
     },
     // `satisfies` e non un'annotazione: tiene la tipizzazione contestuale dei
     // gestori (che senza il generico di `Bun.serve` si perde, e `req`, `ws`,
