@@ -79,7 +79,7 @@ test.describe("a file being written", () => {
 
         const row = page.locator('[data-testid^="tool-call-row-"]');
         await expect(row).toHaveCount(1, { timeout: 20_000 });
-        await expect(row).toContainText("rows.ts", { timeout: 5_000 });
+        await photos.at("file-name", expect(row).toContainText("rows.ts", { timeout: 5_000 }));
         const lines = row.getByTestId("file-writing-tail-line");
         await photos.at("file-writing", expect(lines).toHaveCount(8, { timeout: 5_000 }));
         await expect(row.getByTestId("tool-queued")).toHaveText("sta scrivendo il file…");
