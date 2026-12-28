@@ -8,7 +8,7 @@
  * @covers CHAT-01 USAGE-20
  */
 import { describe, expect, test } from 'bun:test';
-import { endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap, VISIBLE_GAP_PX } from './bottomGap';
+import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap, VISIBLE_GAP_PX } from './bottomGap';
 
 /** Distance from the bottom of the traced scroller at `scrollTop`. */
 const traced = (scrollTop: number) => 1924 - scrollTop - 800;
@@ -66,5 +66,29 @@ describe('endOfLoadingPinRoute', () => {
 
   test('with no scroller to measure, the route that mounts the tail', () => {
     expect(endOfLoadingPinRoute({ carriedTurn: true, distance: Infinity })).toEqual({ viaVirtuoso: true, frames: 2 });
+  });
+});
+
+describe('arrivesAtBottom', () => {
+  const at = (from: number, to: number, distance: number, byReader = true) => arrivesAtBottom({ from, to, distance, byReader });
+
+  test('a reader who leaves the bottom by a pixel or three has not come back to it', () => {
+    expect(at(1124, 1123, 1)).toBe(false);
+    expect(at(1124, 1121, 3)).toBe(false);
+  });
+
+  test('climbing through the room below the last row, which goes away as fast, is not coming back', () => {
+    expect(at(1124, 1104, 0)).toBe(false);
+  });
+
+  test('going down to the bottom is', () => {
+    expect(at(1100, 1124, 0)).toBe(true);
+    expect(at(1100, 1120, 4)).toBe(true);
+    expect(at(1100, 1119, 5)).toBe(false);
+  });
+
+  test('a shorter list that brings the end to the reader is; a view that has not moved is not', () => {
+    expect(at(1124, 1000, 0, false)).toBe(true);
+    expect(at(1124, 1124, 0)).toBe(false);
   });
 });
