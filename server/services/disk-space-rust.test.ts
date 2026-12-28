@@ -95,7 +95,11 @@ describe("a build folder in use, or not Cargo's alone, stays", () => {
   real("1. during a build: the folder stays and the build ends well", async () => {
     const dir = crate("a", 8);
     const child = build(dir);
-    for (let i = 0; i < 400 && !existsSync(join(dir, "target", "debug", "build")); i++) await Bun.sleep(20);
+    // A cold cargo can take many seconds before the folder is there: wait for it, not for a fixed time.
+    const started = join(dir, "target", "debug", "build");
+    const deadline = Date.now() + 60_000;
+    while (!existsSync(started) && child.exitCode === null && Date.now() < deadline) await Bun.sleep(20);
+    expect(existsSync(started)).toBe(true);
     expect(await clear()).toMatchObject({ result: "in-use", freedBytes: 0 });
     expect(await child.exited).toBe(0);
     expect(existsSync(join(dir, "target", "debug", "app"))).toBe(true);
