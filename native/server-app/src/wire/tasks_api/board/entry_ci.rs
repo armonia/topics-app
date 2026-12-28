@@ -107,7 +107,7 @@ pub(crate) fn settled(env: &Env, task_id: &str, delivered: &Delivered<'_>, run: 
             note(env, task_id, &format!("rossa su `{short}` (`{name}`): la consegna torna all'agente.")); // allow-italian: note on the card
             return Settled::Refused(ci_red_message(commit, &name));
         }
-        ReviewCi::Go { conflict: true } => {
+        ReviewCi::Go { conflict: true, .. } => {
             note(env, task_id, &format!("la PR di `{short}` è in conflitto con main: la consegna torna all'agente.")); // allow-italian: note on the card
             return Settled::Refused(format!("The pull request of `{short}` conflicts with main, so GitHub cannot run its CI. Rebase your branch on `origin/main`, push and put the card back in review."));
         }

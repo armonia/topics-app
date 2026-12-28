@@ -35,6 +35,11 @@ pub fn start_of_day_ms(ms: i64, days_back: i64, zone: &TimeZone) -> i64 {
     day.to_zoned(zone.clone()).map_or(ms, |z| z.timestamp().as_millisecond())
 }
 
+/// The wall clock's hour, 0 to 23; 0 where the instant has no date.
+pub fn hour_of(ms: i64, zone: &TimeZone) -> u32 {
+    zoned(ms, zone).map_or(0, |z| u32::from(z.hour().unsigned_abs()))
+}
+
 /// `2026-11-28`.
 pub fn day_of(ms: i64, zone: &TimeZone) -> String {
     zoned(ms, zone).map_or_else(String::new, |z| z.date().to_string())

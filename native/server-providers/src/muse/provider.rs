@@ -450,6 +450,11 @@ impl Provider for MuseProvider {
         Some(self.0.turns.child(session_key).is_some_and(|c| c.is_alive()))
     }
 
+    /// Without it nobody vouches for the child, and a silent one is closed alive.
+    fn owns_session(&self, session_key: &str) -> Option<bool> {
+        Some(MuseProvider::owns_session(self, session_key))
+    }
+
     /// One `muse exec` per session: a send waits for the previous child to
     /// exit, and writes nothing when it is stopped meanwhile.
     async fn send_chat(&self, session_key: &str, message: &str, handler: Handler, options: SendOptions) -> Result<SendOutcome, ProviderError> {
