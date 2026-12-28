@@ -342,12 +342,15 @@ mod work_clock_tests {
             governor.sample_once();
         }
         assert_eq!((active_frozen_count(), active_frozen_check_count()), (1, 0));
-        let done = register_freezable_run(FreezableRun { id: "typecheck".into(), pid: 5, ..Default::default() });
+        // Two checks: the governor never stops the last tree still running.
+        let first = register_freezable_run(FreezableRun { id: "lint".into(), pid: 4, ..Default::default() });
+        let second = register_freezable_run(FreezableRun { id: "typecheck".into(), pid: 5, ..Default::default() });
         for _ in 0..4 {
             governor.sample_once();
         }
         assert_eq!((active_frozen_count(), active_frozen_check_count()), (2, 1));
-        done();
+        first();
+        second();
         set_active_budget_governor(None);
     }
 }
