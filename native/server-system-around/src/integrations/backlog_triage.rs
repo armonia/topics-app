@@ -270,6 +270,16 @@ fn apply(svc: &dyn Triage, id: &str, action: &str, reason: &str, verdict: &Verdi
     }
 }
 
+/// What a verdict was given on, as the row reads now.
+fn stamp(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT json_array(text, description, status, archived, project_id, parent_task_id, blocked_by_task_id, wake_at, channel_topic_id, updated_at) FROM tasks WHERE id = ?",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 pub fn triage_board(db: &Connection, svc: &dyn Triage, board: &str) -> Result<Report, String> {
     triage_cards(db, svc, board, None)
 }
@@ -294,7 +304,8 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
                 "SELECT t.id, t.text, t.description, t.created_at AS createdAt,
             (SELECT b.id FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = t.id AND b.status != 'done' AND b.archived = 0 LIMIT 1) AS blockedBy, t.parent_task_id AS parentTaskId,
             EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ?1 AND (w.content LIKE ?2 OR w.content LIKE ?3)) AS waitsForPerson,
-            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?4), '')) AS quietSince
+            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?4), ''),
+                COALESCE((SELECT e.edited_at FROM task_text_edits e WHERE e.task_id = t.id), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ?5 AND t.status = 'backlog' AND t.archived = 0
         AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
         AND (?7 IS NULL OR t.id IN (SELECT value FROM json_each(?7)))
@@ -318,9 +329,11 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
         found.collect::<rusqlite::Result<_>>().map_err(err)?
     };
     for batch in rows.chunks(BATCH_SIZE) {
+        let asked_on: Vec<Option<String>> = batch.iter().map(|c| stamp(db, &c.id)).collect::<rusqlite::Result<_>>().map_err(err)?;
         let Ok(answer) = svc.ask(&prompt(batch, &language), "triage") else { continue };
         for v in parse_verdicts(&answer) {
-            let Some(card) = batch.iter().find(|c| c.id == v.id) else { continue };
+            let Some(at) = batch.iter().position(|c| c.id == v.id) else { continue };
+            let card = &batch[at];
             let outcome = (|| -> Result<(), String> {
                 // A verdict whose action is not a string matches no branch and is kept as a stay.
                 let mut label = v.action.clone();
@@ -343,6 +356,10 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
                     if reason.is_empty() {
                         reason = p.no_question();
                     }
+                }
+                // A verdict on a card that changed while the model was answering is about another card.
+                if stamp(db, &card.id).map_err(|e| e.to_string())? != asked_on[at] {
+                    return Ok(());
                 }
                 let parked = card.blocked_by.is_none()
                     && !card.waits_for_person

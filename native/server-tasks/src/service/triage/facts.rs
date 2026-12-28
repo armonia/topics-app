@@ -134,22 +134,6 @@ fn future(row: &Row, key: &str, now_ms: i64) -> bool {
     truthy_text(row, key).and_then(|at| ms_of(&at)).is_some_and(|at| at > now_ms)
 }
 
-/// The card was moved to the backlog by a person, or by an agent for one, and
-/// nothing it waited for has finished since.
-fn parked_by_hand(svc: &TaskService, task_id: &str) -> Result<bool> {
-    let found = one(
-        svc.db,
-        "SELECT 1 AS yes FROM tasks t JOIN ( \
-           SELECT m.author, m.created_at FROM task_comments m \
-            WHERE m.task_id = ?1 AND m.kind = 'status' AND substr(m.content, instr(m.content, '→') + 1, 7) = 'backlog' \
-            ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) last \
-          WHERE t.id = ?1 AND (last.author = 'user' OR last.author LIKE 'agent:%') \
-            AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = t.blocked_by_task_id AND d.status = 'done' AND d.completed_at > last.created_at)",
-        &[&task_id],
-    )?;
-    Ok(found.is_some())
-}
-
 /// Why this card must not be moved: a written reason, or an agent on it.
 pub(super) fn stopped(svc: &TaskService, task_id: &str) -> Result<Option<&'static str>> {
     let Some(row) = get_task_row(svc, task_id)? else { return Ok(None) };
@@ -176,7 +160,7 @@ pub(super) fn stopped(svc: &TaskService, task_id: &str) -> Result<Option<&'stati
         || matches!(chip, Some("needs_input" | "failed" | "blocked"))
         || truthy(&row, "channel_topic_id")
         || deps::is_person(text(&row, "assigned_to").as_deref())
-        || (status == "backlog" && parked_by_hand(svc, task_id)?)
+        || (status == "backlog" && deps::parked_by_hand(svc, task_id)?)
     {
         return Ok(Some("person"));
     }
