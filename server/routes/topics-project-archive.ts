@@ -14,7 +14,14 @@ import { mutateAllUiState, unpinProjectFromUiState } from "./topics-ui-state";
 export const PROJECT_ARCHIVE_PREFIX = "project-archive:";
 
 type Broadcast = Parameters<typeof mutateAllUiState>[1];
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
+/** A `ui_state` value, as much of it as this file reads. */
+interface Stored extends Json {
+  nonChatPanes?: { id?: string }[];
+  openChatTopicIds?: string[];
+  activeChatTopicId?: string;
+  pinnedItems?: string[];
+}
 
 export interface UnpinContents { topicIds: readonly string[]; paneIds?: readonly string[] }
 
@@ -38,10 +45,10 @@ const noteKey = (projectPath: string) => `${PROJECT_ARCHIVE_PREFIX}${projectHash
 const recordKeysOf = (projectPath: string) =>
   new Set([projectPanesKey(projectPath), projectPanesKey(canonicalProjectPath(projectPath))]);
 
-function readValue(db: Database, key: string): any {
+function readValue<T = Stored>(db: Database, key: string): T | null {
   const row = db.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string } | null;
   try {
-    return row ? JSON.parse(row.value) : null;
+    return row ? (JSON.parse(row.value) as T) : null;
   } catch {
     return null;
   }
@@ -94,14 +101,14 @@ export function unpinArchivedProject(db: Database, broadcastToAll: Broadcast, pr
   const pins = takenPins(db, new Set([`project:${projectPath}`]));
   unpinProjectFromUiState(db, broadcastToAll, projectPath);
   if (!Object.keys(pins).length) return;
-  const older = readValue(db, noteKey(projectPath)) as ProjectArchiveNote | null;
+  const older = readValue<ProjectArchiveNote>(db, noteKey(projectPath));
   writeValue(db, noteKey(projectPath), {
     path: projectPath, root: projectPath, topicIds: [], records: {}, windows: {},
     ...older, pins: { ...older?.pins, ...pins },
   });
 }
 
-const holdsTabs = (record: any) => !!(record?.nonChatPanes?.length || record?.openChatTopicIds?.length);
+const holdsTabs = (record: Stored | null) => !!(record?.nonChatPanes?.length || record?.openChatTopicIds?.length);
 
 const union = <T>(first: readonly T[], then: readonly T[], id: (item: T) => unknown): T[] => {
   const seen = new Set(first.map(id));
@@ -123,7 +130,7 @@ export function noteProjectArchive(
   };
   for (const key of recordKeysOf(projectPath)) {
     const record = readValue(db, key);
-    if (!holdsTabs(record)) continue;
+    if (!record || !holdsTabs(record)) continue;
     const { nonChatPanes, openChatTopicIds, activeChatTopicId } = record;
     note.records[key] = { nonChatPanes, openChatTopicIds, activeChatTopicId };
   }
@@ -132,7 +139,7 @@ export function noteProjectArchive(
     if (window) note.windows[`topic-browser:${id}`] = window;
   }
   note.pins = takenPins(db, pinsToDrop(db, projectPath, closing.unpinContents));
-  const older = readValue(db, noteKey(projectPath)) as ProjectArchiveNote | null;
+  const older = readValue<ProjectArchiveNote>(db, noteKey(projectPath));
   if (older) {
     // A repeat that closes nothing keeps what only the first call was told.
     const closedSomething = note.topicIds.length || Object.keys(note.records).length;
@@ -205,16 +212,16 @@ export function restoreProjectArchive(
         const now = readValue(db, key) ?? {};
         write(key, {
           ...now,
-          nonChatPanes: union<Json>(record.nonChatPanes ?? [], now.nonChatPanes ?? [], (pane) => pane?.id),
-          openChatTopicIds: union<string>(record.openChatTopicIds ?? [], now.openChatTopicIds ?? [], (id) => id),
+          nonChatPanes: union((record as Stored).nonChatPanes ?? [], now.nonChatPanes ?? [], (pane) => pane?.id),
+          openChatTopicIds: union((record as Stored).openChatTopicIds ?? [], now.openChatTopicIds ?? [], (id) => id),
           ...(record.activeChatTopicId ? { activeChatTopicId: record.activeChatTopicId } : {}),
         });
       }
       for (const [key, window] of Object.entries(note.windows)) if (!readValue(db, key)) write(key, window);
       for (const [key, taken] of Object.entries(note.pins)) {
         const state = readValue(db, key);
-        if (!Array.isArray(state?.pinnedItems)) continue;
-        for (const [at, id] of taken) if (!state.pinnedItems.includes(id)) state.pinnedItems.splice(at, 0, id);
+        if (!state || !Array.isArray(state.pinnedItems)) continue;
+        for (const [at, id] of taken) if (!state.pinnedItems!.includes(id)) state.pinnedItems!.splice(at, 0, id);
         write(key, state);
       }
       db.run("DELETE FROM ui_state WHERE key = ?", [noteKey(note.path)]);
