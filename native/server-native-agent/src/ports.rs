@@ -690,6 +690,9 @@ pub trait SpendHost: Send + Sync {
     /// The shared project quota reading: `(points7d, weighted7d)` per project,
     /// `None` while there is none.
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>>;
+    /// Points of the week per dollar of list price in that reading
+    /// (`lastPointsPerUsd`), `None` while there is none or the week did not rise.
+    fn points_per_usd(&self) -> Option<f64>;
 }
 
 

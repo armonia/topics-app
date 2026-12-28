@@ -8,6 +8,11 @@
  *
  * The two talk on one WebSocket. A record is a JSON header line followed by the
  * payload. A frame for many windows is sent once, with the list of them.
+ *
+ * SECURITY: the identity of a socket is stamped when this process admits it, and
+ * the front says `open` only later, after the client has its 101. So the socket
+ * is in `deviceSockets` from the admission on: a revocation or a change of role
+ * in between must find it, as it finds a socket Bun upgraded itself.
  */
 import type { ServerWebSocket } from "bun";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -44,6 +49,12 @@ export interface ChannelSink {
 
 let channel: ChannelSink | null = null;
 const mirrors = new Map<string, MirrorSocket>();
+/** Admitted here, not yet opened by the front. */
+const admitted = new Map<string, MirrorSocket>();
+/** `ctx.deviceSockets`: the set a revocation walks. */
+let revocable = new Set<Socket>();
+/** An admission the front never opened nor gave back is forgotten after this. */
+const ADMISSION_TTL_MS = 60_000;
 /** Frames waiting for the end of the tick: equal ones in a row go out once. */
 let pending: Array<{ payload: string; compress: boolean; ids: string[] }> = [];
 
@@ -64,6 +75,9 @@ class MirrorSocket {
   readonly mirrored = true;
   readyState = 1;
   private toldGuest: boolean;
+  /** Closed before the front opened it: it is never greeted nor heard. */
+  refused: { code: number; reason: string } | null = null;
+  readonly admittedAt = Date.now();
 
   constructor(readonly data: WSData) {
     this.toldGuest = isGuestSocketData(data);
@@ -97,8 +111,26 @@ class MirrorSocket {
   close(code = 1000, reason = ""): void {
     if (this.readyState !== 1) return;
     this.readyState = 2;
-    record(["close", this.data.id, code, reason]);
+    // The front may not hold the socket yet: the close leaves with its `open`.
+    if (admitted.has(this.data.id)) this.refused = { code, reason };
+    else record(["close", this.data.id, code, reason]);
   }
+}
+
+/** Takes an admission out of the pending ones and out of the revocable set. */
+function forget(id: string): void {
+  const mirror = admitted.get(id);
+  if (!mirror) return;
+  admitted.delete(id);
+  revocable.delete(mirror as unknown as Socket);
+}
+
+/** Registers a socket in the same step that admits it. */
+function expectOpen(data: WSData): void {
+  const mirror = new MirrorSocket(data);
+  for (const [id, stale] of admitted) if (mirror.admittedAt - stale.admittedAt > ADMISSION_TTL_MS) forget(id);
+  admitted.set(data.id, mirror);
+  revocable.add(mirror as unknown as Socket);
 }
 
 export function isMirroredSocket(ws: object): boolean {
@@ -125,6 +157,7 @@ export function upgradeOrAdmit(...[req, pathname, server, identity, remote]: Par
   const capture = { upgrade: (_req: Request, options: { data: WSData }) => { data = options.data; return true; } };
   const refused = upgradeWebSocket(req, pathname, capture as never, identity, remote);
   if (refused !== undefined || !data) return refused;
+  expectOpen(data);
   return new Response(JSON.stringify(data), { headers: { "content-type": "application/json", [ADMIT_HEADER]: "admit" } });
 }
 
@@ -136,7 +169,8 @@ export function answerFrontHub(req: Request, askedByFront: boolean, server: { up
 }
 
 /** Wraps the socket handlers of the Bun server: records of the channel are handled here, the rest passes. */
-export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPublish) {
+export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPublish, deviceSockets: Set<Socket>) {
+  revocable = deviceSockets;
   let pieces: Buffer[] = [];
 
   function guarded(what: string, run: () => void): void {
@@ -151,12 +185,15 @@ export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPubl
   function drop(mirror: MirrorSocket, code: number, reason: string): void {
     mirrors.delete(mirror.data.id);
     mirror.readyState = 3;
+    // Never opened here: nothing to tear down.
+    if (mirror.refused) return;
     guarded("close", () => handlers.close(mirror as unknown as Socket, code, reason));
   }
 
   function dropAll(): void {
     pieces = [];
     pending = [];
+    for (const id of [...admitted.keys()]) forget(id);
     for (const mirror of [...mirrors.values()]) drop(mirror, 1006, "");
   }
 
@@ -166,8 +203,16 @@ export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPubl
     const payload = bytes.subarray(split + 1);
     const [kind, a, b, c] = header;
     if (kind === "open") {
-      const mirror = new MirrorSocket(JSON.parse(payload.toString()) as WSData);
-      mirrors.set(mirror.data.id, mirror);
+      const { id } = JSON.parse(payload.toString()) as WSData;
+      const mirror = admitted.get(id);
+      // Not admitted on this channel, or too long ago: its standing is unknown.
+      if (!mirror) return record(["close", id, 1012, "admission expired"]);
+      admitted.delete(id);
+      mirrors.set(id, mirror);
+      if (mirror.refused) {
+        revocable.delete(mirror as unknown as Socket);
+        return record(["close", id, mirror.refused.code, mirror.refused.reason]);
+      }
       handlers.open(mirror as unknown as Socket);
       return;
     }
@@ -180,8 +225,10 @@ export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPubl
       return;
     }
     const mirror = mirrors.get(a as string);
-    if (!mirror) return;
-    if (kind === "frame") handlers.message(mirror as unknown as Socket, payload.toString());
+    // The front gave up on an admission whose upgrade failed.
+    if (!mirror) return kind === "close" ? forget(a as string) : undefined;
+    // A frame already on its way when the socket was closed does nothing.
+    if (kind === "frame") { if (mirror.readyState === 1) handlers.message(mirror as unknown as Socket, payload.toString()); }
     else if (kind === "presence") mirror.data.presenceTopicIds = b as string[];
     else if (kind === "close") drop(mirror, b as number, c as string);
   }

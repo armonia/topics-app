@@ -190,6 +190,8 @@ bridged! {
 
         // node-run-brief.ts (with `languageOf`), node-run-stall.ts.
         fn node_run_description(project_id: &str, description: &Value, comments: &Value, bar: &Value) -> String;
+        /// `lastRoundAt`: when the card's current round opened.
+        fn last_round_at(comments: &[Value]) -> Option<String>;
         /// `{ watch, stalled }`.
         fn observe_run(watch: &Value, report: &Value, now_ms: i64, launched_at: Option<i64>) -> Value;
         /// `hasLatePersonComment` of node-late-comment.ts.

@@ -170,8 +170,12 @@ pub struct CronCliError {
 
 /// Who is asking a route (auth card) and what the providers know.
 pub trait ScheduleRouteHost: Send + Sync {
-    /// `isVerifiedPerson(req, db)`.
+    /// `isPersonForOwnSetting(req, db)`: the person, for what gives the agents nothing.
     fn verified_person(&self) -> bool;
+    /// `isVerifiedPerson(req, db)`: where the interface alone is not enough.
+    fn strictly_verified_person(&self) -> bool {
+        self.verified_person()
+    }
     /// From the app and not the person yet (`isPersonByInterface`): refused, so
     /// the app signs and sends it again.
     fn needs_key(&self) -> bool {
