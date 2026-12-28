@@ -111,6 +111,9 @@ const RUST_MOUNTS_DECLARED_ELSEWHERE = [
   // the person in the window that pressed Run; a guest and an agent are refused in the route.
   "POST /api/sessions/{sessionKey}/command-runs/{runId}/confirm",
   "POST /api/sessions/{sessionKey}/command-runs/{runId}/password",
+  // Placement triage, served by the Rust server only (`jobs/placement.rs`): the access
+  // gate alone (owner), and the handler turns a guest away.
+  "POST /api/boards/{projectId}/triage/run", "POST /api/boards/{projectId}/triage/{id}/{action}",
 ];
 
 /** What follows `from` up to the parenthesis that closes the call it is inside. */

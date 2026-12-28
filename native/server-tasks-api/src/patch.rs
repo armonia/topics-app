@@ -48,6 +48,7 @@ enum Kind {
     String,
     StringOrNull,
     RefOrNull,
+    RefList,
     Number,
     Boolean,
     BooleanOrNull,
@@ -88,6 +89,7 @@ const FIELDS: &[(&str, &str, Kind, bool)] = &[
     ("auto_merge_intent", "autoMergeIntent", Kind::AutoMergeIntent, false),
     ("stayLocalReason", "stayLocalReason", Kind::StringOrNull, false),
     ("blockedByTaskId", "blockedByTaskId", Kind::RefOrNull, true),
+    ("blockedByTaskIds", "blockedByTaskIds", Kind::RefList, true),
     ("reuseBlockerContext", "reuseBlockerContext", Kind::Boolean, false),
     ("planFirst", "planFirst", Kind::Boolean, false),
     ("requires", "requires", Kind::Requires, true),
@@ -174,6 +176,7 @@ impl Reader<'_> {
                 Value::String(s) => Ok(if s.is_empty() { Value::Null } else { raw.clone() }),
                 _ => expected("id (string) o null", raw),
             },
+            Kind::RefList => accept(raw, raw.as_array().is_some_and(|list| list.iter().all(Value::is_string)), "lista di id (string)"), // allow-italian
             Kind::Text => match raw.as_str() {
                 None => expected("string", raw),
                 Some(s) if js_trim(s).is_empty() => Err("il titolo non può essere vuoto".into()), // allow-italian

@@ -444,8 +444,12 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  * The Plan tables (migration 20261107200000), read from the migration file
  * itself so the test bench and production cannot drift.
  */
-export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql"]
+export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql", "20261227010000-plan-version-state.sql"]
   .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
+/** The Plan and the placement triage, whose triggers need the full `tasks` table. */
+export const PLAN_TRIAGE_DDL = `${PLAN_HIERARCHY_DDL}
+${["20261114120000-board-workflow-rules.sql", "20261226160000-task-blockers.sql", "20261227020000-task-triage.sql", "20261228000000-triage-life-signs.sql"]
+  .map((f) => readFileSync(join(import.meta.dir, "migrations", f), "utf8")).join("\n")}`;
 
 /** Who reported each fault card: every automated PATCH reads it. */
 export const FAULT_REPORTERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261226090000-task-fault-reporters.sql"), "utf8");
