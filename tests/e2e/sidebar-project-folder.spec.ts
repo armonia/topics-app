@@ -467,11 +467,9 @@ test.describe("Sidebar folders", () => {
       await makeFolder(page.request, "e2e-hidden-away", { items: [key(one!)] });
       await page.setViewportSize(size);
       await open(page);
-      // A phone starts with the drawer shut; on a desktop the column is shut by hand.
-      if (size.width > 768) {
-        await expect(folderBox(page, "e2e-hidden-away")).toBeInViewport();
-        await page.keyboard.press("Meta+b");
-      }
+      // Shut by hand: with nothing open, a phone starts on the column too.
+      await expect(folderBox(page, "e2e-hidden-away")).toBeInViewport();
+      await page.keyboard.press("Meta+b");
       await expect(folderBox(page, "e2e-hidden-away")).not.toBeInViewport();
       await page.keyboard.press("Meta+k");
       await page.getByPlaceholder("Scrivi, cerca, incolla").fill("e2e-hidden-away");
