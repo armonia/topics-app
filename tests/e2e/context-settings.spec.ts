@@ -410,6 +410,8 @@ test.describe("Context, Memory & Settings", () => {
     await level.getByTestId("notif-this-device").click();
     const device = page.getByTestId("notif-this-device-menu");
     await expect(device.getByTestId("push-status-headline")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(device).toHaveCount(0);
     await settingsPage.closeMenu();
 
     // In all cases, the appearance controls render correctly

@@ -72,7 +72,7 @@ test.describe("the page", () => {
       notifications: ["notices", "noticeTypes", "dockCount", "finishedSeen"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
-        "runtime", "checkpoints", "keepAwake", "commandLimit", "relaunch", "readable", "mediaCleanup",
+        "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
         "projectLimit", "subagentCaps", "consumption", "rotation",
         "worktrees", "diskFloor", "copiesPerProject", "idleBranch", "copiesFolder", "quarantineDays", "otherCopies",
         "rustBuild", "deletableFolders", "finishedPhrases",
@@ -80,7 +80,7 @@ test.describe("the page", () => {
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
     // They sit on the same pages, so the two presses hold for them too.
-    const CONDITIONAL = ["openAtLogin", "floatingSplits", "background", "reserveKeys", "brake", "archivedAccounts"];
+    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts"];
     expect([...Object.values(PAGES).flat(), ...CONDITIONAL].sort()).toEqual(SETTINGS.map((s) => s.id).sort());
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {

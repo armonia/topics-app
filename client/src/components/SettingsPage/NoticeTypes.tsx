@@ -70,7 +70,7 @@ export function NoticeTypes() {
                       onChange={(v) => void choose(type, { sound: soundPatch(v) })}
                     />
                     <Button
-                      size="compact" variant="outline" icon={Volume2} testId={`notice-listen-${type}`}
+                      size="compact" variant="outline" icon={Volume2} className="coarse:h-11" testId={`notice-listen-${type}`}
                       label={tr('settingsPage.noticeTypes.listenFor', { type: name })}
                       onClick={preference?.sound.on ? () => { playNoticeSound(preference.sound); } : false}
                     >
