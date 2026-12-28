@@ -1,6 +1,6 @@
 /**
  * The answer being written to a card stays with that card. Two cards in review
- * ask something: what is typed under «Altro» in the first is not in the second,
+ * ask something: what is typed in the free answer of the first is not in the second,
  * and is still in the first when the person goes back to it.
  *
  * The cards are opened from the board, without a reload: the draft key that all
