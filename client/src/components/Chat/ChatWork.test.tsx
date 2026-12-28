@@ -116,6 +116,13 @@ describe('the row of a chat', () => {
     openTurn();
     expect(draw(waiting([wait({ kind: 'pr' })])).byId('chat-work-row')?.props['data-empty']).toBe('');
   });
+  test('an hour it waits for is written as one, with the day when it is not today', () => {
+    const today = new Date();
+    today.setHours(18, 5, 0, 0);
+    expect(draw(waiting([wait({ kind: 'time', at: today.toISOString() })])).says()).toContain('Aspetta: 18:05');
+    const later = new Date(today.getTime() + 3 * 86_400_000);
+    expect(draw(waiting([wait({ kind: 'time', at: later.toISOString() })])).says()).toMatch(new RegExp(`Aspetta: ${later.getDate()} \\S+.*18:05`));
+  });
   test('no kind of wait prints a key or nothing', () => {
     for (const kind of CLOSE_WAIT_KINDS) {
       const said = draw(waiting([wait({ kind })])).says();

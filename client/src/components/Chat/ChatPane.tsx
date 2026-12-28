@@ -1119,12 +1119,12 @@ function ChatPaneComponent({
 
   /** What blocks THIS chat stays under its last message; everything else about its work is behind the one row over the composer. */
   const [deckEl, setDeckEl] = useState<HTMLDivElement | null>(null);
-  const questionInView = useWholeInView(deckEl, paneRootRef, inputAreaHeight);
+  const questionInView = useWholeInView(deckEl, paneRootRef, inputAreaHeight + 16);
   const questions = openQuestions.length + (deckAsk ? 1 : 0);
   const changes = useTopicChanges(topic.id, onWSMessage);
   const files = changes?.files.length ?? 0;
   const strips = isGlobalOrchestrator ? null : (
-    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 8 }}><QuestionsDeck
+    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
       questions={openQuestions}
       blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
       onAnswer={async (q, answer) => {
@@ -1324,6 +1324,7 @@ function ChatPaneComponent({
             topicId={topic.id}
             mode={work.layout.mode}
             hasContent={workContent || work.open}
+            inFlow={!!pendingPlan}
             counts={{
               agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, resuming: work.resuming, silentMs: work.silentMs,
               done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,

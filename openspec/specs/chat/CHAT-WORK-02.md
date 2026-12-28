@@ -11,8 +11,9 @@ che cosa si aspetta («Aspetta: PR #12», col link), se è finita («Finita», c
 - La riga NON SHALL ripetere il titolo dell'obiettivo. Col pannello aperto NON SHALL ripetere i
   conti che stanno lì accanto.
 - Senza niente da dire NON SHALL esserci una riga: né in corso, né un'attesa, né una domanda, né una
-  fine dichiarata. Il suo posto resta vuoto, così il testo sopra non si muove quando qualcosa
-  parte. Una chat che non ha detto se ha finito non è una notizia.
+  fine dichiarata. A riposo ne resta solo un respiro, al massimo 12 punti. Quando la riga entra
+  sale sopra l'aria in fondo alla chat, opaca: il campo e il testo che si sta leggendo NON SHALL
+  muoversi. Il tasto «torna in fondo» e la riga del turno le stanno sopra. Una chat che non ha detto se ha finito non è una notizia.
 - Il pannello SHALL aprirsi da lì solo se ha contenuto. Con contenuto e niente da dire si vede solo
   l'icona che lo apre.
 - Se la domanda è intera a schermo la riga NON SHALL ripeterla: dice che altro succede, o niente.

@@ -4,13 +4,14 @@
  * opens, a panel on the right of a wide chat or a sheet over a narrow one. It
  * opens by hand only: work that starts or ends never moves the text.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Archive, Bot, ChevronDown, ChevronUp, FileDiff, Hourglass, PanelRight, Play, Server, Target, X, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
 import { STATUS_ICON, STATUS_INK, type StatusTone } from '../../lib/statusVisual';
 import { Z_POPOVER } from '../../lib/popoverStyles';
+import { CHAT_ROW_RISE_PROPERTY } from '../../lib/selectionStyles';
 import { WORK_PANEL_WIDTH, type WorkLayout } from '../../lib/chatWorkLayout';
 import type { ChatWait } from '../../state/chatWaits';
 import { standingOf, type Standing, type StandingKind } from '../../state/chatStanding';
@@ -85,12 +86,33 @@ function sentence(tr: Tr, locale: string, standing: Standing, c: WorkCounts): { 
 }
 
 const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
-const PLACE = 'yields-to-keyboard mx-2 mb-1';
+/**
+ * The place the row always keeps: a breath, not a hole. The row stands on it and
+ * rises over the air the transcript ends with (`CHAT_BOTTOM_GUTTER_PX`), so it
+ * comes and goes without changing the block's height, which is what would move
+ * the text.
+ */
+const PLACE = 'yields-to-keyboard relative mx-2 h-2 coarse:h-3';
+/** Under a plan to approve there is no air to rise over: the row takes its height. */
+const IN_FLOW = 'yields-to-keyboard relative mx-2 mb-1 h-8 coarse:h-11';
 /** Something to open and nothing to say: the way in alone, with no row drawn around it. */
 const QUIET: { tone?: StatusTone; ground: string } = { ground: 'border-transparent' };
 
-export function ChatWorkRow({ topicId, counts, hasContent, open, mode, onToggle, onAnswer, onResume }: {
-  topicId: string; counts: WorkCounts; /** The panel has something in it. */ hasContent: boolean; open: boolean; mode: WorkLayout['mode']; onToggle: () => void; onAnswer: () => void; onResume: () => void;
+/** Tells what floats at the transcript's foot how far the row rises over its place, while it is drawn. */
+function useRowRise(drawn: boolean) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const chat = place.current?.closest<HTMLElement>('[data-chat-topic-id]');
+    const row = place.current?.firstElementChild;
+    if (!drawn || !chat || !row) return;
+    chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height))}px`);
+    return () => { chat.style.removeProperty(CHAT_ROW_RISE_PROPERTY); };
+  }, [drawn]);
+  return place;
+}
+
+export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open, mode, onToggle, onAnswer, onResume }: {
+  topicId: string; counts: WorkCounts; /** The panel has something in it. */ hasContent: boolean; /** Something else stands right over it. */ inFlow?: boolean; open: boolean; mode: WorkLayout['mode']; onToggle: () => void; onAnswer: () => void; onResume: () => void;
 }) {
   const tr = useT();
   const locale = useLocale();
@@ -111,14 +133,19 @@ export function ChatWorkRow({ topicId, counts, hasContent, open, mode, onToggle,
     ...(counts.steps ? [{ id: 'plan', icon: Target, text: tr('chat.work.of', { done: String(counts.done), total: String(counts.steps) }), name: tr('chat.work.steps') }] : []),
     ...(counts.files ? [{ id: 'files', icon: FileDiff, text: String(counts.files), name: tr('chat.work.files') }] : []),
   ];
-  // Its place is kept with nothing to say, so the text over it never moves; nothing is drawn there.
-  if (!said && !hasContent) return <div data-testid="chat-work-row" data-empty="" aria-hidden="true" className={`${PLACE} h-9 coarse:h-11`} />;
+  const drawn = !!said || hasContent;
+  const place = useRowRise(drawn);
+  // Nothing to say and nothing to open: nothing is drawn.
+  if (!drawn) return <div ref={place} data-testid="chat-work-row" data-empty="" aria-hidden="true" className={PLACE} />;
   const look = standing ? LOOK[standing.kind] : said ? LOOK.onItsOwn : QUIET;
   const Icon = look.tone && STATUS_ICON[look.tone];
   const Toggle = mode === 'panel' ? PanelRight : open ? ChevronDown : ChevronUp;
   const way = tr(open ? 'chat.work.hide' : 'chat.work.show');
   return (
-    <div data-testid="chat-work-row" data-standing={standing?.kind} data-stale={counts.silentMs > 0 || undefined} className={`${PLACE} flex h-9 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground}`}>
+    <div ref={place} data-testid="chat-work-place" className={inFlow ? IN_FLOW : PLACE}>
+    {/* Opaque: it stands over the last lines of whoever reads further up. */}
+    <div data-testid="chat-work-row" data-standing={standing?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 rounded-lg bg-surface ${said ? 'left-0' : ''}`}>
+    <div className={`flex h-8 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground}`}>
       {busy && standing?.kind !== 'needsYou'
         ? <span data-loader-state={counts.atWork ? 'working' : 'pending'} className="mr-1 flex shrink-0"><SparkLoader size={13} state={counts.atWork ? 'working' : 'pending'} /></span>
         : standing && Icon && look.tone && <Icon size={13} aria-hidden="true" className={`mr-1 shrink-0 ${STATUS_INK[look.tone]}`} />}
@@ -144,6 +171,8 @@ export function ChatWorkRow({ topicId, counts, hasContent, open, mode, onToggle,
           <span className="min-w-0 truncate">{tr('chat.closeHandoff', { name: state.handoff.name })}</span>
         </Button>
       )}
+    </div>
+    </div>
     </div>
   );
 }

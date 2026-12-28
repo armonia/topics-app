@@ -462,6 +462,10 @@ export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
 export const chatNoticeHeight = (above: boolean): string => above ? 'var(--mobile-transport-h, 0px)' : '0px';
 /** So far from the pane's foot, and above a notice when there is one. */
 export const aboveChatNotice = (foot: number | string): string => `calc(${typeof foot === 'number' ? `${foot}px` : foot} + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
+/** How far the chat's work row stands over its composer block, on the chat's own root: written by the row while it is drawn (`ChatWorkRow`). */
+export const CHAT_ROW_RISE_PROPERTY = '--chat-row-rise';
+/** As `aboveChatNotice`, and over the work row: for what floats at the foot of the transcript. The transcript's own foot does not count it, so the row comes and goes without moving the text. */
+export const aboveChatRow = (foot: number): string => aboveChatNotice(`${foot}px + var(${CHAT_ROW_RISE_PROPERTY}, 0px)`);
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
