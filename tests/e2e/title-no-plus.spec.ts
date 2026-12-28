@@ -10,6 +10,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
+import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 
@@ -32,6 +33,11 @@ for (const tabs of ["side", "top"] as const) {
       const browserId = `browser:no-plus-${tabs}-${Date.now()}`;
       const openedAt = Date.now();
       await page.routeWebSocket(/\/ws\/browser\//, () => {});
+      // A new chat left empty closes by itself when another tab comes in front.
+      const { topics } = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { id: string; sessionKey: string }> };
+      const sessionKey = Object.values(topics).find((t) => t.id === chat.id)?.sessionKey;
+      expect(sessionKey).toBeTruthy();
+      await seedMessage(request, { sessionKey: sessionKey!, role: "user", content: "hello" });
       await seedPaneStore(request, () => ({
         panes: {
           [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
