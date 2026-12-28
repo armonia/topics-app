@@ -33,20 +33,24 @@ for (const tabs of ["side", "top"] as const) {
       const browserId = `browser:no-plus-${tabs}-${Date.now()}`;
       const openedAt = Date.now();
       await page.routeWebSocket(/\/ws\/browser\//, () => {});
-      const seed = (front: string) => seedPaneStore(request, () => ({
+      await seedPaneStore(request, () => ({
         panes: {
           [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
           [browserId]: { id: browserId, type: "browser", url: "http://no-plus.test/page", openedAt },
         },
-        groups: { "group:default": { id: "group:default", paneIds: front === browserId ? [browserId, chat.id] : [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: front } },
+        groups: { "group:default": { id: "group:default", paneIds: [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: chat.id } },
         projects: {},
       }));
+      /** The column's row of one of the two: with the tabs on top it is in the strip. */
+      const door = (name: string) => tabs === "side"
+        ? page.locator('[role="treeitem"]').filter({ hasText: name }).first()
+        : page.locator('.pane-chrome-bar [role="tab"]').filter({ hasText: name }).first();
       const shot = (step: string) => page.screenshot({ path: info.outputPath(`${step}-${tabs}.png`), animations: "disabled" });
       try {
         await page.setViewportSize({ width: 1440, height: 900 });
-        for (const [kind, front] of [["browser", browserId], ["chat", chat.id]] as const) {
-          await seed(front);
-          await goToApp(page);
+        await goToApp(page);
+        for (const [kind, front, name] of [["browser", browserId, "no-plus.test"], ["chat", chat.id, chat.name]] as const) {
+          await door(name).click({ timeout: 20_000 });
           if (tabs === "top") {
             await expect.soft(visible(page, BAR_PLUS)).toHaveCount(1, { timeout: 20_000 });
           } else {
@@ -59,8 +63,7 @@ for (const tabs of ["side", "top"] as const) {
         if (tabs === "top") return;
 
         // Two cells, the browser on the right.
-        const row = page.locator('[role="treeitem"]').filter({ hasText: "no-plus.test" }).first();
-        await row.click({ button: "right" });
+        await door("no-plus.test").click({ button: "right" });
         await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
         await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
         await expect.soft(page.locator("[data-cell-lit]")).toHaveCount(2, { timeout: 10_000 });
