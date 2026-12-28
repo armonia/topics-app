@@ -320,6 +320,13 @@ impl<'a> Sweep<'a> {
         }))
     }
 
+    /// The row carries the machine's mark: its words are not a person's.
+    fn machine_row(&self, row_id: &str) -> Result<bool> {
+        let sql = format!("SELECT {} FROM messages WHERE id = ?", self.host.machine_row_sql());
+        let machine: Option<Option<i64>> = self.db.query_row(&sql, [row_id], |r| r.get(0)).optional()?;
+        Ok(machine.flatten().unwrap_or(0) != 0)
+    }
+
     /// The row answers the person's message: it stands under it, or under the
     /// cut answers the sweep already sent that message again for.
     pub fn answers_persons_message(&self, session_key: &str, row_id: &str) -> Result<bool> {
@@ -333,7 +340,10 @@ impl<'a> Sweep<'a> {
             if role == "user" {
                 return Ok(machine.unwrap_or(0) == 0 && !self.compaction_carried_out(session_key, &id)?);
             }
-            let resent = blocks_of(self.decode(&blocks)).unwrap_or(None).is_some_and(|b| b.iter().any(|b| b["kind"] == "ripreso"));
+            // A cut answer the sweep already sent the same message again for, or a notice under one.
+            let resent = blocks_of(self.decode(&blocks))
+                .unwrap_or(None)
+                .is_some_and(|b| b.iter().any(|b| b["kind"] == "ripreso") || (!b.is_empty() && b.iter().all(|b| b["kind"] == "background-notice")));
             if !resent {
                 break;
             }
@@ -785,7 +795,8 @@ fn find_candidates(sweeper: &ResumeSweeper, sweep: &Sweep, only: Option<&str>) -
             eprintln!("[ripresa] {session}: {who} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda");
         }
         let chain = sweep.next_resend(chain, blocks.as_deref(), row.timestamp_ms);
-        let resume_row = (!continuation).then_some(last_user_id);
+        // A machine's row (a wake, a nudge) is still copied: its readers look for the answer right under it.
+        let resume_row = (!continuation && !sweep.machine_row(&last_user_id)?).then_some(last_user_id);
         candidates.push(Candidate { session_key: session, message, row_id, blocks: row_blocks, chain, resume_row, fresh });
     }
     Ok(candidates)

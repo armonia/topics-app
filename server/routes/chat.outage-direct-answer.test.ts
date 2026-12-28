@@ -1097,8 +1097,8 @@ describe("a service row under the chain's last copy does not answer it", () => {
     }
     expect(resends).toEqual(COUNTED);
     expect(capNotice(sk)).toStartWith("⚠️ Ripresa automatica sospesa");
-    // Each resend wrote its copy, and nothing answered any of them.
-    expect(ctx.loadLocalMessages(sk).filter((m) => m.role === "user" && m.content === MESSAGE)).toHaveLength(1 + MAX_RESUME_ATTEMPTS);
+    // No resend wrote a copy: the person's message is one row, whatever the sweep does.
+    expect(ctx.loadLocalMessages(sk).filter((m) => m.role === "user" && m.content === MESSAGE)).toHaveLength(1);
   });
 
   /** The answer that hangs from the report is the copy's all the same: once whole, a wake cut after it starts its own count. */
