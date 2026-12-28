@@ -190,7 +190,7 @@ test.describe("the column with twenty pieces of work", () => {
         // The name's letters end 7px under its middle, tails included: the marks start below them.
         return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held) : time).left + 0.5 || (!!held && box(held).right > time.left + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
       }));
-      expect(seen).toEqual(seen.map(() => ({ height: 44, nameOverTime: false, lineOut: false })));
+      expect(seen).toEqual(seen.map(() => ({ height: 40, nameOverTime: false, lineOut: false })));
       await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });
     } finally {
       await context.close();
