@@ -59,6 +59,7 @@ def main():
     code, out = run(turns, [])
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
+    test_answer_from_the_joined_turn(now)
     test_background_registration_after_turn_closed(now)
     print("ok")
 
@@ -77,6 +78,22 @@ def build(schema, sql):
 
 def checks(db, now):
     return dict(reliability.delivery_last_day(db, now))
+
+
+def test_answer_from_the_joined_turn(now):
+    """A row answered by the turn its message had joined (`jc s` under that turn's id) is not left without an answer."""
+    at = now - 300_000
+    owner = json.dumps({"owner": True})
+    turns = [(1, "discord:c", "discord", "c", "t", "group", "rifai il sito", "done", now - 600_000, owner),
+             (2, "discord:c", "discord", "c", "t", "group", "è online?", "done", now - 400_000, owner)]
+    outbox = [(1, "discord", "c", "t", "invio:1", "sent", at, at)]
+    sql = [("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?,?,?,?)", turns),
+           ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox)]
+    code, out = run_db(build(SCHEMA, sql))
+    assert "risposta mancante al proprietario" in out, out
+    line = [("INSERT INTO log VALUES (?,?,?)", [(now - 100_000, "risposta_dal_turno_in_volo", f"turno:2 invio:1 {at}")])]
+    code, out = run_db(build(SCHEMA, sql + line))
+    assert "risposta mancante al proprietario" not in out, out
 
 
 def test_background_registration_after_turn_closed(now):
