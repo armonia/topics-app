@@ -1,0 +1,22 @@
+### Requirement: WORKTREE-23 — An archived chat takes its evidence folder with it
+
+Every chat SHALL have an evidence folder of its own, named in the context of the chat. A sub-agent SHALL be told the
+folder of the chat that launched it, and the chat of an open card the folder of the card. When a chat is archived the
+system SHALL remove its evidence folder, within a minute and without any timed job of its own, through the Trash.
+Files the chat showed or attached (in the text of a message, in the media of a message, in what a pane opened, in the
+pictures of a question, on a card) and prompt or text files SHALL be copied to the chat's attachments before the folder
+leaves, and the stored references rewritten. A file the agent only worked with SHALL leave with the folder. Folders
+that already exist elsewhere under the media folder SHALL NOT be touched.
+
+#### Scenario: What was shown survives the archive
+- **WHEN** a chat writes three files in its folder, shows one and is archived
+- **THEN** the folder SHALL be gone and the shown file SHALL still open
+- **AND** another open chat SHALL keep its own folder
+
+#### Scenario: Reopening is quiet
+- **WHEN** the archived chat is reopened
+- **THEN** no error SHALL appear and the chat SHALL be told the same folder
+
+#### Scenario: A sub-agent writes with its launcher
+- **WHEN** a chat launches a sub-agent
+- **THEN** the sub-agent SHALL be told the folder of that chat

@@ -261,8 +261,8 @@ pub fn cap_memory_index(content: &str, path: &str) -> String {
     )
 }
 
-pub fn browser_instruction_content() -> &'static str {
-    include_str!("browser_instruction.txt")
+pub fn browser_instruction_content(evidence_dir: &str) -> String {
+    include_str!("browser_instruction.txt").replace("{evidence_dir}", evidence_dir)
 }
 
 pub fn project_markers_content() -> &'static str {
@@ -369,7 +369,7 @@ fn push_blocks(
             blocks.push_toggled(&format!("file:{path}"), base_name(path), File, content).source_uri = Some(path.clone());
         }
         push_project_template(blocks, topic, ports, false);
-        blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content());
+        blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content(&ports.evidence_folder(&topic.id, &topic.session_key)));
         blocks.push("synthetic:project-markers", "Project create/open markers", Synthetic, project_markers_content());
         blocks.push_toggled("synthetic:topic-switch-directory", "Topic switching", Synthetic, topic_switch_content(topic));
         blocks.push("synthetic:output-language", "Output language", Synthetic, ports.language_directive());
