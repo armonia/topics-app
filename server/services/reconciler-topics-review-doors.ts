@@ -13,6 +13,7 @@ import { parseClaudeUsageLimit } from "../providers/claude/usage-limit";
 import { runGit } from "../lib/run-git";
 import { ensureScratchDir } from "./worktree-scratch";
 import type { Checkout } from "./reconciler-topics-reviewer";
+import { addDetachedWorktree } from "./worktree-add";
 
 const TEST_TIMEOUT_MS = 5 * 60_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
@@ -41,7 +42,7 @@ export async function openCheckout(repoPath: string, taskId: string, commit: str
   };
   await dispose(); // what a run cut by a restart left behind
   for (const [dir, ref] of [[dirs.delivery, commit], [dirs.base, base]] as const) {
-    const add = await git(["worktree", "add", "--detach", dir, ref]);
+    const add = await addDetachedWorktree((cwd, args) => runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.long }), repoPath, dir, ref);
     if (add.code !== 0) { await dispose(); return { why: `worktree add: ${add.stderr.trim().slice(0, 200)}` }; }
     // The client has packages of its own (React, Zustand): without them a sound client test is red.
     for (const rel of ["node_modules", join("client", "node_modules")]) {

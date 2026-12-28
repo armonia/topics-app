@@ -70,6 +70,8 @@ import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
 import { edgeStripHandlers } from './lib/scrollbarGrip';
+import { watchFingerGrips } from './lib/edgeGrip';
+import { EdgeGripMark } from './components/Layout/EdgeGripMark';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
@@ -214,6 +216,8 @@ function App() {
   // with nothing hidden/held. In FLOATING-SPLITS mode the expanded pad gets the same inter-card
   // gap (2×--float-gap = 4px) the floating sidebar card uses, matching the split-card gaps.
   const sidebarHandleInsets = useSidebarHandleInsets();
+  // A finger takes the edges from beside them, one listener for all of them.
+  useEffect(() => watchFingerGrips(), []);
 
   const FLOAT_SIDEBAR_GAP = 4; // px, keep in sync with index.css --float-gap (2px) ×2
   const expandedPad = sidebarWidth + (appSettings.floatingSplits ? FLOAT_SIDEBAR_GAP : 0);
@@ -977,11 +981,15 @@ function App() {
           The end is asked of the DOM (`identity-block`) and not written as a
           number: a fixed inset would be right today and wrong the first time a
           line is added down there, and it would be wrong in silence. */}
-      {!isMobile && !sidebarCollapsed && (
+      {/* With the column closed the edge is the left border of the screen, and only a finger has it: a
+          mouse keeps its button, and gets no line where one was turned down. */}
+      {!isMobile && (
         <div
-          className="edge-strip group fixed z-50 cursor-col-resize"
+          data-testid="column-grip"
+          data-column={sidebarCollapsed ? 'closed' : 'open'}
+          className={`edge-strip group fixed z-50 cursor-col-resize ${sidebarCollapsed ? 'not-pointer-coarse:hidden' : ''}`}
           // Half on the column's margin, half past its edge: 12px to grab, and no card under it.
-          style={{ left: sidebarWidth - ROW_INSET, width: 2 * ROW_INSET, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
+          style={{ left: sidebarCollapsed ? 0 : sidebarWidth - ROW_INSET, width: 2 * ROW_INSET, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
           {...edgeStripHandlers(handleSidebarResizeStart, handleSidebarDoubleClick)}
         >
           {/* No resting visuals, the sidebar's own shadow separates it from the
@@ -989,6 +997,7 @@ function App() {
               paints only on hover. */}
           <div className="absolute inset-0 group-hover:bg-primary/25" />
           <div className="absolute inset-y-0 right-1.25 w-0.75 group-hover:bg-primary" />
+          <EdgeGripMark axis="x" />
         </div>
       )}
 

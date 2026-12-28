@@ -1,5 +1,5 @@
 /**
- * The birth of a worktree for the manager.
+ * The birth of a worktree, for the manager and for the throwaway checkouts.
  *
  * It is written in Rust (`native/turn-host/src/worktree_add.rs`, the
  * `--worktree-add` command of the turn host): where the disk clones (APFS,
@@ -41,9 +41,12 @@ export async function worktreeBirthBinary(bin: string = turnHostBinary()): Promi
   return able ? bin : null;
 }
 
-/** `git worktree add <addArgs>` in `projectPath`, making the folder `absPath`. */
-export async function addWorktree(runGit: RunGit, projectPath: string, absPath: string, addArgs: string[]): Promise<void> {
-  const bin = await worktreeBirthBinary();
+/**
+ * `git worktree add <addArgs>` in `projectPath`, making the folder `absPath`.
+ * `birthBin: null` leaves it all to `runGit` (a caller that stands in for git).
+ */
+export async function addWorktree(runGit: RunGit, projectPath: string, absPath: string, addArgs: string[], birthBin?: string | null): Promise<void> {
+  const bin = birthBin === undefined ? await worktreeBirthBinary() : birthBin;
   if (!bin) return addWithGit(runGit, projectPath, absPath, addArgs);
   const proc = spawnBounded([bin, "--worktree-add", "--repo", projectPath, "--path", absPath, "--", ...addArgs], {
     cwd: projectPath,
@@ -56,6 +59,25 @@ export async function addWorktree(runGit: RunGit, projectPath: string, absPath: 
   const exitCode = (await proc.exited) ?? 124;
   if (exitCode !== 0) throw new WorktreeOperationError(`git worktree add failed (exit ${exitCode})`, stderr.trim(), exitCode);
   console.log(`[WorktreeManager] checkout { worktree: ${absPath}, report: ${stdout.trim().split("\n").pop()} }`);
+}
+
+/** A git that answers with an exit code instead of throwing. */
+export type CodeGit = (cwd: string, args: string[]) => Promise<{ code: number; stdout?: string; stderr?: string }>;
+
+/** `addWorktree` of a detached `ref`, for the callers of the throwaway checkouts: answers, never throws. */
+export async function addDetachedWorktree(git: CodeGit, repoPath: string, path: string, ref: string, birthBin?: string | null): Promise<{ code: number; stderr: string }> {
+  const runGit: RunGit = async (cwd, args) => {
+    const r = await git(cwd, args);
+    if (r.code !== 0) throw new WorktreeOperationError(`git ${args.join(" ")} failed`, r.stderr ?? "", r.code);
+    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  };
+  try {
+    await addWorktree(runGit, repoPath, path, ["--detach", path, ref], birthBin);
+    return { code: 0, stderr: "" };
+  } catch (err) {
+    const failed = err as Partial<WorktreeOperationError>;
+    return { code: failed.code || 1, stderr: failed.stderr || String(failed.message ?? err) };
+  }
 }
 
 /**
@@ -95,6 +117,8 @@ async function addWithGit(runGit: RunGit, projectPath: string, absPath: string, 
 async function gitCryptDir(runGit: RunGit, projectPath: string): Promise<string | null> {
   try {
     const { stdout } = await runGit(projectPath, ["rev-parse", "--git-common-dir"]);
+    // A git that only answers a code says nothing here: no guessing from the project folder.
+    if (!stdout.trim()) return null;
     const dir = join(resolve(projectPath, stdout.trim()), "git-crypt");
     return existsSync(dir) ? dir : null;
   } catch {

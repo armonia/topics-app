@@ -41,6 +41,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         userRowMarks({
           goalNudge: body.goalNudge, hookNudge: body.hookNudge, hookAsker: body.hookAsker, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           route: sender.route,
+          byPerson: sender.byPerson,
           cards: sender.cards,
           repeats: isRepeat(body, resumeAttempt) ? repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content) : undefined,
           // A resend that spent no attempt (a free probe while the API was down

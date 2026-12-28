@@ -10,6 +10,13 @@ import { createContext, useContext } from 'react';
 
 export const ChatTopicContext = createContext('');
 
+/**
+ * The project folder of the chat being drawn: the paths written in its messages
+ * are read from there (CHAT-USAB-19). `undefined` outside a chat pane, where a
+ * path stays plain text; `null` in a chat without a project.
+ */
+export const ChatRootContext = createContext<string | null | undefined>(undefined);
+
 export function useChatTopicId(): string {
   return useContext(ChatTopicContext);
 }

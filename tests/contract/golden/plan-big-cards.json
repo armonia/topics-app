@@ -337,7 +337,7 @@
    "agentMs": "number",
    "agentTokens": "number",
    "archived": "boolean",
-   "assignedTo": "null",
+   "assignedTo": "string",
    "assignedTopicId": "null",
    "autoMergeIntent": "string",
    "awaitingAnswer": "boolean",
@@ -626,6 +626,7 @@
           "total": 1
          },
          "status": "open",
+         "targetDate": null,
          "tasks": [
           {
            "id": "<uuid>",
@@ -657,6 +658,7 @@
           "total": 0
          },
          "status": "open",
+         "targetDate": null,
          "tasks": [],
          "title": "Search   everywhere"
         }

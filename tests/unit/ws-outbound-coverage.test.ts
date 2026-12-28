@@ -42,6 +42,9 @@ const DORMANT: Record<string, string> = {
   // avrà un motivo vero per dire "i numeri sono cambiati".
   "dashboard:updated": "ascoltato da useDashboard, emissione server assente",
   "topic:switch:complete": "gestito da usePanelLifecycle, emissione server assente",
+  // Sent by the Rust server (`system_around/jobs/placement.rs`); the listener
+  // comes with the screen of the proposals.
+  "triage:updated": "emesso solo dal server Rust, schermata in arrivo", // allow-italian: the reasons of this list are Italian
   // I sette `chat:*` / `provider:*` / `agent:status` che stavano qui sono stati
   // RIMOSSI dal registro il 30/07: nessuno li mandava e nessuno li ascoltava.
   // Un tipo dormiente è un contratto che qualcuno potrebbe ancora onorare; quelli

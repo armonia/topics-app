@@ -6,6 +6,7 @@ import { carriesAnswer, splitOpenQuestionAnswers } from '../../../shared/open-qu
 import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
+import { InlineCode, TextWithFileRefs } from './Chat/FileRefs';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
 import { Copy, Check, CheckCheck, Layers, ChevronRight, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
@@ -281,16 +282,21 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
 /**
  * Process React children to highlight @mentions in text nodes.
  */
+/** The bare file paths among the pieces of a sentence get their card (CHAT-USAB-19). */
+function withFileRefs(parts: (string | React.JSX.Element)[]): (string | React.JSX.Element)[] {
+  return parts.map((part, i) => (typeof part === 'string' && part.includes('/') ? <TextWithFileRefs key={`file-${i}`} text={part} /> : part));
+}
+
 function highlightMentionsInChildren(children: React.ReactNode): React.ReactNode {
   if (typeof children === 'string') {
-    const parts = highlightMentions(children);
+    const parts = withFileRefs(highlightMentions(children));
     if (parts.length === 1 && typeof parts[0] === 'string') return children;
     return <>{parts}</>;
   }
   if (Array.isArray(children)) {
     return children.map((child, i) => {
       if (typeof child === 'string') {
-        const parts = highlightMentions(child);
+        const parts = withFileRefs(highlightMentions(child));
         if (parts.length === 1 && typeof parts[0] === 'string') return child;
         return <span key={i}>{parts}</span>;
       }
@@ -341,7 +347,7 @@ export const markdownComponents: Components = {
   code: ({ children, className }) => {
     const isBlock = className?.includes('language-');
     if (isBlock) return <code className="text-prose">{children}</code>;
-    return <code className="bg-app-hover text-app-text-secondary px-1 py-0.5 rounded text-prose font-mono">{children}</code>;
+    return <InlineCode>{children}</InlineCode>;
   },
   table: ({ children }) => (
     <div className="overflow-x-auto my-2">
@@ -855,6 +861,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       // what happened inside the turn, and the one that draws them is
       // `MessageBubble` (one compact system line instead of a bubble).
       if (b.kind === 'goal-nudge' || b.kind === 'goal-stop') continue;
+      // Nor the card's line: `MessageBubble` draws it.
+      if (b.kind === 'card-born') continue;
       // Nor the mark of a turn a `turn-end` hook asked for: same reason.
       if (b.kind === 'hook-nudge') continue;
       // Nor the line about the background work: `MessageBubble` draws it.

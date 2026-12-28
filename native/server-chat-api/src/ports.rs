@@ -496,6 +496,8 @@ pub trait TopicsPorts: Send + Sync {
     // Closing a chat.
     fn drop_turn_checkpoints(&self, project: &str, session_key: &str);
     fn stop_topic_processes(&self, topic_id: &str);
+    /// `stopChatProcesses`: what the chat's commands left running.
+    fn stop_session_processes(&self, session_key: &str);
     fn park_topic_session(&self, session_key: &str);
     fn record_retirement(&self, topic_id: &str, at: &str, why: &str);
     fn clear_retirement(&self, topic_id: &str);

@@ -256,7 +256,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     let continuation = ["goalNudge", "hookNudge", "processExit", "subagentResults", "cardOutcome"].iter().any(|k| js::truthy(&body[*k])) || resume_attempt != 0;
     let sent_by_person = !sent_by_agent && !is_woken && !is_reattach && (!dispatched || person_dispatch) && !continuation && !port.is_machine_body(&body);
     let channel = sender.as_ref().filter(|s| sender_trusted && s["owner"] != Value::Bool(true));
-    let message_sender = port.sender_of_request(&session_key, req.declared_sender.as_ref(), sent_by_agent, channel);
+    let mut message_sender = port.sender_of_request(&session_key, req.declared_sender.as_ref(), sent_by_agent, channel);
+    if person_dispatch && !sent_by_agent {
+        message_sender["byPerson"] = true.into();
+    }
 
     let Some(list) = messages.as_array().filter(|a| !a.is_empty() || adotta) else {
         return refuse(Answer::json(400, json!({ "error": "messages array required" })));
@@ -376,6 +379,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                 let steer = SteerRequest {
                     key: idempotency_key.clone(), slot: slot.clone(), dispatched, dispatched_for: dispatched_for.clone(),
                     live_message_id: live_message.clone(), sent_by_agent, route: message_sender.get("route").cloned(),
+                    by_person: message_sender["byPerson"] == true,
                 };
                 if let Some(answer) = steer_into_running_turn(port, state, req, &body, &session_key, steer) {
                     register_recall(&session_key);
@@ -391,7 +395,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                     meta: SteerMeta {
                         key: idempotency_key.clone(), dispatched, dispatched_for: dispatched_for.clone(),
                         author: req.author(port), into: None,
-                        replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal()),
+                        replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal(), message_sender["byPerson"] == true),
                         route: message_sender.get("route").cloned(),
                     },
                 };
