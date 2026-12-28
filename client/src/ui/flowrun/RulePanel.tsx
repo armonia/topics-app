@@ -123,7 +123,7 @@ export function RulePanel({ copy, view, handlers, editable, deniedTitle }: {
                 key={it}
                 type="button"
                 onClick={() => handlers.onOpenTableItem(it)}
-                className="inline-flex h-6 items-center rounded-md bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:bg-white/10"
+                className="inline-flex h-6 items-center rounded-md bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.08] dark:bg-white/10"
               >
                 {it}
               </button>

@@ -7,7 +7,6 @@ import { Checkbox, Select, TextField, Toggle } from '../primitives/Field';
 import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
 import { ProgressBar } from '../primitives/Progress';
 import { Table, type TableRowModel } from '../primitives/Table';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { Action } from '../types';
 import type { FieldFormModel, FieldRowModel, RuleTestModel } from './model';
@@ -63,7 +62,7 @@ export function FieldsTable({ rows, selectedId, onSelect, copy, onAdd }: {
         onClick={onAdd || undefined}
         disabled={onAdd === false}
         data-tip={onAdd === false ? t.addDenied : undefined}
-        className={clsx('inline-flex items-center gap-1 text-compact font-semibold text-primary disabled:cursor-default disabled:opacity-45 dark:text-primary-dark', FOCUS_RING)}
+        className={clsx('inline-flex items-center gap-1 text-compact font-semibold text-primary disabled:cursor-default disabled:opacity-45 dark:text-primary-dark')}
       >
         <Plus size={13} aria-hidden="true" />{t.addField}
       </button>
@@ -154,7 +153,7 @@ export function FieldInspector({ form, test, copy, canEdit, deniedTitle, onChang
                       type="button"
                       onClick={() => onOpenFailure(f.id)}
                       disabled={!f.canOpen}
-                      className={clsx('flex w-full flex-col gap-0.5 rounded-lg border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2 text-left transition-colors enabled:hover:bg-rose-500/10', FOCUS_RING)}
+                      className={clsx('flex w-full flex-col gap-0.5 rounded-lg border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2 text-left transition-colors enabled:hover:bg-rose-500/10')}
                     >
                       <span className="text-prose font-medium text-app-text">{f.title}</span>
                       <span className="text-compact text-app-text-secondary">{f.why}</span>

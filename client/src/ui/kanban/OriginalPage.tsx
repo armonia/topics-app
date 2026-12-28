@@ -2,7 +2,6 @@ import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import type { CrumbModel } from '../types';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { OriginalModel, QuoteMarkModel } from './model';
 import { OriginalSheet } from './OriginalSheet';
 import { ORIGINAL_ICON } from './glyphs';
@@ -61,7 +60,6 @@ export function OriginalPage({ back, crumbs, original, marks, active, onMark, va
                 className={clsx(
                   'flex min-w-0 shrink-0 flex-col rounded-md border px-2.5 py-1.5 text-left transition-colors',
                   on ? 'border-amber-500/70 bg-amber-500/10' : 'border-app-border bg-surface hover:bg-app-hover',
-                  FOCUS_RING,
                 )}
               >
                 <span className="flex items-center gap-2 text-mini text-app-text-tertiary">
@@ -92,7 +90,6 @@ export function OriginalPage({ back, crumbs, original, marks, active, onMark, va
                   className={clsx(
                     'inline-flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2 text-left text-compact transition-colors',
                     x.current ? 'bg-primary/10 font-medium text-primary dark:text-primary-dark' : 'text-app-text-secondary hover:bg-app-hover hover:text-app-text',
-                    FOCUS_RING,
                   )}
                 >
                   <XIcon size={14} className="shrink-0" aria-hidden="true" />

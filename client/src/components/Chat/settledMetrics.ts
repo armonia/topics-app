@@ -34,10 +34,9 @@ import { useHoverReveal } from '../../hooks/useHoverReveal';
  * di modulo non si accorge del puntatore che va e viene — una Magic Keyboard
  * tolta da un iPad non manda nessun `resize`. Adesso è un hook, quindi risponde.
  *
- * I due gruppi sono distinti — `/tool` per la riga, `/toolgroup` per il
- * riepilogo — perché con un nome solo il mouse su una riga interna
- * accenderebbe anche i numeri del riepilogo sopra.
+ * La riga e il riepilogo del gruppo hanno ciascuno il proprio `group/fold`: stanno accanto, mai uno dentro
+ * l'altro, quindi il mouse su una riga non accende i numeri del riepilogo.
  */
-export function useSettledMetricClass(scope: 'tool' | 'toolgroup' = 'tool'): string {
-  return useHoverReveal(scope, { touch: 'shown' });
+export function useSettledMetricClass(): string {
+  return useHoverReveal('fold', { touch: 'shown' });
 }

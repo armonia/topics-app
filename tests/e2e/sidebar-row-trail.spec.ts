@@ -20,7 +20,7 @@ for (const view of [
   { name: "375", width: 375, height: 812, touch: false },
   { name: "375 touch", width: 375, height: 812, touch: true },
 ]) {
-  test(`a row's time rides the title line, not the middle of the block (${view.name})`, async ({ browser, request }) => {
+  test(`the end of a row is on the middle of the row, with one line of text or two (${view.name})`, async ({ browser, request }) => {
     await openBaselineChats(request);
     // One chat with a preview line (two lines) beside the ones with none.
     const two = await createTopic(request, "Preventivo cucina");
@@ -30,21 +30,21 @@ for (const view of [
     try {
       await seedTopicIntoSidebar(request, two.id);
       await goToApp(page);
-      await expect(page.locator(`[data-order-id="${two.id}"] .row-tail`)).toBeVisible();
+      await expect(page.locator(`[data-order-id="${two.id}"] .row-end`)).toBeVisible();
       await expect(async () => {
-        const offsets = await page.locator(".row-card .row-tail").evaluateAll((trails) =>
-          trails
-            .filter((t) => t.getBoundingClientRect().height > 0 && t.parentElement!.querySelector('[data-row-name="chat"]'))
+        const offsets = await page.locator(".row-card .row-end").evaluateAll((ends) =>
+          ends
+            .filter((t) => t.getBoundingClientRect().height > 0 && t.closest(".row-card")!.querySelector('[data-row-name="chat"]'))
             .map((t) => {
-              const name = t.parentElement!.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
-              const trail = t.getBoundingClientRect();
-              return Math.abs(trail.top + trail.height / 2 - (name.top + name.height / 2));
+              const row = t.closest(".row-card")!.getBoundingClientRect();
+              const end = t.getBoundingClientRect();
+              return Math.abs(end.top + end.height / 2 - (row.top + row.height / 2));
             }),
         );
         expect(offsets.length).toBeGreaterThan(1);
-        expect(Math.max(...offsets), JSON.stringify(offsets)).toBeLessThanOrEqual(1);
+        expect(Math.max(...offsets), JSON.stringify(offsets)).toBeLessThan(0.6);
       }).toPass({ timeout: 10_000 });
-      await page.screenshot({ path: test.info().outputPath("time-on-the-title-line.png") });
+      await page.screenshot({ path: test.info().outputPath("end-on-the-middle.png") });
     } finally {
       await context.close();
       await deleteTopic(request, two.id);
@@ -52,7 +52,7 @@ for (const view of [
   });
 }
 
-test("the arrow of a waiting parent takes the ink of its name, light and dark", async ({ page, request }) => {
+test("a waiting parent says it at its end, and its arrow is an arrow like the others, light and dark", async ({ page, request }) => {
   const parent = await createTopic(request, "Viaggio d'estate");
   const child = await createTopic(request, "Prenotare i voli");
   try {
@@ -71,10 +71,10 @@ test("the arrow of a waiting parent takes the ink of its name, light and dark", 
       // Staged at each try: the real server knows of no wait and takes a staged one back.
       await expect(async () => {
         for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
-        await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you", { timeout: 1_000 });
-        await expect(arrow).toHaveAttribute("data-needs-you", "true", { timeout: 1_000 });
-        const name = await row(parent.name).locator("[data-row-name]").evaluate(ink);
-        expect(await arrow.evaluate(ink), `${theme}: the arrow wears the wait tint on a row filled with it`).toBe(name);
+        await expect(row(parent.name)).toHaveAttribute("data-row-state", "needs-you", { timeout: 1_000 });
+        await expect(row(parent.name).locator(".row-end")).toHaveAttribute("data-fill", "needs-you", { timeout: 1_000 });
+        const quiet = await page.evaluate(() => { const el = document.createElement("span"); el.style.color = "var(--text-secondary)"; document.querySelector('.row-end[data-fill="needs-you"]')!.closest(".row-card")!.append(el); const c = getComputedStyle(el).color; el.remove(); return c; });
+        expect(await arrow.evaluate(ink), `${theme}: the state is at the end of the row, never in its arrow`).toBe(quiet);
         await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
       }).toPass({ timeout: 15_000 });
     }

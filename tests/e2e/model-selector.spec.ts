@@ -18,6 +18,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
+import { clickModel, expectModelDoorFocused, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -89,7 +90,7 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
   const picker = page.getByTestId("session-profile-pill");
-  await picker.waitFor({ state: "visible", timeout: 10_000 });
+  await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
   return picker;
 }
 
@@ -101,7 +102,7 @@ test.describe("desktop, 1280 × 900", () => {
 
   test("Opus and GPT in one view, the search, the keyboard and the band", async ({ page, request }) => {
     const picker = await openChat(page, request);
-    await picker.click();
+    await clickModel(page);
     // MSEL-02: no intermediate level, every company in one vertical list.
     await expect(panel(page)).toHaveAttribute("data-layout", "list");
     await expect(modelRow(page, "claude-opus-5-5")).toBeVisible();
@@ -119,7 +120,7 @@ test.describe("desktop, 1280 × 900", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.keyboard.press("Escape");
     // MSEL-08: Esc gives the focus back to the trigger.
-    await expect(picker).toBeFocused();
+    await expectModelDoorFocused(page);
 
     // ⌘⇧M from the composer opens; ↓ walks from Opus to GPT; Enter picks.
     await page.locator('[role="main"] textarea').first().click();
@@ -149,10 +150,10 @@ test.describe("desktop, 1280 × 900", () => {
     await page.keyboard.press("Enter");
     await expect(panel(page)).toHaveCount(0);
     await expect(picker).toHaveAttribute("data-model", "gpt-6.1-sol");
-    await expect(picker).toBeFocused();
+    await expectModelDoorFocused(page);
     // MSEL-07: GPT goes direct, said in the band; the chip has no route mark.
     await expect(picker.getByTestId("model-route-mark")).toHaveCount(0);
-    await picker.click();
+    await clickModel(page);
     // The band is at the foot of the panel, with the profile sections.
     await unfoldProfile(page);
     const band = page.getByTestId("model-selector-routing");
@@ -164,7 +165,7 @@ test.describe("desktop, 1280 × 900", () => {
     // On the label: the middle of a narrow row is the 1M switch, a sibling.
     await modelRow(page, "claude-opus-5-5").click({ position: { x: 12, y: 10 } });
     await expect(picker.getByTestId("model-route-mark")).toBeVisible();
-    await picker.click();
+    await clickModel(page);
     await unfoldProfile(page);
     await expect(band).toHaveAttribute("data-route", "topics");
     await page.keyboard.press("Escape");
@@ -174,7 +175,7 @@ test.describe("desktop, 1280 × 900", () => {
   // Meta and Qwen, sections of the one vertical list after the three fixed ones.
   test("five companies in a 900px window: inside the viewport, the list scrolls under a fixed band and search", async ({ page, request }) => {
     const picker = await openChat(page, request);
-    await picker.click();
+    await clickModel(page);
     const box = await panel(page).boundingBox();
     expect(box).not.toBeNull();
     expect(box!.y).toBeGreaterThanOrEqual(0);
@@ -246,7 +247,7 @@ test.describe("phone, 390 × 844", () => {
 
   test("a sheet from the bottom, 44px rows, no focus in the search, the line readable", async ({ page, request }) => {
     const picker = await openChat(page, request);
-    await picker.click();
+    await clickModel(page);
     await expect(panel(page)).toHaveAttribute("data-layout", "list");
     const sheet = page.getByTestId("session-profile-panel");
     const box = await sheet.boundingBox();

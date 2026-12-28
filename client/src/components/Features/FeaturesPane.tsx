@@ -33,6 +33,7 @@ import { useHubEverRead } from '../../state/hubLive';
 import { DataFreshness } from '../Shared/DataFreshness';
 import { LoadingState } from '../../ui/primitives/States';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 addCatalogue('it', FEATURES_IT);
 addCatalogue('en', FEATURES_EN);
@@ -127,7 +128,7 @@ export function FeaturesPane() {
                   </button>
                 ))}
               </div>
-              <label className="ml-auto inline-flex h-6.5 w-50 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:h-9 @max-2xl:w-full">
+              <label className="focus-box ml-auto inline-flex h-6.5 w-50 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:h-9 @max-2xl:w-full">
                 <Search size={13} aria-hidden="true" />
                 <input
                   value={query}
@@ -135,7 +136,7 @@ export function FeaturesPane() {
                   placeholder={tr('feat.search')}
                   aria-label={tr('feat.search')}
                   data-testid="features-search"
-                  className="min-w-0 flex-1 bg-transparent text-mini text-app-text outline-none placeholder:text-app-text-muted @max-2xl:text-compact"
+                  className="min-w-0 flex-1 bg-transparent text-mini text-app-text placeholder:text-app-text-muted @max-2xl:text-compact"
                 />
               </label>
             </div>
@@ -280,7 +281,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
     <div {...leafMenu.target} data-testid="features-leaf" data-leaf={leaf.id} data-behind={leaf.behind} className="border-t border-app-border-subtle first:border-t-0">
       {leafMenu.menu}
       <button type="button" aria-expanded={open} onClick={onToggle} className={`flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-app-hover @max-2xl:flex-wrap @max-2xl:py-2.5 ${open ? 'bg-primary/[0.06]' : ''}`}>
-        {open ? <ChevronDown size={13} className="flex-none text-app-text-muted" aria-hidden="true" /> : <ChevronRight size={13} className="flex-none text-app-text-muted" aria-hidden="true" />}
+        <FoldArrow open={open} className="text-app-text-muted" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-compact text-app-text">{leaf.name}</span>

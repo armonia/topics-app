@@ -6,7 +6,6 @@ import { Chip, Count } from '../primitives/Chip';
 import { EmptyState } from '../primitives/EmptyState';
 import { SectionLabel } from '../primitives/Panel';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CallRowModel, IncomingCallModel } from './model';
 
 function Row({ row, onSelect }: { row: CallRowModel; onSelect: (id: string) => void }) {
@@ -16,7 +15,7 @@ function Row({ row, onSelect }: { row: CallRowModel; onSelect: (id: string) => v
         type="button"
         aria-current={row.selected || undefined}
         onClick={() => onSelect(row.id)}
-        className={clsx('block w-full cursor-pointer px-4 py-3 text-left focus-visible:ring-inset', FOCUS_RING)}
+        className={clsx('block w-full cursor-pointer px-4 py-3 text-left')}
       >
         <div className="flex items-start gap-3">
           <span className="min-w-0 flex-1 text-prose font-semibold leading-5 text-app-text">{row.title}</span>
@@ -61,7 +60,6 @@ export function CallCenterScreen({ incoming, onSelectIncoming, queue, recent, on
                   'flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors',
                   incoming.status === 'ringing' ? 'border-amber-500/50 bg-amber-500/10' : 'border-app-border bg-surface hover:bg-app-hover',
                   incoming.selected && 'ring-2 ring-primary/60',
-                  FOCUS_RING,
                 )}
               >
                 <span className={clsx('inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full', incoming.status === 'ringing' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300')}>

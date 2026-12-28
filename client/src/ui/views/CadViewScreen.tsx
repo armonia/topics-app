@@ -10,7 +10,6 @@ import { KeyValue, PanelHeading, PanelSection, SidePanel } from '../primitives/P
 import { Popover } from '../primitives/Popover';
 import { TONE_CHIP } from '../tone';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { CadSheet, type CadTool } from './CadSheet';
 import type { CadMeasureModel, CadNoteModel, CadPoint, CadRuleModel, CadSheetModel, MapDecisionModel } from './model';
 
@@ -19,7 +18,7 @@ const FLOAT = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-whi
 /** A tool button of the drawing's toolbar; `aria-pressed` says whether it is the tool in hand. */
 function ToolButton({ pressed, onClick, icon: Icon, children }: { pressed: boolean; onClick: () => void; icon: typeof Ruler; children: string }) {
   return (
-    <button type="button" aria-pressed={pressed} onClick={onClick} className={clsx(FLOAT, FOCUS_RING, pressed && 'border-sky-400/60 bg-sky-500/25 text-white')}>
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={clsx(FLOAT, pressed && 'border-sky-400/60 bg-sky-500/25 text-white')}>
       <Icon size={13} aria-hidden="true" />
       {children}
     </button>
@@ -89,7 +88,7 @@ export function CadViewScreen({
       <CadSheet sheet={sheet} hidden={hiddenLayers} tool={tool} measures={measures} pending={pending} notes={notes} onPoint={onPoint} label={c.drawingLabel} />
       <div className="absolute left-3 top-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1.5">
         <span className="relative">
-          <button type="button" aria-expanded={layersOpen} onClick={() => setLayersOpen(true)} className={clsx(FLOAT, FOCUS_RING)}>
+          <button type="button" aria-expanded={layersOpen} onClick={() => setLayersOpen(true)} className={clsx(FLOAT)}>
             <Layers size={13} aria-hidden="true" />
             {c.layers(sheet.layers.length - hiddenLayers.length, sheet.layers.length)}
           </button>
@@ -108,7 +107,7 @@ export function CadViewScreen({
         <span className={clsx(FLOAT, 'cursor-default border-amber-500/40 bg-[#3a2a12] text-[#f0b35a] hover:bg-[#3a2a12]')}>{c.exampleMeasures}</span>
         <button
           type="button" aria-pressed={quotesOn} onClick={() => onToggleLayer('quote')}
-          className={clsx(FLOAT, FOCUS_RING)}
+          className={clsx(FLOAT)}
         >
           {c.quotes}
           {quotesOn && <Check size={12} aria-hidden="true" />}
@@ -189,7 +188,7 @@ export function CadViewScreen({
             label={o.label}
             hint={o.note}
             value={(
-              <button type="button" onClick={() => onOpenOriginal?.(o.id)} className={clsx('inline-flex h-5 items-center gap-1 rounded px-1.5 text-mini leading-4 hover:bg-sky-500/20', TONE_CHIP.blue, FOCUS_RING)}>
+              <button type="button" onClick={() => onOpenOriginal?.(o.id)} className={clsx('inline-flex h-5 items-center gap-1 rounded px-1.5 text-mini leading-4 hover:bg-sky-500/20', TONE_CHIP.blue)}>
                 <FileText size={12} aria-hidden="true" />
                 {copy.common.open}
               </button>

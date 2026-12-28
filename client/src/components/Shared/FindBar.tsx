@@ -54,7 +54,7 @@ export function FindBar({ paneId, floating = false }: {
   const unavailableKey = finder?.unavailableKey;
   const canReplace = !!finder?.replace && !unavailableKey;
   const btn = 'w-6 h-6 coarse:w-11 coarse:h-11 flex items-center justify-center rounded text-app-text-muted hover:text-app-text hover:bg-app-hover transition-colors flex-shrink-0 disabled:opacity-40 disabled:pointer-events-none';
-  const field = 'flex-1 min-w-0 h-6 px-2 text-compact rounded bg-surface border border-app-border text-app-text placeholder:text-app-text-faint focus:outline-none focus:border-primary disabled:opacity-60';
+  const field = 'flex-1 min-w-0 h-6 px-2 text-compact rounded bg-surface border border-app-border text-app-text placeholder:text-app-text-faint disabled:opacity-60';
   const textBtn = 'h-6 px-2 rounded text-mini text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors flex-shrink-0 disabled:opacity-40 disabled:pointer-events-none';
 
   return (

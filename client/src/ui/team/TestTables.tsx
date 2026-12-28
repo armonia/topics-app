@@ -6,7 +6,6 @@ import { Table } from '../primitives/Table';
 import { Tabs } from '../primitives/Tabs';
 import { EmptyState } from '../primitives/EmptyState';
 import { Button } from '../primitives/Button';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CaseFilter, CaseOutcomeKind, CriterionRowModel, DiffRowModel, FlowTestModel, HistoryRowModel, TestCaseRowModel } from './model';
 import { RowMenu, SectionHead, StateChip, TitleButton } from './parts';
 
@@ -72,7 +71,7 @@ export function CasesTable({ cases, copy, onFilter, onBackToLast }: {
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-sky-500/10 px-3 py-2 text-prose text-sky-800 dark:text-sky-300">
           <History size={14} aria-hidden="true" />
           <span>{cases.older}</span>
-          <button type="button" onClick={onBackToLast} className={clsx('ml-auto rounded font-medium underline underline-offset-2', FOCUS_RING)}>{c.backToLast}</button>
+          <button type="button" onClick={onBackToLast} className={clsx('ml-auto rounded font-medium underline underline-offset-2')}>{c.backToLast}</button>
         </div>
       )}
       <Tabs<CaseFilter>
@@ -189,7 +188,7 @@ export function HistoryList({ rows, copy }: { rows: HistoryRowModel[]; copy: UiC
                 type="button"
                 onClick={r.onSelect}
                 aria-current={r.selected ? 'true' : undefined}
-                className={clsx('flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors', FOCUS_RING, r.selected ? 'bg-sky-500/[0.08]' : 'hover:bg-app-hover')}
+                className={clsx('flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors', r.selected ? 'bg-sky-500/[0.08]' : 'hover:bg-app-hover')}
               >
                 {r.ok ? (
                   <CircleCheck size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />

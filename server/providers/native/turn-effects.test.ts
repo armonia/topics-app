@@ -4,6 +4,7 @@
  *
  * @covers CCLI-04
  */
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, afterEach } from "bun:test";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
 import { clearPlanUsage, clearProviderHold, holdForApiDown, planUsage, providerHold, recordPlanUsage, setProviderHold } from "../../lib/provider-hold";
@@ -73,8 +74,8 @@ describe("server side", () => {
     fx.apply({ e: "cmd_start", pid: 4242, command: "bun test", at: 1 });
     expect(listNativeCommands().map((c) => [c.sessionKey, c.pid, c.command])).toEqual([["topic:fx4", 4242, "bun test"]]);
     nativeCommandByPid(4242)?.onFreeze();
-    nativeCommandByPid(4242)?.onThaw(1500);
-    expect(sent).toEqual([{ t: "freeze", pid: 4242 }, { t: "thaw", pid: 4242, frozenMs: 1500 }]);
+    nativeCommandByPid(4242)?.onThaw(1500, "cpu");
+    expect(sent).toEqual([{ t: "freeze", pid: 4242 }, { t: "thaw", pid: 4242, frozenMs: 1500, why: freezeWhy("cpu") }]);
     fx.apply({ e: "cmd_end", pid: 4242 });
     expect(listNativeCommands()).toEqual([]);
   });

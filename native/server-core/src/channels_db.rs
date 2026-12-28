@@ -16,14 +16,27 @@ const READ: OpenFlags = OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE
 
 /// `pathToFileURL(path).href`, for an absolute path.
 fn file_url(path: &Path) -> String {
+    encoded(path.as_os_str().as_encoded_bytes(), cfg!(windows))
+}
+
+fn encoded(mut path: &[u8], windows: bool) -> String {
     let mut url = String::from("file://");
-    if cfg!(windows) {
-        url.push('/');
+    if windows {
+        // The verbatim form `canonicalize` gives: SQLite opens no address with a `?` in it.
+        if let Some(share) = path.strip_prefix(br"\\?\UNC\") {
+            url.push_str("//");
+            path = share;
+        } else {
+            path = path.strip_prefix(br"\\?\").unwrap_or(path);
+            if !path.starts_with(br"\\") {
+                url.push('/');
+            }
+        }
     }
-    for &byte in path.as_os_str().as_encoded_bytes() {
+    for &byte in path {
         match byte {
-            b'\\' if cfg!(windows) => url.push('/'),
-            b':' if cfg!(windows) => url.push(':'),
+            b'\\' if windows => url.push('/'),
+            b':' if windows => url.push(':'),
             b'/' | b'-' | b'_' | b'.' | b'~' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => url.push(char::from(byte)),
             _ => {
                 let _ = write!(url, "%{byte:02X}");
@@ -69,6 +82,16 @@ mod tests {
 
     fn count(db: &Connection) -> i64 {
         db.query_row("SELECT count(*) FROM turns", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_windows_path_becomes_an_address_sqlite_opens() {
+        let of = |path: &str| encoded(path.as_bytes(), true);
+        assert_eq!(of(r"C:\Users\a b\c.sqlite"), "file:///C:/Users/a%20b/c.sqlite");
+        assert_eq!(of(r"\\?\C:\Users\c.sqlite"), "file:///C:/Users/c.sqlite");
+        assert_eq!(of(r"\\server\share\c.sqlite"), "file:////server/share/c.sqlite");
+        assert_eq!(of(r"\\?\UNC\server\share\c.sqlite"), "file:////server/share/c.sqlite");
+        assert_eq!(encoded(b"/tmp/a#1", false), "file:///tmp/a%231");
     }
 
     #[test]
