@@ -53,7 +53,6 @@ const ON_THE_PHONE = ["plan", "appearance", "notifications", "devices", "machine
 async function roomOn(page: Page, name: string) {
   await goToApp(page);
   await SURFACES[name](page);
-  await page.waitForTimeout(700); // the panel's own entrance, which moves it
   const { read, faults } = await haloFaults(page);
   test.info().annotations.push({ type: "fields read", description: String(read) });
   expect(faults).toEqual([]);

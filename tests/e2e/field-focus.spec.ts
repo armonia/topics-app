@@ -61,8 +61,7 @@ test("a field among others draws one line over its border, and a halo", async ({
   expect(await markOf(page.getByRole("dialog").getByRole("textbox").first())).toEqual(["0: solid 1px -1px + shadow"]);
 });
 
-test("with forced colours every field keeps a line, the only one of its surface too", async ({ page, browserName }) => {
-  test.skip(browserName === "webkit", "WebKit has no forced colours to emulate");
+test("with forced colours every field keeps a line, the only one of its surface too", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   await goToApp(page);
   expect((await markOf(page.getByTestId("chat-message-input")))[0]).toMatch(/^0: solid 1px -1px/);

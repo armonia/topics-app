@@ -144,7 +144,6 @@ test.describe("il fuoco su un filtro della board", () => {
     await openProjectBoard(page);
     await page.getByText("un task da filtrare").first().click();
     await expect(page.getByTestId("task-reply-input")).toBeVisible({ timeout: 15000 });
-    await page.waitForTimeout(700); // the drawer's own entrance
     const { read, faults } = await haloFaults(page);
     expect(faults).toEqual([]);
     expect(read).toBeGreaterThan(0);

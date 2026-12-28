@@ -8,6 +8,8 @@ import type { Page } from "@playwright/test";
 
 /** One line per spoiled field: who it is, which side, who cuts or is touched. Empty = every halo has its room. */
 export async function haloFaults(page: Page, scope = "body"): Promise<{ read: number; faults: string[] }> {
+  // A panel still coming in has no geometry of its own yet. Spinners never end: they do not count.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().endTime === Infinity));
   return page.evaluate((within) => {
     const HALO = 3;
     const TEXT = "textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=button], [type=submit], [type=hidden])";
