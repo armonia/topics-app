@@ -583,7 +583,9 @@ function mcpServer(mode: McpMode = {}) {
     const answer = (body: object) => {
       const headers = { "mcp-session-id": `s${session}` };
       if (!mode.sse) return Response.json({ jsonrpc: "2.0", id: msg.id, ...body }, { headers });
-      const data = `: ping\r\n\r\ndata: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
+      const token = msg.params?._meta?.progressToken;
+      const said = token ? `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: 1, message: " page one " } })}\r\n\r\n` : "";
+      const data = `: ping\r\n\r\n${said}data: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
       return new Response(data, { headers: { ...headers, "content-type": "text/event-stream" } });
     };
     switch (msg.method) {
@@ -622,6 +624,16 @@ process.stdin.on("data", (c) => {
     else if (m.method === "initialize") send({ result: { capabilities: { tools: {} }, serverInfo: { name: "pipe" } } });
     else if (m.method === "tools/list") send(mode === "nolist" ? { error: { message: "cannot" } } : { result: { tools: [{ name: "env" }, { name: "die" }] } });
     else if (m.params.name === "die") process.exit(3);
+    else if (m.params._meta) {
+      const told = [{ progress: 1, total: 3, message: "Reading" }, { progress: 0.5, total: 1 }, { progress: 7 }];
+      const next = () => {
+        const params = told.shift();
+        if (!params) return send({ result: { content: [{ type: "text", text: "read" }] } });
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: m.params._meta.progressToken, ...params } }) + "\\n");
+        setTimeout(next, 400);
+      };
+      next();
+    }
     else send({ result: { content: [{ type: "text", text: [process.env.FROM_DEF, process.env.GATEWAY_TOKEN ?? "no-token", process.env.USER].join(" ") }] } });
   }
 });
@@ -702,8 +714,27 @@ describe("MCP", () => {
     expect(status.servers.map((s: any) => [s.name, s.state])).toEqual([["chrome-devtools", "excluded"], ["Good one", "ready"],
       ["heavy", "excluded"], ["locked", "needs-auth"], ["pipe", "ready"], ["Zeta_1", "failed"]]);
     expect(specs.map((s: any) => s.name)).toContain("mcp__Good_one__echo");
-    expect(first).toEqual({ content: "echo: x", isError: false });
+    expect(first).toEqual({ content: "echo: x", isError: false, said: [] });
   });
+
+  // @covers CHAT-TOOL-20
+  test("fleet: what a server says of a call while it runs, on both transports", async () => {
+    const live = mcpServer({ sse: true });
+    const script = stdioServer();
+    const [out] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home, side) => {
+      live.reset();
+      put(join(home, "config.json"), { mcpServers: { live: { type: "http", url: live.url }, pipe: { command: process.execPath, args: [script, "ok"] } } });
+      const probe = side === "bun" ? d : new Driver("bun", baseEnv(home, { TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }));
+      const resolved = await probe.call("resolve");
+      if (probe !== d) await probe.close();
+      await d.call("remount", { resolved });
+      const answers = [await d.call("execute", { tool: "mcp__pipe__env" }), await d.call("execute", { tool: "mcp__live__echo", input: { text: "x" } })];
+      await d.call("closeFleet");
+      return answers;
+    }) as any[];
+    expect(out[0].said).toEqual(["Reading (1/3)", "50%", "7"]);
+    expect(out[1].said).toEqual(["page one"]);
+  }, 30_000);
 });
 
 // ---- MCP sign-in -----------------------------------------------------------

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
 use topics_server_native_agent::api::{
-    AbortSignal, AgentMessage, AutonomyLevel, StopCause, StreamHandler, ToolContext, ToolImage, ToolResult, ToolSpec,
+    AbortSignal, AgentMessage, AutonomyLevel, OnOutput, StopCause, StreamHandler, ToolContext, ToolImage, ToolResult, ToolSpec,
 };
 use topics_server_native_agent::engine::agent_loop::*;
 use topics_server_native_agent::engine::compaction::*;
@@ -203,8 +203,12 @@ impl AgentDeps for Rpc {
     fn is_mcp_tool(&self, name: &str) -> bool {
         call("isMcpTool", json!([name])) == true
     }
-    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>) -> ToolResult {
-        result_of(&call("executeMcpTool", json!([name, input])))
+    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult {
+        let v = call("executeMcpTool", json!([name, input]));
+        if let (Some(tail), Some(on_output)) = (v["output"].as_str(), on_output) {
+            on_output(tail);
+        }
+        result_of(&v)
     }
     fn decide(&self, tool: &str, input: &Map<String, Value>, level: AutonomyLevel, scope: &TurnScope) -> ToolDecision {
         let v = call("decide", json!([tool, input, level, scope.cwd]));

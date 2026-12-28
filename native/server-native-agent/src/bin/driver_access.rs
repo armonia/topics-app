@@ -5,13 +5,13 @@
 mod fakes;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use topics_server_native_agent::access::{auth, base_url, cli_user_agent, login_source, model_catalog, usage_window, Access, AccessPorts, Env};
-use topics_server_native_agent::api::ToolImage;
+use topics_server_native_agent::api::{OnOutput, ToolImage};
 use topics_server_native_agent::mcp::{client, fleet, oauth, McpFleet, McpOAuth};
 
 struct World {
@@ -187,8 +187,12 @@ async fn run(world: &mut World, op: &str, a: &Value) -> Value {
         "status" => world.fleet.status(),
         "execute" => {
             let empty = Map::new();
-            let r = world.fleet.execute(text("tool"), a["input"].as_object().unwrap_or(&empty)).await;
-            images(r.images, json!({ "content": r.content, "isError": r.is_error.unwrap_or(false) }))
+            let said = Arc::new(Mutex::new(Vec::<String>::new()));
+            let to = said.clone();
+            let on_output: OnOutput = Arc::new(move |text: &str| to.lock().unwrap_or_else(|p| p.into_inner()).push(text.to_string()));
+            let r = world.fleet.execute(text("tool"), a["input"].as_object().unwrap_or(&empty), Some(&on_output)).await;
+            let said = said.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            images(r.images, json!({ "content": r.content, "isError": r.is_error.unwrap_or(false), "said": said }))
         }
         "closeFleet" => {
             world.fleet.close();
