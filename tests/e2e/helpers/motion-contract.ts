@@ -175,6 +175,9 @@ export async function expectScrollbarClear(thumb: Locator, cards: Locator, conta
   expect(box.x + box.width, "the indicator stays inside").toBeLessThanOrEqual(edge.x + edge.width);
 }
 
+/** The step between two rows of an open project: closer than two cards, 3px with a mouse and 4 with a finger (LAYOUT-47). */
+export const projectStep = (touch = false) => (touch ? 4 : 3);
+
 /** The painted boxes, top to bottom, are one step apart. A row's transparent border is not painted. */
 export async function expectEvenRhythm(rows: Locator, step: number, what: string): Promise<number[]> {
   const gaps = await rows.evaluateAll((els) => {

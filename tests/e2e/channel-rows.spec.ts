@@ -19,7 +19,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
-import { expectEvenRhythm } from "./helpers/motion-contract";
+import { expectEvenRhythm, projectStep } from "./helpers/motion-contract";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -250,7 +250,7 @@ for (const view of [
         expect(Math.abs(seen.endOff), `${id}: the last of the row ends at the right edge`).toBeLessThanOrEqual(1);
         expect(seen.ordered, "the sign, then the time").toBe(true);
       }
-      await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), 6, `the rows of a project with channels (${view.name})`);
+      await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), projectStep(view.touch), `the rows of a project with channels (${view.name})`);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: `${SHOTS}/channel-column-${view.touch ? 390 : 256}-${colorScheme}.png` });
@@ -286,7 +286,7 @@ test("three channels, then the others under one row: news brings one out, the ro
   await expect(more(page)).toHaveAttribute("aria-expanded", "true");
   await expect(listed).toHaveCount(12);
   await expect.poll(top, { message: "the row stays where it was pressed" }).toBe(before);
-  await expectEvenRhythm(crowded.locator(".row-card"), 6, "the project with every channel open");
+  await expectEvenRhythm(crowded.locator(".row-card"), projectStep(), "the project with every channel open");
   await page.reload();
   await expect(more(page)).toHaveAttribute("aria-expanded", "true", { timeout: 20_000 });
   await expect(listed).toHaveCount(12);

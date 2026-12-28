@@ -23,7 +23,7 @@ import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { hermetic } from "./fixtures/hermetic";
 import { COLUMN_GAP, ROW_INSET, TAB_BUTTON_PX } from "../../client/src/lib/selectionStyles";
 import { armFrameProbe, readTimeline } from "./helpers/frame-probe";
-import { expectEvenRhythm, expectFinalFirstFrame, expectHeld, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
+import { expectEvenRhythm, projectStep, expectFinalFirstFrame, expectHeld, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
 
 hermetic(test);
 test.use({
@@ -416,7 +416,7 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
 
   test("rows in the column are one step apart, inside a project and out", async ({ page }) => {
     await openColumn(page);
-    await expectEvenRhythm(shell(page, TOP).locator(".row-card"), COLUMN_GAP, "header and rows of an open project");
+    await expectEvenRhythm(shell(page, TOP).locator(".row-card"), projectStep(), "header and rows of an open project");
     await setOpen(page, TOP, false);
     await setOpen(page, LOWER, false);
     await waitForLayoutSettled(page, SIDEBAR);
