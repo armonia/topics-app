@@ -689,6 +689,9 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   const db = new Database(path);
   db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+  db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
+  db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
+  db.run("INSERT INTO topics VALUES ('t1', 's')");
   let order = 0;
   const add = (id: string, role: string, content: string, blocks: string | Uint8Array | null = null, calls: string | null = null) =>
     db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?, ?, NULL)", [id, role, content, blocks, ++order, calls, order % 3 ? `2026-05-0${1 + (order % 9)}T09:30:00.000Z` : "not a date"]);
@@ -702,7 +705,8 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
     ...Array.from({ length: 30 }, (_, i) => tool("Bash", { command: `step ${i} ${"z".repeat(1_900)}` })), tool("Bash", { command: "  " })];
   add("a2", "assistant", "", encodeCol(JSON.stringify([...ran, ran[1]])) as Uint8Array, "[]");
   add("a3", "assistant", "kept in the column", null, JSON.stringify([{ name: "Write", args: { path: "b.ts" } }]));
-  db.run("INSERT INTO tasks VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0)");
+  db.run("INSERT INTO tasks VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0), ('c3', 'born here', 'done', 'session:s', 0), ('c4', 'commented', 'todo', NULL, 0)");
+  db.run("INSERT INTO task_comments VALUES ('c4', 'agent:t1', ?, 'comment')", [`added  the\n${"ask 🎉 ".repeat(100)}end`]);
   const answers = ["not json", `missing:Still open:\n\t"export csv" ${"é".repeat(700)}`, "x", "x", "x", "ok"];
   const prompts: string[] = [];
   const said: string[] = [];

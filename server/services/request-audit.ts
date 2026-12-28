@@ -20,7 +20,7 @@ import type { SenseVerdict } from "./scheduled-review";
 export interface RequestSources {
   /** What the person asked, oldest first. */
   requests: string;
-  /** The other cards born from those messages: who covers what. */
+  /** The other cards born from that chat or commented by it: who covers what. */
   otherCards: string;
   /** What the person wrote afterwards: a newer decision replaces an older request. */
   later: string;
@@ -30,6 +30,7 @@ const MAX_REQUEST_CHARS = 16_000;
 const MAX_LATER_CHARS = 8_000;
 const MAX_DELIVERED_CHARS = 32_000;
 const MAX_CARDS = 40;
+const MAX_COMMENT_CHARS = 300;
 const MAX_COMMAND_CHARS = 2_000;
 /** A command line that does not fit the room is cut only while it can keep this much; past that the list is cut as one. */
 const MIN_COMMAND_CHARS = 80;
@@ -74,6 +75,8 @@ const fence = (name: string, nonce: string, body: string) => `<<<${name}-${nonce
 export const REQUEST_RULES: readonly string[] = [
   "Requests (MESSAGE): list EVERY explicit request the person made, one line each: \"done (proof)\", \"covered by <card id>\" (a card in OTHER-CARDS asks for it), \"superseded by <the person's newer words>\" (LATER or a later message decides otherwise; quote it) or \"missing\".",
   "A request is a thing the person wants done, changed or answered, and each separate thing is its own request. How to do it (constraints, style, tools, what not to touch), background, and the details or examples of a request are not requests: they get no line of their own and never make one missing.",
+  "A constraint or a condition put on a request (\"without X\", \"only if Y\", \"keep W as it is\", \"do not touch Z\") is never a line of the list, not even when it was not respected.",
+  "A request the agent really tried and that someone else refused (a permission, a service, a person) is \"done (tried, refused: the refusal)\" when the agent told the person, even though the result they wanted did not happen: what was asked was the action. Never tried, or only the agent saying it cannot be done, is \"missing\".",
   "Dates in [brackets] are when the person wrote: count \"today\", \"yesterday\" or \"the last N days\" in a request from that date, never from now.",
   "Only \"missing\" blocks. A request covered or superseded never does. An agent saying it is done is not a proof on its own; a question or a request to explain is done when the agent's words answer it.",
   "For each missing request quote the person's own words, so that a card for it is already written. Never create the card.",
@@ -106,16 +109,28 @@ function dated(at: unknown): string {
 
 const MARKS = "CASE WHEN typeof(blocks) = 'text' THEN blocks END AS marks";
 
-function cardsOf(db: Database, sources: readonly string[], exceptId: string): string {
-  if (sources.length === 0) return "";
+/**
+ * The cards that may cover a request of this chat: born from one of its messages,
+ * born from the chat itself (`session:<key>`), or commented by its agent, whose
+ * last comment says why.
+ */
+function cardsOf(db: Database, sessionKey: string, messageIds: readonly string[], exceptId: string): string {
+  const born = [`session:${sessionKey}`, ...messageIds.map((id) => `message:${id}`)];
   const rows = db.query(
-    `SELECT id, text, status FROM tasks WHERE created_source IN (SELECT value FROM json_each(?)) AND id <> ? AND archived = 0 LIMIT ${MAX_CARDS}`,
-  ).all(JSON.stringify(sources), exceptId) as Array<{ id: string; text: string; status: string }>;
-  return rows.map((c) => `${c.id} [${c.status}] ${c.text}`).join("\n");
+    `WITH said AS (SELECT c.task_id, c.content, max(c.rowid) FROM task_comments c JOIN topics t ON c.author = 'agent:' || t.id
+                    WHERE t.session_key = ?1 AND c.kind = 'comment' GROUP BY c.task_id)
+     SELECT k.id, k.text, k.status, said.content AS comment FROM tasks k LEFT JOIN said ON said.task_id = k.id
+      WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL) AND k.id <> ?3 AND k.archived = 0
+      ORDER BY k.rowid DESC LIMIT ${MAX_CARDS}`,
+  ).all(sessionKey, JSON.stringify(born), exceptId) as Array<{ id: string; text: string; status: string; comment: string | null }>;
+  return rows.map((c) => {
+    const comment = c.comment?.replace(/\s+/g, " ").trim();
+    return `${c.id} [${c.status}] ${c.text}${comment ? ` | this chat wrote there: ${squeeze(comment, MAX_COMMENT_CHARS, LINE_CUT).toWellFormed()}` : ""}`;
+  }).join("\n");
 }
 
-/** The sources of a card born from a message, or null when it was not (or the message is gone). */
-export function cardRequestSources(db: Database, taskId: string): RequestSources | null {
+/** The message a card was born from, or null when it was not (or the message is gone). */
+function cardOrigin(db: Database, taskId: string): { id: string; sessionKey: string; position: number; requests: string } | null {
   const card = db.query("SELECT created_source AS source FROM tasks WHERE id = ?").get(taskId) as { source: string | null } | null;
   const id = card?.source?.startsWith("message:") ? card.source.slice("message:".length).trim() : "";
   if (!id) return null;
@@ -123,14 +138,21 @@ export function cardRequestSources(db: Database, taskId: string): RequestSources
     .get(id) as { sessionKey: string; position: number; content: unknown; at: string | null } | null;
   const requests = origin ? decodeCol(origin.content)?.trim() : "";
   if (!origin || !requests) return null;
+  return { id, sessionKey: origin.sessionKey, position: origin.position, requests: `${dated(origin.at)}${requests}` };
+}
+
+/** The sources of a card born from a message, or null when `cardOrigin` finds none. */
+export function cardRequestSources(db: Database, taskId: string): RequestSources | null {
+  const origin = cardOrigin(db, taskId);
+  if (!origin) return null;
   const later = db.query(`SELECT role, content, timestamp AS at, ${MARKS} FROM messages WHERE session_key = ? AND role = 'user' AND sort_order > ? ORDER BY sort_order`)
     .all(origin.sessionKey, origin.position) as Row[];
-  return { requests: `${dated(origin.at)}${requests}`, otherCards: cardsOf(db, [`message:${id}`], taskId), later: personWords(later).join("\n\n") };
+  return { requests: origin.requests, otherCards: cardsOf(db, origin.sessionKey, [origin.id], taskId), later: personWords(later).join("\n\n") };
 }
 
 /** The message a card was born from, as a sub-agent's mandate quotes it (SUBAGENT-43). */
 export function cardOriginWords(db: Database, taskId: string): string {
-  const words = cardRequestSources(db, taskId)?.requests;
+  const words = cardOrigin(db, taskId)?.requests;
   return words ? squeeze(words, MAX_REQUEST_CHARS) : "";
 }
 
@@ -193,7 +215,7 @@ function fitExchanges(exchanges: readonly Exchange[]): { requests: string; deliv
   return { requests: asked.join("\n\n"), delivered: delivered.join("\n\n") };
 }
 
-/** A whole chat: every message of the person, what was run and answered, and the cards born from them. Null = nobody asked anything. */
+/** A whole chat: every message of the person, what was run and answered, and the cards that may cover it. Null = nobody asked anything. */
 function chatRequestSources(db: Database, sessionKey: string): (RequestSources & { delivered: string }) | null {
   const rows = db.query(
     `SELECT id, role, content, timestamp AS at, ${MARKS}, tool_calls AS toolCalls, CASE WHEN role = 'assistant' THEN blocks END AS blocks
@@ -218,8 +240,8 @@ function chatRequestSources(db: Database, sessionKey: string): (RequestSources &
     }
   }
   if (exchanges.length === 0) return null;
-  const ids = rows.filter((r) => r.role === "user").map((r) => `message:${r.id}`);
-  return { ...fitExchanges(exchanges), otherCards: cardsOf(db, ids, ""), later: "" };
+  const ids = rows.filter((r) => r.role === "user").map((r) => r.id);
+  return { ...fitExchanges(exchanges), otherCards: cardsOf(db, sessionKey, ids, ""), later: "" };
 }
 
 /** The mandate of the check that runs before a finished chat is archived. */
