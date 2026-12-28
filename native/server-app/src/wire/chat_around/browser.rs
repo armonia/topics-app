@@ -269,7 +269,7 @@ impl BrowserHost for Host {
     }
     async fn auto_open_for_page_op(&self, tool: &str, topic: &Value, context_id: &str, is_task_topic: bool, last_attempt: Option<i64>, announce: Announce) -> Result<Option<i64>, Thrown> {
         // A task's tab lives in its drawer: nothing is mounted elsewhere for it.
-        let url = if is_task_topic { None } else { browser_open::auto_open_url(&self.app, self, tool, topic, context_id, last_attempt) };
+        let url = if is_task_topic { None } else { browser_open::auto_open_url(&self.app, self, tool, topic, context_id, last_attempt).await };
         let Some(url) = url else { return Ok(None) };
         let at = now_ms();
         self.mark_navigated(topic["id"].as_str().unwrap_or_default());

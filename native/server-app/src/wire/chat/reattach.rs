@@ -89,6 +89,8 @@ pub(super) fn choose(db: &Connection, broker: &AiBridgeClient, found: Vec<Surviv
 /// boot owns its child, and work the last turn left running keeps it.
 fn reap(resume: &Resume, session: &str, closed: Option<&str>) {
     let app = resume.app();
+    // This thread has no runtime, and a kill that did not leave is sent again on one.
+    let _inside = resume.handle().enter();
     if let Some(provider) = app.services.find::<Registry>().and_then(|r| r.try_get(Some("claude-code"))) {
         if provider.is_turn_process_alive(session) == Some(true) || (closed.is_none() && provider.owns_session(session) == Some(true)) {
             return;
@@ -101,7 +103,6 @@ fn reap(resume: &Resume, session: &str, closed: Option<&str>) {
         let topic = app.ctx.db.read_blocking(|db| db.query_row("SELECT id FROM topics WHERE session_key = ?", [session], |r| r.get::<_, String>(0)).optional());
         if let Ok(Some(topic_id)) = topic {
             let work: Vec<_> = silent.into_iter().map(|w| (w.tasks, w.why, w.cron)).collect();
-            let _inside = resume.handle().enter();
             crate::wire::chat_api::post_closed_work(app, session, &topic_id, &work);
         }
     }

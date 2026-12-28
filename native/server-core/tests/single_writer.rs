@@ -44,6 +44,7 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("topics", "server-chat/src/resume/side_question.rs", "a side question's chat thrown away"),
     ("topics", "server-prompt/src/thread/statements.rs", "a thread made from a message"),
     ("topics", "server-db/src/steps.rs", "a migration step"),
+    ("topics", "server-db/src/auto_model.rs", "what Automatic decided for the chat and the prompt size it decides on"),
     // `app_settings`
     ("app_settings", "server-shared/src/services/app_settings.rs", "the store"),
     ("app_settings", "server-prefs/src/settings.rs", "the settings route"),

@@ -219,7 +219,7 @@ test.describe("⌘J, on the desktop", () => {
   });
 });
 
-test.describe("the «In attesa» door, on the phone", () => {
+test.describe("the «Chat ferme» door, on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   const door = (page: Page) => page.locator('[data-testid="mobile-chrome-bar"] [data-testid="mobile-chrome-waiting"]');
@@ -242,7 +242,7 @@ test.describe("the «In attesa» door, on the phone", () => {
 
       await expect(door(page).locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
       // The badge is only drawn: the number has to be in the door's name too.
-      await expect(door(page)).toHaveAccessibleName("In attesa, 2");
+      await expect(door(page)).toHaveAccessibleName("Chat ferme ad aspettarti: 2");
       const queue = await awaitingOrder(page, [a, b, c]);
       expect([...queue].sort()).toEqual([a.id, b.id].sort());
 
@@ -273,7 +273,7 @@ test.describe("the «In attesa» door, on the phone", () => {
       // a gesture that answers nothing, so with an empty queue it opens the
       // Inbox's Now instead of stepping.
       await expect(door(page)).toBeEnabled();
-      await expect(door(page), "zero is said, not left out").toHaveAccessibleName("In attesa, 0");
+      await expect(door(page), "zero is said, not left out").toHaveAccessibleName("Chat ferme ad aspettarti: 0");
 
       const widths = () => page.evaluate(() =>
         Array.from(document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')).map((el) => {
@@ -296,7 +296,7 @@ test.describe("the «In attesa» door, on the phone", () => {
       await permission(request, b);
       await expect(door(page).locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
       await expect(door(page)).toBeEnabled();
-      await expect(door(page)).toHaveAccessibleName("In attesa, 2");
+      await expect(door(page)).toHaveAccessibleName("Chat ferme ad aspettarti: 2");
       expect(await widths()).toEqual(atZero);
     } finally {
       for (const s of [a, b]) await deleteTopic(request, s.id).catch(() => {});

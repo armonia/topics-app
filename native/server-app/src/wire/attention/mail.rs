@@ -6,7 +6,7 @@
 mod rules_api;
 mod send;
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use axum::Router;
 use serde_json::{json, Value};
@@ -20,8 +20,7 @@ use topics_server_attention::post::waits::store::{MailWait, WaitMailbox};
 use topics_server_attention::post::waits::wake::CardRequeued;
 use topics_server_attention::wiring::{wait_mailbox, PostLedger, PostWords, RoundHooks};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::{js, Caller, Ctx, Role};
-use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_core::{js, Ctx};
 use topics_server_system_around::security::services::OutboundConfig;
 use topics_server_tasks::ports::{Clock, WritePorts};
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, TaskError};
@@ -29,9 +28,6 @@ use topics_server_tasks::{AddCommentArgs, CreateTaskInput, TaskError};
 use super::notices::{open_connection, owner_alert, quiet_skip};
 use crate::wire::tasks::Board;
 use crate::App;
-
-/// The name Bun gives to every wake at `whenResumeAllowed`.
-const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -62,8 +58,6 @@ fn chat_open(db: &Mutex<Connection>, session_key: &str) -> bool {
 struct Mail {
     app: Weak<App>,
     db: Arc<Mutex<Connection>>,
-    /// Every area's routes, for the in-process chat wake.
-    routes: OnceLock<Router<Ctx>>,
 }
 
 impl Mail {
@@ -71,21 +65,10 @@ impl Mail {
         self.app.upgrade().and_then(|app| app.services.find::<Board>())
     }
 
-    /// One turn in a chat, only where Bun allows a resume: not on a quiet copy, only on the primary.
     async fn wake_chat(&self, target: ChatWakeTarget) -> Wake {
         let Some(app) = self.app.upgrade() else { return Wake::Retry };
-        if quiet_skip(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
-            return Wake::Retry;
-        }
-        let routes = self.routes.get_or_init(|| app.router()).clone();
-        let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let db = self.db.clone();
-        let open = Arc::new(move |key: &str| chat_open(&db, key));
-        // Over the machine ceiling the wake stays owed, its place in line kept.
-        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
-            return Wake::Retry;
-        }
-        topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await
+        crate::wire::chat_wakes::wake_chat(&app, &target, Arc::new(move |key: &str| chat_open(&db, key))).await
     }
 }
 
@@ -298,7 +281,7 @@ impl Boot for Beats {
 
 pub fn install(app: &Arc<App>) {
     let (Some(waits_db), Some(own_db), Some(settings_db)) = (open_connection(app), open_connection(app), open_connection(app)) else { return };
-    let mail = Arc::new(Mail { app: Arc::downgrade(app), db: Arc::new(Mutex::new(own_db)), routes: OnceLock::new() });
+    let mail = Arc::new(Mail { app: Arc::downgrade(app), db: Arc::new(Mutex::new(own_db)) });
     let settings = Arc::new(Settings { db: Arc::new(Mutex::new(settings_db)) });
 
     let waits_db: Arc<dyn SqlAccess> = Arc::new(Mutex::new(waits_db));

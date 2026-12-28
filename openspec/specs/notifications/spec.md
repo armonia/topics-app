@@ -97,12 +97,13 @@ SHALL NOT change the width of the tab it sits on.
 - **AND** the badge's computed background colour is neither `transparent` nor fully transparent rgba
 - **AND** A's tab is 150px wide
 
-### Requirement: MUTE-01 — Mute silences the interruption, never the count
+### Requirement: MUTE-01 — Mute silences the interruption, never the mark
 
 The system SHALL suppress the native completion banner (and its sound) for a topic whose
-`muted` flag is set, while still counting that topic's attention in the app badge and in
-its own on-screen tab badge. The mute gate (`client/src/lib/notify/muteGate.ts`) decides
-only the interruption; the badge rides the attention rollup, which never consults it.
+`muted` flag is set, while still marking that topic on its tab and its row. The mute gate
+(`client/src/lib/notify/muteGate.ts`) decides only the interruption; the mark rides the
+attention state, which never consults it. The app badge is the number of NOTIF-ONE-02: a
+finished chat, muted or not, SHALL not move it.
 
 #### Scenario: Two sessions finish, one muted — exactly one banner fires
 - **GIVEN** a muted topic and an unmuted topic are both open, and neither is the focused pane
@@ -111,16 +112,16 @@ only the interruption; the badge rides the attention rollup, which never consult
 - **THEN** exactly one native notification is constructed
 - **AND** its title names the unmuted topic and never the muted one
 
-#### Scenario: The app badge counts the muted topic too
+#### Scenario: The muted topic is marked too
 - **GIVEN** both topics have just completed as above
-- **WHEN** each topic is reported with an unread count of 1
-- **THEN** `navigator.setAppBadge` is called with the previous total plus 2
-- **AND** the muted topic's own pane tab shows a badge of "1"
+- **WHEN** the tabs are read
+- **THEN** both carry `data-attention="done"`, and the muted one its unread number
+- **AND** the app badge is the one of before
 
-#### Scenario: Foregrounding the muted topic drops its share of the badge
-- **GIVEN** the app badge counts both topics
-- **WHEN** the user activates the muted topic's pane and its unread is reported as 0
-- **THEN** the app badge falls back by exactly one, keeping the still-backgrounded topic's share
+#### Scenario: Foregrounding the muted topic drops its mark alone
+- **GIVEN** both tabs marked
+- **WHEN** the user activates the muted topic's pane and it is seen
+- **THEN** its mark goes, and the still-backgrounded topic keeps its own
 
 ### Requirement: MUTE-02 — Il fuoco che ESCE da una chat va detto al server, non solo quello che entra
 
@@ -134,13 +135,13 @@ il server l'ultima chat guardata resta quella davanti: dopo la soglia di
 permanenza entra fra quelle «in lettura», e da lì OGNI suo conteggio di non
 letti maggiore di zero viene RI-MARCATO letto al volo, sul ramo «è arrivato un
 messaggio mentre stavi già leggendo». Il risultato è che **un turno che finisce
-su una chat in secondo piano non lascia traccia sul badge**, e quale chat perda
-il conto dipende da quale scheda è stata aperta per prima.
+su una chat in secondo piano non lascia il segno**, e quale chat lo perda
+dipende da quale scheda è stata aperta per prima.
 
 #### Scenario: due chat aperte, il fuoco sulla board
 - **GIVEN** due chat aperte e il fuoco spostato su una pane che non è una chat
-- **WHEN** entrambe ricevono un messaggio
-- **THEN** ENTRAMBE SHALL contare sul badge
+- **WHEN** entrambe finiscono un turno
+- **THEN** ENTRAMBE SHALL avere `data-attention="done"` sulla tab
 
 ### Requirement: PARITY-01 — Same count on the tab bar and the sidebar row
 
@@ -373,7 +374,8 @@ copia non rigenerata è una copia che si comporta diversamente.
 
 ### Requirement: NOTIF-HIST-01 — La cronologia degli avvisi non si sdoppia, e non stampa numeri finti
 
-Una riga nuova SHALL andare in TESTA alla cronologia.
+Una riga nuova SHALL andare in TESTA alla cronologia, anche quando ha lo stesso
+istante di quella prima: a pari istante decide l'ordine di scrittura.
 
 Una riga che QUESTA finestra ha appena scritto NON SHALL essere duplicata quando
 torna indietro dal server: sono lo stesso avviso visto due volte.
@@ -390,6 +392,10 @@ un difetto arriva fino agli occhi di chi guarda.
 #### Scenario: una data illeggibile
 - **GIVEN** un istante non interpretabile
 - **THEN** NON SHALL comparire un valore non-numerico
+
+#### Scenario: due avvisi nello stesso millisecondo
+- **GIVEN** due avvisi scritti con lo stesso istante
+- **THEN** quello scritto dopo SHALL comparire per primo
 
 ### Requirement: QUIET-01 — Con «Non disturbare» acceso non si bussa, ma solo su una lettura VERA
 
@@ -682,14 +688,15 @@ Ciò che è ancora acceso NON SHALL essere spento da un automatismo.
 
 Il numero che Topics dipinge sul sistema operativo (badge dell'icona, glifo nella barra
 dei menu, Badging API della PWA) SHALL essere il risultato di UNA funzione pura sullo stato
-di attenzione: il numero di soggetti accesi non archiviati. Il lavoro che gira da solo
+di attenzione: il numero di soggetti non archiviati che aspettano la persona (`needs-you`),
+più ciò che HUBBR-06 conta. Una chat finita NON SHALL entrarci: sta in «Cronologia». Il lavoro che gira da solo
 (`working`, anche quando aspetta un lavoro in background) non entra, un topic archiviato non entra mai, e le righe di
 cronologia non entrano.
 
 Il numero SHALL coincidere con le righe di sidebar che mostrano un tier acceso più il
 numero della tab board generale (ATTN-16), per gli stessi soggetti, provato calcolandolo
 dagli stessi aiutanti. Il menu della tray SHALL elencare i soggetti che il suo numero
-conta: chat e terminali fino a otto righe, e le card nei gruppi della board. Sul desktop
+conta: chat e terminali che aspettano la persona, fino a otto righe, e le card nei gruppi della board. Sul desktop
 lo SHALL scrivere solo la finestra principale (ATTN-08).
 
 #### Scenario: la tray elenca la chat finita che conta
@@ -775,8 +782,9 @@ un'altra finestra, l'apertura dalla inbox. Un turno nuovo lo porta in `working`.
 
 Se la chat è a fuoco in una finestra sveglia quando il turno finisce, l'epoca SHALL
 nascere vista: niente numero, niente riga non vista, niente movimento del Dock. Una chat
-a fuoco in una finestra dietro un'altra app non è davanti a nessuno: SHALL accendersi e
-contare, e spegnersi quando la finestra torna davanti e passa la soglia.
+a fuoco in una finestra dietro un'altra app non è davanti a nessuno: il suo segno SHALL
+accendersi, e spegnersi quando la finestra torna davanti e passa la soglia. Il numero del
+Dock conta ciò che aspetta la persona (NOTIF-ONE-02): una chat finita NON SHALL muoverlo.
 
 #### Scenario: chat senza hook che finisce dietro un'altra tab
 - **GIVEN** una chat senza hook aperta in una tab, e un'altra tab attiva
@@ -788,7 +796,7 @@ contare, e spegnersi quando la finestra torna davanti e passa la soglia.
 - **WHEN** finiscono cinque suoi turni
 - **THEN** le righe di cronologia SHALL essere già viste e il Dock NON SHALL cambiare
 - **WHEN** la finestra passa dietro un'altra app e un turno finisce
-- **THEN** il numero SHALL salire di uno, e SHALL tornare giù quando la finestra torna davanti
+- **THEN** la tab SHALL segnarsi `done`, e spegnersi quando la finestra torna davanti; il Dock NON SHALL cambiare
 
 #### Scenario: aprire la chat spegne il segno
 - **WHEN** la tab della chat segnata viene attivata e resta a fuoco per la soglia
@@ -878,21 +886,19 @@ arrivata dopo, e NON SHALL spegnere un `needs-you`.
 ### Requirement: NOTIF-ONE-02 — I numeri globali contano soggetti, non messaggi
 
 Il numero globale (Dock, tray, badge PWA), il bottone della campanella e la tab «Ora»
-SHALL essere LO STESSO numero, a pannello chiuso come aperto: le righe che «Ora» elenca.
-Sono i soggetti accesi (ATTN-01), ognuno una volta sola, qualunque sia il numero dei
-suoi messaggi o delle sue righe di cronologia, più le righe dell'hub quando risponde
-(HUBBR-06: attese, automazioni che aspettano o rotte, quote, servizi) e i problemi del
-Sistema che chiedono qualcosa alla persona; gli altri problemi del Sistema «Ora» li elenca
-senza contarli. Una card in review
-o parcheggiata vale 1. Le righe di cronologia NON SHALL entrare nel numero. Le righe e le
-tab POSSONO mostrare il numero dei messaggi della chat accesa.
+SHALL essere LO STESSO numero, a pannello chiuso come aperto: le voci di «Prima queste» e
+«Poi» (HUBBR-06), ognuna una volta sola, qualunque sia il numero dei suoi messaggi o delle
+sue righe di cronologia. Una chat finita, ciò che è rotto, le quote e il Sistema stanno fuori
+dal numero; una card in review conta solo per la classe della sua domanda. Le righe di
+cronologia NON SHALL entrare nel numero. Le righe e le tab POSSONO mostrare il numero dei
+messaggi della chat accesa.
 
 Il numero SHALL leggersi intero fino a 999; da 1.000 SHALL dire le migliaia con un
 decimale («1,2K») e da 10.000 senza («12K»). «99+» resta solo negli slot compatti delle
 tab, che hanno 20 px.
 
-La inbox SHALL elencare ogni soggetto contato, e SHALL dire «Niente da guardare» solo
-quando non ce n'è nessuno.
+La inbox SHALL elencare ogni voce contata, e SHALL dire «Niente aspetta te» solo
+quando non ce n'è nessuna.
 
 #### Scenario: due chat, sei messaggi
 - **WHEN** una chat finita ha 4 non letti e un'altra 2
@@ -1425,8 +1431,7 @@ non-letti (al lavoro, vista, o con un messaggio di sistema) NON SHALL avere nume
 
 ### Requirement: ATTN-08 — Un numero, una mano che lo scrive
 
-Il numero di campanella, Dock, tray e badge PWA SHALL essere il numero di soggetti
-accesi non archiviati, calcolato dallo stato di attenzione e da nient'altro. Sul desktop
+Il numero di campanella, Dock, tray e badge PWA SHALL essere quello di NOTIF-ONE-02. Sul desktop
 SHALL scriverlo solo la finestra principale: `set_app_status` chiamato da un'altra
 finestra NON SHALL cambiare Dock né tray.
 

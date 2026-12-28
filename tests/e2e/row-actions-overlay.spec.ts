@@ -174,7 +174,7 @@ test("CODA-2: il binario quieto non si sposta fra riposo e passaggio del mouse",
   await openTopic(page, nomi[0]);
   const riga = rigaDi(page, nomi[0]);
   await expect(riga).toBeVisible();
-  const trail = riga.locator(".row-trail").first();
+  const trail = riga.locator(".row-tail").first();
   await expect(trail).toBeAttached();
 
   // A riposo: il puntatore va lontano dalla colonna, e si aspetta che il layout
@@ -204,7 +204,7 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
   // Every signal of the quiet rail must end BEFORE the right edge of the command:
   // the working definition of "always at the end of the tab". A `display: contents`
   // wrapper (the time's, since OPENQ-11) draws no box, so its children are the signals.
-  const signals = await riga.locator(".row-trail").evaluate((rail) => {
+  const signals = await riga.locator(".row-tail").evaluate((rail) => {
     const boxed = (el: Element): Element[] => (getComputedStyle(el).display === "contents" ? [...el.children].flatMap(boxed) : [el]);
     return [...rail.children].flatMap(boxed).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.right);
   });

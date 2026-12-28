@@ -121,7 +121,7 @@ impl ServiceProbes for Watcher<'_> {
 }
 
 /// One pass of the watcher; the wait before the next, `None` to sleep until a kick.
-fn watch_pass(fleet: &Fleet, watch: &mut ServiceWatch) -> Option<u64> {
+pub(super) fn watch_pass(fleet: &Fleet, watch: &mut ServiceWatch) -> Option<u64> {
     for id in std::mem::take(&mut *guard(&fleet.host.forgotten)) {
         watch.forget(&id);
     }

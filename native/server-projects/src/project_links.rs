@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
+use topics_server_core::open_channels_db;
 use topics_server_metering::schedule::jobs::{JobsError, JobsService};
 use topics_server_shared::services::project_store::{self, ProjectPatch};
 use topics_server_shared::shared::project_links::{ProjectLinkKind, ProjectLinkRef, ProjectLinkSubject, ProjectLinksOutcome};
@@ -57,7 +58,7 @@ pub fn read_group_chats(path: &Path) -> Vec<GroupChat> {
         return Vec::new();
     }
     let read = || -> rusqlite::Result<Vec<GroupChat>> {
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let db = open_channels_db(path)?;
         let mut statement = db.prepare(
             "SELECT chat, channel, json_extract(meta, '$.chat_title') AS title FROM turns WHERE id IN (
                SELECT max(id) FROM turns WHERE chat_type = 'group' AND (thread IS NULL OR thread = '') AND json_extract(meta, '$.chat_title') <> '' GROUP BY chat)

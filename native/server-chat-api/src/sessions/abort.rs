@@ -101,7 +101,9 @@ fn stop(ports: &dyn AbortPorts, headers: &HeaderMap, body: &Value) -> Answer {
 
     // The tools still open are closed and announced; a Stop ends the question on screen too.
     let because = machine.then(|| ports.machine_stop_tool_error(cause)).filter(|b| !b.is_empty());
-    for call in ports.end_stream(key, because.as_deref(), true) {
+    // Not the server's own close of an archived chat (`lib/close-asked-turn.ts`).
+    let cancel_questions = !(ports.is_internal_request(headers) && body["keepQuestions"] == true);
+    for call in ports.end_stream(key, because.as_deref(), cancel_questions) {
         let mut frame = super::object(vec![
             ("type", Some("stream:tool_result".into())),
             ("sessionKey", Some(key.into())),

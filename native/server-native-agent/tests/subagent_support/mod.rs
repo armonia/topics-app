@@ -251,11 +251,14 @@ pub struct World {
     pub topic_busy: u32,
     pub logs: Vec<String>,
     pub chat_calls: u32,
+    /// Who each posted message was declared to be from.
+    pub senders: Vec<Option<Value>>,
     pub aborts: Vec<String>,
     pub cli_stopped: Vec<String>,
     pub orphans_stopped: Vec<String>,
     pub usage: Vec<UsageRow>,
     pub quota: Option<Vec<(Option<f64>, f64)>>,
+    pub points_per_usd: Option<f64>,
     pub live: Vec<ChildRef>,
     pub park_ok: bool,
     pub refuse_memory: Option<String>,
@@ -311,10 +314,11 @@ impl Fake {
 }
 
 impl NativeHost for Fake {
-    fn send_turn(&self, session_key: &str, text: &str, key: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+    fn send_turn(&self, session_key: &str, text: &str, key: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let route = {
             let mut world = lock(&self.world);
             world.chat_calls += 1;
+            world.senders.push(sender.cloned());
             world.route.clone()
         };
         let answer = |status, error: Option<String>, stream| Ok(Some(RouteResponse { status, error, stream }));
@@ -454,6 +458,9 @@ impl SpendHost for Fake {
     }
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>> {
         lock(&self.world).quota.clone()
+    }
+    fn points_per_usd(&self) -> Option<f64> {
+        lock(&self.world).points_per_usd
     }
 }
 

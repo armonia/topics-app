@@ -114,6 +114,19 @@ pub fn agents(env: &Env) -> Option<Value> {
     Some(Value::Array(out))
 }
 
+/// The name of one agent, its id when it has none. As in Bun, the workspace is
+/// taken as written here: under a `~` no identity is found, and the id answers.
+pub fn name_of(env: &Env, id: &str) -> Option<String> {
+    let Some(engine) = fsx::json(&env.channels_home.join("engine.json")) else { return Some(id.to_string()) };
+    if engine.is_null() {
+        return None;
+    }
+    let defined = object(engine.get("agents"))?;
+    let Some(workspace) = defined.get(id).and_then(|def| def.get("workspace")).and_then(Value::as_str) else { return Some(id.to_string()) };
+    let (name, _) = identity(workspace)?;
+    Some(if name.is_empty() { id.to_string() } else { name })
+}
+
 /// `slugifyAgentId`.
 fn agent_id(name: &str) -> String {
     let plain: String = name.nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect();

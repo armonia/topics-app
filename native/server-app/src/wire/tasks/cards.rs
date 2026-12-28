@@ -84,7 +84,8 @@ impl CanWakeDeps for Chat<'_> {
     }
 }
 
-/// The turn gate's brake, for an automation that feeds no sub-agent.
+/// The turn gate's brake, for an automation that feeds no sub-agent: the gate
+/// never puts the hub's weekly budget to it, as in Bun.
 struct PauseOnly<'a>(&'a Board);
 
 impl QuotaBrake for PauseOnly<'_> {
@@ -299,16 +300,16 @@ impl CardPorts for Board {
         crate::wire::chat_around::card_wake::hold_until_resumed(&self.app, project_id, session_key);
     }
 
-    fn post_chat(&self, body: Value) -> Option<u16> {
+    fn post_chat(&self, body: Value, sender: Value) -> Option<u16> {
         if Board::writing() {
             // The turn writes its messages: it cannot be started from inside a write.
             eprintln!("[tasks] post_chat called inside a write: not sent");
             return None;
         }
         let app = self.app.clone();
-        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let runtime = self.runtime()?;
         let response = self
-            .wait(crate::wire::chat::route::post(&app, "/api/chat", topics_server_core::js::stringify(&body)))?
+            .wait(crate::wire::chat::route::post_from(&app, topics_server_core::js::stringify(&body), sender))?
             .map_err(|e| eprintln!("[tasks] card wake: {e}"))
             .ok()?;
         let status = response.status().as_u16();

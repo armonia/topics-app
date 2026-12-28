@@ -134,6 +134,14 @@ pub fn release(app: &App, context: &str) {
     }
 }
 
+/// Wakes the page of a context; true when there is one to protect.
+pub async fn reclaim(app: &App, context: &str) -> bool {
+    match app.services.find::<BackgroundPages>() {
+        Some(pages) => pages.reclaim(context).await,
+        None => false,
+    }
+}
+
 /// Waits for the page the desktop app mounts, when there is one to wait for.
 pub async fn mounted(app: &App, context: &str) -> bool {
     let asked = app.services.find::<BackgroundPages>().and_then(|pages| pages.ensure(context));

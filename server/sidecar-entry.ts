@@ -15,6 +15,7 @@
  *
  * Nothing imports this file: it is declared as an entry in `knip.jsonc`.
  */
+import { DISK_ROUND_FLAG } from "./lib/disk-scanner";
 import { AI_BRIDGE_DAEMON_FLAG } from "./lib/ai-bridge-daemon-argv";
 import { TOPICS_MCP_BRIDGE_FLAG } from "./lib/topics-mcp-bridge-argv";
 
@@ -46,6 +47,10 @@ if (process.argv.includes("--native-selftest")) {
   }
   console.log("census worker ok");
   process.exit(0);
+} else if (process.argv.includes(DISK_ROUND_FLAG)) {
+  // One round of the disk map, in a process that ends with it (`disk-scanner.ts`).
+  const { runDiskRoundChild } = await import("./lib/disk-round-child");
+  await runDiskRoundChild();
 } else if (process.argv.includes(AI_BRIDGE_DAEMON_FLAG)) {
   // runtime-dep-ok: a STATIC specifier, so the compiler embeds the daemon in
   // this same binary. Nothing is read from disk and no runtime is looked up.

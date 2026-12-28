@@ -12,13 +12,13 @@ import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
 import { worktreeRootDir } from "./worktree-root";
 import {
   ACTIVE_CARD_STATUSES, activeCardOver, idleSweepOffReason, listWorktreesAsync, openPathsProbeAsync, runIdleSweep, stopProcessesInside,
-  type IdlePolicy, type SweepDeps,
+  type IdlePolicy, type SweepDeps, type SweepReport, type WorktreeEntry,
 } from "./worktree-idle-sweep";
 import { execFile } from "node:child_process";
 import { PERSON_ARCHIVE_REASONS } from "../lib/wake-adoption";
 import { beginArchivedWorktreeRemoval } from "./archived-worktree";
 import type { CleanupGate } from "./cleanup-gate";
-import { worktreeAdminDir } from "./worktree-owner";
+import { lockedByTopics, readLockOffDisk, worktreeAdminDir } from "./worktree-owner";
 
 /** Both clocks at minus infinity: "idle long enough" is always true, every other check is untouched. */
 const NO_WAIT: IdlePolicy = { removeAfterDays: Number.NEGATIVE_INFINITY, slimAfterHours: Number.NEGATIVE_INFINITY };
@@ -49,6 +49,11 @@ export interface SessionReapDeps {
   env?: NodeJS.ProcessEnv;
   switchDir?: string;
   log?: (line: string) => void;
+  /**
+   * The nightly round's rules, over the reap's: wait the idle policy, never stop a
+   * process, and after that wait any archived chat lets go (reopening restores it).
+   */
+  night?: { policy: IdlePolicy; apply: boolean; openPaths: readonly string[] | null; removed: (report: SweepReport) => void };
 }
 
 function topLevel(cwd: string): Promise<string | null> {
@@ -112,7 +117,7 @@ export function underPaths(column: string, names: readonly string[]): { sql: str
 
 type Owners = { reason: string | null; bound: boolean };
 
-export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive">, rowId: string, names: readonly string[], now: number): Owners {
+export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive" | "night">, rowId: string, names: readonly string[], now: number): Owners {
   const keep = (reason: string): Owners => ({ reason, bound: false });
   const inside = (p: string | null) => p !== null && names.some((n) => isInsideDir(p, n) || isInsideDir(realOf(p), n));
   try {
@@ -139,7 +144,7 @@ export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive">, 
         if (!chat.child && !chat.worktreeId) return keep("bound-chat");
         continue;
       }
-      if (!chat.child && !PERSON_ARCHIVE_REASONS.some((reason) => reason === chat.reason)) return keep("bound-chat");
+      if (!deps.night && !chat.child && !PERSON_ARCHIVE_REASONS.some((reason) => reason === chat.reason)) return keep("bound-chat");
       bound = true;
     }
     return { reason: null, bound };
@@ -223,12 +228,12 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
     const probe = deps.probeOpenPaths ?? openPathsProbeAsync;
     const report = await runIdleSweep([entry], {
       now,
-      policy: NO_WAIT,
-      apply: true,
+      policy: deps.night?.policy ?? NO_WAIT,
+      apply: deps.night?.apply ?? true,
       listOnly: deps.listOnly,
       gate: deps.gate,
       // The first decision does not need lsof: the sweep asks it LAST, right before the removal.
-      openPaths: [],
+      openPaths: deps.night ? deps.night.openPaths : [],
       activeCardFor,
       unlockTopicsLocks: true,
       beforeRemove: () => {
@@ -244,7 +249,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       probeOpenPaths: probe,
       stopInside: async (inside) => {
         lateKeep = recheck().reason;
-        if (!lateKeep) await (deps.stopInside ?? stopProcessesInside)(inside);
+        if (!lateKeep && !deps.night) await (deps.stopInside ?? stopProcessesInside)(inside);
       },
       // Kept worktrees are not slimmed here: that stays the idle sweep's job.
       slim: async () => ({ removed: [], bytes: 0, refused: [], errors: [] }),
@@ -254,6 +259,9 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
     });
     finishArchive?.(report.removed.count > 0);
     if (report.removed.count > 0) {
+      deps.night?.removed(report);
+      // A dry run touched nothing: the row stays.
+      if (deps.night && !deps.night.apply) return { removed: true };
       if (!finishArchive) {
         try { deps.db.prepare("DELETE FROM worktrees WHERE id = ?").run(rowId); } catch { /* the GC clears a ghost row */ }
       }
@@ -267,6 +275,57 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
   } catch (err) {
     return keep(`error: ${(err as Error)?.message ?? String(err)}`);
   }
+}
+
+/**
+ * The nightly round: the idle sweep over every worktree, then the ones it left
+ * "locked" by Topics, through the same ownership checks as the reap after the idle wait.
+ *
+ * @knipignore used by scripts/worktree-orphans.ts, outside the production graph
+ * @covers WORKTREE-20
+ */
+export async function runNightSweep(
+  entries: readonly WorktreeEntry[],
+  sweep: SweepDeps,
+  owners: Pick<SessionReapDeps, "db" | "roots">,
+): Promise<SweepReport> {
+  const report = await runIdleSweep(entries, sweep);
+  if (report.off) return report;
+  const log = sweep.log ?? (() => {});
+  for (const e of entries) {
+    const lock = e.locked && !e.isMain ? readLockOffDisk(e.path) : null;
+    if (!lock || !lockedByTopics(lock)) continue;
+    const outcome = await reapSessionWorktree(e.path, {
+      ...owners,
+      listOnly: sweep.listOnly,
+      gate: sweep.gate,
+      now: sweep.now,
+      probeOpenPaths: sweep.probeOpenPaths,
+      remove: sweep.remove,
+      ownIgnored: sweep.ownIgnored,
+      landedByPr: sweep.landedByPr,
+      env: sweep.env,
+      switchDir: sweep.switchDir,
+      night: {
+        policy: sweep.policy,
+        apply: sweep.apply,
+        openPaths: sweep.openPaths,
+        removed: (r) => {
+          report.skipped.locked = (report.skipped.locked ?? 1) - 1;
+          report.removed.count += r.removed.count;
+          report.removed.bytes += r.removed.bytes;
+          report.removed.paths.push(...r.removed.paths);
+          report.freedBytes += r.removed.bytes;
+          log(`${sweep.apply ? "removed" : "would remove"} ${e.path}: locked by Topics, its work is over`);
+        },
+      },
+    });
+    if (outcome.removed) continue;
+    if (outcome.reason.startsWith("error: ")) report.errors.push({ path: e.path, message: outcome.reason.slice(7) });
+    else log(`kept locked ${e.path}: ${outcome.reason}`);
+  }
+  report.finishedAt = new Date().toISOString();
+  return report;
 }
 
 /** One round over the sessions that are over for good, one worktree at a time. */

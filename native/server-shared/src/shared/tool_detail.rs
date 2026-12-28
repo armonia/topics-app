@@ -17,7 +17,7 @@ pub const TOPICS_BRIDGE_TOOLS: &[&str] = &[
     "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome",
     "run_script", "run_command", "list_processes", "read_process_output", "stop_process",
     "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps", "ask_open_question", "withdraw_open_question", "declare_close_state",
-    "update_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait", "read_mail", "search_mail", "hand_card_to_person", "label_task", "big_card", "comment_task", "review_task",
+    "update_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "wait_for_local", "cancel_local_wait", "cancel_mail_wait", "read_mail", "search_mail", "hand_card_to_person", "label_task", "big_card", "comment_task", "review_task",
     "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
     "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
     "switch_topic", "new_topic", "create_project", "open_project", "send_chat_message", "read_chat_messages",
@@ -306,6 +306,17 @@ pub fn derive_tool_detail(
             .opt("message", get(a, "message").and_then(Value::as_str))
             .opt("result", result)
             .done());
+    }
+    // Topics' own, bare (native runtime) or `mcp__topics__`.
+    for (via, to, words) in [("send_chat_message", "topic_id", "message"), ("send_to_agent", "agent_id", "input")] {
+        if c.ends_with(via) {
+            return Ok(Detail::new("agent_message")
+                .with("via", via)
+                .with("to", s(a, to).unwrap_or_default())
+                .opt("message", get(a, words).and_then(Value::as_str))
+                .opt("result", result)
+                .done());
+        }
     }
     let control = |op: &str, target: Option<&str>| Detail::new("agent_control").with("op", op).opt("target", target).opt("result", result).done();
     if is(&["listagents", "list_agents"]) {

@@ -9,6 +9,8 @@ use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 
+use topics_server_shared::shared::session_message::{received_from, without_formulas};
+
 use super::js;
 
 /// Raw characters read for one preview.
@@ -41,9 +43,9 @@ pub(crate) fn machine_row_sql(column: &str) -> String {
 }
 
 /// `NOT_PERSON_ROW_SQL`: the rows `isPersonPrompt` refuses by their blocks.
-pub(crate) fn not_person_row_sql(column: &str) -> String {
+pub fn not_person_row_sql(column: &str) -> String {
     format!(
-        "({machine} OR (typeof({column}) = 'text' AND ({column} LIKE '%\"kind\":\"agent-message\"%' OR ({column} LIKE '%\"kind\":\"steered\"%' AND {column} LIKE '%\"byAgent\":true%'))))",
+        "({machine} OR (typeof({column}) = 'text' AND ({column} LIKE '%\"kind\":\"agent-message\"%' OR ({column} LIKE '%\"kind\":\"steered\"%' AND ({column} LIKE '%\"byAgent\":true%' OR {column} LIKE '%\"route\":{{%')))))",
         machine = machine_row_sql(column)
     )
 }
@@ -122,38 +124,60 @@ fn filters(alias: &str) -> String {
     )
 }
 
-/// `{topicId: {text, role, at}}`. `parse_time` is `Date.parse`, zero when it cannot.
+/// The marks of a `user` row, the only ones that can name another session. They are
+/// never compressed (`encode_col`).
+fn marks_sql(alias: &str) -> String {
+    format!("CASE WHEN {alias}role = 'user' AND typeof({alias}blocks) = 'text' THEN {alias}blocks END")
+}
+
+/// What a row says, and the other session that wrote it (CHAT-AGENTMSG-05): the
+/// formula that its name replaces is left out.
+fn said(source: &str, marks: Option<String>, readable: &dyn Fn(&str) -> String) -> (String, Option<Value>) {
+    let blocks: Option<Value> = marks.and_then(|m| serde_json::from_str(&m).ok());
+    match blocks.as_ref().and_then(Value::as_array).and_then(|b| received_from(b)) {
+        Some(from) => (preview_text(&without_formulas(source), readable), Some(json!({ "kind": from["kind"], "name": from["name"] }))),
+        None => (preview_text(source, readable), None),
+    }
+}
+
+/// `{topicId: {text, role, at, from}}`, `from` only on another session's words. `parse_time` is `Date.parse`, zero when it cannot.
 pub fn topic_previews(db: &Connection, archived: bool, readable: &dyn Fn(&str) -> String, parse_time: &dyn Fn(&str) -> i64) -> rusqlite::Result<Value> {
     let mut latest = db.prepare(&format!(
-        "SELECT t.id, t.session_key, m.role, substr(m.content, 1, {SOURCE_CHARS}), m.timestamp FROM topics t \
+        "SELECT t.id, t.session_key, m.role, substr(m.content, 1, {SOURCE_CHARS}), m.timestamp, {} FROM topics t \
          JOIN messages m ON m.rowid = (SELECT p.rowid FROM messages p WHERE p.session_key = t.session_key AND {} ORDER BY p.sort_order DESC LIMIT 1) \
          WHERE t.archived = ? ORDER BY t.rowid",
+        marks_sql("m."),
         filters("p.")
     ))?;
     let mut earlier = db.prepare(&format!(
-        "SELECT role, substr(content, 1, {SOURCE_CHARS}), timestamp FROM messages WHERE session_key = ? AND {} ORDER BY sort_order DESC LIMIT {FALLBACK_DEPTH}",
+        "SELECT role, substr(content, 1, {SOURCE_CHARS}), timestamp, {} FROM messages WHERE session_key = ? AND {} ORDER BY sort_order DESC LIMIT {FALLBACK_DEPTH}",
+        marks_sql(""),
         filters("")
     ))?;
     let mut previews = Map::new();
     let mut rows = latest.query(params![i64::from(archived)])?;
     while let Some(row) = rows.next()? {
         let (id, session_key) = (text_of(row.get_ref(0)?), text_of(row.get_ref(1)?));
-        let mut found = (text_of(row.get_ref(2)?), preview_text(&text_of(row.get_ref(3)?), readable), text_of(row.get_ref(4)?));
-        if found.1.is_empty() {
+        let mut found = (text_of(row.get_ref(2)?), said(&text_of(row.get_ref(3)?), row.get(5)?, readable), text_of(row.get_ref(4)?));
+        if found.1 .0.is_empty() {
             // It was all code: the previous row that speaks.
             let mut older = earlier.query([&session_key])?;
             while let Some(row) = older.next()? {
-                let text = preview_text(&text_of(row.get_ref(1)?), readable);
-                if !text.is_empty() {
-                    found = (text_of(row.get_ref(0)?), text, text_of(row.get_ref(2)?));
+                let words = said(&text_of(row.get_ref(1)?), row.get(3)?, readable);
+                if !words.0.is_empty() {
+                    found = (text_of(row.get_ref(0)?), words, text_of(row.get_ref(2)?));
                     break;
                 }
             }
         }
-        let (role, text, at) = found;
+        let (role, (text, from), at) = found;
         if !text.is_empty() {
             let role = if role == "user" { "user" } else { "assistant" };
-            previews.insert(id, json!({ "text": text, "role": role, "at": parse_time(&at) }));
+            let mut preview = json!({ "text": text, "role": role, "at": parse_time(&at) });
+            if let Some(from) = from {
+                preview["from"] = from;
+            }
+            previews.insert(id, preview);
         }
     }
     Ok(Value::Object(previews))
@@ -211,5 +235,25 @@ mod tests {
         let previews = |archived| topic_previews(&db, archived, &str::to_string, &|_| 7).expect("previews");
         assert_eq!(previews(false), json!({ "a": { "text": "the question", "role": "user", "at": 7 } }));
         assert_eq!(previews(true), json!({ "c": { "text": "archived answer", "role": "assistant", "at": 7 } }));
+    }
+
+    /// Another session's words name it, without the formula the name replaces.
+    #[test]
+    fn the_last_line_says_which_session_wrote_it() {
+        let db = Connection::open_in_memory().expect("memory database");
+        db.execute_batch(
+            "CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER);
+             CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, partial INTEGER, blocks TEXT);
+             INSERT INTO topics VALUES ('told', 'k', 0), ('plain', 'p', 0);
+             INSERT INTO messages VALUES ('p', 'user', 'any question', 't1', 1, 0, NULL);",
+        )
+        .expect("fixture");
+        let route = json!({ "from": { "kind": "chat", "id": "design", "name": "Design", "topicId": "design" }, "to": { "kind": "chat", "id": "told", "name": "told" } });
+        let blocks = json!([{ "kind": "agent-message", "route": route }]).to_string();
+        let words = "From the chat \"Design\". This is not a message from Ada.\n\nTwo touches are left.";
+        db.execute("INSERT INTO messages VALUES ('k', 'user', ?, 't1', 1, 0, ?)", [words, &blocks]).expect("row");
+        let previews = topic_previews(&db, false, &str::to_string, &|_| 7).expect("previews");
+        assert_eq!(previews["told"], json!({ "text": "Two touches are left.", "role": "user", "at": 7, "from": { "kind": "chat", "name": "Design" } }));
+        assert_eq!(previews["plain"].get("from"), None);
     }
 }

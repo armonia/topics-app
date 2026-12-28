@@ -24,7 +24,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use axum::Router;
@@ -35,9 +35,8 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
-use topics_server_core::{Caller, Ctx, Db, Role};
+use topics_server_core::{Ctx, Db};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
-use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_prompt::service::PromptService;
 use topics_server_review::api::ci::{self as ci_api, commit_ci_green, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
@@ -83,8 +82,6 @@ const IDLE_SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 /// The timers of `onAutoLand` in `server/boot/tasks-router.ts`.
 const MAIN_WATCH_FIRST: Duration = Duration::from_secs(90);
 const MAIN_WATCH_EVERY: Duration = Duration::from_secs(600);
-/// The name Bun gives to every wake at `whenResumeAllowed`.
-const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 /// `MACHINE_ROW_SQL` of `shared/board-questions.ts`, a fixed SQL fragment.
 const MACHINE_ROW_SQL: &str = "typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"command-wake\"%')";
 const REMEASURE_COLUMNS: RetryColumns =
@@ -120,8 +117,8 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
     Some(ClaimedPids(Arc::new(move || commands.tracked_script_roots())))
 }
 
-/// One write on the board's writer, for a synchronous port on any thread of the
-/// runtime. Refused while this thread holds that writer: it would wait forever.
+/// One write on the board's writer, for a synchronous port on any thread.
+/// Refused while this thread holds that writer: it would wait forever.
 pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
@@ -129,7 +126,7 @@ pub(crate) fn on_board<T: Send + 'static>(
     if Board::writing() {
         return Err("the board's writer is already held by this thread".into());
     }
-    let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+    let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
     std::thread::scope(|scope| {
         scope
             .spawn(move || {
@@ -164,13 +161,11 @@ struct Inner {
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
     stale_checks: checks_api::StaleChecksNoter,
-    /// Every area's routes, for the in-process chat wake.
-    routes: OnceLock<Router<Ctx>>,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), routes: OnceLock::new() }))
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -809,7 +804,7 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod orphans;
-pub(crate) use ci_run::WorktreeRoot;
+pub(crate) use ci_run::{card_pictures, WorktreeRoot};
 mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;
@@ -1129,28 +1124,18 @@ impl ci::Chats for ReviewHost {
             Err(_) => true,
         }
     });
-    // One turn through the server's own chat route, where Bun allows a resume:
-    // not on a quiet copy, only on the primary.
+    // One turn through the server's own chat route.
     asynk!(fn wake<'a, 'b, 'c>(&'z self, wait_id: &'a str, session_key: &'b str, text: Option<&'c str>) -> ci::Got<ci::Wake> {
         let app = self.0.app.upgrade().ok_or("the server is closing")?;
-        if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
-            return Ok(ci::Wake::Retry);
-        }
-        let routes = self.0.routes.get_or_init(|| app.router()).clone();
-        let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let host = self.clone();
-        // `chat_open` of the door: a chat that cannot be read is not given up, the route answers for it.
+        // A chat that cannot be read is not given up, the route answers for it.
         let open = Arc::new(move |key: &str| {
             let key = key.to_string();
             host.read_now(|db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, Option<i64>>(0)).optional())
                 .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
         });
         let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
-        // Over the machine ceiling the wake stays owed, its place in line kept.
-        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
-            return Ok(ci::Wake::Retry);
-        }
-        Ok(match topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
+        Ok(match crate::wire::chat_wakes::wake_chat(&app, &target, open).await {
             ChatWake::Done => ci::Wake::Done,
             ChatWake::Retry => ci::Wake::Retry,
             ChatWake::Gone => ci::Wake::Gone,
@@ -1305,6 +1290,7 @@ impl ev::TaskCards for ReviewHost {
             labels: data.labels.clone(),
             summary: data.summary.clone(),
             uncommitted_files: data.uncommitted_files,
+            has_delivery_summary: data.has_delivery_summary,
         }))
     }
     fn write_sheet(&self, task_id: &str, svg: &str) -> ev::PortResult<Option<String>> {
@@ -2147,13 +2133,15 @@ mod tests {
     async fn the_peak_of_a_round_of_checks_is_kept_and_written() {
         let folder = Folder::new("peaks");
         let app = app(&folder);
+        // Asked and not assumed: the tests of one process share its environment.
+        let file = crate::wire::capacity::peaks::app_data_dir(&app).join("card-memory-peaks.json");
         let (host, peaks) = (host(&app), app.services.get::<Peaks>());
         cp::Processes::record_card_live_tree(&*host, "c1", Some(2048.0));
         assert_eq!(peaks.live_tree_gb("c1"), Some(2.0));
         cp::Processes::record_card_live_tree(&*host, "c1", None);
         cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
         assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
-        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        let written = std::fs::read_to_string(file).unwrap();
         assert!(written.contains("\"c1\""), "{written}");
     }
 

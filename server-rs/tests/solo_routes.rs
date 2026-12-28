@@ -102,6 +102,16 @@ fn ask(port: u16, method: &str, path: &str, body: &str) -> (u16, String, String)
     (status, head.to_ascii_lowercase(), body.to_owned())
 }
 
+/// What the desktop shell asks before a call across origins.
+fn preflight(port: u16, path: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    write!(stream, "OPTIONS {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nOrigin: tauri://localhost\r\nAccess-Control-Request-Method: PUT\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    (answer.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap(), answer.to_ascii_lowercase())
+}
+
 fn json(port: u16, path: &str) -> (u16, Value) {
     let (status, _, body) = ask(port, "GET", path, "");
     // A chunked body keeps its sizes: the JSON is between the first brace and the last.
@@ -147,4 +157,21 @@ fn what_answered_501_without_bun_answers() {
         // Through the tunnel the access gate answers first: nobody there is paired.
         assert!(status == 401 || (status == 403 && body.contains(code)), "{method} {path}: {status} {body}");
     }
+
+    // An `OPTIONS` is nothing for the sentinel: Bun has no route for it either.
+    let said = server.root.join("topics/server-engine-not-ported.log");
+    std::fs::write(server.root.join("topics/server-engine"), "rust").unwrap();
+    for path in ["/api/projects/icon-versions", "/api/app-settings", "/api/local-waits", "/api/nowhere"] {
+        let (status, head, body) = ask(port, "OPTIONS", path, "");
+        assert!(status == 404 && head.contains("content-type: text/plain") && body == "Not Found", "{path}: {status} {head} {body}");
+        let (status, head) = preflight(port, path);
+        assert!(status == 204 && head.contains("access-control-allow-origin: tauri://localhost") && head.contains("access-control-max-age: 86400"), "{path}: {status} {head}");
+    }
+    assert!(!said.exists(), "{}", std::fs::read_to_string(&said).unwrap_or_default());
+    // The three an agent made up on 28/12, which Bun does not know either.
+    for path in ["/api/topics/", "/api/chat/history", "/api/sessions/5f0c1d9a/messages"] {
+        let (status, _, body) = ask(port, "GET", path, "");
+        assert!(status == 404 && body == "Not Found", "{path}: {status} {body}");
+    }
+    assert!(!said.exists(), "{}", std::fs::read_to_string(&said).unwrap_or_default());
 }

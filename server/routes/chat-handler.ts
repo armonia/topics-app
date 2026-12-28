@@ -1,4 +1,5 @@
 import type { StreamHandler } from "../providers";
+import { recordPromptSize } from "../lib/auto-model";
 import { chatIsOpenInAWindow } from "../lib/watched-chat";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onFirstModelEvent } from "../lib/answer-relay";
@@ -662,6 +663,8 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       liveCalls.push(u);
       if (u.model) turn.liveModel = u.model;
       if (!matchedTopic) return;
+      // What Automatic looks at next turn (MSEL-15): the latest call, not the sum.
+      if (turn.topicProvider.name === "topics") recordPromptSize(ctx.db, matchedTopic.id, u.inputTokens ?? 0);
       // The split into DISJOINT shares, once and outside the try.
       //
       // `live` carries the shares as the API sends them: nested, so
