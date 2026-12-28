@@ -362,6 +362,17 @@ describe("a workflow", () => {
   });
 });
 
+describe("an agent step of a workflow", () => {
+  test("its turn has a key of its own step", async () => {
+    const t = twins();
+    addJob(t, "letters", { kind: "every", minutes: 1000 }, { kind: "workflow", steps: [{ title: "Draft", ask: false, action: { kind: "agent", prompt: "draft it", chatMode: "fresh" } }] }, t.state.now);
+    // The chat tables the pump reads to know whether its turn was already sent.
+    for (const sql of ["ALTER TABLE messages ADD id TEXT", "ALTER TABLE messages ADD client_message_id TEXT", "ALTER TABLE messages ADD end_reason TEXT", "ALTER TABLE messages ADD content TEXT", "ALTER TABLE messages ADD blocks TEXT", "CREATE TABLE resend_counts (session_key TEXT, message_id TEXT, attempts INTEGER, last_copy_id TEXT)"]) t.ours.db.run(sql);
+    const out = await rust<{ posted: Array<{ clientMessageId: string }> }>("agent", t.args({ reply: { status: 200 } }));
+    expect(out.posted.map((body) => body.clientMessageId)).toEqual([`job:letters:${t.state.now}#s0`]);
+  });
+});
+
 describe("the cap on commands", () => {
   // Rows of one instant are ordered by a random id: the instants differ so the order is the same on both sides.
   test("pending commands start in steps", async () => {

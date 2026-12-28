@@ -8,6 +8,8 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { createAgentAction } from "./agent-action";
+import { fakeChatDoor } from "./agent-test-support";
 import { syncAutomationAttention, type AutomationBell } from "./attention-sync";
 import { createCommandAction } from "./command-action";
 import { fakeRunner, insertJob, migratedDb, runsOf } from "./command-test-support";
@@ -146,6 +148,31 @@ describe("AUTO-03: the ok of a step is for the step the person was shown", () =>
     expect(() => normalizeWorkflowAction({ steps: [] })).toThrow(/at least one step/);
     expect(() => normalizeWorkflowAction({ steps: [{ title: "", action: command("x") }] })).toThrow(/title/);
     expect(() => normalizeWorkflowAction({ steps: [{ title: "x", action: { kind: "card" } }] })).toThrow(/agent or a command/);
+  });
+});
+
+describe("AUTO-02: two agent steps of one round are two turns", () => {
+  test("the second agent step sends its own prompt and reads its own answer", async () => {
+    const chat = fakeChatDoor();
+    const door = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
+    const agent = createAgentAction(db, door, { chat: chat.door, now: () => clock.now });
+    const workflow = createWorkflowAction(db, { agent: agent.executor, now: () => clock.now });
+    const engine = createScheduleEngine(db, { executors: { agent: agent.executor, workflow: workflow.executor }, now: () => clock.now });
+    const steps = normalizeWorkflowAction({ steps: ["Draft", "Send"].map((title) => ({ title, action: { kind: "agent", prompt: `${title} it` } })) }).steps;
+    insertJob(db, clock, "letters", { kind: "workflow", steps });
+    db.run("UPDATE scheduled_jobs SET enabled = 0 WHERE id = 'release'");
+
+    for (const words of ["drafted", "sent"]) {
+      engine.tick();
+      await agent.idle();
+      const turn = chat.sent.at(-1)!;
+      chat.answer(turn.sessionKey, turn.clientMessageId, words);
+      engine.tick();
+      await agent.idle();
+    }
+    expect(chat.sent.map((turn) => turn.prompt.split("\n").at(-1))).toEqual(["Draft it", "Send it"]);
+    expect(new Set(chat.sent.map((turn) => turn.clientMessageId)).size).toBe(2);
+    expect(runsOf(db, "letters").map((run) => run.status)).toEqual(["ok"]);
   });
 });
 

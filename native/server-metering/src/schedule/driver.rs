@@ -434,7 +434,8 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
             // One engine tick, then every queued pump.
             let chat = Arc::new(Chat { reply: a["reply"].clone(), posted: Default::default(), archived: Default::default() });
             let action = Arc::new(AgentAction::new(ChatDoor { runtime: chat.clone(), host: host.clone() }));
-            let engine = Engine::new(host.clone(), vec![("agent", action.clone() as Arc<dyn Executor>)]);
+            let workflow = WorkflowAction { host: host.clone(), command: Arc::new(Running), agent: Some(action.clone() as Arc<dyn Executor>) };
+            let engine = Engine::new(host.clone(), vec![("agent", action.clone() as Arc<dyn Executor>), ("workflow", Arc::new(workflow))]);
             engine.tick(&db)?;
             let store = OpenStore(std::sync::Mutex::new(db));
             for pump in action.take_pumps() {
