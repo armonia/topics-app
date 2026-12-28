@@ -204,7 +204,8 @@ deliveryOpen && task ? (
                     have been seen up front. */}
                 <OutputUrlProbeNotice task={task} />
                 <SystemDeliveryNotice task={task} />
-                <ChecksSection task={task} />
+                {/* Under way they are at the top of the drawer, wherever the card is (`DeliveryBanners`). */}
+                {task.checksState !== 'running' && <ChecksSection task={task} />}
                 {/* The decision buttons live in the head strip (`TaskHeadStrip`), always visible above the conversation. */}
                 {hasDeliveryToMerge(task) && (
                   <p data-testid="task-approve-leaves-branch-note" className="mt-1 text-mini text-app-text-secondary">
@@ -383,6 +384,14 @@ export function DeliveryBanners({ busy, deploying, doDeploy, doLand, landWord, l
           which without reading `outcome` looked identical to a success) lives
           in `LandingNotice`, together with the card's one. */}
       {landingBanda && <LandingNotice band={landingBanda} testId="task-detail-landing" />}
+      {/* The checks under way, one row each. Up here because the round runs
+          while the card is still in progress, where no decision zone is shown:
+          the drawer said nothing of them until the verdict (KANBAN-CHECKLIVE-01). */}
+      {task?.checksState === 'running' && (
+        <div data-testid="task-checks-live" className="max-h-48 shrink-0 overflow-y-auto border-b border-app-border px-3 py-1.5">
+          <ChecksSection task={task} />
+        </div>
+      )}
       {/* Verdict of the landing audit: a closed task whose work is not on
           main. It lives HERE, at the top of the drawer, and not only as a
           comment in the thread: a comment gets lost, the band does not.

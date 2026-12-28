@@ -155,19 +155,25 @@ impl FlowChecks for Host {
     fn is_mac_only_diff(&self, cwd: &str) -> bool {
         checks_api::is_mac_only_diff(Path::new(cwd), &["origin/main", "main"])
     }
-    fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt> {
+    fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt> {
         let Some(brakes) = self.brakes() else { return Err(Interrupt::Shutdown) };
         let checks: Vec<cp::ReviewCheck> = batch.checks.iter().map(|c| cp::ReviewCheck { name: c.name.clone(), cmd: c.cmd.clone() }).collect();
         let signal = checks_api::Cancel::default();
-        let (done, ended) = mpsc::channel::<usize>();
+        let (done, told) = mpsc::channel::<(usize, CheckNews)>();
+        let doing = done.clone();
         let opts = checks_api::RoundOpts {
             cwd: batch.cwd.into(),
             signal: Some(signal.clone()),
             task_id: Some(batch.task_id.to_string()),
             commit: batch.commit.map(str::to_string),
             memory_floor: self.floor(),
-            on_progress: Some(Arc::new(move |_, i, _| {
-                let _ = done.send(i);
+            on_step: Some(Arc::new(move |i, state| {
+                let _ = doing.send((i, CheckNews::Doing(state)));
+            })),
+            on_progress: Some(Arc::new(move |run, i, _| {
+                if let Ok(run) = reshape!(run) {
+                    let _ = done.send((i, CheckNews::Over(run)));
+                }
             })),
             ..Default::default()
         };
@@ -178,8 +184,8 @@ impl FlowChecks for Host {
             if lane.interrupted().is_some() {
                 signal.cancel();
             }
-            match ended.recv_timeout(Duration::from_millis(200)) {
-                Ok(i) => progress(i),
+            match told.recv_timeout(Duration::from_millis(200)) {
+                Ok((i, said)) => news(i, said),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }

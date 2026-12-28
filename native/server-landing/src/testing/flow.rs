@@ -272,7 +272,14 @@ impl FlowCards for World {
     }
     fn record_checks(&self, record: &ChecksRecord<'_>) -> Result<Value, String> {
         let runs = record.runs.as_ref().map(|rows| rows.iter().map(|r| json!([r["name"], r["ok"], r["tail"]])).collect::<Vec<_>>());
-        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, record.progress, record.ci]))?;
+        // The clock is each side's own: only that there is a time counts.
+        let mut progress = json!(record.progress);
+        for step in progress["steps"].as_array_mut().into_iter().flatten() {
+            if step.get("since").is_some() {
+                step["since"] = json!(true);
+            }
+        }
+        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, progress, record.ci]))?;
         self.set("checksState", json!(record.state));
         self.set("checksCommit", json!(record.commit));
         if let Some(rows) = &record.runs {
@@ -823,7 +830,7 @@ impl FlowChecks for World {
     fn is_mac_only_diff(&self, _cwd: &str) -> bool {
         self.yes("macOnly")
     }
-    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt> {
+    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt> {
         self.log_call(json!(["run", batch.checks.iter().map(|c| c.cmd.as_str()).collect::<Vec<_>>(), batch.commit]));
         if self.yes("runSwaps") {
             return Err(Interrupt::Swap);
@@ -834,8 +841,11 @@ impl FlowChecks for World {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                progress(i);
-                row_for(c, &red)
+                news(i, CheckNews::Doing("running"));
+                news(i, CheckNews::Doing("queued"));
+                let row = row_for(c, &red);
+                news(i, CheckNews::Over(row.clone()));
+                row
             })
             .collect())
     }

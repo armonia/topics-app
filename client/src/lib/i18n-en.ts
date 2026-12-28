@@ -1556,6 +1556,12 @@ const EN = {
   // ── TaskDetail: the three CONDITIONAL sub-panels (Checks, Changes, Attempts).
   'board.task.checks.running': 'Pre-review checks running…',
   'board.task.checks.runningProgress': 'Pre-review checks {done}/{total}',
+  'board.task.checks.step.waiting': 'to come',
+  'board.task.checks.step.running': 'running for {elapsed}',
+  'board.task.checks.step.queued': 'in line for {elapsed}',
+  'board.task.checks.step.frozen': 'paused for {elapsed}, the Mac is busy',
+  'board.task.checks.step.unknown': 'not measured',
+  'board.task.checks.step.skipped': 'skipped',
   'board.task.checks.numbered': 'check {n}',
   'board.task.checks.pass': 'Checks green',
   'board.task.checks.fail': 'Checks RED',

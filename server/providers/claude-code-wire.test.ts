@@ -94,10 +94,10 @@ describe("tool command throttle", () => {
     try {
       setSystemTime(new Date(now));
       feed(se({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_w", name: "Bash", input: {} } }));
-      const json = '{"command":"cat > f <<EOF\\n' + "x".repeat(4000);
+      const json = '{"command":"cat > f <<EOF\\n' + "x".repeat(900);
       let pieces = 0;
-      for (let i = 0; i < json.length; i += 40) {
-        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i, i + 40) } }));
+      for (let i = 0; i < json.length; i += 4) {
+        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i, i + 4) } }));
         pieces++;
         setSystemTime(new Date((now += step)));
       }
@@ -105,6 +105,16 @@ describe("tool command throttle", () => {
       expect(times.length).toBe(Math.ceil(pieces / (PARTIAL_ARGS_EMIT_MS / step)));
       const gaps = times.slice(1).map((t, i) => t - times[i]);
       expect(new Set(gaps)).toEqual(new Set([PARTIAL_ARGS_EMIT_MS]));
+
+      // Past 1,000 characters each send carries more, so they come further apart (CHAT-TOOL-17).
+      times.length = 0;
+      for (let i = 0; i < 300; i++) {
+        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "x".repeat(40) } }));
+        setSystemTime(new Date((now += step)));
+      }
+      const longGaps = times.slice(1).map((t, i) => t - times[i]!);
+      expect(longGaps.every((gap, i) => gap >= PARTIAL_ARGS_EMIT_MS && gap >= (longGaps[i - 1] ?? 0))).toBe(true);
+      expect(longGaps.at(-1)!).toBeGreaterThan(4 * PARTIAL_ARGS_EMIT_MS);
     } finally {
       setSystemTime();
     }

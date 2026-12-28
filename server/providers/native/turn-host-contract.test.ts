@@ -1893,9 +1893,9 @@ describe("turn host pool protocol, MCP calls through the server", () => {
 
   // @covers CHAT-TOOL-20
   test("what the server says of a call while it runs is on the row before its answer", async () => {
-    let asked: string | null = null;
+    const asked: Array<string | null> = [];
     const stub = serve((req) => {
-      asked = req.headers.get("x-topics-progress");
+      asked.push(req.headers.get("x-topics-progress"));
       return new Response(new ReadableStream({
         async start(controller) {
           const write = (text: string) => controller.enqueue(new TextEncoder().encode(text));
@@ -1913,7 +1913,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     const h = startHost({ fakeApi: fake, env: waitEnv });
     h.send(`t1\t${mcpSpec("mcp-says", stub.url)}`);
     const ev = await finishTurn(h);
-    expect(asked).toBe("1");
+    expect(asked).toEqual(["1"]);
     expect(ev.filter((e) => e.e === "tool_update").map((e) => e.r)).toEqual(["Reading (1/3)", "Reading (2/3)"]);
     expect(ev.findLastIndex((e) => e.e === "tool_update")).toBeLessThan(ev.findIndex((e) => e.e === "tool_result"));
     expect(resultsOf(ev)[0]!.r).toBe("read\nit");
