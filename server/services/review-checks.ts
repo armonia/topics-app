@@ -36,6 +36,7 @@ import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/c
 import { lowPriorityArgv } from "../lib/low-priority";
 import { cpuSecondsOf, trackServerJob } from "../lib/server-jobs";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
+import { CHECK_RUN_ENV } from "../lib/detached-lineage";
 import { GATES_STEPS } from "./ci-evidence";
 import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
 import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
@@ -613,6 +614,8 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
       env: {
         ...process.env,
         CI: "1",
+        // Says Topics started it, to whoever finds it stopped and orphaned (`services/orphan-thaw.ts`).
+        [CHECK_RUN_ENV]: "1",
         TOPICS_GATE_SLOTS: process.env.TOPICS_GATE_SLOTS || String(slotCount({})),
         NO_COLOR: "1",
         ...opts.env,

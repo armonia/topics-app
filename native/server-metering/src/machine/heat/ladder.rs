@@ -23,7 +23,7 @@ const RELEASE_EVERY_MS: i64 = 30_000;
 /// Jobs resumed per reading.
 pub const RESUME_PER_TICK: usize = 2;
 /// No job stays paused longer than this; after it, it is left alone.
-pub const MAX_PAUSE_MS: i64 = 15 * 60_000;
+pub const MAX_PAUSE_MS: i64 = 10 * 60_000;
 /// Remedies not enough for this long: tell the owner, once.
 pub const STUCK_AFTER_MS: i64 = 10 * 60_000;
 
