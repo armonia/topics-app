@@ -6,7 +6,8 @@
 set -u
 COMMIT=d7f28e5863ec982e3693d1f92088b7d274955a31
 HERE=$(cd "$(dirname "$0")" && pwd)
-git fetch --quiet --shallow-since=2026-12-01 origin topics/rust-night-2812
+# The branch it was measured on is gone from origin; the commit is still fetchable by id.
+git cat-file -e $COMMIT^{commit} 2>/dev/null || git fetch --quiet --shallow-since=2026-12-01 origin $COMMIT
 git worktree add --quiet "$1/rn" $COMMIT
 cp "$HERE"/*.py "$HERE"/clippy.sh "$1"/; cd "$1"; mkdir -p out prod
 python3 prep.py rn prod > out/0-prep.txt
