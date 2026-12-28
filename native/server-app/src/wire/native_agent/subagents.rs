@@ -73,11 +73,7 @@ impl Host {
 
     /// Waits for a future from the sync side of the module, on a worker or off it.
     fn wait<T>(&self, work: impl std::future::Future<Output = T>) -> T {
-        if Handle::try_current().is_ok() {
-            tokio::task::block_in_place(|| self.handle.block_on(work))
-        } else {
-            self.handle.block_on(work)
-        }
+        topics_server_core::off_the_loop(|| self.handle.block_on(work))
     }
 
     fn read<T>(&self, query: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> Result<T, HostError> {

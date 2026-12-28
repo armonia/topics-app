@@ -204,10 +204,7 @@ pub(crate) fn write<T: Send + 'static>(
 ) -> Option<T> {
     let db = db.clone();
     let work = async move { db.write(change).await };
-    let done = match Handle::try_current() {
-        Ok(_) => tokio::task::block_in_place(|| handle.block_on(work)),
-        Err(_) => handle.block_on(work),
-    };
+    let done = topics_server_core::off_the_loop(|| handle.block_on(work));
     done.map_err(|e| eprintln!("[subagents] write failed: {e}")).ok()
 }
 

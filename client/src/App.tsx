@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { subscribeBoardProjects } from './lib/boardProjectsStore';
 import { PhonePageHost } from './components/Browser/PhonePageHost';
 import { useNavTrail } from './hooks/useNavTrail';
 import { NEW_TAB_EVENT } from './lib/openNewTab';
@@ -541,6 +542,9 @@ function App() {
   }, [openBrowserPane]);
   const fieldDoorsRef = useRefMirror({ themeMode, toggleTheme, openUrl: openHistoryUrl });
   useEffect(() => { provideFieldDoors(() => fieldDoorsRef.current); }, [fieldDoorsRef]);
+
+  // Project names follow a rename in every window, a sidebar or not.
+  useEffect(() => subscribeBoardProjects(() => {}), []);
 
   /**
    * «Create this thing in the standalone context». ONE, and both the ⌘N palette

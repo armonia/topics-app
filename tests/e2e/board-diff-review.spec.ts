@@ -78,7 +78,7 @@ async function openProjectBoard(page: Page) {
     const expanded = await projectsSection.getAttribute("aria-expanded");
     if (expanded === "false") await projectsSection.click();
   }
-  const btn = projectRow(page, /topics-e2e-diffreview/);
+  const btn = projectRow(page, /e2e-diffreview/);
   await expect(btn).toBeVisible({ timeout: 10000 });
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });

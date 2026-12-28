@@ -67,6 +67,11 @@ fn is_cap_write(rest: &str, method: &Method) -> bool {
     method != Method::GET && method != Method::HEAD && rest.trim_end_matches('/').eq_ignore_ascii_case("project-settings")
 }
 
+/// Spending a reset goes through `/api/account-resets/use` and its checks only.
+fn is_reset_write(rest: &str, method: &Method) -> bool {
+    method != Method::GET && method != Method::HEAD && rest.to_ascii_lowercase().starts_with("reset-credits")
+}
+
 fn refused(status: StatusCode, upstream: Upstream, error: String) -> Response {
     Reply::json_status(status.as_u16(), json!({ "error": error, "upstream": upstream.name() }))
 }
@@ -77,6 +82,9 @@ async fn forward(app: Arc<App>, ctx: Ctx, upstream: Upstream, method: Method, ur
     let rest = uri.path().strip_prefix("/api/").and_then(|p| p.strip_prefix(name)).and_then(|p| p.strip_prefix('/')).unwrap_or("");
     if !safe_rest(rest) {
         return refused(StatusCode::BAD_REQUEST, upstream, "invalid path".into());
+    }
+    if is_reset_write(rest, &method) {
+        return refused(StatusCode::FORBIDDEN, upstream, "use /api/account-resets/use".into());
     }
     if is_cap_write(rest, &method) {
         let role = ctx.caller.role.map(|_| if ctx.caller.is_owner() { "owner" } else { "guest" });
@@ -152,5 +160,7 @@ mod tests {
         assert!(safe_rest("sessions/a-1.json"));
         assert!(is_cap_write("project-settings/", &Method::PUT));
         assert!(!is_cap_write("project-settings", &Method::GET));
+        assert!(is_reset_write("reset-credits/use", &Method::POST));
+        assert!(!is_reset_write("overview", &Method::POST));
     }
 }
