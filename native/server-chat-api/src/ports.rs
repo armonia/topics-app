@@ -1156,12 +1156,15 @@ pub struct MessageColumns {
 
 pub trait HistoryPorts: SessionStore {
     /// `loadThreadSkeleton(key, {forPrompts: true})`: id, role, partial, ctxPrefix, siblingCount, activeBranchIndex.
+    /// With `machine`, whether `not_person_row_sql` holds, the history does not ask for those rows again.
     fn load_thread_skeleton(&self, session_key: &str) -> Vec<Value>;
     /// `loadThreadRows`: the lean rows of these skeleton rows.
     fn load_thread_rows(&self, rows: &[Value]) -> Vec<Value>;
     fn load_local_messages(&self, session_key: &str, columns: MessageColumns) -> Vec<Value>;
     /// `hydrateMessageBodies`: blocks and tool calls read back into these rows.
     fn hydrate_message_bodies(&self, rows: Vec<Value>, tool_outputs: bool) -> Vec<Value>;
+    /// The ids `sql` selects among the messages of a session, its one parameter.
+    fn message_ids(&self, sql: &str, session_key: &str) -> Vec<String>;
     fn get_message_by_id(&self, id: &str) -> Option<Value>;
     /// `decodeCol` (`shared/message-blob.ts`).
     fn decode_column(&self, value: rusqlite::types::Value) -> Option<String>;
