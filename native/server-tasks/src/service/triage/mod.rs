@@ -118,6 +118,11 @@ fn decision(svc: &TaskService, project: &str, id: &str) -> Result<Decision> {
     found.map(|r| decision_of(&r)).ok_or_else(|| TaskError::new("not_found", "decision not found"))
 }
 
+/// Paid answers nobody can read that a queued card gets.
+const UNREADABLE_LIMIT: i64 = 5;
+/// A queue date never due: the triggers bring it back to now on a change.
+const NOT_BEFORE_A_CHANGE: &str = "9999-12-31T00:00:00.000Z";
+
 impl<'a> TaskService<'a> {
     pub fn triage_modes(&self, project: &str) -> Result<Modes> {
         let set = crate::side::cards::workflow::read_workflow_rules(self.db, project)?.triage;
@@ -149,6 +154,24 @@ impl<'a> TaskService<'a> {
     pub fn triage_postpone(&self, ids: &[String], until: &str) -> Result<()> {
         run(self.db, "UPDATE triage_queue SET queued_at = ?1 WHERE task_id IN (SELECT value FROM json_each(?2))", &[&until, &id_param(ids)])?;
         Ok(())
+    }
+
+    /// The model's answer on these cards could not be read: they are asked again
+    /// at `retry_at`, and after `UNREADABLE_LIMIT` such answers only when they
+    /// change. A card queued after `read_before` changed meanwhile and is left.
+    pub fn triage_unreadable(&self, ids: &[String], read_before: &str, retry_at: &str) -> Result<()> {
+        run(
+            self.db,
+            "UPDATE triage_queue SET unreadable = unreadable + 1, queued_at = CASE WHEN unreadable + 1 >= ?1 THEN ?2 ELSE ?3 END \
+              WHERE queued_at <= ?4 AND task_id IN (SELECT value FROM json_each(?5))",
+            &[&UNREADABLE_LIMIT, &NOT_BEFORE_A_CHANGE, &retry_at, &read_before, &id_param(ids)],
+        )?;
+        Ok(())
+    }
+
+    /// Whether an answer holds the verdicts that were asked for.
+    pub fn triage_readable(answer: &str) -> bool {
+        decide::parse(answer).is_some()
     }
 
     /// What the model must read about these cards of a board. Without `reread`

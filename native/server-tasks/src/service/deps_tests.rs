@@ -335,3 +335,45 @@ fn the_card_reads_what_comes_before_after_and_what_holds_it() {
     assert_eq!(d["waitsOn"]["holding"]["id"], "a", "{d}");
     assert_eq!(d["waitsOn"]["holding"]["why"], "parked");
 }
+
+// The first round on real data: what must stay where it is.
+
+#[test]
+fn the_steps_of_a_card_in_review_stay_with_it() {
+    let db = board();
+    add(&db, "delivered", "review");
+    add(&db, "todo-step", "todo");
+    add(&db, "busy-step", "in_progress");
+    sql(&db, "UPDATE tasks SET parent_task_id = 'delivered' WHERE id IN ('todo-step', 'busy-step'); UPDATE tasks SET assigned_to = 'agent'");
+    assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
+    assert!(heal(&db).is_empty());
+    assert_eq!(column(&db, "todo-step", "parent_task_id").as_deref(), Some("delivered"));
+    assert_eq!(column(&db, "busy-step", "status").as_deref(), Some("in_progress"));
+}
+
+#[test]
+fn a_blocker_put_in_the_backlog_by_hand_or_by_an_agent_stays_there() {
+    for by in ["user", "agent:abc"] {
+        let db = board();
+        add(&db, "parked", "backlog");
+        add(&db, "waits", "todo");
+        patch(&db, "waits", json!({ "blockedByTaskId": "parked" })).unwrap();
+        sql(&db, &format!(
+            "UPDATE tasks SET assigned_to = 'agent';
+             INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('s', 'parked', '{by}', 'todo→backlog', 'status', '{OLD}')"
+        ));
+        assert!(breaks(&db).is_empty(), "{by}: {:?}", breaks(&db));
+        assert!(heal(&db).is_empty());
+        assert_eq!(column(&db, "parked", "status").as_deref(), Some("backlog"), "{by}");
+    }
+}
+
+#[test]
+fn a_card_in_progress_waiting_for_ci_is_not_queued_again_whatever_its_chip() {
+    let db = board();
+    add(&db, "ci", "in_progress");
+    sql(&db, "UPDATE tasks SET assigned_to = 'agent', review_wait_key = 'entry', review_wait_until = '2026-12-23T11:00:00.000Z' WHERE id = 'ci'");
+    assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
+    sql(&db, "UPDATE tasks SET review_wait_until = '2026-12-23T09:00:00.000Z' WHERE id = 'ci'");
+    assert_eq!(breaks(&db), vec![("ci".to_string(), "no_reason".to_string())]);
+}

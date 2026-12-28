@@ -153,7 +153,7 @@ pub(super) fn request(svc: &TaskService, project: &str, ids: &[String], reread: 
 }
 
 /// The JSON array of an answer, tolerant of a fence or of words around it.
-fn parse(answer: &str) -> Option<Vec<Value>> {
+pub(super) fn parse(answer: &str) -> Option<Vec<Value>> {
     let (start, end) = (answer.find('[')?, answer.rfind(']')?);
     serde_json::from_str::<Vec<Value>>(answer.get(start..=end)?).ok()
 }
