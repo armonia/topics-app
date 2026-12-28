@@ -181,7 +181,7 @@ export function FlowStageTable({ columns, rows, copy, phone, onCell, onFlow, onS
                         aria-label={cell.label}
                         data-tip={cell.pilesWhy}
                         onClick={() => onCell(row.flow, c.id)}
-                        className={clsx('flex w-full items-center gap-2 px-3 py-2 text-left transition-colors', cell.piles ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.14]' : 'hover:bg-app-hover', '')}
+                        className={clsx('flex w-full items-center gap-2 px-3 py-2 text-left transition-colors', cell.piles ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.14]' : 'hover:bg-app-hover')}
                       >
                         {body}
                       </button>

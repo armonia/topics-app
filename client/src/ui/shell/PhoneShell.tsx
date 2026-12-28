@@ -60,7 +60,7 @@ export function PhoneShell({ title, leading, actions, nav, onNav, children, draw
                 onClick={() => onNav(n.id)}
                 aria-current={n.active ? 'page' : undefined}
                 className={clsx(
-                  'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-mini font-medium transition-colors', '',
+                  'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-mini font-medium transition-colors',
                   n.active ? 'text-primary dark:text-primary-dark' : 'text-app-text-secondary',
                 )}
               >
