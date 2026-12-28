@@ -2,12 +2,12 @@
   {
     "component": "client/src/components/Shared/Segmented.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -18,12 +18,12 @@
   {
     "component": "client/src/ui/flowrun/ClassifyPanel.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -34,12 +34,12 @@
   {
     "component": "client/src/ui/flowrun/KnowledgeChips.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -50,12 +50,12 @@
   {
     "component": "client/src/ui/flowrun/common.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "375",
@@ -67,12 +67,12 @@
   {
     "component": "client/src/ui/flows/FlowCanvas.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "375",
@@ -84,12 +84,12 @@
   {
     "component": "client/src/ui/primitives/Button.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "375",
@@ -101,12 +101,12 @@
   {
     "component": "client/src/ui/primitives/Card.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -117,12 +117,12 @@
   {
     "component": "client/src/ui/primitives/Field.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -133,12 +133,12 @@
   {
     "component": "client/src/ui/primitives/Menu.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -149,12 +149,12 @@
   {
     "component": "client/src/ui/primitives/Slider.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -165,12 +165,12 @@
   {
     "component": "client/src/ui/primitives/Table.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "1440",
@@ -180,12 +180,12 @@
   {
     "component": "client/src/ui/shell/PaneHeader.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "375",
@@ -197,12 +197,12 @@
   {
     "component": "client/src/ui/shell/Sidebar.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -213,12 +213,12 @@
   {
     "component": "client/src/ui/shell/SidebarRows.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -229,12 +229,12 @@
   {
     "component": "client/src/ui/shell/TabBar.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2",
     "inViewAt": [
       "768",
@@ -394,6 +394,88 @@
     },
     "reference": "before-sheet-01-1440.webp",
     "photo": "app board task",
+    "inViewAt": [
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x store cleaning",
+    "inViewAt": [
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/components/Shared/Switch.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x store cleaning",
+    "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/components/Sidebar/AccountPanel.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x store cleaning",
+    "inViewAt": [
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/components/Sidebar/BrowserStoreReapRows.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x store cleaning",
+    "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/components/Sidebar/DevicesLevel.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x store cleaning",
     "inViewAt": [
       "768",
       "1440",
@@ -564,12 +646,12 @@
   {
     "component": "client/src/ui/data/FilterBar.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati-ui/data/SelectionToolbar+",
     "inViewAt": [
       "375",
@@ -580,12 +662,12 @@
   {
     "component": "client/src/ui/data/RowPeek.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati-ui/data/SelectionToolbar+",
     "inViewAt": [
       "1440",
@@ -595,12 +677,12 @@
   {
     "component": "client/src/ui/data/SelectionToolbar.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati-ui/data/SelectionToolbar+",
     "inViewAt": [
       "375",
@@ -611,12 +693,12 @@
   {
     "component": "client/src/ui/data/TableGrid.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati-ui/data/SelectionToolbar+",
     "inViewAt": [
       "375",
@@ -627,12 +709,12 @@
   {
     "component": "client/src/ui/data/TablesNav.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati-ui/data/SelectionToolbar+",
     "inViewAt": [
       "375",
@@ -641,29 +723,15 @@
     ]
   },
   {
-    "component": "client/src/components/Chat/ChatInput.tsx",
+    "component": "client/src/ui/filters/FilterBar.tsx",
     "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
     },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app menu plan",
-    "inViewAt": [
-      "1440"
-    ]
-  },
-  {
-    "component": "client/src/components/Settings/PlanSection.tsx",
-    "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
-    },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app menu plan",
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x filter token in a bar",
     "inViewAt": [
       "375",
       "768",
@@ -672,32 +740,51 @@
     ]
   },
   {
-    "component": "client/src/components/Sidebar/AccountPanel.tsx",
+    "component": "client/src/ui/filters/FilterToken.tsx",
     "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
     },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app menu plan",
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x filter token in a bar",
     "inViewAt": [
+      "375",
       "768",
       "1440",
       "3440"
     ]
   },
   {
-    "component": "client/src/components/Sidebar/DevicesLevel.tsx",
+    "component": "client/src/ui/kanban/CardGroups.tsx",
     "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
     },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app menu plan",
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x filter token in a bar",
     "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/ui/kanban/KanbanHeader.tsx",
+    "widths": {
+      "375": "sheet-03-375.webp",
+      "768": "sheet-03-768.webp",
+      "1440": "sheet-03-1440.webp",
+      "3440": "sheet-03-3440.webp"
+    },
+    "reference": "before-sheet-03-1440.webp",
+    "photo": "app x filter token in a bar",
+    "inViewAt": [
+      "375",
       "768",
       "1440",
       "3440"
@@ -770,74 +857,6 @@
     ]
   },
   {
-    "component": "client/src/ui/data/MonthCalendar.tsx",
-    "widths": {
-      "375": "sheet-09-375.webp",
-      "768": "sheet-09-768.webp",
-      "1440": "sheet-09-1440.webp",
-      "3440": "sheet-09-3440.webp"
-    },
-    "reference": "before-sheet-09-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/scadenze/mese",
-    "inViewAt": [
-      "375",
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/filters/FilterBar.tsx",
-    "widths": {
-      "375": "sheet-09-375.webp",
-      "768": "sheet-09-768.webp",
-      "1440": "sheet-09-1440.webp",
-      "3440": "sheet-09-3440.webp"
-    },
-    "reference": "before-sheet-09-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/scadenze/mese",
-    "inViewAt": [
-      "375",
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/kanban/KanbanHeader.tsx",
-    "widths": {
-      "375": "sheet-09-375.webp",
-      "768": "sheet-09-768.webp",
-      "1440": "sheet-09-1440.webp",
-      "3440": "sheet-09-3440.webp"
-    },
-    "reference": "before-sheet-09-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/scadenze/mese",
-    "inViewAt": [
-      "375",
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/shell/SubNav.tsx",
-    "widths": {
-      "375": "sheet-09-375.webp",
-      "768": "sheet-09-768.webp",
-      "1440": "sheet-09-1440.webp",
-      "3440": "sheet-09-3440.webp"
-    },
-    "reference": "before-sheet-09-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/scadenze/mese",
-    "inViewAt": [
-      "375",
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
     "component": "client/src/ui/primitives/DocumentViewer.tsx",
     "widths": {
       "375": "sheet-07-375.webp",
@@ -897,6 +916,71 @@
     },
     "reference": "before-sheet-07-1440.webp",
     "photo": "app.html#/pratiche/2418/documenti/d-ricorso",
+    "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/ui/contracts/ContractHeader.tsx",
+    "widths": {
+      "375": "sheet-09-375.webp",
+      "768": "sheet-09-768.webp",
+      "1440": "sheet-09-1440.webp",
+      "3440": "sheet-09-3440.webp"
+    },
+    "reference": "before-sheet-09-1440.webp",
+    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
+    "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/ui/contracts/ContractText.tsx",
+    "widths": {
+      "375": "sheet-09-375.webp",
+      "768": "sheet-09-768.webp",
+      "1440": "sheet-09-1440.webp",
+      "3440": "sheet-09-3440.webp"
+    },
+    "reference": "before-sheet-09-1440.webp",
+    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
+    "inViewAt": [
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/ui/contracts/SidePanels.tsx",
+    "widths": {
+      "375": "sheet-09-375.webp",
+      "768": "sheet-09-768.webp",
+      "1440": "sheet-09-1440.webp",
+      "3440": "sheet-09-3440.webp"
+    },
+    "reference": "before-sheet-09-1440.webp",
+    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
+    "inViewAt": [
+      "1440",
+      "3440"
+    ]
+  },
+  {
+    "component": "client/src/ui/shell/SubNav.tsx",
+    "widths": {
+      "375": "sheet-09-375.webp",
+      "768": "sheet-09-768.webp",
+      "1440": "sheet-09-1440.webp",
+      "3440": "sheet-09-3440.webp"
+    },
+    "reference": "before-sheet-09-1440.webp",
+    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
     "inViewAt": [
       "375",
       "768",
@@ -1014,54 +1098,6 @@
     "photo": "orbit.html#/flussi/orbit-segnalazioni/passo/s3",
     "inViewAt": [
       "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/contracts/ContractHeader.tsx",
-    "widths": {
-      "375": "sheet-08-375.webp",
-      "768": "sheet-08-768.webp",
-      "1440": "sheet-08-1440.webp",
-      "3440": "sheet-08-3440.webp"
-    },
-    "reference": "before-sheet-08-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
-    "inViewAt": [
-      "375",
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/contracts/ContractText.tsx",
-    "widths": {
-      "375": "sheet-08-375.webp",
-      "768": "sheet-08-768.webp",
-      "1440": "sheet-08-1440.webp",
-      "3440": "sheet-08-3440.webp"
-    },
-    "reference": "before-sheet-08-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
-    "inViewAt": [
-      "768",
-      "1440",
-      "3440"
-    ]
-  },
-  {
-    "component": "client/src/ui/contracts/SidePanels.tsx",
-    "widths": {
-      "375": "sheet-08-375.webp",
-      "768": "sheet-08-768.webp",
-      "1440": "sheet-08-1440.webp",
-      "3440": "sheet-08-3440.webp"
-    },
-    "reference": "before-sheet-08-1440.webp",
-    "photo": "orbit.html#/conoscenza/contratti/c-castelmodello/clausola/art-9",
-    "inViewAt": [
       "1440",
       "3440"
     ]
@@ -1313,34 +1349,6 @@
       "768",
       "1440",
       "3440"
-    ]
-  },
-  {
-    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
-    "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
-    },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app chat settings",
-    "inViewAt": [
-      "1440"
-    ]
-  },
-  {
-    "component": "client/src/components/Shared/Switch.tsx",
-    "widths": {
-      "375": "sheet-01-375.webp",
-      "768": "sheet-01-768.webp",
-      "1440": "sheet-01-1440.webp",
-      "3440": "sheet-01-3440.webp"
-    },
-    "reference": "before-sheet-01-1440.webp",
-    "photo": "app chat settings",
-    "inViewAt": [
-      "1440"
     ]
   },
   {
@@ -1751,6 +1759,37 @@
     ]
   },
   {
+    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
+    "widths": {
+      "375": "sheet-01-375.webp",
+      "768": "sheet-01-768.webp",
+      "1440": "sheet-01-1440.webp",
+      "3440": "sheet-01-3440.webp"
+    },
+    "reference": "before-sheet-01-1440.webp",
+    "photo": "app chat settings",
+    "inViewAt": [
+      "1440"
+    ]
+  },
+  {
+    "component": "client/src/components/Settings/PlanSection.tsx",
+    "widths": {
+      "375": "sheet-01-375.webp",
+      "768": "sheet-01-768.webp",
+      "1440": "sheet-01-1440.webp",
+      "3440": "sheet-01-3440.webp"
+    },
+    "reference": "before-sheet-01-1440.webp",
+    "photo": "app menu plan",
+    "inViewAt": [
+      "375",
+      "768",
+      "1440",
+      "3440"
+    ]
+  },
+  {
     "component": "client/src/components/Shared/Stepper.tsx",
     "widths": {
       "375": "sheet-01-375.webp",
@@ -1920,12 +1959,12 @@
   {
     "component": "client/src/ui/shell/PersonaMenu.tsx",
     "widths": {
-      "375": "sheet-10-375.webp",
-      "768": "sheet-10-768.webp",
-      "1440": "sheet-10-1440.webp",
-      "3440": "sheet-10-3440.webp"
+      "375": "sheet-11-375.webp",
+      "768": "sheet-11-768.webp",
+      "1440": "sheet-11-1440.webp",
+      "3440": "sheet-11-3440.webp"
     },
-    "reference": "before-sheet-10-1440.webp",
+    "reference": "before-sheet-11-1440.webp",
     "photo": "ui.html#kit-1",
     "inViewAt": [
       "768",
@@ -1934,7 +1973,7 @@
     ]
   },
   {
-    "component": "client/src/ui/kanban/CardGroups.tsx",
+    "component": "client/src/ui/data/MonthCalendar.tsx",
     "widths": {
       "375": "sheet-09-375.webp",
       "768": "sheet-09-768.webp",
@@ -1942,7 +1981,7 @@
       "3440": "sheet-09-3440.webp"
     },
     "reference": "before-sheet-09-1440.webp",
-    "photo": "orbit.html#/da-fare",
+    "photo": "orbit.html#/conoscenza/contratti/scadenze/mese",
     "inViewAt": [
       "375",
       "768",
@@ -1987,12 +2026,12 @@
   {
     "component": "client/src/ui/kanban/FlowReadonly.tsx",
     "widths": {
-      "375": "sheet-09-375.webp",
-      "768": "sheet-09-768.webp",
-      "1440": "sheet-09-1440.webp",
-      "3440": "sheet-09-3440.webp"
+      "375": "sheet-10-375.webp",
+      "768": "sheet-10-768.webp",
+      "1440": "sheet-10-1440.webp",
+      "3440": "sheet-10-3440.webp"
     },
-    "reference": "before-sheet-09-1440.webp",
+    "reference": "before-sheet-10-1440.webp",
     "photo": "orbit.html#/da-fare/card/SG-4128/flusso",
     "inViewAt": [
       "375",
@@ -2038,12 +2077,12 @@
   {
     "component": "client/src/ui/contracts/ContractList.tsx",
     "widths": {
-      "375": "sheet-08-375.webp",
-      "768": "sheet-08-768.webp",
-      "1440": "sheet-08-1440.webp",
-      "3440": "sheet-08-3440.webp"
+      "375": "sheet-09-375.webp",
+      "768": "sheet-09-768.webp",
+      "1440": "sheet-09-1440.webp",
+      "3440": "sheet-09-3440.webp"
     },
-    "reference": "before-sheet-08-1440.webp",
+    "reference": "before-sheet-09-1440.webp",
     "photo": "orbit.html#/conoscenza/contratti",
     "inViewAt": [
       "375",
@@ -2173,12 +2212,12 @@
   {
     "component": "client/src/ui/work/TodayScreen.tsx",
     "widths": {
-      "375": "sheet-06-375.webp",
-      "768": "sheet-06-768.webp",
-      "1440": "sheet-06-1440.webp",
-      "3440": "sheet-06-3440.webp"
+      "375": "sheet-07-375.webp",
+      "768": "sheet-07-768.webp",
+      "1440": "sheet-07-1440.webp",
+      "3440": "sheet-07-3440.webp"
     },
-    "reference": "before-sheet-06-1440.webp",
+    "reference": "before-sheet-07-1440.webp",
     "photo": "app.html#/oggi",
     "inViewAt": [
       "375",
@@ -2392,12 +2431,12 @@
   {
     "component": "client/src/ui/data/FieldsView.tsx",
     "widths": {
-      "375": "sheet-04-375.webp",
-      "768": "sheet-04-768.webp",
-      "1440": "sheet-04-1440.webp",
-      "3440": "sheet-04-3440.webp"
+      "375": "sheet-05-375.webp",
+      "768": "sheet-05-768.webp",
+      "1440": "sheet-05-1440.webp",
+      "3440": "sheet-05-3440.webp"
     },
-    "reference": "before-sheet-04-1440.webp",
+    "reference": "before-sheet-05-1440.webp",
     "photo": "app.html#/dati/ricorsi/campi",
     "inViewAt": [
       "375",
@@ -2562,12 +2601,12 @@
   {
     "component": "client/src/ui/channels/ChannelsScreen.tsx",
     "widths": {
-      "375": "sheet-03-375.webp",
-      "768": "sheet-03-768.webp",
-      "1440": "sheet-03-1440.webp",
-      "3440": "sheet-03-3440.webp"
+      "375": "sheet-04-375.webp",
+      "768": "sheet-04-768.webp",
+      "1440": "sheet-04-1440.webp",
+      "3440": "sheet-04-3440.webp"
     },
-    "reference": "before-sheet-03-1440.webp",
+    "reference": "before-sheet-04-1440.webp",
     "photo": "app.html#/canali",
     "inViewAt": [
       "375",
@@ -2579,12 +2618,12 @@
   {
     "component": "client/src/ui/programs/ProgramSearchScreen.tsx",
     "widths": {
-      "375": "sheet-07-375.webp",
-      "768": "sheet-07-768.webp",
-      "1440": "sheet-07-1440.webp",
-      "3440": "sheet-07-3440.webp"
+      "375": "sheet-08-375.webp",
+      "768": "sheet-08-768.webp",
+      "1440": "sheet-08-1440.webp",
+      "3440": "sheet-08-3440.webp"
     },
-    "reference": "before-sheet-07-1440.webp",
+    "reference": "before-sheet-08-1440.webp",
     "photo": "app.html#/programmi/ricerca",
     "inViewAt": [
       "375",
@@ -2596,12 +2635,12 @@
   {
     "component": "client/src/ui/programs/AgentsScreen.tsx",
     "widths": {
-      "375": "sheet-07-375.webp",
-      "768": "sheet-07-768.webp",
-      "1440": "sheet-07-1440.webp",
-      "3440": "sheet-07-3440.webp"
+      "375": "sheet-08-375.webp",
+      "768": "sheet-08-768.webp",
+      "1440": "sheet-08-1440.webp",
+      "3440": "sheet-08-3440.webp"
     },
-    "reference": "before-sheet-07-1440.webp",
+    "reference": "before-sheet-08-1440.webp",
     "photo": "app.html#/programmi/dove-girano",
     "inViewAt": [
       "375",
@@ -2613,12 +2652,12 @@
   {
     "component": "client/src/ui/board/BoardScreen.tsx",
     "widths": {
-      "375": "sheet-03-375.webp",
-      "768": "sheet-03-768.webp",
-      "1440": "sheet-03-1440.webp",
-      "3440": "sheet-03-3440.webp"
+      "375": "sheet-04-375.webp",
+      "768": "sheet-04-768.webp",
+      "1440": "sheet-04-1440.webp",
+      "3440": "sheet-04-3440.webp"
     },
-    "reference": "before-sheet-03-1440.webp",
+    "reference": "before-sheet-04-1440.webp",
     "photo": "app.html#/board",
     "inViewAt": [
       "375",
@@ -2630,12 +2669,12 @@
   {
     "component": "client/src/ui/orbit/CallCenterScreen.tsx",
     "widths": {
-      "375": "sheet-06-375.webp",
-      "768": "sheet-06-768.webp",
-      "1440": "sheet-06-1440.webp",
-      "3440": "sheet-06-3440.webp"
+      "375": "sheet-07-375.webp",
+      "768": "sheet-07-768.webp",
+      "1440": "sheet-07-1440.webp",
+      "3440": "sheet-07-3440.webp"
     },
-    "reference": "before-sheet-06-1440.webp",
+    "reference": "before-sheet-07-1440.webp",
     "photo": "app.html#/orbit/call-center",
     "inViewAt": [
       "375",
@@ -2681,12 +2720,12 @@
   {
     "component": "client/src/ui/flowrun/TryPanel.tsx",
     "widths": {
-      "375": "sheet-05-375.webp",
-      "768": "sheet-05-768.webp",
-      "1440": "sheet-05-1440.webp",
-      "3440": "sheet-05-3440.webp"
+      "375": "sheet-06-375.webp",
+      "768": "sheet-06-768.webp",
+      "1440": "sheet-06-1440.webp",
+      "3440": "sheet-06-3440.webp"
     },
-    "reference": "before-sheet-05-1440.webp",
+    "reference": "before-sheet-06-1440.webp",
     "photo": "app.html#/flussi/pec/passo/s2-ui/flowrun/TryPanel+",
     "inViewAt": [
       "375",
