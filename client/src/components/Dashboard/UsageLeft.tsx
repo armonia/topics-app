@@ -53,7 +53,7 @@ function said(answer: QuotaAnswer, pace: QuotaUsePace | null, switches: boolean,
   return { sign: 'ok', title: tr('quotaUse.left.lasts'), body: resetsAtMs === null ? '' : tr('quotaUse.left.spare', { name, when: dayClock(resetsAtMs, locale) }) };
 }
 
-interface Line { key: string; name: string; note: string; week: number | null; elapsed: number | null; fiveH: number | null; endsAtMs: number | null; lasts: boolean; resetsAtMs: number | null; plan: string | null }
+interface Line { key: string; name: string; note: string; week: number | null; elapsed: number | null; fiveH: number | null; endsAtMs: number | null; soon: boolean; lasts: boolean; resetsAtMs: number | null; plan: string | null }
 
 export function UsageLeft({ accounts, metered, answer, pace, switches, source, now }: {
   accounts: ClaudeAccount[] | null; metered: MeteredProvider[]; answer: QuotaAnswer | null; pace: QuotaUsePace | null; switches: boolean; source: ReadSource; now: number;
@@ -76,16 +76,18 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
   const next = answer.kind === 'lasts' ? answer.first.next : order[1] ?? null;
   const stateNote = (a: ClaudeAccount) => a.active ? tr('quotaUse.account.inUse') : a.state === 'off' || a.state === 'expired' ? tr(`quotaUse.account.${a.state}`)
     : a.label === next ? tr('quotaUse.account.next') : a.week === null ? tr('quotaUse.account.unread') : '';
+  // With several accounts in turn, one ending before its renewal is the plan working: amber is for the end that is near, or for all of them.
+  const endsSoon = (at: number | undefined) => at !== undefined && (answer.kind === 'ends' || at - now < 24 * 3_600_000);
   const line = (a: ClaudeAccount): Line => ({
     key: a.name, name: a.label, note: stateNote(a), week: a.week?.pct ?? null, elapsed: weekElapsedPct(a.week?.resetsAtMs ?? null, now), fiveH: a.fiveH?.pct ?? null,
-    endsAtMs: endsAt.get(a.label) ?? null, lasts: answer.kind !== 'unknown' && order.includes(a.label), resetsAtMs: a.week?.resetsAtMs ?? null, plan: a.plan,
+    endsAtMs: endsAt.get(a.label) ?? null, soon: endsSoon(endsAt.get(a.label)), lasts: answer.kind !== 'unknown' && order.includes(a.label), resetsAtMs: a.week?.resetsAtMs ?? null, plan: a.plan,
   });
   const counts = (a: ClaudeAccount) => a.active || a.label === next || (answer.kind === 'ends' && order.includes(a.label));
   const shown = [...accounts].filter(counts).sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label)).map(line);
   const others = [
     ...accounts.filter((a) => !counts(a)).map(line),
     ...metered.map((m): Line => ({
-      key: m.provider, name: tr(`quotaUse.provider.${m.provider}`), note: '', week: m.week, elapsed: m.elapsedPct, fiveH: m.fiveH, endsAtMs: null, lasts: false, resetsAtMs: m.weekResetsAtMs, plan: null,
+      key: m.provider, name: tr(`quotaUse.provider.${m.provider}`), note: '', week: m.week, elapsed: m.elapsedPct, fiveH: m.fiveH, endsAtMs: null, soon: false, lasts: false, resetsAtMs: m.weekResetsAtMs, plan: null,
     })),
   ];
   const Sign = sign === 'ok' ? CircleCheck : sign === 'warn' ? TriangleAlert : CircleHelp;
@@ -130,7 +132,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
 
 function AccountRow({ line: l, open, onToggle, now, locale, tr }: { line: Line; open: boolean; onToggle: () => void; now: number; locale: string; tr: Tr }) {
   const left = l.week === null ? null : `${Math.max(0, 100 - l.week)}%`;
-  const hot = l.endsAtMs !== null;
+  const hot = l.soon;
   const ends = l.week === null ? '' : l.endsAtMs === null ? (l.lasts ? tr('quotaUse.afterRenewal') : '') : l.endsAtMs <= now ? tr('quotaUse.gone') : soonText(l.endsAtMs, now, locale, tr);
   const phoneNote = [l.note, l.endsAtMs === null ? (l.lasts ? tr('quotaUse.lastsShort') : '') : l.endsAtMs <= now ? ends : tr('quotaUse.endsShort', { when: ends })].filter(Boolean).join(', ');
   const warn = hot ? WARNING_TEXT : '';
