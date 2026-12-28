@@ -4,3 +4,6 @@ visual-desktop/home.png
 visual-phone/chat.png
 visual-phone/home.png
 visual-phone/home-square.png
+# The arrow of «Permessi» moves to the left; behind the calendar's sheet, the column's row.
+visual-phone/settings-calendar.png
+visual-phone/settings-tools.png
