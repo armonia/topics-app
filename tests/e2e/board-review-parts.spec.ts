@@ -7,12 +7,14 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { seedBoardScene, openSceneBoard, type BoardScene } from "./helpers/board-scene";
-import { resetPaneStore } from "./helpers/api-fixtures";
+import { resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
+import { projectRow } from "./helpers/project-row";
+import { openAddMenuItem } from "./helpers/add-menu";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
-test.describe.configure({ mode: "serial", timeout: 120_000 });
+test.describe.configure({ timeout: 120_000 });
 
 const QUESTION = "Quale messaggio mostro quando la carta è rifiutata?";
 const SIZES = [
@@ -28,7 +30,8 @@ const checks = async (request: APIRequestContext, key: string, state: "running" 
 
 /** `form` asks with a sentence, `card` asks with two answers, `export` waits for its checks. */
 test.beforeEach(async ({ request }, info) => {
-  await resetPaneStore(request, ["__board__"]);
+  // No pane kept: with the board alone in the store a new phone opens on the list, over it.
+  await resetPaneStore(request, []);
   scene = await seedBoardScene(request, `review-parts-${info.workerIndex}`);
   await ok(await request.post(`/api/test/tasks/${scene.ids.card}/anchored-comment`, {
     data: { author: "agent", messageId: "m-card", content: `\`\`\`question\n${QUESTION}\n- Riprova con un'altra carta (consigliata)\n- Chiama la banca\n\`\`\`` },
@@ -104,4 +107,22 @@ test("a server older than the field: the card is up to the person, with the gene
   await expect(yours(page).getByTestId("review-yours-count")).toHaveText("3");
   await expect(moving(page)).toHaveCount(0);
   await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Il lavoro è finito: lo approvi?");
+});
+
+test("in one project, «when do you want to decide?» writes that project's own merge switch", async ({ page, request }) => {
+  const board = scene.board.form!;
+  const settings = `/api/boards/${board}/settings`;
+  await ok(await request.patch(settings, { data: { dispatchUseWorktree: true, dispatchAutoMerge: true } }), "settings");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedProjectPane(request, scene.pathOf("sito-vetrina"));
+  await page.goto("/");
+  await projectRow(page, /sito-vetrina/).click();
+  await expect(page.getByTestId("project-window")).toBeVisible();
+  await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
+  await yours(page).getByTestId("review-when-open").click();
+  await expect(page.getByTestId("review-when-needed")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("review-when-always").click();
+  await expect.poll(async () => ((await (await request.get(settings)).json()) as { dispatchAutoMerge: boolean }).dispatchAutoMerge).toBe(false);
+  await yours(page).getByTestId("review-when-open").click();
+  await expect(page.getByTestId("review-when-always")).toHaveAttribute("aria-checked", "true");
 });
