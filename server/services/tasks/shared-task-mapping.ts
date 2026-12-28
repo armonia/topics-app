@@ -2,6 +2,7 @@
  * Row to Task: the batched reads, the queue reason and the mappers every list and update goes through.
  */
 
+import { keptStatement } from "../../db/kept-statement";
 import { readOwnership } from "../step-owners";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
@@ -89,7 +90,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
 
     // Quanti task VIVI aspettano ciascuno di questi. Una GROUP BY sull'indice
     // `idx_tasks_blocked_by` (migration 042) al posto di una COUNT per riga.
-    for (const r of db.query(
+    for (const r of keptStatement(db,
       `SELECT blocked_by_task_id AS bid, COUNT(*) AS n FROM tasks
         WHERE blocked_by_task_id IN (SELECT value FROM json_each(?))
           AND archived = 0 AND status != 'done'
@@ -100,7 +101,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     if (blockerIds.length) {
       // Anche ARCHIVIATI: un bloccante archiviato non blocca più, ma dirlo è
       // compito del client (`archived: true`), non di un `null` muto.
-      for (const r of db.query(
+      for (const r of keptStatement(db,
         "SELECT id, text, status, archived FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
       ).all(idParam(blockerIds)) as any[]) {
         b.blockers.set(r.id, { id: r.id, text: r.text, status: r.status, archived: !!r.archived });
@@ -115,7 +116,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       // spegne il modello sulla card per una colonna che serviva all'altro
       // campo. Erano due letture separate, ciascuna col suo try/catch, apposta.
       try {
-        for (const t of db.query(
+        for (const t of keptStatement(db,
           `SELECT id${topicsHasModel() ? ", model" : ""}${topicsHasEffort() ? ", effort" : ""}
              FROM topics WHERE id IN (SELECT value FROM json_each(?))`,
         ).all(idParam(topicIds)) as any[]) {
@@ -129,7 +130,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     let ownership = b.ownership;
     if (open.length) {
       try {
-        for (const s of db.query("SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
+        for (const s of keptStatement(db,"SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
       } catch { /* a reduced schema: no board merges by itself */ }
       ownership = readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId));
       for (const [id, o] of ownership) {
@@ -143,12 +144,12 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       b.autoDispatch = readGlobalDispatch();
       // Tutta la tabella in una lettura: `board_settings` ha una riga per board
       // più la riga globale, e il JOIN per riga costava più della tabella intera.
-      for (const s of db.query("SELECT project_id, dispatch_retry_cap FROM board_settings").all() as any[]) {
+      for (const s of keptStatement(db,"SELECT project_id, dispatch_retry_cap FROM board_settings").all() as any[]) {
         if (s.dispatch_retry_cap != null) b.retryCap.set(s.project_id, s.dispatch_retry_cap);
       }
       const parentIds = rows.map((r) => r.parent_task_id).filter(Boolean) as string[];
       if (parentIds.length) {
-        for (const p of db.query(
+        for (const p of keptStatement(db,
           "SELECT id, status FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
         ).all(idParam(parentIds)) as Array<{ id: string; status: string }>) b.parentStatus.set(p.id, p.status);
       }
@@ -157,7 +158,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       // nessuno.
       const reviewIds = rows.filter((r) => r.status === "review").map((r) => r.id as string);
       if (reviewIds.length) {
-        for (const c of db.query(
+        for (const c of keptStatement(db,
           `SELECT parent_task_id AS pid, COUNT(*) AS n FROM tasks
             WHERE parent_task_id IN (SELECT value FROM json_each(?))
               AND archived = 0 AND status != 'done'
@@ -171,7 +172,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       const machineIds = [...new Set(rows.map((r) => r.machine_id).filter(Boolean) as string[])];
       if (machineIds.length) {
         try {
-          for (const m of db.query(
+          for (const m of keptStatement(db,
             "SELECT id, name FROM machines WHERE id IN (SELECT value FROM json_each(?))",
           ).all(idParam(machineIds)) as Array<{ id: string; name: string }>) b.nodeNames.set(m.id, m.name);
         } catch { /* no `machines` table: the chip says the id, which still points at something */ }
@@ -179,14 +180,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       const personIds = [...new Set(rows.map((r) => r.run_initiator_person_id).filter(Boolean) as string[])];
       if (personIds.length) {
         try {
-          for (const p of db.query("SELECT id, display_name FROM people WHERE id IN (SELECT value FROM json_each(?))")
+          for (const p of keptStatement(db,"SELECT id, display_name FROM people WHERE id IN (SELECT value FROM json_each(?))")
             .all(idParam(personIds)) as Array<{ id: string; display_name: string }>) b.peopleNames.set(p.id, p.display_name);
         } catch { /* Reduced task harnesses do not model collaborator identities. */ }
       }
       const deviceIds = [...new Set(rows.map((r) => r.run_initiator_device_id).filter(Boolean) as string[])];
       if (deviceIds.length) {
         try {
-          for (const d of db.query("SELECT id, name FROM devices WHERE id IN (SELECT value FROM json_each(?))")
+          for (const d of keptStatement(db,"SELECT id, name FROM devices WHERE id IN (SELECT value FROM json_each(?))")
             .all(idParam(deviceIds)) as Array<{ id: string; name: string }>) b.deviceNames.set(d.id, d.name);
         } catch { /* Reduced task harnesses do not model collaborator identities. */ }
       }
@@ -623,7 +624,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     if (tasks.length === 0) return tasks;
     const ids = idParam(tasks.map((t) => t.id));
     const byParent = new Map<string, { total: number; done: number }>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT parent_task_id AS pid,
               COUNT(*) AS total,
               SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done
@@ -637,7 +638,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // says it, and the Review count adds it to the roots (Kanban equals Plan).
     const reviewByParent = new Map<string, number>();
     try {
-      const reviewRows = db.query(
+      const reviewRows = keptStatement(db,
         `WITH RECURSIVE d(root, id) AS (
            SELECT parent_task_id, id FROM tasks
             WHERE parent_task_id IN (SELECT value FROM json_each(?)) AND archived = 0
@@ -653,7 +654,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // Human message count per task: comments the user sent (kind='comment'),
     // excluding the AI/agent, system notes and auto status events.
     const byTask = new Map<string, number>();
-    const mrows = db.query(
+    const mrows = keptStatement(db,
       `SELECT task_id AS tid, COUNT(*) AS n
          FROM task_comments
         WHERE task_id IN (SELECT value FROM json_each(?))
@@ -676,7 +677,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // rowid, the order that lookup read them in.
     const byActor = new Map<string, { personName: string | null; deviceName: string | null }>();
     try {
-      const arows = db.query(
+      const arows = keptStatement(db,
         `WITH guest AS MATERIALIZED (
            SELECT rowid AS rid FROM task_comments
             WHERE task_id IN (SELECT value FROM json_each(?)) AND author LIKE 'guest:%'

@@ -15,6 +15,7 @@ import { effectiveOwners, NO_OWNERSHIP, type AutoMergeIntent, type CardOwnership
 import { REVIEW_STALE_INTERVALS, waitsLine, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { VERDICT_REVIEW_MINUTES, type CardReviewPlace } from "../../../shared/review-place-field";
 import { agentAskInThread, isApprovalOnly, STAGE_CI } from "../../../shared/workflow";
+import { keptStatement } from "../../db/kept-statement";
 import { isReconcilerOn } from "../bounce-rounds";
 import { readWorkflowRules } from "../board-workflow";
 import { redBounceVerdict } from "../red-bounce";
@@ -105,7 +106,7 @@ function wholeThreadsOf(db: Database, cardIds: readonly string[]): Map<string, T
 function runningSessions(db: Database, ids: string): Map<string, (string | null)[]> {
   const out = new Map<string, (string | null)[]>();
   try {
-    for (const a of db.query(`SELECT task_id, topic_id FROM task_attempts WHERE state = 'running' AND task_id ${IN}`).all(ids) as { task_id: string; topic_id: string | null }[]) {
+    for (const a of keptStatement(db, `SELECT task_id, topic_id FROM task_attempts WHERE state = 'running' AND task_id ${IN}`).all(ids) as { task_id: string; topic_id: string | null }[]) {
       out.set(a.task_id, [...(out.get(a.task_id) ?? []), a.topic_id]);
     }
   } catch { /* no attempts table: the card's own state answers */ }
@@ -116,7 +117,7 @@ function boardFactsOf(db: Database, projectId: string, autoMerge: boolean): Boar
   let declaredChecks = 0;
   let delegates = false;
   try {
-    const s = db.query("SELECT * FROM board_settings WHERE project_id = ?").get(projectId) as Record<string, unknown> | null;
+    const s = keptStatement(db, "SELECT review_checks, delegate_sight_ok FROM board_settings WHERE project_id = ?").get(projectId) as Record<string, unknown> | null;
     declaredChecks = parseReviewChecks((s?.review_checks as string | null | undefined) ?? null).length;
     delegates = s?.delegate_sight_ok === 1;
   } catch { /* a reduced schema: no bar declared */ }
@@ -169,7 +170,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
   // The list carries a preview of the description and drops the bar's rows: both are read here. The text travels only
   // where it can decide something: a waits line (the bounce cap writes one too), or a brief the delegation reads.
   const text = [...boards.values()].some((b) => b.delegates) ? "description" : "CASE WHEN instr(lower(description), 'aspetta:') > 0 THEN description END"; // allow-italian: the waits prefix is data
-  const wide = new Map((db.query(`SELECT id, ${text}, checks_json FROM tasks WHERE id ${IN}`).values(ids) as [string, string | null, string | null][])
+  const wide = new Map((keptStatement(db, `SELECT id, ${text}, checks_json FROM tasks WHERE id ${IN}`).values(ids) as [string, string | null, string | null][])
     .map(([id, description, checksJson]) => [id, { description, checks: parseChecksJson(checksJson) }]));
 
   for (const r of review) {

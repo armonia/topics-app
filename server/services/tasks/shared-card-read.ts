@@ -2,6 +2,7 @@
  * What a card carries when it is read: thread excerpts, labels, queue rank and the topic columns.
  */
 
+import { keptStatement } from "../../db/kept-statement";
 import { commentColumns, threadRowOf, type ThreadRow } from "./review-facts";
 import type { Database } from "bun:sqlite";
 import { type SubtaskWork, deriveSubtaskWork, isUnattributedSubtask, type CardComment } from "../../../shared/board";
@@ -276,7 +277,7 @@ function cardCommentContent(content: string, max: number): string {
 
 
 function rankQueue(nowIso: string): QueueRank {
-    const rows = db.query(RANK_QUEUE_SQL).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
+    const rows = keptStatement(db,RANK_QUEUE_SQL).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
     // Il confronto in JS è lo stesso di SQLite: `created_at` è ISO-8601 ASCII e
     // la collazione di default è BINARY, quindi `<` sulle stringhe ordina come
     // l'`ORDER BY` che ha appena prodotto queste lines.
@@ -301,7 +302,7 @@ function rankQueue(nowIso: string): QueueRank {
 /** Quali colonne ha davvero lo `topics` di questo database (vedi `buildBatch`). */
   const topicsColumns = (): Set<string> => {
     try {
-      return new Set((db.query("PRAGMA table_info(topics)").all() as Array<{ name: string }>).map((c) => c.name));
+      return new Set((keptStatement(db,"PRAGMA table_info(topics)").all() as Array<{ name: string }>).map((c) => c.name));
     } catch { return new Set<string>(); }
   };
 
@@ -317,7 +318,7 @@ const topicsHasEffort = (): boolean => (topicsCols ??= topicsColumns()).has("eff
 
 function labelsFor(ids: readonly string[]): Map<string, TaskLabelRow[]> {
     const out = new Map<string, TaskLabelRow[]>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT task_id, label, source FROM task_labels
         WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY label ASC`,
     ).all(idParam(ids)) as Array<{ task_id: string; label: string; source: string }>;
@@ -334,7 +335,7 @@ function labelsFor(ids: readonly string[]): Map<string, TaskLabelRow[]> {
 /** Where each card's work was taken up again after its agent had stopped. A wait inside a turn is not a cut: the turn never ended. */
 function workCutsFor(ids: readonly string[]): Map<string, number[]> {
     const out = new Map<string, number[]>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT task_id, worked_ms FROM task_work_marks
         WHERE task_id IN (SELECT value FROM json_each(?)) AND kind = 'resume' AND reason = 'next-turn' ORDER BY id`,
     ).all(idParam(ids)) as Array<{ task_id: string; worked_ms: number }>;
@@ -395,7 +396,7 @@ function workCutsFor(ids: readonly string[]): Map<string, number[]> {
     const out = new Set<string>();
     if (ids.length === 0) return out;
     try {
-      const rows = db.query(
+      const rows = keptStatement(db,
         `SELECT task_id, content FROM (
            SELECT c.task_id AS task_id, c.content AS content, c.created_at AS asked_at,
                   t.in_progress_at AS turn_started,
@@ -472,7 +473,7 @@ function cardCommentsFor(ids: readonly string[], lastWords?: Map<string, ThreadR
       // of its kind exactly when it carries the flag and the count is 1, which
       // is what `rn_<flag> = 1` said. Only the rows that pass go back to the
       // table for their columns. Same rows, same order (`rn` is unique per card).
-      rows = db.query(
+      rows = keptStatement(db,
         `SELECT c.*, w.rn AS rn, w.ends_so_far - w.ends AS ended, w.person = 1 AND w.persons_so_far = 1 AS last_person,
                 w.rn <= ${CARD_COMMENTS_DEPTH} OR (w.parola = 1 AND w.parole_so_far = 1) OR (w.mia = 1 AND w.mie_so_far = 1)
                   OR (w.delivery = 1 AND w.deliveries_so_far = 1) AS drawn

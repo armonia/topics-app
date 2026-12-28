@@ -11,9 +11,11 @@
  */
 import type { Database } from "bun:sqlite";
 import { setCard } from "./store";
+import { keptStatement } from "../db/kept-statement";
 import { taskSubject } from "../../shared/attention";
 import { isThreadSpeech, PARKED_WAITED_OUT, pendingQuestion } from "../../shared/board";
 import { cardWaitsOnPerson } from "../../shared/review-place-field";
+import { threadRowOf, type ThreadRow } from "../services/tasks/review-facts";
 import type { TaskService } from "../services/tasks";
 
 /**
@@ -54,6 +56,20 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
     return readSqlCache;
   };
   /**
+   * The end of the thread, newest first, down to the first loud word that is not a delivery: `pendingQuestion` and
+   * the last word both stop there. `addComment` passes through here, and the whole thread cost 20 ms at 500 rows.
+   */
+  function threadEnd(taskId: string): ThreadRow[] {
+    const end: ThreadRow[] = [];
+    for (const raw of keptStatement(db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at DESC, rowid DESC").iterate(taskId)) {
+      const row = threadRowOf(raw as Record<string, unknown>);
+      if (!isThreadSpeech(row)) continue;
+      end.push(row);
+      if (!row.quiet && row.kind !== "delivery") break;
+    }
+    return end.reverse();
+  }
+  /**
    * The words of the card's announce (PUSH-04): its title and project, and for
    * a review its pending question, whose options become the buttons, and
    * whether the agent's last word ASKS (`commentAsksHuman`), which picks the
@@ -64,9 +80,8 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
     let isAsk: boolean | null = null;
     if (review) {
       try {
-        const comments = service.get(taskId)?.comments ?? [];
-        question = pendingQuestion(comments);
-        const speech = comments.filter(isThreadSpeech);
+        const speech = threadEnd(taskId);
+        question = pendingQuestion(speech);
         isAsk = commentAsksHuman(speech[speech.length - 1]?.content);
       } catch { question = null; isAsk = null; }
     }
@@ -75,13 +90,14 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
   }
   function sync(taskId: string): void {
     try {
-      const row = db.query(cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
+      const row = keptStatement(db, cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
       const subject = taskSubject(taskId);
       if (!row || row.archived) { setCard(subject, null); return; }
       // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: the card's own field says it (`cardWaitsOnPerson`),
       // computed by the service over the whole card. A review a scheduled reviewer still holds, and a park
       // whose cause is a machine, are not announced.
-      const task = service.get(taskId)?.task;
+      // Only a review and a park can wait: any other card is not read at all.
+      const task = row.status === "review" || row.status === "backlog" ? service.cardsByIds([taskId])[0] : undefined;
       const waits = task && cardWaitsOnPerson(task);
       if (row.status === "review" && waits) { setCard(subject, { status: "review", since: row.review_at ?? row.updated_at, words: words(taskId, row, true) }); return; }
       if (row.status === "backlog" && task?.waitOnPerson?.reason === "parked") {

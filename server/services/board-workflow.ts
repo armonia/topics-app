@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { keptStatement } from "../db/kept-statement";
 import {
   GLOBAL_WORKFLOW_SCOPE,
   STAGE_CI,
@@ -40,14 +41,14 @@ function ciPhaseToColumn(v: WorkflowRulesRow["ciPhase"]): number | null {
 /** `reviewer_covers` apart from the main read: a database that predates its migration has no such column and reads as inherit. */
 function readOwnReviewerCovers(db: Database, scope: string): string[] | null {
   try {
-    const r = db.prepare("SELECT reviewer_covers FROM board_workflow_rules WHERE scope = ?").get(scope) as { reviewer_covers: string | null } | null;
+    const r = keptStatement(db, "SELECT reviewer_covers FROM board_workflow_rules WHERE scope = ?").get(scope) as { reviewer_covers: string | null } | null;
     return r?.reviewer_covers ? parseReviewerCovers(JSON.parse(r.reviewer_covers)) : null;
   } catch { return null; }
 }
 
 export function readOwnWorkflowRules(db: Database, scope: string): WorkflowRulesRow | null {
   try {
-    const r = db.prepare("SELECT ci_phase, person_paths, scheduled_review_minutes, reviewer_models FROM board_workflow_rules WHERE scope = ?").get(scope) as { ci_phase: number | null; person_paths: string | null; scheduled_review_minutes: number | null; reviewer_models: string | null } | null;
+    const r = keptStatement(db, "SELECT ci_phase, person_paths, scheduled_review_minutes, reviewer_models FROM board_workflow_rules WHERE scope = ?").get(scope) as { ci_phase: number | null; person_paths: string | null; scheduled_review_minutes: number | null; reviewer_models: string | null } | null;
     if (!r) return null;
     let personPaths: PersonPath[] | null = null;
     if (r.person_paths) {
