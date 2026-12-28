@@ -131,6 +131,13 @@ impl InlineSent {
         known
     }
 
+    /// The conversation is gone: nothing counts as sent to the next one.
+    pub fn forget(&self, session_key: &str) {
+        let mut state = self.lock();
+        state.remove(session_key);
+        state.corrections.remove(session_key);
+    }
+
     /// `getPinnedContext`.
     pub fn pinned(&self, session_key: &str, scope: &str) -> Option<String> {
         pin_for(self.lock().session(session_key), scope).map(|p| p.text.clone())
