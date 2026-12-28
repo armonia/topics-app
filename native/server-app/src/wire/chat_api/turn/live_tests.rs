@@ -197,7 +197,11 @@ async fn the_cause_of_a_stop_is_written_as_it_was_said() {
 async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     use topics_server_chat_api::ports::{StreamPorts, TurnBody};
     let (app, _fake) = with_fake("live-row-writes").await;
-    sql(&app, "CREATE TABLE row_writes (n INTEGER); CREATE TRIGGER count_row_writes AFTER UPDATE ON messages BEGIN INSERT INTO row_writes VALUES (1); END;".into()).await;
+    // The writer of the app refuses to change the schema: the trigger is made beside it.
+    let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
+    topics_server_core::rusqlite::Connection::open(file)
+        .and_then(|db| db.execute_batch("CREATE TABLE row_writes (n INTEGER); CREATE TRIGGER count_row_writes AFTER UPDATE ON messages BEGIN INSERT INTO row_writes VALUES (1); END;"))
+        .expect("trigger");
     let count = |query: &'static str| app.ctx.db.read_blocking(move |db| db.query_row(query, [], |r| r.get::<_, i64>(0))).expect("count");
     let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
     let (key, row) = ("topic:b", StreamPorts::open_partial_row(&ports, "topic:b", ""));
