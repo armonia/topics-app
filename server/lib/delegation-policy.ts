@@ -51,6 +51,7 @@ export function delegationPolicy(): string {
     'Keep here: the decision, edits that need the whole picture, one-off commands.',
     'Mechanical work (find, list, extract) goes to a cheaper profile when agent_type lists one (scout, delegate).',
     'Each mandate stands alone, not a pointer to this chat: the objective, what to return and in what shape, which tools or sources, where to stop.',
+    'When the work comes from a person, put their message into the mandate whole and quoted, beside your objective: your summary never replaces their words.',
     'Ask for evidence, not prose: file paths with line ranges, commands with their exit code, verbatim excerpts. Before acting on a claim that matters, reopen the span it cites: hand-offs fail silently.',
     'Do not poll a child: its result wakes you.',
   ].join(' ');
