@@ -100,7 +100,8 @@ for (const [width, height] of WINDOWS) {
       await expect(deck).toBeInViewport({ ratio: 0.98 });
       await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     };
-    const words = page.getByText("Due schede su tre sono pronte").first();
+    // In the list itself: while the chat loads, a narrower preview of its last message stands over it.
+    const words = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Due schede su tre sono pronte").first();
     const closed = (await words.boundingBox())!;
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(44);
     await shoot("chiusa");
