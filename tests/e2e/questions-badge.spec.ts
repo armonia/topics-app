@@ -534,8 +534,8 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
         await read("count", figure, AA_TESTO);
         await read("glyph", figure.locator("xpath=..").locator("svg").first(), AA_GRAFICA);
       }
-      if (name !== "unread") await read("sign", sign(asking).locator("svg"), AA_GRAFICA);
-      if (name === "error") await read("word", asking.locator(".row-end-word"), AA_TESTO);
+      await read("sign", sign(asking).locator("span"), AA_TESTO);
+      if (name === "error") await read("word", asking.locator(".row-ask-lead"), AA_TESTO);
       if (name === "needs-you") await read("ask", asking.locator(".row-ask-lead"), AA_TESTO);
       await light();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');

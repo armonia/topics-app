@@ -4,20 +4,20 @@ Sulla riga di un progetto il nome SHALL leggersi intero finché c'è spazio da
 cedergli. La quota del progetto NON SHALL stare sulla riga: si legge nel suggerimento
 del nome e nel menu. I segni del progetto (in pausa, ciò che dice il programma
 esterno, lo spillo) SHALL cedere al nome, ciascuno intero o assente, mai tagliato.
-SHALL restare sempre la capsula dei conti e la fine della riga (LAYOUT-47). Decide il
-CSS, senza misure in JavaScript, e al passaggio del puntatore il nome e la capsula NON SHALL
+SHALL restare sempre la prima pillola dei conti e il segno dello stato (LAYOUT-47); l'orario esce prima del nome. Decide il
+CSS, senza misure in JavaScript, e al passaggio del puntatore il nome e le pillole NON SHALL
 spostarsi; né SHALL spostarsi quando uno stato arriva o viene letto: il nome tiene
 sempre la larghezza di quando è acceso. I nomi letti ad alta voce della riga SHALL essere nella lingua dell'app.
 
 In coda a ogni riga SHALL esserci il segno del suo stato e poi il tempo, a filo
-destro (LAYOUT-47). Un'età SHALL scriversi con lo spazio («5 min
-fa», «3 h fa»), da una funzione sola (`ageText`).
+destro (LAYOUT-47). Un'età SHALL scriversi con lo spazio («5 min»,
+«3 h»), da una funzione sola (`ageText`).
 
 #### Scenario: sette nomi veri, a 256 e a 390 px
 - **GIVEN** sette progetti con una quota, una card in review e una chat da leggere
-- **THEN** ogni nome è intero, con la capsula, il segno e il tempo, e nessuna riga dice la quota
+- **THEN** ogni nome è intero, con le pillole e il segno, e nessuna riga dice la quota
 
 #### Scenario: lo stato va e viene
 - **GIVEN** una riga di progetto col segno «da leggere», e il nome in grassetto
 - **WHEN** la chat viene letta, o ne finisce un'altra
-- **THEN** nome e capsula restano dov'erano, al decimo di pixel
+- **THEN** il nome resta dov'era, al decimo di pixel
