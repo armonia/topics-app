@@ -42,3 +42,22 @@ The board SHALL keep between two loads only the areas and open goals, in one `lo
 - **THEN** a project board SHALL read nothing
 
 > Tests: `client/src/components/Board/goalsCache.test.ts`, `client/src/components/Board/goalsRefresh.test.ts`, `server/routes/plan.test.ts`.
+
+### Requirement: KANBAN-GOAL-CARD-03 — An open version is as complete as the card of a task
+
+The panel of a version SHALL say, beyond its counts and its groups: when it is finished and what is expected from it, area by area, each written in place through `/api/plan/milestones/:id`; its owner, when one is set; the cards an agent is on right now (a queued card, or one that merely sits in «In progress», is not); the evidence of its deliveries as pictures that open their card; the last step of each card, the latest first; and the done cards, folded. It SHALL have the two widths of the task drawer and share its choice, and from 1280px the wide one SHALL be two columns with their own scroll. The texts SHALL be read only when a version is opened, and what fails to be read SHALL say so and offer a retry; the rest SHALL come from the cards the board already holds, with no other request.
+
+#### Scenario: what it has to reach
+- **GIVEN** a version whose area says when it is finished
+- **WHEN** the version is opened and the text is changed in place
+- **THEN** the panel SHALL show the new text, and it SHALL still be there after a reload
+
+#### Scenario: a queued card
+- **GIVEN** a card of the version waiting for its turn and one with an agent on it
+- **THEN** only the second SHALL be listed as at work now
+
+#### Scenario: a delivery with a picture
+- **GIVEN** a done card of the version with a preview
+- **THEN** the picture SHALL be among the evidence, and a click SHALL open that card
+
+> Tests: `client/src/components/Board/goalDossier.test.ts`, `tests/e2e/board-goal-dossier.spec.ts`.
