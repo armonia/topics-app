@@ -23,14 +23,15 @@ export interface SettingEntry {
 const of = (section: SettingsSection, ids: readonly string[]): SettingEntry[] => ids.map((id) => ({ id, section }));
 
 export const SETTINGS: readonly SettingEntry[] = [
-  ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits', 'shortcuts']),
+  ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits', 'shortcuts', 'help']),
   ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'liveTerminals', 'closeArchives', 'pinnedClosable']),
-  ...of('notifications', ['notices', 'dockCount', 'finishedSeen']),
+  ...of('notifications', ['notices', 'noticeTypes', 'dockCount', 'finishedSeen']),
   ...of('agents', [
     'providers', 'defaultProvider', 'defaultModel', 'effort', 'fast', 'subagentModel',
     'runtime', 'checkpoints', 'keepAwake', 'commandLimit', 'relaunch', 'readable', 'mediaCleanup',
     'projectLimit', 'subagentCaps', 'consumption', 'background', 'rotation', 'reserveKeys', 'brake', 'archivedAccounts',
     'worktrees', 'diskFloor', 'copiesPerProject', 'idleBranch', ...CLEANUP_OPTIONS,
+    'plan', 'agentTools', 'system', 'diskSpace',
   ]),
 ];
 

@@ -5,6 +5,7 @@ import { refreshProjectQuota, useProjectQuota } from '../../../hooks/useProjectQ
 import { useT } from '../../../hooks/useT';
 import { apiFetch } from '../../../lib/shell/net';
 import { DANGER_TEXT } from '../../../lib/popoverStyles';
+import { useProjectNames } from '../../../lib/projectLabel';
 import { quotaProjectName } from '../../../lib/projectQuotaMeter';
 import { Button } from '../../../ui/primitives/Button';
 import { SettingGroup } from '../../../ui/settings/SettingList';
@@ -23,6 +24,7 @@ const pctLimit = (row: ProjectQuotaRow): number | null => (row.limitUnit === 'cu
 
 export function ProjectLimits() {
   const tr = useT();
+  useProjectNames();
   const { quota } = useProjectQuota();
   const { settings, error, settle } = useAppSettingsPatch();
   const [week, setWeek] = useState(false);

@@ -18,6 +18,7 @@ import { SettingGroup } from '../../ui/settings/SettingList';
 import { ApiKeys, Archived, Band, Brake, Decide, ExpiringCredits, HoldRow, Rules } from '../Accounts/AccountSections';
 import { ProxyHealthLine } from '../Accounts/AccountInsights';
 import { useAccountQuotas } from '../Accounts/useAccountQuotas';
+import { NextResetExpiry } from '../Accounts/ResetCredits';
 import { AddProviderForm, type AddWhat } from '../Settings/AIProvidersSection';
 import { AgentRuntimeChoice } from '../Settings/AgentRuntimeChoice';
 import { KeepAwakeChoice } from '../Settings/KeepAwakeChoice';
@@ -31,6 +32,7 @@ import { Select } from '../Shared/Select';
 import { Stepper } from '../Shared/Stepper';
 import { PreferenceRow } from '../Sidebar/PreferenceRow';
 import { TopSessionsSection } from '../Sidebar/TopSessionsSection';
+import { AccountAndComputer } from './agents/AccountAndComputer';
 import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
 import { WorkCopies } from './agents/WorkCopies';
@@ -47,7 +49,7 @@ const CAPS = [
   { id: 'parent', field: 'subagentParentCap', initial: 12 },
 ] as const;
 
-const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees'] as const;
+const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees', 'computer'] as const;
 
 export function AgentSettings() {
   const tr = useT();
@@ -85,6 +87,7 @@ export function AgentSettings() {
               </Band>
             )}
             {accounts.present && <ProxyHealthLine health={accounts.health} />}
+            {accounts.present && <NextResetExpiry list={accounts.resets.list} now={accounts.resets.at} />}
             {accounts.expiring.length > 0 && <ExpiringCredits accounts={accounts.expiring} />}
             {empty
               ? <EmptyState icon={Bot} title={tr('settingsPage.agents.empty')}>{tr('settingsPage.agents.empty.hint')}</EmptyState>
@@ -162,6 +165,10 @@ export function AgentSettings() {
 
       <Part id="worktrees">
         <SettingSpot id="worktrees"><SettingGroup title={tr('settingsPage.item.worktrees')} description={tr('settingsPage.agents.worktrees.hint')}><WorkCopies /></SettingGroup></SettingSpot>
+      </Part>
+
+      <Part id="computer">
+        <AccountAndComputer />
       </Part>
     </>
   );

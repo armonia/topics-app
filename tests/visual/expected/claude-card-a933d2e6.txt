@@ -1,0 +1,3 @@
+# The user menu is short on purpose: "Initial setup" and "Support and community"
+# moved into Settings, so the phone's menu sheet has two rows less.
+visual-phone/settings.png
