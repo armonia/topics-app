@@ -17,12 +17,14 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("tasks", "server-app/src/wire/test_surface/cards.rs", "the seeds of `/api/test`, mounted only for a test"),
     // `projects`
     ("projects", "server-shared/src/services/project_store.rs", "the store of the registry"),
+    ("projects", "server-db/src/steps.rs", "a migration step"),
     ("projects", "server-projects/src/writes.rs", "the registry routes, behind `world_refusal`"),
     ("projects", "server-app/src/wire/tasks_api/board/projects.rs", "a folder made for a new board"),
     // `project_quota`
     ("project_quota", "server-shared/src/services/project_pause.rs", "the brake and the chosen limit"),
     ("project_quota", "server-metering/src/money/project_limit.rs", "the limit with its unit, set from the money screen"),
     // `ui_state`: every writer takes the next `server_seq` in its own transaction.
+    ("ui_state", "server-db/src/steps.rs", "a migration step"),
     ("ui_state", "server-prefs/src/ui_state_write.rs", "what a client saves"),
     ("ui_state", "server-app/src/wire/db.rs", "the repairs of boot"),
     ("ui_state", "server-app/src/wire/test_surface/data.rs", "the seeds of `/api/test`, mounted only for a test"),

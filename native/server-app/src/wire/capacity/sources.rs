@@ -86,7 +86,8 @@ impl Reservations {
         }
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
         let db = self.app.ctx.db.clone();
-        let written = std::thread::scope(|scope| scope.spawn(|| runtime.block_on(db.write(move |c| Ok(f(c))))).join());
+        let write = move || runtime.block_on(db.write(move |c| Ok(f(c))));
+        let written = topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join()));
         let written = written.map_err(|_| "a database job panicked".to_string())?.map_err(|e| e.to_string())?;
         written.map_err(|e| e.message)
     }
@@ -171,14 +172,11 @@ impl ReservationSource for Reservations {
             return Err("a comment cannot be written inside a write of the board".into());
         }
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        let written = std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let _entered = runtime.enter();
-                    board.write(move |svc| svc.add_comment(&comment).map(drop))
-                })
-                .join()
-        });
+        let write = || {
+            let _entered = runtime.enter();
+            board.write(move |svc| svc.add_comment(&comment).map(drop))
+        };
+        let written = topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join()));
         written.map_err(|_| "a database job panicked".to_string())?.map_err(|e| e.message)
     }
 

@@ -3,6 +3,7 @@ import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
 import { LazyPane } from './LazyPane';
+import { getProjectLabel } from '../../lib/projectLabel';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { ChatOpening } from './ChatOpening';
@@ -488,7 +489,7 @@ export function ProjectWindowPane({
   const startMission = useCallback((mission: Mission): string | null => {
     const topicId = pickMissionSession({ projectPath, topics, panes, groups, focusedGroupId });
     if (!topicId) return 'Nessuna chat di progetto a cui dare la missione: aprine una e riprova.';
-    const text = missionPrompt(mission, projectPath.split('/').filter(Boolean).pop() || projectPath);
+    const text = missionPrompt(mission, getProjectLabel(projectPath));
     let seeded = text;
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';

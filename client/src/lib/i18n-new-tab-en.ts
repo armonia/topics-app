@@ -128,6 +128,7 @@ const NEW_TAB_EN: Dict = {
   'newTab.goto': 'Go to',
   'newTab.noMatch': 'No chat, file or command with these words.',
   'newTab.kind.project': 'Project',
+  'newTab.kind.folder': 'Folder',
   'newTab.kind.tab': 'Open tab',
   'newTab.kind.page': 'Page',
   'newTab.kind.file': 'File',

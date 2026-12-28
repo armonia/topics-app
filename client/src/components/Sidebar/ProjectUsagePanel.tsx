@@ -21,6 +21,7 @@
  * the quota history. A second share estimated from the list price gave another
  * figure for the same project (178.5 against 246.7), so this part is tokens.
  */
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { FolderGit2 } from 'lucide-react';
 import { useLocale, useT } from '@/hooks/useT';
 import { useProjectUsage, type ProjectUsageRow, type UsageRange } from '@/hooks/useProjectUsage';
@@ -142,6 +143,7 @@ function Row({ p, compact, tr }: {
   compact: Intl.NumberFormat;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
+  useProjectNames();
   return (
     <div
       data-testid="usage-project-row"
@@ -170,12 +172,11 @@ function purposeLabel(purpose: string, tr: (key: string) => string): string {
   return label === key ? purpose : label;
 }
 
-/** The name a person uses for the project: the last segment of the path, or the
+/** The name a person uses for the project, or the
  *  id when only board rows exist and the path is not recoverable. */
 function projectName(p: ProjectUsageRow): string {
   if (!p.projectPath) return p.projectId;
-  const parts = p.projectPath.replace(/[\\/]+$/, '').split(/[\\/]/);
-  return parts[parts.length - 1] || p.projectPath;
+  return getProjectLabel(p.projectPath);
 }
 
 function formatTime(iso: string, locale: string): string {

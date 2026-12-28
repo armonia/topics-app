@@ -268,6 +268,7 @@ describe('outbound registry contract', () => {
       'scripts:updated',
       'server:restarting',
       'session:state',
+      'sidebar-folders:updated',
       'stream:action',
       'stream:alive',
       'stream:catchup',
@@ -499,9 +500,10 @@ describe('outbound registry contract', () => {
   // Sender `server/lib/channel-live.ts`, listener `client/src/state/channelColumn.ts`.
   // 125 -> 126: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
   // 126 -> 127: `triage:updated`, a placement decision was made or changed (sent by the Rust server, `shared/triage.ts`).
-  // 127 -> 128: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
-  test('all 128 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(128);
+  // 127 -> 128: `sidebar-folders:updated`, the sidebar's folders changed (TOPIC-FOLDER-03).
+  // 128 -> 129: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
+  test('all 129 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(129);
   });
 });
 
