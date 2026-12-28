@@ -8,7 +8,8 @@
 import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
-import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { joinLine, leaveLine } from "../lib/waiting-messages";
 import { internalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -42,6 +43,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
    */
   const replayAuthors = new WeakMap<Request, SteerMeta["author"]>();
   const trustedRecallReplays = new WeakSet<Request>();
+  /** A message already in line, sent again by its owner: not a second copy of itself. */
+  const waitingReplays = new WeakSet<Request>();
   /** The author a trusted caller declared with `sender` (a channel message), resolved once per request. */
   const senderAuthors = new WeakMap<Request, SteerMeta["author"]>();
   const authorFor = (req: Request) => replayAuthors.has(req)
@@ -136,6 +139,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       route: m.route,
     });
     if (!offered) return null;
+    if (m.key) leaveLine(sessionKey, m.key);
     if (m.slot) pendingSteerBySlot.set(m.slot, offered.id);
     console.log(`[HTTP] POST /api/chat 202 — steer ${offered.id} into the turn running on ${sessionKey}`);
     return json({ steered: true, steerId: offered.id, messageId: m.liveMessageId ?? null }, 202);
@@ -161,6 +165,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     for (;;) {
       if (goalNudgeIsStale(sessionKey, payload)) {
         console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
+        const key = (JSON.parse(payload) as { clientMessageId?: unknown }).clientMessageId;
+        if (typeof key === "string") leaveLine(sessionKey, key);
         return;
       }
       const url = new URL("http://localhost/api/chat");
@@ -169,6 +175,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       const held = internal ? internalRequest(url, init) : new Request(url, init);
       // The credential that named the sender does not travel with the parked body.
       if (sender) declareSender(held, sender);
+      waitingReplays.add(held);
       const resp = await route(held, url, "/api/chat", "POST");
       if (!resp) return;
       if (resp.status === 409) {
@@ -211,6 +218,11 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       ...(item.meta.dispatched ? { dispatched: true } : {}),
       ...(item.meta.dispatchedFor.length ? { dispatchedFor: item.meta.dispatchedFor } : {}),
     });
+    // In line until a turn has it: whoever opens one first takes it along.
+    joinLine(sessionKey, {
+      id: item.id, key, text: item.text, author: item.meta.author,
+      sender: item.meta.route ? { route: item.meta.route } : {}, body: JSON.parse(payload) as Record<string, unknown>,
+    });
     let failures = 0;
     let sending = false;
     let done = false;
@@ -227,6 +239,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       console.warn(`[steer] ${sessionKey} ${item.id}: ${why}`);
       if (failures >= 5) {
         finish();
+        leaveLine(sessionKey, key);
         noteSteerFailed(sessionKey, item.id);
         console.warn(`[steer] ${sessionKey} ${item.id}: given up after ${failures} refusals`);
         return;
@@ -242,6 +255,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         const topic = ctx.getTopicBySessionKey(sessionKey);
         if (!topic || !chatTakesTurns(ctx.db, topic, sessionKey)) {
           finish();
+          leaveLine(sessionKey, key);
           noteSteerFailed(sessionKey, item.id);
           console.warn(`[steer] ${sessionKey} ${item.id}: the chat is ${topic ? "archived" : "gone"}, not sent`);
           return;
@@ -250,6 +264,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
         replayAuthors.set(req, item.meta.author);
         const byPerson = item.meta.replay?.byPerson === true;
+        waitingReplays.add(req);
         if (item.meta.route || byPerson) declareSender(req, { ...(item.meta.route ? { route: item.meta.route } : {}), ...(byPerson ? { byPerson } : {}) });
         if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await route(req, url, "/api/chat", "POST");
@@ -258,14 +273,16 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
           const reader = resp.body?.getReader();
           if (reader) void (async () => { while (!(await reader.read()).done) { /* drain */ } })().catch(() => {});
           const row = takenKeys.lookup(`${sessionKey} ${key}`) ?? rowStoredUnderKey(ctx.db, sessionKey, key);
-          if (row) noteSteerMessage(sessionKey, item.id, row);
+          if (row) waitingCarried(sessionKey, item.id, row);
+          leaveLine(sessionKey, key);
           console.log(`[steer] ${sessionKey} ${item.id}: not taken by the turn, sent as a turn of its own`);
           return;
         }
         const answer = (await resp?.json().catch(() => null)) as { code?: unknown; messageId?: unknown } | null;
         if (resp?.status === 409 && answer?.code === "duplicate_message") {
           finish();
-          if (typeof answer.messageId === "string") noteSteerMessage(sessionKey, item.id, answer.messageId);
+          leaveLine(sessionKey, key);
+          if (typeof answer.messageId === "string") waitingCarried(sessionKey, item.id, answer.messageId);
           return;
         }
         if (resp?.status === 409 && answer?.code === "stream_in_flight") { later(5_000); return; }
@@ -281,5 +298,5 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     void attempt();
   }
 
-  return { authorFor, senderAuthors, trustedRecallReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer };
+  return { authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer };
 }
