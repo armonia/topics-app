@@ -58,6 +58,8 @@ for (const width of [390, 1440]) {
       call({ args: {}, status: "pending", detail: { type: "shell", command: "" } });
       await expect(row).toHaveAttribute("data-status", "pending", { timeout: 10_000 });
       await row.getByRole("button").first().click();
+      // Off the command: its explanation opens under the pointer and covers the words.
+      await page.mouse.move(5, 5);
       await expect(row.getByTestId("tool-call-args")).toHaveText("$ sta scrivendo il comando…");
       await shot("writing");
 
