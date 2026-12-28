@@ -8,6 +8,7 @@ import type { ProjectCounts } from '../../lib/projectTaskCounts';
 import { POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { Spinner } from '../Shared/Spinner';
 import { WeeklyBudgetMeter } from '../Shared/WeeklyBudgetMeter';
+import '../../lib/i18n-surface-words';
 
 /**
  * Menu content shared by OGNI superficie «scegli un progetto»: il chip del
@@ -123,7 +124,7 @@ export function ProjectPickerBody({
             className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-compact leading-4 text-app-text-heading hover:bg-black/10 disabled:opacity-40 dark:hover:bg-white/10"
           >
             <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
-            <span className="min-w-0 flex-1">Automatico</span>
+            <span className="min-w-0 flex-1">{tr('board.project.auto')}</span>
             {autoSelected && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
           </button>
         )}

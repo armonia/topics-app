@@ -41,6 +41,7 @@ import { createCoalescedReader, type Coalescer } from '../lib/burstCoalescer';
 import { BOOT_READ_TTL_MS } from '../lib/coalesceFetch';
 import { subscribeLifecycle, subscribeReconnect } from '../lib/wsFrameBus';
 import { isDocumentVisible, subscribeDocumentVisibility } from '../state/documentVisibility';
+import { tNow } from './useT';
 
 /**
  * How long the window is in which events fold into one. 400 ms: above the read
@@ -188,7 +189,7 @@ export function useGlobalBoard(
             // tell "the server is not answering" from "there is nothing to
             // show". The project twin (`useBoardFeed`) has carried this same
             // outcome shape into its `apply` since the day it was written.
-            return { ok: false, message: e instanceof Error ? e.message : 'failed to load the board' };
+            return { ok: false, message: e instanceof Error ? e.message : tNow('board.loadFailed') };
           }
         },
         apply: (out) => { if (out.ok) setBoardTasks(out.rows); else markBoardTasksFailed(out.message); },

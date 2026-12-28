@@ -133,7 +133,7 @@ test.describe("Chat Checkpoints (CHAT-05)", () => {
     const bar = page.locator("button", { hasText: /3 checkpoint/ });
     await expect(bar).toBeVisible({ timeout: 10_000 });
     // Verify "Show" label is present before clicking
-    await expect(bar.locator("text=Show")).toBeVisible();
+    await expect(bar.locator("text=Mostra")).toBeVisible();
     await bar.click();
 
     // Verify expanded timeline shows checkpoint descriptions
@@ -142,12 +142,12 @@ test.describe("Chat Checkpoints (CHAT-05)", () => {
     await expect(page.locator("text=Final review")).toBeVisible();
 
     // Verify message counts are shown
-    await expect(page.locator("text=5 msgs")).toBeVisible();
-    await expect(page.locator("text=12 msgs")).toBeVisible();
-    await expect(page.locator("text=20 msgs")).toBeVisible();
+    await expect(page.locator("text=5 messaggi")).toBeVisible();
+    await expect(page.locator("text=12 messaggi")).toBeVisible();
+    await expect(page.locator("text=20 messaggi")).toBeVisible();
 
     // Verify label changed to "Hide"
-    await expect(bar.locator("text=Hide")).toBeVisible();
+    await expect(bar.locator("text=Nascondi")).toBeVisible();
   });
 
   test("CHAT-05d-04: save button creates new checkpoint", async ({ page }) => {

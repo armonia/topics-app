@@ -601,7 +601,7 @@ test.describe("presence dell'organizzazione, a schermo", () => {
 
     const panel = await openMenu(page);
     // The menu says that nobody is signed in, on the name row itself.
-    await expect(panel.getByTestId("account-line")).toContainText("Nessun account");
+    await expect(panel.getByTestId("account-line")).toContainText("Non collegato");
     // AND NOTHING ABOVE OR BELOW IT SAYS IT AGAIN. An «Account» heading sat
     // over the name, a label for what the face and the name already are; and
     // a «From this device» row sat under it, the device the devices level

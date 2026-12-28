@@ -89,7 +89,7 @@ test.describe("Chat compaction summary fold", () => {
     // The fold chip is present…
     const fold = page.locator('[data-testid="compaction-summary-fold"]');
     await expect(fold).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator("body")).toContainText("Riassunto del contesto compattato");
+    await expect(page.locator("body")).toContainText("Contesto compattato");
 
     // …the real before-content is shown as prose…
     await expect(page.locator("body")).toContainText(BEFORE);

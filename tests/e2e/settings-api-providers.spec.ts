@@ -194,7 +194,7 @@ for (const device of [
       await expect(detail).toContainText('Vale dal prossimo turno.');
       await expect(detail.getByTestId('api-billing-note')).toContainText('abbonamenti ChatGPT e Claude sono separati');
       await detail.getByTestId('provider-default-set').click();
-      await expect(detail.getByTestId('provider-default-clear')).toHaveText('Togli come predefinito');
+      await expect(detail.getByTestId('provider-default-clear')).toHaveText('Togli predefinito');
       expect(fixture.defaultSelections).toEqual(['openai']);
       expect(fixture.fleetReads()).toBe(0);
       const stored = await page.evaluate(() => JSON.stringify(localStorage));
