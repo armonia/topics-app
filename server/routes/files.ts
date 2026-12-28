@@ -27,7 +27,7 @@ import { isInProtectedArea, isProtectedFromWalk, protectedDirExcludes } from "..
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
 // il watcher doveva importare una ROUTE — chiudendo il ciclo
 // file-watcher → git-watcher → routes/files → file-watcher.
-import { gitStatusGeneration, readGitStatusCache, writeGitStatusCache, invalidateGitCache } from "../lib/git-status-cache";
+import { gitStatusGeneration, readGitStatusCache, writeGitStatusCache, invalidateGitCache, knownGitStatuses } from "../lib/git-status-cache";
 import { computeGitStatus } from "../lib/git-status";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { gitEnvFor } from "../lib/git-identity";
@@ -458,6 +458,9 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
         return json({ error: "Failed to undo edit: " + err.message }, 500);
       }
     }
+
+    // What the watchers already computed: no path to ask for, no git to run.
+    if (method === "GET" && pathname === "/api/git/known") return json({ statuses: knownGitStatuses() });
 
     // --- Git status ---
     if (method === "GET" && pathname === "/api/git/status") {

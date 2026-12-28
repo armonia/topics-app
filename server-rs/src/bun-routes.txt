@@ -162,6 +162,7 @@ GET exact /api/git/commit-files
 GET exact /api/git/diff
 GET exact /api/git/diff-summary
 GET exact /api/git/hunks
+GET exact /api/git/known
 GET exact /api/git/line-changes
 GET exact /api/git/log
 GET exact /api/git/remotes

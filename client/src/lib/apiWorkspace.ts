@@ -169,6 +169,8 @@ export const filesApi = {
 
 // Git API
 export const gitApi = {
+  /** The statuses the server already holds, by folder: it runs no git for this. */
+  known: () => request<{ statuses?: Record<string, GitStatus> }>('/git/known'),
   async status(path: string): Promise<GitStatus> {
     return request<GitStatus>(`/git/status?path=${encodeURIComponent(path)}`);
   },
