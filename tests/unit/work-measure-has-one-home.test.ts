@@ -30,18 +30,11 @@ test("no other client file computes or words the estimate", () => {
   expect(files.filter((f) => NAMES.test(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual(Object.keys(HOME).sort());
 });
 
-/** What is written apart, and why. */
-const APART: Record<string, string> = {
-  "components/Board/format.ts": "an age in hours or days: how long a review has waited",
-  "components/Sidebar/SidebarSystemMenu.tsx": "an age: when the bundle was built",
-  "components/Sidebar/TopSessionsSection.tsx": "an age in hours or days",
-  "state/workLongevity.ts": "an age: how long ago a row last moved",
-};
-
+// Durations and ages alike: `shared/duration.ts` writes both.
 test("a duration has one writer", () => {
-  const own = /`\$\{[^`}]*\}(?:m|h|s)(?: \$\{[^`}]*\}(?:m|s))?`/;
+  const own = /`\$\{[^`}]*\}(?:m|h|s|g|d)(?: \$\{[^`}]*\}(?:m|s| fa| ago))?`/;
   const files = [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: ROOT })]
     .map((f) => f.replaceAll("\\", "/"))
     .filter((f) => !/\.test\.tsx?$|^ui-gallery\/|^ui\/|^demo\//.test(f));
-  expect(files.filter((f) => own.test(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual(Object.keys(APART).sort());
+  expect(files.filter((f) => own.test(readFileSync(join(ROOT, f), "utf8")))).toEqual([]);
 });
