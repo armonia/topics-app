@@ -9,6 +9,8 @@ mod family;
 pub(crate) mod land;
 mod list_json;
 pub(crate) mod mapping;
+pub(crate) mod owner_quote;
+pub(crate) mod owner_request;
 pub(crate) mod query;
 pub(crate) mod status;
 pub(crate) mod triage;

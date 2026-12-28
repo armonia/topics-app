@@ -649,6 +649,9 @@ impl TaskService<'_> {
     pub fn archive(&self, task_id:&str, project_id:Option<&str>, exclude_dependent_ids:&[String]) -> Result<Task> {
         crate::service::write::archive(self, task_id, project_id, exclude_dependent_ids)
     }
+    pub fn check_archive_owner_quote(&self, task_id:&str, with_children:bool, note:&str) -> Result<()> {
+        crate::service::owner_request::check_archive_owner_quote(self.db, task_id, with_children, note)
+    }
     pub fn detach_open_children(&self, task_id:&str, project_id:Option<&str>) -> Result<Vec<String>> {
         crate::service::write::detach_open_children(self, task_id, project_id)
     }
