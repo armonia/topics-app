@@ -92,7 +92,8 @@ fn stream_reply(ports: &dyn EditPorts, key: &str, user_id: &str, content: &Value
     // This pass has no tools: the prompt says so, and carries what the old turn measured.
     let block = ports.regeneration_prompt_block(&opts.evidence);
     let messages: Vec<Value> = if topic.is_some() {
-        let payload = ports.assemble_context(key, &provider, content, user_id, &thread);
+        let asked = content.as_str().map_or_else(|| content.clone(), |text| topics_server_shared::shared::mention::with_mention_note(text).into());
+        let payload = ports.assemble_context(key, &provider, &asked, user_id, &thread);
         let mut messages = payload["history"].as_array().cloned().unwrap_or_default();
         let user = super::js_string(&payload["userContent"]);
         messages.push(json!({ "role": "user", "content": format!("{user}\n\n{block}") }));

@@ -8,6 +8,7 @@ import { providerSurvivesRestart } from "../lib/quiescence";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { turnEnded, turnStarted } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
+import { withMentionNote } from "../../shared/mention";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 
 /** A spawned child's chat, where an edit would rewrite an answer its parent already got. An adopted one is a person's. */
@@ -119,7 +120,7 @@ export function createEditRouter(ctx: AppContext, deps: EditDeps): RouteHandler 
         sessionKey,
         providerName: topicProvider.name,
         providerStrategy: "history-aware",
-        userMessageOverride: { content: userContent, messageId: newUserMsgId },
+        userMessageOverride: { content: withMentionNote(userContent), messageId: newUserMsgId },
         includeLastUserInHistory: false,
         historyOverride: activeThread,
       });

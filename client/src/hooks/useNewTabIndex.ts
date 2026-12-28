@@ -70,7 +70,7 @@ const subscribeFiles = (listener: () => void) => {
   return () => { fileListeners.delete(listener); };
 };
 
-function useProjectFiles(projectPath: string | undefined): readonly string[] {
+export function useProjectFiles(projectPath: string | undefined): readonly string[] {
   const read = () => (projectPath ? fileLists.get(projectPath) ?? NO_FILES : NO_FILES);
   const files = useSyncExternalStore(subscribeFiles, read, read);
   useEffect(() => { if (projectPath) void loadFiles(projectPath); }, [projectPath]);
@@ -153,7 +153,7 @@ export type NewTabPlaceId = keyof typeof NEW_TAB_PLACES;
 /** Pages of the hub: where it never answered they do not exist (HUBBR-04). */
 const HUB_PLACES: ReadonlySet<string> = new Set(['automations', 'agents', 'system'] satisfies NewTabPlaceId[]);
 
-function useNewTabProjects(own: string | undefined): NewTabProject[] {
+export function useNewTabProjects(own: string | undefined): NewTabProject[] {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
   const roots = useProjectRoots();

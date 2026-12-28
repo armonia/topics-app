@@ -552,7 +552,8 @@ async fn agent_loop(
                 let taken: Vec<Value> = std::mem::take(&mut ctl.steer);
                 log(&format!("steer: session_key={session} round={} messages={}", i + 1, taken.len()));
                 emit(json!({"e":"steered","items":taken}));
-                content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));
+                // `prompt`, when sent, is the text with what its mentions refer to.
+                content.extend(taken.iter().map(|m| json!({"type":"text","text":m.get("prompt").unwrap_or(&m["text"])})));
             }
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {

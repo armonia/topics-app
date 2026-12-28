@@ -91,6 +91,16 @@ fn owed_answers_go_first_and_return_when_the_turn_does_not_start() {
 }
 
 #[test]
+fn what_a_mention_cites_is_told_to_the_model_and_not_stored() {
+    let text = "ask [@cleanup](/tab/chat/c1)";
+    let (outcome, _) = run(json!({}), say(text));
+    let Outcome::Proceed(scope) = outcome else { panic!("should proceed") };
+    let told = scope.turn_user_content.as_str().unwrap_or_default();
+    assert!(told.starts_with(text) && told.contains("(topic_id: c1): read it with read_chat_messages"), "{told}");
+    assert_eq!(scope.last_user_msg["content"], text);
+}
+
+#[test]
 fn an_answer_already_carried_is_refused() {
     let mut body = say("yes");
     body["questionAnswer"] = json!({ "toolCallId": "c1" });
