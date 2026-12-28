@@ -597,6 +597,11 @@ impl Engine {
 
     /// One local card takes a free seat elsewhere. `true` = it now runs there.
     pub fn overflow_card_to_free_seat(self: &Rc<Self>, task: &Task, settings: &Value, round: &mut OverflowRound, live_branch: Option<&str>) -> bool {
+        self.seat_elsewhere(task, settings, round, live_branch, true)
+    }
+
+    /// The same search; without `take` it stops at the seat it found and moves nothing.
+    pub(crate) fn seat_elsewhere(self: &Rc<Self>, task: &Task, settings: &Value, round: &mut OverflowRound, live_branch: Option<&str>, take: bool) -> bool {
         if self.ports.overflow_machines().is_none() || self.ports.node_ports().is_none() {
             return false;
         }
@@ -693,6 +698,9 @@ impl Engine {
             self.note_node_waking(task, &machines);
             return false;
         };
+        if !take {
+            return true;
+        }
         self.ports.set_node_waking(task.id(), None);
         self.ports.set_cloud_pace_hold(task.id(), None);
         self.ports.set_cloud_refusal_hold(task.id(), None);
