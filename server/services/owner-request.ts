@@ -56,6 +56,14 @@ function ownerNames(db: Database): string[] {
   return [...new Set(rows.flatMap(({ name }) => [name.trim(), name.trim().split(/\s+/)[0] ?? ""]))].filter(Boolean);
 }
 
+/** Does a description name an owner, whole name or first name, on word boundaries? In doubt the card is protected. */
+function namesOwner(db: Database, description: string): boolean {
+  return ownerNames(db).some((name) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(description);
+  });
+}
+
 /** The «...» passages a description introduces with an owner's name, such as `Ann, 17/12: «...»`. */
 function quotesOfOwner(db: Database, description: string): string[] {
   if (!description.includes("«")) return [];
@@ -103,6 +111,8 @@ export function ownerWordsOf(db: Database, taskId: string): string[] {
     if (!card) continue;
     if (card.created_by === CREATED_BY_HUMAN) words.push(card.text ?? "", card.description ?? "");
     words.push(...quotesOfOwner(db, card.description ?? ""));
+    // A description that names the owner of the board is their request: whoever archives it asks.
+    if (namesOwner(db, card.description ?? "")) words.push(card.description ?? "");
     for (const chat of new Set([card.created_by_topic_id, card.origin_topic_id])) {
       if (chat && !cardsWorkedIn(db, chat).length) words.push(...ownerMessages(db, chat, card.created_at));
     }

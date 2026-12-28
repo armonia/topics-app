@@ -369,3 +369,29 @@ fn the_cards_open_at_the_first_switch_on_are_only_proposed_and_stay_so() {
     round(&db, json!([{ "id": "born", "version": name("Next") }]));
     assert_eq!(version_of(&db, "born").as_deref(), Some("Next"));
 }
+
+/// The owner's request as the triage sees it: a card a person opened, and the open card it repeats.
+#[test]
+fn the_triage_refuses_a_duplicate_of_the_owners_request_and_the_owner_accepts_it() {
+    use super::apply::enact;
+    use super::TRIAGE_AUTHOR;
+
+    let db = board();
+    sql(&db, &format!(
+        "UPDATE people SET display_name = 'Attilio Cianci' WHERE id = (SELECT person_id FROM installation_owners WHERE is_default = 1);
+         INSERT INTO tasks (id, project_id, text, status, created_by, created_at, updated_at) VALUES
+           ('orig', 'p', 'Attiva il banner di benvenuto sulla pagina home', 'todo', 'agent', '{OLD}', '{OLD}'),
+           ('dup', 'p', 'Attiva il banner di benvenuto sulla pagina home', 'todo', 'human', '{OLD}', '{OLD}');"
+    ));
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let value = json!({ "of": { "id": "orig" } });
+
+    let refused = enact(&svc, "p", "dup", "duplicate", &value, TRIAGE_AUTHOR).unwrap_err();
+    assert_eq!(refused.code, "archive_needs_owner_quote");
+    assert_eq!(column(&db, "dup", "archived").as_deref(), Some("0"), "the triage leaves the owner's card alone");
+
+    let owner: String = db.query_row("SELECT person_id FROM installation_owners WHERE is_default = 1", [], |r| r.get(0)).unwrap();
+    enact(&svc, "p", "dup", "duplicate", &value, &owner).unwrap();
+    assert_eq!(column(&db, "dup", "archived").as_deref(), Some("1"), "the owner's own accept passes without a note");
+}

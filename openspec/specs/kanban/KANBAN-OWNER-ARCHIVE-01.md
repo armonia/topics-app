@@ -6,6 +6,8 @@ An archive of such a card, not `done`, asked by anyone but a person from the int
 
 The merge of a card into another and the answer that archives the parked children SHALL follow the same rule, with `note` in their body. The backlog triage has no note, so it SHALL leave such a card in the backlog. A machine cause (another node's revocation) SHALL NOT be checked.
 
+A card whose description names the owner of the board, by their whole name or their first name on word boundaries, is a request of the owner by itself, quoted or not: an archive of it asks for the quote. The names SHALL be read from the installation's owners, never written in code. A name that is not the owner's does not protect the card. A duplicate of such a card SHALL NOT be archived by a triage decision, even when a person sets that decision to apply: the triage only proposes it. A person who accepts that duplicate SHALL pass without a note.
+
 #### Scenario: a sub-card archived with a note about something else
 - **GIVEN** a card A whose description quotes the owner, and a card B with no quote opened by the chat that works A
 - **WHEN** an agent archives B with the note «tab Area superata»
@@ -19,4 +21,4 @@ The merge of a card into another and the answer that archives the parked childre
 - **WHEN** a person archives B from the interface, or an agent archives a card with no sentence of the owner in its lineage
 - **THEN** the archive SHALL pass as before
 
-> Tests: `server/routes/tasks.owner-request-archive.test.ts`, `server/services/backlog-triage.test.ts`.
+> Tests: `server/routes/tasks.owner-request-archive.test.ts`, `server/services/backlog-triage.test.ts`, `native/server-tasks/src/service/owner_request_tests.rs`, `native/server-tasks/src/service/triage/tests.rs`.

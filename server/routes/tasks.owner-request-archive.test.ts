@@ -202,3 +202,23 @@ describe("the other ways a card is archived", () => {
     expect(threadOf("B")).toContain(QUOTING);
   });
 });
+
+describe("a card whose description names the owner", () => {
+  test("is protected without a quote: the agent's note about something else is refused, a quote passes", async () => {
+    card("named", { description: "Attilio vuole il breadcrumb interattivo in alto sulla pagina" });
+    const refused = await archiveAsAgent("named", OFF_TOPIC);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe("archive_needs_owner_quote");
+    expect(rowOf("named").archived).toBe(0);
+    const passed = await archiveAsAgent("named", "archivio perché «breadcrumb interattivo in alto» non serve");
+    expect(passed.ok).toBe(true);
+    expect(rowOf("named").archived).toBe(1);
+  });
+
+  test("a name that is not the owner's does not protect the card", async () => {
+    card("other", { description: "Ospite vuole il breadcrumb interattivo in alto sulla pagina" });
+    const passed = await archiveAsAgent("other", OFF_TOPIC);
+    expect(passed.ok).toBe(true);
+    expect(rowOf("other").archived).toBe(1);
+  });
+});

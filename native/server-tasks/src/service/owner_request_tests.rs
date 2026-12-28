@@ -85,3 +85,58 @@ fn a_parked_child_the_owner_asked_for_is_refused_without_a_quote() {
     let err = check_archive_owner_quote(&db, &parked[0].id, true, "").unwrap_err();
     assert_eq!(err.code, "archive_needs_owner_quote");
 }
+
+/// The owner of the board is the seeded default person; the settings rename it to the name the cards may write.
+fn owner_of_board(db: &Connection) {
+    db.execute(
+        "UPDATE people SET display_name = 'Attilio Cianci' WHERE id = (SELECT person_id FROM installation_owners WHERE is_default = 1)",
+        [],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_card_that_names_the_owner_is_protected_without_a_quote() {
+    let db = with_project();
+    owner_of_board(&db);
+    card(&db, "named", "agent", "a card an agent wrote");
+    db.execute("UPDATE tasks SET description = 'Attilio vuole il banner di benvenuto sulla pagina home' WHERE id = 'named'", []).unwrap();
+    assert!(!owner_words_of(&db, "named").unwrap().is_empty());
+    assert_eq!(check_archive_owner_quote(&db, "named", false, "").unwrap_err().code, "archive_needs_owner_quote");
+    assert!(check_archive_owner_quote(&db, "named", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
+}
+
+#[test]
+fn a_name_that_is_not_the_owners_does_not_protect_the_card() {
+    let db = with_project();
+    owner_of_board(&db);
+    card(&db, "other", "agent", "a card an agent wrote");
+    db.execute("UPDATE tasks SET description = 'Marco vuole il banner di benvenuto sulla pagina home' WHERE id = 'other'", []).unwrap();
+    assert!(owner_words_of(&db, "other").unwrap().is_empty());
+    assert!(check_archive_owner_quote(&db, "other", false, "").is_ok());
+}
+
+#[test]
+fn archiving_the_parked_children_checks_every_child_before_the_first_write() {
+    use super::status::resolve_parked_children_quoted;
+    use crate::fake::FakePorts;
+    use crate::TaskService;
+
+    let db = with_project();
+    card(&db, "parent", "agent", "a parent an agent split up");
+    db.execute("UPDATE tasks SET status = 'review' WHERE id = 'parent'", []).unwrap();
+    card(&db, "plain", "agent", "an idea an agent wrote down");
+    card(&db, "asked", "human", OWNER_SENTENCE);
+    db.execute("UPDATE tasks SET parent_task_id = 'parent' WHERE id IN ('plain', 'asked')", []).unwrap();
+    let archived = |id: &str| -> i64 { db.query_row("SELECT archived FROM tasks WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+
+    let ports = FakePorts::at("2026-02-01T00:00:00.000Z");
+    let svc = TaskService::new(&db, &ports);
+    let refused = resolve_parked_children_quoted(&svc, "parent", "archive", Some("user"), Some("tab superata")).unwrap_err();
+    assert_eq!(refused.code, "archive_needs_owner_quote");
+    assert_eq!((archived("plain"), archived("asked")), (0, 0), "a refused archive takes no child down");
+
+    let quoted = "archivio perché «il banner di benvenuto» è già sul sito";
+    resolve_parked_children_quoted(&svc, "parent", "archive", Some("user"), Some(quoted)).unwrap();
+    assert_eq!((archived("plain"), archived("asked")), (1, 1), "a quoted archive takes both down");
+}

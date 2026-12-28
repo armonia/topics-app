@@ -57,6 +57,18 @@ fn owner_names(db: &Connection) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Does a description name an owner, whole name or first name, on word boundaries? In doubt the card is protected.
+fn names_owner(db: &Connection, description: &str) -> Result<bool> {
+    let lower = description.to_lowercase();
+    Ok(owner_names(db)?.iter().any(|name| {
+        lower.match_indices(name.as_str()).any(|(at, _)| {
+            let before_ok = lower[..at].chars().last().is_none_or(|c| !c.is_alphanumeric());
+            let after_ok = lower[at + name.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            before_ok && after_ok
+        })
+    }))
+}
+
 /// The «...» passages a description introduces with an owner's name, such as `Ann, 17/12: «...»`.
 fn quotes_of_owner(db: &Connection, description: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
@@ -131,6 +143,10 @@ pub fn owner_words_of(db: &Connection, task_id: &str) -> Result<Vec<String>> {
             words.push(description.clone());
         }
         words.extend(quotes_of_owner(db, &description)?);
+        // A description that names the owner of the board is their request: whoever archives it asks.
+        if names_owner(db, &description)? {
+            words.push(description.clone());
+        }
         let created_at = text(&card, "created_at").unwrap_or_default();
         let own_chat = text(&card, "created_by_topic_id").filter(|c| !c.is_empty());
         let origin_chat = text(&card, "origin_topic_id").filter(|c| !c.is_empty());
