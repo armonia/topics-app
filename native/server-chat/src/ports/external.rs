@@ -116,6 +116,8 @@ pub trait ArchiveHost {
     fn restore_in_ui_state(&self, topic_id: &str);
     fn park_claude_session(&self, _session_key: &str) {}
     fn stop_processes(&self, _topic_id: &str) {}
+    /// What the chat's own commands left running (`server-native-agent::host::chat_processes`).
+    fn stop_chat_processes(&self, _topic_id: &str) {}
     fn record_retirement(&self, _topic_id: &str, _at: &str) {}
     fn clear_retirement(&self, topic_id: &str);
     fn cancel_pending_ask(&self, _session_key: &str, _reason: &str) {}

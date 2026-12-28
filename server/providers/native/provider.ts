@@ -22,6 +22,7 @@
  * turn costs a whole process, and here it costs an array.
  */
 
+import { ownedProcesses } from "../../lib/chat-processes";
 import { openSteerTarget } from "../../lib/turn-steer";
 import { pingPromptCache, runAgentTurn, toProviderUsage, type AgentMessage, type AgentTurnOptions, type RoundRequestOptions } from "./agent-loop";
 import { recordTurnUsage } from "../native-usage-registry";
@@ -1090,6 +1091,7 @@ export class NativeProvider implements AIProvider {
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
           guards: hostGuards(),
+          processes: { serverPid: process.pid, owned: await ownedProcesses(sessionKey) },
         };
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));

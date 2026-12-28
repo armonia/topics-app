@@ -105,6 +105,11 @@ pub struct NativeCommand {
 pub trait CommandRegistry: Send + Sync {
     /// `registerNativeCommand`; the answer deregisters.
     fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send>;
+    /// `pid:start` of what this chat and its sub-agents left running (`lib/chat-processes.ts`).
+    fn owned_processes(&self, _session_key: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn record_processes(&self, _session_key: &str, _list: &[crate::chat_procs::ChatProcess]) {}
 }
 
 /// The hold in force (`lib/provider-hold.ts`).

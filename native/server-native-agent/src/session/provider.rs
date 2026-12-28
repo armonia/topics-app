@@ -17,7 +17,7 @@ use topics_server_core::{js, Db};
 
 use super::detached::{cause_text, detached_turn_end, Detached, DetachedTurnResult, ReattachOutcome, RunOptions, TurnError};
 use super::journal::{truthy, OnUsage};
-use super::spec::{Policy, ServerRef, TurnSpec};
+use super::spec::{ChatProcesses, Policy, ServerRef, TurnSpec};
 use crate::access::usage_window::parse_iso;
 use crate::access::Access;
 use crate::api::{AbortSignal, AgentMessage, Content, StopCause, StreamHandler, ToolSpec};
@@ -945,6 +945,7 @@ impl NativeProvider {
                 server: ServerRef { base_url: server.base_url(), topics_home: server.topics_home() },
                 hold: host.provider_hold(),
                 guards: host.host_guards(),
+                processes: ChatProcesses { server_pid: std::process::id(), owned: deps.tools.commands.owned_processes(session_key) },
             }
         };
         let requested_at = js::now_ms();
