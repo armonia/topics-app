@@ -15,7 +15,7 @@ test.use({ serviceWorkers: "block", locale: "it-IT" });
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/auth/session", (route) => route.fulfill({
-    json: { paired: true, as: "loopback", name: "Attilio", role: "owner", personId: "io" },
+    json: { paired: true, as: "loopback", name: "Owner", role: "owner", personId: "io" },
   }));
 });
 
