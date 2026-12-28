@@ -15,14 +15,14 @@ import { useMobile } from '../../hooks/useMobile';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { DisclosureRowButton } from '../Shared/DisclosureRowButton';
-import { sidebarRowCard, rowIndent, ROW_H, ROW_PX, ROW_GAP, ROW_INSET, COLUMN_GAP, SIDEBAR_INDENT_STEP, TAB_LABEL } from '../../lib/selectionStyles';
+import { sidebarRowCard, rowIndent, ROW_H, ROW_PX, ROW_GAP, ROW_INSET, COLUMN_GAP, SIDEBAR_INDENT_STEP, TAB_LABEL, ROW_CHEVRON_SLOT } from '../../lib/selectionStyles';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import type { FolderNode } from '../../lib/sidebarFolderRows';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { rememberDraggedFolder, FOLDER_DRAG_TYPE } from './useSidebarFolderDrag';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
-import { FoldChevron } from './FoldChevron';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export interface FolderCounts { waiting: number; working: number }
 
@@ -81,11 +81,11 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           onClick={() => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); }}
           className={`flex h-full min-w-0 flex-1 items-center ${ROW_GAP} text-left`}
         >
+          <span className={ROW_CHEVRON_SLOT}><FoldArrow open={open} className="text-app-text-secondary" /></span>
           {folder.icon
             ? <span aria-hidden="true" className="w-3.5 flex-shrink-0 text-center leading-none">{folder.icon}</span>
             : <Folder size={14} className="flex-shrink-0 text-app-text-secondary" style={folder.color ? { color: folder.color, fill: `${folder.color}33` } : undefined} />}
           <span className={`${TAB_LABEL} min-w-0 truncate`} data-row-name="folder">{folder.name}</span>
-          <FoldChevron open={open} className="flex-shrink-0 text-app-text-tertiary" />
         </DisclosureRowButton>
         {counts && counts.working > 0 && (
           <span data-testid="folder-working" title={tr('folders.working', { n: counts.working })} aria-label={tr('folders.working', { n: counts.working })} className="flex flex-shrink-0 items-center gap-1 text-mini tabular-nums text-app-text-secondary">

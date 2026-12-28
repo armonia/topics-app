@@ -11,7 +11,7 @@ import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
-import { chatApi, uploadApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
+import { uploadApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
 import { useNoticeOverComposer } from './useNoticeOverComposer';
 import { useComposerFieldHeight } from './useComposerFieldHeight';
@@ -52,14 +52,13 @@ import { useChatWork } from './useChatWork';
 import { TextButton } from '../../ui/primitives/Button';
 import { useTopicChanges } from '../../hooks/useTopicChanges';
 import { useWholeInView } from '../../hooks/useWholeInView';
-import { QuestionsDeck } from './QuestionsDeck';
+import { ChatQuestions } from './ChatQuestions';
 import { DeckAskContext } from './deckAskContext';
 import { RowSendContext } from './rowSendContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
-import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
-import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
+import { parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
@@ -1136,19 +1135,9 @@ function ChatPaneComponent({
   const changes = useTopicChanges(topic.id, onWSMessage);
   const files = changes?.files.length ?? 0;
   const strips = isGlobalOrchestrator ? null : (
-    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
-      questions={openQuestions}
-      blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
-      onAnswer={async (q, answer) => {
-        // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
-        traceViewAfterAnswer(topic.id, () => paneRootRef.current);
-        const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
-        if (!sent) {
-          toast.error(tr('openQuestion.failed'));
-          throw new Error('not sent');
-        }
-      }}
-    /></div>
+    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}>
+      <ChatQuestions topicId={topic.id} sessionKey={topic.sessionKey} questions={openQuestions} ask={deckAsk} paneRef={paneRootRef} sendMessage={sendMessage} />
+    </div>
   );
   const work = useChatWork(topic, paneRootRef, browserInset);
   const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
