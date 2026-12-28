@@ -1,3 +1,4 @@
+import '../../lib/i18n-modals-words';
 import { useState, useEffect, useRef, type KeyboardEvent } from 'react';
 import { ChevronDown, Route } from 'lucide-react';
 

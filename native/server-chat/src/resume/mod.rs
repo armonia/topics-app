@@ -1,5 +1,6 @@
 pub mod boot_native_turns;
 pub mod boot_partial_sweep;
+pub mod declared_wait;
 pub mod native_chat_lock;
 pub mod native_chat_sweep;
 pub mod open_questions;

@@ -145,10 +145,9 @@ impl OutboundHost for Host {
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         block_in_place(|| self.ctx.db.read_blocking(|db| topic_by_session_key(db, session_key)).ok().flatten())
     }
-    /// No turn of this server is marked `unattended` yet (`ActiveStream` carries no such mark).
     fn streaming(&self, session_key: &str) -> Option<Value> {
         let prompt = self.app.services.find::<PromptService>()?;
-        let stream = prompt.streams().is_streaming(session_key).map(|s| json!({ "messageId": s.message_id }));
+        let stream = prompt.streams().is_streaming(session_key).map(|s| json!({ "messageId": s.message_id, "unattended": s.unattended }));
         stream
     }
     fn broadcast(&self, frame: Value) {

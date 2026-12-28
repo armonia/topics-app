@@ -1856,6 +1856,10 @@ pub(crate) fn browser_open_inner(
         .on_page_load(|_webview, _payload| {
             #[cfg(target_os = "macos")]
             {
+                // A page arrived: its white ground back (see browser_identity).
+                if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
+                    crate::browser_identity::set_ground(&_webview, true);
+                }
                 let label = _webview.label().to_string();
                 let _ = _webview.with_webview(move |platform| {
                     let pid =
@@ -1881,8 +1885,15 @@ pub(crate) fn browser_open_inner(
     // profilo condiviso: `isolate: true` diceva il falso. La leva che i due motori
     // hanno davvero e' la cartella. Vedi `pane_store_dir` per il prezzo in processi.
     #[cfg(target_os = "macos")]
-    if isolate.unwrap_or(false) {
-        builder = builder.data_store_identifier(data_store_uuid_for(&id));
+    {
+        let store = isolate.unwrap_or(false).then(|| data_store_uuid_for(&id));
+        builder = match crate::browser_identity::pane_configuration(store) {
+            Some(config) => builder.with_webview_configuration(config),
+            None => match store {
+                Some(store) => builder.data_store_identifier(store),
+                None => builder,
+            },
+        };
     }
     #[cfg(not(target_os = "macos"))]
     if isolate.unwrap_or(false) {
@@ -2053,6 +2064,8 @@ pub(crate) fn browser_open_inner(
     // animation to stack during a divider/sidebar/window-resize move).
     #[cfg(target_os = "macos")]
     if let Some(wv) = app.get_webview(&label) {
+        // Same main-thread turn as the creation: nothing has been drawn yet.
+        crate::browser_identity::set_ground(&wv, false);
         disable_layer_implicit_animations(&wv);
         install_nav_failure_hook(&wv, &id);
         // After the failure hook: that one populates the pointer→pane map both
@@ -5112,8 +5125,8 @@ pub(crate) fn focus_report(result: String) -> Result<(), String> {
 }
 
 /// Override the pane's User-Agent (device emulation). Empty string resets to the
-/// default. Takes effect on the next load, so the client reloads after setting
-/// it. Tutti e tre i motori: `setCustomUserAgent:` su WKWebView,
+/// default, which on macOS is the pane's signature (see `browser_identity`).
+/// Takes effect on the next load, so the client reloads after setting it. Tutti e tre i motori: `setCustomUserAgent:` su WKWebView,
 /// `ICoreWebView2Settings2::UserAgent` su WebView2, `WebKitSettings:user-agent`
 /// su WebKitGTK.
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: WKWebView inline, then browser_win and browser_linux.

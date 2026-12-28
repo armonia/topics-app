@@ -270,3 +270,98 @@ fn an_idle_cli_session_is_ended_after_a_restart() {
         std::thread::sleep(Duration::from_millis(200));
     }
 }
+
+/// A CLI that opens a turn by itself, as when a Monitor or a background command
+/// ends: once after its first answer, when `wake` exists. That turn and the
+/// answer to the second message stop halfway until `go-on` and `gate` exist.
+fn waking_cli(root: &Path) {
+    let script = r#"#!/bin/sh
+case "$1" in --version|-v) echo "2.1.280-test"; exit 0;; esac
+case "$*" in *"--input-format stream-json"*) ;; *) exit 0;; esac
+for word in "$@"; do
+  case "$before" in --session-id|--resume) session="$word";; esac
+  before="$word"
+done
+say() { printf '%s\n' "$1"; }
+init() { say '{"type":"system","subtype":"init","session_id":"'"$session"'","model":"test","tools":[]}'; }
+text() { say '{"type":"assistant","session_id":"'"$session"'","message":{"id":"'"$1"'","role":"assistant","model":"test","content":[{"type":"text","text":"'"$2"'"}],"usage":{"input_tokens":1,"output_tokens":1}}}'; }
+result() { say '{"type":"result","subtype":"success","is_error":false,"session_id":"'"$session"'","num_turns":1,"stop_reason":"end_turn","result":"'"$1"'","duration_ms":1,"total_cost_usd":0}'; }
+hold() { n=0; while [ ! -f "ROOT/$1" ] && [ "$n" -lt 600 ]; do sleep 0.2; n=$((n+1)); done; }
+wake() { hold wake; init; text w1 'build-is '; hold go-on; text w2 'green'; result 'build-is green'; }
+turn=0
+while IFS= read -r line; do
+  case "$line" in *'"type":"user"'*) ;; *) continue;; esac
+  turn=$((turn+1))
+  init
+  if [ "$turn" = 1 ]; then text a1 'watching'; result 'watching'; wake & continue; fi
+  text "a$turn" 'second-half-one '
+  hold gate
+  text "b$turn" 'second-half-two'
+  result 'second-half-one second-half-two'
+done
+"#
+    .replace("ROOT", &root.display().to_string());
+    let path = root.join("home/.local/bin/claude");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn answers(rows: &[Row]) -> Vec<&str> {
+    rows.iter().filter(|r| r.role == "assistant").map(|r| r.content.trim()).collect()
+}
+
+/// The first turn of `waking_cli`, over: nobody listens to the session any more.
+fn watching_chat(name: &str) -> (Server, String) {
+    let mut server = Server::new(name, true);
+    waking_cli(&server.root);
+    server.start();
+    let (_, session) = server.chat("claude-code");
+    drop(server.send_until(&session, "[DONE]"));
+    let rows = server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && !r.partial));
+    assert_eq!(answers(&rows), ["watching"]);
+    (server, session)
+}
+
+/// MONITOR-02 and MONITOR-03: the answer to a turn nobody asked for is a row of
+/// its own, once, and while it runs the chat takes no other turn.
+#[test]
+fn a_turn_the_cli_opens_by_itself_is_answered_in_the_chat() {
+    let (server, session) = watching_chat("cli-woken");
+    std::fs::write(server.root.join("wake"), "").unwrap();
+    server.rows_when(&session, |rows| answers(rows).len() == 2);
+
+    let body = json!({ "sessionKey": session, "messages": [{ "role": "user", "content": "And now?" }] });
+    let mut refused = String::new();
+    server.open("POST", "/api/chat", &body).read_to_string(&mut refused).unwrap();
+    assert!(refused.starts_with("HTTP/1.1 409") && refused.contains("stream_in_flight"), "{refused}");
+
+    std::fs::write(server.root.join("go-on"), "").unwrap();
+    let rows = server.rows_when(&session, |rows| answers(rows).len() == 2 && rows.iter().all(|r| !r.partial));
+    assert_eq!(answers(&rows), ["watching", "build-is green"], "{}", server.log());
+    assert_eq!(rows.iter().filter(|r| r.role == "user").count(), 1, "nobody wrote a second message: {rows:?}");
+    let history = server.api("GET", &format!("/api/history/{}", session.replace(':', "%3A")), json!({}));
+    assert!(history.to_string().contains(r#""kind":"woken""#), "the row does not say what woke it: {history}");
+
+    // The next message has its own turn, with nothing of the woken one in it.
+    std::fs::write(server.root.join("gate"), "").unwrap();
+    drop(server.send_until(&session, "second-half-two"));
+    let rows = server.rows_when(&session, |rows| answers(rows).len() == 3 && rows.iter().all(|r| !r.partial));
+    assert_eq!(answers(&rows), ["watching", "build-is green", "second-half-one second-half-two"], "{}", server.log());
+}
+
+/// The broker keeps every line since the CLI was born: following the turn a
+/// restart left open reads the finished wake again, and must not answer it again.
+#[test]
+fn a_finished_woken_turn_does_not_come_back_after_a_restart() {
+    let (mut server, session) = watching_chat("cli-woken-kill");
+    for gate in ["wake", "go-on"] {
+        std::fs::write(server.root.join(gate), "").unwrap();
+    }
+    server.rows_when(&session, |rows| answers(rows).len() == 2 && rows.iter().all(|r| !r.partial));
+    let open = server.send_until(&session, "second-half-one");
+    server.restart("-KILL");
+    drop(open);
+    std::fs::write(server.root.join("gate"), "").unwrap();
+    let rows = server.rows_when(&session, |rows| rows.iter().all(|r| !r.partial) && answers(rows).last().is_some_and(|a| a.contains("second-half-two")));
+    assert_eq!(answers(&rows), ["watching", "build-is green", "second-half-one second-half-two"], "{}", server.log());
+}
