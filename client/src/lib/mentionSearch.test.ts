@@ -1,6 +1,7 @@
 /** @covers MENTION-01 */
 import { describe, expect, test } from 'bun:test';
 import { addMention, findMentionQuery, mentionsPresent, searchMentions, type MentionCandidate } from './mentionSearch';
+import { encodeMentions, mentionsIn } from '../../../shared/mention';
 
 const thing = (name: string, over: Partial<MentionCandidate> = {}): MentionCandidate =>
   ({ kind: 'chat', id: name, name, at: 0, near: false, ...over });
@@ -68,5 +69,28 @@ describe('picked mentions', () => {
   test('a pick whose name left the text is not one any more', () => {
     const refs = [thing('uno'), thing('due')];
     expect(mentionsPresent('ciao @uno', refs).map((r) => r.name)).toEqual(['uno']);
+  });
+});
+
+describe('real names, as the database holds them', () => {
+  const chat = (id: string, name: string): MentionCandidate => ({ kind: 'chat', id, name, at: 1, near: true });
+  const file = (path: string): MentionCandidate => ({ kind: 'file', id: `/p/${path}`, name: path.slice(path.lastIndexOf('/') + 1), at: 0, near: true, projectPath: '/p' });
+
+  test.each([
+    '[claude] Porto al verde la CI',
+    'Menzioni  @ universali\nper chat',
+    'Perché   «così» non va?',
+    '[id].tsx',
+  ])('%j picked from the menu is sent as a link', (name) => {
+    const added = addMention([], { kind: 'chat', id: 'c1', name });
+    const written = `guarda @${added.ref.name} per favore`;
+    expect(mentionsPresent(written, added.refs)).toHaveLength(1);
+    expect(mentionsIn(encodeMentions(written, added.refs)).map((m) => m.id)).toEqual(['c1']);
+  });
+
+  test('scattered letters find a file again, after every word match', () => {
+    const things = [file('server/routes/chat.ts'), file('shared/board.ts'), chat('c1', 'brd notes')];
+    expect(searchMentions(things, 'srchat').map((t) => t.id)).toEqual(['/p/server/routes/chat.ts']);
+    expect(searchMentions(things, 'brd').map((t) => t.id)).toEqual(['c1', '/p/shared/board.ts']);
   });
 });

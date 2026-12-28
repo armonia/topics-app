@@ -29,7 +29,7 @@ import { useToast } from '../Shared/Toast';
 import { MentionMenu, type MentionMenuHandle } from './MentionMenu';
 import { MentionChip } from '../Shared/MentionChip';
 import { addMention, findMentionQuery, mentionsPresent } from '../../lib/mentionSearch';
-import { decodeMentions, mentionKey, mentionToken, plainMentions, mentionsIn, type MentionRef } from '../../../../shared/mention';
+import { decodeMentions, MENTION_MAX, mentionKey, mentionToken, plainMentions, mentionsIn, type MentionRef } from '../../../../shared/mention';
 import { ContextPills } from './ContextPills';
 import { useContextFileTokens } from './useContextFileTokens';
 import { basename } from '../../lib/path-utils';
@@ -1122,6 +1122,11 @@ export function ChatInput({
 
   const handleMentionSelect = useCallback((ref: MentionRef) => {
     if (!mention) return;
+    if (picked.length >= MENTION_MAX && !picked.some((p) => mentionKey(p) === mentionKey(ref))) {
+      toast.warning(tr('mention.tooMany').replace('{max}', String(MENTION_MAX)));
+      closeMention();
+      return;
+    }
     const added = addMention(mentions, ref);
     const before = `${message.slice(0, mention.at)}@${added.ref.name} `;
     const after = message.slice(mention.at + 1 + mention.query.length).replace(/^ /, '');
@@ -1130,7 +1135,7 @@ export function ChatInput({
     setMention(null);
     historyCaretRef.current = before.length;
     textareaRef.current?.focus();
-  }, [mention, mentions, message, setMentions, setMessage, textareaRef]);
+  }, [mention, mentions, picked, message, setMentions, setMessage, textareaRef, toast, tr, closeMention]);
 
   /** Takes a label off, and its `@name` out of the words. */
   const removeMention = useCallback((ref: MentionRef) => {

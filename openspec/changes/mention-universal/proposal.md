@@ -7,7 +7,8 @@ terminale, card, progetti, file, cartelle, agenti e canali (MENTION-01, -02, -03
 - Il motore riceve una nota con tipo, id e nome, in Bun e in Rust.
 - Un file citato ora è un riferimento: il suo contenuto non viene più incollato nel messaggio.
 
-Fuori: notifiche alla chat citata; `@` nei commenti delle card e nel campo della nuova tab.
+Fuori: notifiche alla chat citata; `@` nei commenti delle card e nel campo della nuova tab;
+le chat archiviate.
 
 ## Foto e video
 

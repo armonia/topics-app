@@ -91,8 +91,10 @@ fn stream_reply(ports: &dyn EditPorts, key: &str, user_id: &str, content: &Value
     }
     // This pass has no tools: the prompt says so, and carries what the old turn measured.
     let block = ports.regeneration_prompt_block(&opts.evidence);
+    // No tools here, so a cited file is read for the model and handed over whole.
+    let cited = ports.cited_files(&thread);
     let messages: Vec<Value> = if topic.is_some() {
-        let asked = content.as_str().map_or_else(|| content.clone(), |text| topics_server_shared::shared::mention::with_mention_note(text).into());
+        let asked = content.as_str().map_or_else(|| content.clone(), |text| format!("{cited}{}", ports.told_with_mentions(text, topic.as_ref())).into());
         let payload = ports.assemble_context(key, &provider, &asked, user_id, &thread);
         let mut messages = payload["history"].as_array().cloned().unwrap_or_default();
         let user = super::js_string(&payload["userContent"]);
@@ -100,7 +102,7 @@ fn stream_reply(ports: &dyn EditPorts, key: &str, user_id: &str, content: &Value
         messages
     } else {
         let mut messages: Vec<Value> = thread.iter().map(|m| json!({ "role": m["role"], "content": m["content"] })).collect();
-        messages.push(json!({ "role": "user", "content": block }));
+        messages.push(json!({ "role": "user", "content": format!("{cited}{block}") }));
         messages
     };
     let failure = |error: EditFailure| match error {

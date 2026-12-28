@@ -101,6 +101,16 @@ fn what_a_mention_cites_is_told_to_the_model_and_not_stored() {
 }
 
 #[test]
+fn a_steered_message_carries_what_it_cites_to_the_running_turn() {
+    let mut body = say("ask [@cleanup](/tab/chat/c1)");
+    body["steer"] = true.into();
+    let (_, port) = run(json!({ "streaming": { "messageId": "m1" }, "steerId": "s1" }), body);
+    let meta = port.recorded().into_iter().find(|e| e[0] == "steerMeta").map(|e| e[1].clone()).unwrap_or_default();
+    let prompt = meta["prompt"].as_str().unwrap_or_default();
+    assert!(prompt.contains("(topic_id: c1): read it with read_chat_messages"), "{meta}");
+}
+
+#[test]
 fn an_answer_already_carried_is_refused() {
     let mut body = say("yes");
     body["questionAnswer"] = json!({ "toolCallId": "c1" });

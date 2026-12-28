@@ -128,7 +128,29 @@ export function decodeMentions(text: string): { text: string; refs: MentionRef[]
   return { text: plainMentions(text), refs: mentionsIn(text) };
 }
 
-function noteLine(ref: MentionRef): string {
+/** How many cited things one message tells the engine; the composer stops at the same number. */
+export const MENTION_MAX = 30;
+/** Characters of another project's card description the note carries. */
+export const CARD_TEXT_MAX = 1500;
+
+/**
+ * What the server knows about one cited thing for whoever wrote the message
+ * (`server/lib/mention-facts.ts`): they may not see it, or it is a card the
+ * engine cannot read itself, whose content travels in the note.
+ */
+export type MentionFact = { hidden: true } | { card: { title: string; status: string; description: string } };
+/** By `mentionKey`. A thing with no entry is told as it is written. */
+export type MentionFacts = Readonly<Record<string, MentionFact>>;
+
+function cardLine(ref: MentionRef, card: { title: string; status: string; description: string }): string {
+  const chars = [...card.description.trim()];
+  const head = `- card ${JSON.stringify(card.title)} (task_id: ${ref.id}): it is on another project's board, so get_task cannot read it. Its status is ${card.status}.`;
+  if (chars.length === 0) return `${head} It has no description.`;
+  const cut = chars.length > CARD_TEXT_MAX ? `, cut at ${CARD_TEXT_MAX} characters` : "";
+  return `${head} Its description${cut}:\n    ${chars.slice(0, CARD_TEXT_MAX).join("").replace(/\n/g, "\n    ")}`;
+}
+
+function noteLine(ref: MentionRef, fact: MentionFact | undefined): string {
   const name = JSON.stringify(ref.name);
   switch (ref.kind) {
     case "chat":
@@ -136,7 +158,9 @@ function noteLine(ref: MentionRef): string {
     case "terminal":
       return `- terminal session ${name} (session_id: ${ref.id}): resolve_tab with "/tab/terminal/${ref.id}" says how to read it.`;
     case "task":
-      return `- card ${name} (task_id: ${ref.id}): read it with get_task; a card of another project shows in list_tasks with scope "all".`;
+      return fact && "card" in fact
+        ? cardLine(ref, fact.card)
+        : `- card ${name} (task_id: ${ref.id}): read it with get_task; a card of another project shows in list_tasks with scope "all".`;
     case "project":
       return `- project ${name} (path: ${ref.id})`;
     case "file":
@@ -144,30 +168,35 @@ function noteLine(ref: MentionRef): string {
     case "folder":
       return `- folder ${name} (path: ${ref.id}): look inside it with your file tools.`;
     case "agent":
-      return `- agent ${name} (agent_id: ${ref.id})`;
+      return `- agent ${name} (agent_id: ${ref.id}): a configured channel agent, not one of your sub-agents, so send_to_agent and read_agent do not take this id and no tool writes to it. GET /api/agent-config on this server lists it under this id, with its workspace folder, chats and jobs.`;
     case "channel":
-      return `- channel ${name} (chat: ${ref.id})`;
+      return `- channel ${name} (chat: ${ref.id}): the id of a chat on a messaging platform, not a Topics topic_id, so read_chat_messages and send_chat_message do not take it and no tool posts there. Use the id to name that chat to the person or in the channel settings.`;
   }
 }
 
 /**
  * What the engine reads under a message that cites something. `null` for a
- * message that cites nothing, and for a command: the CLI takes what follows a
- * command as its arguments.
+ * message that cites nothing its writer may see, and for a command: the CLI
+ * takes what follows a command as its arguments.
  */
-export function mentionNote(text: string): string | null {
+export function mentionNote(text: string, facts: MentionFacts = {}): string | null {
   if (text.trimStart().startsWith("/")) return null;
-  const refs = mentionsIn(text);
+  const refs = mentionsIn(text).filter((ref) => {
+    const fact = facts[mentionKey(ref)];
+    return !(fact && "hidden" in fact);
+  });
   if (refs.length === 0) return null;
+  const left = refs.length - MENTION_MAX;
   return [
     "<mentions>",
     "What the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.",
-    ...refs.map(noteLine),
+    ...refs.slice(0, MENTION_MAX).map((ref) => noteLine(ref, facts[mentionKey(ref)])),
+    ...(left > 0 ? [`(${left} more cited, not listed: a message tells ${MENTION_MAX} at most.)`] : []),
     "</mentions>",
   ].join("\n");
 }
 
-export function withMentionNote(text: string): string {
-  const note = mentionNote(text);
+export function withMentionNote(text: string, facts?: MentionFacts): string {
+  const note = mentionNote(text, facts);
   return note ? `${text}\n\n${note}` : text;
 }

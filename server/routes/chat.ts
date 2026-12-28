@@ -60,7 +60,7 @@ import { type ControlDispatchDeps } from "../control-tools";
 import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
 import { basename as pathBasename } from "node:path";
 import { resolveTabRef } from "../lib/tab-resolver";
-import { withMentionNote } from "../../shared/mention";
+import { toldWithMentions, type MentionWriter } from "../lib/mention-facts";
 import { tabResolverDeps } from "../lib/tab-resolver-deps";
 // `stripSlowAnnotation` resta: non lo appende piu' nessuno, ma `fullContent` puo'
 // essere seminato da un messaggio parziale RILETTO dal DB (reattach, hot-reload
@@ -736,6 +736,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ error: `this chat belongs to sub-agent ${subagentOfChat!.id}: its parent writes to it with send_to_agent(agent_id="${subagentOfChat!.id}")`, code: "subagent_chat" }, 409);
       }
 
+      // Who wrote the words, and so what a `@` mention may tell the engine about.
+      const identity = ctx.requestIdentity?.(req) ?? null;
+      const writer: MentionWriter = identity?.role === "guest" && identity.deviceId
+        ? { kind: "guest", deviceId: identity.deviceId }
+        : senderTrusted && sender?.owner !== true ? { kind: "outsider" } : sentByPerson ? { kind: "person" } : { kind: "machine" };
+      const told = (words: string): string => toldWithMentions(ctx.db, words, writer, { topicId: matchedTopic?.id, projectPath: matchedTopic?.projectPath });
+
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
       // while the project of the chat it lands in is paused. It is parked in
       // memory: "Continua" sends it again through this same route, unless the
@@ -853,7 +860,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, told,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -930,7 +937,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       // What the model reads for this turn: the carried answers first.
       // Under them, what a `@` mention refers to and how to reach it: read, never stored.
-      const turnUserContent: string = withMentionNote(carried.length > 0
+      const turnUserContent: string = told(carried.length > 0
         ? [...carried.map((c) => c.content), lastUserMsg.content].join("\n\n")
         : lastUserMsg?.content ?? "");
       turn.turnUserContent = turnUserContent;
