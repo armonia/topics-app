@@ -224,6 +224,9 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
             AuthAction::Pragma { pragma_value: None, .. } => return Authorization::Allow,
             // These take a table or an index as their value and only read the schema.
             AuthAction::Pragma { pragma_name, .. } if SCHEMA_READS.contains(&pragma_name) => return Authorization::Allow,
+            // Gives free pages back to the disk: no table, schema or setting of the connection
+            // changes. Refused, the vacuum round never released a page.
+            AuthAction::Pragma { pragma_name: "incremental_vacuum", .. } => return Authorization::Allow,
             // Schema changes, attached files and settings of the connection.
             _ => {
                 *lock(&refused) = Some("(schema or connection)".into());
@@ -262,6 +265,25 @@ mod tests {
         assert!(matches!(db.write(|c| c.execute_batch("DROP TABLE mine")).await, Err(DbError::NotOwned(_))));
         let rows: i64 = db.read(|c| c.query_row("SELECT (SELECT COUNT(*) FROM mine) * 10 + (SELECT COUNT(*) FROM theirs)", [], |r| r.get(0))).await.unwrap();
         assert_eq!(rows, 10);
+    }
+
+    /// @covers RUSTSRV-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_writer_gives_free_pages_back_and_changes_no_setting() {
+        let path = fixture("vacuum");
+        let filled = "PRAGMA auto_vacuum = INCREMENTAL; VACUUM; CREATE TABLE filler (body BLOB);
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) INSERT INTO filler SELECT zeroblob(4000) FROM n;
+            DROP TABLE filler;";
+        Connection::open(&path).unwrap().execute_batch(filled).unwrap();
+        let db = Db::new(Some(path), []);
+        let free = |c: &Connection| c.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0));
+        let before = db.read(free).await.unwrap();
+        assert!(before > 10, "pages to give back, not {before}");
+        db.write(|c| c.execute_batch("PRAGMA incremental_vacuum(10)")).await.expect("the vacuum is allowed");
+        assert!(db.read(free).await.unwrap() < before, "pages went back to the disk");
+        for refused in ["PRAGMA journal_mode = DELETE", "PRAGMA auto_vacuum = NONE", "PRAGMA user_version = 7"] {
+            assert!(matches!(db.write(|c| c.execute_batch(refused)).await, Err(DbError::NotOwned(_))), "{refused}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
