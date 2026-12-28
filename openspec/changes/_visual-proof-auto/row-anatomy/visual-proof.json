@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Shared/StateSign.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/NestedRow.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectRowTail.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowCounts.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowEnd.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowSecondLine.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/FoldArrow.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/shell/SidebarRows.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]
