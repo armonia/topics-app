@@ -11,18 +11,10 @@ import { landStops, type AutoLandBoard, type AutoLandCard, type AutoLandComment,
 import { askClassNeedsPerson, parseAskClass } from "./ask-class";
 import { agentAskInThread } from "./workflow";
 
-export interface ReviewPlace {
-  section: "you" | "moving";
-  /** What it asks, whole. Only in `you`. */
-  reason?: string;
-  /** Where it has got to. Only in `moving`. */
-  at?: string;
-}
-
 /** `always`: every finished piece of work waits for a person. `needed`: the board merges by itself. */
 export type DecideWhen = "needed" | "always";
 
-/** @knipignore no reader yet: the board's settings screen comes with the interface step. Read off the board's own merge switch: nothing new is stored and no board changes value. */
+/** Read off the board's own merge switch: nothing new is stored and no board changes value. */
 export const decideWhenOf = (autoMerge: boolean): DecideWhen => (autoMerge ? "needed" : "always");
 
 /** What the land reads off a card, plus who is coming for it. An absent fact means "nobody". */
@@ -138,18 +130,4 @@ export function decideReview(card: ReviewFacts, board: AutoLandBoard, thread: Re
   if (has("bar_incomplete", "stale_checks")) return barWait();
   if (card.mainRed) return moving("main_red");
   return stops.length === 0 ? moving("queued") : you("approve");
-}
-
-/** @knipignore no reader yet: the drawing comes with the interface step. The place as the interface draws it. `say` is the reader's translator (`board.review.ask.*`, `board.review.at.*`). */
-export function reviewPlace(
-  card: ReviewFacts,
-  board: AutoLandBoard,
-  thread: ReadonlyArray<AutoLandComment>,
-  say: (key: string) => string,
-): (ReviewPlace & { lands: boolean }) | null {
-  const d = decideReview(card, board, thread);
-  if (!d) return null;
-  return d.section === "you"
-    ? { section: "you", reason: d.question ?? say(`board.review.ask.${d.code}`), lands: d.lands }
-    : { section: "moving", at: say(`board.review.at.${d.code}`), lands: d.lands };
 }

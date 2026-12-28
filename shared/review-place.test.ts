@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { autoLandVerdict, scheduledReviewCmd, type AutoLandBoard, type AutoLandComment } from "./land-stops";
-import { decideReview, decideWhenOf, reviewPlace, type ReviewFacts } from "./review-place";
+import { decideReview, decideWhenOf, type ReviewFacts } from "./review-place";
 
 const COMMIT = "abcdef1234567890";
 const AT = "2026-03-01T10:00:00.000Z";
@@ -87,14 +87,12 @@ describe("where a card in review stands", () => {
     }
   });
 
-  test("words: the question whole, the code's sentence otherwise", () => {
-    const say = (key: string) => `[${key}]`;
-    expect(reviewPlace({ ...CLEAN, humanAsk: "May I spend?", humanAskClass: "money" }, BOARD, [], say))
-      .toEqual({ section: "you", reason: "May I spend?", lands: true });
-    expect(reviewPlace(CLEAN, BOARD, [], say)).toEqual({ section: "moving", at: "[board.review.at.queued]", lands: true });
-    expect(reviewPlace(CLEAN, boardOf({ autoMerge: false }), [], say))
-      .toEqual({ section: "you", reason: "[board.review.ask.approve]", lands: false });
-    expect(reviewPlace({ ...CLEAN, status: "done" }, BOARD, [], say)).toBeNull();
+  test("the question is quoted whole, and only when a person owns it", () => {
+    expect(decideReview({ ...CLEAN, humanAsk: "May I spend?", humanAskClass: "money" }, BOARD, []))
+      .toEqual({ section: "you", code: "question", question: "May I spend?", lands: true });
+    expect(decideReview(CLEAN, BOARD, [])).toEqual({ section: "moving", code: "queued", lands: true });
+    expect(decideReview(CLEAN, boardOf({ autoMerge: false }), [])).toEqual({ section: "you", code: "approve", question: null, lands: false });
+    expect(decideReview({ ...CLEAN, status: "done" }, BOARD, [])).toBeNull();
   });
 
   test("decide when follows the board's switch", () => {

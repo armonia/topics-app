@@ -1804,8 +1804,6 @@ const IT: Dict = {
   'board.card.checksRedUnknown': 'un comando è fallito',
   'board.card.plan': 'piano',
   'board.card.planTitle': "L'agent consegna prima un piano da approvare",
-  'board.card.conductorCloses': 'la chiude il conduttore',
-  'board.card.conductorClosesTitle': 'Invisibile e barra verde: questa card la può chiudere il conduttore senza passare da te.',
   'board.card.steerPlaceholder': "…oppure scrivi all'agent",
   'board.card.steerSendTitle': "Invia all'agent. Lo riceve al prossimo turno, come Claude Code.",
   // L'invio del campo libero in review NON e' un'azione sua: e' la scelta

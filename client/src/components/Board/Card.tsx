@@ -13,7 +13,7 @@ import { useToast } from '../Shared/Toast';
 import { questionToProse } from '../../../../shared/question-prose';
 import { isSettledParkedQuestion } from '../../../../shared/parked-question';
 import { Button } from '../../ui/primitives/Button';
-import { splitDeliverySummary, STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
+import { splitDeliverySummary, STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
 import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
@@ -34,6 +34,9 @@ import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
+import { ReviewAsk, ReviewSections, type DecideWhenControl, type ReviewAnswer } from './ReviewSections';
+import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
+import { readRecommendation } from '../Chat/questionAnswers';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
@@ -64,7 +67,7 @@ import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
 import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
 import { SessionPeek } from './SessionPeek';
-import { CardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
+import { CardMenu, WithCardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
 import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
@@ -154,6 +157,8 @@ export type ColumnProps = {
   /** The card the floating composer is about to create HERE: drawn as a ghost
    *  at the top of the column while it is being written (see `DraftCard`). */
   draft?: DraftPreview;
+  /** Review only: «When do you want to decide?», where one project's setting answers it. */
+  decideWhen?: DecideWhenControl;
   /** Drawn above the cards: the open goals, at the head of «In progress». */
   lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
@@ -178,7 +183,7 @@ export type ColumnProps = {
   unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -211,7 +216,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   useEffect(() => {
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
-  const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
+  // REVIEW IS IN TWO PARTS (KANBAN-REVIEW-PARTS-01), and only its own column: the CI phase and the archive stay one list.
+  // The pages are of the cards that ask; the rows of the others are short and all there.
+  const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
+  const paged = parts ? parts.yours : tasks;
+  const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
   const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
@@ -345,6 +354,16 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       )}
     </div>
   );
+  const moreButton = slice.hidden > 0 && (
+    <button
+      ref={moreRef}
+      onClick={() => setShown((n) => n + COLUMN_PAGE)}
+      data-testid={`kanban-column-more-${status}`}
+      className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
+    >
+      {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
+    </button>
+  );
   return (
     <div
       ref={setNodeRef}
@@ -422,6 +441,17 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
               viewport={virtualViewport}
               renderCard={renderCard}
             />
+          ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
+            <ReviewSections
+              yours={slice.rows} yoursTotal={parts.yours.length} moving={parts.moving} renderCard={renderCard}
+              renderMenu={(t, row) => (
+                <WithCardMenu
+                  task={t} live={liveById.get(t.id)} archived={archived} sessionState={resolveSession?.(t.assignedTopicId) ?? 'unknown'}
+                  onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => { if (message) toast.error(message); }}
+                >{row}</WithCardMenu>
+              )}
+              onOpen={onOpen} decideWhen={decideWhen} yoursFoot={moreButton}
+            />
           ) : slice.rows.map((t) => renderCard(t))}
           {split && split.waiting.length > 0 && (
             <>
@@ -443,16 +473,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {/* La coda della colonna: quante card ci sono ancora e il gesto per
             tirarne su un'altra pagina. Si dice il numero perché una colonna
             tagliata in silenzio è una colonna che sembra vuota di storia. */}
-        {slice.hidden > 0 && (
-          <button
-            ref={moreRef}
-            onClick={() => setShown((n) => n + COLUMN_PAGE)}
-            data-testid={`kanban-column-more-${status}`}
-            className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
-          </button>
-        )}
+        {!parts && moreButton}
         {tasks.length === 0 && onShowAll && !archived && !draft && (
           <div data-testid={`kanban-column-for-you-empty-${colKey}`} className="flex flex-col items-start gap-1 px-1 py-2 text-compact leading-4 text-app-text-secondary">
             <span>{tr('board.column.nothingForYou')}</span>
@@ -801,6 +822,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     ? parseQuestionBlock(questionComment.content)
     : null;
   const questionIsLatest = !!pending && questionComment === lastComment;
+  // In review the server says whose the card is and what it asks: nothing here decides it again.
+  const place = reviewPlaceOf(task);
+  const goesOn = place?.section === 'moving';
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
+  // The question is said once: where the server quotes it, the thread's own copy is not drawn under it.
+  const pendingIsAsked = !!pending && stripMarkdown(pending.question) === asked;
   // A quick reply whose text IS one of the card's real choices is a trap: the
   // reply rejects the card and restarts the agent with those words, while the
   // button one row below performs the action. Same label, opposite effect.
@@ -853,6 +880,11 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Answering a question re-kicks the same agent tab (server routes reject →
   // dispatcher.resume), so the answer is a reject carrying the human's choice.
   const answer = (text: string) => review('reject', text);
+  const answers: ReviewAnswer[] = compact || asked === null ? [] : replyOptions.map((opt, i) => {
+    const { label, isRecommended } = readRecommendation({ label: opt });
+    // The words sent are the whole option: the server matches some of them by value.
+    return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
+  });
   /**
    * ENTER IN THE FIELD = A BUTTON FROM THE ROW ABOVE, carrying what you wrote.
    *
@@ -1062,12 +1094,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // l'istante in cui la card e' ENTRATA in review, quindi risponde davvero.
   // Muto sotto l'ora: una richiesta appena arrivata non sta aspettando.
   const attesa = task.status === 'review' ? fmtAttesa(task.reviewAt) : null;
-  // «Chiude il direttore»: oggi si monta solo con almeno un'etichetta, quindi
-  // `task.labels.length` nell'OR lo copre PER CASO. Il giorno che `whoCloses`
-  // rispondesse `conductor` senza etichette, quel chip sparirebbe in silenzio.
-  // Dichiararlo qui costa una riga e toglie una dipendenza fortunata.
-  const conductorCloses = task.status === 'review'
-    && whoCloses(task.labels.map((l) => l.label), task.checksState) === 'conductor';
   // Solo in Review: lì la domanda è "cosa guardo?", e la risposta cambia se
   // nessun agent ha detto "fatto". Su una card done sarebbe archeologia (il
   // drawer la conserva comunque). La regola sta in `lib/board.ts` come le altre
@@ -1129,7 +1155,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
@@ -1348,6 +1374,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             aggiunge un solo nodo al DOM. */}
         <MorphText text={task.text} />
       </span>
+      {/* WHAT IT ASKS, right under its name: the server's words for it, and the answers the asker offered. A card that
+          goes on by itself says where it has got to (it is a whole card in the views without a Review column). */}
+      {asked !== null && <ReviewAsk question={asked} answers={answers} busy={busy} />}
+      {place && goesOn && <p data-testid="review-at" className="mt-1 break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</p>}
       {/* Relational chips (blocker / parent / thread / plan / assignee): the
           row renders only when at least one is present.
 
@@ -1572,15 +1602,15 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               className="flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-sky-800 dark:text-sky-300"
             ><AlarmClock className="h-3 w-3 shrink-0" /> {plannedChip.label}</span>
           )}
-          {/* When the conductor closes the card, the assignee is only a name on
+          {/* When the card goes on by itself, the assignee is only a name on
               it: say so in the chip itself (visible on touch), not in a tooltip. */}
           {task.assignedTo && (
             <span
               data-testid="card-assignee"
-              data-closes={conductorCloses ? 'conductor' : undefined}
-              title={tr(conductorCloses ? 'board.card.assigneeNameOnlyTitle' : 'board.card.assigneeTitle', { name: task.assignedTo })}
-              className={`rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini ${conductorCloses ? 'text-app-text-muted' : 'text-app-text-heading'}`}
-            >@{task.assignedTo}{conductorCloses ? ` · ${tr('board.card.assigneeNameOnly')}` : ''}</span>
+              data-closes={goesOn ? 'conductor' : undefined}
+              title={tr(goesOn ? 'board.card.assigneeNameOnlyTitle' : 'board.card.assigneeTitle', { name: task.assignedTo })}
+              className={`rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini ${goesOn ? 'text-app-text-muted' : 'text-app-text-heading'}`}
+            >@{task.assignedTo}{goesOn ? ` · ${tr('board.card.assigneeNameOnly')}` : ''}</span>
           )}
           {dueChip && (
             <span
@@ -1627,16 +1657,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           {/* Le etichette in coda alla riga: quelle di visibilità dicono CHI
               CHIUDE la card, le altre servono a leggere la board. */}
           {task.labels.map((l) => <LabelChip key={l.label} label={l.label} source={l.source} />)}
-          {/* La CONSEGUENZA, detta dove si decide: una card invisibile con la
-              barra verde per intero non aspetta Attilio. Solo in review — nelle
-              altre colonne non c'è ancora niente da chiudere. */}
-          {conductorCloses && (
-            <span
-              data-testid="card-conductor-closes"
-              title={tr('board.card.conductorClosesTitle')}
-              className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-emerald-800 dark:text-emerald-300"
-            ><ShieldCheck className="h-3 w-3 shrink-0" /> {tr('board.card.conductorCloses')}</span>
-          )}
           {/* I FILE MODIFICATI NON SONO PIU' UN CHIP QUI.
               Stavano in fondo a questa riga, e la posizione era gia' il
               risultato di una correzione — «per i file modificati li potremmo
@@ -1667,7 +1687,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           {agoUp && updatedAgo('ml-auto text-app-text-muted')}
         </div>
       )}
-      {!titleOnly && <CardTurnLine task={task} locale={locale} />}
+      {!titleOnly && !place && <CardTurnLine task={task} locale={locale} />}
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
@@ -1780,7 +1800,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               La domanda ```question del sistema NON passa di qui: ha il suo ramo
               (`pending`, appena sotto), quindi non prende il tag e resta
               protagonista come deve. */}
-          {!showsQuestion ? null : questionIsLatest && pending ? (
+          {!showsQuestion ? null : questionIsLatest && pending ? pendingIsAsked ? null : (
             <p className="break-words text-compact leading-snug text-app-text">{stripMarkdown(pending.question)}</p>
           ) : bodyWord ? (
             // Render the agent's last word as REAL markdown (bold/headings/lists
@@ -2031,13 +2051,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* "Needs you" with no recorded reason: say in words what we DO know (the
           agent asked for a person) without inventing the question,
           which lives in the thread. The card is the button that opens it. */}
-      {task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && (
+      {task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && !task.humanAsk
+        && !(place?.section === 'you' && place.reason.vars.question) && (
         <p
           data-testid="card-needs-input-why"
-          data-source={task.humanAsk ? 'human-ask' : 'generic'}
           className="mt-1 line-clamp-3 break-words text-compact md:text-mini leading-snug text-app-text-muted"
         >
-          {task.humanAsk ? task.humanAsk : tr('board.card.needsInputWhy')}
+          {tr('board.card.needsInputWhy')}
         </p>
       )}
       {/* SET ASIDE, AND WHY. A parked card (failed, blocked, stopped, waited
@@ -2101,19 +2121,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           come after everything you read in order to decide. */}
       {!compact && task.status === 'review' && (
         <div className="mt-2 space-y-1.5">
-          {pending && !questionIsLatest && (
+          {pending && !questionIsLatest && !pendingIsAsked && (
             <p data-testid="card-pending-question" className="mt-2 break-words text-compact leading-snug text-app-text">{stripMarkdown(pending.question)}</p>
-          )}
-          {replyOptions.length > 0 && (
-            <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-              {replyOptions.map((opt, i) => (
-                <button
-                  key={i} disabled={busy}
-                  onClick={() => answer(opt)}
-                  className="rounded-md bg-black/5 dark:bg-white/10 px-2.5 py-1.5 text-compact leading-4 text-app-text hover:bg-black/10 dark:hover:bg-white/20 disabled:opacity-50"
-                >{opt}</button>
-              ))}
-            </div>
           )}
           {/* Le scelte della card: ci sono SEMPRE, anche quando l'agente non ha
               proposto niente. Nascono dallo stato (ramo consegnato o no), e sono

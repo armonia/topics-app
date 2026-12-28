@@ -9,7 +9,7 @@ import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { WaitOnPerson } from '../../../shared/waits-on-person';
-import { cardWaitsOnPerson, type CardReviewPlace } from '../../../shared/review-place-field';
+import { waitsOnPerson, type CardReviewPlace } from './reviewPlace';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
@@ -228,7 +228,7 @@ function countedOf(
   for (const event of hub.accounts.filter(asksForLogin)) out.push({ entry: accountEntry(event), group: 'account', rank: RANK.account, due: null, since: event.at });
   const counted = new Set(blockedCards);
   for (const card of cards) {
-    if (card.archived || card.status !== 'review' || !cardWaitsOnPerson(card) || blockedCards.has(card.id)) continue;
+    if (card.archived || card.status !== 'review' || !waitsOnPerson(card) || blockedCards.has(card.id)) continue;
     counted.add(card.id);
     const asked = (card.reviewPlace?.section === 'you' && card.reviewPlace.reason.vars.question) || card.humanAsk;
     if (card.assignedTopicId && asked) said.add(`${card.assignedTopicId}\n${sameWords(asked)}`);
