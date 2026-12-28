@@ -370,8 +370,9 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
     // And it goes away on its own when the mouse leaves: a tooltip that sticks
-    // covers the board.
-    await page.mouse.move(720, 700);
+    // covers the board. The pointer goes to the empty Backlog column: a card under
+    // it would open a tooltip of its own.
+    await page.mouse.move(400, 500);
     await expect(tip).toBeHidden({ timeout: 3000 });
 
     // 2. The same count, in the same shape, inside the "Project" menu.
