@@ -218,6 +218,35 @@ fn a_squash_landed_delivery_reads_as_on_main_unless_the_branch_went_on() {
     assert_eq!(landed(Some("topics/a")), Some(false));
 }
 
+/// A delivered card waits days in review: its worktree gives back what a build
+/// can make again, and keeps the work.
+#[test]
+fn a_delivered_worktree_is_slimmed() {
+    let folder = folder();
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    let app = app(&folder);
+    let tree = folder.0.join("tree");
+    std::fs::create_dir_all(tree.join("node_modules/dep")).unwrap();
+    std::fs::write(tree.join(".gitignore"), "node_modules\n").unwrap();
+    std::fs::write(tree.join("node_modules/dep/index.js"), "x").unwrap();
+    assert!(std::process::Command::new("git").arg("-C").arg(&tree).args(["init", "-q"]).status().unwrap().success());
+    sql(
+        &app,
+        &format!(
+            "INSERT INTO worktrees (id, project_id, name, branch_name, mode, abs_path, status, created_at, updated_at) VALUES ('w1', 'p', 'w', 'topics/w', 'branch', '{}', 'ready', 'x', 'x');
+             INSERT INTO topics (id, name, slug, session_key, worktree_id, created_at, updated_at) VALUES ('t1', 'chat', 'chat', 'topic:t1', 'w1', 'x', 'x');
+             INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('c1', 'b', 'x', 'review', 't1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            tree.display()
+        ),
+    );
+    crate::wire::dispatcher::start(&app);
+    let host = DispatcherHost { app: app.clone() };
+    server.block_on(host.slim_worktree("c1").expect("the collector")).unwrap();
+    assert!(!tree.join("node_modules").exists());
+    assert!(tree.join(".gitignore").exists());
+}
+
 struct HalfDollar;
 
 impl topics_server_providers::registry::ports::Pricing for HalfDollar {

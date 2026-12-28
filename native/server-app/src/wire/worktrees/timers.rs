@@ -5,7 +5,7 @@
 //! A quiet copy shares the folders with the real server: it arms none of them.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -57,8 +57,22 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         }));
     }
     let neighbours = Neighbours::new(app);
+    sweep_left_scratch(&neighbours, neighbours.root());
     every(first(REAP_FIRST_AFTER), wt::SESSION_REAP_INTERVAL, Box::new(move || reap_round(&neighbours)));
     app.services.put(Arc::new(Armed { _timers: timers }));
+}
+
+/// The throwaway checkouts (land, realign, integration, node proofs) an earlier
+/// process was cut in the middle of: nothing of this one holds them yet, and
+/// nothing else would ever remove them.
+fn sweep_left_scratch(neighbours: &Arc<Neighbours>, root: PathBuf) -> Option<std::thread::JoinHandle<()>> {
+    let ports = Checkouts(neighbours.clone());
+    let sweep = move || match wt::sweep_scratch(&ports, &root, &wt::SWEPT_AT_BOOT) {
+        Ok(gone) if !gone.is_empty() => println!("[scratch] {} checkout(s) left by the process before, removed", gone.len()),
+        Ok(_) => {}
+        Err(error) => eprintln!("[scratch] boot sweep failed: {error}"),
+    };
+    std::thread::Builder::new().name("scratch-sweep".into()).spawn(sweep).map_err(|e| eprintln!("[scratch] boot sweep not started: {e}")).ok()
 }
 
 /// One round over the finished sessions, through the gate of its road.
@@ -125,4 +139,37 @@ pub fn after_create(app: &App, project_id: &str) {
     std::thread::spawn(move || {
         runner.enforce_cap(Some(&project));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_core::Ctx;
+
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_checkout_left_by_the_process_before_is_swept() {
+        let dir = std::env::temp_dir().join(format!("wire-scratch-{}", std::process::id()));
+        let data = dir.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let file = topics_server_db::database_file_path(&data, false);
+        let ctx = Ctx {
+            db: topics_server_core::Db::new(Some(file), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: dir.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        let app = App::build(ctx, dir.clone(), 1);
+        // A root of the test's own: never the machine's worktrees.
+        let root = dir.join("worktrees");
+        let left = root.join("_scratch/land/cut-by-a-restart");
+        std::fs::create_dir_all(&left).unwrap();
+        sweep_left_scratch(&Neighbours::new(&app), root.clone()).expect("the sweep starts").join().unwrap();
+        assert!(!left.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
