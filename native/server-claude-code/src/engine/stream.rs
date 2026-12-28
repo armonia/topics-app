@@ -279,6 +279,11 @@ impl Inner {
             rec.pp.buffered_turn_ended = false;
             return false;
         }
+        // Nothing is held (dropped, or already folded into another turn): there is no
+        // turn to take, and a yes left the row opened for it empty and open.
+        if rec.pp.woken_buffer.is_none() {
+            return false;
+        }
         rec.pp.stream_handler = Some(sink);
         if let (Some(row), Some(from)) = (row_id.filter(|r| !r.is_empty()), rec.pp.woken_from) {
             rec.pp.io.write_stdin("", Some(&row_turn::wake_mark(row, from)));
