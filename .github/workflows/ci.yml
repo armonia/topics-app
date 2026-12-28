@@ -807,7 +807,7 @@ jobs:
         timeout-minutes: 5
         env:
           TOPICS_TURN_HOST_BIN: ${{ github.workspace }}/native/turn-host/target/debug/turn-host
-        run: bun test server/services/worktree-add.test.ts --timeout 60000
+        run: bun test server/services/worktree-add.test.ts server/services/worktree-add-throwaway.test.ts --timeout 60000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #
