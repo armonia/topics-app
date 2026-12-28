@@ -44,3 +44,11 @@ browser normale.
 - **GIVEN** la finestra su uno schermo a 60 Hz, oppure Topics aperto in un browser
 - **WHEN** si apre il livello Prestazioni
 - **THEN** la riga «Fluidità» non c'è
+
+#### Scenario: app ferma
+- **GIVEN** l'app aperta, senza turni in corso né pannelli che misurano
+- **THEN** non c'è un ciclo di requestAnimationFrame né un'animazione in corso
+
+#### Scenario: «Riduci movimento» e righe che escono
+- **WHEN** nel sistema è attivo «Riduci movimento» e una chat si archivia
+- **THEN** la riga sparisce senza animazione di uscita
