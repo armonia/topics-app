@@ -611,6 +611,12 @@ describe("watch of main", () => {
       return e;
     };
     const states = [null, "", "{", "[]", "null", "1", '{"entries":{}}', '{"entries":[null,1,"x",{}]}', '{"entries":[]}', ...Array.from({ length: 600 }, () => JSON.stringify({ entries: r.some(r.chance(0.2) ? 14 : 3, entry), suspects: [], released: [] }))];
+    const red = () => {
+      const q: Record<string, unknown> = { id: r.pick(["scripts/a.test.ts", "x/y/", "è/ù.ts"]), since: since(), url: "https://run/2", log: r.pick(["boom", " a\nb ", ""]), prs: r.some(3, () => r.int(9000)), runners: r.some(2, () => r.pick(["mac-1", "GitHub Actions 3"])), onlyOn: r.pick([null, "self-hosted", "github-hosted", "pc"]) };
+      if (r.chance(0.15)) delete q[r.pick(["id", "since", "log", "prs", "runners", "url", "onlyOn"])];
+      return q;
+    };
+    states.push(...Array.from({ length: 400 }, () => JSON.stringify({ entries: r.some(2, entry), queue: r.some(3, red) })));
     // The words of a JavaScript exception are its own: both sides must refuse, not say it alike.
     const plain = (o: any) => (o.ok ? o : { ok: false });
     for (const state of states) {

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::gh::{exited, said, spawn};
 use super::merge_queue_graphql::{group_commit, parse, Jobs};
+use super::queue_red_hold::QueueRedVerdict;
 use super::text::{head as cut, last_lines, nullable, pattern, trim, trim_end};
 use crate::ports::{GithubJob, Got, Runner};
 
@@ -141,6 +142,8 @@ pub fn classify_ejection(jobs: &[GithubJob], flake: Option<&FlakeFacts>) -> Ejec
 /// The merge group run of an ejection. Without a run there are no jobs either.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EjectionEvidence {
+    #[serde(default)]
+    pub run_id: Option<u64>,
     pub run_url: Option<String>,
     pub jobs: Vec<GithubJob>,
 }
@@ -243,7 +246,7 @@ impl GhEjection<'_> {
         }
         let Some((_, run)) = mine else { return Ok(EjectionEvidence::default()) };
         let jobs: Jobs = self.json(&format!("repos/{}/actions/runs/{}/jobs?per_page=100", self.repo, run.id))?;
-        Ok(EjectionEvidence { run_url: Some(run.html_url), jobs: jobs.jobs })
+        Ok(EjectionEvidence { run_id: Some(run.id), run_url: Some(run.html_url), jobs: jobs.jobs })
     }
 }
 
@@ -332,12 +335,47 @@ fn flake_facts(evidence: &EjectionEvidence, reads: &dyn EjectionReads, head: &st
 }
 
 /// What the board does with an ejected pull request whose head is still the branch's tip.
-pub fn decide_ejection(evidence: &Got<EjectionEvidence>, reads: &dyn EjectionReads, pr: u64, head: &str, repo: &str, retry: Option<&EjectionRetry<'_>>) -> EjectionDecision {
+/// `queue_red` says, for the merge group's run, whether its red is one the queue already knows.
+pub fn decide_ejection(
+    evidence: &Got<EjectionEvidence>,
+    reads: &dyn EjectionReads,
+    pr: u64,
+    head: &str,
+    repo: &str,
+    retry: Option<&EjectionRetry<'_>>,
+    queue_red: Option<&dyn Fn(u64) -> QueueRedVerdict>,
+) -> EjectionDecision {
     let evidence = match evidence {
         Ok(evidence) => evidence,
         // allow-italian: reason shown on the card
         Err(error) => return waiting(format!("PR #{pr} uscita dalla merge queue, ma i job del gruppo di merge non si leggono ({}): niente riallineamento, push né riarmo, si riprova al giro successivo", cut(error, 160))),
     };
+    // A red the queue saw on other pull requests too (`queue_red_hold.rs`) comes before the card's turns.
+    let known = queue_red.zip(evidence.run_id).map_or(QueueRedVerdict::None, |(gate, run)| gate(run));
+    match &known {
+        QueueRedVerdict::Hold { tests } => {
+            // allow-italian: reason shown on the card
+            return waiting(format!("PR #{pr} ferma: il gruppo di merge è caduto su un rosso già visto su altre PR ({}), che ha la sua card di cura. La card resta approvata e la PR rientra quando la cura è su main", tests.join(", ")));
+        }
+        QueueRedVerdict::Cured { tests } => {
+            // The repair explains the fall: back in the queue even when this head already had its turn.
+            if let Some(retry) = retry {
+                let tests = tests.join(", ");
+                match (retry.enqueue)(pr, head) {
+                    Ok(()) => {
+                        return EjectionDecision::PullRequestWaitingCi {
+                            reason: format!("PR #{pr} rimessa nella merge queue: la cura di {tests} è su main, decide il nuovo gruppo di merge"), // allow-italian: reason shown on the card
+                            note: Some(format!("La PR #{pr} era ferma per il rosso di {tests}: la cura è su main, rimessa in coda.")), // allow-italian: note on the card
+                        };
+                    }
+                    // allow-italian: reason shown on the card
+                    Err(refused) if refused.later => return waiting(format!("PR #{pr} da rimettere nella merge queue ({}): si riprova al giro successivo", cut(&refused.error, 160))),
+                    Err(_) => {}
+                }
+            }
+        }
+        QueueRedVerdict::None | QueueRedVerdict::Unread => {}
+    }
     let retry = retry.filter(|r| !r.earlier_red);
     let facts = retry.and_then(|_| flake_facts(evidence, reads, head));
     let run_url = evidence.run_url.as_deref().map(|u| format!("\nrun: {u}")).unwrap_or_default();
@@ -376,6 +414,10 @@ pub fn decide_ejection(evidence: &Got<EjectionEvidence>, reads: &dyn EjectionRea
         }
         EjectionVerdict::Own { job, step } => (job, step),
     };
+    if known == QueueRedVerdict::Unread {
+        // allow-italian: reason shown on the card
+        return waiting(format!("PR #{pr} uscita dalla merge queue: la CI non ha ancora letto il gruppo per dire se il rosso è anche di altre PR, si riprova al giro successivo"));
+    }
     let link = job.html_url.as_deref().filter(|u| !u.is_empty()).map(|u| format!("\njob: {u}")).unwrap_or_default();
     let log = reads.log(job.id).filter(|l| !l.is_empty());
     let log = log.map(|l| format!("\n--- ultime righe del log di {} ---\n{l}", job.name)).unwrap_or_default(); // allow-italian: reason shown on the card
@@ -421,8 +463,8 @@ mod tests {
             *asked.borrow_mut() += 1;
             Ok(())
         };
-        let evidence = Ok(EjectionEvidence { run_url: Some("u".into()), jobs });
-        let decision = decide_ejection(&evidence, &reads, 7, "abcdef0123456789", "o/r", Some(&EjectionRetry { earlier_red, enqueue: &enqueue }));
+        let evidence = Ok(EjectionEvidence { run_id: Some(1), run_url: Some("u".into()), jobs });
+        let decision = decide_ejection(&evidence, &reads, 7, "abcdef0123456789", "o/r", Some(&EjectionRetry { earlier_red, enqueue: &enqueue }), None);
         let count = *asked.borrow();
         (decision, count)
     }
@@ -455,9 +497,37 @@ mod tests {
     }
 
     #[test]
+    fn a_red_the_queue_knows_is_not_the_cards() {
+        let evidence = Ok(EjectionEvidence { run_id: Some(9), run_url: None, jobs: vec![job("e2e", "failure", Some("Run tests"))] });
+        let reads = Reads { log: "typecheck failed", touched: "x.ts", green: true };
+        let ask = |known: QueueRedVerdict| {
+            let asked = RefCell::new(0);
+            let enqueue = |_: u64, _: &str| {
+                *asked.borrow_mut() += 1;
+                Ok(())
+            };
+            let gate = |_: u64| known.clone();
+            // The head already had its turn: only a repair gives it another.
+            let retry = EjectionRetry { earlier_red: true, enqueue: &enqueue };
+            let decision = decide_ejection(&evidence, &reads, 7, "abc", "o/r", Some(&retry), Some(&gate));
+            let count = *asked.borrow();
+            (decision, count)
+        };
+        let tests = || vec!["t/a.test.ts".to_string()];
+        let (held, asked) = ask(QueueRedVerdict::Hold { tests: tests() });
+        assert!(matches!(held, EjectionDecision::PullRequestWaitingCi { note: None, .. }));
+        assert_eq!(asked, 0);
+        let (cured, asked) = ask(QueueRedVerdict::Cured { tests: tests() });
+        assert!(matches!(cured, EjectionDecision::PullRequestWaitingCi { note: Some(_), .. }));
+        assert_eq!(asked, 1);
+        assert!(matches!(ask(QueueRedVerdict::Unread).0, EjectionDecision::PullRequestWaitingCi { note: None, .. }));
+        assert!(matches!(ask(QueueRedVerdict::None).0, EjectionDecision::MergeQueueEjectedRed { .. }));
+    }
+
+    #[test]
     fn unreadable_jobs_are_never_read_as_nothing_red() {
         let reads = Reads { log: "", touched: "", green: true };
-        let decision = decide_ejection(&Err("502".into()), &reads, 7, "abc", "o/r", None);
+        let decision = decide_ejection(&Err("502".into()), &reads, 7, "abc", "o/r", None, None);
         assert!(matches!(decision, EjectionDecision::PullRequestWaitingCi { note: None, .. }));
     }
 }

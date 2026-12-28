@@ -357,7 +357,7 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
     async fn open_quarantine_cards(&self, project_id: &str, port: &dyn MainCiPort) -> Got<()> {
         for c in quarantine_cards(project_id, port.quarantine().await?.as_deref(), now_ms())? {
             let task = NewTask {
-                fingerprint: c.key.clone(),
+                fingerprint: c.fingerprint.unwrap_or_else(|| c.key.clone()),
                 project_id: project_id.into(),
                 text: c.title,
                 status: "todo".into(),
