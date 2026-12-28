@@ -4,7 +4,7 @@
  * when the socket comes back, and every half minute while the window is visible, because an expiry or a failed read
  * may send no frame of its own.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import { subscribeFrames, subscribeLifecycle } from '../lib/wsFrameBus';
 import { startVisibleInterval } from './documentVisibility';
@@ -78,23 +78,23 @@ export function watchWaits(path: string, types: string[], notify: () => void, co
 
 export function useServerWaits<T>(path: string, cancelPath: (id: string) => string, frames: string[], concerns?: WaitsFrameFilter) {
   const [cancelling, setCancelling] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  // The path the failed cancel belongs to: a new path shows no error, with no effect to reset it.
+  const [failedPath, setFailedPath] = useState<string | null>(null);
   const types = frames.join(' ');
   const subscribe = useMemo(() => (notify: () => void) => watchWaits(path, types.split(' '), notify, concerns), [path, types, concerns]);
   const snapshot = useCallback(() => (feeds.get(path)?.waits ?? NONE) as T[], [path]);
   const waits = useSyncExternalStore(subscribe, snapshot, snapshot);
-  useEffect(() => { setFailed(false); }, [path]);
 
   const cancel = useCallback(async (id: string) => {
     setCancelling(id);
-    setFailed(false);
+    setFailedPath(null);
     try {
       const res = await apiFetch(cancelPath(id), { method: 'DELETE' });
-      if (!res.ok) setFailed(true);
-    } catch { setFailed(true); }
+      if (!res.ok) setFailedPath(path);
+    } catch { setFailedPath(path); }
     setCancelling(null);
     await feeds.get(path)?.read();
   }, [path, cancelPath]);
 
-  return { waits, cancel, cancelling, failed };
+  return { waits, cancel, cancelling, failed: failedPath === path };
 }
