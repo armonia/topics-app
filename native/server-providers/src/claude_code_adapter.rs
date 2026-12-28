@@ -215,6 +215,14 @@ impl server::Provider for ClaudeCodeAdapter {
         Some(self.engine.is_turn_process_alive(session_key))
     }
 
+    async fn resync_stream(&self, session_key: &str) -> bool {
+        self.engine.resync_stream(session_key, None).await
+    }
+
+    fn has_background_work(&self, session_key: &str) -> bool {
+        self.engine.has_background_work(session_key)
+    }
+
     fn refresh_session_config(&self, session_key: &str, owed: &[String]) -> Option<server::ConfigRefresh> {
         let mut changes: Vec<OwedChange> = owed
             .iter()

@@ -9,7 +9,7 @@ use super::js::{parse_date, text, truthy};
 /// The tasks in flight of a subject: task id to what it is.
 pub type TaskMap = Map<String, Value>;
 
-pub const EXTERNAL_WAIT_KINDS: [&str; 4] = ["card-wait", "mail", "pr", "scheduled"];
+pub const EXTERNAL_WAIT_KINDS: [&str; 5] = ["card-wait", "local", "mail", "pr", "scheduled"];
 
 /// How long a pane stays in front before it counts as seen.
 pub const SEEN_DWELL_MS: i64 = 1200;
