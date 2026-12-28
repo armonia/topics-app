@@ -27,7 +27,32 @@ export function nativeHistorySource(ctx: AppContext, sessionKey: string): Persis
     toolCalls: m.toolCalls ?? null,
     id: m.id,
     steeredInto: steeredInto(m.blocks),
+    blocks: m.blocks,
+    timestamp: m.timestamp,
   }));
+}
+
+/**
+ * The active thread with only what tells who wrote each row, for the person's
+ * words read at every turn: the lean read plus the marks of the `user` rows. A
+ * mark is stored as text at any size (`encodeCol`), so a blob carries none.
+ */
+export function nativePersonRows(ctx: AppContext, sessionKey: string): PersistedTurn[] {
+  const marked = ctx.db.prepare(
+    "SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' AND typeof(blocks) = 'text'",
+  ).all(sessionKey) as Array<{ id: string; blocks: string }>;
+  const blocks = new Map(marked.map((r) => [r.id, parsedBlocks(r.blocks)]));
+  return ctx.loadActiveThread(sessionKey, { withBlocks: false, withToolCalls: false }).map((m) => ({
+    role: m.role,
+    content: typeof m.content === "string" ? m.content : String(m.content ?? ""),
+    id: m.id,
+    blocks: blocks.get(m.id),
+    timestamp: m.timestamp,
+  }));
+}
+
+function parsedBlocks(text: string): unknown {
+  try { return JSON.parse(text); } catch { return null; }
 }
 
 /** The turn a steered row joined (`steered` block, CHAT-QUEUE-08), or null. */

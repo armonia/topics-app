@@ -165,8 +165,8 @@ export interface SteerTarget {
    * later one goes there, and the host acknowledges through `steerTaken`.
    */
   forwardTo: (forward: (item: SteerItem) => void) => void;
-  /** In-process: what is waiting, taken now, oldest first. */
-  take: () => string[];
+  /** In-process: what is waiting, taken now, oldest first. `onPerson` hears the ones a person wrote. */
+  take: (onPerson?: (text: string) => void) => string[];
   /**
    * The turn is over. What it did not take is handed back, held after a
    * person's Stop, and unknown when the detached host had it and its journal
@@ -190,11 +190,12 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
         if (!it.forwarded) { it.forwarded = true; forward(strip(it)); }
       }
     },
-    take() {
+    take(onPerson) {
       if (targets.get(sessionKey) !== target) return [];
       const list = queues.get(sessionKey) ?? [];
       queues.delete(sessionKey);
       settle(sessionKey, list.map(strip), "taken");
+      for (const it of list) if (onPerson && wroteByPerson(it.meta)) onPerson(it.text);
       return list.map((it) => it.text);
     },
     close(how = {}) {
@@ -208,6 +209,11 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
       settle(sessionKey, left.filter((it) => !unknown.includes(it)).map(strip), "returned");
     },
   };
+}
+
+/** A steered message a person typed: no route (another chat or channel), no agent, not the board's envelope. */
+function wroteByPerson(meta: SteerMeta): boolean {
+  return !meta.route && !meta.dispatched && meta.replay?.fromAgent !== true;
 }
 
 /** @internal For tests: forget every target, queue and state (the sink stays: the route installs it once). */

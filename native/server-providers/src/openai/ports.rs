@@ -60,7 +60,7 @@ pub struct Compacted {
 pub trait HandoffSource: Send + Sync {
     /// `rehydrateHistory(sessionKey, messageRows, null)`.
     fn rehydrate(&self, session_key: &str, message_rows: u64) -> Vec<Value>;
-    fn compact_to_budget(&self, messages: &[Value], budget_tokens: f64) -> Compacted;
+    fn compact_to_budget(&self, session_key: &str, messages: &[Value], budget_tokens: f64) -> Compacted;
     fn estimate_tokens(&self, messages: &[Value]) -> f64;
     /// `DROPPED`, the text a pruned tool result is replaced with.
     fn dropped_marker(&self) -> String;

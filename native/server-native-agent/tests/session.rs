@@ -145,6 +145,19 @@ async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
 }
 
 #[tokio::test]
+async fn the_turn_is_told_what_the_person_wrote_in_the_stored_thread() {
+    let w = World::new();
+    w.broker.answer_with(vec![answer("ok")]);
+    let provider = w.provider_with_rows(vec![
+        json!({ "id": "1", "role": "user", "content": "wow", "timestamp": "2026-12-25T18:03:00.000Z" }),
+        json!({ "id": "2", "role": "user", "content": "report", "blocks": [{ "kind": "subagent-result", "results": [] }] }),
+    ]);
+    provider.send_chat("topic:t1", "go on", Heard::new(), SendOptions::default()).await;
+    let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+    assert_eq!(sent["personWords"], json!([{ "at": "2026-12-25T18:03:00.000Z", "text": "wow" }]));
+}
+
+#[tokio::test]
 async fn a_second_message_supersedes_the_turn_in_flight_and_waits_for_it() {
     let w = World::new();
     let provider = w.provider();
