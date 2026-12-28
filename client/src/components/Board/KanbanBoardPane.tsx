@@ -1435,7 +1435,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           `auto` as well (CSS Overflow 3), so any child reaching past the 36px
           row - the 44px area `.tap-expand` projected around a 24px glyph under
           a finger - made the bar scroll up and down by 4px on a phone. */}
-      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="group/bar flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1 sm:px-3">
+      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="group/bar flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1">
         {narrow || tablet ? <>
           {tablet
             ? <div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly={!projectsFit} tablet /></div>
@@ -1468,7 +1468,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         </div>
         {viewControls(false)}
         {goalCommands && <GoalToolbar {...goalCommands} />}
-        <div className="ml-auto flex items-center gap-2">{moreControls(false)}</div>
+        <div className="ml-auto flex items-center gap-1">{moreControls(false)}</div>
         </>}
       </div>
       {toolbarOverflowRight && (
