@@ -11,6 +11,21 @@ Il requisito `MEMGROW-01` (`openspec/specs/performance/spec.md:1813`) chiede che
 Rifare tutto: `bench/rust-quality-2812/measure/run.sh <cartella vuota>`; grezzi in `raw/`, i giri a orologio in `loops.md`.
 Misure prese il 28/12 su Linux a 4 core; rilanciate sullo stesso commit, gli stessi numeri (i tempi di build no).
 
+## Cure fatte dopo lo studio (28/12)
+**8, la build del Mac.** Due cause lette nei log. Con la cache trovata, i 47 crate nostri si ricompilavano tutti: su un checkout
+nuovo ogni sorgente è più recente degli artefatti (`Swatinem/rust-cache` quegli artefatti li teneva). Le corse da 36 e 44 minuti
+non trovavano nessuna cache: in 14 ore le corse di `server-rs.yml` hanno caricato 88,6 GB (75,2 da PR) in una quota di 10 GB
+(`raw/8-cache-uploads.tsv`). Ora: `scripts/ci-source-mtimes.py` ridà ai file invariati (stesso oggetto git) la data di prima, il
+job arm64 salva `target/` intero a ogni commit (anche del turn host), le PR non salvano più. Prova locale su Linux
+(`raw/8-mtimes-local.txt`): stessi sorgenti 408 s → 1 s; un crate foglia modificato 3 crate in 180 s; seconda corsa 1 s.
+**Non misurato sul Mac**: il job parte solo da `main` e `topics/rust-port`.
+**9, dipendenze e codice morto.** Via 32 dipendenze e 16 elementi mai chiamati, più import e costanti segnalati dal compilatore.
+Delle funzioni `pub` mai nominate ne restano 63 (`raw/9-pub-never-named-after.tsv`): 4 le chiama Bun dall'addon, 28 hanno in Bun
+una gemella chiamata (`measure/bun_callers.py`), e fra le altre ci sono ganci mai collegati (`human_hold_changed`,
+`reconcile_closed_cards`, `stream_done`, `stream_cut`, `record_start`/`on_start`). Non sono codice morto: sono **collegamenti da
+verificare** nel server Rust.
+**7, un workspace solo**: non fatta, la coda non è scarica (36 PR aperte su `main` toccano `native/` o `server-rs/`).
+
 ## 1. I controlli leggono il Rust? — `measure/checks.sh` (righe in `raw/1-checks.txt`)
 | sì | |
 |---|---|
@@ -104,4 +119,4 @@ Guadagni: **stime**, salvo dove c'è un numero misurato. «1 PR» = sì se non d
    Guadagno stimato: −2000/3000 righe e niente copie che divergono (D23). Prova: le prove di parità esistenti, più una tabella di casi
    sulle copie **prima** di unirle. Rischio medio: le copie possono già differire. Non 1 PR: una per funzione.
 
-Il rapporto è uno studio: nessun file del prodotto è cambiato.
+Lo studio sopra è misurato prima delle cure; le modifiche al prodotto sono quelle della sezione «Cure fatte».
