@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DISPATCH_CHIP, type LiveUsage } from './constants';
 import { useUsageText } from '../../state/quotaRate';
-import { fmtLive, fmtTok, liveToolLabel } from './format';
+import { fmtLive, fmtTok } from './format';
+import { sayLine } from '../../lib/doing';
 import { boardApi, type TaskSessionPeek } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { POPOVER_PANEL } from '../../lib/popoverStyles';
@@ -115,7 +116,7 @@ export function SessionPeek({ taskId, open, live, layout = 'floating', anchor }:
         {cost && <span className="ml-auto text-app-text-muted">{cost}</span>}
         {peek?.tokens != null && <span className="text-app-text-muted">{fmtTok(peek.tokens)} {tr('board.sessionPeek.tokens')}</span>}
       </div>
-      {(live?.lastTool || peek?.tool) && <p data-testid="task-session-peek-tool" className="mt-1 truncate text-app-text-muted">{live?.lastTool ? liveToolLabel(live.lastTool) : peek?.tool}</p>}
+      {(live?.lastTool || peek?.tool) && <p data-testid="task-session-peek-tool" className="mt-1 truncate text-app-text-muted">{live?.lastTool ? sayLine(tr, live.lastTool.name, live.lastTool.input) : sayLine(tr, peek?.tool ?? '', null)}</p>}
       {peek?.lines.map((line, index) => <p key={`${index}-${line}`} data-testid="task-session-peek-line" className="mt-1 break-words text-app-text">{line}</p>)}
       {!peek?.lines.length && <p className="mt-1 text-app-text-muted">{tr('board.sessionPeek.noMessage')}</p>}
     </aside>

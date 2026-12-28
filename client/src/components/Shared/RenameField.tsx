@@ -91,7 +91,7 @@ export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, classNa
       onTouchStart={stop}
       onContextMenu={stop}
       // 16px under a finger: below that iOS zooms the page on focus.
-      className={`min-w-0 select-text rounded-sm bg-surface px-1 font-normal not-italic text-app-text outline-none ring-1 ring-inset ring-primary coarse:text-title ${className}`}
+      className={`min-w-0 select-text rounded-sm bg-surface px-1 font-normal not-italic text-app-text coarse:text-title ${className}`}
     />
   );
 }

@@ -39,22 +39,13 @@ import { ProjectHubAgents } from './ProjectHubAgents';
 import { spanWords } from './projectHubSpan';
 import {
   HUB_PRIORITY_LEVELS, PROVIDER_NAMES, budgetChoices, holdWhy, matchHubProject, overBudget, projectSettingsBody, providerShares, readHubProjects,
-  restartParts, shownShare, weekShare, working, workingOutside,
+  restartParts, weekShare, working, workingOutside,
   type HubPriority, type HubProject,
 } from '../../lib/projectHub';
 
 // The row's strings travel with its chunk, before its first render.
 addCatalogue('it', PROJECT_HUB_IT);
 addCatalogue('en', PROJECT_HUB_EN);
-
-/**
- * Room the hint leaves on its right for the command rail that shows on hover:
- * the rail sits 2px from the edge with a 28px box per command, the row pads
- * 8px, and 4px keep the two apart. One command (archive) on a closed project,
- * two (add and archive) on an open one. index.css caps the name's width with
- * the same sums (78px closed, 106px open): change one, change the other.
- */
-const railClear = (expanded: boolean): number => 28 * (expanded ? 2 : 1) + 2 + 4 - 8;
 
 function useHubProject(projectPath: string): HubProject | null {
   const data = useHubLive().projects?.data;
@@ -100,7 +91,7 @@ function weekWords(p: HubProject, tr: Tr): string {
 }
 
 /** The row's signals and its hover hint; direct children of the row, so the row's CSS can trade them on hover. */
-export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; onFill: boolean }) {
+export function ProjectHubMark({ projectPath }: { projectPath: string }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
@@ -111,7 +102,6 @@ export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; o
   const hold = busy > 0 ? null : holdWords(p, tr, locale);
   const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
-  const tone = onFill ? 'opacity-80' : '';
   if (!over && !hold && outside <= 0 && !priority) return null;
   return (
         <span
@@ -119,7 +109,7 @@ export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; o
           data-hold={p.hold && hold ? p.hold : undefined}
           data-over={over ? 'true' : undefined}
           data-working={busy > 0 ? String(busy) : undefined}
-          className={`project-hub-signals flex flex-shrink-0 items-center gap-1.5 ${tone}`}
+          className="flex flex-shrink-0 items-center gap-1.5"
         >
           {priority && (
             <span data-testid="project-hub-priority-mark" data-priority={p.priority} className="flex flex-shrink-0" title={priority} aria-label={priority} role="img">
@@ -149,28 +139,6 @@ export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; o
             </span>
           )}
         </span>
-  );
-}
-
-/** The project's share of the week, shown on hover: a direct child of the row (index.css). */
-export function ProjectHubHint({ projectPath, expanded }: { projectPath: string; expanded: boolean }) {
-  const tr = useT();
-  const locale = useLocale();
-  const p = useHubProject(projectPath);
-  if (!p) return null;
-  const busy = working(p);
-  const hold = busy > 0 ? null : holdWords(p, tr, locale);
-  return (
-      <span
-        data-testid="project-hub-week"
-        className="project-hub-hint text-mini tabular-nums text-app-text-tertiary whitespace-nowrap"
-        data-open={expanded ? '' : undefined}
-        style={{ marginRight: railClear(expanded) }}
-        title={[weekWords(p, tr), busy > 0 ? agentsWords(busy, tr) : hold ?? idleWords(p, tr, locale)].filter(Boolean).join('\n')}
-      >
-        <span className="flex-shrink-0">{weekShare(shownShare(p))}%</span>
-        <span className="project-hub-hint-words">{'\u00a0'}{tr(p.budgetPct !== null ? 'projectHub.weekTailClaude' : 'projectHub.weekTail')}</span>
-      </span>
   );
 }
 

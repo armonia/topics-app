@@ -27,9 +27,9 @@
  * perfectly plausible thread. Here it can be mounted and read by a test.
  */
 import { useMemo, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { foldsAway, groupServiceRuns, groupStatusRuns, type ThreadComment } from '../../../../shared/task-comment-service';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** A thread row this component can render: whatever it takes to classify, plus a key. */
 export type ThreadRunsRow = ThreadComment & { id: string };
@@ -50,7 +50,7 @@ export function ServiceFold({ count, children }: { count: number; children: Reac
         title={tr('board.task.serviceNotesTitle')}
         className="flex cursor-pointer list-none items-center justify-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text-heading"
       >
-        <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" />
+        <FoldArrow />
         <span data-testid="task-service-fold-count">{count} {tr('board.task.serviceNotes')}</span>
       </summary>
       <div className="space-y-2 border-t border-app-border-subtle px-2 py-2">{children}</div>

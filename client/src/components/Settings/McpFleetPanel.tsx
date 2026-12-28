@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, ChevronDown, ChevronRight, LogIn, Plug, RefreshCw } from 'lucide-react';
+import { AlertCircle, LogIn, Plug, RefreshCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { mcpApi, type McpFleetStatus, type McpServerStatus } from '../../lib/api';
 import { openExternalOnce } from '../../lib/openExternal';
 import { Spinner } from '../Shared/Spinner';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * How often the panel re-reads the fleet while a sign-in is open, and for how
@@ -311,7 +312,7 @@ function McpServerRow({
           aria-expanded={expanded}
           className="mt-1 flex items-center gap-1 text-mini text-app-text-muted hover:text-app-text"
         >
-          {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+          <FoldArrow open={expanded} />
           {expanded ? t('mcp.hideTools') : t('mcp.showTools')}
         </button>
       )}

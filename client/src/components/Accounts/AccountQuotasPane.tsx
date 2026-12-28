@@ -602,7 +602,7 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        className={`h-6.5 w-24 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
+        className={`h-6.5 w-24 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
       />
       <span className="text-app-text-secondary">%</span>
     </span>

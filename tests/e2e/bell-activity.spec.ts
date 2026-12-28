@@ -26,6 +26,7 @@
  * @covers HUBBR-06
  * @covers HUBBR-07
  */
+import { haloFaults } from "./helpers/halo-room";
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openMainChat, seedScene, type Scene as ShotScene } from "./helpers/shot-scene";
@@ -160,6 +161,8 @@ test.describe("the proxy's activity in the bell", () => {
     await expect(events).toHaveCount(3);
     // The search reads the sentence.
     await panel(page).getByTestId("bell-history-accounts").click();
+    // The field has nothing that cuts its halo, and touches no chip above it (LAYOUT-FOCUS-01).
+    expect(await haloFaults(page, '[data-testid="inbox-panel"]')).toEqual({ read: 1, faults: [] });
     await panel(page).getByTestId("bell-history-search").fill("rinominato");
     await expect(events).toHaveCount(1);
     await panel(page).getByTestId("bell-history-search").fill("");

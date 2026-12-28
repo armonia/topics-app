@@ -117,6 +117,7 @@ fn entry(server: &str, tool: &McpToolDescriptor) -> (String, Mounted) {
         name: full.clone(),
         description: description.unwrap_or_else(|| format!("{} (MCP server {server})", tool.name)),
         input_schema: normalize_schema(tool.input_schema.as_ref()),
+        eager_input_streaming: false,
     };
     (full, Mounted { server: server.to_string(), tool: tool.name.clone(), spec })
 }

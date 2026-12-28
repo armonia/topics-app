@@ -17,6 +17,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CODING_TOOLS } from "./tools";
+import { splitHeldLine } from "../../../shared/held-command";
 
 const BASH = CODING_TOOLS.filter((t) => t.name === "bash");
 
@@ -78,10 +79,13 @@ describe("turn host, the line of heavy commands", () => {
       expect(s.broker.status().waiting[0]!.label).toBe(`sleep 1; ${HEAVY}`);
       await new Promise((r) => setTimeout(r, 700));
       expect(started(h)).toBe(false);
-      // Past one second in line, the result says so.
-      await new Promise((r) => setTimeout(r, 500));
+      // Past one second in line, the row says so, and so does the result (CHAT-TOOL-16).
+      const tails = () => events(h.of("t1")).filter((e) => e.e === "tool_update").map((e) => String(e.r));
+      await h.until(() => tails().length > 0);
+      expect(splitHeldLine(tails()[0]!)).toMatchObject({ output: "", held: { state: "queued" } });
       s.broker.release(other.id);
       await h.until(() => started(h));
+      expect(tails().at(-1)).toBe("");
       expect(s.broker.status().held).toMatchObject([{ label: `sleep 1; ${HEAVY}`, pid: h.child.pid }]);
       expect((await finish(h))[0]!.r).toMatch(/^\[heavy commands queue: waited \d+s \(1 heavy commands already running\), then got its place\]\nran$/);
       expect(s.broker.status().held).toHaveLength(0);
