@@ -63,7 +63,7 @@ fn rows_of(comments: &Value) -> Vec<ThreadRow> {
 }
 
 /// The words that only say "do you approve?" (`APPROVAL_WORDS` of `shared/workflow.ts`).
-fn asks_only_approval(text: &str) -> bool {
+pub(crate) fn asks_only_approval(text: &str) -> bool {
     const WORDS: &str = "ok okay va bene vanno cosi così posso landare landa landala landarla su main a ci verde consigliata consigliato recommended \
                          rispondi oppure o dimmi dimmelo cosa cambiare approvi approva approvo procedo procedere ti tutto il la lo"; // allow-italian: the words agents write, matched by value
     let approval = normalize_action_label(WORDS);

@@ -35,7 +35,7 @@ use topics_server_system_around::api::{decode_raw_mail, google_write_summary, pi
 use topics_server_system_around::security::outbound_cli::CLI_SEARCH_DIRS;
 use topics_server_system_around::security::{outbound_config, outbound_summary, services::OutboundConfig};
 use topics_server_tasks::ports::RunPorts;
-use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+use topics_server_tasks::side::runs::ask_routing::{RoutedAskOutcome, RoutedAsks};
 use topics_server_tasks::AddCommentArgs;
 
 use super::http::topic_by_session_key;
@@ -72,8 +72,19 @@ impl Host {
     }
 }
 
+/// `routeAskToTaskThread` from a request's thread.
+pub(crate) fn route_on_card(ctx: &Ctx, board: &Board, asks: &RoutedAsks, session_key: &str, questions: Vec<Value>) -> Result<Option<RoutedAskOutcome>, String> {
+    // A connection of its own: the comment reads the board again, and holding
+    // one of the pool's readers across that can exhaust it.
+    let path = block_in_place(|| ctx.db.read_blocking(|db| db.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0))))
+        .map_err(|e| e.to_string())?;
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
+    let session = session_key.to_string();
+    Ok(off_runtime(move || asks.route(&db, board, &session, &questions)))
+}
+
 /// The board's writes block on the runtime: a thread of their own can do that.
-fn off_runtime<T: Send>(step: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn off_runtime<T: Send>(step: impl FnOnce() -> T + Send) -> T {
     let runtime = tokio::runtime::Handle::current();
     block_in_place(|| {
         std::thread::scope(|scope| {
@@ -102,13 +113,7 @@ impl OutboundGatePort for Gate<'_> {
             eprintln!("[outbound] not wired: server-tasks::RoutedAsks (the question stays in the chat)");
             return Ok(None);
         };
-        let (session, questions) = (session_key.to_string(), [question.clone()]);
-        // A connection of its own: the comment reads the board again, and holding
-        // one of the pool's readers across that can exhaust it.
-        let path = block_in_place(|| self.0.ctx.db.read_blocking(|db| db.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0))))
-            .map_err(|e| e.to_string())?;
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
-        let routed = off_runtime(move || asks.route(&db, &*board, &session, &questions));
+        let routed = route_on_card(&self.0.ctx, &board, &asks, session_key, vec![question.clone()])?;
         Ok(routed.map(|r| RoutedAsk { shown: r.shown, ask_id: r.ask_id, created: r.created == Some(true), busy: r.busy.is_some() }))
     }
 

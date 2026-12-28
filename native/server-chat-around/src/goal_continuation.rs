@@ -66,6 +66,8 @@ pub struct Resend {
     pub mark: Option<String>,
     /// Which `turn-end` hook asked, written on the row.
     pub asked_by: Option<Value>,
+    /// The goal a nudge pushes: one that waited is dropped if that goal no longer runs.
+    pub goal_id: Option<String>,
 }
 
 /// The body of `POST /api/chat` for a continuation: the mark keeps the row honest.
@@ -78,6 +80,9 @@ pub fn continuation_body(resend: &Resend) -> Value {
     };
     for field in fields {
         body[*field] = json!(resend.attempt);
+    }
+    if let Some(goal_id) = &resend.goal_id {
+        body["goalId"] = json!(goal_id);
     }
     if let Some(asked_by) = &resend.asked_by {
         body["hookAsker"] = asked_by.clone();
@@ -367,6 +372,11 @@ impl GoalContinuation {
         }
     }
 
+    /// Is the goal of this chat waiting for background work?
+    pub fn is_waiting(&self, session: &str) -> bool {
+        self.state().deferred.contains_key(session)
+    }
+
     /// The person stopped the background work the goal was waiting for.
     pub fn stop_waiting(&self, session: &str) {
         let mut state = self.state();
@@ -384,8 +394,8 @@ impl GoalContinuation {
         }
     }
 
-    async fn resend(&self, info: &TurnEnd, text: String, attempt: i64, mark: Option<&str>, what: &str) {
-        let resend = Resend { session_key: info.session_key.clone(), text, attempt, mark: mark.map(str::to_owned), asked_by: None };
+    async fn resend(&self, info: &TurnEnd, text: String, attempt: i64, mark: Option<&str>, goal_id: Option<String>, what: &str) {
+        let resend = Resend { session_key: info.session_key.clone(), text, attempt, mark: mark.map(str::to_owned), asked_by: None, goal_id };
         if let Err(error) = self.host.resend(resend).await {
             self.log(&format!("goal-loop: {what} did not go through ({error})"));
         }
@@ -455,6 +465,7 @@ impl GoalContinuation {
         }
         // The counters go down before the turn is bought.
         let goal_id = id_of(active);
+        let nudged = goal_id.clone();
         let update = LoopUpdate { continuations: Some(next.continuations), idle_turns: Some(next.idle_turns), state: Some(next.state) };
         if let Err(error) = self.set_loop(goal_id.clone(), update).await {
             self.log(&format!("goal-loop: cannot write the counters, stopping ({error})"));
@@ -491,7 +502,7 @@ impl GoalContinuation {
                 self.announce(&info.topic_id).await;
                 self.log(&format!("goal-loop: {session}: continuation {} sent", action.attempt));
                 let text = self.rules.nudge_text(&content, background_still_running);
-                self.resend(&info, text, action.attempt, None, "the continuation").await;
+                self.resend(&info, text, action.attempt, None, Some(nudged), "the continuation").await;
                 "continued".into()
             }
         }
@@ -516,7 +527,7 @@ impl GoalContinuation {
                 self.state().resumed_after_budget.insert(session.to_owned());
                 self.log(&format!("goal-loop: {session}: turn cut by the tool budget, resuming once"));
                 let text = self.rules.tool_budget_resume_text();
-                self.resend(info, text, 1, Some("ripresa"), "the tool-budget resume").await;
+                self.resend(info, text, 1, Some("ripresa"), None, "the tool-budget resume").await;
                 "tool-budget-resumed".into()
             }
         }
@@ -585,7 +596,7 @@ impl GoalContinuation {
 
 impl HookResend for GoalContinuation {
     fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
-        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()), asked_by: None })
+        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()), asked_by: None, goal_id: None })
     }
 
     fn log(&self, line: &str) {
