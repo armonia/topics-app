@@ -95,7 +95,11 @@ describe("a build folder in use, or not Cargo's alone, stays", () => {
   real("1. during a build: the folder stays and the build ends well", async () => {
     const dir = crate("a", 8);
     const child = build(dir);
-    for (let i = 0; i < 400 && !existsSync(join(dir, "target", "debug", "build")); i++) await Bun.sleep(20);
+    // Cargo may take longer than the build script sleeps just to start on a slow
+    // runner: wait for the folder itself, as long as the build is alive.
+    const started = join(dir, "target", "debug", "build");
+    while (child.exitCode === null && !existsSync(started)) await Bun.sleep(20);
+    expect(existsSync(started)).toBe(true);
     expect(await clear()).toMatchObject({ result: "in-use", freedBytes: 0 });
     expect(await child.exited).toBe(0);
     expect(existsSync(join(dir, "target", "debug", "app"))).toBe(true);
