@@ -11,6 +11,7 @@ import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
 import type { InboxItem } from './inboxModel';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -51,23 +52,30 @@ const layout = (input: Partial<Input> = {}) => bellLayout({ model: { waiting: []
 const keys = (entries: readonly BellEntry[]) => entries.map((e) => e.key);
 const all = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap((g) => g.entries)];
 const DAY = 24 * HOUR;
+/** The server's answer for a card: the person's when its question is one a person owns. */
+const placeFor = (askClass: string | undefined): CardReviewPlace => askClass && !['technical', 'system'].includes(askClass)
+  ? { section: 'you', reason: { key: 'board.review.ask.question', vars: {} }, lands: true }
+  : { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true };
 const card = (id: string, humanAskClass: string | undefined, extra: Partial<BellCard> = {}): BellCard => ({
-  id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
+  reviewPlace: placeFor(humanAskClass), id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
 });
 const openQ = (id: string, topicId: string, question: string): BellOpenQuestion => ({
   question: { id, topicId, question, options: [], createdAt: new Date(NOW - HOUR).toISOString() }, chatName: topicId, sessionKey: topicId,
 });
 
 describe('HUBBR-06: the rule of the bell', () => {
-  test('a card in review counts by the class of its question; the rest is listed under «Other»', () => {
+  test('a card in review counts when the server says it waits on the person, ranked by the class of its question; the rest is listed under «Other»', () => {
     const l = layout({ cards: [
       card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
       card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
+      // No question at all, and nobody coming for it: the field alone makes it the person's.
+      card('left', undefined, { reviewPlace: placeFor('decision') }),
       card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
     ] });
     expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
-    expect(l.total).toBe(5);
-    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']], ['cards', ['card:t', 'card:s', 'card:none']]]);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d', 'card:left']]]);
+    expect(l.total).toBe(7);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 
   test('five on top: a deadline within 48 hours, then a stopped turn, money, a chat question, the hub; the rest in groups that add up', () => {

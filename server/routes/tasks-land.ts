@@ -38,6 +38,8 @@ import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createLandConflicts, closedOnPurpose, stayedClosedLine } from "./tasks-land-conflict";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
+import { wireReviewSignals } from "./tasks-review-signals";
+import { VERDICT_REVIEW_MINUTES } from "../../shared/review-place-field";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
@@ -205,7 +207,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * node lane once its bar is measured. The land it queues is told not to
    * realign the branch: the bar measured the delivered commit.
    */
-  const VERDICT_REVIEW_MINUTES = 10;
   const autoLandBoard = (projectId: string): AutoLandBoard => {
     const settings = svc.getBoardSettings(projectId);
     return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: reviewerRuns(projectId), requireVerdict: true };
@@ -378,13 +379,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     sendBack: sendBackAfterLand,
   });
 
+  const landInFlight = (projectId: string, taskId: string): boolean => {
+    const phase = landings.status(taskId)?.phase;
+    return phase === "queued" || phase === "running" || ciPhase.pending(projectId).includes(taskId);
+  };
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
-    landInFlight: (projectId, taskId) => {
-      const phase = landings.status(taskId)?.phase;
-      return phase === "queued" || phase === "running" || ciPhase.pending(projectId).includes(taskId);
-    },
+    landInFlight,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
@@ -402,6 +404,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
+  const reviewSignals = wireReviewSignals({ db, opts, landInFlight, autoLander, nodeMeter, reviewSweep });
   /**
    * The card that waits for a broken CI unblocks itself: the zero-job runs of
    * its commit are asked to run again, within the ceiling the store keeps on the
@@ -679,6 +682,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   async function sweepAutoLand(): Promise<number> {
     let asked = 0;
     await ciPhase.sweepAfterLand(); // the `after` queue lives in memory (marks back in) and main's own CI is looked at
+    await reviewSignals.refreshRedMains(async (projectId) => await mainRedOf(projectId) !== null);
     const rows = svc.list({ scope: "all", status: "review", rootsOnly: true });
     const inReview = new Set(rows.map((t) => t.id));
     autoLander.forgetExcept(inReview);
@@ -897,10 +901,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   /** A land waits while the CI of main is red, unless the card is the one repairing it. */
   async function redMainStop(projectId: string, taskId: string): Promise<string | null> {
-    if (!opts?.mainCiPort) return null;
-    if (repairsMainCi(taskId)) return null;
-    const port = await opts.mainCiPort(projectId);
-    return port ? mainRedStop(port) : null;
+    return repairsMainCi(taskId) ? null : mainRedOf(projectId);
+  }
+  async function mainRedOf(projectId: string): Promise<string | null> {
+    const port = await opts?.mainCiPort?.(projectId);
+    const stop = port ? await mainRedStop(port) : null;
+    reviewSignals.noteMain(projectId, stop !== null);
+    return stop;
   }
 
   async function landTask(projectId: string, taskId: string, landOpts?: LandRunOpts): Promise<LandOutcomeResult | void> {

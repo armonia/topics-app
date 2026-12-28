@@ -127,7 +127,8 @@ export function decideReview(card: ReviewFacts, board: AutoLandBoard, thread: Re
 
   // 7. The approval is a person's.
   if (has("review_by_person")) return you("review_yours");
-  if (has(...PERSON_APPROVES)) return you("approve");
+  // While the reviewer is still to look, the card is the reviewer's: the approval comes after.
+  if (has(...PERSON_APPROVES)) return card.reviewerComes && has("no_review_row", "no_verdict", "no_delivery") ? moving("review") : you("approve");
   if (has("visible_or_red", "not_invisible") && card.labels.some((l) => l.label === "visibile")) return you("look");
   if (has("not_invisible")) return you("approve");
 

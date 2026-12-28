@@ -7,6 +7,7 @@
  * or one board says two numbers in two places on the screen.
  */
 import { isAgentWorking } from '../../../shared/board-base';
+import { cardWaitsOnPerson } from '../../../shared/review-place-field';
 import type { BoardTask } from './board';
 
 /**
@@ -34,15 +35,15 @@ export interface WorkCount {
 
 export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working', 'pending'];
 
-type WorkCard = Pick<BoardTask, 'status' | 'dispatchState' | 'checksState' | 'waitOnPerson'>;
+type WorkCard = Pick<BoardTask, 'status' | 'dispatchState' | 'checksState' | 'waitOnPerson' | 'reviewPlace'>;
 
 /** Whether one card works, waits on something that is not you, or neither. */
 export function cardWorkKind(t: WorkCard): 'working' | 'pending' | null {
   if (t.status === 'todo') return t.dispatchState === 'waiting' ? 'pending' : null;
   const agent = isAgentWorking(t.dispatchState);
   if (t.status === 'in_progress' && agent) return 'working';
-  // The CI phase is a review card that does not wait on a person (`waitOnPerson`).
-  const pastAgent = t.status === 'in_progress' || (t.status === 'review' && !t.waitOnPerson);
+  // The CI phase is a review card that does not wait on a person (`cardWaitsOnPerson`).
+  const pastAgent = t.status === 'in_progress' || (t.status === 'review' && !cardWaitsOnPerson(t));
   if (pastAgent && !agent && t.checksState === 'running') return 'pending';
   // In progress with no wait known: the column says it is being worked on, and
   // a card does not sit there without an agent for long (`boardOrder` refuses

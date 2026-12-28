@@ -51,6 +51,8 @@ const CASES: Case[] = [
   ["conflict the rounds did not resolve", { conflicting: true, conflictStuck: true }, "you conflict_stuck"],
   ["conflict resolved, asks before landing", { conflictAsked: true }, "you conflict_resolved"],
   ["board merge off", {}, "you approve", { autoMerge: false }],
+  ["board merge off, reviewer still to look", { ...unreviewed, reviewerComes: true }, "moving review", { autoMerge: false, scheduledReview: true }],
+  ["board merge off, reviewer has looked", { reviewerComes: true }, "you approve", { autoMerge: false, scheduledReview: true }],
   ["board declares no bar", { checksState: null, checks: null }, "you approve", { declaredChecks: 0 }],
   ["card's own intent is off", { autoMergeIntent: "no" }, "you approve"],
   ["approval is a person's", { owners: ownedBy("approval") }, "you approve"],
