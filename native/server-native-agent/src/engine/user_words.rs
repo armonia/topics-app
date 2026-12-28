@@ -1,50 +1,234 @@
 //! `compaction-user-words.ts`: what a cut leaves of the person's words.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use topics_server_shared::shared::prompt_number::{is_person_prompt, MACHINE_TEXT_PREFIXES};
+
 use super::text::{head_units, len16, trim};
 use crate::api::{AgentMessage, ChatRole, Content};
 
-/// How many of the person's messages from a removed stretch are quoted back.
-pub const RECOVERED_USER_MESSAGES: usize = 3;
-const RECOVERED_USER_CHARS: usize = 300;
+/// Something the person wrote in this chat, with when. Who wrote a row is
+/// recorded on the row (`person_words_of_rows`): the history sent to the model
+/// carries only role and text, where a sub-agent's report and the person's
+/// message look alike.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PersonWord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    pub text: String,
+    /// The files named in the replies this message answers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// Characters all the quoted words may take together; the oldest give way first.
+pub const PERSON_WORDS_BUDGET: usize = 24_000;
+/// One message alone takes no more than this.
+const PERSON_WORD_MAX: usize = 4_000;
+/// A shortened message keeps at least this much: it is never left out.
+const PERSON_WORD_MIN: usize = 80;
+
+/// The line the loop writes to continue a reply cut by the output cap: a `user` message nobody typed.
+pub const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+
+/// Files one message keeps next to its words.
+const FILES_PER_WORD: usize = 3;
+/// A path of something one looks at or listens to: in backticks or a link (spaces allowed), or bare.
+static FILE_MENTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?i)`([^`\n]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))`|\]\(<?([^)\n>]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))>?\)|([^\s`"'()<>\[\]*|]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))(?-u:\b)"#).ok()
+});
+
+/// How the notice of a cut opens, and the count it gives.
+static NOTICE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\n*\[([0-9]+) earlier messages of this conversation were removed").ok());
+
+/// Where the notice starts in `text`, and its count.
+fn notice_in(text: &str) -> Option<(usize, usize)> {
+    let found = NOTICE.as_ref()?.captures(text)?;
+    Some((found.get(0)?.start(), found[1].parse().ok()?))
+}
+
+/// `2026-12-25T18:03:09.000Z` -> `2026-12-25 18:03`.
+fn stamp(at: &str) -> String {
+    head_units(at, 16).replacen('T', " ", 1)
+}
+
+/// Every word, shortened as needed to fit the budget: oldest first, none dropped.
+fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
+    let mut sizes: Vec<usize> = words.iter().map(|w| len16(&w.text).min(PERSON_WORD_MAX)).collect();
+    let mut total: usize = sizes.iter().sum();
+    for size in sizes.iter_mut() {
+        if total <= budget {
+            break;
+        }
+        let next = (*size).min(PERSON_WORD_MIN).max(size.saturating_sub(total - budget));
+        total -= *size - next;
+        *size = next;
+    }
+    words
+        .iter()
+        .zip(sizes)
+        .map(|(w, size)| if len16(&w.text) > size { format!("{}...", head_units(&w.text, size)) } else { w.text.clone() })
+        .collect()
+}
 
 /// The notice left on the initial request when turns have been cut away.
-pub fn dropped_notice(n: usize, recent_user: &[String]) -> String {
+pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
     let base = format!(
         "\n\n[{n} earlier messages of this conversation were removed to fit the context window. \
          What came before is gone: ask again for anything you need from it.]"
     );
-    if recent_user.is_empty() {
+    if words.is_empty() {
         return base;
     }
-    let quoted = recent_user.iter().enumerate().map(|(i, t)| format!("{}. {t}", i + 1)).collect::<Vec<_>>().join("\n");
+    // The files take a quarter of the budget at most, the newest first.
+    let mut files: Vec<String> = words
+        .iter()
+        .map(|w| if w.files.is_empty() { String::new() } else { format!(" [files in the reply before: {}]", w.files.join(", ")) })
+        .collect();
+    let mut spent = 0;
+    for suffix in files.iter_mut().rev() {
+        if spent + len16(suffix) > budget / 4 {
+            suffix.clear();
+        } else {
+            spent += len16(suffix);
+        }
+    }
+    let quoted = words
+        .iter()
+        .zip(fitted(words, budget.saturating_sub(spent)))
+        .zip(files)
+        .enumerate()
+        .map(|(i, ((w, text), files))| match w.at.as_deref().filter(|a| !a.is_empty()) {
+            Some(at) => format!("{}. [{}] {text}{files}", i + 1, stamp(at)),
+            None => format!("{}. {text}{files}", i + 1),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     format!(
-        "{base}\n[The last {} messages the person wrote in the removed part, verbatim. \
+        "{base}\n[What the person wrote that is no longer above ({} messages, oldest first, dates in UTC). \
+         Older ones may be shortened, none is missing. \
          Re-read them before you ask for any clarification: the answer is probably there.\n{quoted}]",
-        recent_user.len()
+        words.len()
     )
 }
 
-/// The plain text the person typed in one message; tool results give nothing.
-fn typed_text(m: &AgentMessage) -> String {
+/// The texts of one `user` message: the whole string, or each text block.
+fn user_texts(m: &AgentMessage) -> Vec<&str> {
     if m.role != ChatRole::User {
-        return String::new();
+        return Vec::new();
     }
-    match &m.content {
-        Content::Text(text) => trim(text).to_string(),
-        Content::Blocks(blocks) => {
-            let joined = blocks.iter().filter(|b| b.kind == "text").filter_map(|b| b.text.as_deref()).collect::<Vec<_>>().join("\n");
-            trim(&joined).to_string()
-        }
-    }
+    let texts: Vec<&str> = match &m.content {
+        Content::Text(text) => vec![text],
+        Content::Blocks(blocks) => blocks.iter().filter(|b| b.kind == "text").filter_map(|b| b.text.as_deref()).collect(),
+    };
+    texts.into_iter().map(trim).filter(|t| !t.is_empty()).collect()
 }
 
-/// The last few things the person said inside `removed`, each clipped.
-pub fn recent_user_words(removed: &[AgentMessage]) -> Vec<String> {
-    let mut texts: Vec<String> =
-        removed.iter().rev().map(typed_text).filter(|t| !t.is_empty()).take(RECOVERED_USER_MESSAGES).collect();
-    texts.reverse();
-    texts
-        .into_iter()
-        .map(|t| if len16(&t) > RECOVERED_USER_CHARS { format!("{}...", head_units(&t, RECOVERED_USER_CHARS)) } else { t })
+/// What the person said inside `removed`, when no record of the rows exists:
+/// every text of a `user` message that does not open like the machine's.
+pub fn words_in_history(removed: &[AgentMessage]) -> Vec<PersonWord> {
+    removed
+        .iter()
+        .flat_map(user_texts)
+        .filter(|t| *t != MAX_TOKENS_RESUME_PROMPT && !MACHINE_TEXT_PREFIXES.iter().any(|p| t.starts_with(p)))
+        .map(|text| PersonWord { at: None, text: text.to_string(), files: Vec::new() })
         .collect()
+}
+
+/// The words no kept message holds verbatim: one kept copy answers for one word, newest first.
+pub fn words_not_in(words: &[PersonWord], kept: &[&AgentMessage]) -> Vec<PersonWord> {
+    let mut present: HashMap<&str, usize> = HashMap::new();
+    for text in kept.iter().flat_map(|m| user_texts(m)) {
+        *present.entry(text).or_default() += 1;
+    }
+    let mut out: Vec<PersonWord> = words
+        .iter()
+        .rev()
+        .filter(|w| match present.get_mut(w.text.as_str()) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    out.reverse();
+    out
+}
+
+/// The initial request without the notice of an earlier cut, and the count that notice gave.
+pub fn without_notice(head: &AgentMessage) -> (AgentMessage, usize) {
+    let mut dropped = 0;
+    let content = match &head.content {
+        Content::Text(text) => match notice_in(text) {
+            Some((at, count)) => {
+                dropped = count;
+                Content::Text(text.get(..at).unwrap_or_default().to_string())
+            }
+            None => head.content.clone(),
+        },
+        Content::Blocks(blocks) => Content::Blocks(
+            blocks
+                .iter()
+                .filter(|b| match b.text.as_deref().filter(|_| b.kind == "text").and_then(notice_in) {
+                    Some((0, count)) => {
+                        dropped += count;
+                        false
+                    }
+                    _ => true,
+                })
+                .cloned()
+                .collect(),
+        ),
+    };
+    (AgentMessage { role: head.role, content }, dropped)
+}
+
+/// The characters the notices of earlier cuts already take on the initial request.
+pub fn notice_chars(head: &AgentMessage) -> usize {
+    let size = |m: &AgentMessage| len16(&user_texts(m).concat());
+    size(head).saturating_sub(size(&without_notice(head).0))
+}
+
+/// The rows the person wrote, by the sender recorded on each (`isPersonPrompt`):
+/// a sub-agent's report, a command's end, another chat's message, a job and a
+/// hook's words are rows of the machine and take no place here. A row is
+/// `{ role, content, blocks, timestamp }`.
+pub fn person_words_of_rows<'a>(rows: impl IntoIterator<Item = (&'a str, &'a str, Option<&'a Value>, Option<&'a str>)>) -> Vec<PersonWord> {
+    let mut out = Vec::new();
+    // Named by the assistant since the person last wrote, latest mention last.
+    let mut named: Vec<String> = Vec::new();
+    for (role, content, blocks, at) in rows {
+        let text = trim(content);
+        if role == "assistant" {
+            for found in FILE_MENTION.iter().flat_map(|r| r.captures_iter(text)) {
+                let Some(path) = found.get(1).or_else(|| found.get(2)).or_else(|| found.get(3)) else { continue };
+                named.retain(|n| n != path.as_str());
+                named.push(path.as_str().to_string());
+            }
+            continue;
+        }
+        let marked = |test: &dyn Fn(&Value) -> bool| blocks.and_then(Value::as_array).is_some_and(|all| all.iter().any(test));
+        // A channel relays a person's message as a dispatch, and a guest's steered one
+        // carries its route: `byPerson` on the envelope says somebody typed it.
+        let relayed = role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && b["byPerson"] == true);
+        let row = json!({ "role": role, "content": text, "blocks": blocks });
+        if text.is_empty() || (!relayed && !is_person_prompt(&row, None).unwrap_or(false)) {
+            continue;
+        }
+        // The one resume after our tool budget continues a turn: not typed either.
+        if marked(&|b| b["kind"] == "tool-budget-resume" && b["byPerson"] != true) {
+            continue;
+        }
+        let files = named.split_off(named.len().saturating_sub(FILES_PER_WORD));
+        named.clear();
+        out.push(PersonWord { at: at.filter(|a| !a.is_empty()).map(str::to_owned), text: text.to_string(), files });
+    }
+    out
 }

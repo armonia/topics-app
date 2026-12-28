@@ -29,6 +29,7 @@ import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
 import type { JournalEvent } from "./turn-journal";
 import { recordEndedJob } from "../../lib/server-jobs";
+import { recordProcesses } from "../../lib/chat-processes";
 
 /** A control line the server sends to the host on stdin. */
 export type HostControl =
@@ -92,6 +93,9 @@ export function applyTurnEffects(sessionKey: string, control: (msg: HostControl)
         }));
         return;
       }
+      case "procs_started":
+        recordProcesses(sessionKey, ev.list);
+        break;
       case "cmd_end": {
         commands.get(ev.pid)?.();
         commands.delete(ev.pid);

@@ -9,6 +9,9 @@ use super::js;
 pub const RELEASE_AFTER_GREENS: i64 = 5;
 pub const MAX_ENTRIES: usize = 10;
 pub const MAX_AGE_DAYS: i64 = 14;
+/// How long a queue red may stand without its repair before somebody is told.
+pub const MAX_HOLD_HOURS: i64 = 6;
+const HOUR_MS: i64 = 3_600_000;
 pub(super) const DAY_MS: i64 = 86_400_000;
 
 /// One quarantined file, or `gate:<name>`.
@@ -50,6 +53,55 @@ pub fn quarantine_entries(text: Option<&str>) -> Vec<Entry> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A test red in the merge queue on independent pull requests. Not an [`Entry`]: nothing retries or spares it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QueueRed {
+    pub id: String,
+    pub since: String,
+    pub url: Option<String>,
+    pub log: Option<String>,
+    pub prs: Option<Vec<u64>>,
+    pub runners: Option<Vec<String>>,
+    /// `github-hosted`, `self-hosted` or `pc`, when every red seen ran on one kind.
+    pub only_on: Option<String>,
+}
+
+pub fn queue_reds(text: Option<&str>) -> Vec<QueueRed> {
+    let raw = text.and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_default();
+    let known = |q: &&Value| q["id"].is_string() && q["since"].is_string();
+    let reds = raw["queue"].as_array().map(Vec::as_slice).unwrap_or_default();
+    reds.iter().filter(known).filter_map(|q| serde_json::from_value(q.clone()).ok()).collect()
+}
+
+/// The red came back after `after` (the close of its repair card): two groups that share no pull request
+/// and no commit, neither reaching the test, showed it again.
+pub fn queue_red_returned(text: Option<&str>, test: &str, after: &str) -> bool {
+    let raw = text.and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_default();
+    let Some(after) = js::date_parse(after) else { return false };
+    fn items(v: &Value) -> &[Value] {
+        v.as_array().map_or(&[], Vec::as_slice)
+    }
+    let clean: Vec<&Value> = items(&raw["queueRuns"])
+        .iter()
+        .filter(|r| r["at"].as_str().and_then(js::date_parse).is_some_and(|at| at > after))
+        .filter(|r| !items(&r["reached"]).iter().any(|t| t == test) && items(&r["reds"]).iter().any(|x| x["test"] == test))
+        .collect();
+    let share = |a: &Value, b: &Value, field: &str| items(&a[field]).iter().any(|x| items(&b[field]).contains(x));
+    clean.iter().enumerate().any(|(i, r)| clean[..i].iter().any(|o| !share(o, r, "members") && !share(o, r, "commits")))
+}
+
+/// The queue reds standing longer than the hold cap, with the words a person reads. Not part of
+/// [`quarantine_alarms`]: that one turns the main gate red, and a red main would stop the very repair.
+pub fn queue_alarms(reds: &[QueueRed], now: i64) -> Vec<(&QueueRed, String)> {
+    reds.iter()
+        .filter_map(|q| {
+            let hours = (now - js::date_parse(&q.since)?).div_euclid(HOUR_MS);
+            (hours >= MAX_HOLD_HOURS).then(|| (q, format!("{} è rosso nella merge queue da {hours} ore (tetto {MAX_HOLD_HOURS}) e la cura non è su main", q.id))) // allow-italian: alarm text of a board card
+        })
+        .collect()
 }
 
 /// The cap, in words for a person. Empty: the quarantine is healthy.

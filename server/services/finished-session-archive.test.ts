@@ -54,11 +54,11 @@ const OLD_LAST_ASSISTANT = `SELECT t.id AS topicId, t.session_key AS sessionKey,
 describe("lastAssistantMessages matches the old NOT EXISTS query", () => {
   const db = new Database(":memory:");
   db.exec("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER)");
-  db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+  db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, blocks TEXT)");
   db.exec("CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order)");
   const topic = (id: string, archived = 0) => db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, `k-${id}`, archived]);
   const msg = (id: string, role: string, order: number, ts: string | null, text = `${id}-${order}`) =>
-    db.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?)", [`k-${id}`, role, text, ts, order]);
+    db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, ?, ?, ?, ?)", [`k-${id}`, role, text, ts, order]);
   topic("plain"); msg("plain", "user", 0, "2026-12-06T10:00:00Z"); msg("plain", "assistant", 1, "2026-12-06T10:01:00Z", "done");
   topic("userLast"); msg("userLast", "assistant", 0, "2026-12-06T10:00:00Z"); msg("userLast", "user", 1, "2026-12-06T10:01:00Z");
   topic("empty");
@@ -83,7 +83,7 @@ describe("lastAssistantMessages matches the old NOT EXISTS query", () => {
   test("probes the (session_key, sort_order) index, never scans messages", () => {
     const plan = (db.query(`EXPLAIN QUERY PLAN ${LAST_ASSISTANT_SQL}`).all() as Array<{ detail: string }>).map((r) => r.detail);
     expect(plan.some((d) => d.includes("SEARCH n USING INDEX idx_messages_session_order (session_key=? AND sort_order=?)"))).toBe(true);
-    expect(plan.some((d) => d.includes("SEARCH x USING COVERING INDEX idx_messages_session_order (session_key=?)"))).toBe(true);
+    expect(plan.some((d) => d.includes("SEARCH x USING INDEX idx_messages_session_order (session_key=?)"))).toBe(true);
     // Sorting a whole session per topic is what made the first fix 63 ms.
     expect(plan.some((d) => d.includes("LAST 3 TERMS"))).toBe(false);
     expect(plan.some((d) => /^SCAN (n|m)\b/.test(d))).toBe(false);
@@ -106,10 +106,10 @@ describe("sweepFinishedSessions on a real db", () => {
   function setup() {
     const db = new Database(":memory:");
     db.exec(`CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER);
-      CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER);`);
+      CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, blocks TEXT);`);
     const topic = (id: string, msgs: Array<[string, string, string]>) => {
       db.run("INSERT INTO topics VALUES (?, ?, 0)", [id, `k-${id}`]);
-      msgs.forEach(([role, content, ts], i) => db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k-${id}`, role, content, ts, i]));
+      msgs.forEach(([role, content, ts], i) => db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?,?,?,?,?)", [`k-${id}`, role, content, ts, i]));
     };
     topic("done", [["user", "x", "2026-12-06T10:00:00Z"], ["assistant", "Ok. You can close it", "2026-12-06T10:01:00Z"]]);
     topic("continued", [["assistant", "you can close it", "2026-12-06T10:00:00Z"], ["user", "wait, one more", "2026-12-06T10:05:00Z"]]);
@@ -144,8 +144,8 @@ describe("sweepFinishedSessions on a real db", () => {
     const db = setup();
     const after = (id: string, role: string, content: string, ts: string | null) => {
       db.run("INSERT INTO topics VALUES (?, ?, 0)", [id, `k-${id}`]);
-      db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k-${id}`, "assistant", "Ok. You can close it", "2026-12-06T10:01:00Z", 0]);
-      db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k-${id}`, role, content, ts, 0]);
+      db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?,?,?,?,?)", [`k-${id}`, "assistant", "Ok. You can close it", "2026-12-06T10:01:00Z", 0]);
+      db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?,?,?,?,?)", [`k-${id}`, role, content, ts, 0]);
     };
     after("notice", "system", "Command build finished", "2026-12-06T10:05:00Z");
     after("child", "user", "Sub-agent result: done", "2026-12-06T10:06:00Z");
@@ -179,10 +179,10 @@ describe("a finished chat with unsaved work in its own checkout", () => {
       const db = new Database(":memory:");
       db.exec("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER, worktree_id TEXT)");
       db.exec("CREATE TABLE worktrees (id TEXT, abs_path TEXT)");
-      db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+      db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, blocks TEXT)");
       db.run("INSERT INTO topics VALUES ('own', 'k-own', 0, 'w1'), ('shared', 'k-shared', 0, NULL), ('gone', 'k-gone', 0, 'w2')");
       db.run("INSERT INTO worktrees VALUES ('w1', ?), ('w2', ?)", [dir, join(dir, "removed")]);
-      for (const id of ["own", "shared", "gone"]) db.run("INSERT INTO messages VALUES (?, 'assistant', 'all done here', '2026-12-06T10:00:00Z', 0)", [`k-${id}`]);
+      for (const id of ["own", "shared", "gone"]) db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, 'assistant', 'all done here', '2026-12-06T10:00:00Z', 0)", [`k-${id}`]);
       const sweep = async () => {
         const unsaved = await sessionsWithUnsavedWork(db, verdictsOf(db), git);
         return sweepFinishedSessions({ db, phrases: () => ["all done here"], verdicts: () => verdictsOf(db), archive: () => {}, isLive: (sk) => unsaved.has(sk), now: () => NOW }).sort();
