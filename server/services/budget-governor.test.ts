@@ -21,6 +21,7 @@ import {
   setActiveBudgetGovernor,
   type FreezableRun,
 } from "./budget-governor";
+import { weighingCommands, type HeatRow } from "../lib/heat-jobs";
 
 afterEach(() => { _resetFreezableRuns(); });
 
@@ -313,5 +314,41 @@ describe("the oldest keeps running", () => {
     addRun("new", 2, 2000);
     for (let i = 0; i < 8; i++) await h.governor.sampleOnce();
     expect(h.signals).toEqual(["SIGSTOP:2"]);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe("the budget stops only what loads this computer", () => {
+  const row = (pid: number, command: string, cpuPct: number): HeatRow => ({ pid, ppid: 1, command, cpuPct });
+  /** Commands screened by the rule both brakes share; the higher pid is the newer. */
+  function spending(rows: HeatRow[]) {
+    const h: ReturnType<typeof harness> = harness({ used: 12, budget: 9.6 }, async () =>
+      weighingCommands(rows.map((r) => ({ id: `cmd:${r.pid}`, pid: r.pid, name: r.command, startedAt: r.pid })), rows, "", h.governor.frozenIds()));
+    const sample = async (times: number) => { for (let i = 0; i < times; i++) await h.governor.sampleOnce(); };
+    return { ...h, sample };
+  }
+
+  it("stops the command that weighs, not the wait started after it", async () => {
+    const h = spending([row(10, "swift build", 160), row(20, "sleep 600", 0), row(30, "offload -- make", 80)]);
+    await h.sample(8);
+    expect(h.signals).toEqual(["SIGSTOP:10"]);
+  });
+
+  it("stops nothing when every command is light", async () => {
+    const h = spending([row(10, "tail -2 log", 0), row(20, "sleep 600", 0), row(30, "ssh pc make", 3)]);
+    await h.sample(8);
+    expect(h.signals).toEqual([]);
+  });
+
+  it("continues a stopped command, which weighs nothing by then", async () => {
+    const rows = [row(10, "swift build", 160)];
+    const h = spending(rows);
+    await h.sample(4);
+    rows[0]!.cpuPct = 0;
+    await h.sample(1);
+    expect(h.governor.frozenIds()).toEqual(["cmd:10"]);
+    h.box.reading = { used: 1, budget: 9.6 };
+    await h.sample(3);
+    expect(h.signals).toEqual(["SIGSTOP:10", "SIGCONT:10"]);
   });
 });

@@ -632,7 +632,7 @@ test("applyTurnEffects: the same state and the same commands", async () => {
     const fx = effects.applyTurnEffects("topic:x", (c: unknown) => controls.push(c));
     for (const ev of events) fx.apply(ev as any);
     const registered = registry.listNativeCommands();
-    for (const c of registered) { c.onFreeze(); c.onThaw(1500); }
+    for (const c of registered) { c.onFreeze(); c.onThaw(1500, "memory"); }
     const active = holds.providerHold();
     const seen = holds.planUsage();
     fx.close();

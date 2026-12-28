@@ -137,7 +137,7 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
         command: "spin".into(),
         started_at: now_ms(),
         on_freeze: Box::new(|| ()),
-        on_thaw: Box::new(|_| ()),
+        on_thaw: Box::new(|_, _| ()),
     });
     // What the ladder holds stopped is not offered to another brake.
     let holding = Arc::new(MachineHeat::new(Arc::new(Hot(AtomicI64::new(1), pid))));
