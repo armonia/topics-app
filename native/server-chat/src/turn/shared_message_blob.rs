@@ -21,6 +21,11 @@ const MACHINE_ROW_KINDS: [&str; 9] = [
     "scheduled-job",
 ];
 
+/// The two marks a message between sessions carries: its sender and receiver push
+/// the row past the threshold, and a steered row packed into a blob slips past the
+/// readers that look for it.
+const SESSION_ROW_KINDS: [&str; 2] = ["steered", "agent-message"];
+
 pub const MOVED_OUTPUT_MARK: &str = "\"movedOutput\":";
 
 /// Whether [`encode_col`] compresses `text`.
@@ -28,7 +33,7 @@ pub fn encodes_as_blob(text: &str) -> bool {
     if text.encode_utf16().count() < COMPRESS_THRESHOLD && !text.contains(MOVED_OUTPUT_MARK) {
         return false;
     }
-    !MACHINE_ROW_KINDS.iter().any(|kind| text.contains(&format!("\"kind\":\"{kind}\"")))
+    !MACHINE_ROW_KINDS.iter().chain(&SESSION_ROW_KINDS).any(|kind| text.contains(&format!("\"kind\":\"{kind}\"")))
 }
 
 /// The value to bind for a column: `NULL`, plain text or a zstd blob. A text
