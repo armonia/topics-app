@@ -40,13 +40,18 @@ const slots = new WeakMap<Database, Slot>();
 
 function run(db: Database, slot: Slot, now: number): Promise<QuotaUseBook> {
   if (slot.pending) return slot.pending;
+  const before = slot.book?.[30].pendingDays ?? Infinity;
   const pending = runner(db, now).then((book) => {
     slot.book = book;
     slot.at = now;
     return book;
   }).finally(() => { slot.pending = null; });
   slot.pending = pending;
-  void pending.then((book) => { if (book[30].pendingDays > 0) void run(db, slot, Date.now()).catch(() => {}); }, () => {});
+  // Only while it gets somewhere: where the days cannot be kept (a full disk), every run leaves the same ones pending.
+  void pending.then((book) => {
+    const left = book[30].pendingDays;
+    if (left > 0 && left < before) void run(db, slot, Date.now()).catch(() => {});
+  }, () => {});
   return pending;
 }
 

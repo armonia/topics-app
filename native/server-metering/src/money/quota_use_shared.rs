@@ -1,6 +1,7 @@
-//! `server/usage/quota-use-shared.ts`: the answer kept ready. Two minutes old
+//! `server/usage/quota-use-shared.ts`: the answer kept ready. Five minutes old
 //! at most, a stale one served at once and counted again behind; only the first
-//! reader waits. A count that left days pending starts the next one by itself.
+//! reader waits. A count that left days pending starts the next one by itself,
+//! while that gets somewhere.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -34,6 +35,10 @@ fn lock(held: &Held) -> MutexGuard<'_, Slot> {
     held.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn pending_days(book: &Value) -> Option<u64> {
+    book["30"]["pendingDays"].as_u64()
+}
+
 impl SharedQuotaUse {
     pub fn new(runner: QuotaUseRunner) -> Self {
         Self { runner, held: Arc::default() }
@@ -60,7 +65,9 @@ impl SharedQuotaUse {
             let mut slot = lock(&held);
             match outcome {
                 Ok(book) => {
-                    again = book["30"]["pendingDays"].as_u64().is_some_and(|d| d > 0);
+                    // Where the days cannot be kept (a full disk), every run leaves the same ones pending.
+                    let before = slot.book.as_ref().and_then(|b| pending_days(b)).unwrap_or(u64::MAX);
+                    again = pending_days(&book).is_some_and(|left| left > 0 && left < before);
                     slot.book = Some(Arc::new(book));
                     slot.at = now;
                 }
@@ -105,5 +112,38 @@ impl SharedQuotaUse {
     /// Forgets the answer: the next reader waits for a new one.
     pub fn drop_answer(&self) {
         *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Held::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Runs made when the count leaves `left(run)` days pending.
+    fn runs(left: fn(u64) -> u64) -> u64 {
+        let made = Arc::new(AtomicU64::new(0));
+        let counter = made.clone();
+        let shared = SharedQuotaUse::new(Arc::new(move |_| {
+            let run = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(json!({ "30": { "pendingDays": left(run) } }))
+        }));
+        shared.read(1000.0).expect("counted");
+        std::thread::sleep(Duration::from_millis(200));
+        made.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn pending_days_follow_by_themselves() {
+        assert_eq!(runs(|run| 3 - run.min(3)), 3);
+    }
+
+    #[test]
+    fn days_that_cannot_be_kept_do_not_count_for_ever() {
+        assert_eq!(runs(|_| 22), 2);
     }
 }

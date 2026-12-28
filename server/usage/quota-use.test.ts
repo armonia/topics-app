@@ -233,6 +233,13 @@ describe("ready before it is asked", () => {
     await Bun.sleep(5);
     expect(left).toBe(0);
   });
+  test("days that cannot be kept do not make it count for ever", async () => {
+    let runs = 0;
+    setQuotaUseRunnerForTests(async (_, now) => { runs++; return answer(now, 22); });
+    await sharedQuotaUse(quotaUseDb(), 1000);
+    await Bun.sleep(20);
+    expect(runs).toBe(2);
+  });
   test("the first count failing is an error, not an empty page", async () => {
     setQuotaUseRunnerForTests(async () => { throw new Error("no"); });
     expect(sharedQuotaUse(quotaUseDb(), 1000)).rejects.toThrow("no");
