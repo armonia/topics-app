@@ -79,7 +79,9 @@ for (const size of SIZES) {
         await page.getByTestId("chat-work-toggle").click();
         await expect(page.locator('[data-testid="chat-work-panel"], [data-testid="chat-work-sheet"]')).toBeVisible();
         await shoot(page, "chat-pannello", width);
-        await page.getByTestId("chat-work-toggle").click();
+        // A sheet covers the toggle: Escape closes it.
+        if (width < 1440) await page.keyboard.press("Escape");
+        else await page.getByTestId("chat-work-toggle").click();
         await page.getByTestId("chat-message-input").filter({ visible: true }).focus();
         await shoot(page, "fuoco-campo-chat", width);
       });
