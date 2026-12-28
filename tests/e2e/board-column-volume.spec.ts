@@ -35,6 +35,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -351,11 +352,13 @@ test.describe("Kanban — il volume di una colonna", () => {
 
     // Away (the archive) and back: the board remounts its columns on each read.
     const archive = page.getByTestId("board-archived-toggle");
+    await openBoardSheet(page);
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("board-archived-banner")).toBeVisible({ timeout: 10000 });
+    await openBoardSheet(page);
+    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("board-archived-banner")).toHaveCount(0);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
     await afterFrames(page, 60);
     expect(await cardsIn(page, "done").count(), "the pages already loaded survive the remount").toBe(COLUMN_PAGE * 2);

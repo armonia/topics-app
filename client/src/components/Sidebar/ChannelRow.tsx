@@ -4,21 +4,18 @@
  * A click reads it. Nothing on the row or in its menu writes to the channel.
  */
 import { memo } from 'react';
-import { BookOpen, CheckCheck, Copy, MessagesSquare, SlidersHorizontal, Unplug } from 'lucide-react';
+import { BookOpen, CheckCheck, Copy, MessagesSquare, SlidersHorizontal, } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
-import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { ROW_EXIT_ATTR } from '../../lib/rowExit';
-import { ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_H, ROW_PX, ROW_TRAIL, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 import { markChannelRead, openChannel } from '../../state/channelColumn';
 import { setAgentsPlace } from '../Agents/agentsNav';
 import { channelBrand } from '../Agents/channelBrand';
-import { SparkLoader } from '../Layout/StreamingIndicator';
-import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
-import { RelativeTime } from '../Shared/RelativeTime';
-import { RowTail } from './RowTail';
+import { rowState } from '../../lib/rowState';
+import { RowEnd } from './RowEnd';
 
 export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open }: { item: SidebarItem; depth: number; focused: boolean; open: boolean }) {
   const tr = useT();
@@ -27,6 +24,7 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
   const name = item.name || tr('channelRow.unnamed');
   const Mark = CHANNEL_MARKS[channelBrand(channel.service)];
   const read = () => openChannel(channel.chat);
+  const state = channel.down ? 'error' as const : rowState({ tier: null, working: channel.state === 'working', news: focused ? 0 : channel.unread });
   const menu = useObjectMenu({
     label: name,
     testId: 'channel-row-menu',
@@ -53,7 +51,7 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
       aria-selected={focused}
       aria-label={[name, channel.down && tr('channelRow.down')].filter(Boolean).join(', ')}
       tabIndex={focused ? 0 : -1}
-      className={`group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ focused, open, tab: open ? 'open' : 'closed' })}`}
+      className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ focused, open, tab: open ? 'open' : 'closed' })}`}
       style={{ marginLeft: rowIndent(depth) }}
       // The menu is a portal inside this row, and its clicks bubble here.
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) read(); }}
@@ -63,22 +61,18 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
         if (next) { e.preventDefault(); (next as HTMLElement).focus(); }
       }}
     >
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph" aria-hidden="true">
+      <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph" aria-hidden="true">
         {Mark ? <Mark className="h-3.5 w-3.5 text-app-text-secondary" /> : <MessagesSquare size={ROW_GLYPH} className="text-app-text-secondary" />}
       </span>
       <span data-row-name="channel" title={name} className={`min-w-0 flex-1 truncate-tight ${channel.unread > 0 && !focused ? 'font-semibold text-app-text' : ''}`}>{name}</span>
-      <div className={`${ROW_TRAIL} flex flex-shrink-0 items-center ${ROW_GAP} empty:hidden`}>
-        {channel.down && (
-          <span data-testid="channel-side-down" className={`flex items-center gap-1 text-mini font-normal ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}>
-            <Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}
-          </span>
-        )}
-      </div>
-      <RowTail count={!focused && <NotificationBadge count={channel.unread} testId="channel-side-unread" />}>
-        {channel.state === 'working'
-          ? <span className="flex w-3.5 justify-center" title={tr('channelRow.answering')} role="img" aria-label={tr('channelRow.answering')}><SparkLoader size={12} activity="think" /></span>
-          : <RelativeTime at={channel.last} suffix={tr('activity.updatedAgo', { label: '{label}' })} className="flex-shrink-0 text-mini font-normal tabular-nums text-app-text-tertiary" />}
-      </RowTail>
+      {/* Down is a fall: the red sign and its word, like a chat that failed. */}
+      <RowEnd
+        state={state}
+        count={channel.unread}
+        last={channel.last}
+        label={channel.down ? channel.why ?? tr('channelRow.downWhy') : state === 'working' ? tr('channelRow.answering') : undefined}
+        word={channel.down ? tr('channelRow.down') : undefined}
+      />
       {menu.menu}
     </div>
   );

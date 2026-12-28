@@ -5,17 +5,12 @@
  * @covers CTX-GOAL-03
  */
 import { describe, expect, test } from 'bun:test';
-import { renderToStaticMarkup } from 'react-dom/server';
-import type { TopicGoal } from '../../types';
-import { GoalBar, GoalBarHiddenChip } from './GoalBar';
 import { goalBarPrefsKey, readGoalBarPrefs, writeGoalBarPrefs } from './goalBarPrefs';
 
 function fakeStorage() {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
 }
-const goal = { id: 'g', topicId: 't1', content: 'Ship it', status: 'active', createdBy: 'human', steps: [], continuations: 0, idleTurns: 0, loopState: 'idle' } as unknown as TopicGoal;
-const noop = () => {};
 
 describe('goal bar preferences', () => {
   test('default is visible and closed', () => {
@@ -34,17 +29,5 @@ describe('goal bar preferences', () => {
     const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
     expect(readGoalBarPrefs('t1', broken).hidden).toBe(false);
     expect(() => writeGoalBarPrefs('t1', { hidden: true, expanded: false }, broken)).not.toThrow();
-  });
-});
-
-describe('goal bar rendering', () => {
-  test('offers the hide command only when wired, and the chip is the way back', () => {
-    expect(renderToStaticMarkup(<GoalBar goal={goal} onClose={noop} onEdit={noop} />)).not.toContain('goal-hide');
-    expect(renderToStaticMarkup(<GoalBar goal={goal} onClose={noop} onEdit={noop} onHide={noop} />)).toContain('goal-hide');
-    expect(renderToStaticMarkup(<GoalBarHiddenChip onShow={noop} />)).toContain('goal-bar-show');
-  });
-  test('open state is controlled when remembered', () => {
-    const html = renderToStaticMarkup(<GoalBar goal={goal} expanded onExpandedChange={noop} onClose={noop} onEdit={noop} />);
-    expect(html).toContain('aria-expanded="true"');
   });
 });

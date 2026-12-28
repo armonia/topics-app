@@ -249,7 +249,7 @@ export function TabSheetBody({
     <>
       <div className="px-2 pt-1 pb-1.5 flex items-center gap-2">
         <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={14} className="shrink-0 ml-1" />
-        <input
+        <input data-sole-field=""
           ref={inputRef}
           data-testid="browser-tab-address-input"
           value={draft}
@@ -264,7 +264,7 @@ export function TabSheetBody({
           autoComplete="off"
           placeholder={t('browser.url.placeholder')}
           aria-label={t('browser.tab.sheet.address')}
-          className="flex-1 min-w-0 coarse:min-h-11 bg-transparent outline-none text-app-text text-compact coarse:text-body-lg py-1 p-0 m-0 border-0 placeholder-app-text-faint"
+          className="flex-1 min-w-0 coarse:min-h-11 bg-transparent text-app-text text-compact coarse:text-body-lg py-1 p-0 m-0 border-0 placeholder-app-text-faint"
         />
       </div>
       {/* HOW TO MOVE: icons in a row, the frequent ones. The copy icon is
