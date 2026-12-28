@@ -1050,6 +1050,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // it changed what the card said without any fact changing.
   const checksGreen = task.checksState === 'pass';
   const checksRunning = task.checksState === 'running';
+  /** The check under way now, by name (KANBAN-CHECKLIVE-01). */
+  const checkUnderWay = task.checksProgress?.steps?.find((s) => s.state === 'running' || s.state === 'queued' || s.state === 'frozen')?.name;
   // Un solo predicato per il chip e per la riga che lo contiene: due copie
   // dello stesso «questo chip c'è» sono precisamente il modo in cui la riga
   // finisce per non montarsi mentre il chip crede di esserci.
@@ -1576,6 +1578,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
                     done: task.checksProgress.done, total: task.checksProgress.total,
                   })
                 : tr('board.card.checksRunning')}
+              {checkUnderWay && <span data-testid="checks-under-way" className="max-w-36 truncate">· {checkUnderWay}</span>}
               {task.checksProgress && (
                 // La barra: due numeri si leggono, una barra si coglie senza
                 // leggere. Larghezza fissa perche' in una riga di chip un

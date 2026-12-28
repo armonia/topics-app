@@ -75,3 +75,51 @@ pub fn mcp_progress_text(params: &Value) -> Option<String> {
     };
     Some(if message.is_empty() { far } else { format!("{message} ({far})") })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    /// The same cases as `running-note.test.ts`, with the same answers.
+    #[test]
+    fn an_mcp_progress_says_what_the_server_said_and_nothing_worked_out() {
+        let cases = [
+            (json!({ "progress": 1, "total": 3, "message": " Reading " }), Some("Reading (1/3)")),
+            (json!({ "progress": 2, "total": 10 }), Some("2/10")),
+            (json!({ "progress": 0.256, "total": 1 }), Some("25%")),
+            (json!({ "progress": 7 }), Some("7")),
+            (json!({ "progress": 7, "message": "Page 7" }), Some("Page 7")),
+            (json!({ "message": "Starting" }), Some("Starting")),
+            (json!({}), None),
+            (json!(null), None),
+            (json!({ "progress": "3" }), None),
+            (json!({ "progress": 1, "total": 0 }), Some("1")),
+        ];
+        for (params, text) in cases {
+            assert_eq!(mcp_progress_text(&params).as_deref(), text, "{params}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_first_note_goes_at_once_then_the_newest_one() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let to = seen.clone();
+        let on_output: OnOutput = Arc::new(move |text: &str| to.lock().unwrap().push(text.to_string()));
+        let mut note = RunningNote::default();
+        note.say("a".into());
+        note.due().await;
+        note.send(Some(&on_output));
+        let started = Instant::now();
+        note.say("b".into());
+        note.say("c".into());
+        note.due().await;
+        assert!(started.elapsed() >= EVERY - Duration::from_millis(5));
+        note.send(Some(&on_output));
+        assert_eq!(*seen.lock().unwrap(), ["a", "c"]);
+        // What the row already says is not said again.
+        note.say("c".into());
+        assert!(tokio::time::timeout(EVERY * 2, note.due()).await.is_err());
+    }
+}

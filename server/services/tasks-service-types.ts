@@ -1,4 +1,5 @@
 /** The task service contract (options, merge outcome, the TaskService surface), split out of tasks.ts (types only). */
+import type { CheckStep } from "../../shared/check-steps";
 import type { Actor, UpdateBoardSettingsPatch } from "./tasks";
 import type { RepoProbe } from "./deliveryReportChecks";
 import { type CheckRun } from "./review-checks";
@@ -857,7 +858,7 @@ export interface TaskService {
     /** A che punto e' la corsa: quanti comandi FINITI su quanti dichiarati.
      *  Serve alla card, che diceva «check in corso» senza dire quanto manca —
      *  segnalato: «se c'e' qualcosa in corso, dovrebbe esserci un progress». */
-    progress?: { done: number; total: number } | null;
+    progress?: { done: number; total: number; steps?: CheckStep[] } | null;
     /** The pull request and the run a `github-ci:` row is waiting on, while it
      *  waits: they exist within seconds and used to reach the card only with the
      *  verdict, fifteen minutes later (run 35158365969, 22:34:48 → 22:49:48). */

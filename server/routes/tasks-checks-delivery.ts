@@ -3,6 +3,7 @@
  */
 import { cpus } from "node:os";
 import { isCiEvidenceCheck, NOT_MEASURED_EXIT } from "../../shared/board";
+import { checkStepIsOver, stepOfRun, type CheckStep } from "../../shared/check-steps";
 import { type Task } from "../services/tasks"; import { type RealignOutcome } from "../services/task-automerge";
 import { readQueueMode } from "../services/land-merge-queue"; import { ownReviewChecks, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
@@ -579,27 +580,36 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       const resumedLocal = ciChecks.length > 0 && !!ref.commit && sameDelivery && restoredDeliveries.get(taskId) === ref.commit
         ? localRowsAwaitingCi(taskId, ref.commit!, localChecks)
         : null;
-      // 'running' subito e in broadcast: i comandi possono durare minuti e una
-      // board ferma senza spiegazioni si legge come "si è impiantato".
-      try {
-        const t = svc.recordChecks({
-          taskId, state: "running", commit: ref.commit, runs: null,
-          // Zero su N: la spia si accende gia' sapendo QUANTI comandi
-          // aspettano, cosi' la card dice «0/4» invece di «in corso».
-          progress: { done: 0, total: checks.length },
-        });
-        broadcastToAll({ type: "task:updated", projectId, task: t });
-      } catch { /* il gate vale anche senza la spia */ }
+      // THE CARD FOLLOWS EACH CHECK, not only how many are over: a round lasts
+      // minutes, and a board that stands still without a word reads as stuck.
+      // Written at once with every declared check on it, then each time one of
+      // them starts, waits, or ends. A line that fails to write never stops a delivery.
+      const steps: CheckStep[] = checks.map((c) => ({ name: c.name, state: "waiting" }));
+      /** The green local rows, once the round only waits on what comes after them:
+       *  they are what lets a restart resume that wait instead of running the commands again. */
+      let settledRows: CheckRun[] | null = null;
+      const lamp = (ci?: { prUrl: string; runUrl?: string }) => {
+        try {
+          const t = svc.recordChecks({
+            taskId, state: "running", commit: ref.commit, runs: settledRows,
+            progress: { done: steps.filter(checkStepIsOver).length, total: checks.length, steps }, ...(ci ? { ci } : {}),
+          });
+          broadcastToAll({ type: "task:updated", projectId, task: t });
+        } catch { /* the gate holds without the line too */ }
+      };
+      const setStep = (check: ReviewCheck, step: Omit<CheckStep, "name">): boolean => {
+        const i = checks.findIndex((c) => c.cmd === check.cmd);
+        if (i < 0 || steps[i]!.state === step.state) return false;
+        steps[i] = { ...step, name: check.name };
+        return true;
+      };
+      const follow = (list: ReviewCheck[]) => ({
+        onStep: (i: number, state: "running" | "queued" | "frozen") => { if (setStep(list[i]!, { state, since: Date.now() })) lamp(); },
+        onProgress: (run: CheckRun, i: number) => { if (setStep(list[i]!, stepOfRun(run))) lamp(); },
+      });
+      for (const row of resumedLocal ?? []) setStep(row, stepOfRun(row));
+      lamp();
 
-      /* IL PROGRESSO SI RIPORTA A OGNI COMANDO FINITO.
-       *
-       * `onProgress` c'era gia' in `runReviewChecks` e non lo usava nessuno:
-       * i comandi giravano uno per uno e la card diceva «check in corso»
-       * dall'inizio alla fine. Segnalato: «vedo che c'e' qualcosa in corso,
-       * ma se c'e' qualcosa in corso dovrebbe esserci un progress».
-       *
-       * Best-effort come la spia qui sopra: se la scrittura fallisce il gate
-       * continua: un progresso mancato non deve poter fermare una consegna. */
       const runs = resumedLocal ? [...resumedLocal] : await runReviewChecks(localChecks, {
         cwd: ref.cwd,
         // So a run frozen for load can say so in THIS card's thread.
@@ -607,18 +617,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         commit: ref.commit,
         // No new command starts under the memory floor (see `MemoryFloor`).
         memoryFloor: opts?.checksMemoryFloor,
-        onProgress: (_run, i) => {
-          try {
-            const t = svc.recordChecks({
-              taskId, state: "running", commit: ref.commit,
-              // I run PARZIALI viaggiano con lui: un comando gia' rosso si
-              // vede subito nel drawer, invece di aspettare la fine del giro.
-              runs: null,
-              progress: { done: i + 1, total: checks.length },
-            });
-            broadcastToAll({ type: "task:updated", projectId, task: t });
-          } catch { /* una spia persa non ferma il gate */ }
-        },
+        ...follow(localChecks),
       }); throwIfStopping(lane.signal);
       if (ciChecks.length && runs.length === localChecks.length && runs.every((r) => r.ok)) {
         // Waiting on GitHub holds no CPU: give the lane to the next card's run.
@@ -637,23 +636,14 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
          * which the card said «check 1/2» and nothing that could be opened.
          * Best-effort like every other lamp of this round: a link that fails to
          * be written must not be able to stop a delivery. */
-        // The local rows travel with the links: they are what lets a restart
-        // resume this wait instead of running the commands again.
-        const localRows = [...runs];
-        const onCiWait = (links: { prUrl: string; runUrl?: string }) => {
-          try {
-            const t = svc.recordChecks({
-              taskId, state: "running", commit: ref.commit, runs: localRows,
-              progress: { done: localChecks.length, total: checks.length }, ci: links,
-            });
-            broadcastToAll({ type: "task:updated", projectId, task: t });
-          } catch { /* a link lost does not stop the gate */ }
-        };
+        settledRows = [...runs];
+        for (const c of ciChecks) setStep(c, { state: "running", since: Date.now() });
+        lamp();
         // A row that describes another head is checked HERE, before the
         // remeasure loop below: as a transient NOT MEASURED it is read again
         // on this head instead of closing the round.
         const readCi = () => ref.commit && opts?.ciEvidence
-          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait, signal: lane.signal })
+          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait: lamp, signal: lane.signal })
             .then((rows) => rows.map((row) => {
               const check = ciChecks.find((c) => c.cmd === row.cmd);
               return check ? ciRowOfThisHead(row, check, ref.commit) : row;
@@ -677,6 +667,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         }
         // One row per declared CI check, whatever the reader answered.
         runs.push(...ciChecks.map((c) => ciRuns.find((r) => r.cmd === c.cmd) ?? ciNotMeasured(c, "the CI evidence reader returned no row for it")));
+        for (const row of runs) setStep(row, stepOfRun(row));
+        lamp();
         throwIfStopping(lane.signal);
       }
       // THE HEAVY LOCAL CHECK WAITS ITS TURN BEHIND THE CI VERDICT. Pushed
@@ -726,12 +718,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
           } else {
             const [touchedRun] = await runReviewChecks([touchedCheck], {
               cwd: ref.cwd, taskId, commit: ref.commit, signal: lane.signal, memoryFloor: opts?.checksMemoryFloor,
-              onProgress: () => {
-                try {
-                  const t = svc.recordChecks({ taskId, state: "running", commit: ref.commit, runs: null, progress: { done: checks.length - 1, total: checks.length } });
-                  broadcastToAll({ type: "task:updated", projectId, task: t });
-                } catch { /* a progress lamp is not the gate */ }
-              },
+              ...follow([touchedCheck]),
             });
             if (touchedRun) runs.push(touchedRun);
             throwIfStopping(lane.signal);

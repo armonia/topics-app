@@ -1416,6 +1416,12 @@ const IT: Dict = {
   //    distinzione che qui è un `=== 1`.
   'board.task.checks.running': 'Checks pre-review in corso…',
   'board.task.checks.runningProgress': 'Checks pre-review {done}/{total}',
+  'board.task.checks.step.waiting': 'in attesa',
+  'board.task.checks.step.running': 'gira da {elapsed}',
+  'board.task.checks.step.queued': 'in fila da {elapsed}',
+  'board.task.checks.step.frozen': 'fermo da {elapsed}, il Mac è carico',
+  'board.task.checks.step.unknown': 'non misurato',
+  'board.task.checks.step.skipped': 'saltato',
   'board.task.checks.numbered': 'check {n}',
   'board.task.checks.pass': 'Checks verdi',
   'board.task.checks.fail': 'Checks ROSSI',
