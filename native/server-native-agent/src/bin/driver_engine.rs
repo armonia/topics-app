@@ -104,9 +104,8 @@ impl EngineHost for Rpc {
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {
         Some(call("detectUserInputRequest", json!([name, input]))).filter(|v| !v.is_null())
     }
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)> {
-        let v = call("extractPrimaryToolArg", json!([buffer]));
-        Some((text(&v["key"])?, text(&v["value"])?))
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, Value>> {
+        call("extractPartialToolArgs", json!([name, buffer])).as_object().cloned()
     }
     fn partial_args_emit_ms(&self) -> u64 {
         // Zero: the throttle depends on the clock, and the test must not.

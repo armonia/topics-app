@@ -92,8 +92,8 @@ impl EngineHost for Host {
         let schema = topics_server_providers::openai::ask_user::detect_user_input_request(name, input, &Ids)?;
         serde_json::to_value(schema).ok()
     }
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)> {
-        topics_server_providers::openai::partial_tool_input::extract_primary_tool_arg(buffer, true).map(|(k, v)| (k.to_string(), v))
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, Value>> {
+        topics_server_providers::openai::partial_tool_input::extract_partial_tool_args(name, buffer)
     }
     fn provider_held(&self) -> bool {
         self.holds.current(topics_server_core::js::now_ms()).is_some()
