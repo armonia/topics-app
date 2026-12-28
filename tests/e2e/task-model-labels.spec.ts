@@ -11,6 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
+import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
 const projectPath = canonicalTmpDir('e2e-task-model-labels');
@@ -227,13 +228,13 @@ for (const device of [
         await page.goto(`/topic/${chatTopic.id}`);
         await expect(page.getByTestId('chat-message-input')).toBeVisible();
         const chatPicker = page.getByTestId('session-profile-pill').last();
-        await expect(chatPicker).toBeVisible();
-        await chatPicker.click();
+        await expect(modelDoor(page)).toBeVisible();
+        await clickModel(page);
         const chatPopover = page.getByTestId('session-profile-panel');
         const codexRow = chatPopover.locator('[data-testid="model-row"][data-model="gpt-5.5"]');
         await codexRow.click();
         await expect(chatPicker).toHaveAttribute('data-model', 'gpt-5.5');
-        await chatPicker.click();
+        await clickModel(page);
         await expect(codexRow).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Escape');
       } finally {

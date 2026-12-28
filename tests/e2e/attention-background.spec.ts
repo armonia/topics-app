@@ -29,6 +29,7 @@ import {
 import { installFakeCli } from "./helpers/fake-claude-cli";
 import { E2E_BASE } from "./helpers/test-server";
 import { terminalSubject, topicSubject } from "../../shared/attention";
+import { WORK_LINE } from "./helpers/chat-work";
 
 /** The phone, on the same server: a context of its own at 390 px. */
 async function phoneScreenshots(browser: Browser, open: (page: Page) => Promise<void>, file: string): Promise<void> {
@@ -140,7 +141,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       // The turn launches a background Bash and ends: at work, not finished.
       await runChatTurn(request, chat.id, "bgkeep-start");
       await expectAttention(frames, subject, { state: "working", lit: false }, "the turn that left the job running is not at work");
-      const line = page.getByTestId("background-work-line");
+      const line = page.locator(WORK_LINE);
       await expect(line).toContainText("BGKEEP-JOB", { timeout: 20_000 });
       await expect(tab.locator('[data-loader-state="pending"]'), "the chat tab waiting on its job has no pending loader").toBeVisible({ timeout: 10_000 });
       await expect(tab).not.toHaveAttribute("data-attention", /.+/);
@@ -153,7 +154,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       await page.emulateMedia({ colorScheme: "light" });
       await phoneScreenshots(browser, async (p) => {
         await p.getByRole("treeitem", { name: new RegExp(chat.name) }).first().tap();
-        await expect(p.getByTestId("background-work-line")).toContainText("BGKEEP-JOB", { timeout: 20_000 });
+        await expect(p.locator(WORK_LINE)).toContainText("BGKEEP-JOB", { timeout: 20_000 });
       }, "pane-background");
 
       // The job ends: the CLI reports it and wakes with a turn of its own.

@@ -8,6 +8,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { WORK_LINE } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -433,14 +434,14 @@ test.describe("Chat waiting on background work", () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5);
   }
 
-  test("at the bottom the line comes and goes as the transcript's last row, and the composer does not move", async ({ page, chatPage }) => {
+  test("at the bottom the line comes and goes in its own place, and neither the text nor the composer moves", async ({ page, chatPage }) => {
     // Each change of the work waits for the next 15 s poll: two of them do not fit the default 30 s.
     test.setTimeout(90_000);
     test.info().annotations.push({ type: "spec", description: "BGVIS-04" });
     const status = await armBackgroundStatus(page);
     status.background = false;
     await openBackgroundChat(page, chatPage);
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect.poll(() => distanceFromBottom(page), { timeout: 15_000 }).toBeLessThanOrEqual(8);
     const before = await composerBox(page);
 
@@ -450,17 +451,17 @@ test.describe("Chat waiting on background work", () => {
     await expect.poll(() => distanceFromBottom(page), { timeout: 5_000 }).toBeLessThanOrEqual(8);
     const withLine = await composerBox(page);
     expectSameBox(withLine, before);
-    // THE LAST ROW OF THE TRANSCRIPT: inside the scroller, under the last
-    // message, and above the composer rather than behind it.
-    await expect(page.locator("[data-virtuoso-scroller]").first().getByTestId("background-work-line")).toHaveCount(1);
+    // OVER THE COMPOSER'S CARD, in the place it always keeps: under the last
+    // message and never behind the card.
     const geometry = await line.evaluate((el) => {
-      const scroller = el.closest("[data-virtuoso-scroller]")!;
-      const rows = [...scroller.querySelectorAll<HTMLElement>("[data-index]")];
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-virtuoso-scroller] [data-index]")];
       const lastRow = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
-      return { lineTop: el.getBoundingClientRect().top, lineBottom: el.getBoundingClientRect().bottom, lastRowBottom: lastRow.getBoundingClientRect().bottom };
+      const card = document.querySelector('[data-testid="composer-card"]')!;
+      const box = el.getBoundingClientRect();
+      return { lineTop: box.top, lineBottom: box.bottom, lastRowBottom: lastRow.getBoundingClientRect().bottom, cardTop: card.getBoundingClientRect().top };
     });
     expect(geometry.lineTop).toBeGreaterThanOrEqual(geometry.lastRowBottom - 0.5);
-    expect(geometry.lineBottom).toBeLessThanOrEqual(withLine.y + 0.5);
+    expect(geometry.lineBottom).toBeLessThanOrEqual(geometry.cardTop + 0.5);
 
     // Work ends: the line goes, the composer stays put, the view stays at the bottom.
     status.background = false;
@@ -501,7 +502,7 @@ test.describe("Chat waiting on background work", () => {
         return { index: row?.dataset.index ?? "", top: row?.getBoundingClientRect().top ?? NaN };
       };
       const tick = () => {
-        if (!document.querySelector('[data-testid="background-work-line"]')) {
+        if (!document.querySelector('[data-testid="chat-work-row"]:not([data-empty])')) {
           ref = firstOnScreen();
           (window as unknown as { __bgWatchReady?: boolean }).__bgWatchReady = true;
           requestAnimationFrame(tick);
@@ -546,7 +547,7 @@ test.describe("Chat waiting on background work", () => {
     await expect(row.getByTestId("topic-row-stop")).toHaveCount(0);
 
     // THE LINE at the end of the transcript names both tasks.
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 10_000 });
     await expect(line).toContainText("Verifica build");
     await expect(line).toContainText("Monitor deploy");
@@ -588,7 +589,7 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     // The card's badge counts this chat among the active agents (BGVIS-03).
     const badge = page.getByTestId("identity-agents-badge");
     await expect(line).toBeVisible({ timeout: 15_000 });
@@ -614,9 +615,9 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 15_000 });
-    await expect(line).toContainText("sta per riprendere");
+    await expect(line).toContainText(/sta per riprendere/i);
     await expect(line).not.toHaveAttribute("data-stale", "true");
     // The glyph's tooltip says it too, and that the chat is free meanwhile.
     await expect(row.locator('[data-loader-state="pending"]')).toHaveAttribute("title", /sta per riprendere.*libera/);
@@ -634,7 +635,7 @@ test.describe("Chat waiting on background work", () => {
     // and the stale readout both hold their text, and on one row they left the
     // names no room at all and ran past the edge. The readout goes below instead.
     await line.evaluate((el) => { (el as HTMLElement).style.width = "359px"; });
-    const names = line.getByTestId("background-work-names");
+    const names = line.getByTestId("chat-standing");
     expect(await names.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(96);
     expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
@@ -645,7 +646,7 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 15_000 });
 
     status.background = false;

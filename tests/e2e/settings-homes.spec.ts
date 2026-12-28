@@ -40,6 +40,7 @@ import { CAL_CTX_ID, CAL_PANE_ID, CAL_URL, calendarTile, navigateToSidebar, setP
 import { E2E_BASE } from "./helpers/test-server";
 import { splitViaContextMenu } from "./helpers/layout";
 import { VIDEO_ON } from "./video-evidence";
+import { clickModel, expectModelDoorFocused, modelDoor } from "./helpers/chat-work";
 
 const test = base.extend<{ bp: BrowserProcessPage }>({
   bp: async ({ page }, use) => {
@@ -134,8 +135,7 @@ test.describe("ogni modulo vive dove si usa", () => {
       await page.keyboard.press("Escape");
       await openTopic(page, new RegExp(topic.name));
 
-      const picker = page.getByTestId("session-profile-pill");
-      await picker.click();
+      await clickModel(page);
       const selector = page.getByTestId("session-profile-panel");
       // THE STATE IN THE TAIL, before opening anything.
       const footer = selector.getByTestId("ai-selector-providers");
@@ -206,7 +206,7 @@ test.describe("ogni modulo vive dove si usa", () => {
       await expect(selector.getByTestId("model-selector-panel")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(selector).toHaveCount(0);
-      await expect(picker).toBeFocused();
+      await expectModelDoorFocused(page);
     } finally {
       await deleteTopic(request, topic.id);
     }
@@ -562,9 +562,8 @@ test.describe("sul telefono il modulo dei provider è un foglio dal basso", () =
       await resetPaneStore(request, [topic.id]);
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
-      const picker = page.getByTestId("session-profile-pill");
-      await expect(picker).toBeVisible({ timeout: 15_000 });
-      await picker.tap();
+      await expect(modelDoor(page)).toBeVisible({ timeout: 15_000 });
+      await clickModel(page);
       const sheet = page.getByTestId("session-profile-panel");
       const footer = sheet.getByTestId("ai-selector-providers");
       await expect(footer).toBeVisible();

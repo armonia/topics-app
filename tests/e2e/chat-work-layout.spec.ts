@@ -23,6 +23,8 @@ test.beforeAll(async ({ request }) => {
   const now = Date.now();
   let parentId: string | undefined;
   const lines: ["user" | "assistant", string][] = [
+    // Enough of a conversation to scroll the question out of view.
+    ...Array.from({ length: 8 }, (_, i): ["user" | "assistant", string][] => [["user", `Come va la scheda ${i + 1}?`], ["assistant", `La scheda ${i + 1} è a posto.\n\nHo ricontrollato la foto, il prezzo e le taglie.\n\nManca solo la prova sul telefono.`]]).flat(),
     ["user", "Le schede prodotto sul telefono sono lente e la foto grande arriva dopo il testo. Sistemiamole tutte prima di gennaio."],
     ["assistant", "Ho guardato le dodici schede più visitate. **La foto grande pesa 1,8 MB** e il telefono la scarica intera anche quando ne mostra un quarto.\n\nDivido il lavoro in quattro pezzi, così vanno avanti insieme."],
     ["user", "Quanto manca? Domani mattina vorrei vederle dal telefono."],
@@ -35,7 +37,7 @@ test.beforeAll(async ({ request }) => {
   const goal = (await (await request.get(`/api/topics/${topicId}/goal`)).json()) as { goal: { id: string } };
   // The shape of a plan at work: forty-one steps of a sentence each, eleven done, one in progress.
   const step = (_: unknown, i: number) => ({
-    content: `${i + 1}. Scheda ${i + 1}: rifare le foto leggere, controllare prezzi e taglie, rileggere il testo in inglese e provarla sul telefono prima di mandare il link`,
+    content: `Scheda ${i + 1}: rifare le foto leggere, controllare prezzi e taglie, rileggere il testo in inglese e provarla sul telefono prima di mandare il link`,
     status: i < 11 ? "completed" : i === 11 ? "in_progress" : "pending",
   });
   for (const question of ["Il listino nuovo si chiama «Listino 2027» o «Prezzi di gennaio»?", "La foto grande resta anche sulle schede senza sconto?"]) {
@@ -66,11 +68,23 @@ for (const width of [1440, 390]) {
       await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
     }
     await expect(row.getByTestId("chat-work-plan")).toHaveText("11 di 41", { timeout: 20_000 });
-    await expect(row.getByTestId("chat-standing")).toHaveText("Aspetta 2 tue risposte");
-    await expect(row.getByTestId("chat-work-agents")).toHaveText("6");
+    // The question is whole on screen: the row says what else is going, and does not ask again.
+    await expect(row.getByTestId("chat-standing")).toHaveText("5 agenti al lavoro");
+    await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     const shoot = async (name: string) => {
       const dir = process.env.WORK_SHOT_DIR;
       if (dir) await page.screenshot({ path: join(dir, `${name}-${width}-${test.info().project.name}.png`) });
+    };
+    /** Read further up, the question is out of sight: now the row asks, and leads back to it. */
+    const shootAway = async () => {
+      const deck = page.getByTestId("questions-deck");
+      await page.mouse.move(500, 300);
+      await page.mouse.wheel(0, -900);
+      await expect(row.getByTestId("chat-standing")).toHaveText("Aspetta 2 tue risposte");
+      await shoot("domanda-fuori-vista");
+      await row.getByTestId("chat-standing-answer").click();
+      await expect(deck).toBeInViewport({ ratio: 0.98 });
+      await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     };
     const words = page.getByText("Due schede su tre sono pronte").first();
     const closed = (await words.boundingBox())!;
@@ -91,6 +105,7 @@ for (const width of [1440, 390]) {
     expect(open.width, "the text keeps its width").toBeCloseTo(closed.width, 0);
     expect(open.y, "and its height on the page").toBeCloseTo(closed.y, 0);
     if (width === 1440) expect(open.x + open.width, "the panel is beside the text").toBeLessThan((await surface.boundingBox())!.x);
+    if (width === 1440) await shootAway();
     const steps = surface.getByTestId("chat-work-plan").locator("p");
     await expect(steps).toHaveCount(6);
     await surface.getByTestId("chat-work-rest").click();
@@ -98,7 +113,24 @@ for (const width of [1440, 390]) {
     // The panel scrolls by itself: the page and the chat stay where they are.
     await surface.getByTestId("chat-work-rest").hover();
     await page.mouse.wheel(0, 600);
+    const before = (await words.boundingBox())!.y;
     await expect.poll(() => surface.locator(".work-flat").first().evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    expect((await words.boundingBox())!.y).toBeCloseTo(closed.y, 0);
+    expect((await words.boundingBox())!.y, "the chat does not scroll with it").toBeCloseTo(before, 0);
+    if (width === 390) expect((await words.boundingBox())!.y).toBeCloseTo(closed.y, 0);
   });
 }
+
+test("a question and an answer: no row, nothing to open", async ({ page, request }) => {
+  const quiet = (await createTopic(request, "Chat quieta " + Date.now())).id;
+  try {
+    const sessionKey = `topic:${quiet.slice(0, 8)}`;
+    const u = await seedMessage(request, { sessionKey, role: "user", content: "Che ore sono a Tokyo?" });
+    await seedMessage(request, { sessionKey, role: "assistant", content: "Le 9 di mattina.", parentId: u.id });
+    await resetPaneStore(request, [quiet]);
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.goto(`/?topic=${quiet}`);
+    await expect(page.getByText("Le 9 di mattina.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("chat-work-row")).toHaveAttribute("data-empty", "");
+    await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
+  } finally { await deleteTopic(request, quiet); }
+});

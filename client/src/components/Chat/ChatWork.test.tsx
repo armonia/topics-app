@@ -40,14 +40,14 @@ const wait = (over: Partial<CloseWait> & Pick<CloseWait, 'kind'>): CloseWait => 
 const waiting = (waits: CloseWait[], handoff: CloseState['handoff'] = null): CloseState => ({ phase: 'waiting', waits, handoff });
 const openTurn = () => useSignalsStore.setState({ liveStreamTopics: new Set([TOPIC]) });
 
-const NONE: WorkCounts = { agents: 0, atWork: 0, waits: 0, done: 0, steps: 0, questions: 0 };
+const NONE: WorkCounts = { agents: 0, atWork: 0, commands: 0, servers: 0, waits: [], done: 0, steps: 0, files: 0, questions: 0, questionInView: false, resuming: false, silentMs: 0 };
 let resumed = 0;
 
 function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open = false) {
   setCloseState(TOPIC, state);
   harness?.unmount();
   harness = mount(createElement(ChatWorkRow, {
-    topicId: TOPIC, counts: { ...NONE, ...counts }, open, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => { resumed++; },
+    topicId: TOPIC, counts: { ...NONE, ...counts }, hasContent: !!(counts.steps || counts.agents || counts.files), open, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => { resumed++; },
   }));
   const { hosts } = harness.last();
   const byId = (id: string) => hosts.find((h) => h.props['data-testid'] === id);
@@ -57,6 +57,28 @@ function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open =
 describe('the row of a chat', () => {
   test('nothing to say keeps its place, empty', () => {
     expect(draw(null).byId('chat-work-row')?.props['data-empty']).toBe('');
+  });
+  test('a chat that said nothing about being over has no row, and no way into an empty panel', () => {
+    const quiet: CloseState = { phase: 'undeclared', waits: [], handoff: null };
+    expect(draw(quiet).byId('chat-work-row')?.props['data-empty']).toBe('');
+    const withFiles = draw(quiet, { files: 3 });
+    expect(withFiles.byId('chat-work-files')).toBeDefined();
+    expect(withFiles.byId('chat-standing-archive')).toBeUndefined();
+    expect(withFiles.says()).not.toContain('finito');
+  });
+  test('a question whole on screen is not asked again by the row', () => {
+    const state: CloseState = { phase: 'waiting', waits: [wait({ kind: 'question' })], handoff: null };
+    const row = draw(state, { agents: 5, atWork: 5, questions: 2, questionInView: true });
+    expect(row.says()).toContain('5 agenti al lavoro');
+    expect(row.byId('chat-standing-answer')).toBeUndefined();
+    expect(draw(state, { questions: 2, questionInView: true }).byId('chat-work-row')?.props['data-empty']).toBe('');
+  });
+  test('the work left running is named, says when it went silent and when it is about to come back', () => {
+    const row = draw({ phase: 'working', waits: [], handoff: null }, { waits: [{ key: 'b', kind: 'monitor', label: 'build', count: 1 }, { key: 'c', kind: 'pr', label: 'PR #12', count: 3 }], silentMs: 25 * 60_000 });
+    expect(row.says()).toContain('Aspetta build, PR #12');
+    expect(row.byId('chat-work-silent')).toBeDefined();
+    openTurn();
+    expect(draw(null, { resuming: true }).says()).toContain('Sta per riprendere');
   });
   test('what the person has to do comes before who is at work', () => {
     const row = draw({ phase: 'working', waits: [wait({ kind: 'question' })], handoff: null }, { agents: 6, atWork: 5, questions: 2 });

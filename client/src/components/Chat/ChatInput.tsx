@@ -166,6 +166,8 @@ function AddMenu({
         type="button"
         onClick={() => setOpen(!open)}
         data-testid="composer-add-menu"
+        data-composer-more=""
+        data-departs={policy ? '' : undefined}
         {...{
           [HOME_ANCHOR_ATTR]: allowSlashCommands ? 'tools' : undefined,
           [HOME_ANCHOR_FOCUSED_ATTR]: allowSlashCommands && paneFocused ? '' : undefined,
@@ -224,7 +226,7 @@ function AddMenu({
         >
           <Paperclip size={14} />
           {tr('chat.composer.attachFile')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('U')}</span>
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('U')}</span>
         </button>}
         {/* «Registra voce» NON sta qui: è il tasto col microfono in fondo alla
             riga, l'unico ammesso prima dell'invio. Due porte per lo stesso
@@ -243,7 +245,7 @@ function AddMenu({
           >
             {isCallActive ? <PhoneOff size={14} /> : <Phone size={14} />}
             {isCallActive ? tr('chat.call.end') : tr('chat.call.start')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('C', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('C', { shift: true })}</span>
           </button>
         )}
         {sttSupported && !isCallActive && (
@@ -263,7 +265,7 @@ function AddMenu({
           >
             {isListening ? <MicOff size={14} /> : <MessageSquare size={14} />}
             {isListening ? tr('chat.dictation.menuStop') : tr('chat.dictation.menuStart')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('D', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('D', { shift: true })}</span>
           </button>
         )}
         <button
@@ -278,7 +280,7 @@ function AddMenu({
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
           {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('S', { shift: true })}</span>
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (
           <button
@@ -1649,7 +1651,7 @@ export function ChatInput({
                 `items-end`: quando il testo va a capo la colonna cresce verso
                 l'alto e i bottoni restano incollati al fondo, allineati alla
                 riga che stai scrivendo. */}
-            <div className="relative flex items-end gap-1 px-1.5 py-1.5">
+            <div data-testid="composer-row" className="relative flex items-end gap-1 px-1.5 py-1.5 coarse:gap-1.5">
               {/* Over the column of the send buttons, which is empty that high
                   up: it covers no text and the row keeps its width. */}
               {fieldHeight.overflows && (
