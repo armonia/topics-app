@@ -683,18 +683,19 @@ describe("finished chats", () => {
 test("the requests of a message: same sources, same prompt, same gate", async () => {
   const path = join(fresh("request-audit"), "db.sqlite");
   const db = new Database(path);
-  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT)");
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
   let order = 0;
   const add = (id: string, role: string, content: string, blocks: string | Uint8Array | null = null, calls: string | null = null) =>
-    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?)", [id, role, content, blocks, ++order, calls]);
+    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?, ?)", [id, role, content, blocks, ++order, calls, order % 3 ? `2026-05-0${1 + (order % 9)}T09:30:00.000Z` : "not a date"]);
   add("m1", "user", "  1 blue button 🎉, 2 export csv  ");
   add("a1", "assistant", "Done: the button. ".repeat(3_000));
   add("n1", "user", "a background task ended", '[{"kind":"background-notice"}]');
   add("m2", "user", "forget the csv");
   add("m3", "user", `${"long ask 🎉 ".repeat(2_000)}the last item`);
   const tool = (name: string, args: unknown, status = "success") => ({ kind: "tool", toolCall: { name, args, status } });
-  const ran = [tool("Bash", { command: `echo ${"🎉 ".repeat(150)}` }), tool("Edit", { file_path: "a.css" }, "error"), tool("Read", { offset: 3 }), tool("Bash", { command: "  " })];
+  const ran = [tool("Bash", { command: `echo ${"🎉 ".repeat(150)}` }), tool("Edit", { file_path: "a.css" }, "error"), tool("Read", { offset: 3 }), tool("Write", { file_path: "s.sh", content: `#!/bin/sh\n${"echo 🎉\n".repeat(600)}done` }),
+    ...Array.from({ length: 30 }, (_, i) => tool("Bash", { command: `step ${i} ${"z".repeat(1_900)}` })), tool("Bash", { command: "  " })];
   add("a2", "assistant", "", encodeCol(JSON.stringify([...ran, ran[1]])) as Uint8Array, "[]");
   add("a3", "assistant", "kept in the column", null, JSON.stringify([{ name: "Write", args: { path: "b.ts" } }]));
   db.run("INSERT INTO tasks VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0)");
