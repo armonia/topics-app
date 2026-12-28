@@ -12,12 +12,16 @@ use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::subagent_store;
 use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
 use topics_server_chat_api::api::{next_of, TurnMessage};
+use topics_server_chat_api::intake::TurnScope;
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
 use topics_server_chat_around::crashed_turn_notice::{self, CrashedTurnRow};
 use topics_server_chat_around::channel_recall::{ChannelRecall, RecallTarget};
 use topics_server_chat_around::control_tools;
 use topics_server_chat_around::user_row_marks;
 use topics_server_core::js::now_ms;
+use topics_server_db::auto_model;
+use topics_server_native_agent::access::{newest_claude_id, Access};
+use topics_server_native_agent::host::facts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_prompt::{adapt_envelope, AdaptOptions, CeilingOutcome, ContextEnvelope};
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, ResolveError as RouteError, TopicChoice};
@@ -72,6 +76,47 @@ fn object(value: Value) -> serde_json::Map<String, Value> {
     match value {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
+    }
+}
+
+impl Ports {
+    /// `automaticTurnModel` of `chat-provider.ts` (MSEL-15): nobody named a model
+    /// for this turn and the native engine serves it, so the engine picks one.
+    pub(super) fn automatic_turn_model(&self, scope: &mut TurnScope) {
+        if scope.override_model.is_some() || scope.topic_provider.name != "topics" {
+            return;
+        }
+        let Some(mut topic) = scope.matched_topic.clone() else { return };
+        let Some(id) = topic["id"].as_str().map(str::to_string) else { return };
+        if facts::settings(&self.app.ctx.db).model().is_some() {
+            // A default chosen by hand replaces what Automatic had decided.
+            if topic.as_object_mut().and_then(|t| t.shift_remove("autoModel")).is_some() {
+                self.db("forget automatic model", |db| Ok(auto_model::keep_model(db, &id, None).map_err(|e| eprintln!("[chat] forget automatic model: {e}"))));
+                self.broadcast_all(json!({ "type": "topic:updated", "topic": topic }));
+                scope.matched_topic = Some(topic);
+            }
+            return;
+        }
+        let settings = std::fs::read_to_string(topics_server_core::dirs::app_data_dir().join("agent-engine.json"));
+        let limits = auto_model::parse_thresholds(&settings.ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or(Value::Null));
+        let (key, may_climb) = (scope.session_key.clone(), !scope.adotta_turno_vivo);
+        // The engine's own catalog; the process-wide one is not installed on every boot path.
+        let access = self.app.services.find::<Access>();
+        let newest = |family: &str| access.as_ref().map_or_else(|| newest_claude_id(family), |a| a.catalog.newest_claude_id(family));
+        let chosen = self.db("automatic model", |db| Ok(auto_model::automatic_model(db, (&id, &key), may_climb, limits, newest)));
+        let (model, climbed) = match chosen {
+            Some(Ok(chosen)) => chosen,
+            Some(Err(error)) => return eprintln!("[chat] automatic model: {error}"),
+            None => return,
+        };
+        if climbed {
+            topic["autoModel"] = Value::from(model.as_str());
+            self.broadcast_all(json!({ "type": "topic:updated", "topic": topic }));
+            println!("[Chat] {key}: Automatic moved this chat up to {model}");
+            scope.matched_topic = Some(topic);
+        }
+        scope.spawned_model = Some(model.clone());
+        scope.override_model = Some(model);
     }
 }
 

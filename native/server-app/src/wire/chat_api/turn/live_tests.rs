@@ -11,7 +11,7 @@ use super::*;
 
 /// `alive`: what it answers about its process, `None` for one that cannot tell.
 #[derive(Default)]
-struct Fake {
+pub(super) struct Fake {
     alive: Mutex<Option<bool>>,
     background: AtomicBool,
     resyncs: AtomicUsize,
@@ -80,15 +80,20 @@ impl ProviderHolds for Makes {
 }
 
 /// The server of `sender_tests`, with the fake as its only provider.
-async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
+pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
     let app = server(name).await;
+    let fake = fake_on(&app);
+    (app, fake)
+}
+
+pub(super) fn fake_on(app: &App) -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
     let makes = Arc::new(Makes(fake.clone()));
     let registry = Registry::new(makes.clone(), makes.clone(), makes);
     registry.register(&ProviderConfig::new("openai")).expect("fake");
     registry.set_default("fake").expect("default");
     app.services.swap(Arc::new(registry));
-    (app, fake)
+    fake
 }
 
 /// Runs the clocks of a turn as its driver does, until `done` or ten seconds.
@@ -191,17 +196,67 @@ async fn the_cause_of_a_stop_is_written_as_it_was_said() {
     assert!(reaches("user") && !reaches("stall") && !reaches("send-now"));
 }
 
+/// ASK-15: releasing the wait alone handed the model an error, and it went on
+/// without the person in a chat nobody sees any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn archiving_a_chat_that_waits_for_an_answer_stops_its_turn_and_keeps_the_question() {
+    use crate::wire::chat_around::outbound::route_on_card;
+    use crate::wire::tasks::Board;
+    use topics_server_shared::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+    use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+    for with_turn in [true, false] {
+        let (app, fake) = with_fake(&format!("live-archive-{with_turn}")).await;
+        *lock(&fake.alive) = Some(true);
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        let question = json!([{ "kind": "tool", "toolCall": {
+            "id": "ask-1", "name": "ask_user_question", "status": "waiting_for_input", "args": { "questions": [{ "question": "Which colour?" }] },
+        } }]).to_string();
+        app.ctx.db.write(move |db| db.execute("UPDATE messages SET blocks = ? WHERE session_key = 'topic:b' AND role = 'assistant'", [question])).await.expect("question");
+        let streams = app.services.get::<topics_server_prompt::service::PromptService>();
+        if !with_turn {
+            // A turn no route follows: there is no stream to stop.
+            streams.streams().forget("topic:b");
+        }
+        sql(&app, "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'p', 'A card', 'in_progress', 'b', 'x', 'x')".into()).await;
+        let (board, asks) = (app.services.get::<Board>(), app.services.get::<RoutedAsks>());
+        let bridge = app.services.get::<AskUserBridge>();
+        bridge.begin_ask("topic:b", None, Some("Which colour?"));
+        let asked = vec![json!({ "question": "Which colour?", "header": "colour", "class": "decision", "options": [{ "label": "Blue" }, { "label": "Red" }] })];
+        let routed = tokio::task::block_in_place(|| route_on_card(&app.ctx, &board, &asks, "topic:b", asked)).expect("route").expect("the chat has a card");
+        assert!(routed.shown, "control: the question is on the card");
+        let (told, heard) = std::sync::mpsc::channel();
+        bridge.wait_for_answer("topic:b", AskUserBridgeOptions { timeout_ms: Some(600_000), ..Default::default() }, move |end| drop(told.send(end.is_err())));
+
+        assert_eq!(ask(&app, "DELETE", "/api/topics/b", &[], json!({ "archived": true })).await.0, 200);
+        let over = || streams.streams().is_streaming("topic:b").is_none() && !bridge.has_pending_ask("topic:b");
+        assert!(run(&mut turn, over).await, "with a turn: {with_turn}: the turn still waits");
+        assert_eq!(heard.try_recv(), Ok(true), "the wait of the tool ends without an answer");
+        if with_turn {
+            assert_eq!(*lock(&fake.aborts), [AbortReason::Superseded], "the agent was not told to stop");
+        }
+        // On the card the question stays too, its thread says nothing else, and the leg that ends closes nothing.
+        assert_eq!(asks.pending("t1").map(|p| p.ask_id), routed.ask_id);
+        let closed = tokio::task::block_in_place(|| asks.close(&*board, routed.ask_id.as_deref(), "nobody waits"));
+        let said = app.ctx.db.read_blocking(|db| db.query_row("SELECT COUNT(*) FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, i64>(0))).expect("thread");
+        assert_eq!((closed, said), (false, 1));
+        let call = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE session_key = 'topic:b' AND role = 'assistant'", [], |r| r.get::<_, topics_server_core::rusqlite::types::Value>(0))).expect("row");
+        let call = topics_server_db::decode_col(&call).expect("column").expect("blocks");
+        let call = serde_json::from_str::<Value>(&call).expect("json")[0]["toolCall"].clone();
+        assert_eq!((&call["status"], &call["askerGone"], &call["askEnded"]), (&json!("waiting_for_input"), &json!(true), &Value::Null), "{call}");
+    }
+}
+
 /// A tool event used to rewrite the whole row, twice: a turn cost its length squared.
 /// Counted by the database, whichever connection writes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     use topics_server_chat_api::ports::{StreamPorts, TurnBody};
     let (app, _fake) = with_fake("live-row-writes").await;
-    // The writer of the app refuses to change the schema: the trigger is made beside it.
-    let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
-    topics_server_core::rusqlite::Connection::open(file)
-        .and_then(|db| db.execute_batch("CREATE TABLE row_writes (n INTEGER); CREATE TRIGGER count_row_writes AFTER UPDATE ON messages BEGIN INSERT INTO row_writes VALUES (1); END;"))
-        .expect("trigger");
+    // By a connection of its own: the server's writer changes no schema.
+    let file = app.ctx.db.read_blocking(|db| Ok(db.path().map(str::to_string))).expect("path").expect("a file");
+    let schema = topics_server_core::rusqlite::Connection::open(file).expect("open");
+    schema.execute_batch("CREATE TABLE row_writes (n INTEGER); CREATE TRIGGER count_row_writes AFTER UPDATE ON messages BEGIN INSERT INTO row_writes VALUES (1); END;").expect("trigger");
+    drop(schema);
     let count = |query: &'static str| app.ctx.db.read_blocking(move |db| db.query_row(query, [], |r| r.get::<_, i64>(0))).expect("count");
     let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
     let (key, row) = ("topic:b", StreamPorts::open_partial_row(&ports, "topic:b", ""));
