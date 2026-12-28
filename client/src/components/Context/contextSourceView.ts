@@ -46,6 +46,7 @@ const SOURCE_KEY: Record<string, string> = {
 /**
  * Sources the server labels with a path or a file name, which reads the same in every language.
  * Every other source id the assemblers write needs an entry above: `check:ui-language` holds it.
+ * @knipignore read as text by `scripts/ui-context-names-scan.ts`
  */
 export const PATH_NAMED_SOURCES: readonly string[] = ['user:CLAUDE.md', 'user:MEMORY.md'];
 
