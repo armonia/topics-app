@@ -14,6 +14,7 @@ const HUB_USAGE_IT: Dict = {
   // The Usage page (USAGE-40).
   'quotaUse.today': 'oggi',
   'quotaUse.tomorrow': 'domani',
+  'quotaUse.hour.0': 'mezzanotte', 'quotaUse.hour.1': "l'una", 'quotaUse.hour.other': 'le {h}',
   'quotaUse.around': '{day} verso {hour}',
   'quotaUse.and': ' e ',
   'quotaUse.number.1': 'una',
