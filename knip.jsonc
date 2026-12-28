@@ -51,6 +51,7 @@
         "server/ai-bridge.mjs!", // spawned as a detached daemon
         "server/lib/disk-round-main.ts!", // spawned by path for one round of the disk map
         "scripts/check-expiring-quota.ts!", // run by hand or by a watcher: bun scripts/check-expiring-quota.ts [--hours 72] [--cap N]
+        "scripts/disk-round-measure.ts!", // run by hand: bun scripts/disk-round-measure.ts --base <url> --data <dir>
         "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
         "scripts/rust-port/history-bench.ts!", // run by hand: bun run scripts/rust-port/history-bench.ts seed|run <dir>
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>

@@ -124,3 +124,29 @@ chiamata in più (la parte privata): tempi e memoria del Mac vanno misurati lì.
 La mappa, le sue rotte e `disk_usage` ci sono anche nel server Rust
 (`native/server-fleet/src/nodes/disk_map/`). Scrive gli stessi file di Bun in cartella
 dati; il giro è lo stesso eseguibile con `--disk-round`.
+
+## Un giro intero: i tempi misurati (28/12/2026)
+
+Server Rust vero, catalogo di serie, runner ospitati di GitHub (4 core; macchine
+virtuali, non il PC di una persona). Scarto fra «usi più non misurato» e usato: 0,
+`overcountBytes`: 0 in tutti i casi.
+
+| | Windows | Mac (Intel) |
+|---|---|---|
+| disco usato / nelle voci | 131,8 / 93,9 GB | 209,7 / 184,3 GB |
+| giro intero, macchina scarica | 298 s | 1.135 s (24% in attesa) |
+| giro successivo | 14 s | 6 s |
+| CPU / RAM di picco del processo del giro | 18,5 s / 29 MB | 172 s / 9 MB |
+| file di stato / `disk-map.json` | 36,5 / 0,2 MB | 31,4 / 0,2 MB |
+| 4 core occupati, dopo 12 minuti | non finito: 93% in attesa, 1,9 GB letti | non finito: 93% in attesa, 1 GB letto |
+| 4 core occupati, senza attesa (`TOPICS_HEAT=0`) | non finito in 45 min (78,6 GB; 15,6 s di CPU) | 585 s (cache calda) |
+
+Su un computer che resta carico il giro aspetta e non avanza: la schermata dice
+quante cartelle ha letto. Su Windows, anche senza l'attesa, la priorità di
+sottofondo (`THREAD_MODE_BACKGROUND_BEGIN`) rallenta il giro di molte volte.
+
+Per ripetere la misura su un server già acceso:
+
+```sh
+bun scripts/disk-round-measure.ts --base <indirizzo> --data <cartella dati dell'app>
+```
