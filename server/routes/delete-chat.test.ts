@@ -504,6 +504,19 @@ describe("delete a chat forever", () => {
     expect(await survivors(g, [other])).toEqual([]);
   });
 
+  test("a script in the folder of a chat born as a sub-agent of this one stays", async () => {
+    const f = await fixture("29");
+    const folder = join(`${ROOT}/home`, "media", "child29");
+    const script = join(folder, "run-the-child-report.sh");
+    madeBy(f.ctx, f.chat.sessionKey, [script]);
+    // The only place this child's working folder is written.
+    f.ctx.db.run(
+      "INSERT INTO subagents (id, parent_session_key, session_key, name, cwd, state, created_at, runtime) VALUES ('s29', ?, ?, 'n', ?, 'retired', 'x', 'claude-code')",
+      [f.chat.sessionKey, f.child.sessionKey, folder],
+    );
+    expect(await survivors(f, [script])).toEqual([script]);
+  });
+
   test("a file the machine starts on its own stays, and is listed with the reason", async () => {
     const f = await fixture("24");
     const started = join(`${ROOT}/home`, "media", "s24", "keep-the-mirror-running.sh");
