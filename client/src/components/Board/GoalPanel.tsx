@@ -42,7 +42,7 @@ const PRIMARY = 'coarse:min-h-11';
 const QUIET = 'coarse:min-h-11';
 const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l';
 // The two widths of the task drawer, and its own switch: a version opens as wide as the last card did.
-const NARROW = 'lg:w-96 lg:max-w-[75%]';
+const NARROW = 'lg:w-96 lg:max-w-3/4';
 const WIDE = 'lg:w-18/25 lg:max-w-5xl lg:shadow-2xl';
 const WIDE_KEY = 'board:taskDetailWide';
 
