@@ -82,6 +82,8 @@ interface Props {
   fastMode?: boolean;
   fast?: FastModeUi | null;
   onToggleFastMode?: () => void;
+  /** The phone layout: the pill is as tall as a finger, whatever points. */
+  tall?: boolean;
   /** The project whose default profile this chat follows (null = global). */
   projectId?: string | null;
   /** Filled with the panel's door, for a typed `/model`, `/effort`, ⌘⇧M and
@@ -92,6 +94,10 @@ interface Props {
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
+  /** Who gets the focus once the panel closes, when it is not the pill: the field it was opened from. */
+  returnFocus?: React.RefObject<HTMLElement | null>;
+  /** Which edge of the pill the panel keeps: the right one where the pill ends a row. */
+  align?: 'left' | 'right';
 }
 
 /**
@@ -121,7 +127,7 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
-  openRef, openProvidersRef, paneFocused = false,
+  openRef, openProvidersRef, paneFocused = false, returnFocus, align, tall,
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -138,7 +144,7 @@ export function SessionProfilePill({
   const close = () => {
     setOpen(false);
     setInitialLevel(null);
-    const back = returnFocusRef.current;
+    const back = returnFocusRef.current ?? returnFocus?.current;
     returnFocusRef.current = null;
     // After the menu has given the focus back to the pill.
     if (back) requestAnimationFrame(() => requestAnimationFrame(() => { if (back.isConnected) back.focus({ preventScroll: true }); }));
@@ -436,7 +442,7 @@ export function SessionProfilePill({
         // THE ONLY ELASTIC CONTROL OF THE ROW: it shrinks and truncates the
         // model's name, so no sibling is pushed out of a narrow pane (seen:
         // the effort pill at x=837 in an 800px window).
-        className={`inline-flex h-8 coarse:h-11 min-w-0 max-w-55 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        className={`inline-flex ${tall ? 'h-11' : 'h-8 coarse:h-11'} min-w-0 max-w-55 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           open ? 'bg-app-hover text-app-text' : failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={pillTitle}
@@ -471,6 +477,7 @@ export function SessionProfilePill({
         anchorRef={buttonRef}
         onClose={close}
         initialLevel={initialLevel}
+        align={align}
         testId="session-profile-panel"
         ariaLabel={tr('chat.profile.title')}
         maxPanelPx={PANEL_MAX_PX}
