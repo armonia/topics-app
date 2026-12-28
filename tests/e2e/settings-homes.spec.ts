@@ -39,6 +39,7 @@ import { openUserMenuLevel } from "./helpers/user-menu";
 import { CAL_CTX_ID, CAL_PANE_ID, CAL_URL, calendarTile, navigateToSidebar, setPins } from "./helpers/pinned-calendar-tile";
 import { E2E_BASE } from "./helpers/test-server";
 import { splitViaContextMenu } from "./helpers/layout";
+import { openBoardSheet } from "./helpers/board-sheet";
 import { VIDEO_ON } from "./video-evidence";
 
 const test = base.extend<{ bp: BrowserProcessPage }>({
@@ -704,7 +705,8 @@ test.describe("i predefiniti della board aprono i provider accanto al loro selet
       const board = page.getByTestId("kanban-board");
       await expect(board).toBeVisible({ timeout: 15_000 });
 
-      await board.getByRole("button", { name: /Impostazioni auto-dispatch/ }).click();
+      await openBoardSheet(page);
+      await page.getByRole("button", { name: /Impostazioni auto-dispatch/ }).click();
       const settings = page.getByTestId("board-settings-menu");
       await expect(settings).toBeVisible();
       await settings.getByTestId("settings-this-board").locator("summary").first().click();

@@ -211,7 +211,7 @@ async function expandEverySection(page: Page) {
   if ((await drawer.getByTestId("task-brief-scroll").count()) === 0) {
     await drawer.getByTestId("task-details-toggle").click();
   }
-  for (const label of [/^Descrizione$/, /^Sottotask/]) {
+  for (const label of [/^Sottotask/]) {
     const btn = drawer.getByRole("button", { name: label }).first();
     if ((await btn.count()) === 0 || !(await btn.isEnabled())) continue;
     if ((await btn.locator("svg.lucide-chevron-down").count()) === 0) await btn.click();
