@@ -24,7 +24,7 @@
  * or from a fake CLI turn that calls `run_command` through the bridge's own code
  * (`helpers/fake-claude-command.ts`), so the card is the one a real turn draws.
  *
- * @covers CHAT-WORK-01 SUBSTRIP-02
+ * @covers CHAT-WORK-01 CHAT-END-01 SUBSTRIP-02
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
