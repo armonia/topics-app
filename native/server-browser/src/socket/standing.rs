@@ -6,6 +6,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
+
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::Db;
 
@@ -34,15 +36,29 @@ fn standing(db: &Db, device: &str) -> Option<String> {
     found.ok().map(|row| row.unwrap_or_else(|| "gone".to_owned()))
 }
 
+/// Of a [`standing`]: not revoked, and a live person who owns this server.
+fn is_owner(standing: &str) -> bool {
+    serde_json::from_str::<Value>(standing)
+        .is_ok_and(|row| row[0].is_null() && row[1].as_str().is_some_and(|person| !person.is_empty()) && row[2].is_null() && row[3] == 1)
+}
+
 impl PaneHub {
     /// Where devices are looked up. Sockets opened before are not watched.
     pub fn watch_devices(&self, db: Db) {
         let _ = self.devices.set(db);
     }
 
-    pub(super) fn watch_standing(&self, socket: &Arc<Socket>) {
-        let (Some(db), Some(device)) = (self.devices.get().cloned(), socket.info.device_id.clone()) else { return };
+    /// `false`: the socket is closed already and nothing of the page is for it.
+    /// Called once the socket is registered, so that a revocation from now on finds it.
+    pub(super) fn watch_standing(&self, socket: &Arc<Socket>) -> bool {
+        let (Some(db), Some(device)) = (self.devices.get().cloned(), socket.info.device_id.clone()) else { return true };
         let admitted = standing(&db, &device);
+        // SECURITY: the gate lets only an owner open this socket, and judged it
+        // earlier: a right lost since then would be taken for the one admitted.
+        if admitted.as_deref().is_some_and(|now| !is_owner(now)) {
+            socket.close(DEVICE_REVOKED, "device revoked");
+            return false;
+        }
         let socket = Arc::downgrade(socket);
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + STANDING_EVERY, STANDING_EVERY);
         tokio::spawn(async move {
@@ -56,5 +72,6 @@ impl PaneHub {
                 }
             }
         });
+        true
     }
 }

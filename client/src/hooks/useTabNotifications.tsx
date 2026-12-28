@@ -1,3 +1,5 @@
+import { channelName, channelsWithNews } from '../lib/channelColumn';
+import { useProjectChannels } from '../state/channelColumn';
 import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { attentionOf, useAttentionRows, useAttentionStore } from '../state/attention';
 import { boardLitCards, describeProjectAttention, projectAttention, projectAttentionChildren } from '../state/attentionRollups';
@@ -17,7 +19,7 @@ import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, questionsOfLiveChats, type BellGroup, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellLayout, bellTone, questionsOfLiveChats, type BellLayout, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
@@ -53,16 +55,14 @@ function useMinuteClock(running: boolean): number {
  */
 export interface BellLedger {
   model: InboxModel;
-  groups: BellGroup[];
+  layout: BellLayout;
   total: number;
   tone: BellTone;
-  /** How many rows ask for an answer («Decidi tu»): the button's name says it. */
-  decide: number;
   hub: Omit<BellHubPart, 'hub'>;
 }
 
 const NO_LEDGER: BellLedger = {
-  model: { waiting: [], finished: [], working: [] }, groups: [], total: 0, tone: 'quiet', decide: 0,
+  model: { waiting: [], finished: [], working: [] }, layout: { top: [], groups: [], other: [], finished: [], total: 0 }, total: 0, tone: 'quiet',
   hub: { present: false, answering: false, downSince: null, unread: [], jarvis: null },
 };
 
@@ -98,18 +98,22 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     return 0;
   }, [attention]);
 
+  const channels = useProjectChannels();
   // Project tab badge = its lit children, computed centrally (no per-window
   // report-up). Children belong to a project via topic.projectPath or
   // terminal cwd: the same walk the sidebar's project row does.
   const getProjectBadgeCount = useCallback(
-    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count,
-    [attention, topics, terminalSessions],
+    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count + channelsWithNews(channels.get(projectPath) ?? []).length,
+    [attention, topics, terminalSessions, channels],
   );
 
   const describeProjectBadge = useCallback((projectPath: string): string => describeProjectAttention(
-    projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+    [
+      ...projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+      ...channelsWithNews(channels.get(projectPath) ?? []).map((channel) => ({ name: channelName(channel.name ?? '') || tr('channelRow.unnamed') })),
+    ],
     { lookAt: (n) => tr('attention.project.lookAt', { n }), more: (n) => tr('attention.project.more', { n }) },
-  ), [attention, topics, terminalSessions, tr]);
+  ), [attention, topics, terminalSessions, channels, tr]);
 
   // THE BOARD'S WORK, in the same call. The tray is the only surface left when
   // the window is hidden, and it used to list only the chats waiting for a reply:
@@ -160,10 +164,12 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const { problems } = useSystemHealth();
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked, problems ?? []);
+    const layout = bellLayout({
+      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
+      needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
+    });
     return {
-      model, groups, total: bellTotal(groups), tone: bellTone(groups),
-      decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
+      model, layout, total: layout.total, tone: bellTone(layout),
       hub: hubPart
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,

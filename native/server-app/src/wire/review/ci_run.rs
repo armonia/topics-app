@@ -13,13 +13,13 @@ use serde_json::{json, Value};
 use topics_server_capacity::ports::IntegrationBoard;
 use topics_server_landing::history::delivery_branch_ref::DeliveryBranchDeps;
 use topics_server_capacity::queues::integration::{Guilty, IntegrationMeasure, IntegrationQueue};
-use topics_server_review::api::ci as ci_api;
+use topics_server_review::api::ci::{self as ci_api, Spawn, Spawned};
 use topics_server_review::ports::ci;
 use topics_server_system_around::integrations::integration_measure::{measure_integration, IntegrationCard};
 use topics_server_system_around::integrations::ports as system;
 use tokio::runtime::Handle;
 
-use super::{rounds, ReviewHost};
+use super::{not_wired, rounds, ReviewHost, RunnerSpawn};
 use crate::wire::landing::LandingDesk;
 
 /// `INTEGRATION_BRANCH_PREFIX` of `services/own-commits.ts`.
@@ -247,6 +247,33 @@ impl ci_api::MainCi for ReviewHost {
     });
 }
 
+/// The landing's runner, looked up at each run: the host is built before it.
+struct Late(ReviewHost);
+
+impl Spawn for Late {
+    fn run<'a, 'b, 'c, 'future>(&'a self, argv: &'b [String], cwd: &'c str, cap_ms: u64) -> Pin<Box<dyn Future<Output = Spawned> + Send + 'future>>
+    where
+        'a: 'future,
+        'b: 'future,
+        'c: 'future,
+        Self: 'future,
+    {
+        let Some(desk) = self.0.find::<LandingDesk>() else {
+            let said = Spawned { code: 1, out: String::new(), err: not_wired("server-landing::LandingDesk") };
+            return Box::pin(async move { said });
+        };
+        let (runner, argv, cwd) = (RunnerSpawn(desk.runner().clone()), argv.to_vec(), cwd.to_string());
+        Box::pin(async move { runner.run(&argv, &cwd, cap_ms).await })
+    }
+}
+
+/// `attachCardEvidence` over this host: the pictures go under `~/.topics/media`.
+pub(crate) fn card_pictures(host: &ReviewHost) -> ci_api::CardPictures {
+    let shared = Arc::new(host.clone());
+    let topics = std::env::var_os("TOPICS_HOME").filter(|v| !v.is_empty()).map_or_else(|| host.0.ctx.home.join(".topics"), Into::into);
+    ci_api::CardPictures { board: shared.clone(), pictures: shared, spawn: Arc::new(Late(host.clone())), media: topics.join("media") }
+}
+
 /// The CI phase over this host: the watch of main and the send-back of a red card.
 /// The one in the registry also takes the lands of a board with a phase
 /// (`landing::flow`).
@@ -264,7 +291,7 @@ pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
         contract: shared.clone(),
         models: shared.clone(),
         main_ci: shared,
-        pictures: None,
+        pictures: Some(Arc::new(card_pictures(host))),
         publish: Arc::new(move |frame| events.publish(frame)),
         queue: make_queue(),
         collect_ms: None,
