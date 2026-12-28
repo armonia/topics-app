@@ -348,7 +348,7 @@ async fn review_reads_the_delivery_the_queue_mode_and_github_through_a_fake_gh()
         r#"case "$1 $2" in
   "api graphql") echo '{"data":{"repository":{"mergeQueue":{"url":"u"}}}}' ;;
   "pr list") echo '[{"mergeable":"CONFLICTING"}]' ;;
-  "run list") echo 'completed:success' ;;
+  "run list") echo '[{"databaseId":1,"headSha":"abc","status":"completed","conclusion":"success"}]' ;;
   *) exit 1 ;;
 esac"#,
     );
