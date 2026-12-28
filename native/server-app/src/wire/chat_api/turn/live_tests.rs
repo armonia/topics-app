@@ -82,13 +82,18 @@ impl ProviderHolds for Makes {
 /// The server of `sender_tests`, with the fake as its only provider.
 pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
     let app = server(name).await;
+    let fake = fake_on(&app);
+    (app, fake)
+}
+
+pub(super) fn fake_on(app: &App) -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
     let makes = Arc::new(Makes(fake.clone()));
     let registry = Registry::new(makes.clone(), makes.clone(), makes);
     registry.register(&ProviderConfig::new("openai")).expect("fake");
     registry.set_default("fake").expect("default");
     app.services.swap(Arc::new(registry));
-    (app, fake)
+    fake
 }
 
 /// Runs the clocks of a turn as its driver does, until `done` or ten seconds.
