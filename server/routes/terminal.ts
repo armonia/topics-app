@@ -29,6 +29,7 @@ import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChi
 import { promptAsPaste } from "../lib/subagent-seed";
 import { senderOfSession } from "../lib/message-route";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
+import { withPersonWords } from "../services/request-audit";
 import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
 import { hasHeldChildSend, holdChildSend } from "../lib/held-child-send";
@@ -830,6 +831,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
         prompt = withDirectWorkPreamble(prompt, launch.agent);
+        // SUBAGENT-43: the person's message goes with the mandate. Fail-open: an unreadable row never blocks a spawn.
+        try {
+          prompt = withPersonWords(getDatabase(), prompt, parentKey, boardTaskForSession(getDatabase(), parentKey)?.taskId ?? null);
+        } catch (err) {
+          console.warn(`[spawn] the person's message was not read: ${err instanceof Error ? err.message : String(err)}`);
+        }
         // The memory gate is this machine's: it waits until we know the child stays here.
         const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
         const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });

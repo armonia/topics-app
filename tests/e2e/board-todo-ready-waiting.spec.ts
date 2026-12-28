@@ -15,6 +15,7 @@ import { E2E_BASE, sessionTokenHeaders } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -96,7 +97,7 @@ test.describe("Todo: Ready and Waiting", () => {
     await toggle.click();
     await expect(column.locator(`[data-task-card="${deferred.id}"]`)).toBeVisible();
     await expect(column.locator(`[data-task-card="${waiting.id}"]`)).toBeVisible();
-    await expect(column.locator(`[data-task-card="${waiting.id}"]`).getByTestId("card-blocked-by")).toBeVisible();
+    await expect(blockedBy(column.locator(`[data-task-card="${waiting.id}"]`))).toBeVisible();
 
     await page.reload();
     // The pane layout survives a reload: reopen the board only when it is not already there.

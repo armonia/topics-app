@@ -385,3 +385,22 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
     assert_eq!(told, ["one:done"]);
 }
+
+/// @covers SUBAGENT-43
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_reads_the_persons_message_under_its_mandate() {
+    let w = world("subagents-words");
+    let open = rusqlite::Connection::open(&w.db).expect("database");
+    open.execute("INSERT INTO messages (id, session_key, role, content, sort_order, timestamp) VALUES ('m1', ?, 'user', 'export the csv and keep the banner', 1, '2026-05-01T09:30:00Z')", [PARENT])
+        .expect("message");
+    w.spawn().await;
+    let seeded = || lock(&w.ptys.written).iter().map(|(_, d)| d.clone()).collect::<String>();
+    for _ in 0..500 {
+        if seeded().contains("export the csv") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(seeded().contains("Say nothing."), "{}", seeded());
+    assert!(seeded().contains("export the csv and keep the banner"), "{}", seeded());
+}

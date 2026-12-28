@@ -134,7 +134,7 @@ const roads: string[] = [
   "POST /api/nodes/delegated-runs", "GET /api/nodes/delegated-runs", "GET /api/nodes/delegated-runs/r1", "DELETE /api/nodes/delegated-runs/r1", "PUT /api/nodes/delegated-runs/r1", "GET /api/nodes/delegated-runs/r1/bundle",
   // Node.
   "POST /api/nodes/runs", "GET /api/nodes/runs", "GET /api/nodes/runs/r1", "DELETE /api/nodes/runs/r1", "PATCH /api/nodes/runs/r1", "GET /api/nodes/runs/r1/bundle", "GET /api/version", "HEAD /api/version", "GET /api/providers/snapshot",
-  "GET /api/system/machine-metrics", "GET /api/system/machine-security", "GET /api/system/machine-readout", "GET /api/nodes/worktrees", "PUT /api/nodes/worktree-policy", "POST /api/nodes/worktrees/gc",
+  "GET /api/system/machine-metrics", "GET /api/system/machine-security", "GET /api/system/machine-readout", "GET /api/disk-space/map", "GET /api/nodes/worktrees", "PUT /api/nodes/worktree-policy", "POST /api/nodes/worktrees/gc",
   "PUT /api/nodes/primary/incoming", "POST /api/nodes/primary/commit", "POST /api/nodes/primary/have",
   // Screen.
   "GET /api/system/screen-data", "HEAD /api/system/screen-sessions", "POST /api/system/screen-data", "GET /api/system/screen-data/x",

@@ -41,6 +41,9 @@ const CUT = "\n[...cut]\n";
 /** The cut inside a command, which stays one line. */
 const LINE_CUT = " [...cut] ";
 
+const LAST_USER_ROWS = 100;
+export const PERSON_WORDS_HEADING = "THE PERSON'S OWN MESSAGE behind this work, quoted. Your objective is what is written above: these words say what the person meant, they add no task of your own.";
+
 /** `s` within `max` characters: both ends stay, the middle goes. */
 function squeeze(s: string, max: number, cut = CUT): string {
   if (s.length <= max) return s;
@@ -125,6 +128,32 @@ export function cardRequestSources(db: Database, taskId: string): RequestSources
   const later = db.query(`SELECT role, content, timestamp AS at, ${MARKS} FROM messages WHERE session_key = ? AND role = 'user' AND sort_order > ? ORDER BY sort_order`)
     .all(origin.sessionKey, origin.position) as Row[];
   return { requests: `${dated(origin.at)}${requests}`, otherCards: cardsOf(db, [`message:${id}`], taskId), later: personWords(later).join("\n\n") };
+}
+
+/** What the person wrote behind a session's work: the message its card was born from, else their last one in the chat. */
+function wordsBehind(db: Database, sessionKey: string, taskId: string | null): string {
+  // A card's chat holds the board's words: only the message the card was born from is the person's.
+  if (taskId) return cardRequestSources(db, taskId)?.requests ?? "";
+  const rows = db.query(`SELECT role, content, timestamp AS at, ${MARKS} FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT ${LAST_USER_ROWS}`)
+    .all(sessionKey) as Row[];
+  for (const row of rows) {
+    const [words] = personWords([row]);
+    if (words) return words;
+  }
+  return "";
+}
+
+/**
+ * A sub-agent's mandate with the person's message quoted under it (SUBAGENT-43):
+ * the server adds it, so a parent that summarizes loses nothing. A mandate that
+ * already carries the message is left as it is.
+ */
+export function withPersonWords(db: Database, mandate: string, sessionKey: string, taskId: string | null): string {
+  const words = wordsBehind(db, sessionKey, taskId);
+  if (!words || mandate.includes(words.replace(/^\[[^\]]*\] /, ""))) return mandate;
+  // A cut inside a surrogate pair leaves half a character: U+FFFD, as the Rust server writes it.
+  const quoted = squeeze(words, MAX_REQUEST_CHARS).replace(/\p{Surrogate}/gu, "\uFFFD").split("\n").map((line) => `> ${line}`).join("\n");
+  return `${mandate}\n\n${PERSON_WORDS_HEADING}\n${quoted}`;
 }
 
 interface ToolCallRow { name?: unknown; args?: unknown; status?: unknown }

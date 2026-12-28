@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
+use topics_server_core::outbound_confirm::{is_google_call_tool, CONFIRM_EXPIRED_ERROR};
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
@@ -180,6 +181,22 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
             }
             _ => {}
         }
+    }
+
+    // A Google confirmation whose turn is gone: a late click (an old tab) must not
+    // reach the provider, which fails it with a 503. Nothing was sent.
+    let clicked = if questions && tool_row.is_some() && !p.ask_still_polled(sk) { p.stored_tool_call(&rows, tool) } else { None };
+    if let Some(call) = clicked.filter(|c| {
+        is_google_call_tool(c["name"].as_str().unwrap_or("")) && (c["askerGone"] == true || c["error"] == CONFIRM_EXPIRED_ERROR)
+    }) {
+        if call["status"] == "waiting_for_input" {
+            patch(json!({ "status": "error", "error": CONFIRM_EXPIRED_ERROR }));
+            let mut result = frame("stream:tool_result", sk, p.topic_by_session_key(sk).as_ref(), tool);
+            set(&mut result, "status", Some("error".into()));
+            set(&mut result, "error", Some(CONFIRM_EXPIRED_ERROR.into()));
+            p.broadcast(result);
+        }
+        return Answer::status(409, json!({ "error": CONFIRM_EXPIRED_ERROR, "code": "confirm_expired" }));
     }
 
     let normalised_questions = |at: &str| {

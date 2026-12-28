@@ -147,6 +147,20 @@ fn tail(s: &str, max: usize) -> String {
     format!("[cut...]\n{}", String::from_utf16_lossy(&units[units.len() - max..]))
 }
 
+pub const PERSON_WORDS_HEADING: &str = "THE PERSON'S OWN MESSAGE behind this work, quoted. Your objective is what is written above: these words say what the person meant, they add no task of your own.";
+
+/// A sub-agent's mandate with the person's message quoted under it (SUBAGENT-43).
+/// A mandate that already carries the message is left as it is.
+pub fn quote_under_mandate(mandate: &str, words: &str) -> String {
+    // The words may open with the `[date]` the check reads them with.
+    let bare = words.strip_prefix('[').and_then(|w| w.split_once("] ")).map_or(words, |(_, rest)| rest);
+    if words.is_empty() || mandate.contains(bare) {
+        return mandate.to_string();
+    }
+    let quoted: Vec<String> = squeeze(words, MAX_REQUEST).split('\n').map(|line| format!("> {line}")).collect();
+    format!("{mandate}\n\n{PERSON_WORDS_HEADING}\n{}", quoted.join("\n"))
+}
+
 fn fence(name: &str, nonce: &str, body: &str) -> String {
     format!("<<<{name}-{nonce}\n{body}\n{name}-{nonce}>>>")
 }

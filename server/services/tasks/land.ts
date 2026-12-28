@@ -228,10 +228,14 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       const esclusi = [...noRipunta];
 
       const ts = now();
+      // Read right after a write. `run().changes` also counts the rows the
+      // triggers on `tasks` wrote, up to Bun 1.4.2; `changes()` never does.
+      const touched = () => (db.query("SELECT changes() AS n").get() as { n: number }).n;
       const run = db.transaction(() => {
-        const moveChildren = db.prepare(
+        db.prepare(
           "UPDATE tasks SET parent_task_id = ?, updated_at = ? WHERE parent_task_id = ?",
         ).run(intoTaskId, ts, taskId);
+        const children = touched();
         // I commenti mantengono created_at: il thread della superstite resta in
         // ordine cronologico invece di avere un blocco appiccicato in fondo.
         const moveComments = db.prepare("UPDATE task_comments SET task_id = ? WHERE task_id = ?").run(intoTaskId, taskId);
@@ -240,11 +244,12 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         // `status='done' OR archived=1`: chi la aspettava crede che il
         // prerequisito sia finito e parte, mentre il lavoro è appena stato
         // spostato altrove e non l'ha ancora fatto nessuno.
-        const moveBlockers = db.prepare(
+        db.prepare(
           `UPDATE tasks SET blocked_by_task_id = ?, updated_at = ?
             WHERE blocked_by_task_id = ? AND archived = 0
               AND id NOT IN (${esclusi.map(() => "?").join(", ")})`,
         ).run(intoTaskId, ts, taskId, ...esclusi);
+        const blockers = touched();
         // Caso a parte: la superstite aspettava proprio la card che assorbe. Il
         // prerequisito è diventato lei stessa, quindi non resta niente da
         // aspettare, e un puntatore a una riga archiviata è solo un rudere.
@@ -263,9 +268,9 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         settleReviewApproval(taskId, "expired", "system", ts);
         db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(ts, intoTaskId);
         return {
-          children: Number(moveChildren.changes ?? 0),
+          children,
           comments: Number(moveComments.changes ?? 0),
-          blockers: Number(moveBlockers.changes ?? 0),
+          blockers,
         };
       });
       const moved = run();
@@ -427,7 +432,7 @@ beginDeploy({ taskId }): { command: string } | null {
       const res = db.prepare(
         "UPDATE tasks SET deploy_state = 'running', updated_at = ? WHERE id = ? AND deploy_state = 'proposed'",
       ).run(now(), taskId);
-      if (res.changes !== 1) return null;
+      if (res.changes === 0) return null;
       return { command: cmd };
     },
 
