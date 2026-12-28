@@ -67,18 +67,15 @@ async function agentTopic(request: APIRequestContext, name: string) {
   return topic;
 }
 
-/** Both agent rows drawn as markdown and on screen, with the list settled (no skeleton). */
+/** Both agent rows read without opening them, with the list settled (no skeleton). */
 async function showAgentRows(page: Page) {
   await expect(page.getByTestId("chat-skeleton")).toHaveCount(0);
-  const agentMessage = page.getByTestId("agent-message").last();
-  await expect(agentMessage.locator("h2")).toContainText("Report from the scout");
-  await expect(agentMessage.locator("li")).toHaveCount(2);
-  await expect(agentMessage.locator("pre")).toContainText("liveTurnDock");
-  const report = page.getByTestId("sub-agent-result").last();
-  await expect(report.locator("h2")).toContainText("Report from the scout");
-  await expect(report.locator("li")).toHaveCount(2);
-  await expect(agentMessage).toBeInViewport();
-  await expect(report).toBeInViewport();
+  for (const what of ["request", "result"]) {
+    const row = page.locator(`[data-testid="session-message"][data-what="${what}"]`).last();
+    await expect(row.locator("h2")).toContainText("Report from the scout");
+    await expect(row.locator("li")).toHaveCount(2);
+    await expect(row).toBeInViewport();
+  }
 }
 
 let fake: FakeAnthropic | null = null;
@@ -109,7 +106,7 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await page.screenshot({ path: info.outputPath("0-agent-message.png") });
     for (const width of PROOF_WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(page.getByTestId("agent-message").last().locator("h2")).toBeVisible();
+      await expect(page.locator('[data-testid="session-message"][data-what="request"]').last().locator("h2")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/agent-message-${width}.png` });
     }
   });

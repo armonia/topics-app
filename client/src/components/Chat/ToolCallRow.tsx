@@ -10,7 +10,6 @@ import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
-import { spawnRefusal } from './subagentResult';
 import { toolCardHasBody } from './toolCardBody';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
@@ -278,8 +277,6 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isAwaitingPermission = status === 'awaiting_permission';
   const isHumanTurn = isAwaitingHuman(status);
   const isError = status === 'error';
-  // A refused spawn_agent says its refusal as the card's own state.
-  const refusedSpawn = detail.type === 'sub_agent' && spawnRefusal(detail, isError, toolCall.error) !== null;
 
   // True when the whole point of the call is the question — the SDK's
   // `AskUserQuestion`, its Topics MCP bridge twin, or the BARE name the native
@@ -765,7 +762,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <QuestionAnswerCard toolCallId={toolCall.id} asked={askedQuestions} response={answer} schema={toolCall.userInputSchema} />
           ) : (
             <>
-            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} summaryCut={summaryCut} />
+            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
             {/* CHAT-TOOL-13: a running command with nothing printed yet says for how long. */}
             {detail.type === 'shell' && isRunning && !detail.output && !runningShellOutput(toolCall) && typeof toolCall.startedAt === 'number' && (
               <SilentShellStatus since={toolCall.startedAt} command={detail.command} />
@@ -782,7 +779,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
-          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && !refusedSpawn && (
+          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && (
             <div className="mt-1.5">
               <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">

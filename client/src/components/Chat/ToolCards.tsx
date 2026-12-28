@@ -19,10 +19,9 @@ import { startVisibleInterval } from '../../state/documentVisibility';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, CircleDot, Circle, Check, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { SpawnAgentCard } from './SubAgentResultCard';
 import { TaskToolCard } from './TaskToolCard';
 import type { Components } from 'react-markdown';
-import { AgentMessageCard, AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
+import { AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
 import { ViewBlock } from '../Views/ViewBlock';
 import type { ToolCallDetail } from '../../types';
 import { ChatMarkdown } from '../ChatMarkdown';
@@ -45,19 +44,22 @@ import { friendlyModelLabel } from '../../lib/modelLabel';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
-export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult }: {
+export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult, preview }: {
   command: string; cwd?: string; output?: string; exitCode?: number | null; isError?: boolean;
   /** `run_in_background`: il risultato è l'id della shell, non il suo output. */
   background?: boolean; sessionKey?: string;
   /** The partial output of the command still running (`runningShellOutput`): its tail stands in for `output` until the final one. */
   liveResult?: string;
+  /** Opened by itself: the end of the command keeps the tail it was showing, instead of the whole output for the second and a half before the body closes. */
+  preview?: boolean;
 }) {
   const tr = useT();
   // L'id sta solo dentro il testo del risultato («Command running in background
   // with ID: bash_1»): il `detail` porta il comando, non l'id.
   const liveShellId = background && !isError ? parseShellIdFromStartResult(output) : undefined;
   const live = useBackgroundShell(liveShellId, sessionKey);
-  const running = liveResult ? liveShellTail(liveResult) : null;
+  const tail = liveResult || (preview && !background ? output : '');
+  const running = tail ? liveShellTail(tail) : null;
   return (
     <div className="space-y-1">
       <HighlightedPre
@@ -704,19 +706,21 @@ export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
   );
 }
 
-function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, summaryCut }: {
+function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, preview, summaryCut }: {
   detail: ToolCallDetail; isError?: boolean; error?: string; isRunning?: boolean;
   /** Serve alle sole card delle shell in background: è la metà della chiave
    *  con cui la shell sta nel registro dei processi. */
   sessionKey?: string;
   /** A running shell's partial output (CHAT-TOOL-08); every other card ignores it. */
   liveResult?: string;
+  /** The body opened by itself and will close by itself (CHAT-TOOL-03): a shell keeps showing its tail. */
+  preview?: boolean;
   /** The row's one-line summary is really clipped on screen (measured in ToolCallRow). */
   summaryCut?: boolean;
 }) {
   switch (detail.type) {
     case 'shell':
-      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} />;
+      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} preview={preview} />;
     case 'read':
       return <ReadCard filePath={detail.filePath} content={detail.content} offset={detail.offset} limit={detail.limit} />;
     case 'edit':
@@ -730,8 +734,6 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'todo':
       return <TodoCard items={detail.items} />;
     case 'sub_agent':
-      // Topics' `spawn_agent`: a child with a pane, a live state and results of its own.
-      if (detail.via === 'spawn_agent') return <SpawnAgentCard detail={detail} sessionKey={sessionKey} isRunning={isRunning} isError={isError} error={error} />;
       return <SubAgentCard actions={detail.actions} result={detail.result} isRunning={isRunning} isError={isError} description={subAgentBodyDescription(detail, !!summaryCut)} model={detail.model ? friendlyModelLabel(detail.model) : undefined} />;
     case 'task_card':
       return <TaskToolCard detail={detail} isRunning={isRunning} isError={isError} error={error} />;
@@ -756,7 +758,8 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'lsp':
       return <LspCard operation={detail.operation} filePath={detail.filePath} symbol={detail.symbol} result={detail.result} />;
     case 'agent_message':
-      return <AgentMessageCard to={detail.to} summary={detail.summary} message={detail.message} result={detail.result} />;
+      // Only while a person must allow it: sent, it is a message (`SentMessages.tsx`).
+      return detail.message ? <ClampedPre text={detail.message} /> : null;
     case 'agent_control':
       return <AgentControlCard op={detail.op} target={detail.target} result={detail.result} />;
     case 'artifact':

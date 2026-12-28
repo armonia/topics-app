@@ -19,6 +19,7 @@ import { isInternalDrag } from './lib/dndTypes';
 import { installPaneDragFlag } from './lib/paneDragFlag';
 import { installUserGestureClock } from './lib/userGesture';
 import { installHoverQuiet } from './lib/hoverQuiet';
+import { installOnScreenKeyboard } from './lib/onScreenKeyboard';
 import { browserContextMenuHost, installContextMenuSupport } from './lib/contextMenuOrigin';
 import { SessionRoot } from './components/Share/SessionRoot';
 import { warmGuestView } from './components/Share/guestViewLazy';
@@ -85,6 +86,11 @@ installUserGestureClock();
 // click just closed and while the pointer is outside the window. See
 // `lib/hoverQuiet`.
 installHoverQuiet();
+
+// How much of the page the on-screen keyboard leaves in view, for every surface
+// that reaches the bottom of the screen. Before the first render, so its
+// variables are written before any other listener reads a box.
+installOnScreenKeyboard();
 
 // Right-click: the element a menu came from (its focus goes back there on
 // close) and Shift+F10 / the ContextMenu key opening the same menu. No global

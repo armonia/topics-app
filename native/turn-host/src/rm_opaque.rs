@@ -36,6 +36,19 @@ pub fn hidden_code(parts: &[Part], quoted: bool) -> bool {
     })
 }
 
+/// `strandedSubstitution`: a `<(…)` or `>(…)` glued to a word, which the parser
+/// keeps as text while bash runs it: the text from there on.
+pub fn stranded_substitution(w: &Word) -> Option<&str> {
+    if crate::rm_guard::array_assignment(&w.text) {
+        return None;
+    }
+    let covered: String = w.parts.iter().flatten().map(Part::text).collect();
+    let rest = w.text.strip_prefix(&covered)?;
+    let bytes = rest.as_bytes();
+    let at = (0..bytes.len()).find(|&i| matches!(bytes[i], b'<' | b'>') && bytes.get(i + 1) == Some(&b'(') && (i == 0 || bytes[i - 1] != b'\\'))?;
+    rest.get(at..)
+}
+
 /// `CODE_TEXT`: text that is code once bash reads it again.
 fn code_text(value: &str) -> bool {
     value.contains("$(") || value.contains("<(") || value.contains('`')

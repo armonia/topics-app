@@ -36,12 +36,13 @@ export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
       const todo = goalStepsAsTodo(result.data.args);
       if (todo) return todo;
     }
-    // Same for the browser openings stored before they had a type of their own
-    // (CHAT-BROWSER-03): the url is in `detail.args` when history trimmed `args`.
+    // Same for the browser openings (CHAT-BROWSER-03) and the messages to
+    // another session (CHAT-AGENTMSG-03) stored before they had a type of their
+    // own: what they carry is in `detail.args` when history trimmed `args`.
     if (result.ok && result.data.type === 'mcp') {
-      const browser = deriveToolDetail(tc.name, { ...result.data.args, ...tc.args }, tc.result ?? result.data.result,
+      const typed = deriveToolDetail(tc.name, { ...result.data.args, ...tc.args }, tc.result ?? result.data.result,
         { failed: tc.status === 'error' });
-      if (browser.type === 'browser') return browser;
+      if (typed.type === 'browser' || typed.type === 'agent_message') return typed;
     }
     // A detail the server could not type is now KEPT as `unknown` instead of
     // being deleted (server/utils.ts), so nothing is lost on the wire. The

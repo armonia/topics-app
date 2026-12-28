@@ -736,6 +736,8 @@ export interface BoardTask extends CardWorkFields {
   stage?: string | null;
   /** The question for the person the delivery carried. */
   humanAsk?: string;
+  /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
+  humanAskClass?: string | null;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */
   landIntent?: "human" | "auto";
   landIntentCommit?: string;
@@ -828,8 +830,6 @@ export interface BoardTask extends CardWorkFields {
   /** Chi l'ha portato in review. 'system' = non è una consegna: è un turno finito
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
-  /** The class `humanAsk` was asked under (`shared/ask-class.ts`); `system` is the board's own. */
-  humanAskClass?: string | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
   deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio
@@ -1570,9 +1570,6 @@ export interface ComposerDraft {
   status?: TaskStatus;
 }
 
-const TASK_DRAFTS_KEY = 'board-task-drafts';
-const TASK_DRAFTS_CAP = 50;
-let taskDraftsCache: Record<string, string> | null = null;
 
 const REVIEW_NOTES_KEY = 'board-review-notes';
 /** Più basso del cap delle bozze: una review in sospeso è per definizione una alla volta. */
@@ -1584,20 +1581,6 @@ export const boardDrafts = {
   putComposer: (d: ComposerDraft) => uiPutDebounced('board-composer-draft', d),
   /** Immediate clear (submit) — no debounce window to resurrect the sent text. */
   clearComposer: () => uiPutDebounced('board-composer-draft', { text: '', model: null, prio: null, planFirst: false, status: 'todo' }, 0),
-
-  async getTaskDraft(taskId: string): Promise<string> {
-    if (!taskDraftsCache) taskDraftsCache = (await uiGet<Record<string, string>>(TASK_DRAFTS_KEY)) ?? {};
-    return taskDraftsCache[taskId] ?? '';
-  },
-  putTaskDraft(taskId: string, text: string): void {
-    if (!taskDraftsCache) taskDraftsCache = {};
-    if (text) taskDraftsCache[taskId] = text;
-    else delete taskDraftsCache[taskId];
-    // Bounded map: drop the oldest entries past the cap (insertion order).
-    const keys = Object.keys(taskDraftsCache);
-    for (let i = 0; i < keys.length - TASK_DRAFTS_CAP; i++) delete taskDraftsCache[keys[i]];
-    uiPutDebounced(TASK_DRAFTS_KEY, taskDraftsCache, text ? 800 : 0);
-  },
 
   /** Note di revisione ancorate al diff, in sospeso finché non si spediscono. */
   async getReviewNotes(taskId: string): Promise<DiffNote[]> {

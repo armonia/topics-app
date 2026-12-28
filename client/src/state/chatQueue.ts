@@ -524,6 +524,7 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
 /** Due turni si possono unire solo se partirebbero con la stessa richiesta. */
 function sameOptions(a?: SendMessageOptions, b?: SendMessageOptions): boolean {
   return !!a?.fastMode === !!b?.fastMode
+    && !!a?.retry === !!b?.retry
     && (a?.provider ?? null) === (b?.provider ?? null)
     && (a?.model ?? null) === (b?.model ?? null);
 }

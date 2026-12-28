@@ -340,7 +340,7 @@ interface ChatInputProps {
   formatRecordingTime: (s: number) => string;
   isImageFile: (f: File) => boolean;
   chatError: string | null;
-  sendMessageDirect: (content: string) => Promise<boolean>;
+  sendMessageDirect: (content: string, options?: { retry: true }) => Promise<boolean>;
   othersTyping: boolean;
   othersTypingText: string;
   mentionedFiles: MentionedFile[];
@@ -1332,7 +1332,7 @@ export function ChatInput({
           {!serverResume && interruptedTurn && lastUserText && (
             <button
               data-testid="turn-interrupted-retry"
-              onClick={() => { void sendMessageDirect(lastUserText); }}
+              onClick={() => { void sendMessageDirect(lastUserText, { retry: true }); }}
               className="px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600"
             >
               <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr('chat.turnInterrupted.retry')}
@@ -1387,7 +1387,7 @@ export function ChatInput({
             )}
           </div>
           <button
-            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText); }}
+            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText, { retry: true }); }}
             className={`px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 ${
               stoppedByUser
                 ? 'bg-app-border text-app-text hover:bg-app-border-light'
@@ -1803,7 +1803,7 @@ export function ChatInput({
                 (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
                 24px), con l'icona da 16px in un box storto. */}
             {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible" data-testid="composer-controls">
+              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible yields-to-keyboard" data-testid="composer-controls">
               {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
               {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
                   decide se l'agente può toccare i tuoi file, ed è quindi la
@@ -1922,7 +1922,7 @@ export function ChatInput({
               groupOf={(i) => i.group}
               groupLabel={(g) => (g === 'topics' ? 'Topics' : g === 'engine' ? engineLabel : tr('chat.slash.group.skills'))}
               footer={tr('chat.slash.footer')}
-              maxHeightClass={isMobile ? 'max-h-[50vh]' : 'max-h-80'}
+              maxHeightClass={isMobile ? 'max-h-[calc(var(--visible-h)*0.5)]' : 'max-h-80'}
               testId="slash-menu"
               renderItem={(item, idx, { selected }) => (
                 <button
@@ -2030,8 +2030,8 @@ export function ChatInput({
             ref={contextPopoverRef}
             data-popover="context-inspector"
             tabIndex={-1}
-            className={`fixed left-0 right-0 bottom-0 ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
-            style={{ zIndex: Z_POPOVER, height: '70vh' }}
+            className={`fixed left-0 right-0 bottom-(--visible-bottom) ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
+            style={{ zIndex: Z_POPOVER, height: 'calc(var(--visible-h) * 0.7)' }}
           >
             <SheetGrabber />
             <Suspense fallback={<SpinnerFallback fill />}>

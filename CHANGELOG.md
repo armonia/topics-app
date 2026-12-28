@@ -2,15 +2,82 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.174 — 2026-12-26
+## 2.5.178 — 2026-12-27
+
+### Correzioni
+- **worktrees** · the nightly sweep removes finished worktrees Topics had locked (#6079)
+
+### Sotto il cofano
+- **server-on-rust** · a pull request builds the Rust server on Linux only (#6108)
+
+## 2.5.177 — 2026-12-27
+
+### Novità
+- **server-on-rust** · an answer between chats stays after a reload, and the server says who wrote it (#6086)
+
+### Correzioni
+- **server-on-rust** · the owner's choice to do without the key holds, as with Bun (#6075)
+- **newtab** · the letter after ⌘T is in the new field, always (#6067)
+- **sidebar** · a folder created elsewhere shows up without a reload (#6084)
+
+### Sotto il cofano
+- Agents, Automations and Usage tell reading, failed and empty apart (#6027)
+- **server-on-rust** · the test of a server that hangs fits its limit on a loaded node (#6091)
+- claude/card-73778a5b-51b8-z8j7s6 (card 73778a5b) (#6078)
+- a job closed without a wake is still followed when its agent comes back (#6030)
+
+## 2.5.176 — 2026-12-27
+
+### Novità
+- **server-on-rust** · the Rust server on main, switched off (#6053)
+
+### Correzioni
+- **mobile** · the on-screen keyboard never covers the field you type in (#6029)
+
+### Sotto il cofano
+- ⌘K: no focus ring around its only field (#6026)
+- eleven approved changes land together, after the Rust server (#6066)
+- claude/card-197ed276-ee42 (card 197ed276) (#6068)
+- claude/card-5d46ee3e-f8c4-9uia4g (card 5d46ee3e) (#6069)
+
+## 2.5.175 — 2026-12-27
+
+### Novità
+- **billing** · the subscription checkout asks for the person's signature (#5934)
+
+### Correzioni
+- **phone** · pages, clips and files show on a phone (#5902)
+- **self-check** · a card with no project opens no investigation (#5986)
+
+### Sotto il cofano
+- claude/card-f6440271-cf51-0v0awz (card f6440271) (#5866)
+- claude/card-15f3ab16-be6f-nykiip (card 15f3ab16) (#5971)
+- claude/card-4f833076-f92f-td3mb8 (card 4f833076) (#5970)
+- The runner basins test has the time a loaded node takes (#6033)
+- claude/card-e502d020-9b73-bh1rzc (card e502d020) (#5977)
+- claude/card-14f002bf-1716-y74t3d (card 14f002bf) (#5991)
+- plan helper-declared tests under their spec, re-run a job whose checkout expired (#5992)
+- claude/card-bae48f14-20b4-9shtch (card bae48f14) (#5993)
+- ten approved cards land together (#6052)
+
+## 2.5.174 — 2026-12-27
 
 ### Correzioni
 - **ci** · two pull requests no longer meet on the lists every branch appends to (#5822)
+- **gates** · a file grown past its baseline ceiling is red in its own PR (#5750)
+- **sub-agents** · a message to a child of a paused project is held, whoever sends it (#5921)
 
 ### Sotto il cofano
 - claude/card-15c7d14a-d620-utspzv (card 15c7d14a) (#5825)
 - claude/card-437c6c43-8ee7-t2jhrv (card 437c6c43) (#5775)
 - New tab: the page sits in the middle of its pane (#5891)
+- claude/card-5d84f320-820f-wwcibu (card 5d84f320) (#5870)
+- Node disk guard: stray cargo targets, smaller dev builds on the Topics node (#5792)
+- claude/card-ddaafea1-0178-03wk0p (card ddaafea1) (#5845)
+- Bloat baseline: record the eight files main had already grown past their ceiling (#5966)
+- claude/card-0cda81ee-5731 (card 0cda81ee) (#5947)
+- claude/card-cfab9c97-f176-h9lm1b (card cfab9c97) (#5949)
+- an agent launched while answering any wake is followed for the chat (#5857)
 
 ## 2.5.173 — 2026-12-26
 

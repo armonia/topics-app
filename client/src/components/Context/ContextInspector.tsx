@@ -19,6 +19,7 @@ import { SessionEnvironmentPanel } from './SessionEnvironmentPanel';
 import { Button } from '../../ui/primitives/Button';
 import { useToast } from '../Shared/Toast';
 import { Spinner } from '../Shared/Spinner';
+import { ConsumptionTree } from '../Processes/ConsumptionTree';
 import { errMessage } from '../../lib/errMessage';
 
 /**
@@ -173,6 +174,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       source={source}
       onToggle={source !== emptyPrompt && canSwitch(source) ? handleToggleSource : undefined}
       edit={editorOf(source)}
+      draftKey={`context:${topic.id}:${source.id}`}
       emptyText={source === emptyPrompt ? tr('system.harness.noPrompt') : undefined}
     />
   );
@@ -235,6 +237,8 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
 
       {/* Sources list */}
       <div className="flex-1 overflow-y-auto">
+        {/* What this chat weighs on the machine now: its branch of the Processes view's tree. */}
+        {topic.sessionKey && <div className="p-3 empty:hidden"><ConsumptionTree key={topic.sessionKey} session={topic.sessionKey} /></div>}
         {loading && sources.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <Spinner size="md" />
