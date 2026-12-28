@@ -7,8 +7,6 @@ license = "MIT"
 description = "Usage, ceilings and scheduled jobs of the Topics server."
 
 [dependencies]
-axum = { version = "0.8", default-features = false }
-base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"
 getrandom = "0.3"
