@@ -18,6 +18,8 @@ use topics_server_fleet::machine::local::{HealthRound, ProbeDeps};
 use topics_server_fleet::machine::providers::Providers;
 use topics_server_fleet::nodes::client::{ClientOptions, NodeClient};
 use topics_server_fleet::nodes::disk_entries::{Places, SystemTools, SPACE_ENTRIES};
+use topics_server_fleet::nodes::disk_map::peers::DiskPeers;
+use topics_server_fleet::nodes::disk_map::service::DiskMapService;
 use topics_server_fleet::nodes::disk_service::DiskSpaceService;
 use topics_server_fleet::nodes::heartbeat::NodeProbe;
 use topics_server_fleet::nodes::transport::HttpTransport;
@@ -36,7 +38,7 @@ use super::ports::{self, NodeLink};
 use crate::App;
 
 pub type Client = NodeClient<HttpTransport, NodeLink>;
-pub type DiskSpace = DiskSpaceService<SystemTools<Processes>, Processes, ports::Disk>;
+pub type DiskSpace = DiskSpaceService<SystemTools<Processes>, super::disk_map::Weigher, ports::Disk>;
 
 /// The client keeps a claim and a token only here, never on the wire.
 #[derive(Clone)]
@@ -72,6 +74,9 @@ pub struct Machines {
     pub health: Arc<MachineHealth>,
     pub providers: Arc<Providers<HttpTransport>>,
     pub disk: Arc<DiskSpace>,
+    /// The map of each disk of this machine, and the last one each node sent.
+    pub disk_map: Arc<DiskMapService>,
+    pub disk_peers: Arc<DiskPeers<HttpTransport>>,
     pub switch: Option<Switch>,
     pub revocations: Arc<Running>,
     pairings: Mutex<HashMap<String, Pairing>>,
@@ -222,9 +227,11 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         SPACE_ENTRIES.to_vec(),
         places,
         SystemTools { runner: Processes, home: dirs::home() },
-        Processes,
+        super::disk_map::Weigher { runner: super::disk_map::runner(), app_data_dir: app_data_dir.clone() },
         ports::Disk { db: db.clone(), app_data_dir: app_data_dir.clone(), role: role.clone() },
     ));
+    let disk_map = super::disk_map::service(app, app_data_dir.clone());
+    let disk_peers = super::disk_map::peers(db.clone(), state_dir.clone(), app_data_dir.clone(), transport.clone());
     let switch = Switch::new(Arc::new(ports::InstanceList)).map_err(|e| eprintln!("[primary] the switch is not available: {e}")).ok();
     let providers = Arc::new(Providers::new(state_dir.clone(), transport.clone()));
     let machines = Machines {
@@ -248,6 +255,8 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         health,
         providers,
         disk,
+        disk_map,
+        disk_peers,
         switch,
         revocations: Arc::default(),
         pairings: Mutex::default(),

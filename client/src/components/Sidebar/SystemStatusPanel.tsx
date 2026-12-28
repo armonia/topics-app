@@ -6,6 +6,7 @@
  * restarts anything: two views of the same machine, one with a restart button
  * the other lacks, was the mess this panel used to be.
  */
+import { ageText } from '../../../../shared/duration';
 import { useState, useEffect } from 'react';
 import { Gauge, Layers, MessageSquare, RefreshCw } from 'lucide-react';
 import { useSystemStatus } from '../../hooks/useSystemStatus';
@@ -181,11 +182,7 @@ function StatusRow({ icon, label, value, detail, color }: StatusRowProps) {
   );
 }
 
-function formatAgo(ms: number): string {
-  const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (seconds < 3) return 'ora';
-  if (seconds < 60) return `${seconds}s fa`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m fa`;
-  return `${Math.floor(minutes / 60)}h fa`;
+function formatAgo(at: number): string {
+  const age = Date.now() - at;
+  return age < 60_000 ? ageText(age, 'it') : `${ageText(age, 'it')} fa`;
 }

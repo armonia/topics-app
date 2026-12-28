@@ -8,23 +8,30 @@
 //! tracker) or calls a model is not claimed.
 
 pub mod channels;
+pub mod column;
 pub mod edit;
 pub mod env;
+pub mod feed;
 pub mod fsx;
 pub mod health;
 pub mod js;
+pub mod links;
+pub mod live;
 pub mod registry;
 pub mod settings;
 pub mod slice;
 pub mod stale;
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::response::Response;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use topics_server_core::Reply;
+
+pub use topics_server_core::open_channels_db;
 
 pub use env::Env;
 
@@ -42,7 +49,12 @@ pub struct Request<'a> {
     pub guest: bool,
     pub user_agent: Option<&'a str>,
     pub body: &'a [u8],
+    /// The projects' channels as the asker sees them ([`links::for_request`]).
+    pub links: &'a [links::Link],
 }
+
+/// The key a reading was taken under, and the reading.
+type FactsRead = (String, Option<HashMap<String, feed::Facts>>);
 
 struct Cached {
     at: Instant,
@@ -52,10 +64,13 @@ struct Cached {
 /// The routes and what they remember between calls, one per server.
 pub struct Routes {
     env: Env,
-    titles: Mutex<Option<Cached>>,
+    /// The signature of the file they were read under, and the names.
+    titles: Mutex<Option<(String, Cached)>>,
     places: Mutex<Option<Cached>>,
     activity: Mutex<Option<Cached>>,
     health: Mutex<Option<Cached>>,
+    /// Every window asks at the same moment, when a channel moves: one reading answers them all.
+    facts: Mutex<Option<FactsRead>>,
     /// `engine.json` has one writer, and it writes one change at a time.
     creating: Mutex<()>,
 }
@@ -79,7 +94,7 @@ fn body_json(body: &[u8]) -> Option<Value> {
 
 impl Routes {
     pub fn new(env: Env) -> Self {
-        Self { env, titles: Mutex::default(), places: Mutex::default(), activity: Mutex::default(), health: Mutex::default(), creating: Mutex::default() }
+        Self { env, titles: Mutex::default(), places: Mutex::default(), activity: Mutex::default(), health: Mutex::default(), facts: Mutex::default(), creating: Mutex::default() }
     }
 
     /// The bridge's database, read only. The inner `None`: there is none.
@@ -87,7 +102,7 @@ impl Routes {
         if !self.env.channels_db.exists() {
             return Some(None);
         }
-        Connection::open_with_flags(&self.env.channels_db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok().map(Some)
+        open_channels_db(&self.env.channels_db).ok().map(Some)
     }
 
     fn read_db(&self, empty: Value, read: impl FnOnce(&Connection) -> Value) -> Option<Value> {
@@ -127,12 +142,12 @@ impl Routes {
             }
             ("GET", "/api/providers/endpoints") => ok(json!({ "endpoints": settings::endpoints(env) })),
             ("GET", "/api/agent-channels") => {
-                let titles = remembered(&self.titles, || self.read_db(json!({}), channels::titles))?;
-                ok(json!({ "titles": titles }))
+                ok(json!({ "titles": self.titles_now(&[])? }))
             }
+            ("GET", "/api/agent-channels/column") => ok(self.column(request.links)?),
+            ("GET", "/api/agent-channels/conversation") => self.conversation(request.links, param("chat").unwrap_or("")),
             ("GET", "/api/agent-channels/places") => {
-                let places = remembered(&self.places, || self.read_db(json!({}), channels::places))?;
-                ok(json!({ "places": places }))
+                ok(json!({ "places": self.places_now()? }))
             }
             ("GET", "/api/agent-channels/activity") => {
                 let both = remembered(&self.activity, || {
@@ -166,10 +181,7 @@ impl Routes {
                 if !env.channels_home.join("config.json").exists() {
                     return ok(json!({ "agents": [], "issues": [], "health": null }));
                 }
-                let health = remembered(&self.health, || {
-                    let health = health::check();
-                    Some(json!({ "ok": health.ok, "text": health.text }))
-                })?;
+                let health = self.health_now();
                 let mut registry = registry::read(env)?;
                 registry["health"] = health;
                 ok(registry)

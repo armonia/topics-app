@@ -16,7 +16,6 @@ import { test, expect } from "./fixtures/browser-v2.fixture";
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { projectIdForPath } from "../../shared/board";
-import { goToApp } from "./helpers";
 import {
   createTopic,
   deleteTopic,
@@ -29,7 +28,9 @@ import {
   deleteAllTerminalSessions,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { fixtureSnapshot, pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
+import { goToApp } from "./helpers";
+import { pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
+import { openNewTabPane, type NewTabMocks, type Sites } from "./helpers/newtab-open";
 import { hermetic } from "./fixtures/hermetic";
 
 // Hermetic boundary: this file starts from the globalSetup baseline, not from
@@ -88,48 +89,7 @@ test.describe("newtab-arc", () => {
     await seedProjectPane(request, tmpDir);
   });
 
-  /**
-   * Mocks, history, project open, new-tab visible — scoped to the empty pane.
-   * Every navigate the pane issues is captured on BOTH channels it can take:
-   * the mocked WS records `nav` messages, and the interact route below (last
-   * registered, so it wins over the fixture's broader mock with the same
-   * shape) records the REST fallback. Returns the scope plus the recording.
-   */
-  async function openNewTab(
-    page: Page,
-    mocks: { mockBrowserWs: () => Promise<void>; mockBrowserContexts: (c: never[]) => Promise<void>; mockRemoteBrowserPane: () => Promise<void> },
-  ) {
-    await mocks.mockBrowserWs();
-    await mocks.mockBrowserContexts([]);
-    await mocks.mockRemoteBrowserPane();
-    const restNavigates: { action?: unknown; url?: unknown }[] = [];
-    await page.route("**/api/browsers/*/interact", async (route) => {
-      try {
-        restNavigates.push(route.request().postDataJSON() as { action?: unknown; url?: unknown });
-      } catch {
-        /* a body that is not JSON is not a navigation either */
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true }),
-      });
-    });
-    const history = fixtureSnapshot();
-    await page.addInitScript(({ sites, pages }) => {
-      localStorage.setItem("topics:browser-sites:v1", JSON.stringify(sites));
-      localStorage.setItem("topics:browser-pages:v1", JSON.stringify(pages));
-    }, history);
-    await goToApp(page);
-    // The project is a top-level tab once seeded: open it there, not through
-    // the sidebar, whose section toggle has no language-free handle.
-    const projectPaneId = `project:${encodeURIComponent(tmpDir)}`;
-    await page.locator(`[data-pane-id="${projectPaneId}"]`).click({ timeout: 15_000 });
-    await page.getByTestId("project-window").locator(`[data-testid^="pane-tab-"][data-pane-id="${EMPTY_INNER_ID}"]`).click({ timeout: 15_000 });
-    const scope = page.locator(`[data-browser-pane="${EMPTY_CONTEXT}"]`);
-    await expect(scope.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
-    return { scope, restNavigates };
-  }
+  const openNewTab = (page: Page, mocks: NewTabMocks, sites?: Sites) => openNewTabPane(page, mocks, tmpDir, EMPTY_CONTEXT, sites);
 
   const row = (scope: Locator, kind: string, value?: string) =>
     scope.locator(`[data-testid="new-tab-row"][data-kind="${kind}"]${value ? `[data-value="${value}"]` : ""}`);
@@ -338,7 +298,8 @@ test.describe("newtab-arc", () => {
     ] } }));
     const { scope } = await openNewTab(page, browserProcessPageV2);
     const boxes = scope.getByTestId("new-tab-create").locator('[role="option"]');
-    await expect(boxes).toHaveCount(9);
+    await expect(boxes).toHaveCount(6);
+    await expect(scope.getByTestId("new-tab-goto").locator('[role="option"]'), "the pages of the project stand apart, none is lost").toHaveCount(3);
     await scope.getByTestId("new-tab-create-agent").click();
     await expect(page.getByTestId("new-tab-agent-menu").getByRole("menuitem")).toHaveText(["Codex", "Claude Code"]);
     await page.keyboard.press("Escape");
@@ -523,18 +484,13 @@ test.describe("newtab-arc", () => {
 
   test("NEWTAB-ARC-01i: the boxes leave no hole and no site name is cut", async ({ page, browserProcessPageV2 }) => {
     test.slow(); test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
-    await openNewTab(page, browserProcessPageV2);
-    await page.evaluate(() => {
-      const now = Date.now();
-      const hosts = ["calendar.google.com", "analytics.google.com", "docs.arc.test", "a-rather-long-subdomain.example.org"];
-      localStorage.setItem("topics:browser-sites:v1", JSON.stringify(hosts.map((host, i) => ({ host, url: `https://${host}/`, title: host, favicon: "", visits: 9 - i, lastVisit: now }))));
-    });
-    await page.reload();
-    const scope = page.locator(`[data-browser-pane="${EMPTY_CONTEXT}"]`);
+    // Given to the page before it loads: written after, a reload put the short names of the fixture back.
+    const hosts = ["calendar.google.com", "a-rather-long-subdomain.example.org", "analytics.google.com", "docs.arc.test"];
+    const { scope } = await openNewTab(page, browserProcessPageV2, hosts.map((host, i) => ({ host, url: `https://${host}/`, title: host, favicon: "", visits: 9 - i, lastVisit: Date.now() })));
     for (const width of [1440, 1024]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(scope.getByTestId("new-tab-site").first()).toBeVisible({ timeout: 15_000 });
-      const cut = await scope.getByTestId("new-tab-site").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 1)).map((el) => el.textContent));
+      await expect(scope.getByTestId("new-tab-site").nth(1)).toContainText(hosts[1], { timeout: 15_000 });
+      const cut = await scope.getByTestId("new-tab-site").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || [...el.querySelectorAll("span:not(.sr-only)")].some((s) => s.scrollWidth > s.clientWidth + 1)).map((el) => el.textContent));
       expect(cut, `names cut at ${width}`).toEqual([]);
       const hole = await scope.getByTestId("new-tab-create").locator(".grid").evaluate((grid) => {
         const last = grid.lastElementChild!.getBoundingClientRect();

@@ -24,7 +24,7 @@ binary=$app/Contents/MacOS/topics-admin
 plist=/Library/LaunchDaemons/app.topics.admin.plist
 
 install -d -o root -g wheel -m 0755 "$app/Contents/MacOS" "$app/Contents/Resources" /usr/local/libexec
-xcrun swiftc -O -parse-as-library "$here/request.swift" "$here/caller.swift" "$here/topics-admin.swift" -o "$binary"
+xcrun swiftc -O -parse-as-library "$here/request.swift" "$here/passkey.swift" "$here/caller.swift" "$here/topics-admin.swift" -o "$binary"
 printf '%s\n' "$requirement" > "$app/Contents/Resources/server.requirement"
 [ $# -gt 1 ] && install -o root -g wheel -m 0644 "$2" "$app/Contents/Resources/Topics.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'

@@ -10,6 +10,7 @@ pub mod keys;
 pub mod launch;
 pub mod nav;
 pub mod page;
+pub mod remote_pc;
 pub mod service;
 pub mod sidecar;
 pub mod slice;

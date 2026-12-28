@@ -13,11 +13,18 @@
  * buys exactly one marked `user` row through this very route, the next turn's
  * payload says `stop_hook_active`, and the fourth request in a row is ignored.
  * @covers HOOKS-04
+ *
+ * And the wait a report declares (OPENQ-14): pinned by the route at the end of
+ * the turn, or handed back to the agent once when it cannot be read.
+ * @covers OPENQ-14
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
 import { setGoal } from "../services/goals";
+import { listOpenQuestions } from "../services/open-questions";
+import { PIN_YOUR_QUESTION } from "../services/declared-wait";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import type { LifecycleHookPayload, HookOutcome } from "../services/lifecycle-hooks";
@@ -32,7 +39,7 @@ const WS = testTmpDir("chat-turn-end-hook-ws");
 interface Harness {
   frames: Array<Record<string, unknown>>;
   seen: Array<[string, LifecycleHookPayload]>;
-  startTurn: (sessionKey: string) => Promise<StreamHandler>;
+  startTurn: (sessionKey: string, icon?: string) => Promise<StreamHandler>;
   assistantRows: (sessionKey: string) => Array<{ content: string; partial: boolean }>;
   userRows: (sessionKey: string) => Array<{ content: string; blocks?: ContentBlock[] }>;
   /** The StreamHandler of the latest turn the route started (a continuation's too). */
@@ -84,7 +91,7 @@ async function harness(opts: { providerName: string; answer: () => Promise<HookO
   const post = async (sessionKey: string, content: string, extra: Record<string, unknown> = {}) => {
     const before = captured;
     const url = new URL("http://topics.test/api/chat");
-    const resp = await chatRouter(new Request(url.toString(), {
+    const resp = await chatRouter(chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),
@@ -95,17 +102,17 @@ async function harness(opts: { providerName: string; answer: () => Promise<HookO
     return captured;
   };
 
-  const startTurn = async (sessionKey: string): Promise<StreamHandler> => {
+  const startTurn = async (sessionKey: string, icon = "MessageSquare"): Promise<StreamHandler> => {
     const topic: Topic = {
       id: `t-${sessionKey}`, name: "hook", slug: "hook", parentId: null, links: [],
-      sessionKey, color: "#5865f2", icon: "MessageSquare",
+      sessionKey, color: "#5865f2", icon,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       archived: false, provider: opts.providerName,
     } as Topic;
     ctx.saveSingleTopic(topic);
     captured = undefined;
     const url = new URL("http://topics.test/api/chat");
-    const req = new Request(url.toString(), {
+    const req = chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "hello" }] }),
@@ -382,12 +389,54 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     const hookTurn = await nextTurn(h, t0);
     hookTurn!.onError("upstream connection reset");
     await settle();
-    // The client's Retry: the text alone, no marks on the body.
-    await h.post(sk, "run the retrospective");
+    // The client's Retry: the text, and that it is a repeat.
+    await h.post(sk, "run the retrospective", { retry: true });
     await settle();
     const copies = h.userRows(sk).filter((u) => u.content === "run the retrospective");
     expect(copies.length).toBe(2);
     // Still drawn as the hook's line; `byPerson` says the Retry opened the person's turn (SUBAGENT-34).
     expect(copies.map((u) => u.blocks)).toEqual([[{ kind: "hook-nudge", attempt: 1 }], [{ kind: "hook-nudge", attempt: 1, byPerson: true }]]);
+  });
+});
+
+describe("the wait a report declares (OPENQ-14)", () => {
+  const DECISION = "All green.\n\nNext move (fix, to decide): do I fix the 15 tests? (recommended: yes)";
+  const end = async (handler: StreamHandler, text: string) => {
+    handler.onTextDelta(text, text);
+    handler.onDone({ result: text, turnEnd: { end: "end_turn" } });
+    await settle();
+  };
+
+  test("a decision line is pinned and announced, and the agent is not asked again", async () => {
+    const h = await harness({ providerName: "topics", answer: async () => ({ ok: true }) });
+    const sk = "topic:declared-line";
+    await end(await h.startTurn(sk), DECISION);
+    expect(listOpenQuestions(h.ctx.db, `t-${sk}`)).toMatchObject([{ question: "do I fix the 15 tests?", options: [{ label: "Yes", recommended: true }, { label: "No" }] }]);
+    expect(h.frames.filter((f) => f.type === "open-questions:updated")).toHaveLength(1);
+    expect(h.userRows(sk)).toHaveLength(1);
+  });
+
+  test("a wait with no readable question buys one marked turn, not a second", async () => {
+    const h = await harness({ providerName: "topics", answer: async () => ({ ok: true }) });
+    const sk = "topic:declared-vague";
+    const first = await h.startTurn(sk);
+    await end(first, "I am waiting for your answer.");
+    for (let i = 0; i < 40 && h.latest() === first; i++) await Bun.sleep(50);
+    expect(h.userRows(sk).map((r) => r.content)).toEqual(["hello", PIN_YOUR_QUESTION]);
+    expect(h.userRows(sk)[1]!.blocks?.some((b) => b.kind === "hook-nudge")).toBe(true);
+    await end(h.latest()!, "I am waiting for your answer.");
+    expect(h.userRows(sk)).toHaveLength(2);
+  });
+
+  test("a channel chat and a turn the board drives are left alone", async () => {
+    const h = await harness({ providerName: "topics", answer: async () => ({ ok: true }) });
+    const channel = "topic:declared-channel";
+    await end(await h.startTurn(channel, "Discord"), DECISION);
+    expect(listOpenQuestions(h.ctx.db, `t-${channel}`)).toEqual([]);
+
+    const card = "topic:declared-card";
+    await end(await h.startTurn(card), "done");
+    await end((await h.post(card, "go", { dispatched: true }))!, DECISION);
+    expect(listOpenQuestions(h.ctx.db, `t-${card}`)).toEqual([]);
   });
 });

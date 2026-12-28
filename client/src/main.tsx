@@ -19,6 +19,7 @@ import { isInternalDrag } from './lib/dndTypes';
 import { installPaneDragFlag } from './lib/paneDragFlag';
 import { installUserGestureClock } from './lib/userGesture';
 import { installHoverQuiet } from './lib/hoverQuiet';
+import { installOnScreenKeyboard } from './lib/onScreenKeyboard';
 import { browserContextMenuHost, installContextMenuSupport } from './lib/contextMenuOrigin';
 import { SessionRoot } from './components/Share/SessionRoot';
 import { warmGuestView } from './components/Share/guestViewLazy';
@@ -28,6 +29,7 @@ import { standaloneViewId } from './components/Views/viewRoute';
 import { loadScreenMachine } from './lib/loadScreen';
 import { askDesktopApp, desktopHandoffPath } from './lib/desktopHandoff';
 import { isTauri } from './lib/shell';
+import { watchStatusBar } from './lib/statusBarInset';
 
 // Shim di rete: sotto Tauri riscrive le fetch relative verso l'origine del data
 // server. Deve girare prima di ogni fetch di bootstrap. Su web non si installa —
@@ -50,6 +52,8 @@ const container = document.getElementById('root')
 if (!container) {
   throw new Error('Root element not found')
 }
+// Before the first frame: the column's header starts where this says.
+watchStatusBar();
 
 // Prevent browser default file drop behavior (navigating to file:// URL).
 // Individual drop zones (e.g. FileExplorer) call e.preventDefault() themselves and
@@ -85,6 +89,11 @@ installUserGestureClock();
 // click just closed and while the pointer is outside the window. See
 // `lib/hoverQuiet`.
 installHoverQuiet();
+
+// How much of the page the on-screen keyboard leaves in view, for every surface
+// that reaches the bottom of the screen. Before the first render, so its
+// variables are written before any other listener reads a box.
+installOnScreenKeyboard();
 
 // Right-click: the element a menu came from (its focus goes back there on
 // close) and Shift+F10 / the ContextMenu key opening the same menu. No global

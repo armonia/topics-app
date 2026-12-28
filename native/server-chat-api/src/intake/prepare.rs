@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 
+use super::own_words::is_repeat;
 use super::{js, obj, sse_answer, Answer, ChatRequest, TurnScope};
 use crate::ports::IntakePort;
 
@@ -34,8 +35,10 @@ pub fn prepare_turn_messages(port: &impl IntakePort, req: &ChatRequest, turn: &m
                 ("subagentResultsShown", field("subagentResultsShown")),
                 ("cardOutcome", field("cardOutcome")),
                 ("scheduledJob", field("scheduledJob")),
-                ("fromAgent", Some(turn.sent_by_agent.into())),
-                ("repeats", Some(port.repeated_row_marks(&key, &content))),
+                ("route", turn.sender.get("route").cloned()),
+                ("byPerson", turn.sender.get("byPerson").cloned()),
+                ("cards", turn.sender.get("cards").cloned()),
+                ("repeats", is_repeat(&body, turn.resume_attempt).then(|| port.repeated_row_marks(&key, &content))),
                 // A resend that spent no attempt (`ripresa: 0`) is still the machine's.
                 ("resumed", Some((turn.resume_attempt > 0 || body["resendOf"].is_string()).into())),
             ]));

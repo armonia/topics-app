@@ -11,8 +11,10 @@ import { setCloudPaceHold, setCloudRefusalHold, setNodeWaking } from "./dispatch
 import type { CloudRepoRefusal } from "./task-dispatcher-types";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
-import { createSentLedger, effectiveRequires, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
-import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
+import { createSentLedger, effectiveRequires, requiresWithoutPictures, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { picturelessRounds } from "./cloud-visual-proof";
+import { isPersonWord } from "./red-bounce";
+import { capabilityWaitReason, describeMissing, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -83,6 +85,9 @@ export function createOverflow(ctx: DispatcherCtx) {
    * to their machine and stay. `true` = the card moved.
    */
   const boundNoted = new Set<string>();
+  function owesPictureRound(taskId: string): boolean {
+    try { return picturelessRounds(deps.svc.get(taskId)?.comments ?? [], isPersonWord) === 1; } catch { return false; }
+  }
   function safePaced(t: Task): boolean {
     try { return deps.cloudPaced?.(t) ?? false; } catch { return false; }
   }
@@ -102,7 +107,9 @@ export function createOverflow(ctx: DispatcherCtx) {
     const blockedFor = (id: string) => nodeBlocked(id) || publishBlocks.isBlocked(id, t.projectId, now);
     const mute = machineMute(pinned, now);
     // MACHINE-20: a card pinned before it declared what it needs must leave a machine that lacks it.
-    const lacksRequires = !machineFitsRequires(pinned, effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview }));
+    // A cloud card sent back for its pictures gets one more round there, to read why (`cloud-visual-proof.ts`).
+    const needs = pinned.kind === "cloud" && owesPictureRound(t.id) ? requiresWithoutPictures : effectiveRequires;
+    const lacksRequires = !machineFitsRequires(pinned, needs({ ...t, description: t.description ?? t.descriptionPreview }));
     if (!(machineForbidden(pinned, blockedFor) || machineLacksModel(pinned, wantedModel) || lacksRequires || mute)) return false;
     // A mute machine keeps the cards that are bound to it, and the thread says why (once per card).
     if (mute && !machineForbidden(pinned, blockedFor) && !machineLacksModel(pinned, wantedModel) && !lacksRequires) {
@@ -359,6 +366,13 @@ export function createOverflow(ctx: DispatcherCtx) {
     return t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
   }
   /**
+   * Whether a machine has what the card needs. `bridged` = the Mac bridge covers
+   * the card, picture included: the cloud then needs no browser of its own declared.
+   */
+  function fitsCard(m: OverflowMachine, card: Parameters<typeof effectiveRequires>[0], bridged: boolean): boolean {
+    return machineFitsRequires(m, bridged && m.kind === "cloud" ? requiresWithoutPictures(card) : effectiveRequires(card));
+  }
+  /**
    * MACHINE-72: whether a machine outside `skip` has a seat this card could use,
    * with the filters the placement applies (Mac bridge, requires, model, predicted
    * weight). The steal of a queued card and the node poll both ask it, so a card is
@@ -368,13 +382,15 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!deps.overflowMachines) return false;
     let localId: string | null = null;
     try { localId = deps.node?.localMachineId?.() ?? null; } catch { return false; }
-    const cloudOnly = needsMacBridge({ text: t.text, description: t.description ?? t.descriptionPreview, requires: t.requires }, repoOf(t));
+    const card = { ...t, description: t.description ?? t.descriptionPreview ?? null };
+    const cloudOnly = needsMacBridge(card, repoOf(t));
+    const bridged = cloudOnly && !!macBridgeFor(t)?.covers(card);
     const wantedModel = wantedModelOf(t, settings);
     const cardMb = predictedMbOf(t, settings);
     let candidates: OverflowMachine[] = [];
     try { candidates = deps.overflowMachines().map(withSent); } catch { return false; }
     return candidates.some((m) => m.id !== localId && !skip.includes(m.id) && m.online
-      && (!cloudOnly || m.kind === "cloud") && machineFitsRequires(m, effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null })) && !machineLacksModel(m, wantedModel)
+      && (!cloudOnly || m.kind === "cloud") && fitsCard(m, card, bridged) && !machineLacksModel(m, wantedModel)
       && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
   }
   /**
@@ -396,6 +412,21 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!localId || skip.includes(localId)) return false;
     if (!deps.localCapabilities) return requires.length === 0;
     try { return missingCapabilities(deps.localCapabilities(), requires).length === 0; } catch { return false; }
+  }
+  /**
+   * Is there a machine outside `skip` that can take this card AND photograph it: an online node with all it
+   * needs, or this machine, whose own browser takes the review shots whether or not it declares one.
+   */
+  function pictureMachineExists(t: Task, skip: readonly string[]): boolean {
+    const card = { ...t, description: t.description ?? t.descriptionPreview ?? null };
+    let localId: string | null = null;
+    let nodes: OverflowMachine[] = [];
+    try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
+    try { nodes = deps.overflowMachines?.().filter((m) => m.id !== localId) ?? []; } catch { return true; }
+    if (nodes.some((m) => m.kind === "node" && m.online && !skip.includes(m.id) && fitsCard(m, card, false))) return true;
+    const needs = requiresWithoutPictures(card) ?? [];
+    if (!deps.localCapabilities) return needs.length === 0;
+    try { return missingCapabilities(deps.localCapabilities(), needs).length === 0; } catch { return false; }
   }
   /**
    * MACHINE-72, work stealing: a Todo card the overflow placed on a machine
@@ -470,7 +501,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
     // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
     const cloudOnly = needsMacBridge(card, repo);
-    try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, effectiveRequires({ ...t, description: card.description ?? null })) && (byMachine.get(m.id) ?? 0) < OVERFLOW_MAX_PER_ROUND); } catch (err) { log("overflow: machine list failed", err); return false; }
+    try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && fitsCard(m, card, cloudOnly) && (byMachine.get(m.id) ?? 0) < OVERFLOW_MAX_PER_ROUND); } catch (err) { log("overflow: machine list failed", err); return false; }
     const { cloudCredit, cloudFirst } = cloudVerdict();
     const wantedModel = wantedModelOf(t, settings);
     // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
@@ -614,16 +645,28 @@ export function createOverflow(ctx: DispatcherCtx) {
     try { return missingCapabilities(deps.localCapabilities(), t.requires); } catch { return []; }
   }
 
-  /** The wait reason of a declared card no free machine can take, naming one that has what it needs. */
+  /**
+   * The wait reason of a declared card no free machine can take, naming one that
+   * has what it needs. When the browser its text adds is what no machine has, the
+   * line says so: «waits for Cloud Claude» held a card 20 hours (27/12/2026).
+   */
   function capabilityWait(t: Task, missing: readonly string[]): string {
-    let holder: string | null = null;
+    const card = { ...t, description: t.description ?? t.descriptionPreview ?? null };
+    let others: OverflowMachine[] = [];
+    let bridged = false;
     try {
       let localId: string | null = null;
       try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
-      holder = deps.overflowMachines?.().find((m) => m.id !== localId && machineFitsRequires(m, t.requires))?.name ?? null;
+      others = deps.overflowMachines?.().filter((m) => m.id !== localId) ?? [];
+      bridged = needsMacBridge(card, repoOf(t)) && !!macBridgeFor(t)?.covers(card);
     } catch { /* no name: the generic reason */ }
-    return capabilityWaitReason(missing, holder);
+    const holder = others.find((m) => fitsCard(m, card, bridged));
+    if (holder) return capabilityWaitReason(missing, holder.name);
+    const pictureless = others.find((m) => machineFitsRequires(m, requiresWithoutPictures(card)));
+    if (!pictureless) return capabilityWaitReason(missing, null);
+    return `serve ${describeMissing(missing)} e un browser, perché il testo o la barra chiede una foto: nessuna macchina ha entrambi` + // allow-italian: text a person reads
+      `. Per sbloccarla: dichiara il browser (TOPICS_DECLARED_TOOLS=browser) su una macchina che ha ${describeMissing(missing)}, oppure togli il requisito`; // allow-italian: text a person reads
   }
 
-  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden, seatForCard, machineFitsElsewhere, stealQueued };
+  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden, seatForCard, machineFitsElsewhere, pictureMachineExists, stealQueued };
 }

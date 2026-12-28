@@ -54,7 +54,7 @@ import type { HostNavAction, NativeDomHost } from '../lib/nativeDomHost';
 import { createPaneDomHost } from '../lib/shell/paneDomHost';
 import { INSTALL_USE_HOOK, LOCAL_USE_COUNT_JS, paneView, parkedView, usedSince, type Size } from '../lib/shell/paneViewport';
 import { browserClientId } from '../lib/browserClientId';
-import { executeNativeBrowserOp } from '../lib/shell/tauriBrowserOps';
+import { executeOnFrontWindow } from '../lib/shell/tauriBrowserOps';
 import { stepZoom, DEFAULT_ZOOM, zoomApplyJs, zoomDrifted } from '../lib/shell/zoomScale';
 import {
   DESCRIBE_ELEMENT_FN,
@@ -1044,7 +1044,13 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
           // browser_open_inner in lib.rs. Fuori da Tauri currentWindowLabel() è null.
           invoke: () => {
             const open = beginNativeViewOpen(id);
-            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: 800, height: 600, isolate: true, windowLabel: currentWindowLabel() ?? 'main' }).then(
+            // Born at the size of its cell: the page lays out once, and the frame
+            // drawn before the first bounds arrive is not a smaller rectangle in
+            // the corner of the pane.
+            const { width, height } = parkedView(pendingRectRef.current, {
+              remote: remoteDimsRef.current, device: deviceDimsRef.current, canZoom: !pageZoomMissing, last: lastRealSizeRef.current,
+            }).rect;
+            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: Math.round(width), height: Math.round(height), isolate: true, windowLabel: currentWindowLabel() ?? 'main' }).then(
               (answer) => { owned = settleNativeViewOpen(open, tauriInvoke); return answer; },
               (e: unknown) => { dropNativeViewOpen(open); throw e; },
             );
@@ -1880,7 +1886,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         try {
           const woke = await setNativeVisible(true);
           if (woke) await new Promise((r) => setTimeout(r, 150));
-          return await executeNativeBrowserOp(id, tool, args, tauriInvoke, nativeViewUrlRef.current);
+          return await executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current);
         } finally {
           agentOpsInFlightRef.current -= 1;
           // Last op out re-hides, unless the pane became genuinely visible or

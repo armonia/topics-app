@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/SendOutcomeLine.tsx",
+    "widths": {
+      "375": "expired-light-375.jpg",
+      "768": "expired-light-768.jpg",
+      "1440": "expired-light-1440.jpg",
+      "3440": "expired-light-3440.jpg"
+    },
+    "reference": "expired-light-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolInputForm.tsx",
+    "widths": {
+      "375": "form-light-375.jpg",
+      "768": "form-light-768.jpg",
+      "1440": "form-light-1440.jpg",
+      "3440": "form-light-3440.jpg"
+    },
+    "reference": "form-light-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
+    "widths": {
+      "375": "not-sent-light-375.jpg",
+      "768": "not-sent-light-768.jpg",
+      "1440": "not-sent-light-1440.jpg",
+      "3440": "not-sent-light-3440.jpg"
+    },
+    "reference": "not-sent-light-1440.jpg"
+  }
+]

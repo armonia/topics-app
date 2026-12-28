@@ -115,6 +115,7 @@ impl Bridge {
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
+        copy(&mut patch, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
         }
@@ -161,6 +162,7 @@ impl Bridge {
         if let Some(by) = blocked_by(args).filter(|b| !b.is_empty()) {
             body.insert("blockedByTaskId".into(), json!(by));
         }
+        copy(&mut body, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         copy(&mut body, args, "requires", "requires", Value::is_array);
         copy(&mut body, args, "bar", "bar", has_words);
         match js::string(args, "auto_merge_intent") {
@@ -296,6 +298,31 @@ impl Bridge {
             js::text(js::field(&res, "waitId")),
             or_value(&res, "expiresAt", "the deadline")
         ))
+    }
+
+    pub(crate) async fn wait_for_local(&self, args: &Value) -> Tool {
+        if args.get("expires_at").is_none() && args.get("expires_in_minutes").is_none() {
+            return fail("wait_for_local: a deadline is required ('expires_at' or 'expires_in_minutes')");
+        }
+        let res = self.call("POST", &self.session_path("/local-waits"), Some(args)).await?;
+        if js::string(&res, "status") == Some("matched") {
+            return Ok(format!("ALREADY there: {}. Nothing to wait for: carry on.", js::text(js::field(&res, "happened"))));
+        }
+        Ok(format!(
+            "Waiting (wait {}, until {}). You will get ONE message in this chat at the outcome or at the deadline, with no model turn in between. End your turn now.",
+            js::text(js::field(&res, "waitId")),
+            or_value(&res, "expiresAt", "the deadline")
+        ))
+    }
+
+    pub(crate) async fn cancel_local_wait(&self, args: &Value) -> Tool {
+        let id = need("cancel_local_wait", "wait_id", args)?;
+        let res = self.call("DELETE", &self.session_path(&format!("/local-waits/{}", js::encode(id))), None).await?;
+        Ok(if js::truthy(js::field(&res, "cancelled")) {
+            format!("Wait {id} cancelled: no wake will follow.")
+        } else {
+            format!("Wait {id} was not open any more (already completed or cancelled).")
+        })
     }
 
     pub(crate) async fn cancel_mail_wait(&self, args: &Value) -> Tool {

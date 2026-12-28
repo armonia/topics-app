@@ -173,6 +173,9 @@ impl UsagePorts for DispatcherHost {
 }
 
 impl KickoffPorts for DispatcherHost {
+    fn card_evidence_dir(&self, task_id: &str) -> String {
+        topics_server_worktrees::api::card_evidence_dir(&topics_server_core::dirs::app_data_dir(), task_id).to_string_lossy().into_owned()
+    }
     fn board_text(&self) -> Value {
         json!({
             "landActionLabel": board::LAND_ACTION_LABEL,

@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { FieldRef, Tone } from '../types';
 import { TONE_CHIP, TONE_TEXT } from '../tone';
 import { FIELD_ICON, FIELD_TONE } from '../icons';
+import { FOCUS_RING } from '../shell/pressable';
 
 /**
  * The chip of the Board cards: 20px tall, 11px text, a 15% fill of its tone.
@@ -31,6 +32,14 @@ export function Chip({ tone = 'neutral', icon: Icon, strong, title, className, c
       {children}
     </span>
   );
+}
+
+/**
+ * A chip that is pressed: a filter of a toolbar, a card named inside another.
+ * Shape and colour are the caller's; the button type and the focus ring are not.
+ */
+export function ChipButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
+  return <button type="button" {...rest} className={clsx(FOCUS_RING, className)} />;
 }
 
 /**

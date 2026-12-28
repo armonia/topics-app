@@ -19,6 +19,8 @@ const UNKNOWN_CURE_AUTHOR: &str = "topics-check";
 /// Fresh shots an "unknown" card gets before it is parked.
 pub const UNKNOWN_RETRY_CAP: i64 = 2;
 const INVESTIGATION_CREATOR: &str = "cron:topics-check";
+/// Waits on purpose or a scarce resource: investigated once, never reopened.
+const RECURRING_WAITS: [&str; 3] = ["resources", "chain-parked", "parent-idle"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Problem {
@@ -52,6 +54,35 @@ pub struct FloorReading<'a> {
     pub mem_floor_native_gb: f64,
 }
 
+/// What the memory window of the dispatcher says, against the floor in force.
+pub struct MemoryReading {
+    pub measurable: bool,
+    /// The lowest reading of the last 2 minutes; `None` while the window fills.
+    pub held_gb: Option<f64>,
+    /// The memory floor of the runtime in force.
+    pub floor_gb: f64,
+    /// What one more agent reserves.
+    pub reservation_gb: f64,
+    pub agents_working: usize,
+}
+
+/// Why a card waiting for memory needs no investigation right now; `None` opens it.
+pub fn memory_silence_reason(r: &MemoryReading) -> Option<String> {
+    if !r.measurable {
+        return None;
+    }
+    let Some(held) = r.held_gb else {
+        return Some("Memoria: nessuna indagine per ora, la finestra di 2 minuti non è ancora piena. Ricontrollo al giro dopo.".into()); // allow-italian: self-check row
+    };
+    let line = r.floor_gb + r.reservation_gb * (1 + r.agents_working) as f64;
+    (held < line).then(|| {
+        format!(
+            "Memoria: nessuna indagine, il minimo degli ultimi 2 minuti è {held:.1} GB, sotto i {line:.1} GB (pavimento, una card in più e {} agenti al lavoro). L'attesa è normale.", // allow-italian: self-check row
+            r.agents_working
+        )
+    })
+}
+
 /// Is a machine floor holding cards right now? The memory floor is the one of
 /// the runtime in force.
 pub fn resource_floor_active(r: &FloorReading) -> bool {
@@ -66,6 +97,8 @@ struct CardState {
     person_pin: bool,
     stay_local: bool,
     waiting_on_someone_else: bool,
+    /// Delivered and waiting for CI: not stuck until the ceiling written on the card has passed.
+    awaits_ci: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,13 +141,15 @@ fn read(db: &Connection, host: &dyn CureHost, task_id: &str) -> Result<Option<Ca
     let Some(task) = host.get(task_id) else { return Ok(None) };
     let found = row(
         db,
-        "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil FROM tasks WHERE id = ?",
+        "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil, review_wait_until AS reviewWait FROM tasks WHERE id = ?",
         params![task_id],
     )?;
     let Some(found) = found.filter(|r| !has(r, "archived")) else { return Ok(None) };
     let person_assignee = task_text(&task, "status") == "in_progress" && text(&task, "assignedTo").is_some_and(|a| !a.is_empty() && !is_agent_assignee(a));
     let expired = text(&found, "stayLocalUntil").filter(|u| !u.is_empty()).and_then(parse_date).is_some_and(|u| u <= host.now());
+    let awaits_ci = task_text(&task, "status") == "in_progress" && text(&found, "reviewWait").and_then(parse_date).is_some_and(|u| u > host.now());
     Ok(Some(CardState {
+        awaits_ci,
         run_open: found.get("open").and_then(Value::as_i64) == Some(1),
         bound: has(&found, "delegated") || text(&found, "cid").is_some_and(|c| c.starts_with("node-run:")),
         person_pin: has(&task, "machineId") && !has(&found, "overflowed"),
@@ -157,7 +192,7 @@ fn unknown_retries(db: &Connection, host: &dyn CureHost, task_id: &str) -> Resul
 /// The cure of one cause; `false` when there is none or it had nothing to do.
 // The notes and reasons below are board text, in the language of the app.
 fn cure(db: &Connection, host: &dyn CureHost, p: &Problem, state: &CardState) -> Result<bool, String> {
-    let CardState { task, run_open, bound, person_pin, stay_local, waiting_on_someone_else } = state;
+    let CardState { task, run_open, bound, person_pin, stay_local, waiting_on_someone_else, awaits_ci: _ } = state;
     let (run_open, bound, person_pin, stay_local, waiting) = (*run_open, *bound, *person_pin, *stay_local, *waiting_on_someone_else);
     let id = task_text(task, "id").to_string();
     let status = task_text(task, "status");
@@ -268,6 +303,17 @@ fn investigate(db: &Connection, host: &dyn CureHost, p: &Problem, inv: &Investig
     if investigated(db, host, p, board)? {
         return Ok("skipped");
     }
+    // A closed investigation of a wait does not start an agent again: the recurrence is written on it.
+    if RECURRING_WAITS.contains(&p.cause.as_str()) {
+        let closed = row(db, "SELECT id FROM tasks WHERE project_id = ? AND fingerprint = ? ORDER BY created_at DESC LIMIT 1", params![board, format!("{INVESTIGATION_KEY}{}", p.key)])?;
+        if let Some(closed) = closed {
+            host.add_comment(json!({
+                "taskId": task_text(&closed, "id"), "author": "topics-check", "kind": "service", "once": true, "replaces": "Ricomparso:", // allow-italian
+                "content": format!("Ricomparso: la card {} è di nuovo ferma per lo stesso motivo. Nessun agente nuovo.", p.task_id), // allow-italian: board comment
+            }))?;
+            return Ok("skipped");
+        }
+    }
     if opened_today(db, board, &day)? >= inv.per_day {
         return Ok("capped");
     }
@@ -367,7 +413,17 @@ impl Cures {
             if cause == "working-idle" || (cause == "resources" && !host.resource_floor_active()) {
                 continue;
             }
+            // The Mac really is short of memory: nothing to fix. One line says so.
+            if let Some(silence) = (cause == "memory").then(|| host.memory_silence()).flatten() {
+                if !reports.iter().any(|r| r.note.as_deref() == Some(silence.as_str())) {
+                    reports.push(CureReport { note: Some(silence), ..report(&raw.key, "skipped") });
+                }
+                continue;
+            }
             let Some(mut state) = read(db, host, &raw.task_id)? else { continue };
+            if state.awaits_ci {
+                continue;
+            }
             if cause == "bounce" && task_text(&state.task, "status") != "todo" {
                 continue;
             }
@@ -409,7 +465,8 @@ impl Cures {
         if p.cause == "hung-node" && machine.is_some_and(|m| host.breaker_is_open(m)) {
             return Ok("skipped");
         }
-        if p.cause == "plan" || p.cause == "attempts" {
+        // Decisions of a person: a spent plan, spent attempts, a card on no project.
+        if p.cause == "plan" || p.cause == "attempts" || p.cause == "no-project" {
             return Ok("skipped");
         }
         let open = match inv.board_id.as_deref().filter(|b| !b.is_empty()) {

@@ -76,6 +76,8 @@ pub struct Upgrade {
     pub expects_native_host: bool,
     /// A page no window is showing.
     pub background: Option<BackgroundKind>,
+    /// The address the viewer's pane said it shows.
+    pub url_hint: Option<String>,
 }
 
 enum Cast {
@@ -270,6 +272,11 @@ impl PaneHub {
         self.broadcast_except(context, message, None);
     }
 
+    /// Is anybody looking at this context.
+    pub fn is_watched(&self, context: &str) -> bool {
+        !self.sockets(context).is_empty()
+    }
+
     fn broadcast_except(&self, context: &str, message: &Value, except: Option<u64>) {
         let sockets = self.sockets(context);
         if sockets.is_empty() {
@@ -353,13 +360,20 @@ impl PaneHub {
             webrtc_peers: Mutex::default(),
         });
         eprintln!("[WS][browser] Open: {} -> ctx {context}", socket.id);
+        // Before anything below creates the context: it decides the engine.
+        if let (Some(url), Some(browser)) = (&socket.info.url_hint, self.browser()) {
+            browser.expect_url(&context, url);
+        }
         hub.run_cast(&socket, cast_rx);
         hub.run_jobs(&socket, job_rx);
-        self.watch_standing(&socket);
         let mut state = lock(&self.state);
         // Arrival order decides the viewport until somebody uses the page.
         state.arbiter.note_connect(&context, &claimant_of(&socket.viewport_socket()));
         lock(&self.clients).entry(context.clone()).or_default().push(socket.clone());
+        if !self.watch_standing(&socket) {
+            drop(state);
+            return Some(socket);
+        }
         // The newcomer is never in its own number: a native pane would flip to
         // shared on its own reflection.
         socket.send(&json!({ "type": "viewers", "count": self.viewer_count_except(&context, Some(socket.n)) }));
@@ -563,6 +577,27 @@ impl PaneHub {
             clients.remove(&socket.info.context);
         }
         empty
+    }
+
+    /// Puts every viewer of a rebuilt context on its new page: a mirror asks for
+    /// a fresh snapshot, a pixel viewer gets its stream again.
+    pub fn reattach_viewers(&self, context: &str) {
+        for socket in self.sockets(context) {
+            if socket.is_native_delegate() {
+                continue;
+            }
+            if socket.is_mirror() {
+                self.enable_chromium_dom(&socket);
+                continue;
+            }
+            let streaming = !socket.cancelled.load(Ordering::SeqCst) && socket.stream_active.load(Ordering::SeqCst) && socket.cast_started.load(Ordering::SeqCst);
+            if let Some(cast) = lock(&socket.cast).as_ref().filter(|_| streaming) {
+                // The old stream died with its page.
+                let _ = cast.send(Cast::Stop);
+                let _ = cast.send(Cast::Start);
+            }
+            socket.send(&json!({ "type": "render_mode", "mode": "video", "restart": true }));
+        }
     }
 
     fn set_dom_emit(&self, context: &str, on: bool) {

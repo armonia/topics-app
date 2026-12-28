@@ -1,0 +1,246 @@
+/**
+ * WHILE COMMANDS RUN, THE CHAT NEVER GOES BACK (CHAT-SCROLL-02).
+ *
+ * Reported on 27/12: "sometimes, while it runs commands, the scroll goes up
+ * and down, bouncing". A command that lasts more than 250 ms opens its body by
+ * itself, swaps its tail for the whole output when it ends, and closes 1.5 s
+ * later (CHAT-TOOL-03). For a reader at the bottom each of those steps moves
+ * the whole transcript: up by the body, then down again, once per command.
+ *
+ * A real turn of the native runtime on a fake model (`fake-anthropic-api.ts`):
+ * thirty real shells of 0 to 1.4 s, silent, chatty and failing, with a line of
+ * text every sixth. Every PAINTED frame (read after the paint, so a correction
+ * made between layout and paint counts as the one frame it is) records the
+ * scroll offset, the top of the prompt and the top of the live row.
+ *
+ * - At the bottom: the offset never goes back and the transcript never comes
+ *   down, not by half a pixel, from the first command to the answer.
+ * - Scrolled up: the row under the reader does not move at all.
+ * - After a short answer: the room the commands left stays while it is under
+ *   the reader's eyes, and is gone, without the view moving, once it is not.
+ *
+ * @covers CHAT-SCROLL-02
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./fixtures/chat.fixture";
+import { hermetic } from "./fixtures/hermetic";
+import { deleteTopic } from "./helpers/api-fixtures";
+import { E2E_HOME } from "./helpers/test-server";
+import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
+import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
+
+hermetic(test);
+// The bodies open and close with their real animation: under reduced motion half of the bounce would not play.
+test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+const COMMANDS = 30;
+/** What an agent runs all day, by length: instant, silent for a while, printing as it goes, printing a lot at the end, failing. */
+const SHAPES = [
+  "git status --short | head -3; echo clean",
+  "sleep 0.9; echo done",
+  "for i in 1 2 3 4 5 6; do echo \"checking file $i of the client\"; sleep 0.15; done",
+  "sleep 0.5; for i in $(seq 1 40); do echo \"src/components/Row$i.tsx: ok\"; done",
+  "sleep 0.4; echo 'error: missing module' >&2; exit 1",
+  "for i in $(seq 1 14); do echo \"test $i passed in 0.0$i s\"; sleep 0.1; done",
+];
+const ROUNDS: FakeRound[] = [
+  ...Array.from({ length: COMMANDS }, (_, i): FakeRound => ({
+    ...(i % 6 === 5 ? { text: `Step ${i + 1} is done, the next one reads what it left.` } : {}),
+    tools: [{ name: "bash", input: { command: SHAPES[i % SHAPES.length]! } }],
+  })),
+  { text: "STEADY-ANSWER every command ran.", holdMs: 4_000 },
+];
+
+const SHORT_ROUNDS: FakeRound[] = [
+  ...SHAPES.slice(1, 4).map((command): FakeRound => ({ tools: [{ name: "bash", input: { command } }] })),
+  { text: "SHORT-ANSWER done.", holdMs: 2_500 },
+];
+
+interface Painted { t: number; top: number; height: number; view: number; prompt: number | null; live: number | null; foot: number; anchor: number | null }
+
+/** Records every painted frame until `stop` is set; the read runs in a task queued from the frame, after its paint. */
+async function startPainted(page: Page, anchor?: "middle"): Promise<void> {
+  await page.evaluate((anchorAt) => {
+    const w = window as unknown as { __painted: Painted[]; __stop: boolean };
+    w.__painted = [];
+    w.__stop = false;
+    const el = document.querySelector<HTMLElement>('[data-testid="chat-message-list"]')!;
+    const channel = new MessageChannel();
+    let row: Element | null = null;
+    if (anchorAt) {
+      const box = el.getBoundingClientRect();
+      row = [...el.querySelectorAll("[data-message-id]")].find((r) => r.getBoundingClientRect().bottom > box.top + box.height / 3) ?? null;
+    }
+    const t0 = performance.now();
+    const topOf = (n: Element | null | undefined) => (n ? n.getBoundingClientRect().top : null);
+    channel.port1.onmessage = () => {
+      const prompts = el.querySelectorAll('[data-message-id][data-role="user"]');
+      w.__painted.push({
+        t: Math.round(performance.now() - t0),
+        top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight,
+        prompt: topOf(prompts[prompts.length - 1]),
+        live: topOf(el.querySelector('[data-testid="message-meta-row"][data-live="true"]')),
+        foot: (el.querySelector('[data-testid="virtuoso-item-list"]')?.nextElementSibling?.lastElementChild as HTMLElement | null)?.offsetHeight ?? 0,
+        anchor: row?.isConnected ? topOf(row) : null,
+      });
+      if (!w.__stop) requestAnimationFrame(() => channel.port2.postMessage(0));
+    };
+    requestAnimationFrame(() => channel.port2.postMessage(0));
+  }, anchor);
+}
+
+/** Until the frames recorded so far cover `ms` of painting. */
+const paintedFor = (page: Page, ms: number) =>
+  page.waitForFunction((span) => ((window as unknown as { __painted: Painted[] }).__painted.at(-1)?.t ?? 0) >= span, ms);
+
+async function stopPainted(page: Page): Promise<Painted[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __painted: Painted[]; __stop: boolean };
+    w.__stop = true;
+    return w.__painted;
+  });
+}
+
+/**
+ * The steps of a series that go the wrong way, with where and by how much. One whole pixel is not a step: WebKit rounds
+ * `scrollTop` and `scrollHeight` to it, and a last row 0.65 px shorter reads as 1.
+ */
+function backwards(frames: Painted[], of: (f: Painted) => number | null, wrong: 1 | -1, slack = 1) {
+  const steps: Array<{ t: number; px: number }> = [];
+  let prev: number | null = null;
+  for (const f of frames) {
+    const v = of(f);
+    if (v !== null && prev !== null && (v - prev) * wrong > slack) steps.push({ t: f.t, px: Math.round((v - prev) * 10) / 10 });
+    prev = v;
+  }
+  return steps;
+}
+
+const sum = (steps: Array<{ px: number }>) => Math.round(steps.reduce((n, s) => n + Math.abs(s.px), 0));
+
+/** The raw frames, for the before and after numbers of a review. */
+function keep(name: string, frames: Painted[]) {
+  const dir = process.env.STEADY_OUT;
+  if (dir) writeFileSync(join(dir, `${name}.json`), JSON.stringify(frames));
+}
+
+let fake: FakeAnthropic | null = null;
+let undoFake: (() => void) | null = null;
+let workspace = "";
+
+test.describe("the transcript holds still while commands run", () => {
+  test.describe.configure({ timeout: 150_000 });
+
+  test.beforeAll(async () => {
+    fake = await startFakeAnthropic({ steady: ROUNDS, short: SHORT_ROUNDS });
+    undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
+    workspace = mkdtempSync(join(tmpdir(), "chat-steady-"));
+    expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
+  });
+  test.afterAll(async () => {
+    await nativeRuntime({ on: false }).catch(() => {});
+    undoFake?.();
+    await fake?.close();
+    if (workspace) rmSync(workspace, { recursive: true, force: true });
+  });
+
+  for (const size of [{ name: "desktop", width: 1024, height: 760 }, { name: "narrow", width: 430, height: 800 }]) {
+    test(`${COMMANDS} commands at the bottom of a ${size.name} chat: nothing goes back`, async ({ page, request, chatPage }, info) => {
+      await page.setViewportSize(size);
+      const topic = await nativeTopic(request, "Reads the client and runs its checks");
+      await openChat(page, topic.name);
+      await chatPage.sendMessage("SCEN:steady go");
+      await expect(page.getByTestId("chat-streaming-indicator")).toBeVisible({ timeout: 15_000 });
+      // The send itself brings the view down: measured from its first command on.
+      await expect(page.locator('[data-testid^="tool-call-row-"]').last()).toBeVisible({ timeout: 15_000 });
+      await startPainted(page);
+      await expect(page.getByText("STEADY-ANSWER")).toBeVisible({ timeout: 110_000 });
+      const frames = await stopPainted(page);
+      keep(`${info.project.name}-${size.name}`, frames);
+      const scroll = backwards(frames, (f) => f.top, -1);
+      const prompt = backwards(frames, (f) => f.prompt, 1);
+      // The status row follows the output that pushes it, and output can be painted one frame before the pin:
+      // a whole pixel of rounding, or one new row (22 px) for one frame. A command that closes moved it by 100-240 px.
+      // Read from the list's foot, the room under the composer and under a notice standing on it: on a phone a notice
+      // comes up during the first command and the chat makes 69 px of room for it, once, on main too. The row does not move.
+      const live = backwards(frames, (f) => (f.live === null ? null : f.live + f.foot), -1, 24);
+      const gap = Math.max(...frames.map((f) => f.height - f.top - f.view));
+      const report = `STEADY ${info.project.name} ${size.name}: ${frames.length} frames, scroll back ${scroll.length} (${sum(scroll)} px), transcript down ${prompt.length} (${sum(prompt)} px), live row up ${live.length} (${sum(live)} px), furthest from the bottom ${gap.toFixed(1)} px`;
+      console.log(report, JSON.stringify(scroll.slice(0, 12)));
+      // Enough painting to have seen every command, not a speed: a slow runner's WebKit drew 289, 296 and 294 still frames and fell on 300.
+      expect(frames.length, report).toBeGreaterThan(COMMANDS * 5);
+      expect(Math.min(...frames.map((f) => f.foot)), "the list has its foot").toBeGreaterThan(0);
+      expect(scroll, report).toEqual([]);
+      expect(prompt, report).toEqual([]);
+      expect(live, report).toEqual([]);
+      await deleteTopic(request, topic.id).catch(() => {});
+    });
+  }
+
+  test("a short answer: the room above its time goes once nobody sees it", async ({ page, request, chatPage }, info) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    const topic = await nativeTopic(request, "Runs three checks and answers in a line");
+    await openChat(page, topic.name);
+    await chatPage.sendMessage("SCEN:short go");
+    await expect(page.getByText("SHORT-ANSWER")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid="message-meta-row"][data-live="true"]')).toHaveCount(0, { timeout: 30_000 });
+    const list = page.getByTestId("chat-message-list");
+    const room = () => list.evaluate((el) => {
+      const content = [...el.querySelectorAll<HTMLElement>(".message-content")].at(-1)!;
+      return Math.round(content.parentElement!.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom);
+    });
+    const left = await room();
+    await startPainted(page);
+    await paintedFor(page, 1_500); // past the grace of the turn's end
+    const still = await stopPainted(page);
+    const report = `STEADY ${info.project.name} short: ${left} px of room under the answer`;
+    console.log(report);
+    expect(await room(), report).toBe(left);
+    expect(new Set(still.map((f) => f.prompt)).size, report).toBe(1);
+
+    // Up by a view, then the room is below it: gone, with the rows on screen where the wheel left them.
+    await list.hover();
+    await page.mouse.wheel(0, -700);
+    await expect.poll(room, { message: report }).toBeLessThanOrEqual(8);
+    await startPainted(page, "middle");
+    await paintedFor(page, 400);
+    const after = await stopPainted(page);
+    expect(new Set(after.map((f) => f.anchor)).size, report).toBe(1);
+    await deleteTopic(request, topic.id).catch(() => {});
+  });
+
+  test(`${COMMANDS} commands under a reader who scrolled up: the view does not move`, async ({ page, request, chatPage }, info) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    const topic = await nativeTopic(request, "Reads the client while I read above");
+    await openChat(page, topic.name);
+    const sentAt = Date.now();
+    await chatPage.sendMessage("SCEN:steady go");
+    await expect(page.locator('[data-testid^="tool-call-row-"]').last()).toBeVisible({ timeout: 15_000 });
+    const list = page.getByTestId("chat-message-list");
+    await list.hover();
+    await page.mouse.wheel(0, -700);
+    // The wheel has landed when two reads in a row, away from the bottom, are the same.
+    let before = -1;
+    await expect.poll(async () => {
+      const now = await list.evaluate((el) => (el.scrollHeight - el.scrollTop - el.clientHeight > 200 ? el.scrollTop : -1));
+      const still = now >= 0 && now === before;
+      before = now;
+      return still;
+    }, { intervals: [150] }).toBe(true);
+    await startPainted(page, "middle");
+    await expect.poll(() => fake!.requests.filter((r) => r.at > sentAt && r.scen === "steady" && r.round >= COMMANDS).length, { timeout: 110_000 }).toBeGreaterThanOrEqual(1);
+    const frames = await stopPainted(page);
+    keep(`${info.project.name}-reader`, frames);
+    const tops = frames.map((f) => f.top);
+    const rows = frames.map((f) => f.anchor).filter((v): v is number => v !== null);
+    const report = `STEADY ${info.project.name} reader: ${frames.length} frames, offset ${Math.min(...tops)}..${Math.max(...tops)}, row spread ${(Math.max(...rows) - Math.min(...rows)).toFixed(2)} px`;
+    console.log(report);
+    expect(rows.length, report).toBe(frames.length);
+    expect(Math.max(...tops) - Math.min(...tops), report).toBeLessThanOrEqual(0.5);
+    expect(Math.max(...rows) - Math.min(...rows), report).toBeLessThanOrEqual(0.5);
+    await deleteTopic(request, topic.id).catch(() => {});
+  });
+});

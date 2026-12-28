@@ -105,6 +105,11 @@ pub struct NativeCommand {
 pub trait CommandRegistry: Send + Sync {
     /// `registerNativeCommand`; the answer deregisters.
     fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send>;
+    /// `pid:start` of what this chat and its sub-agents left running (`lib/chat-processes.ts`).
+    fn owned_processes(&self, _session_key: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn record_processes(&self, _session_key: &str, _list: &[crate::chat_procs::ChatProcess]) {}
 }
 
 /// The hold in force (`lib/provider-hold.ts`).
@@ -227,6 +232,14 @@ pub trait HookRunner: Send + Sync {
 /// the store returns them.
 pub trait ThreadStore: Send + Sync {
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// What the person wrote in this chat, by the sender recorded on each row.
+    /// `None`: the store cannot say (no rows), and a compaction reads it off the
+    /// messages it removes. Read at every turn: a store loads it lean.
+    fn person_words(&self, session_key: &str) -> Option<Vec<crate::engine::PersonWord>> {
+        let rows = self.load_active_thread(session_key).ok().filter(|rows| !rows.is_empty())?;
+        Some(crate::engine::history_source::person_words(&rows))
+    }
 }
 
 
@@ -477,6 +490,7 @@ pub trait SessionHost: Send + Sync {
 
 // ---- sub-agents ------------------------------------------------------------
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -511,6 +525,8 @@ pub trait SubagentStore: Send + Sync {
     fn running(&self, parent_session_key: Option<&str>) -> Vec<SubagentRow>;
     /// Native children that are not `running` and have a chat.
     fn ended_native(&self) -> Vec<SubagentRow>;
+    /// Topic ids with a chat tab open in a saved layout; `None` when unreadable.
+    fn open_chat_tabs(&self) -> Option<HashSet<String>>;
     fn insert(&self, row: &NewSubagent);
     fn move_to_engine(&self, id: &str, session_key: &str, tools: Option<&[String]>, model: Option<&str>);
     fn runtime_reason(&self, id: &str) -> Option<String>;
@@ -551,11 +567,12 @@ pub struct RouteResponse {
 /// other files a native child needs.
 pub trait NativeHost: Send + Sync {
     /// `POST /api/chat` with one user message; `Ok(None)`: no route answered.
-    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>>;
+    /// `sender`: who wrote it, declared by the server on the request.
+    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str, sender: Option<&serde_json::Value>) -> PortFuture<Result<Option<RouteResponse>, String>>;
     /// [`Self::send_turn`] for a task sent again after a restart: a turn already
     /// open on the chat is waited out, whether the task had to queue or not.
     fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send_turn(session_key, text, client_message_id)
+        self.send_turn(session_key, text, client_message_id, None)
     }
     /// `POST /api/chat/abort` signed as the person's Stop (`internalAbortRequest`).
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>>;
@@ -689,6 +706,9 @@ pub trait SpendHost: Send + Sync {
     /// The shared project quota reading: `(points7d, weighted7d)` per project,
     /// `None` while there is none.
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>>;
+    /// Points of the week per dollar of list price in that reading
+    /// (`lastPointsPerUsd`), `None` while there is none or the week did not rise.
+    fn points_per_usd(&self) -> Option<f64>;
 }
 
 

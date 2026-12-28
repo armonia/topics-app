@@ -54,8 +54,8 @@ pub struct NewCard {
 
 /// The chat (chat card): the routes and the live registry.
 pub trait ChatRuntime: Send + Sync {
-    /// `POST /api/chat` in process.
-    fn post(&self, path: &str, body: &Value) -> Result<ChatReply, String>;
+    /// `POST /api/chat` in process, with the sender the server declares for it.
+    fn post(&self, body: &Value, sender: &Value) -> Result<ChatReply, String>;
     /// The abort route with `internalAbortRequest(sessionKey, "wall-clock")`.
     fn abort(&self, session_key: &str);
     /// A turn is streaming or held open for this chat right now.
@@ -170,8 +170,12 @@ pub struct CronCliError {
 
 /// Who is asking a route (auth card) and what the providers know.
 pub trait ScheduleRouteHost: Send + Sync {
-    /// `isVerifiedPerson(req, db)`.
+    /// `isPersonForOwnSetting(req, db)`: the person, for what gives the agents nothing.
     fn verified_person(&self) -> bool;
+    /// `isVerifiedPerson(req, db)`: where the interface alone is not enough.
+    fn strictly_verified_person(&self) -> bool {
+        self.verified_person()
+    }
     /// From the app and not the person yet (`isPersonByInterface`): refused, so
     /// the app signs and sends it again.
     fn needs_key(&self) -> bool {
@@ -186,6 +190,11 @@ pub trait ScheduleRouteHost: Send + Sync {
     /// `carriesPersonSignature(req)`: the request came signed, valid or not.
     fn carries_signature(&self) -> bool {
         false
+    }
+    /// The judgement of what this request would start, made before it is served
+    /// (PERMPOL-08); `None` when nothing was judged.
+    fn start_verdict(&self) -> Option<crate::schedule::jobs::StartVerdict> {
+        None
     }
     /// Every model id the providers list; empty means nothing can be checked.
     fn known_models(&self) -> Vec<String> {

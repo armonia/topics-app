@@ -11,7 +11,8 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-mod approvals;
+pub(crate) mod approvals;
+mod background_work;
 mod sessions;
 mod topics;
 pub(crate) mod turn;
@@ -45,7 +46,7 @@ pub fn start(app: &Arc<App>) {
 }
 
 pub(crate) use turn::mark_navigated;
-pub(crate) use topics::{archive_for_system, post_closed_work};
+pub(crate) use topics::{archive_for_system, post_closed_work, post_owed_changes};
 
 /// A new id for a row of `messages` (`crypto.randomUUID`).
 pub(crate) fn new_row_id() -> String {

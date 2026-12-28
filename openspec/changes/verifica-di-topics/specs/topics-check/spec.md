@@ -50,6 +50,10 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 - **GIVEN** tetto 3 e tre card d'indagine già aperte oggi
 - **THEN** il quarto problema SHALL NOT aprire una card e la riga SHALL dirlo
 
+#### Scenario: card senza progetto
+- **GIVEN** una card ferma in Todo perché non ha un progetto in cui girare
+- **THEN** la Verifica SHALL contarla fra le card ferme e SHALL NOT aprire una card d'indagine: il progetto lo sceglie una persona
+
 #### Scenario: attesa della card mentre il pavimento della macchina è attivo
 - **GIVEN** una card in Todo con un motivo di coda registrato per la card, per esempio l'attesa di una macchina con uno strumento o di un pacchetto, mentre è attivo il pavimento di disco o RAM
 - **THEN** la Verifica SHALL usare il motivo della card e SHALL NOT attribuirle la causa `resources`
@@ -62,6 +66,11 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 - **THEN** la Verifica SHALL NOT aprire l'indagine `memory`, e una riga di servizio SHALL dire perché
 - **AND** se la finestra di 2 minuti non è ancora piena, SHALL rimandare al giro dopo
 - **AND** con memoria sopra quella linea, o non misurabile, SHALL aprirla come per ogni altra causa
+
+#### Scenario: consegna che aspetta la CI
+- **GIVEN** una card in corso con un'attesa della CI scritta che scade nel futuro
+- **THEN** la Verifica SHALL NOT rimetterla in coda, parcheggiarla o aprire un'indagine
+- **AND** passata la scadenza SHALL trattarla come ogni altra card
 
 ### Requirement: CHECK-04 — Una volta al giorno, gli stessi conti e una sola lettura AI
 

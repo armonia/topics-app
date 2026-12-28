@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gitEnv } from "../tests/setup/bun-test-preload";
-import { treeKey } from "./server-program";
+import { BUILD_JOBS, JOBS_EVERY_SYSTEM_NEEDS, treeKey } from "./server-program";
 
 const SCRIPTS = import.meta.dir;
 const folders: string[] = [];
@@ -37,7 +37,10 @@ echo "$0 $1" > "$TOPICS_HOME/ran"
 /** `runs.json` is what the workflow answers, `artifact-<run>` what a run left; every call is written down. */
 const GH = `#!/bin/bash
 cd "$FAKE_GH"; echo "$*" >> calls
-[ "$1" = api ] && exec cat runs.json
+if [ "$1" = api ]; then
+  case "$2" in */jobs?*) run="\${2%/jobs*}"; exec cat "jobs-\${run##*/}.json";; esac
+  exec cat runs.json
+fi
 if [ "$1 $2" = "run download" ] && [ -f "artifact-$3" ]; then
   mkdir -p "$7/server-rs/target/release" && cp "artifact-$3" "$7/server-rs/target/release/topics-server-rs"
   chmod a-x "$7/server-rs/target/release/topics-server-rs"; exit 0
@@ -55,7 +58,11 @@ const s = Bun.serve({ port: 0, fetch(req) {
 } });
 console.log(s.port);`;
 
-interface FakeRun { commit: string; status?: string; conclusion?: string | null; programKey?: string }
+interface FakeRun { commit: string; status?: string; conclusion?: string | null; programKey?: string; jobs?: Record<string, string> }
+
+const green = () => Object.fromEntries(ALL_JOBS.map((name) => [name, "success"]));
+const OWN_BUILD = BUILD_JOBS[`${process.platform}-${process.arch}`]!;
+const ALL_JOBS = [...new Set([...Object.values(BUILD_JOBS), "build (windows-latest)", ...JOBS_EVERY_SYSTEM_NEEDS])];
 
 /** A repository with two ready releases, `old` in service, and the Rust server on. */
 async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/migrations/2.sql" | "client/app.ts") {
@@ -103,6 +110,13 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     writeFileSync(join(ghDir, "runs.json"), JSON.stringify({ workflow_runs: list.map((run, i) => ({
       id: i + 1, head_sha: run.commit, status: run.status ?? "completed", conclusion: run.conclusion === undefined ? "success" : run.conclusion })) }));
     list.forEach((run, i) => put(join(ghDir, `artifact-${i + 1}`), program(run.programKey ?? key(run.commit))));
+    // A job not named ends like its run; a run still going has its jobs going too.
+    list.forEach((run, i) => put(join(ghDir, `jobs-${i + 1}.json`), JSON.stringify({ jobs: ALL_JOBS.map((name) => {
+      const said = run.jobs?.[name] ?? (run.conclusion === undefined ? "success" : run.conclusion);
+      return said === null || said === "queued" || said === "in_progress"
+        ? { name, status: said ?? run.status, conclusion: null }
+        : { name, status: "completed", conclusion: said };
+    }) })));
   };
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   return {
@@ -180,6 +194,32 @@ describe.skipIf(process.platform === "win32")("release.sh with the Rust server o
     });
   }
 
+  const elsewhere = "build (windows-latest)";
+  const otherMac = OWN_BUILD === "build (macos arm64)" ? "build (macos-latest)" : "build (macos arm64)";
+  for (const [name, run] of [
+    ["Windows red", { conclusion: "failure", jobs: { ...green(), [elsewhere]: "failure" } }],
+    ["Windows lost, the run still going", { status: "in_progress", conclusion: null, jobs: { ...green(), [elsewhere]: "queued" } }],
+    ["the other Mac red", { conclusion: "failure", jobs: { ...green(), [otherMac]: "failure" } }],
+  ] as const) {
+    test(`new key, ${name}: the release goes live, its own jobs are green`, async () => {
+      const m = await machine("server-rs/main.rs");
+      m.runs([{ commit: m.next, ...run }]);
+      expect(m.release("switch", m.next).stdout).toContain(`live ${m.next}`);
+      expect(m.current()).toBe(m.next);
+    });
+  }
+
+  for (const job of new Set(["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)", OWN_BUILD])) {
+    test(`new key, ${job} red: the release waits and the log names it`, async () => {
+      const m = await machine("server-rs/main.rs");
+      m.runs([{ commit: m.next, conclusion: "failure", jobs: { ...green(), [job]: "failure" } }]);
+      expect(m.release("switch", m.next).status).toBe(5);
+      expect(m.current()).toBe(m.old);
+      expect(m.log()).toContain(`run 1 ended failure, ${job} ended failure`);
+      expect(m.calls()).not.toContain("run download");
+    });
+  }
+
   test("an artifact built from other sources, or gone, is not kept", async () => {
     const m = await machine("native/a.rs");
     m.runs([{ commit: m.next, programKey: "f".repeat(40) }]);
@@ -238,6 +278,17 @@ describe.skipIf(process.platform === "win32")("the supervisor", () => {
     expect(launch(m)).toContain("ENGINE=bun");
     expect(m.ran()).toBe("");
   });
+});
+
+test("the jobs a release waits for are the ones the workflow has", () => {
+  const workflow = readFileSync(join(SCRIPTS, "../.github/workflows/server-rs.yml"), "utf8");
+  const matrix = (key: string) => workflow.match(new RegExp(`^ +${key}: \\[(.+)\\]$`, "m"))![1]!.split(", ");
+  const names = [
+    ...matrix("os").map((os) => `build (${os})`),
+    ...matrix("part").map((part) => `contract (${part})`),
+    ...[...workflow.matchAll(/^ {4}name: (build \([^$]+\))$/gm)].map((found) => found[1]!),
+  ];
+  for (const job of [...Object.values(BUILD_JOBS), ...JOBS_EVERY_SYSTEM_NEEDS]) expect(names).toContain(job);
 });
 
 test.skipIf(process.platform === "win32")("Rust off: a release with a new key goes live as before, and nothing asks for a program", async () => {

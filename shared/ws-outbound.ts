@@ -836,6 +836,12 @@ const cronUpdatedSchema = z.looseObject({
   jobs: z.array(z.unknown()),
 });
 
+// A project's channel moved (server/lib/channel-live.ts): no content, each window asks for the channels it may see.
+const channelsChangedSchema = z.looseObject({
+  type: z.literal('channels:changed'),
+  at: z.number(),
+});
+
 // Live hub data (server/lib/hub-live.ts): one topic per frame, either the
 // hub's JSON or the reason it could not be read. Never both.
 const hubLiveSchema = z.looseObject({
@@ -1044,6 +1050,12 @@ const planForecastSchema = z.looseObject({
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
 const mailWaitChangedSchema = z.looseObject({
   type: z.literal('mail-wait:changed'),
+  waitId: z.string(),
+});
+
+/** A wait for a file, a process or a launchd job was made or ended: the screens that show waits read them again. */
+const localWaitChangedSchema = z.looseObject({
+  type: z.literal('local-wait:changed'),
   waitId: z.string(),
 });
 
@@ -1294,6 +1306,12 @@ const boardSettingsSchema = z.looseObject({
   type: z.literal('board:settings'),
   projectId: z.string(),
   settings: z.looseObject({}),
+});
+
+// A decision of the placement triage was made or changed (`shared/triage.ts`).
+const triageUpdatedSchema = z.looseObject({
+  type: z.literal('triage:updated'),
+  projectId: z.string(),
 });
 
 // ---- Dev bundle hot-delivery ----------------------------------------------
@@ -1600,6 +1618,7 @@ const OUTBOUND_SCHEMAS = {
   'clear': clearSchema,
   'cron:updated': cronUpdatedSchema,
   'hub:live': hubLiveSchema,
+  'channels:changed': channelsChangedSchema,
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
   'primary:hold': primaryHoldSchema,
@@ -1626,6 +1645,7 @@ const OUTBOUND_SCHEMAS = {
   'task:updated': taskUpdatedSchema,
   'task:deleted': taskDeletedSchema,
   'mail-wait:changed': mailWaitChangedSchema,
+  'local-wait:changed': localWaitChangedSchema,
   'task:review-ready': taskReviewReadySchema,
   'task:parked': taskParkedSchema,
   'task:unowned': taskUnownedSchema,
@@ -1636,6 +1656,7 @@ const OUTBOUND_SCHEMAS = {
   'provider:hold': providerHoldSchema,
   'provider:usage': providerUsageSchema,
   'board:settings': boardSettingsSchema,
+  'triage:updated': triageUpdatedSchema,
   // The swap freeze: which trees are stopped right now, as a whole list.
   'swap-freeze:state': swapFreezeStateSchema,
   'memory:pressure': memoryPressureSchema,
@@ -1687,6 +1708,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'board:dispatch': 'board',
   'board:global-cap': 'board',
   'board:settings': 'board',
+  'triage:updated': 'board',
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
@@ -1701,6 +1723,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'connected': 'global',
   'cron:updated': 'global',
   'hub:live': 'global',
+  'channels:changed': 'global',
   'dashboard:updated': 'global',
   'drag:accepted': 'topic',
   'drag:end': 'topic',
@@ -1773,6 +1796,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'task:created': 'board',
   'task:deleted': 'board',
   'mail-wait:changed': 'board',
+  'local-wait:changed': 'board',
   'task:parked': 'board',
   'task:unowned': 'board',
   'task:review-ready': 'board',

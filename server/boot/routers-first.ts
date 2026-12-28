@@ -1,6 +1,7 @@
 /**
  * The first batch of API routers (topics, files, browser, terminal, auth, billing, ...) and the guest/identity wiring they share.
  */
+import { topicSheetUrl } from "../services/topic-browser-teardown";
 import { backgroundShellLink, createBackgroundPages, setBackgroundPages } from "../browser-background-host";
 import { nativeDelegateRegistry } from "../browser-native-delegate";
 import { findTaskTabOwner } from "../services/task-tab-persist";
@@ -16,6 +17,7 @@ import type { WSData } from "../types";
 import { createTopicsRouter, purgeTopicFromUiState, reopenDepsFor } from "../routes/topics";
 import { createOrchestratorSessionsRouter } from "../routes/orchestrator-sessions";
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";
@@ -27,8 +29,16 @@ import { createMediaRouter } from "../routes/media";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
 import { rustCheckouts } from "../services/disk-space-rust-checkouts";
-import { createDiskSpaceService } from "../services/disk-space-service";
+import { createDiskSpaceService, diskUsage } from "../services/disk-space-service";
+import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
+import { diskRoundRunner, weighOnce } from "../lib/disk-scanner";
+import { createDiskMapService } from "../services/disk-map-service";
+import { createDiskMapPeers } from "../services/disk-map-peers";
+import { diskWriterOf, knownDiskRoots } from "../services/disk-map-known";
+import { isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { readNodeToken } from "../services/node-client";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { createBranchesRouter } from "../routes/branches";
 import { createFilesRouter } from "../routes/files";
@@ -115,7 +125,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const paneAttachedTo = (contextId: string): boolean => hasAttachedPane(browserWsClients.get(contextId));
 
   // Before any route can start a turn: self-started turns wait their place on the machine.
-  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame) });
+  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame), db: ctx.db });
 
   const topicsRouter = createTopicsRouter(ctx, browserService, paneAttachedTo, {
     hooks: defaultLifecycleHooks(),
@@ -129,24 +139,29 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // app of this Mac instead of the headless Chromium (browser-background-host.ts).
   const chatOfContext = (contextId: string) => resolveContextTopic(
     { db: ctx.db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
+  // A sub-agent's page goes to its parent's window (`filingChatOf`).
+  const windowOfChat = (topic: NonNullable<ReturnType<typeof chatOfContext>>) => filingChatOf(topic, (child) => {
+    const root = rootSessionKeyOf(ctx.db, child.sessionKey);
+    return root === child.sessionKey ? null : ctx.getTopicBySessionKey(root)?.id;
+  });
+  const sheetUrlOfChat = (contextId: string) => {
+    const topic = chatOfContext(contextId);
+    return topic ? topicSheetUrl(ctx.db, windowOfChat(topic), contextId) : null;
+  };
   const backgroundPages = createBackgroundPages({
     registry: nativeDelegateRegistry,
     link: backgroundShellLink,
     isBackground: (contextId) => [...(browserWsClients.get(contextId) ?? [])].some((ws) => ws.data._nativeDelegate && ws.data.backgroundHost),
     urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
       || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || sheetUrlOfChat(contextId)
       || chatOfContext(contextId)?.browserState?.url
       || "about:blank",
     hasPane: paneAttachedTo,
     chatOf: (contextId) => {
       const topic = chatOfContext(contextId);
       if (!topic || topic.archived) return null;
-      // A sub-agent's page goes to its parent's window (`filingChatOf`).
-      const windowTopicId = filingChatOf(topic, (child) => {
-        const root = rootSessionKeyOf(ctx.db, child.sessionKey);
-        return root === child.sessionKey ? null : ctx.getTopicBySessionKey(root)?.id;
-      });
-      return { windowTopicId, sessionKey: topic.sessionKey };
+      return { windowTopicId: windowOfChat(topic), sessionKey: topic.sessionKey };
     },
     isWorking: (sessionKey) => activeStreams.has(sessionKey),
     agentOf: (contextId) => {
@@ -174,8 +189,26 @@ export function bootRoutersFirst(scope: AfterTracker) {
     entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR),
       rust: { ...rustCheckouts(ctx.db), packageDir: join(ctx.APP_DATA_DIR, "empty-cargo-package") } }),
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
+    // Where the scanner is built, an entry weighs what clearing it gives back: `du` counts every clone in full.
+    measureDir: async (path) => {
+      const run = diskRoundRunner();
+      return run ? weighOnce(run, path, catalogClosed(ctx.APP_DATA_DIR)) : diskUsage(path);
+    },
   });
-  const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);
+  const diskMap = createDiskMapService({
+    dataDir: ctx.APP_DATA_DIR,
+    roots: () => catalogRoots(ctx.APP_DATA_DIR, knownDiskRoots(ctx.db, ctx.APP_DATA_DIR)),
+    closed: () => catalogClosed(ctx.APP_DATA_DIR),
+    skipped: () => catalogSkipped(),
+    hot: () => (sharedMachineHeat()?.level() ?? 0) > 0,
+    writerOf: diskWriterOf(ctx.db),
+  });
+  const diskPeers = createDiskMapPeers({
+    dataDir: ctx.APP_DATA_DIR,
+    nodes: () => ctx.machineStore.list().flatMap((m) => (m.baseUrl && !isCloudBaseUrl(m.baseUrl) ? [{ id: m.id, name: m.name, baseUrl: m.baseUrl }] : [])),
+    tokenOf: (id) => readNodeToken(ctx.STATE_DIR, id),
+  });
+  const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace, { map: diskMap, peers: diskPeers });
 
   const branchesRouter = createBranchesRouter(ctx);
 
@@ -323,7 +356,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     });
   };
   const needsYouRouter = createNeedsYouRouter(ctx, { list: needsYouList });
-  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
+  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(true), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
   // A finished subject nobody opens ages into seen, when the setting says so (0 = never).
   setInterval(() => {
     try { ageFinishedSubjects(resolveFinishedSeenAfterHours()); } catch (err) { console.warn("[attention] aging failed:", (err as Error)?.message || err); }
@@ -563,6 +596,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
           purgeTopicFromUiState(ctx.db, ctx.broadcastToAll, id, (c) => browserService.destroyContext(c)),
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
+        cancelPendingAsk: (sk, why) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sk, why),
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);
@@ -621,5 +655,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, homeFilesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskMap, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, homeFilesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

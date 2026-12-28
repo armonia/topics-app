@@ -33,7 +33,7 @@
 import { setAgentsPlace } from '../components/Agents/agentsNav';
 import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
-  findEmptyDraftPane, forgetDraft, isDraftDisposable,
+  draftBirth, findEmptyDraftPane, forgetDraft, isDraftDisposable,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
 import { carryDraftText, clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
@@ -82,11 +82,13 @@ import {
   pinKeyFromPaneId,
 } from '../state/pane/adapters';
 import { findPaneLocation, usePaneStore } from '../state/pane/store';
+import { isProjectTabOut } from '../lib/projectPanes';
 import { filterVisiblePaneIds, resolvePaneSpace } from '../state/pane/selectors';
 import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { CLOSED_STACK_MAX, DEFAULT_SPACE_ID } from '../state/pane/types';
 import { agedOutChats } from '../lib/closedRows';
 import { seedBrowserPaneInitialUrl } from '../state/pane/browserPaneUrl';
+import { receivedSessionMessage } from '../../../shared/session-message';
 import { applyMessagePreview, clearTopicPreview, hydrateTopicPreviews } from '../state/topicPreviews';
 import { isMachineRow } from '../components/Chat/machineRow';
 import { ownTurnEcho } from './senderAlsoSees';
@@ -147,6 +149,8 @@ import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
 import { useNewTabLauncher } from './useNewTabLauncher';
 import { holdArrivals } from '../state/tabArrivals';
 import { appToast } from '../state/appToast';
+import { isInProject } from '../state/projectRoots';
+import { listProjectRows } from '../lib/projectFamilyApi';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -672,6 +676,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const releaseFocusIntents = useCallback(() => {
     deepLinkFocusRef.current = null;
     deepLinkTabFocusRef.current = null;
+    // The boot link re-opens itself until the boot settles (BootDeepLinkResolver):
+    // the same choice must stop that too, or it arms the intent again.
+    window.dispatchEvent(new CustomEvent('topics:focus-chosen'));
   }, []);
 
   // ---- Pending focus / project state ----
@@ -791,7 +798,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // workspace stays a loose tab (never a phantom project).
         // Torn off into a window of its own, it is a tab of that window until
         // the window closes (WINDOW-01).
-        if (opensAsProjectPane(topic) && !isWindowSpace(usePaneStore.getState().panes[id]?.spaceId)) {
+        // One on its way back stays until the project takes it (`useProjectLayout`).
+        const held = usePaneStore.getState().panes[id];
+        if (opensAsProjectPane(topic) && !isWindowSpace(held?.spaceId) && !isProjectTabOut(held)) {
           const paneId = createPaneId('project', topic.projectPath!);
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           // A project tab the user closed (durable tombstone, pane not
@@ -1354,7 +1363,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // board's envelope) is not "the last thing said": the preview keeps
         // the previous line instead of «Objective still open: ...».
         if (!isMachineRow(msg.blocks)) {
-          applyMessagePreview(msg.topicId, msg.role, msg.content ?? msg.preview ?? '');
+          applyMessagePreview(msg.topicId, msg.role, msg.content ?? msg.preview ?? '', undefined, receivedSessionMessage(msg.blocks)?.from);
         }
         // An own stream drops only the reply's echo (`ownTurnEcho`); every other
         // row is deduplicated by id below. The person's own row is renamed onto
@@ -1648,6 +1657,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         reveal?: boolean;
       }>).detail;
       if (!detail?.topicId) return;
+      // Another chat than the one a link is defending is a choice, like a click on its tab.
+      const defended = liveFocusIntent(deepLinkTabFocusRef.current);
+      if (defended && defended !== detail.topicId) releaseFocusIntents();
       if (detail.topic) applyTopicFromWS(detail.topic);
       openPanel(detail.topicId, detail.mode ?? 'preview', true, detail.topic);
       // On the phone the drawer IS the home screen and covers the pane, and
@@ -1658,7 +1670,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     };
     window.addEventListener('topics:open-topic', onOpenTopic as EventListener);
     return () => window.removeEventListener('topics:open-topic', onOpenTopic as EventListener);
-  }, [openPanel, applyTopicFromWS, isMobile, setSidebarCollapsed]);
+  }, [openPanel, applyTopicFromWS, isMobile, setSidebarCollapsed, releaseFocusIntents]);
 
 
   // Keep the openPanelRef (declared up top, before the WS effects) pointed at
@@ -2307,7 +2319,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // App-level quick-create returns the new DRAFT pane id (string) so the
   // caller — e.g. a split cell's "+ New Chat" — can re-target the pane into
   // its own cell; project-level returns the created Topic.
-  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }): Promise<Topic | string | null> => {
+  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean; seed?: (draftId: string) => void }): Promise<Topic | string | null> => {
     // Chiedere una chat nuova è dire dove si vuole stare: nessun intento
     // rimasto in giro deve poter riportare la scena altrove mentre la chat
     // nasce (la creazione muta lo store, e ogni mutazione risveglia Effect A).
@@ -2380,6 +2392,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Every OTHER empty new chat (project ones, drafts in other spaces) closes.
     settleOtherEmptyChats(alreadyOpen ?? undefined);
     if (alreadyOpen) {
+      opts?.seed?.(alreadyOpen);
       // Already in openPanels: openPanel duplicates nothing here, it just
       // restores focus (and an empty chat's composer takes it by itself). No
       // synchronous FOCUS_PANE on this path: the draft stamped it at birth,
@@ -2397,6 +2410,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       return alreadyOpen;
     }
     const draftId = createDraftPaneId();
+    // Before its pane: the composer reads it on its first render.
+    opts?.seed?.(draftId);
     setDraftMeta(prev => ({ ...prev, [draftId]: { createdAt: new Date().toISOString() } }));
     // Plant the focus in the pane store SYNCHRONOUSLY, not just in React
     // state. A draft is device-local: no server round-trip will ever stamp
@@ -2513,6 +2528,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
+      // With the draft's model and effort: written after the first message, that
+      // turn could start before them.
+      ...draftBirth.read?.(draftId),
     });
     // After the rename below, which is synchronous from here on.
     queueMicrotask(release);
@@ -2796,7 +2814,14 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
 
   const handleArchiveProject = useCallback(async (projectPath: string, archive: boolean) => {
     const success = await archiveProject(projectPath, archive);
-    if (success && archive) {
+    if (!success) {
+      appToast.error(tr(archive ? 'sidebar.archiveProjectFailed' : 'sidebar.restoreProjectFailed'));
+      return false;
+    }
+    if (archive) {
+      // A closed project tab keeps a closed row: archived, that row goes too.
+      const paneId = createPaneId('project', projectPath);
+      for (const record of closedTabs) if (record.pane.id === paneId) removeClosedTab(record.id);
       handleCloseProject(projectPath);
       // Prune the project's per-path persistence keys — nothing else ever
       // removes them, so archived projects' layout/tab records accumulate
@@ -2804,9 +2829,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // which matches the 2-state model (closed ⟺ archived).
       // The page memory of its session-only panes goes with them.
       forgetProjectPersistence(projectPath);
+    } else if (!Object.values(topicsRef.current).some((t) => isInProject(t.projectPath, projectPath))) {
+      // With no chat, nothing would draw the restored project: its tab does.
+      // A folder of projects is drawn by its members, so it needs none.
+      const rows = await listProjectRows().catch(() => []);
+      const own = rows.find((r) => r.path === projectPath);
+      if (own && !rows.some((r) => r.parentId === own.id)) handleProjectClick(projectPath);
     }
-    return success;
-  }, [archiveProject, handleCloseProject]);
+    return true;
+  }, [archiveProject, handleCloseProject, handleProjectClick, closedTabs, removeClosedTab, topicsRef, tr]);
 
   const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic) => {
     e.preventDefault();
@@ -3063,7 +3094,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     createTopic, sendMessage, promoteDraft, terminalOps, focusedPanelIdRef, settleOtherEmptyChats,
     setOpenPanels, setFocusedPanelId, setDraftMeta,
     openProject: handleProjectClick,
-    openNewChat: handleQuickCreateTopic,
+    openNewChat: (seed) => handleQuickCreateTopic(undefined, undefined, { seed }),
     reopenClosedTab: handleReopenClosedTab,
     focusChatInProject: (projectPath, topicId) => setPendingProjectFocus({ projectPath, topicId }),
     showTerminalInProject: (projectPath, sessionId) => setPendingProjectPane({ projectPath, type: 'terminal', terminalSessionId: sessionId }),

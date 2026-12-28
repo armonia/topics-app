@@ -44,6 +44,7 @@ import { taskSessionTopicId } from './taskSessionSource';
 import type { ChatMessage } from '../../types';
 import { holdTopic } from '../../state/topicSubscriptions';
 import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
+import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
 import { canDecideReview } from '../../../../shared/board';
@@ -61,6 +62,8 @@ import { TaskDetailsPanel } from './TaskMetadata';
 import { StepOwnersChip } from './StepOwners';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
+import { useReplyDraft } from '../../hooks/useReplyDraft';
+import { refreshReplyDrafts } from '../../lib/replyDrafts';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -148,29 +151,19 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
   const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [draft, setDraft] = useState('');
+  // Shared with the free reply on the card, and kept on the server only.
+  const [draft, setDraft] = useReplyDraft(taskId);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const commentCursorKey = `board:task:${taskId}`;
   const saveCommentCursor = () => { const ta = commentRef.current; if (ta) writeCursor(commentCursorKey, ta.selectionStart, ta.selectionEnd); };
-  // Per-task server draft (bounded map in ui-state): restore once per task,
-  // save debounced while typing, cleared on successful send.
-  const taskDraftLoaded = useRef(false);
+  // Restore the caret once the kept text is in the field (hot-reload continuity).
   useEffect(() => {
-    taskDraftLoaded.current = false;
     let alive = true;
-    boardDrafts.getTaskDraft(taskId).then((t) => {
-      if (alive) {
-        setDraft((cur) => cur || t);
-        taskDraftLoaded.current = true;
-        // Restore caret after the draft text commits (hot-reload continuity).
-        requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
-      }
-    }).catch(() => { taskDraftLoaded.current = true; });
+    void refreshReplyDrafts().then(() => {
+      if (alive) requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
+    });
     return () => { alive = false; };
   }, [taskId]);
-  useEffect(() => {
-    if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
-  }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
   const keptSub = useUnsavedField(`task:${taskId}:subtask`, ({ text }) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
@@ -983,7 +976,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // arriva solo quando si apre il picker, e cercarlo lì dentro voleva dire un
   // chip muto (o un «Bloccato da…» generico) su un task che un bloccante ce
   // l'aveva — e per un bloccante archiviato o di un altro taglio, per sempre.
-  const blockedChip = task ? blockedByChip(task, tr) : null;
+  // With a chain the wait is said there; the chip is for an answer without one.
+  const blockedChip = task && !task.blockers?.length ? blockedByChip(task, tr) : null;
   // Chi lavora un sottotask che non ha un agente suo: il server lo risolve
   // risalendo i padri, qui si sceglie solo come dirlo.
   const workChip = task ? subtaskWorkChip(task, tr) : null;
@@ -1379,6 +1373,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       ) : (
       <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0" data-testid="task-brief-header">
+        {/* The open card re-reads itself too: a link written on another card changes its «after» row. */}
+        <ChainChangedContext.Provider value={() => { void load(); onChanged(); }}>
         <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
           blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
           currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
@@ -1387,6 +1383,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
           setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
+        </ChainChangedContext.Provider>
       </div>
       {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
@@ -1473,7 +1470,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
             loadFailedMessage={loadFailedMessage} onOpenTopic={onOpenTopic} saveCommentCursor={saveCommentCursor} send={send} sending={sending}
             sessionState={sessionState} sessionTopic={sessionTopic} setAttachments={setAttachments} setDraft={setDraft} setError={setError}
-            setFileDragOver={setFileDragOver} shownEffort={shownEffort} stopAgent={stopAgent} task={task} taskId={taskId} tr={tr} twoCol={twoCol}
+            setFileDragOver={setFileDragOver} shownEffort={shownEffort} stopAgent={stopAgent} task={task} tr={tr} twoCol={twoCol}
             uploadFiles={uploadFiles} uploading={uploading} workspaceOpen={workspaceOpen} />
         </div>
         {/* COLONNA DESTRA (solo in modo largo): «quello che devo vedere», a

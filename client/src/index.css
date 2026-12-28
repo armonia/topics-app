@@ -39,6 +39,11 @@
  * affordance touch → isTouch. */
 @custom-variant coarse (@media (any-pointer: coarse));
 
+/* `any-hover:`: something here can pass over without pressing, so there are keys
+   beside it too (a Mac, a PC, a tablet with its keyboard). For what only a
+   keyboard reads: the captions of the keys. */
+@custom-variant any-hover (@media (any-hover: hover));
+
 @utility scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -191,6 +196,42 @@
   line-height: round(up, 1em, 2px);
   padding-block: 0.15em;
   margin-block: -0.15em;
+}
+
+/* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
+ * the bars first (under 40rem of the LIST, not of the window), then time and quota, and on a phone the state goes
+ * under the name and the memory leaves too. */
+@utility consumption-grid {
+  display: grid;
+  align-items: center;
+  column-gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) 8.25rem 6.25rem 6.25rem 3.75rem 2.875rem;
+  @container consumption (width < 48rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 5.125rem 3.5rem 2.5rem; }
+  @container consumption (width < 40rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 3rem 3.5rem 2.5rem; }
+  @container consumption (width < 36rem) { grid-template-columns: minmax(0, 1fr) 6.75rem 3.5rem 3.75rem; }
+  @container consumption (width < 28rem) { grid-template-columns: minmax(0, 1fr) 3.375rem; }
+}
+@utility consumption-bar {
+  width: 2.75rem;
+  @container consumption (width < 48rem) { width: 1.75rem; }
+  @container consumption (width < 40rem) { display: none; }
+}
+/* The commands of a row take the place of its state, never of a number. On a phone the state is under the name: they
+ * stand at the end of the name instead. Absolute inside a grid: the column is their box, and no cell moves for them. */
+@utility consumption-actions {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  grid-column: 2 / 3;
+  @container consumption (width < 28rem) { grid-column: 1 / 2; left: auto; right: 0; padding-left: 0.5rem; }
+}
+/* The memory line of a card's usage leaves once the tree under it has its memory column (`TaskUsage.tsx`). */
+@utility weight-memory-line {
+  @container weight (width >= 28.125rem) { display: none; }
+}
+/* Measured, and nobody to give it to: hatched, never a plain bar. */
+@utility consumption-unknown {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
 }
 
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
@@ -662,6 +703,24 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+
+  /* What the on-screen keyboard leaves in view. Written only by
+     `lib/onScreenKeyboard`; with no keyboard they are the whole screen. A fixed
+     surface that reaches the bottom ends at `--visible-bottom`, not at 0, and a
+     ceiling is a share of `--visible-h`, not of `dvh`, which ignores the
+     keyboard on iOS. */
+  --visible-top: 0px;
+  --visible-bottom: 0px;
+  --visible-h: 100dvh;
+}
+
+/* The keyboard covers the home indicator: nothing to keep clear of down there. */
+:root[data-keyboard="open"] {
+  --sab: 0px;
+}
+/* A phone on its side keeps 126 points over the keys: the field comes first. */
+:root[data-keyboard-tight] .yields-to-keyboard {
+  display: none;
 }
 
 /* PWA viewport - apply safe areas properly */
@@ -1273,7 +1332,8 @@ html {
   .sidebar-float-bottom > .sidebar-float-ground {
     top: 0;
     bottom: var(--sidebar-float-inset);
-    background-image: linear-gradient(to top, var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
+    /* Solid in the band under the home indicator: nothing is written there, so a row passing behind read as a stain. */
+    background-image: linear-gradient(to top, rgb(from var(--chrome-bg) r g b) calc(var(--sab, 0px) * 0.6), var(--sidebar-veil) var(--sab, 0px), var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
   }
   /* No slivers of rows past the shapes, over the header or under the foot. Menus are portaled, so not cut. */
   .sidebar-float-list { clip-path: inset(var(--sidebar-head-inset) 0 var(--sidebar-float-inset)); }
@@ -1795,6 +1855,55 @@ code {
   word-break: break-all;
   overflow-wrap: anywhere;
 }
+
+/* THE SHORT VIEW OF A MESSAGE BETWEEN SESSIONS (`SessionMessage.tsx`).
+ * The first lines of its text, cut by height. `--session-whole` lines are shown
+ * whole, more than that is cut at `--session-shown`: hiding a single line would
+ * cost a click for nothing. Which of the two a text is comes from one shared
+ * observer (`lineClamp.ts`), before the paint.
+ * Closed, blocks lose their margins and headings their size, so three lines are
+ * three lines and the cut never crosses one. A whole number of pixels per line
+ * for the same reason: engines round a fractional line box differently. */
+.session-text {
+  --session-line: round(1.5em, 1px);
+  position: relative;
+  overflow: hidden;
+  line-height: var(--session-line);
+  overflow-wrap: anywhere;
+}
+.session-text:not([data-open]) { max-height: calc(var(--session-whole) * var(--session-line)); }
+.session-text[data-long]:not([data-open]),
+.session-text[data-cut] { max-height: calc(var(--session-shown) * var(--session-line)); }
+.session-text > .prose { font-size: inherit; line-height: inherit; }
+.session-text:not([data-open]) :is(p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table, hr) {
+  margin-block: 0;
+  padding-block: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.session-text:not([data-open]) pre { white-space: pre-wrap; background: transparent; padding-inline: 0; color: inherit; }
+.session-text:not([data-open]) :is(code, kbd) { line-height: 1; padding-block: 0; }
+.session-text:not([data-open]) hr { border: 0; }
+.session-more { display: none; }
+.session-text[data-long] > .session-more,
+.session-text[data-cut] > .session-more {
+  display: block;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: var(--session-line);
+}
+/* The end of the last line fades out before the button. A mask and not a cover:
+ * the same row sits on the chat, on a phone's grey and in a card. */
+.session-text[data-long]:not([data-open]) > .prose,
+.session-text[data-cut] > .prose {
+  --session-above: calc((var(--session-shown) - 1) * var(--session-line));
+  mask-image: linear-gradient(#000 0 0), linear-gradient(to right, #000 calc(100% - 9rem), transparent calc(100% - 5.5rem));
+  mask-size: 100% var(--session-above), 100% var(--session-line);
+  mask-position: 0 0, 0 var(--session-above);
+  mask-repeat: no-repeat;
+}
+.session-text[data-open] > .session-more { display: block; position: static; }
 
 /* Inline code inside user message bubbles (blue bg) */
 /* Dentro la bolla dei propri messaggi.
@@ -2516,7 +2625,17 @@ input[type="range"]::-webkit-slider-thumb {
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */
 @media (hover: none) {
-  .row-card > .row-trail { order: 1; }
+  .row-card > .row-tail { order: 1; }
+}
+
+/* A ROW WITH THE STOP HAS TWO COMMANDS OVER ITS END, more than its quiet signals are wide: the square sat on the
+ * sub-agents' count. The end keeps that room while the turn runs, not on hover: a count is a button, and it must not
+ * move under the pointer that goes to it. Two command boxes less the row's padding. */
+@media (hover: hover) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 66px; }
+}
+@media (hover: hover) and (min-width: 768px) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 50px; }
 }
 
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
@@ -2536,6 +2655,54 @@ input[type="range"]::-webkit-slider-thumb {
  * `railClear`: one command on a closed project, two on an open one), and only
  * then is trimmed. */
 .project-hub-hint { display: none; }
+
+/* THE END OF A ROW (`RowTail`): the count, then the time, at the right edge. */
+.row-tail { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 0 8px; height: 16px; line-height: 16px; }
+.row-tail > * { flex-shrink: 0; }
+
+/* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
+ * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no
+ * height, holds that width in both states: 1 or 2px with the system's font, more with a wider one. */
+.row-name-steady::after {
+  content: attr(data-lit-name); display: block; height: 0; max-width: 100%; overflow: hidden; visibility: hidden; font-weight: 600;
+}
+
+/* THE NAME WINS THE ROW. Two boxes give way to it, the quota with the hub's signals a million times faster than the
+ * tail, the tail a million times faster than the name: a pixel is taken from one only when the one before has none left.
+ * In each, content that no longer fits wraps WHOLE onto a line the fixed height hides. The zero-wide first item is what
+ * gives it a line to leave: its margin cancels the gap, and one pixel more is the slack for rounding, paid back by the
+ * padding. In the tail the count is on the first line, so when the time leaves it goes to the edge. No measure in JS. */
+.project-yield {
+  display: flex; flex: 0 1000000000000 auto; flex-flow: row-reverse wrap; align-items: center; align-content: flex-start;
+  /* The quota carries its own gap from the tail inside the box: gone, it leaves none behind. */
+  gap: 0 8px; min-width: 0; height: 16px; line-height: 16px; padding-right: 1px; margin-right: -9px; overflow: hidden;
+}
+.project-yield::before { content: ""; width: 0; height: 16px; margin-left: -1px; }
+.project-yield > * { height: 16px; }
+.project-yield-quota:empty { display: none; }
+.row-tail[data-yields] { flex-shrink: 1000000; flex-wrap: wrap; align-content: flex-start; min-width: calc(var(--tail-count, 0px) + 1px); padding-left: 1px; overflow: hidden; }
+.row-tail[data-yields]::before { content: ""; width: 0; height: 16px; margin-right: -9px; }
+.row-tail[data-yields] > * { height: 16px; }
+@media (hover: hover) {
+  /* The commands of an open row float over its last 58px (74 under 768): 42 of them (58) stay free of the chip whatever
+   * gave way. With a count the tail keeps them; without, it keeps a time's width and the quota's box the rest, so no
+   * hole opens between the two. */
+  .row-card { --rail-room: 42px; }
+  .row-tail[data-yields] { min-width: clamp(0px, var(--rail-room) - var(--row-marks, 0px), 26px); }
+  .row-tail[data-yields][data-counted] { min-width: max(var(--tail-count) + 1px, var(--rail-room) - var(--row-marks, 0px)); }
+  .project-yield:not([data-counted]) { min-width: max(0px, var(--rail-room) - var(--row-marks, 0px) - 25px); }
+  .row-card:hover:has(> .row-actions) > .project-yield { opacity: 0; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield { opacity: 1; }
+}
+@media (hover: hover) and (width < 768px) { .row-card { --rail-room: 58px; } }
+/* ON THE PHONE THE COMMANDS STAND IN ONE COLUMN. The tail after them is one width on every row, whatever it says: a count
+ * and «12 h fa». Longer, the time goes and the count stays. A project keeps two places for its commands, so its «+» is
+ * under the others' when the circle is not there. */
+@media (hover: none) and (width < 768px) {
+  .row-card > .row-tail.row-tail { flex: 0 0 61px; min-width: 61px; margin-left: -8px; flex-wrap: wrap; align-content: flex-start; padding-left: 1px; overflow: hidden; }
+  .row-card > .row-tail.row-tail::before { content: ""; width: 0; height: 16px; margin-right: -9px; }
+  .row-card > .project-actions { flex-shrink: 0; min-width: 88px; justify-content: flex-start; }
+}
 .project-hub-hint-words { white-space: nowrap; }
 @media (hover: hover) {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
@@ -2547,6 +2714,10 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* The quota and the signals are items of the row again, before the share. */
+  .row-card:hover:has(> .project-hub-hint) > .project-yield,
+  .row-card:hover:has(> .project-hub-hint) .project-yield-quota { display: contents; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield::before { content: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number
    * or the name (name > arrow > share > signals). The signals' shrink factor
@@ -2561,8 +2732,8 @@ input[type="range"]::-webkit-slider-thumb {
    * One pixel more than the gap is the slack for the signals' tiny shrink
    * factor: with room the box still loses a fraction of a pixel, and without
    * the slack that fraction alone wrapped the mark off a row that had room. */
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
@@ -4607,6 +4778,36 @@ html.native-frost [role="region"][aria-label$=" panel"] > .bg-surface {
   opacity: 1;
 }
 
+/* THE MARK OF AN EDGE A FINGER CAN MOVE (`EdgeGripMark`). The bar above answers a hover, and a finger has none:
+ * the edges looked like nothing and did nothing under it. Only where the pointer is a finger: on the desktop a
+ * line at rest was turned down, and stays away. Blue while it is held, as the bar is. */
+.edge-grip-mark { display: none; }
+@media (pointer: coarse) {
+  .edge-grip-mark {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+    border-radius: 9999px;
+    background: var(--text-muted);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity var(--motion-fast), background-color var(--motion-fast);
+  }
+  .edge-grip-mark[data-axis='y'] { width: 40px; height: 4px; }
+  [data-held] > .edge-grip-mark,
+  .is-resizing > .edge-grip-mark { background: var(--primary); opacity: 1; }
+}
+
+/* The way back into a hidden browser window floats over the transcript (`TopicBrowserReopen`): under a finger the
+ * rows stop before it. With a mouse nothing moves. */
+@media (pointer: coarse) {
+  [data-chat-topic-id]:has(> [data-browser-reopen]) { --chat-gutter-end: 48px; }
+}
+
 /* ─── Floating splits (experimental, desktop-only) ──────────────────────────
  * Opt-in from Settings → Appearance (desktop only — see App.tsx, which only
  * adds `.floating-splits` when the setting is on AND `isDesktop`, i.e. Tauri). Detaches
@@ -5520,3 +5721,7 @@ details[open] > :not(summary) {
     background-color: transparent;
   }
 }
+
+/* The memory of a card's usage is said by its own line until the tree under it has the memory's column: the 28rem of
+ * `consumption-grid`, plus the border of its frame (`Board/TaskUsage`). */
+@container weight (width >= 28.125rem) { .weight-memory-line { display: none; } }

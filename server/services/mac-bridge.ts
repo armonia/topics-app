@@ -34,6 +34,7 @@ import type { Browser, LaunchOptions } from "playwright-core";
 import { isPrivateIpv4, isPrivateIpv6 } from "../browser-framing";
 import { startEgressProxy, type DialOptions } from "../lib/egress-proxy";
 import { ipv4ToInt } from "../lib/ipv6";
+import { asksVisualProof, oneShotCovers, type VisualProofCard } from "./visual-proof-ask";
 
 export interface BridgeConfig {
   enabled: boolean;
@@ -223,12 +224,13 @@ export function citedMacPaths(text: string): string[] {
 
 /**
  * Does the bridge cover everything that keeps this card on the Mac? Yes when it
- * is on, the card does no native-Mac work, and every Mac path it names is
- * readable through the allowlist (a visual proof is covered by the screenshot action).
+ * is on, the card does no native-Mac work, every Mac path it names is readable
+ * through the allowlist, and a visual proof it asks for is one the screenshot
+ * action can give (`oneShotCovers`: one shot of a public page).
  */
 export function bridgeCovers(
   cfg: BridgeConfig,
-  task: { text?: string | null; description?: string | null },
+  task: VisualProofCard,
   extraRoots: readonly string[] = [],
 ): boolean {
   if (!cfg.enabled) return false;
@@ -236,6 +238,7 @@ export function bridgeCovers(
   if (MAC_ONLY_WORK.test(text)) return false;
   // The pack carries named paths, not another card's media folder: the cloud would not find those files.
   if (citedCardAttachments(text)) return false;
+  if (asksVisualProof(task) && !oneShotCovers(task, isPrivateHost)) return false;
   return citedMacPaths(text).every((p) => checkBridgePath(cfg, p, extraRoots).ok);
 }
 

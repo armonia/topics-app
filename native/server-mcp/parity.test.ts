@@ -152,6 +152,14 @@ single("move_session_to_project", "project_path", { paneId: "pane", projectPath:
 single("resolve_tab", "ref", { kind: "chat", state: "open", n: 1.5, list: [], nested: { a: {} } });
 single("stop_agent", "agent_id", { branch: "topics/y" });
 single("cancel_mail_wait", "wait_id", { cancelled: true });
+single("cancel_local_wait", "wait_id", { cancelled: true });
+add("wait_for_local", [
+  { args: { path: "/tmp/x" } },
+  { args: { path: "/tmp/x", contains: "done", expires_in_minutes: 5 }, replies: [ok({ waitId: "w", status: "open", happened: null, expiresAt: "2030-01-01T00:00:00.000Z" })] },
+  { args: { pid: 42, expires_at: "2030-01-01" }, replies: [ok({ waitId: "w", status: "matched", happened: "the process has finished" })] },
+  { args: { launchd_label: "a", expires_at: "2030-01-01" }, replies: [refuse(400, { error: "launchd has no job", code: "wait_refused" })] },
+  { args: { path: "/tmp/x", expires_at: "2030-01-01" }, replies: [ok({})] },
+]);
 single("withdraw_open_question", "id", {});
 
 add("open_browser_pane", [
@@ -384,6 +392,23 @@ add("read_chat_messages", [
     {},
   ] })] },
   { args: { topic_id: "t" }, replies: [ok({})] },
+]);
+
+const diskFolder = (path: string, over: Record<string, unknown> = {}) => ({ path, name: path, bytes: 12_340_000_000, reclaimBytes: 1_200_000_000, unreadable: 0, children: [], ...over });
+const diskMap = {
+  scanner: true, measuredAt: "2026-12-28T07:00:00.000Z",
+  volumes: [{
+    mount: "/", totalBytes: 994e9, freeBytes: 75e9, usedBytes: 919e9, unmeasuredBytes: 3e9, overcountBytes: 1e8, grownBytes: -2e9, unmeasuredGrownBytes: null, sinceHours: 24,
+    uses: [{ use: "apps", bytes: 5e10, partial: true, folders: [diskFolder("/a", { children: [diskFolder("/a/b", { unreadable: 2 })], rest: { count: 7, bytes: 9e8 } }), ...["/b", "/c", "/d", "/e", "/f"].map((p) => diskFolder(p))] }, { use: "files", bytes: null, partial: true, folders: [diskFolder("/shut", { bytes: null, reclaimBytes: null, unreadable: 1 })] }],
+  }],
+  growth: [{ path: "/a", use: "apps", bytes: 5e8, sinceHours: 24, writer: { project: "p", card: { id: UUID, title: "t" }, chat: { id: "c", name: "n" } } }, { path: "/b", use: "apps", bytes: 2e8, sinceHours: 3, writer: null }],
+};
+add("disk_usage", [
+  { replies: [
+    ok({ map: diskMap, peers: [{ name: "node", state: "ok", fetchedAt: "2026-12-28T06:00:00.000Z", map: { scanner: false, measuredAt: null, volumes: [], growth: [] } }, { name: "old", state: "unsupported", fetchedAt: null, map: null }] }),
+    ok({ entries: [{ label: "npm", command: "npm cache clean", bytes: 4e9, effect: "redownload" }, { label: "shown", command: null, bytes: 4e9, effect: "none" }] }),
+  ] },
+  { replies: [ok({}), ok({ entries: [] })] },
 ]);
 
 const questions = [{ question: "which?", header: "h", options: [{ label: "a" }, { label: "b" }] }];

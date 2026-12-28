@@ -10,7 +10,6 @@ import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
-import { spawnRefusal } from './subagentResult';
 import { toolCardHasBody } from './toolCardBody';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
@@ -23,6 +22,8 @@ import { shortTokens } from '../../lib/formatTokens';
 import { formatDurationMs, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
+import { SendOutcomeLine } from './SendOutcomeLine';
+import { sendOutcomeOf } from '../../../../shared/outbound-confirm';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -263,6 +264,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // call queued behind a long shell reads as stuck on a command that never
   // ran. A row with no status at all (old rows) keeps reading as running.
   const isQueued = toolCall.status === 'pending';
+  // A shell call with no command yet is not waiting for its turn: it is being
+  // written, even before the first piece of the command has arrived.
+  const isWriting = isQueued && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
   const isRunning = status === 'running' || toolCall.status === undefined;
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
@@ -275,8 +279,6 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isAwaitingPermission = status === 'awaiting_permission';
   const isHumanTurn = isAwaitingHuman(status);
   const isError = status === 'error';
-  // A refused spawn_agent says its refusal as the card's own state.
-  const refusedSpawn = detail.type === 'sub_agent' && spawnRefusal(detail, isError, toolCall.error) !== null;
 
   // True when the whole point of the call is the question — the SDK's
   // `AskUserQuestion`, its Topics MCP bridge twin, or the BARE name the native
@@ -287,6 +289,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isQuestionTool = toolCall.name === 'AskUserQuestion'
     || toolCall.name === 'ask_user_question'
     || toolCall.name.endsWith('__ask_user_question');
+  // A send confirmation that expired, or was answered without the yes.
+  const sendOutcome = sendOutcomeOf(toolCall);
   const askIsTheWholeCall = toolCall.userInputSchema?.kind === 'questions' && isQuestionTool;
   // A QUESTION THAT ENDED WITHOUT AN ANSWER says so in plain words, not as a
   // red stack of "Error" text: the person needs to know the panel is closed
@@ -499,7 +503,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`flex-shrink-0 truncate font-medium ${display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
             {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
@@ -548,11 +552,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isQueued && (
             <span
               data-testid="tool-queued"
-              data-phase={toolCall.inputStreaming ? 'writing' : 'queued'}
+              data-phase={isWriting ? 'writing' : 'queued'}
               className="inline-flex items-center gap-1 text-mini text-app-text-muted"
             >
-              {toolCall.inputStreaming ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(toolCall.inputStreaming ? 'tool.writingInput' : 'tool.queued')}
+              {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
+              {tr(isWriting ? 'tool.writingInput' : 'tool.queued')}
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
@@ -697,6 +701,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {isQuestionTool && toolCall.answerRelay === 'queued' && (
         <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">{tr('chat.question.answerQueued')}</div>
       )}
+      {/* Outside the body as well: whether something left has to read on the closed row. */}
+      {sendOutcome && <SendOutcomeLine toolCall={toolCall} outcome={sendOutcome} />}
       <FindToolIdContext.Provider value={toolCall.id}>
       <DisclosureBody open={effectiveOpen} className="ml-5 pb-1.5" onMotion={onRowResize ?? undefined}>
           {/* Pending input form takes precedence: when the agent is asking
@@ -724,7 +730,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           ) : isWaiting && deckAskId === toolCall.id ? (
             <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
-          ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
+          ) : isWaiting && sendOutcome !== 'expired' && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}
             <ErrorBoundary fallbackMessageKey="crash.toolInput">
@@ -762,7 +768,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <QuestionAnswerCard toolCallId={toolCall.id} asked={askedQuestions} response={answer} schema={toolCall.userInputSchema} />
           ) : (
             <>
-            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} summaryCut={summaryCut} />
+            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
             {/* CHAT-TOOL-13: a running command with nothing printed yet says for how long. */}
             {detail.type === 'shell' && isRunning && !detail.output && !runningShellOutput(toolCall) && typeof toolCall.startedAt === 'number' && (
               <SilentShellStatus since={toolCall.startedAt} command={detail.command} />
@@ -774,12 +780,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           )}
           <ToolDetailFetchStatus state={fetchState.state} error={fetchState.error} />
-          {isWaiting && toolCall.askerGone && (
+          {isWaiting && toolCall.askerGone && sendOutcome !== 'expired' && (
             <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">{tr('chat.question.askerGone')}</div>
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
-          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && !refusedSpawn && (
+          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && sendOutcome !== 'expired' && (
             <div className="mt-1.5">
               <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">

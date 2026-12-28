@@ -1,8 +1,9 @@
 //! The Mac confirmation of a run (CHAT-RUN-06) against a stand-in of the
 //! installed service: the server without Bun calls it itself, says it waits,
-//! records a refusal as such and hangs up on a Stop. The service and its window
-//! are tested in `admin_mac_service.rs`; Touch ID needs a Mac. Debug builds
-//! only: a release build does not read `TOPICS_ADMIN_BENCH`.
+//! records a refusal as such and hangs up on a Stop. From a phone it takes the
+//! signature of a passkey over the command and hands it to the service. The
+//! service and its window are tested in `admin_mac_service.rs`; Touch ID needs
+//! a Mac. Debug builds only: a release build does not read `TOPICS_ADMIN_BENCH`.
 #![cfg(all(unix, debug_assertions))]
 
 use std::io::{Read, Write};
@@ -10,6 +11,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
@@ -19,16 +21,25 @@ use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{params, Connection};
 
+#[path = "support/fake_passkey.rs"]
+mod fake_passkey;
+use fake_passkey::{admin_challenge, Assertion, FakePasskey, VERIFIED};
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const APPROVED: &str = "echo sudo approved";
 const REFUSED: &str = "echo sudo refused";
 
 const CHALLENGE: [u8; 16] = *b"0123456789abcdef";
+/// The nonce the stand-in gives a confirmation from a phone, and as the app reads it.
+const NONCE: [u8; 16] = *b"nonce-of-one-run";
+const PHONE_COMMAND: &str = "echo sudo from the phone";
 
 /// One call the service got: the connection, who made it and what it asked.
 struct Call {
     stream: UnixStream,
     pid: u32,
+    /// `window` or `phone`.
+    mode: String,
     cwd: String,
     command: String,
 }
@@ -79,9 +90,12 @@ fn serve(listener: UnixListener) -> Receiver<Call> {
                 }
                 String::from_utf8(bytes).unwrap()
             };
-            let (cwd, command) = (text(), text());
+            let (mode, cwd, command) = (text(), text(), text());
             let pid = peer_of(&stream);
-            if sender.send(Call { stream, pid, cwd, command }).is_err() {
+            if mode == "phone" {
+                stream.write_all(&[&[b'N', 0, 0, 0, 16][..], &NONCE].concat()).unwrap();
+            }
+            if sender.send(Call { stream, pid, mode, cwd, command }).is_err() {
                 return;
             }
         }
@@ -93,6 +107,8 @@ struct Server {
     child: Child,
     root: PathBuf,
     port: u16,
+    /// The door where nobody is "this computer": a guest comes through it.
+    tunnel: u16,
     calls: Receiver<Call>,
 }
 
@@ -104,21 +120,39 @@ impl Drop for Server {
     }
 }
 
-fn start() -> Server {
-    let root = std::env::temp_dir().join(format!("admin-mac-{}", std::process::id()));
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn start(name: &str, extra: &[(&str, &str)]) -> Server {
+    start_with(name, extra, false)
+}
+
+/// A server whose root owned files are those of the test's `anchor` folder: the
+/// passkeys and the switch of the phone, and no key of the app.
+fn start_for_phone(name: &str, extra: &[(&str, &str)]) -> Server {
+    start_with(name, extra, true)
+}
+
+fn start_with(name: &str, extra: &[(&str, &str)], anchored: bool) -> Server {
+    let root = std::env::temp_dir().join(format!("admin-mac-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    for dir in ["home", "topics", "data", "app", "public"] {
+    for dir in ["home", "topics", "data", "app", "public", "anchor"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
     let socket = root.join("admin.sock");
     let calls = serve(UnixListener::bind(&socket).unwrap());
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (port, tunnel) = (free_port(), free_port());
+    let anchor = anchored.then(|| ("TOPICS_ADMIN_BENCH_PASSKEYS", root.join("anchor")));
     let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("TOPICS_RUST_SOLO", "1")
         .env("TOPICS_E2E", "1")
         .env("TOPICS_ADMIN_BENCH", &socket)
+        .env("TOPICS_TUNNEL_HTTP_PORT", tunnel.to_string())
+        .envs(extra.iter().copied())
+        .envs(anchor)
         .env("NO_TLS", "1")
         .env("SERVER_HOST", "127.0.0.1")
         .env("PORT", port.to_string())
@@ -133,7 +167,7 @@ fn start() -> Server {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut server = Server { child, root, port, calls };
+    let mut server = Server { child, root, port, tunnel, calls };
     let deadline = Instant::now() + Duration::from_secs(90);
     while !server.root.join("topics/daemon-state.json").is_file() || TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(server.child.try_wait().unwrap().is_none() && Instant::now() < deadline, "the server did not start");
@@ -148,10 +182,14 @@ impl Server {
     }
 
     fn call(&self, method: &str, path: &str, extra: &[(&str, &str)], body: &str) -> (u16, Value) {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        self.call_on(self.port, method, path, extra, body)
+    }
+
+    fn call_on(&self, port: u16, method: &str, path: &str, extra: &[(&str, &str)], body: &str) -> (u16, Value) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
         let headers: String = extra.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
-        let request = format!("{method} {path} HTTP/1.1\r\nHost: localhost:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}", self.port, body.len());
+        let request = format!("{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}", body.len());
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
@@ -209,7 +247,7 @@ fn signature(key: &SigningKey, target: &str, body: &str) -> String {
 
 #[test]
 fn the_server_itself_calls_the_mac_and_records_what_it_says() {
-    let server = start();
+    let server = start("window", &[]);
     let db = Connection::open(server.root.join("data/topics.db")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
     let reply = format!("```bash\n{APPROVED}\n```\n```bash\n{REFUSED}\n```");
@@ -224,6 +262,7 @@ fn the_server_itself_calls_the_mac_and_records_what_it_says() {
     server.run_of(|r| r["waitingMac"] == true);
     let mut call = server.asked();
     assert_eq!(call.pid, server.child.id(), "the server calls, no process it starts");
+    assert_eq!(call.mode, "window");
     assert_eq!(call.command, APPROVED);
     assert!(!call.cwd.is_empty());
     call.frame(b'A', "");
@@ -309,4 +348,300 @@ fn the_server_itself_calls_the_mac_and_records_what_it_says() {
         let id = server.press_run("echo plain", &[]);
         server.run_of(is(id, "done"));
     }
+}
+
+/// The `X-Topics-Passkey` the app of a phone puts on a POST of `body` to `target`.
+fn passkey_header(phone: &FakePasskey, origin: &str, target: &str, body: &str) -> String {
+    static SENT: AtomicU64 = AtomicU64::new(0);
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let nonce = format!("{:032x}", SENT.fetch_add(1, Ordering::Relaxed) + 1);
+    let payload = format!("v2\nPOST\n{target}\n{}\n{ts}\n{nonce}", hex(&Sha256::digest(body.as_bytes())));
+    let a = phone.sign(&Sha256::digest(payload.as_bytes()), origin, VERIFIED);
+    format!("{ts}.{nonce}.{}.{}.{}.{}", a.credential_id, a.authenticator_data, a.client_data, a.signature)
+}
+
+/// What the app of a phone away from the computer sends with Run: it can sign
+/// with a passkey, and it is not on this machine.
+fn phone_headers(server: &Server) -> [(&'static str, String); 4] {
+    [
+        ("X-Topics-Run-Confirm", "passkey".to_string()),
+        ("Origin", server.origin()),
+        ("Cookie", "topics_device=phone-token".to_string()),
+        ("X-Topics-Run-Key", KEY.to_string()),
+    ]
+}
+
+impl Server {
+    fn with_reply(&self, commands: &[&str]) {
+        let db = Connection::open(self.root.join("data/topics.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let reply: String = commands.iter().map(|c| format!("```bash\n{c}\n```\n")).collect();
+        db.execute("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES ('reply', 's1', 'assistant', ?, '2026-01-01T00:00:00Z')", params![reply])
+            .unwrap();
+    }
+
+    fn register(&self, passkey: &FakePasskey) {
+        std::fs::write(self.root.join("anchor/person-passkeys"), passkey.entry(&self.origin()) + "\n").unwrap();
+    }
+
+    /// Where the phone's app is served: the door of the devices away from here.
+    fn origin(&self) -> String {
+        format!("http://localhost:{}", self.tunnel)
+    }
+
+    /// The paired phone of the owner.
+    fn pair_phone(&self) {
+        let db = Connection::open(self.root.join("data/topics.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+        db.execute("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'me', ?1, ?1)", [now]).unwrap();
+        db.execute("INSERT INTO installation_owners (person_id, added_at) VALUES ('me', ?1)", [now]).unwrap();
+        db.execute(
+            "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, person_id) VALUES ('phone', 'phone', ?1, ?2, ?2, 'me')",
+            params![hex(&Sha256::digest("phone-token")), now],
+        )
+        .unwrap();
+    }
+
+    fn switch_on(&self) {
+        std::fs::write(self.root.join("anchor/person-phone-run"), "on\n").unwrap();
+    }
+
+    /// Run through the door of the devices, with the headers of a phone and the
+    /// passkey signature of the Run itself, when there is one.
+    fn run_through_tunnel(&self, command: &str, signature: Option<&str>) -> (u16, Value) {
+        let sent = phone_headers(self);
+        let mut headers = vec![("X-Topics-Action-Origin", "interface")];
+        headers.extend(sent.iter().map(|(k, v)| (*k, v.as_str())));
+        headers.extend(signature.map(|s| ("X-Topics-Passkey", s)));
+        self.call_on(self.tunnel, "POST", RUNS, &headers, &run_body(command))
+    }
+
+    /// Run pressed on the phone: the run's id and the question it waits on.
+    fn press_run_on_phone(&self, phone: &FakePasskey, command: &str) -> (String, Value, Call) {
+        let signed = passkey_header(phone, &self.origin(), RUNS, &run_body(command));
+        let (status, answer) = self.run_through_tunnel(command, Some(&signed));
+        assert_eq!(status, 200, "{answer}");
+        let id = answer["runId"].as_str().unwrap().to_string();
+        let call = self.asked();
+        let run = self.run_of(|r| r["runId"] == id.as_str() && r["confirm"].is_object());
+        (id, run, call)
+    }
+
+    fn confirm(&self, run: &str, extra: &[(&str, &str)], body: &Value) -> (u16, Value) {
+        let phone = phone_headers(self);
+        let mut headers: Vec<(&str, &str)> = vec![("X-Topics-Action-Origin", "interface")];
+        headers.extend(extra.iter().copied());
+        headers.extend(phone.iter().filter(|(k, _)| !extra.iter().any(|(e, _)| e == k)).map(|(k, v)| (*k, v.as_str())));
+        self.call_on(self.tunnel, "POST", &format!("{RUNS}/{run}/confirm"), &headers, &body.to_string())
+    }
+}
+
+fn confirmation(assertion: &Assertion, nonce: &str) -> Value {
+    json!({
+        "nonce": nonce,
+        "credentialId": assertion.credential_id,
+        "authenticatorData": assertion.authenticator_data,
+        "clientDataJSON": assertion.client_data,
+        "signature": assertion.signature,
+    })
+}
+
+/// Nothing of a refused confirmation reaches the service.
+fn nothing_arrived(call: &mut Call, why: &str) {
+    call.stream.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let got = call.stream.read(&mut [0u8; 1]);
+    assert!(got.is_err(), "{why}: the service was sent something: {got:?}");
+    call.stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+}
+
+fn four_texts(stream: &mut UnixStream) -> Vec<String> {
+    (0..4)
+        .map(|_| {
+            let (mut bytes, mut byte) = (Vec::new(), [0u8; 1]);
+            while stream.read_exact(&mut byte).is_ok() && byte[0] != 0 {
+                bytes.push(byte[0]);
+            }
+            String::from_utf8(bytes).unwrap()
+        })
+        .collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn a_phone_confirms_the_exact_command_once_with_its_passkey() {
+    let server = start_for_phone("phone", &[]);
+    server.with_reply(&[PHONE_COMMAND]);
+    let phone = FakePasskey::new(7, "localhost");
+    server.pair_phone();
+    server.register(&phone);
+
+    // Off until root says otherwise: the phone gets the window of the Mac.
+    let window_from_phone = |why: &str| {
+        let mut headers = vec![("X-Topics-Action-Origin", "interface")];
+        let sent = phone_headers(&server);
+        headers.extend(sent.iter().map(|(k, v)| (*k, v.as_str())));
+        let (status, answer) = server.call_on(server.tunnel, "POST", RUNS, &headers, &run_body(PHONE_COMMAND));
+        assert_eq!(status, 200, "{why}: {answer}");
+        let id = answer["runId"].as_str().unwrap().to_string();
+        let call = server.asked();
+        assert_eq!(call.mode, "window", "{why}");
+        drop(call);
+        server.run_of(|r| r["runId"] == id.as_str() && r["status"] != "running");
+    };
+    window_from_phone("no switch");
+    server.switch_on();
+
+    // The tunnel's door listens on this computer too: any program can write
+    // itself a device and dial it. Without the passkey's signature over this
+    // very Run nothing is started and the service is not kept busy.
+    let started = server.runs();
+    let unsigned = |why: &str, signature: Option<&str>| {
+        let (status, answer) = server.run_through_tunnel(PHONE_COMMAND, signature);
+        assert_eq!((status, answer["code"].as_str()), (403, Some("person_only")), "{why}: {answer}");
+    };
+    unsigned("no signature", None);
+    let of_another = passkey_header(&phone, &server.origin(), RUNS, &run_body("echo sudo from the phonf"));
+    unsigned("the signature of another Run", Some(&of_another));
+    let stranger = passkey_header(&FakePasskey::new(9, "localhost"), &server.origin(), RUNS, &run_body(PHONE_COMMAND));
+    unsigned("another passkey", Some(&stranger));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(server.calls.try_recv().is_err(), "the service was called");
+    assert_eq!(server.runs(), started, "a refused Run was started");
+
+    let (id, run, mut call) = server.press_run_on_phone(&phone, PHONE_COMMAND);
+    assert_eq!((call.mode.as_str(), call.command.as_str()), ("phone", PHONE_COMMAND));
+    assert!(run["waitingMac"].is_null(), "{run}");
+    let asked = &run["confirm"];
+    let nonce = hex(&NONCE);
+    assert_eq!(asked["nonce"], nonce.as_str(), "{asked}");
+    assert_eq!(asked["command"], PHONE_COMMAND, "{asked}");
+    assert_eq!(asked["cwd"], call.cwd.as_str(), "{asked}");
+    assert_eq!(asked["credentialIds"], json!([phone.credential_id()]), "{asked}");
+
+    // Another window sees it waits, and gets no question.
+    let (_, listed) = server.call("GET", "/api/sessions/s1/command-runs?messageId=reply", &[], "");
+    assert!(listed["runs"][0]["confirm"].is_null() && listed["runs"][0]["waitingPhone"] == true, "{listed}");
+
+    let challenge = admin_challenge(&nonce, &call.cwd, PHONE_COMMAND);
+    let good = confirmation(&phone.sign(&challenge, &server.origin(), VERIFIED), &nonce);
+    let refused = |who: &str, extra: &[(&str, &str)], body: &Value| {
+        let (status, answer) = server.confirm(&id, extra, body);
+        assert_eq!(status, 403, "{who}: {answer}");
+    };
+    // One character of the command changed.
+    let other = admin_challenge(&nonce, &call.cwd, "echo sudo from the phonf");
+    refused("another command", &[], &confirmation(&phone.sign(&other, &server.origin(), VERIFIED), &nonce));
+    let elsewhere = admin_challenge(&nonce, "/elsewhere", PHONE_COMMAND);
+    refused("another folder", &[], &confirmation(&phone.sign(&elsewhere, &server.origin(), VERIFIED), &nonce));
+    refused("another passkey", &[], &confirmation(&FakePasskey::new(9, "localhost").sign(&challenge, &server.origin(), VERIFIED), &nonce));
+    refused("no user verification", &[], &confirmation(&phone.sign(&challenge, &server.origin(), 0x01), &nonce));
+    refused("another origin", &[], &confirmation(&phone.sign(&challenge, "http://evil.test", VERIFIED), &nonce));
+    let other_port = format!("http://localhost:{}", server.port);
+    refused("another port of the same host", &[], &confirmation(&phone.sign(&challenge, &other_port, VERIFIED), &nonce));
+    let framed = phone.sign_client(&challenge, &server.origin(), VERIFIED, r#","crossOrigin":true"#);
+    refused("a frame of another site", &[], &confirmation(&framed, &nonce));
+    refused("an agent", &[("X-Topics-Session-Token", "agent")], &good);
+    refused("another window", &[("X-Topics-Run-Key", "ffffffffffffffffffffffffffffffff")], &good);
+    // A guest, paired and signed in, through the door of the other devices.
+    let db = Connection::open(server.root.join("data/topics.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    db.execute("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('visitor', 'visitor', ?1, ?1)", [now]).unwrap();
+    db.execute(
+        "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, person_id) VALUES ('visit', 'visit', ?1, ?2, ?2, 'visitor')",
+        params![hex(&Sha256::digest("guest-token")), now],
+    )
+    .unwrap();
+    let cookie = [("Cookie", "topics_device=guest-token"), ("X-Topics-Action-Origin", "interface"), ("X-Topics-Run-Key", KEY)];
+    let (status, answer) = server.call_on(server.tunnel, "POST", &format!("{RUNS}/{id}/confirm"), &cookie, &good.to_string());
+    assert_eq!(status, 403, "a guest: {answer}");
+    nothing_arrived(&mut call, "refused");
+
+    let (status, answer) = server.confirm(&id, &[], &good);
+    assert_eq!(status, 200, "{answer}");
+    let sent = four_texts(&mut call.stream);
+    assert_eq!(sent[0], good["credentialId"].as_str().unwrap(), "{sent:?}");
+    assert_eq!(sent[3], good["signature"].as_str().unwrap(), "{sent:?}");
+    refused("the same signature again", &[], &good);
+    nothing_arrived(&mut call, "used twice");
+    call.frame(b'A', "");
+    call.frame(b'O', "service ran it\n");
+    call.frame(b'X', "0");
+    let done = server.run_of(|r| r["runId"] == id.as_str() && r["status"] == "done");
+    assert!(done["output"].as_str().unwrap().contains("service ran it"), "{done}");
+    refused("after the run", &[], &good);
+
+    // Cancel on the phone: nothing runs and the block says so.
+    let (id, _, mut call) = server.press_run_on_phone(&phone, PHONE_COMMAND);
+    let (status, answer) = server.confirm(&id, &[], &json!({ "nonce": nonce, "cancel": true }));
+    assert_eq!(status, 200, "{answer}");
+    let gone = server.run_of(|r| r["runId"] == id.as_str() && r["status"] == "cancelled");
+    assert_eq!(gone["exitCode"], 77, "{gone}");
+    call.stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(call.stream.read(&mut [0u8; 1]).unwrap(), 0, "the server did not hang up");
+
+    // A phone signs its Run and then the command. Everywhere else the window of the Mac: on this computer, from an app that
+    // cannot sign, or for a site no passkey is registered for.
+    let window = |extra: &[(&str, &str)], why: &str| {
+        let id = server.press_run(PHONE_COMMAND, extra);
+        let call = server.asked();
+        assert_eq!(call.mode, "window", "{why}");
+        server.run_of(|r| r["runId"] == id.as_str() && r["waitingMac"] == true);
+        let (status, answer) = server.confirm(&id, &[], &good);
+        assert_eq!(status, 403, "{why}: a signature confirmed a window run: {answer}");
+        drop(call);
+        server.run_of(|r| r["runId"] == id.as_str() && r["status"] != "running");
+    };
+    // A program of this computer is no phone, whatever its headers say: even
+    // with a passkey registered on the very origin it claims, its Run is the
+    // window's, and with a key of the person's it takes their signature.
+    let origin = format!("http://localhost:{}", server.port);
+    std::fs::write(server.root.join("anchor/person-passkeys"), phone.entry(&origin) + "\n").unwrap();
+    window(&[("X-Topics-Run-Confirm", "passkey"), ("Origin", &origin)], "on this computer");
+    window(&[("X-Topics-Run-Confirm", "passkey"), ("X-Forwarded-For", "100.64.0.9"), ("Origin", &origin)], "claims to be forwarded");
+    server.register(&FakePasskey::new(7, "phone.example"));
+    window_from_phone("no passkey for this origin");
+}
+
+#[test]
+fn a_confirmation_from_a_phone_expires() {
+    let server = start_for_phone("expiry", &[("TOPICS_ADMIN_CONFIRM_MS", "1500")]);
+    server.with_reply(&[PHONE_COMMAND]);
+    let phone = FakePasskey::new(7, "localhost");
+    server.pair_phone();
+    server.register(&phone);
+    server.switch_on();
+    let (id, _, mut call) = server.press_run_on_phone(&phone, PHONE_COMMAND);
+    let nonce = hex(&NONCE);
+    let signed = phone.sign(&admin_challenge(&nonce, &call.cwd, PHONE_COMMAND), &server.origin(), VERIFIED);
+    std::thread::sleep(Duration::from_millis(2000));
+    let (status, answer) = server.confirm(&id, &[], &confirmation(&signed, &nonce));
+    assert_eq!((status, answer["code"].as_str()), (403, Some("signature_expired")), "{answer}");
+    nothing_arrived(&mut call, "expired");
+}
+
+/// With the protection of the person off and no key of theirs, the rest of the
+/// server takes the interface's word. The phone's door does not.
+#[test]
+fn a_phone_run_takes_a_real_signature_with_the_protection_off() {
+    let server = start_for_phone("protection-off", &[]);
+    server.with_reply(&[PHONE_COMMAND]);
+    let phone = FakePasskey::new(7, "localhost");
+    server.pair_phone();
+    server.register(&phone);
+    server.switch_on();
+    std::fs::write(server.root.join("anchor/person-protection"), "off\n").unwrap();
+
+    let (status, answer) = server.run_through_tunnel(PHONE_COMMAND, None);
+    assert_eq!((status, answer["code"].as_str()), (403, Some("person_only")), "{answer}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(server.calls.try_recv().is_err(), "the service was called");
+    assert_eq!(server.runs(), 0, "a refused Run was started");
+
+    let (_, _, call) = server.press_run_on_phone(&phone, PHONE_COMMAND);
+    assert_eq!(call.mode, "phone");
 }

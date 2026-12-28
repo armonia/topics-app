@@ -1,4 +1,5 @@
 import type { StreamHandler } from "../providers";
+import { recordPromptSize } from "../lib/auto-model";
 import { chatIsOpenInAWindow } from "../lib/watched-chat";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onFirstModelEvent } from "../lib/answer-relay";
@@ -509,9 +510,11 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       // courtesy of onToolStart).
       let detail: import("../types").ToolCallDetail | undefined;
       let toolName: string | undefined;
+      let detached = false;
       for (let i = blocks.length - 1; i >= 0; i--) {
         const b = blocks[i];
         if (b.kind === "tool" && b.toolCall.id === toolCallId) {
+          detached = !!b.toolCall.askerGone && b.toolCall.status === "waiting_for_input";
           toolName = b.toolCall.name;
           detail = deriveToolDetail(b.toolCall.name, b.toolCall.args, result, { failed: !!isError });
           break;
@@ -522,7 +525,8 @@ export function createStreamHandler(turn: ChatTurnScope): void {
 
       const endedAt = priorToolTimes(toolCallId).endedAt ?? Date.now();
       // The refusal of a panel kept on screen is not its answer: the row stays open.
-      if (ownStream()?.keptPanels?.delete(toolCallId)) {
+      // Nor is the error of a stopped turn's own call, on a question left open past it.
+      if (ownStream()?.keptPanels?.delete(toolCallId) || (isError && detached)) {
         settleTrackedTool(toolCallId);
         return;
       }
@@ -659,6 +663,8 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       liveCalls.push(u);
       if (u.model) turn.liveModel = u.model;
       if (!matchedTopic) return;
+      // What Automatic looks at next turn (MSEL-15): the latest call, not the sum.
+      if (turn.topicProvider.name === "topics") recordPromptSize(ctx.db, matchedTopic.id, u.inputTokens ?? 0);
       // The split into DISJOINT shares, once and outside the try.
       //
       // `live` carries the shares as the API sends them: nested, so

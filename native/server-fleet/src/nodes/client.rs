@@ -246,7 +246,8 @@ pub struct NodeRunReport {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BundleResult {
-    Empty,
+    /// `base_sha`: the fork point the node counted no commit past.
+    Empty { base_sha: Option<String> },
     Bytes(Vec<u8>),
 }
 
@@ -643,7 +644,7 @@ impl<T: Transport, W: NodeWiring> NodeClient<T, W> {
                 return Err(shape_error("fetch bundle"));
             }
             if body["empty"] == Value::Bool(true) {
-                return Ok(BundleResult::Empty);
+                return Ok(BundleResult::Empty { base_sha: body["baseSha"].as_str().map(str::to_string) });
             }
             return Err(server_error("fetch bundle: JSON answer that is not {empty:true}", res.status));
         }

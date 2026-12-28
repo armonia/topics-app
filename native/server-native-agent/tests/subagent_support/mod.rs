@@ -34,6 +34,7 @@ CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NU
 CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, cost_cents REAL,
   usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
 CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
+CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE app_settings (id INTEGER PRIMARY KEY, subagent_cap_unit TEXT, subagent_child_cap REAL, subagent_chain_cap REAL, subagent_parent_cap REAL);
 INSERT INTO app_settings (id) VALUES (1);
 CREATE TABLE usage_records (timestamp INTEGER, session_key TEXT, topic_id TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER,
@@ -123,6 +124,9 @@ impl SubagentStore for SqlStore {
     }
     fn ended_native(&self) -> Vec<SubagentRow> {
         self.rows("WHERE runtime = 'topics' AND state != 'running' AND session_key IS NOT NULL", &[])
+    }
+    fn open_chat_tabs(&self) -> Option<HashSet<String>> {
+        topics_server_shared::server::subagent_store::open_chat_tab_topic_ids(&lock(&self.db))
     }
     fn insert(&self, r: &NewSubagent) {
         let tools = r.tools.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default());
@@ -251,11 +255,14 @@ pub struct World {
     pub topic_busy: u32,
     pub logs: Vec<String>,
     pub chat_calls: u32,
+    /// Who each posted message was declared to be from.
+    pub senders: Vec<Option<Value>>,
     pub aborts: Vec<String>,
     pub cli_stopped: Vec<String>,
     pub orphans_stopped: Vec<String>,
     pub usage: Vec<UsageRow>,
     pub quota: Option<Vec<(Option<f64>, f64)>>,
+    pub points_per_usd: Option<f64>,
     pub live: Vec<ChildRef>,
     pub park_ok: bool,
     pub refuse_memory: Option<String>,
@@ -311,10 +318,11 @@ impl Fake {
 }
 
 impl NativeHost for Fake {
-    fn send_turn(&self, session_key: &str, text: &str, key: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+    fn send_turn(&self, session_key: &str, text: &str, key: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let route = {
             let mut world = lock(&self.world);
             world.chat_calls += 1;
+            world.senders.push(sender.cloned());
             world.route.clone()
         };
         let answer = |status, error: Option<String>, stream| Ok(Some(RouteResponse { status, error, stream }));
@@ -454,6 +462,9 @@ impl SpendHost for Fake {
     }
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>> {
         lock(&self.world).quota.clone()
+    }
+    fn points_per_usd(&self) -> Option<f64> {
+        lock(&self.world).points_per_usd
     }
 }
 

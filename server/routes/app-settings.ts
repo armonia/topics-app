@@ -330,6 +330,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   relayedTurnOpenings: { kind: "string", normalize: (raw) => parseRelayedTurnOpenings(raw).join("\n") || null },
+  decisionMarkers: { kind: "string", normalize: (raw) => raw.split("\n").map((l) => l.trim()).filter(Boolean).join("\n") || null },
   // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.
   machineHealth: { kind: "string", normalize: normalizeMachineHealthSetting },
   // The opt-in process reaper: a JSON object stored in its cleaned form, so a

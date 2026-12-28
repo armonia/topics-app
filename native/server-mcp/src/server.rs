@@ -234,6 +234,8 @@ impl Bridge {
             "wait_for_condition" => self.wait_for_condition(args).await,
             "wait_for_mail" => self.wait_for_mail(args).await,
             "wait_for_pr" => self.wait_for_pr(args).await,
+            "wait_for_local" => self.wait_for_local(args).await,
+            "cancel_local_wait" => self.cancel_local_wait(args).await,
             "cancel_mail_wait" => self.cancel_mail_wait(args).await,
             "read_mail" => self.read_mail(args).await,
             "search_mail" => self.search_mail(args).await,
@@ -253,6 +255,7 @@ impl Bridge {
             "resolve_tab" => self.resolve_tab(args).await,
             "show_view" => self.show_view_text(args).await,
             "phone_test" => self.phone_test(args).await,
+            "disk_usage" => self.disk_usage().await,
             _ => return None,
         })
     }

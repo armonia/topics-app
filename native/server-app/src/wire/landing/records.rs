@@ -62,6 +62,29 @@ struct Statement {
     sql: String,
     values: Vec<Sql>,
     best_effort: bool,
+    /// Whether its rows are part of the change's count.
+    counted: bool,
+}
+
+/// `task_blockers` after a merge: what waited for `from` waits for `to`, except
+/// the survivor's own chain, where that would close a ring.
+fn move_extra_blockers(from: &str, to: &str, except: &[String]) -> [Statement; 2] {
+    let marks = vec!["?"; except.len()].join(", ");
+    let kept = except.iter().map(|id| text(id));
+    let moved = Statement {
+        sql: format!("UPDATE OR IGNORE task_blockers SET blocker_id = ? WHERE blocker_id = ? AND task_id NOT IN ({marks})"),
+        values: [text(to), text(from)].into_iter().chain(kept.clone()).collect(),
+        best_effort: false,
+        counted: true,
+    };
+    // What the update skipped as already there, and the survivor's own wait.
+    let dropped = Statement {
+        sql: format!("DELETE FROM task_blockers WHERE blocker_id = ? AND (task_id = ? OR task_id NOT IN ({marks}))"),
+        values: [text(from), text(to)].into_iter().chain(kept).collect(),
+        best_effort: false,
+        counted: false,
+    };
+    [moved, dropped]
 }
 
 /// The board as `server-landing` asks for it.
@@ -71,11 +94,21 @@ fn not_wired(what: &str) {
     eprintln!("[landing] not wired: {what}");
 }
 
+/// The card a write of the landing takes to `done` or off the board. The one
+/// that folds a card into another moves its children first, so it archives it alone.
+fn closes(change: &BoardWrite<'_>) -> Option<String> {
+    match change {
+        BoardWrite::Card { id, set, .. } if set.iter().any(|(column, value)| *column == "status" && *value == "done") => Some(id.to_string()),
+        BoardWrite::ArchiveSubtree { id, .. } => Some(id.to_string()),
+        _ => None,
+    }
+}
+
 impl Cards {
     /// The SQL of `services/tasks/{land,delivery,shared-delivery-claims}.ts`.
     fn statement(&self, change: &BoardWrite<'_>) -> Statement {
-        let strict = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: false };
-        let lenient = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: true };
+        let strict = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: false, counted: true };
+        let lenient = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: true, counted: true };
         match change {
             BoardWrite::Card { id, set, only_if } => {
                 let (query, values) = rows::update_statement(id, set.iter().map(|(c, v)| (*c, sql(v))).collect(), only_if.iter().map(|(c, v)| (*c, sql(v))).collect());
@@ -133,25 +166,41 @@ impl Cards {
 
 impl TaskBoard for Cards {
     fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
-        let statements: Vec<Statement> = changes.iter().map(|c| self.statement(c)).collect();
-        on_board(self.0.clone(), move |svc| {
+        // One list per change: its count is the sum of what its statements did.
+        let statements: Vec<Vec<Statement>> = changes
+            .iter()
+            .map(|c| {
+                let mut list = vec![self.statement(c)];
+                if let BoardWrite::Waiting { from, to, except, .. } = c {
+                    list.extend(move_extra_blockers(from, to, except));
+                }
+                list
+            })
+            .collect();
+        let closed: Vec<String> = changes.iter().filter_map(closes).collect();
+        let done = on_board(self.0.clone(), move |svc| {
             svc.db.execute_batch("SAVEPOINT landing_write")?;
-            let done: Result<Vec<usize>, _> = statements
-                .into_iter()
-                .map(|s| match svc.db.execute(&s.sql, params_from_iter(s.values)) {
-                    Err(error) if s.best_effort => {
-                        eprintln!("[landing] board write: {error}");
-                        Ok(0)
-                    }
-                    done => done,
-                })
-                .collect();
+            let run = |s: Statement| match svc.db.execute(&s.sql, params_from_iter(s.values)) {
+                Err(error) if s.best_effort => {
+                    eprintln!("[landing] board write: {error}");
+                    Ok(0)
+                }
+                done => done,
+            };
+            let done: Result<Vec<usize>, _> = statements.into_iter().map(|list| list.into_iter().try_fold(0, |sum, s| {
+                let counted = s.counted;
+                run(s).map(|n| if counted { sum + n } else { sum })
+            })).collect();
             if done.is_err() {
                 svc.db.execute_batch("ROLLBACK TO landing_write")?;
             }
             svc.db.execute_batch("RELEASE landing_write")?;
             Ok(done?)
-        })
+        })?;
+        for card in closed {
+            crate::wire::worktrees::card_closed(&self.0.app, &card);
+        }
+        Ok(done)
     }
     /// Read on the writer: the caller holds a reader already.
     fn card(&self, id: &str) -> Option<Value> {
@@ -315,6 +364,11 @@ impl ev::TaskCards for Sheets {
         self.0.card_max_ratio()
     }
     /// `lastWordOfThread`: the last thing said, not the bookkeeping.
+    fn has_delivery_this_turn(&self, db: &Connection, task_id: &str) -> bool {
+        let since = crate::wire::tasks::query::last_turn_start(db, task_id);
+        let delivered = "SELECT 1 FROM task_comments WHERE task_id = ?1 AND kind = 'delivery' AND (?2 IS NULL OR created_at >= ?2) LIMIT 1";
+        db.query_row(delivered, topics_server_core::rusqlite::params![task_id, since], |_| Ok(())).is_ok()
+    }
     fn last_word_of_thread(&self, db: &Connection, task_id: &str) -> Option<String> {
         let last = "SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1";
         let content: Option<String> = db.query_row(last, [task_id], |r| r.get(0)).optional().ok().flatten();

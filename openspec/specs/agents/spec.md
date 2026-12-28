@@ -476,17 +476,19 @@ Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1).
 - **WHEN** a chat asks for 60 children at once
 - **THEN** 5 SHALL start
 
-### Requirement: SUBAGENT-16 — A `spawn_agent` call has the sub-agent card in chat
+### Requirement: SUBAGENT-16 — A `spawn_agent` call is a message to its child, with where the child is
 
 A `spawn_agent` call, under its bare or its `mcp__topics__` name, SHALL render
-as a sub-agent card, as `Agent` does, not as the generic MCP card. The card
-SHALL show:
+as a message to the child, in the form of CHAT-AGENTMSG-03, not as the generic
+MCP card. The row SHALL show:
 
 - the name the parent chose;
 - the profile;
 - the model the child actually runs;
-- the live state: waiting for the prompt, working or finished;
-- once a result exists, its status and text.
+- the live state: waiting for the prompt, working or finished, or how the
+  child ended when it did not complete;
+- the text of the result, in a row of its own from the child: under the call
+  when the call returned it, where it arrived otherwise.
 
 `SubAgentsStrip` SHALL take its state from the same source, not from PTY bytes,
 so that a child whose prompt never arrived does not read as "idle".
@@ -497,13 +499,13 @@ come from lucide.
 #### Scenario: the card reads the real state
 - **GIVEN** a chat fixture with a `spawn_agent` call and a `subagent-result` block `{status: "undelivered"}` for it
 - **WHEN** the chat renders
-- **THEN** the call SHALL render as the sub-agent card, showing the child's name and the undelivered state
+- **THEN** the call SHALL render as a message to the child, showing the child's name and the undelivered state
 - **AND** it SHALL NOT render the generic MCP card
 
 #### Scenario: a foreground call shows the result it returned
 - **GIVEN** a `spawn_agent` call with `run_in_background: false` whose answer carries a `completed` `<subagent-result>` envelope, and no `subagent-result` row for that child
 - **WHEN** the chat renders
-- **THEN** the card SHALL read finished and show the status and the text of that result
+- **THEN** the call SHALL read finished, and a row from the child under it SHALL show that result
 
 ### Requirement: SUBAGENT-17 — Without a `cwd`, the child stands where the parent stands
 
@@ -1048,7 +1050,7 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **THEN** the child starts locally exactly as it did before this wiring existed
 
 #### Scenario: An explicit node is never answered with a local child
-- **GIVEN** `machine: "node"` together with `isolation: "worktree"`, `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
+- **GIVEN** `machine: "node"` together with `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
 - **WHEN** the call is made
 - **THEN** it fails with the reason, and no child or worktree is created on this Mac
 
@@ -1077,7 +1079,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). This sweep SHALL NOT archive a chat whose tab is open in a saved layout (a live pane of the app store, or an open chat of a project window), nor any chat while the layouts cannot be read; once the tab is closed, the rule above applies again. Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1093,6 +1095,12 @@ A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) S
 - **GIVEN** a native child retired 30 hours ago whose chat has a turn running
 - **WHEN** the sweep runs
 - **THEN** its chat is left as it is
+
+#### Scenario: A tab open on an ended child
+- **GIVEN** an ended native child whose parent's chat is archived, and a saved layout with the child's chat open in a tab
+- **WHEN** the sweep runs
+- **THEN** the child's chat is left as it is
+- **AND** once the tab is closed, the next sweep archives it
 
 #### Scenario: A running child under an archived parent
 - **GIVEN** a `running` native child whose parent's chat is archived

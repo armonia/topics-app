@@ -100,6 +100,24 @@ fn failed(error: topics_server_claude_code::api::Error) -> server::ProviderError
     server::ProviderError(error.0)
 }
 
+/// The options of the contract the CLI engine reads, under its names.
+fn cli_options(options: server::SendOptions) -> Map<String, Value> {
+    let mut map = Map::new();
+    for (key, value) in [
+        ("model", options.model),
+        ("rowId", options.row_id),
+        ("resetFallbackContent", options.reset_fallback_content),
+        ("slashContext", options.slash_context),
+        ("resetFallbackSlashContext", options.reset_fallback_slash_context),
+    ] {
+        if let Some(value) = value {
+            map.insert(key.into(), value.into());
+        }
+    }
+    map.insert("fastMode".into(), options.fast_mode.into());
+    map
+}
+
 fn reason(reason: server::AbortReason) -> AbortReason {
     match reason {
         server::AbortReason::User => AbortReason::User,
@@ -139,14 +157,8 @@ impl server::Provider for ClaudeCodeAdapter {
     }
 
     async fn send_chat(&self, session_key: &str, message: &str, handler: server::Handler, options: server::SendOptions) -> Result<server::SendOutcome, server::ProviderError> {
-        let mut map = Map::new();
-        for (key, value) in [("model", options.model), ("rowId", options.row_id), ("resetFallbackContent", options.reset_fallback_content)] {
-            if let Some(value) = value {
-                map.insert(key.into(), value.into());
-            }
-        }
         let sink = self.sink_for(handler);
-        let outcome = self.engine.send(session_key, message, sink, SendOptions { run_id: None, options: map }).await.map_err(failed)?;
+        let outcome = self.engine.send(session_key, message, sink, SendOptions { run_id: None, options: cli_options(options) }).await.map_err(failed)?;
         Ok(server::SendOutcome { run_id: outcome.run_id, not_sent: outcome.not_sent.then_some(true) })
     }
 
@@ -199,8 +211,24 @@ impl server::Provider for ClaudeCodeAdapter {
         })
     }
 
+    fn adopts_woken_turns(&self) -> bool {
+        true
+    }
+
+    fn adopt_woken_turn(&self, session_key: &str, handler: server::Handler, row_id: Option<&str>) -> bool {
+        self.engine.adopt_woken_turn(session_key, self.sink_for(handler), row_id)
+    }
+
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
         Some(self.engine.is_turn_process_alive(session_key))
+    }
+
+    async fn resync_stream(&self, session_key: &str) -> bool {
+        self.engine.resync_stream(session_key, None).await
+    }
+
+    fn has_background_work(&self, session_key: &str) -> bool {
+        self.engine.has_background_work(session_key)
     }
 
     fn refresh_session_config(&self, session_key: &str, owed: &[String]) -> Option<server::ConfigRefresh> {
@@ -313,5 +341,14 @@ mod tests {
         let usage = read("onCallUsage", vec![json!({ "inputTokens": 1, "outputTokens": 2, "cacheRead": 0, "cacheCreation": 0, "cacheCreation1h": 0 })]);
         assert_eq!(usage.map(|v| v["usage"]["outputTokens"].clone()), Some(json!(2.0)));
         assert_eq!(read("onNothing", vec![]), None);
+    }
+
+    #[test]
+    fn the_options_of_the_chat_route_reach_the_cli_under_its_names() {
+        let sent = json!({
+            "model": "m", "rowId": "r", "slashContext": "<context>new</context>", "fastMode": true,
+            "resetFallbackContent": "whole", "resetFallbackSlashContext": "<context>all</context>",
+        });
+        assert_eq!(Value::Object(cli_options(serde_json::from_value(sent.clone()).unwrap())), sent);
     }
 }

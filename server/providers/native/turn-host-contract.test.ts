@@ -339,6 +339,20 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(req.round).toBe(1);
   }, 40_000);
 
+  test("a chat turn past the threshold with no «parto: what, estimate» is asked for it", async () => {
+    const asked = async (key: string, extra: Record<string, unknown>) => {
+      const h = startHost({ fakeApi: fake });
+      h.send(`t1\t${JSON.stringify({ ...JSON.parse(toolSpec(key, "tool-write", workspace())), ...extra })}`);
+      const end = (await finish(h)).at(-1)!;
+      return JSON.stringify(end.history).includes("«parto: <what>, <estimate>»");
+    };
+    const chat = { topics: { sessionKey: "topic:estimate" }, topicsTools: [] };
+    expect(await asked("topic:estimate01", { ...chat, estimateAfterMs: 0 })).toBe(true);
+    // Under the five minutes, and with no chat at all, nothing is added.
+    expect(await asked("topic:estimate02", chat)).toBe(false);
+    expect(await asked("topic:estimate03", { estimateAfterMs: 0 })).toBe(false);
+  }, 40_000);
+
   test("read_file numbers the lines and honours offset and limit", async () => {
     const ws = workspace();
     writeFileSync(join(ws, "in.txt"), "one\ntwo\nthree\n");
@@ -590,6 +604,22 @@ describe("turn host pool protocol, compaction", () => {
     expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 3_000), calibrated: true });
     expect(names).toContain("done");
   }, 40_000);
+
+  test("a cut in the host quotes the person's words the spec carries, as the server's would", async () => {
+    // Prose only: lightening frees nothing, so the oldest turns are cut.
+    const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
+    for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
+    const cap = 4_000;
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
+    const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
+    expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");
+
+    const ev = await run({ sessionKey: "topic:compact01", history, personWords, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
+    const req = fake.requests.filter((r) => r.scen === "compact-cap").at(-1)!;
+    expect(unmarked(req.messages)).toEqual(unmarked(want.messages));
+    expect(ev.at(-1)!.e).toBe("end");
+  });
 
   test("images weigh what the API charges for them: they fill the ceiling, old ones become their placeholder, and the text ratio leaves them out", async () => {
     // A PNG header of 2000x1500: its size is all the estimate reads. The unmeasurable one weighs the flat guess.
@@ -1314,6 +1344,11 @@ describe("turn host pool protocol, images", () => {
       ],
       "img-413": [{ text: "fits now", failFirst: { status: 413, times: 1, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
       "img-413-user": [{ text: "fits now", failFirst: { status: 413, times: 1, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
+      "img-loop": [
+        ...Array.from({ length: 36 }, (_, i) => ({ tools: [{ name: "read_file", input: { path: `shot-${i}.png` } }] })),
+        ...Array.from({ length: 8 }, () => ({ tools: [{ name: "read_file", input: { path: "shot-0.png" } }] })),
+        { text: "verdict" },
+      ],
       "img-413-twice": [{ text: "never", failFirst: { status: 413, times: 9, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
     });
   });
@@ -1386,6 +1421,25 @@ describe("turn host pool protocol, images", () => {
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
 
+  test("36 images, 20 kept: the one that left says it was seen, and the ninth read of an image is refused", async () => {
+    const ws = newWorkspace();
+    // Trailing bytes after the PNG's end make every file a different image.
+    for (let i = 0; i < 36; i++) writeFileSync(join(ws, `shot-${i}.png`), Buffer.concat([Buffer.from(PNG_1X1, "base64"), Buffer.from([i])]));
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img05", "img-loop", ws)}`);
+    const ev = await finishTurn(h);
+    const results = resultsOf(ev);
+    expect(results.length).toBe(44);
+    expect(results.filter((r) => r.err).map((r) => String(r.r))).toEqual([
+      "refused: you have already opened this image 8 times in this chat (shot-0.png). It will not be shown again: conclude with what you have.",
+    ]);
+    expect(results.at(-1)!.err).toBe(true);
+    const sent = JSON.stringify(fake.requests.filter((r) => r.scen === "img-loop").at(-1)!.messages);
+    expect(sent).toMatch(/\[image already viewed, no longer in context: shot-1\.png \[image id [0-9a-f]+-[0-9a-f]+\]\. What you concluded/);
+    expect(sent).not.toContain("immagine");
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 60_000);
+
   test("a 413 strips every image of the tool results once, announces it, and redoes the round", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${fullSpec("topic:img04", "img-413", newWorkspace(), { history: afterRead("img-413") })}`);
@@ -1395,7 +1449,7 @@ describe("turn host pool protocol, images", () => {
     expect(JSON.stringify(reqs[0]!.messages)).toContain('"type":"image"');
     expect(JSON.stringify(reqs[1]!.messages)).not.toContain('"type":"image"');
     expect(JSON.stringify(reqs[1]!.messages)).not.toContain(PNG_1X1);
-    expect(JSON.stringify(reqs[1]!.messages)).toContain("[immagine rimossa per fare spazio");
+    expect(JSON.stringify(reqs[1]!.messages)).toContain("[image not shown: the request could not carry it");
     expect(ev.filter((e) => e.e === "retry").map((e) => e.info)).toEqual([
       { attempt: 1, maxAttempts: 1, delayMs: 0, reason: "immagine rifiutata dall'API: tolgo le immagini e riprovo" },
     ]);

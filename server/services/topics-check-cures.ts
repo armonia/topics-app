@@ -140,6 +140,8 @@ interface CardState {
   /** True when a card the sample called "unknown" has since moved on in a way the sample could not see: a live
    * agent turn, a human question, the review stage, or a person holding it. None of these is `cure`'s to touch. */
   waitingOnSomeoneElse: boolean;
+  /** Delivered and waiting for CI: not stuck until the ceiling written on the card has passed. */
+  awaitsCi: boolean;
 }
 
 export function createCures(deps: CureDeps) {
@@ -203,8 +205,8 @@ export function createCures(deps: CureDeps) {
     const task = svc.get(taskId)?.task;
     if (!task) return null;
     const row = db.query(
-      "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil FROM tasks WHERE id = ?",
-    ).get(taskId) as { open: number | null; archived: number | null; delegated: string | null; cid: string | null; overflowed: string | null; stayLocalUntil: string | null } | null;
+      "SELECT node_run_open AS open, archived, delegated_start_capability_id AS delegated, claude_task_id AS cid, overflowed_at AS overflowed, stay_local_until AS stayLocalUntil, review_wait_until AS reviewWait FROM tasks WHERE id = ?",
+    ).get(taskId) as { open: number | null; archived: number | null; delegated: string | null; cid: string | null; overflowed: string | null; stayLocalUntil: string | null; reviewWait: string | null } | null;
     if (!row || row.archived) return null;
     const personAssignee = task.status === "in_progress" && !!task.assignedTo && !AGENT_ASSIGNEE.test(task.assignedTo);
     return {
@@ -213,6 +215,7 @@ export function createCures(deps: CureDeps) {
       personPin: !!task.machineId && !row.overflowed,
       stayLocal: task.stayLocal && !(row.stayLocalUntil && Date.parse(row.stayLocalUntil) <= now()),
       waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.waitOnPerson || task.stage === "human_review" || personAssignee,
+      awaitsCi: task.status === "in_progress" && Date.parse(row.reviewWait ?? "") > now(),
     };
   }
 
@@ -422,7 +425,7 @@ export function createCures(deps: CureDeps) {
         }
         const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
-        if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
+        if (!read0 || read0.awaitsCi || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
         // The round runs its proofs between sampling and curing. The card may have recorded its own wait since.
         if (raw.cause === "resources" && hasRecordedTodoWait(read0.task.status, read0.task.dispatchState, read0.task.dispatchError)) continue;
         // A machine the system's own last move chose is not a person's pin: the bounce cure may take it back.
@@ -448,7 +451,8 @@ export function createCures(deps: CureDeps) {
           // Spent dispatch attempts are the same kind of decision: the dispatcher parked the card on purpose with
           // «Rimettilo in Todo» on its thread, and requeueing it here would defeat the retry cap. Only a person
           // decides whether it gets new attempts; an investigation card about it would only stay red.
-          if (p.cause === "plan" || p.cause === "attempts") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // The same holds for a card on no project: which project it belongs to is a person's call.
+          if (p.cause === "plan" || p.cause === "attempts" || p.cause === "no-project") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open still gets its cure, once: that card is where the cure gets fixed, and a
           // cure it fixed must run to clear the red. Skipping it while the card was open left the cure unable to
           // act until the card was closed, so the card stayed red and its fix could never be seen working

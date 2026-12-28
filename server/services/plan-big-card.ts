@@ -68,10 +68,17 @@ export function bigCardGroups(db: Database, projectId?: string): BigCardGroup[] 
 /** The big cards of a project with their cards: what an agent reads before it edits. */
 export function listBigCards(db: Database, projectId: string, title?: string) {
   const card = db.query(`SELECT id, text, status FROM tasks WHERE id = ? AND project_id = ? AND archived = 0`);
+  const closed = db.query(`SELECT 1 FROM plan_closed_versions WHERE project_id = ? AND title_key = ?`);
+  const dated = db.query(`SELECT target_date AS date FROM plan_version_dates WHERE project_id = ? AND title_key = ?`);
+  const stateOf = (key: string): { closed?: boolean; targetDate?: string } => {
+    const date = (dated.get(projectId, key) as { date: string } | null)?.date;
+    return { ...(closed.get(projectId, key) ? { closed: true } : {}), ...(date ? { targetDate: date } : {}) };
+  };
   return bigCardGroups(db, projectId)
     .filter((g) => !title || g.key === titleKey(title))
     .map((g) => ({
       title: g.title,
+      ...stateOf(g.key),
       branches: g.branches.map((b) => ({
         areaId: b.areaId,
         area: b.area,
@@ -117,6 +124,11 @@ export function saveBigCard(db: Database, projectId: string, input: Record<strin
   if (!title) throw new PlanError("invalid_input", "title is required");
   const newTitle = typeof input.newTitle === "string" ? input.newTitle.trim() : "";
   const branches = parseBranches(input.branches);
+  const closed = typeof input.closed === "boolean" ? input.closed : undefined;
+  const targetDate = input.targetDate;
+  if (targetDate !== undefined && targetDate !== null && !(typeof targetDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(targetDate))) {
+    throw new PlanError("invalid_input", "targetDate must be a date, YYYY-MM-DD, or null");
+  }
 
   db.transaction(() => {
     const find = () => bigCardGroups(db, projectId).find((g) => g.key === titleKey(title));
@@ -151,8 +163,25 @@ export function saveBigCard(db: Database, projectId: string, input: Record<strin
       }
     }
     if (newTitle) rename(db, projectId, title, newTitle);
+    saveVersionState(db, projectId, newTitle || title, closed, targetDate as string | null | undefined);
   })();
   return listBigCards(db, projectId, newTitle || title)[0] ?? null;
+}
+
+/** The date and the end of a big card, kept beside it for one with no milestone
+ *  to hold them. A big card that is gone leaves neither. */
+function saveVersionState(db: Database, projectId: string, title: string, closed?: boolean, targetDate?: string | null): void {
+  const key = titleKey(title);
+  const gone = !bigCardGroups(db, projectId).some((g) => g.key === key);
+  const drop = (table: string) => db.query(`DELETE FROM ${table} WHERE project_id = ? AND title_key = ?`).run(projectId, key);
+  if (gone || closed === false) drop("plan_closed_versions");
+  if (gone || targetDate === null) drop("plan_version_dates");
+  if (gone) return;
+  if (closed) {
+    db.query(`INSERT OR REPLACE INTO plan_closed_versions (project_id, title_key, closed_at) VALUES (?,?,?)`)
+      .run(projectId, key, new Date().toISOString());
+  }
+  if (targetDate) db.query(`INSERT OR REPLACE INTO plan_version_dates (project_id, title_key, target_date) VALUES (?,?,?)`).run(projectId, key, targetDate);
 }
 
 /** A new name on every milestone of the big card; its first estimate follows it. */
@@ -174,5 +203,9 @@ function rename(db: Database, projectId: string, title: string, newTitle: string
   if (key !== group.key) {
     db.query(`DELETE FROM plan_forecasts WHERE project_id = ? AND title_key = ?`).run(projectId, key);
     db.query(`UPDATE plan_forecasts SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
+    for (const table of ["plan_closed_versions", "plan_version_dates"]) {
+      db.query(`DELETE FROM ${table} WHERE project_id = ? AND title_key = ?`).run(projectId, key);
+      db.query(`UPDATE ${table} SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
+    }
   }
 }

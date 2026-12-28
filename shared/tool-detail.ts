@@ -43,6 +43,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "big_card",
   "browser_focus_tab",
   "browser_list_tabs",
+  "cancel_local_wait",
   "cancel_mail_wait",
   "close_browser_pane",
   "close_goal",
@@ -54,6 +55,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "create_task",
   "declare_close_state",
   "delete_scheduled_job",
+  "disk_usage",
   "get_global_task",
   "get_goal",
   "get_task",
@@ -96,6 +98,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "update_goal_steps",
   "update_task",
   "wait_for_condition",
+  "wait_for_local",
   "wait_for_mail",
   "wait_for_pr",
   "withdraw_open_question",
@@ -465,6 +468,17 @@ export function deriveToolDetail(
       to: s(a.to) ?? "",
       ...(s(a.summary) ? { summary: s(a.summary)! } : {}),
       ...(typeof a.message === "string" ? { message: a.message } : {}),
+      ...(result ? { result } : {}),
+    };
+  }
+  // Topics' own, bare (native runtime) or `mcp__topics__`.
+  const via = c.endsWith("send_chat_message") ? "send_chat_message" : c.endsWith("send_to_agent") ? "send_to_agent" : null;
+  if (via) {
+    const message = via === "send_chat_message" ? a.message : a.input;
+    return {
+      type: "agent_message", via,
+      to: s(via === "send_chat_message" ? a.topic_id : a.agent_id) ?? "",
+      ...(typeof message === "string" ? { message } : {}),
       ...(result ? { result } : {}),
     };
   }

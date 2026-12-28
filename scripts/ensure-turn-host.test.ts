@@ -7,7 +7,7 @@
  * @covers CCLI-04
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -162,6 +162,56 @@ describe("ensure-turn-host.sh", () => {
     expect(statSync(f.bin).ino).not.toBe(before);
     closeSync(held);
     expect(readdirSync(join(f.crate, "target", "release"))).toEqual(["turn-host"]);
+  });
+
+  /** Another release folder with the same sources, checked out later. */
+  const nextRelease = (f: ReturnType<typeof fixture>, name: string) => {
+    const tree = join(f.root, name);
+    const crate = join(tree, "native", "turn-host");
+    cpSync(join(f.crate, "src"), join(crate, "src"), { recursive: true });
+    for (const file of ["Cargo.toml", "Cargo.lock"]) copyFileSync(join(f.crate, file), join(crate, file));
+    const run = (env: Record<string, string> = {}) =>
+      spawnSync("/bin/bash", [SCRIPT, tree], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: f.root, TOPICS_TURN_HOST_BUILD_CMD: f.fake, TOPICS_TURN_HOST_TARGET_DIR: join(f.root, "shared-target"), ...env } });
+    return { tree, crate, bin: join(crate, "target", "release", "turn-host"), run };
+  };
+
+  test("a shared target dir: the next release with the same sources copies the binary and builds nothing", () => {
+    const f = fixture();
+    expect(f.run({ TOPICS_TURN_HOST_TARGET_DIR: join(f.root, "shared-target") }).status).toBe(0);
+    const next = nextRelease(f, "next");
+    // Not even a build command that fails, or a missing cargo, is in the way.
+    const r = next.run({ TOPICS_TURN_HOST_BUILD_CMD: f.failing });
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toContain("same sources as an earlier build");
+    expect(f.callCount()).toBe(1);
+    expect(readFileSync(next.bin, "utf8")).toBe(readFileSync(f.bin, "utf8"));
+    expect(statSync(next.bin).mode & 0o111).not.toBe(0);
+    // And the launch after it finds the binary up to date.
+    expect(next.run().stdout).toBe("");
+  });
+
+  test.each([
+    ["a source", "native/turn-host/src/main.rs"],
+    ["a script under src/", "native/turn-host/src/shell/guard.sh"],
+    ["the lock", "native/turn-host/Cargo.lock"],
+    ["the cargo configuration of the tree", ".cargo/config.toml"],
+  ])("a shared target dir: %s that differs is built, never served by the kept binary", (_what, file) => {
+    const f = fixture();
+    expect(f.run({ TOPICS_TURN_HOST_TARGET_DIR: join(f.root, "shared-target") }).status).toBe(0);
+    const next = nextRelease(f, "next");
+    mkdirSync(join(next.tree, ".cargo"), { recursive: true });
+    writeFileSync(join(next.tree, file), "# changed\n");
+    const r = next.run();
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toContain("built in");
+    expect(f.callCount()).toBe(2);
+  });
+
+  test("a shared target dir: a build that fails is not kept", () => {
+    const f = fixture();
+    const shared = join(f.root, "shared-target");
+    expect(f.run({ TOPICS_TURN_HOST_TARGET_DIR: shared, TOPICS_TURN_HOST_BUILD_CMD: f.failing }).status).toBe(1);
+    expect(existsSync(join(shared, "by-source"))).toBe(false);
   });
 
   test("a CARGO_TARGET_DIR inherited from the environment does not take the binary away", () => {

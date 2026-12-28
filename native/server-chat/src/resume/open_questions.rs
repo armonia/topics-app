@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result, Row};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
-use super::{js_prefix, js_trim, now_iso, shared_open_questions::answers_open_question, text_of, uuid};
+use super::{js_prefix, js_trim, now_iso, parse_time, shared_open_questions::answers_open_question, text_of, uuid};
 use crate::ports::AskImages;
 
 const MAX_OPTIONS: usize = 6;
@@ -20,12 +20,14 @@ pub struct QuestionBody {
     pub images: Vec<String>,
     /// The option list, as stored.
     pub options: Value,
+    /// The server pinned it from a report (OPENQ-14) and may withdraw it.
+    pub declared: bool,
 }
 
-/// `options_json` holds `{ class, images, options }`. Rows written before the class are a plain
-/// option list, or `{ images, options }`, and still read.
+/// `options_json` holds `{ class, images, declared, options }`. Rows written before the class are a
+/// plain option list, or `{ images, options }`, and still read.
 fn encode_body(body: &QuestionBody) -> String {
-    if body.class.is_none() && body.images.is_empty() {
+    if body.class.is_none() && body.images.is_empty() && !body.declared {
         return topics_server_core::js::stringify(&body.options);
     }
     let mut out = Map::new();
@@ -34,6 +36,9 @@ fn encode_body(body: &QuestionBody) -> String {
     }
     if !body.images.is_empty() {
         out.insert("images".into(), json!(body.images));
+    }
+    if body.declared {
+        out.insert("declared".into(), true.into());
     }
     out.insert("options".into(), body.options.clone());
     topics_server_core::js::stringify(&Value::Object(out))
@@ -47,6 +52,7 @@ fn decode_body(images: &dyn AskImages, text: &str) -> QuestionBody {
             class: parse_person_ask_class(&body["class"]),
             images: images.clean_image_refs(body.get("images")),
             options: body.get("options").filter(|o| !o.is_null()).cloned().unwrap_or_else(|| json!([])),
+            declared: body["declared"] == true,
         },
     }
 }
@@ -140,6 +146,56 @@ pub fn list_all_open_questions(db: &Connection, images: &dyn AskImages) -> Resul
     open_rows(db, images, None)
 }
 
+/// The open questions the server pinned from a report, oldest first.
+pub fn list_declared_questions(db: &Connection, images: &dyn AskImages, topic_id: &str) -> Result<Vec<Value>> {
+    let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM open_questions WHERE topic_id = ?1 AND status = 'open' ORDER BY created_at ASC, rowid ASC"))?;
+    let rows = statement.query_map([topic_id], |row| {
+        let stored = text_of(&row.get::<_, SqlValue>(3)?).unwrap_or_default();
+        Ok((decode_body(images, &stored).declared, map_row(images, row)?))
+    })?;
+    let rows: Vec<(bool, Value)> = rows.collect::<Result<_>>()?;
+    Ok(rows.into_iter().filter_map(|(declared, question)| declared.then_some(question)).collect())
+}
+
+/// How long a question has been waiting, in the agent's words.
+fn format_age(created_at: &str, now_ms: i64) -> String {
+    let minutes = ((now_ms as f64 - parse_time(created_at)) / 60_000.0).floor();
+    // NaN (an unreadable date) reads as just asked.
+    if minutes.is_nan() || minutes < 1.0 {
+        return "open for less than a minute".into();
+    }
+    let minutes = minutes as i64;
+    if minutes < 60 {
+        return format!("open for {minutes} min");
+    }
+    let hours = minutes / 60;
+    if hours < 48 {
+        format!("open for {hours} h")
+    } else {
+        format!("open for {} days", hours / 24)
+    }
+}
+
+/// What the agent reads on every turn about its unanswered questions (OPENQ-15).
+pub fn open_questions_context_content(questions: &[Value], now_ms: i64) -> Option<String> {
+    if questions.is_empty() {
+        return None;
+    }
+    let mut lines = vec!["Questions you pinned above the chat that the person has not answered yet:".to_string(), String::new()];
+    for q in questions {
+        let text = |name: &str| q[name].as_str().unwrap_or_default();
+        lines.push(format!("- id {} ({}): {}", text("id"), format_age(text("createdAt"), now_ms), text("question")));
+        let pick = q["options"].as_array().and_then(|o| o.iter().find(|o| o["recommended"] == true));
+        if let Some(label) = pick.and_then(|p| p["label"].as_str()) {
+            lines.push(format!("  Your recommended option: {label}"));
+        }
+    }
+    lines.push(String::new());
+    lines.push("If a question is overtaken, or you are already doing its recommended option, withdraw it now with withdraw_open_question(id): a question left open asks the person to decide something already decided.".into());
+    lines.push("If the answer is still needed, leave it pinned and do not ask it again.".into());
+    Some(lines.join("\n"))
+}
+
 /// The same sentence asked twice while open is one question; asked again with
 /// pictures, the pictures are added.
 pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str, question: &str, body: &QuestionBody) -> Result<Value> {
@@ -149,11 +205,13 @@ pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str
     if let Some(same) = same {
         let id = same["id"].as_str().unwrap_or_default();
         // Without pictures only the class moves: options and pictures already there stay.
-        let body = if images.question_image_count(&body.images, &body.options) > 0 {
+        // A question the server had pinned from a report becomes the agent's, options and all.
+        let stored: String = db.query_row("SELECT options_json FROM open_questions WHERE id = ?", [id], |row| row.get(0))?;
+        let stored = decode_body(images, &stored);
+        let body = if stored.declared || images.question_image_count(&body.images, &body.options) > 0 {
             body.clone()
         } else {
-            let stored: String = db.query_row("SELECT options_json FROM open_questions WHERE id = ?", [id], |row| row.get(0))?;
-            QuestionBody { class: body.class, ..decode_body(images, &stored) }
+            QuestionBody { class: body.class, ..stored }
         };
         db.execute("UPDATE open_questions SET options_json = ? WHERE id = ?", params![encode_body(&body), id])?;
         return read(id);

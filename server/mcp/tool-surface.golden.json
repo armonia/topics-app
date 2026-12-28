@@ -700,6 +700,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -1000,7 +1014,7 @@
       },
       {
         "name": "ask_open_question",
-        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1463,6 +1477,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -2656,7 +2735,7 @@
           "properties": {
             "prompt": {
               "type": "string",
-              "description": "The initial task/instructions to give the sub-agent (its first message)."
+              "description": "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here."
             },
             "name": {
               "type": "string",
@@ -2702,7 +2781,7 @@
                 "inherit",
                 "worktree"
               ],
-              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main (on a paired node too, where its branch comes back published on origin): use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
             },
             "machine": {
               "type": "string",
@@ -2710,7 +2789,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, runtime 'claude-code', no node taking the run). When this machine cannot start the child now (heat, ceiling, memory) and you omitted it, a node with a free seat takes it unless the prompt names files, ports or apps of this machine; the answer says where it started and what it waits for."
             },
             "runtime": {
               "type": "string",
@@ -3651,6 +3730,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -3951,7 +4044,7 @@
       },
       {
         "name": "ask_open_question",
-        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4414,6 +4507,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -5607,7 +5765,7 @@
           "properties": {
             "prompt": {
               "type": "string",
-              "description": "The initial task/instructions to give the sub-agent (its first message)."
+              "description": "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here."
             },
             "name": {
               "type": "string",
@@ -5653,7 +5811,7 @@
                 "inherit",
                 "worktree"
               ],
-              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main (on a paired node too, where its branch comes back published on origin): use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
             },
             "machine": {
               "type": "string",
@@ -5661,7 +5819,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, runtime 'claude-code', no node taking the run). When this machine cannot start the child now (heat, ceiling, memory) and you omitted it, a node with a free seat takes it unless the prompt names files, ports or apps of this machine; the answer says where it started and what it waits for."
             },
             "runtime": {
               "type": "string",
@@ -6593,6 +6751,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -7077,6 +7249,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -8179,7 +8416,7 @@
           "properties": {
             "prompt": {
               "type": "string",
-              "description": "The initial task/instructions to give the sub-agent (its first message)."
+              "description": "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here."
             },
             "name": {
               "type": "string",
@@ -8225,7 +8462,7 @@
                 "inherit",
                 "worktree"
               ],
-              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main (on a paired node too, where its branch comes back published on origin): use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
             },
             "machine": {
               "type": "string",
@@ -8233,7 +8470,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, runtime 'claude-code', no node taking the run). When this machine cannot start the child now (heat, ceiling, memory) and you omitted it, a node with a free seat takes it unless the prompt names files, ports or apps of this machine; the answer says where it started and what it waits for."
             },
             "runtime": {
               "type": "string",
@@ -8998,6 +9235,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -9482,6 +9733,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -10584,7 +10900,7 @@
           "properties": {
             "prompt": {
               "type": "string",
-              "description": "The initial task/instructions to give the sub-agent (its first message)."
+              "description": "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here."
             },
             "name": {
               "type": "string",
@@ -10630,7 +10946,7 @@
                 "inherit",
                 "worktree"
               ],
-              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+              "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main (on a paired node too, where its branch comes back published on origin): use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
             },
             "machine": {
               "type": "string",
@@ -10638,7 +10954,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, runtime 'claude-code', no node taking the run). When this machine cannot start the child now (heat, ceiling, memory) and you omitted it, a node with a free seat takes it unless the prompt names files, ports or apps of this machine; the answer says where it started and what it waits for."
             },
             "runtime": {
               "type": "string",
@@ -11441,6 +11757,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -11925,6 +12255,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -13762,6 +14157,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -14246,6 +14655,71 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "wait_for_local",
+        "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file or folder to wait for."
+            },
+            "contains": {
+              "type": "string",
+              "description": "With path: wait until the file contains this text (its last 64 MB are read)."
+            },
+            "changed": {
+              "type": "boolean",
+              "description": "With path: wait until the file is created, written or removed after this call."
+            },
+            "pid": {
+              "type": "number",
+              "description": "Wait until this process finishes."
+            },
+            "launchd_label": {
+              "type": "string",
+              "description": "macOS: wait until the job of this user with this label is not running."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "cancel_local_wait",
+        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_local returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -15918,6 +16392,7 @@
     "browser_status",
     "browser_upload",
     "browser_verify",
+    "cancel_local_wait",
     "cancel_mail_wait",
     "close_browser_pane",
     "close_goal",
@@ -15929,6 +16404,7 @@
     "create_task",
     "declare_close_state",
     "delete_scheduled_job",
+    "disk_usage",
     "get_global_task",
     "get_goal",
     "get_task",
@@ -15972,6 +16448,7 @@
     "update_goal_steps",
     "update_task",
     "wait_for_condition",
+    "wait_for_local",
     "wait_for_mail",
     "wait_for_pr",
     "wait_for_process",
@@ -15999,6 +16476,7 @@
       "browser_status",
       "browser_upload",
       "browser_verify",
+      "cancel_local_wait",
       "cancel_mail_wait",
       "close_browser_pane",
       "close_goal",
@@ -16008,6 +16486,7 @@
       "create_task",
       "declare_close_state",
       "delete_scheduled_job",
+      "disk_usage",
       "get_goal",
       "get_task",
       "google_call",
@@ -16048,6 +16527,7 @@
       "update_goal_steps",
       "update_task",
       "wait_for_condition",
+      "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
       "wait_for_process",
@@ -16073,12 +16553,14 @@
       "browser_status",
       "browser_upload",
       "browser_verify",
+      "cancel_local_wait",
       "cancel_mail_wait",
       "close_browser_pane",
       "comment_task",
       "create_scheduled_job",
       "create_task",
       "delete_scheduled_job",
+      "disk_usage",
       "get_task",
       "google_call",
       "hand_card_to_person",
@@ -16107,6 +16589,7 @@
       "stop_process",
       "update_task",
       "wait_for_condition",
+      "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
       "wait_for_process"
@@ -16131,12 +16614,14 @@
       "browser_status",
       "browser_upload",
       "browser_verify",
+      "cancel_local_wait",
       "cancel_mail_wait",
       "close_browser_pane",
       "comment_task",
       "create_scheduled_job",
       "create_task",
       "delete_scheduled_job",
+      "disk_usage",
       "get_task",
       "google_call",
       "hand_card_to_person",
@@ -16164,6 +16649,7 @@
       "stop_process",
       "update_task",
       "wait_for_condition",
+      "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
       "wait_for_process"

@@ -1,10 +1,9 @@
 /**
  * THE MACHINE'S PROCESSES (hub-smistamento, HUBBR-08 and HUBBR-09).
  *
- * The SESSIONS are the centre, as on the PC's screen (`/schermo`): every card,
- * chat or terminal at work with its model, tokens, speed, clock, CPU and
- * memory, and the processes it launched as the detail INSIDE it
- * (`SessionsPanel`). The machine is the context beside them, read from the
+ * What weighs is the centre, as a tree that adds up to the whole machine:
+ * projects, chats, cards, agents, and the processes they launched INSIDE them
+ * (`ConsumptionTree`). The machine is the context beside it, read from the
  * usage hub through the Topics proxy: the Mac's gauges, the PC, the hub's
  * services and the Claude proxy's log. The Mac's process list exists only
  * folded, read-only, for who wants to see what weighs; the backup is one line
@@ -40,13 +39,13 @@ import {
 } from '../../lib/machineProcesses';
 
 import { SECTION, SECTION_HEAD, FAINT } from './processesStyles';
-import { SessionsPanel } from './SessionConsumption';
+import { ConsumptionTree } from './ConsumptionTree';
 import { Gauge } from './Gauge';
 import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
+import { DataFreshness } from '../Shared/DataFreshness';
 import { useMachinesOverview } from '../../hooks/useMachinesOverview';
 
-type Tr = ReturnType<typeof useT>;
 
 /** The census is recomputed at most every 30 s by the hub: reading faster buys nothing. */
 const POLL_MS = 15_000;
@@ -132,18 +131,15 @@ export function MachineProcessesPane() {
         <header className="mb-3 flex flex-wrap items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-3xl:hidden">{tr('processes.title')}</h1>
           <span className="flex-1 @max-3xl:hidden" />
-          <span className={`flex items-center gap-1.5 text-mini tabular-nums ${FAINT} @max-3xl:text-compact`} data-testid="machine-processes-updated">
-            <span className={`h-1.75 w-1.75 flex-none rounded-full ${!stale ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500'}`} />
-            {at === null ? tr('processes.reading') : `${tr(stale ? 'processes.lastRead' : 'processes.now')} · ${updatedLabel(now - at, tr)}`}
-          </span>
+          <DataFreshness testId="machine-processes-updated" className="@max-3xl:text-compact" at={at} stale={stale && !(reads === null && !failing)} />
         </header>
 
         {present && stale && <HubDownBand onRetry={reread} />}
 
-        {/* The sessions are the centre; the machine is the context beside them. */}
+        {/* The tree is the centre; the machine is the context beside it. */}
         <div className={`grid items-start gap-3.5 ${present || remotes.length > 0 ? '@5xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]' : ''}`}>
-          {/* Topics' own sessions: they do not depend on the hub, so they are here even when it is gone. */}
-          <SessionsPanel />
+          {/* Topics' own reading: it does not depend on the hub, so it is here even when that is gone. */}
+          <ConsumptionTree className="mb-3.5" />
           {(present || remotes.length > 0) && (
             <div className="flex min-w-0 flex-col gap-3.5" data-testid="machine-processes-context">
               {present && <MacSection gauges={gauges} rows={rows} onStopped={refresh} />}
@@ -158,11 +154,6 @@ export function MachineProcessesPane() {
       </div>
     </div>
   );
-}
-
-function updatedLabel(ageMs: number, tr: Tr): string {
-  const s = Math.max(0, Math.round(ageMs / 1000));
-  return s < 60 ? tr('processes.updatedS', { n: s }) : tr('processes.updatedMin', { n: Math.floor(s / 60) });
 }
 
 function HubDownBand({ onRetry }: { onRetry: () => Promise<void> }) {
@@ -465,7 +456,7 @@ function ServicesAndLog({ services, readAt }: { services: ServiceRow[]; readAt: 
           <span className="text-compact font-semibold text-app-text-heading">{tr('processes.services')}</span>
           <span className={`min-w-0 flex-1 truncate text-mini tabular-nums ${FAINT} @max-3xl:text-compact`}>
             {!unread && tr('processes.services.liveOf', { n: live, total: services.length })}
-            {!unread && readAt !== null && <> · <span data-testid="machine-services-read" title={tr('processes.services.readHint')}>{tr('processes.services.readAt', { time: new Date(readAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) })}</span></>}
+            {!unread && readAt !== null && <> · <DataFreshness testId="machine-services-read" dot={false} at={readAt} hint={tr('processes.services.readHint')} /></>}
             {stopped > 0 && <> · <span className={DANGER_TEXT}>{tr('processes.services.stopped', { n: stopped })}</span></>}
             {toWatch > 0 && <> · <span className={WARNING_TEXT} data-testid="machine-services-watch">{tr('processes.services.toWatch', { n: toWatch })}</span></>}
           </span>

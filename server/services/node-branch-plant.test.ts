@@ -193,6 +193,27 @@ describe("plantBranch, re-delivery from the same node", () => {
     expect(git(repo, "rev-parse", "card/work")).toBe(extraTip);
   }, T);
 
+  // The board's D24 trailer commit (`work-ref-declare.ts`) stays local when the round goes back before the
+  // publish: it is empty, so the node's next bundle may move the branch past it.
+  test("an empty commit of the board is fast-forwarded past", async () => {
+    const repo = join(root, "mac-empty-declare");
+    execFileSync("git", ["clone", "-q", "--no-local", mac, repo], { env: GIT_ENV });
+    git(repo, "remote", "set-url", "origin", origin);
+    git(repo, "fetch", "-q", "origin");
+    const first = await planterFor(repo).plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
+    expect(first.planted).toBe(true);
+    git(repo, "switch", "-q", "card/work");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "chore: declare", "-m", "Req: DEMO-01");
+    git(repo, "switch", "-q", "main");
+
+    const extraTip = commit(node, "after-declare.txt", "six");
+    const bundleFile = join(root, "after-declare.bundle");
+    git(node, "bundle", "create", bundleFile, "card/work", "--not", baseSha);
+    const second = await planterFor(repo).plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: new Uint8Array(readFileSync(bundleFile)) });
+    expect(second.planted).toBe(true);
+    expect(git(repo, "rev-parse", "card/work")).toBe(extraTip);
+  }, T);
+
   // KANBAN-76 follow-up (review): the reconciliation path must read the
   // bundle's own tip from the bundle itself, never FETCH_HEAD — a slot shared
   // by every fetch in this checkout, which a second delivery landing on the

@@ -416,7 +416,7 @@ describe("no node check checkout outlives the server that opened it", () => {
       events.push(`end ${name}`);
       return out;
     };
-    const pool = createNodeCheckWorktrees({ git: traced, root: checks, resolveHead: headOf });
+    const pool = createNodeCheckWorktrees({ git: traced, birthBin: null, root: checks, resolveHead: headOf });
 
     const swept = pool.sweep();
     const opened = pool.open({ repoPath: repo, commit: git(repo, "rev-parse", BRANCH).trim(), taskId: "8e9c2873-test" });
@@ -448,7 +448,7 @@ describe("no node check checkout outlives the server that opened it", () => {
       }
       return out;
     };
-    const pool = createNodeCheckWorktrees({ git: killAdd, root: checks, resolveHead: headOf });
+    const pool = createNodeCheckWorktrees({ git: killAdd, birthBin: null, root: checks, resolveHead: headOf });
 
     expect(await pool.open({ repoPath: repo, commit: git(repo, "rev-parse", BRANCH).trim(), taskId: "082df06d-test" })).toBeNull();
 

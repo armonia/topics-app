@@ -7,6 +7,7 @@ import { decidePostLandReap, type BranchStatus, type LandOutcome } from "../serv
 import { closeCiDraft, type CloseCiDraftInput } from "../services/ci-evidence";
 import { type TaskAttempt } from "../services/task-attempts";
 import { recordRetirement } from "../services/retirement";
+import { stopChatProcesses } from "../lib/chat-processes";
 import { createDeliveryCapture } from "../services/task-delivery-capture";
 import { probeUrl } from "../services/url-probe-cache";
 import { setClosed } from "../attention/store";
@@ -222,6 +223,10 @@ export function createTasksReap(core: TasksCore) {
       } catch (err) {
         console.error(`[attempts] stop topic processes ${topic.id}`, err);
       }
+      void Promise.resolve((opts?.stopSessionProcesses ?? stopChatProcesses)(topic.sessionKey)).catch((err) => {
+        console.error(`[attempts] stop chat processes ${topic.id}`, err);
+      });
+      opts?.closeAskedTurn?.(topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
       broadcastToAll({ type: "topic:archived", topic });
       // And to the attention state, like the other archive paths: a lit attempt goes idle now, not at the next restart.
       setClosed(topicSubject(topic.id), { archived: true });

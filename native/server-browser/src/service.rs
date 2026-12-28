@@ -14,7 +14,8 @@ use tokio::sync::mpsc;
 use crate::cdp::{err, lock, Connection, Event};
 use crate::context::*;
 use crate::engine::*;
-use crate::launch::{self, Launched};
+use crate::launch::Launched;
+use crate::remote_pc::RemotePc;
 use crate::nav::{NavFlights, Publish};
 use crate::page::{utf16_cut, NavSignal, Page};
 use crate::sidecar;
@@ -27,6 +28,8 @@ const SNAPSHOT: &str = include_str!("../page-js/snapshot.js");
 const EXTRACT: &str = include_str!("../page-js/extract-fields.js");
 const WALKER: &str = include_str!("../page-js/walker.js");
 const DESCRIBE: &str = include_str!("../page-js/describe-element.js");
+mod engines;
+
 const RESOLVE: &str = include_str!("../page-js/resolve-element.js");
 const FOCUSED: &str = include_str!("../page-js/focused-field.js");
 const CLEAR_STORAGE: &str = include_str!("../page-js/clear-storage.js");
@@ -49,6 +52,8 @@ pub struct EngineConfig {
     pub chromium_path: Option<PathBuf>,
     pub cdp_port: u16,
     pub max_contexts: usize,
+    /// How long a page must have been left alone before the ceiling may close it.
+    pub evict_idle: Duration,
     pub cleanup_interval: Duration,
     pub inactivity_timeout: Duration,
     pub browser_idle_timeout: Duration,
@@ -56,6 +61,8 @@ pub struct EngineConfig {
     pub screenshot_quality: u8,
     /// `BROWSER_ALLOW_ALL_SCHEMES=1`.
     pub allow_all_schemes: bool,
+    /// Browsers of our own run on the PC, the loopback ones it cannot reach excepted.
+    pub remote_pc: Option<RemotePc>,
 }
 
 impl EngineConfig {
@@ -66,12 +73,14 @@ impl EngineConfig {
             chromium_path: None,
             cdp_port: default_cdp_port(|k| std::env::var(k).ok()),
             max_contexts: 20,
+            evict_idle: Duration::from_secs(10 * 60),
             cleanup_interval: Duration::from_secs(60),
             inactivity_timeout: Duration::from_secs(30 * 60),
             browser_idle_timeout: Duration::from_secs(5 * 60),
             default_viewport: Viewport { width: 1280, height: 720 },
             screenshot_quality: 70,
             allow_all_schemes: std::env::var("BROWSER_ALLOW_ALL_SCHEMES").is_ok_and(|v| v == "1"),
+            remote_pc: None,
         }
     }
 }
@@ -84,6 +93,14 @@ pub fn default_cdp_port(env: impl Fn(&str) -> Option<String>) -> u16 {
     let port = env("BUN_PORT").filter(|v| !v.is_empty()).or_else(|| env("PORT")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     if port == 0 || port == 3333 { 19222 } else { 19000 + (port % 1000) as u16 }
 }
+
+/// Runs in the page: a field somebody changed and has not sent. A frame that cannot
+/// be read counts as one.
+const HAS_UNSENT_TEXT: &str = r#"(() => { const dirty = (doc) => [...doc.querySelectorAll('input,textarea')].some((e) =>
+    !['hidden','submit','button','checkbox','radio','file','reset','image'].includes(e.type) && e.value !== e.defaultValue)
+  || [...doc.querySelectorAll('[contenteditable=""],[contenteditable="true"]')].some((e) => e.textContent.trim() !== '')
+  || [...doc.querySelectorAll('iframe')].some((f) => !f.contentDocument || dirty(f.contentDocument));
+  return dirty(document); })()"#;
 
 /// `(context id, url, viewport)`.
 pub type NavigateHook = Arc<dyn Fn(&str, &str, Viewport) + Send + Sync>;
@@ -105,6 +122,10 @@ pub struct EngineHooks {
     pub rewrite_dom_event: RewriteHook,
     /// Run before a context of our own is created and its saved state read.
     pub before_open: BeforeOpenHook,
+    /// The page of a context was rebuilt on the other engine: put its viewers on it.
+    pub on_rebuilt: Arc<dyn Fn(&str) + Send + Sync>,
+    /// Is any viewer attached to this context? Such a page is never closed for room.
+    pub is_watched: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Default for EngineHooks {
@@ -123,6 +144,8 @@ impl Default for EngineHooks {
             }),
             rewrite_dom_event: Arc::new(|_, _| {}),
             before_open: Arc::new(|_| Box::pin(async {})),
+            on_rebuilt: Arc::new(|_| {}),
+            is_watched: Arc::new(|_| false),
         }
     }
 }
@@ -135,6 +158,10 @@ struct Registry {
     agent_actions: HashMap<String, String>,
     creating: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     last_activity: u64,
+    /// Contexts that opened a loopback address the PC cannot reach: they stay here.
+    local: std::collections::HashSet<String>,
+    /// Pages an agent is driving right now: never closed to make room.
+    agent_driven: std::collections::HashSet<String>,
 }
 
 pub struct ChromiumEngine {
@@ -144,6 +171,8 @@ pub struct ChromiumEngine {
     flights: NavFlights,
     inner: Mutex<Registry>,
     browser: tokio::sync::Mutex<Option<Arc<Launched>>>,
+    /// The second engine, always on this machine, for the contexts in `local`.
+    local_browser: tokio::sync::Mutex<Option<Arc<Launched>>>,
     launched: AtomicBool,
     next_viewer: AtomicU64,
     closed: AtomicBool,
@@ -422,6 +451,7 @@ impl ChromiumEngine {
             flights,
             inner: Mutex::new(Registry { last_activity: now_ms(), ..Registry::default() }),
             browser: Default::default(),
+            local_browser: Default::default(),
             launched: AtomicBool::new(false),
             next_viewer: AtomicU64::new(1),
             closed: AtomicBool::new(false),
@@ -454,30 +484,6 @@ impl ChromiumEngine {
     }
 
     // ── Browser ──
-
-    async fn ensure_browser(&self) -> EngineResult<Arc<Launched>> {
-        let mut slot = self.browser.lock().await;
-        if let Some(b) = slot.as_ref().filter(|b| b.is_connected()) {
-            return Ok(b.clone());
-        }
-        if let Some(dead) = slot.take() {
-            dead.close().await;
-        }
-        let path = launch::chromium_path(self.cfg.chromium_path.as_deref())?;
-        let mark = sweep::mark_arg(sweep::Role::Agent, std::process::id());
-        let args = |port: u16| vec![format!("--remote-debugging-port={port}"), mark.clone(), "--disable-blink-features=AutomationControlled".to_owned()];
-        let browser = match Launched::start(&path, &args(self.cfg.cdp_port)).await {
-            Ok(b) => b,
-            // Without the pipe a busy port is fatal: take any free one.
-            Err(_) if cfg!(windows) => Launched::start(&path, &args(0)).await?,
-            Err(e) => return Err(e),
-        };
-        self.watch_downloads(&browser.connection);
-        lock(&self.inner).last_activity = now_ms();
-        self.launched.store(true, Ordering::SeqCst);
-        *slot = Some(browser.clone());
-        Ok(browser)
-    }
 
     /// Download events arrive on the browser session, not on the page's.
     fn watch_downloads(&self, conn: &Arc<Connection>) {
@@ -556,14 +562,18 @@ impl ChromiumEngine {
         // The first caller's options win: every racer wants this pane's context.
         let gate = self.creation_lock(id).await;
         let _held = gate.lock().await;
-        let (kind, hint) = {
+        let full = {
             let inner = lock(&self.inner);
             if inner.contexts.contains_key(id) {
                 return Ok(());
             }
-            if inner.contexts.len() >= self.cfg.max_contexts {
-                return Err(err(format!("Max contexts ({}) reached", self.cfg.max_contexts)));
-            }
+            inner.contexts.len() >= self.cfg.max_contexts
+        };
+        if full && !self.evict_one().await {
+            return Err(err(format!("Max contexts ({}) reached", self.cfg.max_contexts)));
+        }
+        let (kind, hint) = {
+            let inner = lock(&self.inner);
             (inner.engine_hints.get(id).cloned().unwrap_or(opts.engine.clone()), inner.viewport_hints.get(id).copied())
         };
         let ctx = match &kind {
@@ -598,7 +608,12 @@ impl ChromiumEngine {
     }
 
     async fn open_own(&self, id: &str, opts: &CreateOptions, hint: Option<(Viewport, f64)>) -> EngineResult<Arc<Context>> {
-        let browser = self.ensure_browser().await?;
+        // A context coming back after a reap or a restart reopens its last url.
+        if let Some(url) = self.store.load_last_url(id) {
+            self.expect(id, &url);
+        }
+        let local = lock(&self.inner).local.contains(id);
+        let browser = self.ensure_browser(local).await?;
         let conn = browser.connection.clone();
         let size = hint.map(|h| h.0).or(opts.viewport).unwrap_or(self.cfg.default_viewport);
         let dsf = clamp_dsf(hint.map(|h| h.1).or(opts.device_scale_factor));
@@ -608,7 +623,13 @@ impl ChromiumEngine {
         let context = made["browserContextId"].as_str().ok_or_else(|| err("no browserContextId"))?.to_owned();
         let built = async {
             let downloads = self.downloads_dir();
-            conn.call(None, "Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "browserContextId": context, "downloadPath": downloads, "eventsEnabled": true })).await?;
+            // On the PC the file would stay on the PC: refused, and the pane says it failed.
+            let behavior = if browser.is_on_pc() {
+                json!({ "behavior": "deny", "browserContextId": context, "eventsEnabled": true })
+            } else {
+                json!({ "behavior": "allowAndName", "browserContextId": context, "downloadPath": downloads, "eventsEnabled": true })
+            };
+            conn.call(None, "Browser.setDownloadBehavior", behavior).await?;
             if let Some(state) = &persisted {
                 if let Some(cookies) = state["cookies"].as_array() {
                     add_cookies(&conn, Some(&context), cookies).await?;
@@ -1016,8 +1037,35 @@ impl ChromiumEngine {
         }
     }
 
+    /// Closes the page left alone longest, to make room: no viewer, no stream, no
+    /// agent, idle for a while and nothing typed in it (BROWSER-LIMIT-01). Any doubt
+    /// keeps it open. Its cookies and last url are saved by the destroy.
+    async fn evict_one(&self) -> bool {
+        let now = now_ms();
+        let idle_for = self.cfg.evict_idle.as_millis() as u64;
+        let mut idle: Vec<(u64, Arc<Context>)> = {
+            let inner = lock(&self.inner);
+            let kept = |c: &&Arc<Context>| !c.is_sidecar() && !inner.agent_driven.contains(&c.id) && !(self.hooks.is_watched)(&c.id);
+            inner.contexts.values().filter(kept).map(|c| (lock(&c.data).last_activity, c.clone())).filter(|(at, _)| now.saturating_sub(*at) >= idle_for).collect()
+        };
+        idle.sort_by_key(|(at, _)| *at);
+        for (_, ctx) in idle {
+            if !ctx.cast.lock().await.viewers.is_empty() {
+                continue;
+            }
+            if !matches!(ctx.page.eval_json(HAS_UNSENT_TEXT).await, Ok(Some(Value::Bool(false)))) {
+                continue;
+            }
+            println!("[browser] page ceiling: closing unused context {}", ctx.id);
+            self.destroy(&ctx.id).await;
+            return true;
+        }
+        false
+    }
+
     async fn destroy(&self, id: &str) {
         let Some(ctx) = self.get(id) else { return };
+        lock(&self.inner).agent_driven.remove(id);
         self.stop_cast(&ctx, None).await;
         match &ctx.owner {
             // Close this pane's tab only: the profile keeps the rest.
@@ -1097,7 +1145,8 @@ impl ChromiumEngine {
             self.destroy(&id).await;
         }
         let mut slot = self.browser.lock().await;
-        if slot.is_none() {
+        let mut second = self.local_browser.lock().await;
+        if slot.is_none() && second.is_none() {
             return;
         }
         let idle = {
@@ -1107,7 +1156,7 @@ impl ChromiumEngine {
             inner.contexts.values().all(|c| c.is_sidecar()) && !creating && now.saturating_sub(inner.last_activity) > self.cfg.browser_idle_timeout.as_millis() as u64
         };
         if idle {
-            if let Some(browser) = slot.take() {
+            for browser in [slot.take(), second.take()].into_iter().flatten() {
                 self.launched.store(false, Ordering::SeqCst);
                 eprintln!("[browser] reaping idle Chromium, relaunches on demand");
                 browser.close().await;
@@ -1235,6 +1284,10 @@ impl ChromiumEngine {
 
 #[async_trait]
 impl BrowserEngine for ChromiumEngine {
+    fn expect_url(&self, id: &str, url: &str) {
+        self.expect(id, url);
+    }
+
     async fn create_context(&self, id: &str, opts: CreateOptions) -> EngineResult<()> {
         self.create(id, opts).await
     }
@@ -1290,7 +1343,8 @@ impl BrowserEngine for ChromiumEngine {
             }
             self.forget(&ctx.id);
         }
-        if let Some(browser) = self.browser.lock().await.take() {
+        let both = [self.browser.lock().await.take(), self.local_browser.lock().await.take()];
+        for browser in both.into_iter().flatten() {
             browser.close().await;
         }
         self.launched.store(false, Ordering::SeqCst);
@@ -1298,7 +1352,13 @@ impl BrowserEngine for ChromiumEngine {
 
     async fn navigate(&self, id: &str, url: &str, timeout_ms: Option<u64>) -> EngineResult<NavResult> {
         let url = self.scheme_guard(url)?;
-        self.flights.run(id, &url, self.run_navigation(id, &url, timeout_ms)).await
+        // Before the flight: rebuilding a context forgets the one in progress.
+        let moved = self.move_to_local(id, &url).await;
+        let result = self.flights.run(id, &url, self.run_navigation(id, &url, timeout_ms)).await;
+        if moved {
+            (self.hooks.on_rebuilt)(id);
+        }
+        result
     }
 
     async fn go_back(&self, id: &str) -> EngineResult<PageInfo> {
@@ -1710,6 +1770,11 @@ impl BrowserEngine for ChromiumEngine {
     fn broadcast_agent_active(&self, id: &str, active: bool) {
         let action = {
             let mut inner = lock(&self.inner);
+            if active {
+                inner.agent_driven.insert(id.to_owned());
+            } else {
+                inner.agent_driven.remove(id);
+            }
             if active { inner.agent_actions.get(id).cloned() } else { inner.agent_actions.remove(id).and(None) }
         };
         let mut msg = json!({ "type": "agent_active", "active": active });

@@ -167,7 +167,7 @@ fn a_merge_main_does_not_hold_closes_nothing() {
 fn a_failed_land_takes_a_card_out_of_done_but_never_one_a_person_closed() {
     let failures = [json!({ "status": "conflict", "branch": "b" }), json!({ "status": "skipped", "reason": "r", "code": "dirty-checkout" }), json!({ "throw": "git exploded" })];
     for merge in failures {
-        for (actor, after) in [("agent", "not done"), ("human", "done")] {
+        for (actor, after) in [("system", "not done"), ("agent", "done"), ("human", "done")] {
             let c = case(json!({ "status": "done", "doneActor": actor }), json!({ "merge": [merge.clone()] }), json!({}));
             let _ = c.land();
             assert_eq!(c.status() == "done", after == "done", "{actor} {merge}");

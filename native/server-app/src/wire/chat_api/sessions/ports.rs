@@ -1,8 +1,12 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use super::child_weight::ChildWeights;
+use crate::wire::review::ChatWiring;
+use crate::wire::chat_api::topics::refresh_and_say_change;
 use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -13,7 +17,7 @@ use topics_server_prompt::{adapt_envelope, assemble_topic_context, AdaptOptions,
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, TopicChoice};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
-use topics_server_providers::{BrokerTurnState as ProviderTurnState, ChatMessage, CompletionOptions, ConfigRefresh, HttpStream, Provider};
+use topics_server_providers::{BrokerTurnState as ProviderTurnState, ChatMessage, CompletionOptions, HttpStream, Provider};
 use topics_server_review::checks::api::{regeneration_prompt_block, EvidenceLimits};
 
 use super::super::turn::gateway;
@@ -52,7 +56,7 @@ use topics_server_chat_api::policy::BrokerTurnState;
 use topics_server_chat_api::ports::{
     CommandPorts, Compaction, EditFailure, EditPorts, ForkPorts, HistoryPorts, MessageColumns, MovePorts, OrchestratorPorts, SessionControlPorts, SessionReply, SessionStore,
 };
-use topics_server_chat_api::topics::projects;
+use topics_server_chat_api::topics::{previews::not_person_row_sql, projects};
 use topics_server_chat_around::command_routing;
 use topics_server_chat_around::live_work::{live_children_of, live_work_of};
 use topics_server_chat_around::ports::{LiveWorkHost, ProjectKeys, Thrown};
@@ -77,6 +81,8 @@ pub(super) struct Ports<'a> {
     pub body: &'a [u8],
     /// The stream opened for an edit or a regeneration, until it is piped.
     pub reply: Mutex<Option<(HttpStream, watch::Sender<bool>)>>,
+    /// The chat of this request and its provider, for the share of each message.
+    pub provider: Mutex<Option<(String, Option<String>)>>,
 }
 
 fn objects(values: &[Value]) -> Vec<Message> {
@@ -160,7 +166,7 @@ impl SessionStore for Ports<'_> {
 
 impl HistoryPorts for Ports<'_> {
     fn load_thread_skeleton(&self, session_key: &str) -> Vec<Value> {
-        self.host.thread(|t| t.load_thread_skeleton(session_key, true)).map(values).unwrap_or_default()
+        self.host.thread(|t| t.load_prompt_skeleton(session_key, &not_person_row_sql("blocks"))).map(values).unwrap_or_default()
     }
     fn load_thread_rows(&self, rows: &[Value]) -> Vec<Value> {
         let rows = objects(rows);
@@ -171,9 +177,12 @@ impl HistoryPorts for Ports<'_> {
         self.host.thread(|t| t.load_active_thread(session_key, opts)).map(values).unwrap_or_default()
     }
     fn hydrate_message_bodies(&self, rows: Vec<Value>, tool_outputs: bool) -> Vec<Value> {
-        let mut rows = objects(&rows);
+        let mut rows: Vec<Message> = rows.into_iter().filter_map(|v| if let Value::Object(row) = v { Some(row) } else { None }).collect();
         self.host.thread(|t| t.hydrate_message_bodies(&mut rows, tool_outputs));
         values(rows)
+    }
+    fn message_ids(&self, sql: &str, session_key: &str) -> Option<Vec<String>> {
+        self.host.read(|db| db.prepare_cached(sql)?.query_map([session_key], |r| r.get(0))?.collect())
     }
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         self.host.thread(|t| t.get_message_by_id(id))?.map(Value::Object)
@@ -258,12 +267,25 @@ impl HistoryPorts for Ports<'_> {
         }
     }
     fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64> {
-        let topic = self.host.topic_by_session_key(session_key);
-        message_quota_pct(&self.host.app, row, topic.as_ref().and_then(|t| t["provider"].as_str()))
+        let mut known = self.provider.lock().unwrap_or_else(|p| p.into_inner());
+        if known.as_ref().is_none_or(|(key, _)| key != session_key) {
+            let topic = self.host.topic_by_session_key(session_key);
+            *known = Some((session_key.to_string(), topic.and_then(|t| t["provider"].as_str().map(str::to_string))));
+        }
+        message_quota_pct(&self.host.app, row, known.as_ref().and_then(|(_, provider)| provider.as_deref()))
     }
     fn lean_row(&self, row: Value) -> Value {
-        let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];
-        lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
+        // A step that is already lean is moved, not copied: a row can weigh megabytes.
+        let owned = match lean_tool_call::lean_message_for_wire(&row) {
+            Cow::Owned(lean) => Some(lean),
+            Cow::Borrowed(_) => None,
+        };
+        let wire = owned.unwrap_or(row);
+        let lean = match lean_tool_call::lean_messages_for_history(std::slice::from_ref(&wire)) {
+            Cow::Owned(mut rows) => rows.pop(),
+            Cow::Borrowed(_) => None,
+        };
+        lean.unwrap_or(wire)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
         match self.host.app.services.find::<ChatMedia>() {
@@ -321,7 +343,7 @@ impl MovePorts for Ports<'_> {
         Person::new(&self.host.app, &self.host.ctx).verified(self.method, self.target, headers, self.body)
     }
     fn person_only_body(&self, action: &str) -> Value {
-        json!({ "error": format!("{action} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
+        crate::wire::chat_around::person::Person::only_body(action)
     }
     fn client_project_path_refusal(&self, headers: &HeaderMap, path: &str) -> Option<String> {
         if self.host.ctx.caller.device.is_none() || self.headers_auth(headers) {
@@ -489,13 +511,11 @@ impl SideHost for Ports<'_> {
     }
     /// `stopTopicProcessesAndPreview`.
     fn stop_processes(&self, topic_id: &str) {
-        match self.host.app.services.find::<Commands>() {
-            // TERM is out before the call returns; dropping the handles lets the rest run.
-            Some(commands) => drop(commands.stop_topic_command_processes(topic_id)),
-            None => self.host.skipped("server-fleet::Commands::stop_topic_command_processes"),
+        match self.host.app.services.find::<ChatWiring>() {
+            // TERM is out before the call returns; the preview comes down on its own.
+            Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
+            None => self.host.skipped("server-review::ChatPreviewWiring"),
         }
-        // The preview manager is inside the review wiring, which puts nothing to reach it.
-        self.host.skipped("server-review::ChatWiring::stop_topic_preview");
     }
     fn topic(&self, db: &Connection, id: &str) -> Option<SideTopic> {
         db.query_row("SELECT id, session_key, created_at FROM topics WHERE id = ?", [id], |r| {
@@ -724,18 +744,13 @@ impl CommandPorts for Ports<'_> {
     }
     fn refresh_and_say(&self, topic: &Value, what: &str) -> Map<String, Value> {
         let mut pending = Map::new();
-        let key = topic["sessionKey"].as_str().unwrap_or_default();
-        let outcome = match self.resolve(Some(topic)) {
-            Ok(provider) => provider.refresh_session_config(key, &[what.to_string()]),
-            Err(why) => {
-                eprintln!("[topics] refreshSessionConfig failed for {key}: {why}");
-                None
+        match self.resolve(Some(topic)) {
+            Ok(provider) => {
+                if let Some(waits) = tokio::task::block_in_place(|| refresh_and_say_change(&self.host.app, topic, &*provider, what)) {
+                    pending.insert("pending".into(), waits.into());
+                }
             }
-        };
-        if outcome == Some(ConfigRefresh::DeferredBackground) {
-            pending.insert("pending".into(), "background-work".into());
-            // Nobody puts `BackgroundNotices`: the line in the chat is not written.
-            self.host.skipped("server-shared::BackgroundNotices::notice_owed_changes");
+            Err(why) => eprintln!("[topics] refreshSessionConfig failed for {}: {why}", topic["sessionKey"].as_str().unwrap_or_default()),
         }
         pending
     }
@@ -1310,15 +1325,13 @@ impl LiveWorkHost for Strip<'_> {
             }
         }
     }
-    // Weight needs a `UsagePort` over the transcripts, which no wiring
-    // implements: a row with nothing measured carries no field.
-    fn native_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn native_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.native(&self.0.host.app, &self.0.host.ctx, child))
     }
-    fn cli_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn cli_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.cli(&self.0.host.app, &self.0.host.ctx, child))
     }
     fn subagent_plan(&self, id: &str) -> Option<Value> {
         self.0.host.read(|db| {

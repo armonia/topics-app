@@ -8,7 +8,7 @@ pub struct CapabilityRevoker(
 
 pub use crate::nodes::boot_orphan_tools::{finalize_orphaned_running_tools, INTERRUPTED_MARKER};
 pub use crate::nodes::boot_sweeps::{boot_sweeps, BootHolds};
-pub use crate::nodes::child_spawn::{node_model_of, spawn_remote_child, ChildSpawn, ChildSpawnInput, CHILD_BUNDLE_MARGIN_COMMITS, MAX_CHILD_BUNDLE_BYTES};
+pub use crate::nodes::child_spawn::{node_model_of, spawn_remote_child, ISOLATED_CHILD_BRANCH_PREFIX, ChildSpawn, ChildSpawnInput, CHILD_BUNDLE_MARGIN_COMMITS, MAX_CHILD_BUNDLE_BYTES};
 pub use crate::nodes::client::{
     assert_run_body_fits, normalize_node_base_url, token_from_set_cookie, BundleResult, ClientOptions, DelegatedState,
     NodeCallError, NodeClient, NodeError, NodeFailureReason, NodeRunReport, NodeVersion, NodeWorktreeReport, OpenedRequest,

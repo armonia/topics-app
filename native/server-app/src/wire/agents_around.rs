@@ -40,11 +40,14 @@ use topics_server_metering::money::ports::Workspace;
 use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
 use topics_server_native_agent::subagent::NativeSubagents;
+use topics_server_prompt::service::PromptService;
+use topics_server_shared::server::message_route::sender_of_session;
 use topics_server_system_around::api::LiveTerminal;
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
 use topics_server_worktrees::api::{self as worktrees, WorktreeManager};
 
+use crate::wire::chat_api::turn::proven_session;
 use crate::wire::fleet::machines::road::NodeRoad;
 use crate::App;
 use remote_children::Children;
@@ -342,6 +345,30 @@ impl Server for Neighbours {
         }
     }
 
+    fn project_of_launcher(&self, who: &Launcher<'_>) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| self.launcher_project(db, &brake, who)).flatten()
+    }
+
+    fn project_of_folder(&self, folder: &str) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| brake.project_of(db, folder).ok()).flatten()
+    }
+
+    fn pause_stops_send(&self, project_id: Option<&str>) -> bool {
+        let brake = self.brake();
+        self.read(|db| !turn_gate(db, &brake, &TurnOrigin::Automation("child-send".into()), project_id, js::now_ms(), &GateScope::default()).allowed).unwrap_or(false)
+    }
+
+    fn hold_until_resumed(&self, project_id: &str, key: &str, again: Box<dyn FnOnce() + Send>) -> bool {
+        let Some(held) = self.app.upgrade().and_then(|app| app.services.find::<topics_server_chat::api::HeldTurns>()) else { return false };
+        held.hold_until_resumed(project_id, key, move || {
+            again();
+            Ok(())
+        });
+        true
+    }
+
     fn folder_allowed(&self, folder: &str) -> bool {
         let brake = self.brake();
         self.read(|db| {
@@ -374,6 +401,12 @@ impl Server for Neighbours {
 
     fn machine_room(&self) -> Option<ChildRoom> {
         board::machine_room(&*self.app.upgrade()?)
+    }
+
+    fn machine_full(&self) -> Option<String> {
+        let app = self.app.upgrade()?;
+        let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned())?;
+        ceiling.full().or_else(|| (!ceiling.queued().is_empty()).then(|| "turns are already waiting for a place on this computer".to_string()))
     }
 
     fn load_wait(&self, session_key: &str) -> Option<String> {
@@ -492,9 +525,18 @@ async fn refresh_hub(app: &Weak<App>) {
 async fn agents(subagents: Arc<Subagents>, app: Weak<App>, asked: Asked) -> Response {
     // `decodeURIComponent` of Bun throws on a bad escape.
     let Ok(Segments(mut parts)) = asked.parts else { return Reply::error(500, "Internal server error") };
+    let parent_key = parts.remove("sessionKey").unwrap_or_default();
+    // Before any await: the sender's turn row is the one running now.
+    let sender = {
+        let proven = proven_session(|name| asked.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string));
+        let prompt = app.upgrade().and_then(|app| app.services.find::<PromptService>());
+        let turn_of = |key: &str| prompt.as_ref()?.streams().is_streaming(key).map(|s| s.message_id.clone());
+        sender_of_session(proven.as_deref(), &parent_key, &turn_of)
+    };
     let call = Call {
         verb: asked.verb,
-        parent_key: parts.remove("sessionKey").unwrap_or_default(),
+        parent_key,
+        sender: Some(sender),
         agent_id: parts.remove("agentId").unwrap_or_default(),
         query: asked.query,
         body: serde_json::from_slice(&asked.body).ok(),

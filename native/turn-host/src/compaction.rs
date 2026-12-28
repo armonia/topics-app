@@ -13,6 +13,8 @@
 
 use serde_json::{json, Value};
 
+use crate::user_words::{user_texts, with_notice, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET};
+
 pub const COMPACT_AT: f64 = 0.85;
 pub const COMPACT_AT_UNMEASURED: f64 = 0.75;
 pub const COMPACT_TO: f64 = 0.40;
@@ -27,9 +29,6 @@ const ARG_KEEP_CHARS: usize = 200;
 const LIGHTENED_SUFFIX: &str = " chars dropped to fit the context window]";
 /// Recompactions one turn may spend on "prompt is too long".
 pub const MAX_COMPACT_RECOVERY_ATTEMPTS: u32 = 2;
-const RECOVERED_USER_MESSAGES: usize = 3;
-const RECOVERED_USER_CHARS: usize = 300;
-
 /// The length JavaScript gives `s`.
 pub fn units(s: &str) -> usize {
     s.encode_utf16().count()
@@ -214,15 +213,17 @@ fn lighten_middle(messages: &[Value]) -> Vec<Value> {
     let drop_len = units(DROPPED);
     let mut out = Vec::with_capacity(n);
     out.push(messages[0].clone());
-    for m in &messages[1..n - KEEP_RECENT] {
+    for (mi, m) in messages.iter().enumerate().take(n - KEEP_RECENT).skip(1) {
+        let seen = crate::images::was_sent(messages, mi);
         out.push(map_blocks(m, |b| {
-            if b["type"] == "tool_result" && b["content"].as_str().is_some_and(|s| units(s) > drop_len) {
+            // An image placeholder stays: it is short, and it is what counts the looks.
+            if b["type"] == "tool_result" && b["content"].as_str().is_some_and(|s| units(s) > drop_len && !crate::images::is_placeholder(s)) {
                 let mut nb = b.clone();
                 nb["content"] = json!(DROPPED);
                 return Some(nb);
             }
             // The words around an image go with it: its placeholder carries the path.
-            if let Some(text) = crate::images::placeholder_of(b) {
+            if let Some(text) = crate::images::placeholder_of(b, seen) {
                 let mut nb = b.clone();
                 nb["content"] = text;
                 return Some(nb);
@@ -258,69 +259,9 @@ fn clip_tail_results(messages: &[Value]) -> Vec<Value> {
     out
 }
 
-/// `droppedNotice`.
-fn dropped_notice(n: usize, recent: &[String]) -> String {
-    let base = format!(
-        "\n\n[{n} earlier messages of this conversation were removed to fit the context window. What came before is gone: ask again for anything you need from it.]"
-    );
-    if recent.is_empty() {
-        return base;
-    }
-    let quoted: Vec<String> = recent.iter().enumerate().map(|(i, t)| format!("{}. {t}", i + 1)).collect();
-    format!(
-        "{base}\n[The last {} messages the person wrote in the removed part, verbatim. Re-read them before you ask for any clarification: the answer is probably there.\n{}]",
-        recent.len(),
-        quoted.join("\n")
-    )
-}
-
-/// `userTypedText`.
-fn user_typed_text(m: &Value) -> String {
-    if m["role"] != "user" {
-        return String::new();
-    }
-    match &m["content"] {
-        Value::String(s) => s.trim().to_string(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_string(),
-        _ => String::new(),
-    }
-}
-
-/// `recentUserWords`: the last few things the person said in a removed stretch.
-fn recent_user_words(removed: &[Value]) -> Vec<String> {
-    let texts: Vec<String> = removed.iter().map(user_typed_text).filter(|t| !t.is_empty()).collect();
-    let skip = texts.len().saturating_sub(RECOVERED_USER_MESSAGES);
-    texts[skip..]
-        .iter()
-        .map(|t| if units(t) > RECOVERED_USER_CHARS { format!("{}...", head_units(t, RECOVERED_USER_CHARS)) } else { t.clone() })
-        .collect()
-}
-
-fn with_notice(head: &Value, dropped: usize, recent: &[String]) -> Value {
-    let notice = dropped_notice(dropped, recent);
-    let mut out = head.clone();
-    match &head["content"] {
-        Value::String(s) => out["content"] = json!(format!("{s}{notice}")),
-        Value::Array(blocks) => {
-            let mut b = blocks.clone();
-            b.push(json!({"type":"text","text":notice}));
-            out["content"] = Value::Array(b);
-        }
-        _ => {}
-    }
-    out
-}
-
 /// `dropOldest`: cut on an assistant boundary until the target fits.
 /// The weight of what is kept is a suffix sum, so each candidate costs one message.
-fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64) -> (Vec<Value>, usize) {
+fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64, person_words: Option<&[PersonWord]>) -> (Vec<Value>, usize) {
     let n = messages.len();
     if n <= KEEP_RECENT + 1 {
         return (messages.to_vec(), 0);
@@ -330,29 +271,46 @@ fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64) -> 
         suffix[i] = (suffix[i + 1].0 + message_chars(&messages[i]), suffix[i + 1].1 + crate::images::message_tokens(&messages[i]));
     }
     let head_images = crate::images::message_tokens(&messages[0]);
+    // With the record of who wrote what, the notice of an earlier cut is
+    // rewritten whole; without it, that notice is the only copy of its words.
+    let (head, before) = match person_words {
+        Some(_) => without_notice(&messages[0]),
+        None => (messages[0].clone(), 0),
+    };
+    // Kept notices share one budget, or each cut would add another to the head.
+    let budget = match person_words {
+        Some(_) => PERSON_WORDS_BUDGET,
+        None => {
+            let size = |m: &Value| units(&user_texts(m).concat());
+            PERSON_WORDS_BUDGET.saturating_sub(size(&head).saturating_sub(size(&without_notice(&head).0)))
+        }
+    };
     let last_cut = n - KEEP_RECENT;
-    let mut best: Option<(Value, usize, usize)> = None;
-    for i in 1..last_cut {
-        if messages[i]["role"] != "assistant" || i < 2 {
+    let mut best = None;
+    for i in 2..last_cut {
+        if messages[i]["role"] != "assistant" {
             continue;
         }
-        let head = with_notice(&messages[0], i - 1, &recent_user_words(&messages[1..i]));
-        let chars = overhead + message_chars(&head) + suffix[i].0;
-        let fits = (tokens_of(chars, ratio) + head_images + suffix[i].1) as f64 <= target;
-        best = Some((head, i, i - 1));
-        if fits {
+        best = Some(i);
+        // Weighed with every word quoted: at most what the kept request will carry.
+        let noticed = match person_words {
+            Some(words) => with_notice(&head, before + i - 1, words, budget),
+            None => with_notice(&head, before + i - 1, &words_in_history(&messages[1..i]), budget),
+        };
+        let chars = overhead + message_chars(&noticed) + suffix[i].0;
+        if (tokens_of(chars, ratio) + head_images + suffix[i].1) as f64 <= target {
             break;
         }
     }
-    match best {
-        Some((head, i, dropped)) => {
-            let mut kept = Vec::with_capacity(n - i + 1);
-            kept.push(head);
-            kept.extend_from_slice(&messages[i..]);
-            (kept, dropped)
-        }
-        None => (messages.to_vec(), 0),
-    }
+    let Some(i) = best else { return (messages.to_vec(), 0) };
+    let words = match person_words {
+        Some(words) => words_not_in(words, std::iter::once(&head).chain(&messages[i..])),
+        None => words_in_history(&messages[1..i]),
+    };
+    let mut kept = Vec::with_capacity(n - i + 1);
+    kept.push(with_notice(&head, before + i - 1, &words, budget));
+    kept.extend_from_slice(&messages[i..]);
+    (kept, i - 1)
 }
 
 pub struct Compacted {
@@ -372,7 +330,7 @@ pub struct CompactOpts {
 }
 
 /// `compact`: lighten the middle, clip the tail if still over the ceiling, drop the oldest turns if over the target.
-pub fn compact(messages: &[Value], o: &CompactOpts) -> Compacted {
+pub fn compact(messages: &[Value], o: &CompactOpts, person_words: Option<&[PersonWord]>) -> Compacted {
     let before = estimate_tokens(messages, o.overhead, o.ratio);
     let ceiling = o.window * o.clip_at.unwrap_or(o.compact_at);
     let target = o.window * o.compact_to;
@@ -383,7 +341,7 @@ pub fn compact(messages: &[Value], o: &CompactOpts) -> Compacted {
         after = estimate_tokens(&next, o.overhead, o.ratio);
     }
     if after as f64 > target {
-        let (kept, dropped) = drop_oldest(&next, target, o.overhead, o.ratio);
+        let (kept, dropped) = drop_oldest(&next, target, o.overhead, o.ratio, person_words);
         if dropped > 0 {
             next = kept;
             after = estimate_tokens(&next, o.overhead, o.ratio);
@@ -502,7 +460,14 @@ pub fn context_full_message(tokens: u64, max: u64, attempts: u32) -> String {
 
 /// `compactIfNeeded`: lightens the history in place when it is close to the ceiling.
 /// Returns the pre and post estimates when it did, plus whether the agent's ceiling caused it.
-pub fn compact_if_needed(history: &mut Vec<Value>, window: f64, overhead: usize, cal: Calibration, cap: Option<f64>) -> Option<(usize, usize, bool)> {
+pub fn compact_if_needed(
+    history: &mut Vec<Value>,
+    window: f64,
+    overhead: usize,
+    cal: Calibration,
+    cap: Option<f64>,
+    person_words: Option<&[PersonWord]>,
+) -> Option<(usize, usize, bool)> {
     let (at, to) = thresholds(window, cal.calibrated, cap);
     let est = estimate_tokens(history, overhead, cal.chars_per_token) as f64;
     if est <= window * at {
@@ -510,7 +475,7 @@ pub fn compact_if_needed(history: &mut Vec<Value>, window: f64, overhead: usize,
     }
     let window_at = if cal.calibrated { COMPACT_AT } else { COMPACT_AT_UNMEASURED };
     let capped = at < window_at && est <= window * window_at;
-    let c = compact(history, &CompactOpts { window, overhead, ratio: cal.chars_per_token, compact_at: at, compact_to: to, clip_at: Some(window_at) });
+    let c = compact(history, &CompactOpts { window, overhead, ratio: cal.chars_per_token, compact_at: at, compact_to: to, clip_at: Some(window_at) }, person_words);
     if c.after >= c.before {
         return None;
     }
@@ -537,6 +502,7 @@ pub fn recover_from_full_context(
     sent_chars: usize,
     cal: &mut Calibration,
     attempts: &mut u32,
+    person_words: Option<&[PersonWord]>,
 ) -> Recovery {
     let Some((tokens, max)) = prompt_too_long(message) else { return Recovery::NotFull };
     if *attempts >= MAX_COMPACT_RECOVERY_ATTEMPTS {
@@ -557,6 +523,7 @@ pub fn recover_from_full_context(
             compact_to: COMPACT_TO,
             clip_at: None,
         },
+        person_words,
     );
     if c.after >= c.before {
         return Recovery::Exhausted(context_full_message(tokens, max, *attempts));
@@ -603,6 +570,29 @@ pub fn iso_now(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_quotes_every_word_the_server_recorded_and_no_other_row() {
+        let mut history = vec![json!({"role":"user","content":"request"})];
+        let spec: Vec<Value> = (0..40).map(|i| json!({"at":"2026-12-25T18:03:09.000Z","text":format!("said <{i:02}>")})).collect();
+        for i in 0..80 {
+            history.push(json!({"role":"assistant","content":"x".repeat(2_000)}));
+            let text = if i < 40 { format!("said <{i:02}>") } else { format!("notice <{i:02}>") };
+            history.push(json!({"role":"user","content":text}));
+        }
+        let words = crate::user_words::person_words(&Value::Array(spec)).unwrap();
+        let options = CompactOpts { window: 20_000.0, overhead: 0, ratio: 4.0, compact_at: 0.75, compact_to: 0.4, clip_at: None };
+        let once = compact(&history, &options, Some(&words)).messages;
+        let head = once[0]["content"].as_str().unwrap();
+        let all: String = once.iter().filter(|m| m["role"] == "user").map(|m| m["content"].as_str().unwrap()).collect();
+        assert!((0..40).all(|i| all.contains(&format!("said <{i:02}>"))), "{head}");
+        assert!(head.contains("[2026-12-25 18:03] said <00>") && !head.contains("notice <"), "{head}");
+        // A second cut rewrites the notice instead of adding one.
+        let twice = compact(&once, &CompactOpts { window: 4_000.0, ..options }, Some(&words)).messages;
+        let head = twice[0]["content"].as_str().unwrap();
+        assert_eq!(head.matches("earlier messages of this conversation").count(), 1, "{head}");
+        assert!(head.starts_with("request\n\n[") && head.contains("said <39>"), "{head}");
+    }
 
     #[test]
     fn units_count_like_javascript() {

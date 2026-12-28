@@ -378,11 +378,12 @@ fn adopt(ports: &dyn TopicsPorts, db: &Connection, req: &Request) -> Result<Answ
 
 pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
     let body = req.json();
-    let (true, Some(archived)) = (js::truthy(&body["projectPath"]), body["archived"].as_bool()) else {
+    let (Some(path), Some(archived)) = (body["projectPath"].as_str().filter(|p| !p.is_empty()), body["archived"].as_bool()) else {
         return Answer::error(400, "projectPath and archived (boolean) required");
     };
-    let project = body["projectPath"].as_str();
-    let ids = project.map(|p| ports.topic_ids_in_project(p)).unwrap_or_default();
+    let project = Some(path);
+    // A project with no chats answers 200 with nothing done, so it can be archived.
+    let ids = ports.topic_ids_in_project(path);
     let now = iso_time(ports.now_ms());
     let mut updated = Vec::new();
     for id in ids {
@@ -394,9 +395,6 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         js::set(&mut topic, "archived", Some(Value::Bool(archived)));
         js::set(&mut topic, "updatedAt", Some(json!(now)));
         updated.push(topic);
-    }
-    if updated.is_empty() {
-        return Answer::error(404, "no topics found for projectPath");
     }
     if !archived {
         let checkout = |topic: &Value| {
@@ -422,6 +420,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }));
         if archived {
             ports.stop_topic_processes(&id);
+            ports.stop_session_processes(js::text(topic, "sessionKey").unwrap_or_default());
             ports.park_topic_session(js::text(topic, "sessionKey").unwrap_or_default());
             if let Err(error) = ui_state::purge_topic_from_ui_state(ports, &id) {
                 failures.push(json!({ "topicId": id, "error": error }));

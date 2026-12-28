@@ -107,6 +107,7 @@ fn write_rules(env: &Env, scope: &str, patch: &Value, now: &Value) -> Answer {
 /// The `parse*` of `shared/workflow.ts` for one key: `null` when invalid.
 fn parse_workflow(key: &str, raw: &Value) -> Value {
     match key {
+        "triage" => workflow::parse_triage_modes(raw).map_or(Value::Null, Value::Object),
         "ciPhase" => match raw {
             Value::Bool(true) => json!("before"),
             Value::Bool(false) => json!("off"),

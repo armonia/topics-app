@@ -33,7 +33,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { alarms, parseState } from "../shared/ci-quarantine.ts";
+import { alarms, parseState, queueAlarms } from "../shared/ci-quarantine.ts";
 import { applyEvents, QUARANTINE_EVENTS_ENV, trimLog, type Event } from "./ci-quarantine-rules.ts";
 
 function readEvents(dir: string): Event[] {
@@ -91,6 +91,7 @@ function main(argv: string[]): number {
     const out = next.released.filter((r) => !state.released.some((o) => o.id === r.id && o.at === r.at)).map((r) => r.id);
     console.log(`ci-quarantine: ${next.entries.length} in quarantena; entrati ${added.join(", ") || "nessuno"}; usciti ${out.join(", ") || "nessuno"}`);
     for (const a of alarms(next, new Date())) console.log(`::warning title=Quarantena CI oltre il tetto::${a}`);
+    for (const a of queueAlarms(next, new Date())) console.log(`::warning title=Merge queue ferma::${a.text}`);
     return 0;
   }
   if (cmd === "files") {

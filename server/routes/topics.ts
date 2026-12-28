@@ -1,3 +1,7 @@
+import { blocksForGuest } from "../lib/message-route";
+import { stopChatProcesses } from "../lib/chat-processes";
+import { hasGrant } from "../lib/grants-query";
+import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
@@ -55,6 +59,7 @@ import { clearRetirement, recordRetirement } from "../services/retirement";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { parseTranscriptToMessages } from "../lib/claude-transcript-import";
 import { parseTranscriptFacts } from "../lib/external-claude-sessions";
 import { autonomyForPermissionMode } from "../lib/autonomy-mode";
@@ -67,8 +72,7 @@ import { markAnswerNotOwed } from "../lib/owed-answers";
 // "Waiting on you" is also read off the ROW: the panel's questions travel over
 // the MCP bridge, not the provider's native channel, and after a restart no
 // in-memory map remembers them. See lib/waiting-ask.ts.
-import { waitingAskStartedAt } from "../lib/waiting-ask";
-import { humanHoldAgeMs } from "../lib/human-hold";
+import { awaitingPersonSince } from "../lib/awaiting-person";
 import { readSlashCommandSource, isValidSlashCommandName } from "../lib/slash-command-source";
 import { slashMenuEntries } from "../lib/slash-command-menu";
 import { listResumableClaudeSessions } from "../lib/resumable-claude-sessions";
@@ -461,6 +465,7 @@ export function createTopicsRouter(
   const personKeyRoutes = createPersonKeyRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
+    abortRoute: (...a) => chatAbortRoutes(...a),
   });
   const sessionControlRoutes = createSessionControlRoutes(ctx, { projects });
   const chatAbortRoutes = createChatAbortRoutes(ctx, { resolveProvider, goalLoop });
@@ -538,30 +543,8 @@ export function createTopicsRouter(
       for (const sessionKey of activeStreams.keys()) {
         const topic = getTopicBySessionKey(sessionKey);
         if (!topic?.sessionKey) continue;
-        let awaitingSince: number | null = null;
-        // Un provider che non sa sospendersi non espone il metodo, e un provider
-        // morto non deve far fallire lo scatto di tutti gli altri.
-        try { awaitingSince = resolveProvider(topic).pendingInputSince?.(topic.sessionKey) ?? null; } catch { /* provider gone */ }
-        // Tre fonti, in ordine di precisione. La prima conosce le domande del
-        // canale NATIVO della CLI; il pannello di Topics però passa dal bridge
-        // MCP, e lì la prima non vede niente — una chat ferma su una domanda si
-        // diceva «sta lavorando» in sidebar e sulle tab. La terza è la riga, ed
-        // è l'unica che sopravvive a un riavvio del server: le due mappe in
-        // memoria si svuotano, il figlio la domanda ce l'ha ancora aperta.
-        if (awaitingSince == null) {
-          // Domanda o PERMESSO: per chi guarda la sidebar sono lo stesso fatto
-          // — la chat aspetta te, non sta lavorando.
-          const holdAge = humanHoldAgeMs(topic.sessionKey);
-          if (holdAge != null) awaitingSince = Date.now() - holdAge;
-        }
-        if (awaitingSince == null) {
-          try {
-            const row = ctx.db.prepare(
-              "SELECT tool_calls, blocks FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1",
-            ).get(topic.sessionKey) as { tool_calls?: unknown; blocks?: unknown } | undefined;
-            awaitingSince = waitingAskStartedAt(decodeCol(row?.tool_calls), decodeCol(row?.blocks), Date.now());
-          } catch { /* riga illeggibile: resta «streaming», come prima */ }
-        }
+        const awaitingSince = awaitingPersonSince(ctx.db, topic.sessionKey,
+          () => resolveProvider(topic).pendingInputSince?.(topic.sessionKey) ?? null);
         sessions.push({
           topicId: topic.id,
           sessionKey: topic.sessionKey,
@@ -1001,13 +984,15 @@ export function createTopicsRouter(
     // POST /api/topics/bulk-archive
     if (method === "POST" && pathname === "/api/topics/bulk-archive") {
       const body = await readJSON(req);
-      if (!body || !body.projectPath || typeof body.archived !== 'boolean') {
+      if (!body || typeof body.projectPath !== "string" || !body.projectPath || typeof body.archived !== 'boolean') {
         return json({ error: "projectPath and archived (boolean) required" }, 400);
       }
       const { projectPath, archived } = body;
       // Only the project's topics, on `idx_topics_project_path`: the whole
       // table was built (archive included, relations included) to keep these.
-      const projectTopicIds = typeof projectPath === "string" ? topicIdsInProject(projectPath) : [];
+      // A project with no chats (just created, or a folder of other projects)
+      // is not an error: it answers 200 with nothing done, so it can be archived.
+      const projectTopicIds = topicIdsInProject(projectPath);
       const unread: UnreadData = {};
       const updatedTopics: Topic[] = [];
       const now = new Date().toISOString();
@@ -1027,7 +1012,6 @@ export function createTopicsRouter(
           }
         }
       }
-      if (updatedTopics.length === 0) return json({ error: "no topics found for projectPath" }, 404);
       if (!archived) {
         try {
           for (const topic of updatedTopics) {
@@ -1056,11 +1040,14 @@ export function createTopicsRouter(
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
           extra.stopTopicProcesses?.(topic.id);
+          void stopChatProcesses(topic.sessionKey);
           // Stesso passo 4 del percorso singolo (services/archive-topic.ts).
           // È QUESTA la strada che ha prodotto la perdita misurata: le 28
           // sessioni rimaste vive su chat chiuse portavano tutte la data di
           // un'archiviazione di progetto in blocco.
           parkTopicSession(topic.sessionKey);
+          // And step 5 (ASK-15): a turn waiting on a question ends, the question stays.
+          closeAskedTurn({ ctx, abortRoute: chatAbortRoutes }, topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
           const purgeResult = purgeTopicFromUiState(ctx.db, broadcastToAll, topic.id, (c) =>
             browserService?.destroyContext(c),
           );
@@ -1299,7 +1286,12 @@ export function createTopicsRouter(
         // A partial goes out whole and `hydrateMessageBodies` does not rebuild its
         // toolCalls from the blocks (the fat read did, for every row).
         for (const m of window) if (m.partial) restoreToolCallsFromBlocks(m);
-        const result = leanMessagesForWire(window).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
+        const reader = ctx.requestIdentity?.(req);
+        const principals = reader?.role === "guest" ? resolvePrincipals(ctx.db, reader.deviceId ?? "").list : null;
+        const readable = principals
+          ? window.map((m) => (m.blocks ? { ...m, blocks: blocksForGuest(m.blocks, (type, id) => hasGrant(ctx.db, principals, type, id)) } : m))
+          : window;
+        const result = leanMessagesForWire(readable).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
         return json({ messages: result, total, topicName: topic.name });
       }

@@ -33,6 +33,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -100,18 +101,18 @@ test.describe("the proxy's activity in the bell", () => {
     await goToApp(page);
     await openMainChat(page, shot!);
 
-    // Panel closed: the token not renewed and every account exhausted ten minutes ago light the button, grey.
+    // Panel closed: the token not renewed is the person's to fix, and lights the button. The exhausted accounts ask nothing.
     const count = page.getByTestId("inbox-count");
-    await expect(count).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
-    await expect(page.getByTestId("inbox-button")).toHaveAttribute("data-tone", "quiet");
+    await expect(count).toHaveAttribute("data-notification-count", "1", { timeout: 20_000 });
+    await expect(page.getByTestId("inbox-button")).toHaveAttribute("data-tone", "needs-you");
 
     await page.getByTestId("inbox-button").click();
-    const quota = panel(page).getByTestId("bell-group-quota");
-    await expect(quota).toBeVisible({ timeout: 15_000 });
-    const row = (type: string) => quota.locator(`[data-source="account"][data-type="${type}"]`);
-    // The two rows the button counts, and nothing else: the same number open and closed.
-    await expect(quota.locator('[data-source="account"]')).toHaveCount(2);
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("2");
+    await openOther(page, "quota");
+    const row = (type: string) => panel(page).locator(`[data-source="account"][data-type="${type}"]`);
+    // The expired login on top, the one row the button counts; the exhausted accounts under «Other».
+    await expect(panel(page).getByTestId("inbox-waiting").locator('[data-source="account"]')).toHaveCount(1);
+    await expect(panel(page).getByTestId("bell-group-quota").locator('[data-source="account"]')).toHaveCount(1);
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("1");
     await expect(row("all-exhausted")).toContainText("Limite raggiunto: tutti gli account");
     // The proxy's error, and «Rinnova» beside it.
     await expect(row("refresh-failed").getByTestId("bell-account-note")).toHaveText("invalid_grant");

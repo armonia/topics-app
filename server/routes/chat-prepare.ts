@@ -1,4 +1,4 @@
-import { repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
+import { isRepeat, repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy } from "../lib/client-message-key";
 import { noteResendCopy } from "../lib/resend-count";
 import { resolveTurnCheckpointsEnabled } from "../services/app-settings";
@@ -16,7 +16,7 @@ import { readableAnswers } from "../../shared/open-questions";
  * allowed there is the opt-in checkpoint, taken by `takeTurnCheckpoint` right after.
  */
 export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
-  const { WORKSPACE_DIR, appendLocalMessage, authorFor, bindTopicToProject, body, broadcastToAll, bumpTopicActivity, chatIdempotency, ctx, dispatched, dispatchedFor, getWorkspaceProjects, idempotencyKey, idempotencySlot, json, knownProjectPaths, lastUserMsg, matchedTopic, nativeChildChat, req, resolveProjectRef, resumeAttempt, sentByAgent, sentByPerson, sessionKey, supersedeOpenQuestions } = turn;
+  const { WORKSPACE_DIR, appendLocalMessage, authorFor, bindTopicToProject, body, broadcastToAll, bumpTopicActivity, chatIdempotency, ctx, dispatched, dispatchedFor, getWorkspaceProjects, idempotencyKey, idempotencySlot, json, knownProjectPaths, lastUserMsg, matchedTopic, nativeChildChat, req, resolveProjectRef, resumeAttempt, sender, sentByPerson, sessionKey, supersedeOpenQuestions } = turn;
   if (lastUserMsg?.role === "user" && lastUserMsg?.content) {
     // L'AUTORE si stampa QUI, ed è l'unico posto in cui un prompt umano
     // entra nel database: `appendLocalMessage` da qualunque altro
@@ -40,8 +40,10 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         authorFor(req),
         userRowMarks({
           goalNudge: body.goalNudge, hookNudge: body.hookNudge, hookAsker: body.hookAsker, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
-          fromAgent: sentByAgent,
-          repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
+          route: sender.route,
+          byPerson: sender.byPerson,
+          cards: sender.cards,
+          repeats: isRepeat(body, resumeAttempt) ? repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content) : undefined,
           // A resend that spent no attempt (a free probe while the API was down
           // goes out as `ripresa: 0`) is still the machine's: `resendOf` says so.
           resumed: resumeAttempt > 0 || typeof body.resendOf === "string",

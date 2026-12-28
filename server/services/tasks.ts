@@ -45,10 +45,13 @@ import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
 import { readQueueCards } from "./tasks/queue-cards";
 import { createListQueries } from "./tasks/list-filter";
+import { assignAgentInTodo } from "./tasks/agent-in-todo";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
+import { withCommentSenders } from "../lib/message-route";
 import { CHECKS_RUNNING_SQL } from "../lib/task-timer-reads";
+import { leaveVersions } from "./plan-leave";
 
 export type Actor = "human" | "agent";
 
@@ -359,6 +362,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // default workflow writes the same row as before.
       if (birthStage) db.prepare("UPDATE tasks SET stage = ? WHERE id = ?").run(birthStage, id);
       if (bornAsk && status === "review") db.prepare("UPDATE tasks SET human_ask = ?, human_ask_class = ? WHERE id = ?").run(bornAsk, parseAskClass(input.humanAskClass), id);
+      if (status === "todo") assignAgentInTodo(db, id);
       if (input.parentTaskId) releaseContainerFromCardContract(input.parentTaskId);
       return rowToTask(getTaskRow(id));
     },
@@ -369,7 +373,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (opts?.projectId && row.project_id !== opts.projectId) return null;
       const comments = db.query("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC").all(taskId) as any[];
       const [task] = withSubtaskCounts([rowToTask(row)]);
-      return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
+      return { task, comments: withCommentSenders(db, comments.map(rowToComment)), children: childrenOf(taskId) };
     },
 
     cardsByIds(ids) {
@@ -650,6 +654,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).
       db.prepare("UPDATE tasks SET kanban_order = ? WHERE id = ?").run((maxRow?.m ?? 0) + 1, taskId);
+      leaveVersions(db, taskId);
       return rowToTask(getTaskRow(taskId));
     },
 

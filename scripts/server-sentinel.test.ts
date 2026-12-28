@@ -41,7 +41,7 @@ const probes = (answers: (string | null)[]) => async () => (answers.length > 1 ?
 describe("the numbers of the table", () => {
   test("are the defaults", () => {
     expect([L.everyMs, L.strikes, L.routes, L.routesMs, L.windowMs, L.memoryBytes, L.cpuShare, L.exits, L.exitsMs])
-      .toEqual([10_000, 3, 3, 3_600_000, 30 * MINUTE, 956 * MB, 0.37, 2, 3_600_000]);
+      .toEqual([10_000, 3, 3, 3_600_000, 30 * MINUTE, 1400 * MB, 1, 2, 3_600_000]);
   });
 });
 
@@ -61,6 +61,20 @@ describe("healthz", () => {
     const deps = world({ unhealthy: async () => "no answer" });
     expect((await sentinel(7, deps, L))?.reason).toStartWith("healthz failed 3 times");
     expect(deps.clock()).toBe(L.bootMs + 20_000);
+  });
+
+  test("a server already found healthy has no second boot window: silent from the first probe, Bun is back after three", async () => {
+    const deps = world({ unhealthy: async () => "no answer" });
+    expect(await sentinel(7, deps, L, true)).toEqual({ reason: "healthz failed 3 times in a row: no answer", drain: false });
+    expect(deps.clock()).toBe(2 * L.everyMs);
+  });
+
+  test("a server never found healthy is left alone for the whole boot window", async () => {
+    expect(await sentinel(7, world({ unhealthy: async () => "no answer", until: L.bootMs }), L, false)).toBeNull();
+  });
+
+  test("one miss right after the server was found healthy changes nothing", async () => {
+    expect(await sentinel(7, world({ unhealthy: probes(["no answer", null]), until: 10 * MINUTE }), L, true)).toBeNull();
   });
 
   test("nothing to watch once the server ended or Bun was selected", async () => {
@@ -98,29 +112,38 @@ describe("memory and CPU", () => {
     return deps;
   };
 
-  test("memory above 956 MB for 30 minutes brings Bun back, and not before", async () => {
-    const deps = usage(() => ({ rss: 957 * MB, cpuMs: 0 }));
-    expect(await sentinel(7, deps, L)).toEqual({ reason: "memory above 956 MB for 30 minutes (now 957 MB)", drain: true });
+  test("memory above 1400 MB for 30 minutes brings Bun back, and not before", async () => {
+    const deps = usage(() => ({ rss: 1401 * MB, cpuMs: 0 }));
+    expect(await sentinel(7, deps, L)).toEqual({ reason: "memory above 1400 MB for 30 minutes (now 1401 MB)", drain: true });
     expect(deps.clock()).toBe(30 * MINUTE);
-    expect(await sentinel(7, usage(() => ({ rss: 957 * MB, cpuMs: 0 }), 29 * MINUTE), L)).toBeNull();
+    expect(await sentinel(7, usage(() => ({ rss: 1401 * MB, cpuMs: 0 }), 29 * MINUTE), L)).toBeNull();
   });
 
   test("a dip within the half hour starts it over", async () => {
-    const deps = usage((ms) => ({ rss: (ms === 20 * MINUTE ? 500 : 1000) * MB, cpuMs: 0 }));
+    const deps = usage((ms) => ({ rss: (ms === 20 * MINUTE ? 500 : 1500) * MB, cpuMs: 0 }));
     expect((await sentinel(7, deps, L))?.reason).toStartWith("memory above");
     expect(deps.clock()).toBe(50 * MINUTE + L.everyMs);
   });
 
-  test("CPU above 37% of a core over 30 minutes brings Bun back", async () => {
-    const found = await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 0.4 })), L);
-    expect(found).toEqual({ reason: "CPU at 40% of a core for 30 minutes", drain: true });
+  test("CPU above a whole core over 30 minutes brings Bun back", async () => {
+    const found = await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 1.1 })), L);
+    expect(found).toEqual({ reason: "CPU at 110% of a core for 30 minutes", drain: true });
   });
 
   test("below it, or a short burst, does not", async () => {
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 0.36 })), L)).toBeNull();
-    // Five minutes of a whole core in an hour of quiet.
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) })), L)).toBeNull();
+    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
+    // Five minutes of three whole cores in an hour of quiet.
+    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) * 3 })), L)).toBeNull();
     expect(overload([{ at: 0, rss: 2000 * MB, cpuMs: 0 }], L)).toBeNull();
+  });
+
+  test("the ordinary use of the real server, 850 MB and 90% of a core, does not bring Bun back", async () => {
+    expect(await sentinel(7, usage((ms) => ({ rss: 850 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
+  });
+
+  test("the environment still sets both numbers", () => {
+    const set = limits({ TOPICS_SENTINEL_MEMORY_MB: "500", TOPICS_SENTINEL_CPU_PCT: "20" });
+    expect([set.memoryBytes, set.cpuShare]).toEqual([500 * MB, 0.2]);
   });
 
   test("ps is read on Linux and on macOS", () => {
@@ -221,9 +244,9 @@ async function watched(env: Record<string, string> = {}) {
 
 describe.skipIf(process.platform === "win32")("a running server", () => {
   test("that hangs is killed and Bun is selected", async () => {
-    const w = await watched();
+    // Three probes of the ten seconds of production ran past the test's limit on a loaded node.
+    const w = await watched({ TOPICS_ENGINE_CALL_S: "1" });
     writeFileSync(join(w.dir, "hang"), "");
-    // Each probe waits ten seconds for an answer that does not come.
     await w.check.exited;
     expect(w.selected()).toBe("bun");
     expect(w.verdict()?.reason).toStartWith("healthz failed 3 times in a row: no answer");

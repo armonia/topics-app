@@ -49,11 +49,11 @@
  * size, and even the 400 carries the exact number.
  */
 
-import { droppedNotice, recentUserWords } from "./compaction-user-words";
+import { droppedNotice, noticeChars, PERSON_WORDS_BUDGET, withoutNotice, wordsInHistory, wordsNotIn, type PersonWord } from "./compaction-user-words";
 import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
-import { pathFromImageCaption } from "./image-normalize";
+import { imagePlaceholder, isImagePlaceholder, wasSent } from "./image-views";
 import { headUnits, tailUnits } from "../../lib/code-points";
 
 /**
@@ -127,34 +127,6 @@ export const DROPPED = "[risultato rimosso per fare spazio: la conversazione era
 
 function hasImageBlock(blocks: unknown[]): boolean {
   return blocks.some((b) => (b as { type?: string })?.type === "image");
-}
-
-/**
- * What replaces a pruned image: the path `read_file` / `browser_screenshot`
- * already wrote into the sibling text block, pulled back out of `read_file`'s
- * own caption (`imageCaption`), or a generic notice when no path can be
- * recovered.
- */
-function pathFromCaption(text: string | undefined): string | undefined {
-  if (!text) return undefined;
-  const plain = pathFromImageCaption(text);
-  if (plain) return plain;
-  // `browser_screenshot inline:true` does not write a prose caption: its
-  // caption is the raw JSON the handler already produced (`{"path":...}`),
-  // which the regex above never matches. Without this branch the path was
-  // lost every time the block being pruned was exactly a screenshot.
-  try {
-    const parsed = JSON.parse(text) as { path?: unknown };
-    return typeof parsed.path === "string" ? parsed.path : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function imagePlaceholder(blocks: unknown[]): string {
-  const caption = blocks.find((b) => (b as { type?: string })?.type === "text") as { text?: string } | undefined;
-  const path = pathFromCaption(caption?.text);
-  return path ? `[immagine rimossa per fare spazio: ${path}]` : "[immagine rimossa per fare spazio]"; // allow-italian: testo che legge il modello, non UI
 }
 
 /**
@@ -399,6 +371,8 @@ export function compact(
     windowTokens?: number; overheadChars?: number; charsPerToken?: number; compactAt?: number; compactTo?: number;
     /** Where clipping the recent results starts, as a fraction of the window; defaults to `compactAt`. */
     clipAt?: number;
+    /** What the person wrote in this chat, from the sender recorded on each row. Absent: read off the removed messages. */
+    personWords?: readonly PersonWord[];
   },
 ): { messages: AgentMessage[]; before: number; after: number; droppedMessages: number } {
   const overhead = opts?.overheadChars ?? 0;
@@ -460,7 +434,7 @@ export function compact(
   // have used.
   let droppedMessages = 0;
   if (target != null && after > target) {
-    const cut = dropOldest(next, target, overhead, ratio);
+    const cut = dropOldest(next, target, overhead, ratio, opts?.personWords);
     droppedMessages = cut.dropped;
     if (cut.dropped > 0) {
       next = cut.messages;
@@ -479,8 +453,9 @@ export function compact(
 export function compactToBudget(
   messages: AgentMessage[],
   budgetTokens: number,
+  personWords?: readonly PersonWord[],
 ): ReturnType<typeof compact> {
-  return compact(messages, { windowTokens: budgetTokens / COMPACT_TO });
+  return compact(messages, { windowTokens: budgetTokens / COMPACT_TO, personWords });
 }
 
 /**
@@ -507,28 +482,36 @@ function dropOldest(
   target: number,
   overhead: number,
   ratio: number,
+  personWords?: readonly PersonWord[],
 ): { messages: AgentMessage[]; dropped: number } {
-  const head = messages[0];
-  if (!head || messages.length <= KEEP_RECENT + 1) return { messages, dropped: 0 };
+  if (!messages[0] || messages.length <= KEEP_RECENT + 1) return { messages, dropped: 0 };
+  // With the record of who wrote what, the notice of an earlier cut is rewritten
+  // whole; without it, that notice is the only copy of the words it quotes.
+  const { head, dropped: before } = personWords ? withoutNotice(messages[0]) : { head: messages[0], dropped: 0 };
+
+  // Kept notices share one budget, or each cut would add another to the head.
+  const budget = personWords ? PERSON_WORDS_BUDGET : Math.max(0, PERSON_WORDS_BUDGET - noticeChars(head));
 
   // The possible boundaries: the indices of an `assistant`, stopping before
   // the recent tail, which stays intact by contract.
   const lastCut = messages.length - KEEP_RECENT;
-  let best: { messages: AgentMessage[]; dropped: number } | null = null;
+  let best = 0;
   for (let i = 1; i < lastCut; i++) {
-    if (messages[i]!.role !== "assistant") continue;
-    const dropped = i - 1;
-    if (dropped <= 0) continue;
-    const kept: AgentMessage[] = [withNotice(head, dropped, recentUserWords(messages.slice(1, i))), ...messages.slice(i)];
-    best = { messages: kept, dropped };
-    if (estimateTokens(kept, overhead, ratio) <= target) return best;
+    if (messages[i]!.role !== "assistant" || i < 2) continue;
+    best = i;
+    // Weighed with every word quoted: at most what the kept request will carry.
+    const words = personWords ?? wordsInHistory(messages.slice(1, i));
+    if (estimateTokens([withNotice(head, before + i - 1, words, budget), ...messages.slice(i)], overhead, ratio) <= target) break;
   }
-  return best ?? { messages, dropped: 0 };
+  if (!best) return { messages, dropped: 0 };
+  const tail = messages.slice(best);
+  const words = personWords ? wordsNotIn(personWords, [head, ...tail]) : wordsInHistory(messages.slice(1, best));
+  return { messages: [withNotice(head, before + best - 1, words, budget), ...tail], dropped: best - 1 };
 }
 
 /** The initial request with the notice appended. Does not mutate the original. */
-function withNotice(head: AgentMessage, dropped: number, recentUser: string[] = []): AgentMessage {
-  const notice = droppedNotice(dropped, recentUser);
+function withNotice(head: AgentMessage, dropped: number, words: readonly PersonWord[], budget: number): AgentMessage {
+  const notice = droppedNotice(dropped, words, budget);
   if (typeof head.content === "string") return { ...head, content: head.content + notice };
   return { ...head, content: [...head.content, { type: "text", text: notice }] };
 }
@@ -556,7 +539,7 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
   const tail = messages.slice(-KEEP_RECENT); // la coda recente: intatta
   const middle = messages.slice(1, -KEEP_RECENT);
 
-  const lightened = middle.map((m) => {
+  const lightened = middle.map((m, mi) => {
     if (typeof m.content === "string") return m;
     const blocks = m.content.map((b): Block => {
       // Si svuota SOLO il contenuto dei risultati. Il blocco resta, con il suo
@@ -564,7 +547,8 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
       // fra ogni `tool_use` e il suo `tool_result`, e la richiesta verrebbe
       // rifiutata — un modo molto efficace di trasformare una compattazione in
       // un guasto.
-      if (b.type === "tool_result" && typeof b.content === "string" && b.content.length > DROPPED.length) {
+      // An image placeholder stays: it is short, and it is what counts the looks.
+      if (b.type === "tool_result" && typeof b.content === "string" && b.content.length > DROPPED.length && !isImagePlaceholder(b.content)) {
         return { ...b, content: DROPPED };
       }
       // AN IMAGE NEVER LEAVES ON ITS OWN, one prune at a time is not enough:
@@ -576,7 +560,7 @@ function lightenMiddle(messages: AgentMessage[]): AgentMessage[] {
       // the caption `read_file` / `browser_screenshot` already wrote alongside
       // it, so the model still knows WHAT was there even after the pixels go.
       if (b.type === "tool_result" && Array.isArray(b.content) && hasImageBlock(b.content)) {
-        return { ...b, content: imagePlaceholder(b.content) };
+        return { ...b, content: imagePlaceholder(b.content, wasSent(messages, mi + 1)) };
       }
       // THE ARGUMENTS WEIGH MORE THAN THE RESULTS, and this file never acted
       // like it until now.
@@ -742,7 +726,7 @@ function replaceImageBlocks(messages: AgentMessage[], targets: Set<string>): Age
     const blocks = m.content.map((b, bi): Block => {
       if (targets.has(`${mi}:${bi}`) && b.type === "tool_result" && Array.isArray(b.content) && hasImageBlock(b.content)) {
         touched = true;
-        return { ...b, content: imagePlaceholder(b.content) };
+        return { ...b, content: imagePlaceholder(b.content, wasSent(messages, mi)) };
       }
       return b;
     });

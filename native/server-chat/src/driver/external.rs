@@ -53,7 +53,7 @@ struct Fake<'a>(&'a Value);
 
 impl MachineMarks for Fake<'_> {
     fn has_machine_mark(&self, blocks: Option<&Value>) -> bool {
-        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job"];
+        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"];
         blocks.is_some_and(|b| list(b).iter().any(|b| kinds.contains(&s(b, "kind"))))
     }
 }
@@ -391,7 +391,7 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             let mut top = a["top"].clone();
             let into = o(a, "into");
             chat_turn_origin::attended_by_steer(Some(&mut top), into, a.get("replay"));
-            Ok(json!({ "mark": chat_turn_origin::steered_mark(into, a.get("replay")), "top": top }))
+            Ok(json!({ "mark": chat_turn_origin::steered_mark(into, a.get("replay"), a.get("route")), "top": top }))
         }
         "move" => (|| {
             let db = open(a)?;

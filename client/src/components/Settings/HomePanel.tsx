@@ -10,9 +10,10 @@
  * too, hung from an invisible box in the middle of the window, with a light veil
  * of its own on the scrim plane under it.
  */
+import '@/lib/i18n-disk-words';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, Gauge, GitBranch, Mail, Plug, ShieldCheck } from 'lucide-react';
+import { CalendarDays, Gauge, GitBranch, HardDrive, Mail, Plug, ShieldCheck } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { FormPanelFrame, type Glyph } from '../Sidebar/FormLevel';
 import { LevelCloseContext } from '../Shared/levelClose';
@@ -49,6 +50,11 @@ const WorktreesSection = lazy(async () => {
   return { default: Body };
 });
 
+const DiskSection = lazy(async () => {
+  const { DiskSection: Body } = await import('./DiskSection');
+  return { default: Body };
+});
+
 const ConnectionsSection = lazy(async () => {
   const { ConnectionsSection: Body } = await import('./ConnectionsSection');
   return { default: Body };
@@ -70,6 +76,7 @@ const PANELS: Record<Exclude<PanelHome, 'providers'>, { icon: Glyph; label: stri
   calendar: { icon: CalendarDays, label: 'home.calendar', body: () => <CalendarSection /> },
   mailRules: { icon: Mail, label: 'home.mailRules', body: () => <MailRulesSection /> },
   worktrees: { icon: GitBranch, label: 'home.worktrees', body: () => <WorktreesSection /> },
+  disk: { icon: HardDrive, label: 'home.disk', body: () => <DiskSection /> },
   connections: { icon: ShieldCheck, label: 'home.connections', body: () => <ConnectionsSection /> },
   quota: { icon: Gauge, label: 'home.quota', body: () => <QuotaDefaultSection /> },
 };
@@ -139,7 +146,7 @@ function ProvidersSheet({ request, onClose }: { request: HomeRequest; onClose: (
         owner={isMobile ? undefined : 'centred'}
         className="overflow-hidden"
       >
-        <div className="flex flex-col" style={{ height: isMobile ? 'calc(100dvh - 5.5rem - var(--sab))' : PROVIDERS_HEIGHT }}>
+        <div className="flex flex-col" style={{ height: isMobile ? 'calc(var(--visible-h) - 5.5rem - var(--sab))' : PROVIDERS_HEIGHT }}>
           <LevelCloseContext.Provider value={onClose}>
             <Suspense fallback={null}>
               <ProvidersLevels target={request.providers} onClose={onClose} closeTestId={`${testId}-close`} />

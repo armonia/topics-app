@@ -19,6 +19,7 @@ import {
   IMAGE_HISTORY_COUNT_TARGET, IMAGE_HISTORY_BYTE_TARGET,
 } from "./compaction";
 import type { AgentMessage, Block } from "./agent-loop";
+import { imagePlaceholderText } from "./image-views";
 
 /** Una conversazione lunga come quella di un agente che ha lavorato sul serio. */
 function longHistory(rounds: number, resultSize = 4000): AgentMessage[] {
@@ -494,9 +495,9 @@ describe("a pruned image keeps its path even when the path has spaces", () => {
     "RAW/ChatGPT Image Aug 15, 2026, 11_25_32 AM.png",
     "Schermata 2026-09-26 alle 10.11.12.png",
   ])("%s", (path) => {
-    const h: AgentMessage[] = [{ role: "user", content: "guarda" }, ...imageRound("i1", `${path} (1254x1254, image attached)`)];
+    const h: AgentMessage[] = [{ role: "user", content: "guarda" }, ...imageRound("i1", `${path} (1254x1254, image attached)`), { role: "assistant", content: "seen" }];
     const out = stripAllImages(h);
-    expect(resultOf(out, "i1").content).toBe(`[immagine rimossa per fare spazio: ${path}]`);
+    expect(resultOf(out, "i1").content).toBe(imagePlaceholderText(path, undefined, true));
   });
 });
 
@@ -511,7 +512,7 @@ describe("enforceImageHistoryBudget", () => {
     for (let i = 0; i <= IMAGE_HISTORY_COUNT_BUDGET; i++) h.push(...imageRound(`i${i}`, `shot ${i}.png (10x10, image attached)`));
     const out = enforceImageHistoryBudget(h);
     const pruned = IMAGE_HISTORY_COUNT_BUDGET + 1 - IMAGE_HISTORY_COUNT_TARGET;
-    for (let i = 0; i < pruned; i++) expect(resultOf(out, `i${i}`).content).toBe(`[immagine rimossa per fare spazio: shot ${i}.png]`);
+    for (let i = 0; i < pruned; i++) expect(resultOf(out, `i${i}`).content).toBe(imagePlaceholderText(`shot ${i}.png`, undefined, true));
     for (let i = pruned; i <= IMAGE_HISTORY_COUNT_BUDGET; i++) expect(hasImage(resultOf(out, `i${i}`))).toBe(true);
     // The calls they answered are still there: the pairs stay valid for the API.
     expect(out).toHaveLength(h.length);
@@ -588,8 +589,8 @@ describe("enforceImageHistoryBudget", () => {
       ...imageRound("new", "new.png (10x10, image attached)", IMAGE_HISTORY_BYTE_BUDGET + 1),
     ];
     const out = enforceImageHistoryBudget(h);
-    expect(resultOf(out, "old").content).toBe("[immagine rimossa per fare spazio: old.png]");
-    expect(resultOf(out, "mid").content).toBe("[immagine rimossa per fare spazio: mid.png]");
+    expect(resultOf(out, "old").content).toBe(imagePlaceholderText("old.png", undefined, true));
+    expect(resultOf(out, "mid").content).toBe(imagePlaceholderText("mid.png", undefined, true));
     expect(hasImage(resultOf(out, "new"))).toBe(true);
   });
 });
@@ -600,10 +601,11 @@ describe("stripAllImages", () => {
       { role: "user", content: "guarda" },
       ...imageRound("a", "a.png (10x10, image attached)"),
       ...imageRound("b", "b.png (10x10, image attached)"),
+      { role: "assistant", content: "seen" },
     ];
     const out = stripAllImages(h);
-    expect(resultOf(out, "a")).toEqual({ type: "tool_result", tool_use_id: "a", content: "[immagine rimossa per fare spazio: a.png]" });
-    expect(resultOf(out, "b")).toEqual({ type: "tool_result", tool_use_id: "b", content: "[immagine rimossa per fare spazio: b.png]" });
+    expect(resultOf(out, "a")).toEqual({ type: "tool_result", tool_use_id: "a", content: imagePlaceholderText("a.png", undefined, true) });
+    expect(resultOf(out, "b")).toEqual({ type: "tool_result", tool_use_id: "b", content: imagePlaceholderText("b.png", undefined, true) });
     // The input is not mutated: the caller decides when to swap it in.
     expect(hasImage(resultOf(h, "a"))).toBe(true);
   });

@@ -151,7 +151,13 @@ fn guest(call: &mut Call, path: &str, device: Option<&str>) -> Routed {
         GuestAction::Comment => crate::guests::guest_comment(call, &task_id, device),
         GuestAction::Edit => crate::guests::guest_edit(call, &task_id, device),
         _ => match call.get(&task_id, None)? {
-            Some(loaded) => ok(spread(&loaded["task"], json!({ "comments": loaded["comments"] }))),
+            Some(loaded) => {
+                let mut comments = loaded["comments"].clone();
+                if comments.as_array().is_some_and(|c| c.iter().any(|c| c.get("sender").is_some())) {
+                    comments = call.ports.comments_for_guest(principals, comments)?;
+                }
+                ok(spread(&loaded["task"], json!({ "comments": comments })))
+            }
             None => task_not_found(),
         },
     }
@@ -873,6 +879,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             ("bar", Some(json!(str_of(&body, "bar")))),
             ("autoMergeIntent", (auto_merge_intent(&body) == Some("no")).then(|| json!("no"))),
             ("blockedByTaskId", Some(json!(blocked_by))),
+            ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
             ("requires", requires.get("value").cloned()),
         ]))?;
         let shown = defer_new_card(call, &task, &body, "agent:session")?;
@@ -1184,6 +1191,8 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     let is_board = path.starts_with("/api/boards/");
     let mail_waits = path == "/api/mail-waits" || path.starts_with("/api/mail-waits/");
     let served = mail_waits
+        || path == "/api/local-waits"
+        || path.starts_with("/api/local-waits/")
         || is_board
         || ["/api/sessions/", "/api/orchestrator-sessions/", "/api/all-boards/"].iter().any(|p| path.starts_with(p))
         || matches!(path.as_str(), "/api/system/dispatch-capacity" | "/api/dispatch/memory-queue" | "/api/dispatch/brakes" | "/api/dispatch/brakes/lift");
@@ -1254,6 +1263,9 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     }
     if path == "/api/system/dispatch-capacity" && m == "GET" {
         return capacity(call);
+    }
+    if path == "/api/all-boards/chain-check" && m == "GET" {
+        return ok(json!({ "broken": call.ports.svc_chain_check()? }));
     }
     if path == "/api/all-boards/publish-status" && m == "GET" {
         return publish_status(call);
@@ -1400,6 +1412,12 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             Ok(_) => pr_wait_create(call, &key),
             Err(refusal) => Ok(Some(refusal)),
         };
+    }
+    // The waits for a file, a process or a launchd job: the agent's routes and the screens'.
+    if path.contains("/local-waits") {
+        if let Some(answer) = crate::local_waits::routes(call, m, path)? {
+            return Ok(Some(answer));
+        }
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/mail/:op")?.filter(|p| m == "POST" && matches!(param(p, "op"), "read" | "search")) {
         if let Err(refusal) = proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {

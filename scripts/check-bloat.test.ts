@@ -202,6 +202,39 @@ describe("check-bloat, ratchet mode", () => {
 });
 
 /**
+ * A change on top of a committed base: `HEAD` is one commit past `main`, as in a
+ * pull request. `grown` rewrites `src/big.ts`; null leaves it alone.
+ */
+function pullRequest(onBase: number, grown: number | null): string {
+  const dir = repo({ "src/big.ts": longFile(onBase), "scripts/bloat-baseline.json": BASELINE({ "src/big.ts": 300 }, 0) });
+  const git = (...args: string[]) => {
+    const res = spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { env: gitEnv(), encoding: "utf-8" });
+    expect(res.status).toBe(0);
+  };
+  git("commit", "-q", "-m", "base");
+  git("branch", "base");
+  if (grown !== null) writeFileSync(join(dir, "src/big.ts"), longFile(grown));
+  else writeFileSync(join(dir, "src/other.ts"), "export const o = 1;\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "change");
+  return dir;
+}
+
+describe("check-bloat, ratchet mode in a pull request", () => {
+  // Baseline 300, so the ceiling is 420.
+  test("a file at the ceiling that grows by 17 lines is red in its own change", () => {
+    const { code, out } = run(pullRequest(420, 437), "--base-ref=base");
+    expect(code).toBe(1);
+    expect(out).toContain("GREW  src/big.ts: 300 -> 437 lines (+137, ceiling 420)");
+  });
+
+  test("a file already past the ceiling on the base, and not grown, stays green", () => {
+    expect(run(pullRequest(437, null), "--base-ref=base").code).toBe(0);
+    expect(run(pullRequest(437, 430), "--base-ref=base").code).toBe(0);
+  });
+});
+
+/**
  * The v1 writer, kept here only as the "before" of the merge proof: `files`
  * sorted by size, an `updated` date, everything else as JSON.stringify left it.
  */

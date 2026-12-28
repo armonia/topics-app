@@ -6,6 +6,7 @@ import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
+import { assignAgentInTodo } from "./agent-in-todo";
 import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP } from "./shared";
 import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
@@ -19,6 +20,7 @@ import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/a
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { isNodeChildRun } from "../node-child-run";
+import { announceTaskClosed } from "../card-close";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 import { agentBarSql, agentBarred, isHeld } from "../step-owners";
 import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
@@ -904,6 +906,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       put("updated_at", now());
 
       db.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`).run(...params, taskId);
+      if (patch.status === "todo") assignAgentInTodo(db, taskId);
+      if (patch.status === "done" && current !== "done") announceTaskClosed(db, taskId);
       // A PERMANENT `stayLocal` (no `stayLocalUntil`) gets a reason on the
       // thread, not only on the row: `task-dispatcher-remote-node-empty.ts`
       // is the one place the DISPATCHER pins a card for good, and it already
@@ -1157,7 +1161,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
                      AND (bk.status = 'done' OR bk.archived = 1
                           OR (bk.status = 'review' AND bk.landing_state = 'landed'))))`,
       ).run(agentId ?? null, ts, ts, taskId, maxAttempts, ts);
-      if (res.changes !== 1) return null; // lost the race / not todo / attempts exhausted
+      if (res.changes === 0) return null; // lost the race / not todo / attempts exhausted
       logStatus(taskId, "todo", "in_progress", "dispatcher");
       return rowToTask(getTaskRow(taskId));
     },
@@ -1168,7 +1172,7 @@ bumpDispatchAttempt({ taskId, maxAttempts }): Task | null {
             SET dispatch_attempts = dispatch_attempts + 1, updated_at = ?
           WHERE id = ? AND status = 'in_progress' AND assigned_topic_id IS NOT NULL AND dispatch_attempts < ?`,
       ).run(now(), taskId, maxAttempts);
-      if (res.changes !== 1) return null; // cap hit, moved, or claim gone
+      if (res.changes === 0) return null; // cap hit, moved, or claim gone
       return rowToTask(getTaskRow(taskId));
     },
 

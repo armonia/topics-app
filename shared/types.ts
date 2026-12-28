@@ -400,6 +400,7 @@ export interface AskUserQuestionItem {
    * files the agent already wrote. At most 4, shown above the options.
    */
   images?: string[];
+  confirmation?: boolean; // Set on the confirmation of a send: any answer but the confirm label sends nothing.
   options: {
     label: string;
     description?: string;
@@ -811,9 +812,9 @@ export type ToolCallDetail =
   // Harness tools of the AGENT FLEET. Same reason as the block above: measured
   // 2026-08-25 on 40 real transcripts, these were emitted by the CLI and every
   // one of them rendered as a raw JSON blob. `Agent` alone appeared 58 times.
-  /** `SendMessage`: one agent writing to another. The summary is what the row
-   *  shows; the body is behind the disclosure. */
-  | { type: 'agent_message'; to: string; summary?: string; message?: string; result?: string }
+  /** One session writing to another: the CLI's `SendMessage`, or Topics' own
+   *  tool named by `via`, whose `to` is then the id of a chat or a sub-agent. */
+  | { type: 'agent_message'; to: string; summary?: string; message?: string; result?: string; via?: 'send_chat_message' | 'send_to_agent' }
   /** `ListAgents` / `TaskOutput` / `TaskStop`: three ways of asking the fleet
    *  about itself. One type because the row says the same shape of thing -
    *  which operation, on whom, and what came back. */
@@ -942,6 +943,12 @@ export interface ToolCall {
    * fetch, when the row opens.
    */
   argsBytes?: number;
+  /**
+   * The texts of this call that travel as their beginning (`message`, `result`,
+   * `prompt`), on a call that writes to another session: its row draws them, and
+   * offers the rest only where there is more. Set by `leanToolCallForHistory`.
+   */
+  cutFields?: readonly string[];
   /**
    * SERVER-SIDE ONLY: the output of this call lives in `message_tool_outputs`
    * and the stored row holds `''` in its place (server/lib/tool-output-store.ts).
@@ -1158,6 +1165,7 @@ export type ContentBlock =
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
    * on `goal-nudge` (SUBAGENT-34). */
   | { kind: 'tool-budget-resume'; byPerson?: true }
+  | { kind: 'card-born'; taskId: string; title: string } // This request became a card (KANBAN-103): a service line, never the last word.
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1226,8 +1234,8 @@ export type ContentBlock =
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
   /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
-   * in front of that turn (SUBAGENT-33), never on a copy of it. */
-  | { kind: 'dispatched-envelope'; commentIds?: string[]; wake?: true }
+   * in front of that turn (SUBAGENT-33), never on a copy of it. `byPerson`: a channel relayed what a person typed. */
+  | { kind: 'dispatched-envelope'; commentIds?: string[]; byPerson?: true; wake?: true; cards?: MessageParty[]; route?: MessageRoute }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
    * written when the turn of `into` took it, so it sits after that turn's row
@@ -1237,14 +1245,14 @@ export type ContentBlock =
    * `byAgent`: an agent wrote it (`send_chat_message`), not a person; such a
    * steer leaves a woken turn unattended across a restart (SUBAGENT-33).
    */
-  | { kind: 'steered'; into?: string; byAgent?: true }
+  | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
    * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
    * `send_to_agent`): a `user` row because that is the role a provider
    * answers. The client draws it as a message, with its markdown, instead of
    * the person's plain text (CHAT-AGENTMSG-01).
    */
-  | { kind: 'agent-message' }
+  | { kind: 'agent-message'; route?: MessageRoute }
   /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
@@ -1275,7 +1283,34 @@ export type ContentBlock =
    * mark to keep it out of a person's words (prompt numbering, the preview,
    * fork, dictation), but no component draws it as its own service line yet.
    */
-  | { kind: 'scheduled-job'; jobId: string; runId: string };
+  | { kind: 'scheduled-job'; jobId: string; runId: string; route?: MessageRoute };
+
+/**
+ * One end of a message between sessions, as it was when the message left.
+ * `unknown` = the server could not prove who wrote: declared absent, never
+ * filled in from what the caller or the text says.
+ */
+export interface MessageParty {
+  kind: 'chat' | 'card' | 'channel' | 'subagent' | 'automation' | 'unknown';
+  /** Topic, card, sub-agent or job id, by `kind`. Null only when unknown. */
+  id: string | null;
+  name: string | null;
+  /** The chat to open, when this end has one. */
+  topicId?: string;
+  projectPath?: string;
+  /** Absent = this machine. */
+  machineId?: string;
+}
+
+/** Who wrote and to whom (CHAT-AGENTMSG-02). Absent on rows written before it existed. */
+export interface MessageRoute {
+  from: MessageParty;
+  to: MessageParty;
+  /** The sender's assistant row whose turn sent this. */
+  sourceMessageId?: string;
+  /** For a reply: the user row, in the sender's chat, that it answers. */
+  replyTo?: string;
+}
 
 /**
  * One turn of one sub-agent, as its card shows it. `reason.code` is one of the
@@ -1411,6 +1446,7 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
+  autoModel?: string; // The model Automatic moved this chat up to (MSEL-15), set by the server only.
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine

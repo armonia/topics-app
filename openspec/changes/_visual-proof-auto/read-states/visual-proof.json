@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Dashboard/hubUsageUi.tsx",
+    "widths": {
+      "375": "consumi-failed-375.jpg",
+      "768": "consumi-failed-768.jpg",
+      "1440": "consumi-failed-1440.jpg",
+      "3440": "consumi-failed-3440.jpg"
+    },
+    "reference": "before-consumi-failed.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/DataFreshness.tsx",
+    "widths": {
+      "375": "accounts-375.jpg",
+      "768": "accounts-768.jpg",
+      "1440": "accounts-1440.jpg",
+      "3440": "accounts-3440.jpg"
+    },
+    "reference": "before-accounts.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/NotRead.tsx",
+    "widths": {
+      "375": "now-failed-375.jpg",
+      "768": "now-failed-768.jpg",
+      "1440": "now-failed-1440.jpg",
+      "3440": "now-failed-3440.jpg"
+    },
+    "reference": "before-now-failed.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/States.tsx",
+    "widths": {
+      "375": "consumi-reading-375.jpg",
+      "768": "consumi-reading-768.jpg",
+      "1440": "consumi-reading-1440.jpg",
+      "3440": "consumi-reading-3440.jpg"
+    },
+    "reference": "before-consumi-reading.jpg"
+  }
+]

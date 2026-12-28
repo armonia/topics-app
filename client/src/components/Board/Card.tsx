@@ -3,7 +3,7 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Timer, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
@@ -82,6 +82,8 @@ import { OriginChipView } from './OriginChipView';
 import { ownerChip } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { channelChip } from './channelChip';
+import { CardChain } from './CardChain';
+import { useVersionOf } from './versionContext';
 import { ChannelChipView } from './ChannelChipView';
 import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -92,6 +94,8 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { useReplyDraft } from '../../hooks/useReplyDraft';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -112,7 +116,7 @@ export type ColumnProps = {
   /** The workflow column this is, when it is not the plain one of `status` (today only CI). */
   columnId?: string;
   /** Its header; absent = the status label. */
-  label?: string; onOpen: OpenTask; onCreate: (text: string) => void;
+  label?: string; onOpen: OpenTask; onCreate: (text: string) => void | Promise<boolean>;
   activeId?: string | null;
   canCreate: boolean; showProject: boolean; onRefetch: () => void;
   /** L'errore dell'ULTIMA azione fallita, con la card a cui appartiene: la
@@ -185,8 +189,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
   const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
   const [adding, setAdding] = useState(false);
-  const [text, setText] = useState('');
-  const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
+  const [text, setText, clearText] = useTextDraft(`board-new:${paneBoardId ?? ''}:${columnId}`);
+  // The text leaves the draft only once the card exists: a failed create keeps it.
+  const submit = () => {
+    const v = text.trim();
+    if (v) void Promise.resolve(onCreate(v)).then((ok) => { if (ok !== false) clearText(v); });
+    setAdding(false);
+  };
   const todoIds = useMemo(() => (status === 'todo' ? tasks.map((t) => t.id) : []), [status, tasks]);
   // HOW MANY cards are drawn: the rule (Review and Done only) is `columnSlice`; here only the pages asked for.
   const colKey = columnId ?? status;
@@ -430,11 +439,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
               autoFocus value={text} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { setText(''); setAdding(false); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { clearText(); setAdding(false); } }}
               className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text outline-none" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
             />
             <div className="mt-1 flex justify-end gap-1">
-              <button onClick={() => { setText(''); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
+              <button onClick={() => { clearText(); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
               <button onClick={submit} className="rounded bg-emerald-500/80 px-2 py-0.5 text-compact leading-4 text-white hover:bg-emerald-500">{tr('board.column.add')}</button>
             </div>
           </div>
@@ -606,7 +615,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // executes.
   const [thread, setThread] = useState<CardComments | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [freeText, setFreeText] = useState('');
+  const [freeText, setFreeText] = useReplyDraft(task.id);
+  const clearReply = () => { setFreeText(''); };
   const [busy, setBusy] = useState(false);
   // Il commento libero è l'ULTIMA opzione, non l'unica: «Rifai così…» ci porta
   // il cursore invece di agire (è l'unica scelta che senza una riga non dice
@@ -824,7 +834,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il campo si svuota anche qui: da quando «Rimanda indietro» porta con sé il
   // testo, lasciarlo nella casella dopo un esito buono lo farebbe sembrare mai
   // partito — e al secondo click ripartirebbe due volte.
-  const choiceDone = () => { clearError(); setFreeText(''); onRefetch(); };
+  const choiceDone = (sentReply?: boolean) => { clearError(); if (sentReply) clearReply(); onRefetch(); };
   /**
    * THE LANDING RECEIPT, which this card used to throw away.
    *
@@ -842,7 +852,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const review = async (decision: 'approve' | 'reject', comment?: string) => {
     if (busy) return;
     setBusy(true); clearError();
-    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); setFreeText(''); onRefetch(); }
+    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); if (comment === freeText.trim()) clearReply(); onRefetch(); }
     catch (e) { fail(e, failedWord(decision === 'approve' ? 'accept' : 'send-back')); }
     finally { setBusy(false); }
   };
@@ -905,7 +915,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         else if (prima.id === 'unblock') await boardApi.update(task.projectId, task.id, { blockedByTaskId: null, status: 'todo' });
         else if (prima.id === 'stop') await boardApi.stop(task.projectId, task.id);
       }
-      setThread(null); setFreeText(''); onRefetch();
+      setThread(null); clearReply(); onRefetch();
     } catch (e) {
       fail(e, tr('board.card.actionFailed', { action: prima.label }));
     } finally { setBusy(false); }
@@ -970,7 +980,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     const v = text.trim();
     if (busy || !v) return;
     setBusy(true); clearError();
-    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); setFreeText(''); onRefetch(); }
+    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); clearReply(); onRefetch(); }
     catch (e) { fail(e, tr('board.card.messageNotSent')); }
     finally { setBusy(false); }
   };
@@ -980,6 +990,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // A card of a project merged into this board (accorpa) says which project it is.
   const mergedHere = useIsMergedHere(task.projectId);
   const showProject = showProjectOwn || mergedHere;
+  const version = useVersionOf(task.id);
   const unassigned = isProjectlessId(task.projectId);
   // «Sito Armonia · Nuvola»: a project merged (accorpa) under another says
   // both whose it is and where the agent actually works, not just the raw id.
@@ -1125,7 +1136,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il legame, non la lista: il chip nasce da `blockedByTaskId` + il bloccante
   // risolto dal server, così vale anche quando il bloccante non è fra i task
   // fetchati (sottotask, altro progetto, archiviato).
-  const blockedChip = blockedByChip(task, tr);
+  const blockedChip = task.blockers?.length ? null : blockedByChip(task, tr);
   // «Riaperta»: la card ERA in Done e non c'è più. Il fatto vive sulla card
   // (l'API lo dice), non solo nel thread — dalla colonna si vedeva solo il buco.
   const reopened = reopenedChip(task, tr, locale);
@@ -1157,7 +1168,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // dipendente che è un sottotask o sta in un altro progetto non è fra le card,
   // ma aspetta lo stesso. Le due frasi non condividono una parola: vedi il
   // blocco «i due versi dell'attesa» in lib/board.ts.
-  const waitingOnThis = waitingOnThisChip(task, tr);
+  const waitingOnThis = task.blocking?.length ? null : waitingOnThisChip(task, tr);
   const runInitiator = runInitiatorName(task);
   // WHOSE work the card is (the person, the board, an agent, a chat, a schedule): the same rule as the filter bar.
   const owner = ownerChip(task, tr, personName);
@@ -1710,7 +1721,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           {choiceState === 'blocked' && (
             <TaskChoiceMenu
               task={task} disabled={busy} onDone={choiceDone} onError={choiceFailed}
-              ariaLabel={tr('board.card.blockedActions')}
+              ariaLabel={tr('board.card.blockedActions')} className="ml-auto"
             />
           )}
         </div>
@@ -1751,6 +1762,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {compact && !titleOnly && task.status === 'review' && pending && (
         <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
       )}
+      {version && (
+        <span data-testid="card-version" title={version} className="mt-1.5 flex min-w-0 items-center gap-1 text-compact leading-4 text-app-text-muted md:text-mini">
+          <Target className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{version}</span>
+        </span>
+      )}
+      {!titleOnly && <CardChain task={task} onOpen={onOpen} />}
       {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in
           the drawer). The update time closes the body — but on a REVIEW card the

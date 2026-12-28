@@ -27,6 +27,11 @@ pub struct RemoteAttempt {
     pub machine: Option<String>,
     /// `asked` or `default`.
     pub runtime_reason: String,
+    /// `isolation: "worktree"`: the node's checkout is born from origin's default branch.
+    pub isolated: bool,
+    /// Why this machine cannot start the child now (heat, ceiling, cap, memory): only what
+    /// the MANDATE names of this machine keeps it here, wherever its checkout is.
+    pub blocked: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,12 +39,22 @@ pub struct RemoteStart {
     pub agent_id: String,
     pub name: String,
     pub branch: String,
+    /// The node's name, for the answer.
+    pub machine: String,
+}
+
+/// What asking the nodes gave.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RemoteTry {
+    Started(RemoteStart),
+    /// No node takes it, the child stays here: why, when somebody can be told.
+    Stayed(String),
 }
 
 /// The road to a child on a node (`createRemoteSubagentWiring`).
 pub trait RemoteChildren: Send + Sync {
-    /// `trySpawnRemote`. `None`: no node takes it, the child starts here.
-    fn try_spawn(&self, attempt: RemoteAttempt) -> Pending<'_, Result<Option<RemoteStart>, Refusal>>;
+    /// `trySpawnRemote`.
+    fn try_spawn(&self, attempt: RemoteAttempt) -> Pending<'_, Result<RemoteTry, Refusal>>;
     /// The body of `read_agent`; settles the child when its run is over.
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>>;
     /// Cancels the run on the node and closes the row, whether the node answers or not.

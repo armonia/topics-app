@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
@@ -101,6 +101,8 @@ struct State {
     wave: Vec<i64>,
     /// The waits a previous process left, until their session asks again.
     inherited: HashMap<String, i64>,
+    /// When a waiter last looked at the line for everybody.
+    looked: Option<Instant>,
 }
 
 pub struct TurnCeiling {
@@ -239,6 +241,22 @@ impl TurnCeiling {
         }
     }
 
+    /// The session leaves the line without taking a place: its work went to another machine.
+    pub fn drop_waiter(&self, session_key: &str) {
+        let waiter = {
+            let mut state = self.state();
+            state.reserved.remove(session_key);
+            state.waited.remove(session_key);
+            state.inherited.remove(session_key);
+            let at = state.line.iter().position(|w| w.session_key == session_key);
+            at.and_then(|at| state.line.remove(at))
+        };
+        self.host.forget_line(session_key);
+        if let Some(waiter) = waiter {
+            self.leave(waiter);
+        }
+    }
+
     /// The sessions in line, first one first.
     pub fn queued(&self) -> Vec<String> {
         self.state().line.iter().map(|w| w.session_key.clone()).collect()
@@ -260,6 +278,8 @@ impl TurnCeiling {
         // stands: looked at only at the head of the line, it said it was waiting while
         // it worked. The others keep their order.
         let open = self.host.active_sessions();
+        // The head of the line is judged on the same reading: only a turn that starts asks again.
+        let mut read = Some(open.clone());
         let working = {
             let mut state = self.state();
             if state.line.is_empty() {
@@ -277,7 +297,7 @@ impl TurnCeiling {
             self.leave(waiter);
         }
         loop {
-            let open = self.host.active_sessions();
+            let open = read.take().unwrap_or_else(|| self.host.active_sessions());
             let waiter = {
                 let mut state = self.state();
                 let Some(since) = state.line.front().map(|w| w.since) else { return };
@@ -292,6 +312,23 @@ impl TurnCeiling {
                 waiter
             };
             self.leave(waiter);
+        }
+    }
+
+    /// One look every `poll_ms` serves the whole line, as Bun's one timer does: every
+    /// waiter wakes by itself, and a look reads the last row of every open chat.
+    fn look_again(&self) {
+        let poll = Duration::from_millis(self.config.poll_ms);
+        let due = {
+            let mut state = self.state();
+            let due = state.looked.is_none_or(|at| at.elapsed() >= poll);
+            if due {
+                state.looked = Some(Instant::now());
+            }
+            due
+        };
+        if due {
+            self.pump();
         }
     }
 
@@ -335,7 +372,7 @@ impl TurnCeiling {
                 match came {
                     Some(true) => return,
                     Some(false) => std::future::pending::<()>().await,
-                    None => ceiling.pump(),
+                    None => ceiling.look_again(),
                 }
             }
         }
@@ -350,7 +387,7 @@ impl TurnCeiling {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     #[derive(Default)]
     struct Rig {
@@ -360,6 +397,7 @@ mod tests {
         hot: Mutex<Option<String>>,
         said: Mutex<Vec<(String, bool)>>,
         marks: Mutex<HashMap<String, i64>>,
+        looks: AtomicUsize,
     }
 
     impl TurnCeilingHost for Rig {
@@ -367,6 +405,7 @@ mod tests {
             self.now.load(Ordering::SeqCst)
         }
         fn active_sessions(&self) -> Vec<String> {
+            self.looks.fetch_add(1, Ordering::SeqCst);
             self.active.lock().unwrap().clone()
         }
         fn load_per_core(&self) -> Option<f64> {
@@ -469,6 +508,39 @@ mod tests {
         let waiting = ceiling.admit("next");
         host.active.lock().unwrap().clear();
         tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("admitted");
+    }
+
+    /// Seventeen chats in line looked seventeen times every two seconds (27/12): three
+    /// quarters of the server's CPU went to reading the same rows again.
+    #[tokio::test]
+    async fn a_long_line_is_looked_at_once_for_everybody() {
+        let host = Arc::new(Rig::default());
+        host.active.lock().unwrap().push("busy".into());
+        let mut config = turn_ceiling_defaults(1, Some("1"));
+        config.poll_ms = 50;
+        let ceiling = Arc::new(TurnCeiling::new(host.clone(), config));
+        let line: Vec<_> = (0..20).map(|i| tokio::spawn(ceiling.admit(&format!("s{i}")))).collect();
+        let (before, from) = (host.looks.load(Ordering::SeqCst), Instant::now());
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let looks = host.looks.load(Ordering::SeqCst) - before;
+        let most = from.elapsed().as_millis() as usize / 50 + 1;
+        assert!(looks > 0 && looks <= most, "{looks} looks for a line of 20, at most {most}");
+        line.iter().for_each(|task| task.abort());
+    }
+
+    /// Every reading costs the last row of every open chat.
+    #[tokio::test]
+    async fn a_look_that_moves_nobody_reads_the_open_chats_once() {
+        let (ceiling, host) = rig(Some(1));
+        host.active.lock().unwrap().push("busy".into());
+        let waiting = tokio::spawn(ceiling.admit("next"));
+        let before = host.looks.load(Ordering::SeqCst);
+        ceiling.pump();
+        assert_eq!(host.looks.load(Ordering::SeqCst) - before, 1);
+        host.active.lock().unwrap().clear();
+        host.now.fetch_add(61_000, Ordering::SeqCst);
+        ceiling.pump();
+        assert!(settled(&waiting).await, "the line still moves");
     }
 
     #[test]

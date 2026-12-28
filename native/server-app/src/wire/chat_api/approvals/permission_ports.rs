@@ -36,9 +36,11 @@ use topics_server_prompt::service::PromptService;
 use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
+use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ENDED_LINE};
 use topics_server_tasks::AddCommentArgs;
 
 use super::super::topics::host::{Codec, Host};
+use crate::wire::chat_around::outbound::{off_runtime, route_on_card};
 use crate::wire::chat_around::person::Person;
 use crate::wire::tasks::Board;
 use crate::App;
@@ -123,6 +125,14 @@ impl Ports {
         let found = self.app.services.find::<Board>();
         if found.is_none() {
             self.host.not_wired("server-tasks::TaskService");
+        }
+        found
+    }
+
+    fn routed_asks(&self) -> Option<Arc<RoutedAsks>> {
+        let found = self.app.services.find::<RoutedAsks>();
+        if found.is_none() {
+            self.host.not_wired("server-tasks::RoutedAsks");
         }
         found
     }
@@ -220,30 +230,34 @@ impl Ports {
         review::ReviewRequest { tool_name: tool_name.to_string(), input: input.clone(), cwd, project_rules: Some(rules), production_root, on_card, new_shell_in }
     }
 
-    /// `makeReviewerAsk`: the cheap model first, then the provider's default.
     async fn ask_reviewer(&self, prompt: String) -> Result<String, String> {
-        let registry = self.app.services.find::<Registry>().ok_or("no model connected")?;
-        let provider = registry.get(None).map_err(|e| e.to_string())?;
-        if !provider.connected() {
-            return Err("no model connected".into());
-        }
-        let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
-        let mut models = vec![None];
-        if cheap.is_some() {
-            models.insert(0, cheap);
-        }
-        let mut failed = String::from("model failed");
-        for model in models {
-            let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
-            let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
-            match provider.complete(vec![message], options).await {
-                Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
-                Ok(answer) => failed = answer.error.unwrap_or(failed),
-                Err(error) => failed = error.to_string(),
-            }
-        }
-        Err(failed)
+        ask_reviewer(&self.app, prompt).await
     }
+}
+
+/// `makeReviewerAsk`: the cheap model first, then the provider's default.
+pub(crate) async fn ask_reviewer(app: &crate::App, prompt: String) -> Result<String, String> {
+    let registry = app.services.find::<Registry>().ok_or("no model connected")?;
+    let provider = registry.get(None).map_err(|e| e.to_string())?;
+    if !provider.connected() {
+        return Err("no model connected".into());
+    }
+    let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
+    let mut models = vec![None];
+    if cheap.is_some() {
+        models.insert(0, cheap);
+    }
+    let mut failed = String::from("model failed");
+    for model in models {
+        let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
+        let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
+        match provider.complete(vec![message], options).await {
+            Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
+            Ok(answer) => failed = answer.error.unwrap_or(failed),
+            Err(error) => failed = error.to_string(),
+        }
+    }
+    Err(failed)
 }
 
 impl PermissionPorts for Ports {
@@ -251,9 +265,8 @@ impl PermissionPorts for Ports {
         self.read(|db| subagent_tool_policy::spawned_child_of(db, session_key).is_some())
     }
 
-    /// No route of this server starts an unattended turn yet (woken turns).
-    fn stream_unattended(&self, _session_key: &str) -> bool {
-        false
+    fn stream_unattended(&self, session_key: &str) -> bool {
+        self.app.services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some_and(|s| s.unattended))
     }
 
     fn streaming_message_id(&self, session_key: &str) -> Option<String> {
@@ -388,23 +401,28 @@ impl PermissionPorts for Ports {
         outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64)
     }
 
-    /// A question of a card's session is routed to its thread by the board, which no crate has:
-    /// the panel in the chat stays, as in Bun when the thread refuses it.
-    fn route_ask_to_task_thread(&self, session_key: &str, _questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
-        let card = self.read(|db| db.query_row("SELECT 1 FROM tasks t JOIN topics p ON p.id = t.topic_id WHERE p.session_key = ?", [session_key], |_| Ok(())).is_ok());
-        if card {
-            self.host.skipped("server-shared::routeAskToTaskThread");
-        }
-        Ok(None)
+    /// The question also goes out in the thread of the session's card. The board
+    /// writes it itself, so `comment` is not used.
+    fn route_ask_to_task_thread(&self, session_key: &str, questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return Ok(None) };
+        let questions = questions.as_array().cloned().unwrap_or_default();
+        let routed = route_on_card(&self.host.ctx, &board, &asks, session_key, questions)?;
+        Ok(routed.map(|r| RoutedAsk { created: r.created == Some(true), ask_id: r.ask_id, busy_session: r.busy.map(|b| b.session_key) }))
     }
 
-    /// Never reached: no question is routed to a card here.
-    fn clear_routed_ask(&self, _ask_id: &str) {}
+    fn clear_routed_ask(&self, ask_id: &str) {
+        if let Some(asks) = self.routed_asks() {
+            asks.clear(ask_id);
+        }
+    }
 
-    fn close_routed_ask(&self, _ask_id: &str, _comment: &CardComment<'_>) {}
+    fn close_routed_ask(&self, ask_id: &str, _comment: &CardComment<'_>) {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return };
+        off_runtime(move || asks.close(&*board, Some(ask_id), ENDED_LINE));
+    }
 
-    fn is_path_allowed(&self, _path: &str) -> bool {
-        false
+    fn is_path_allowed(&self, path: &str) -> bool {
+        self.board().is_some_and(|board| board.allows_media(path))
     }
 
     fn add_task_comment(&self, comment: Value) -> Result<Option<Value>, String> {

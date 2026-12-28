@@ -101,7 +101,9 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
   if (!rows.length) return null;
 
   return (
-    <div data-testid="chat-changes-strip" className={CHAT_STRIP_NEUTRAL}>
+    <div data-testid="chat-changes-strip" className={`${CHAT_STRIP_NEUTRAL} @container`}>
+      {/* Under a finger both lines are 44 tall: where the strip is wide enough they are one, and the chat above keeps the other. */}
+      <div className="pointer-coarse:@lg:flex pointer-coarse:@lg:items-center">
       <button
         type="button"
         data-testid="chat-changes-chip"
@@ -124,21 +126,24 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
             ? tr('chat.changes.summaryBranch', { n: String(rows.length), branch: against.branch, base: against.base })
             : tr('chat.changes.summaryTurn', { n: String(rows.length) })}
         </span>
-      </button>
-      <div data-testid="chat-changes-actions" className="flex flex-wrap items-center gap-1 px-2.5 pb-1">
-        <Button variant="ghost" size="sm" testId="chat-changes-see-diff" onClick={() => setOpen(true)} className={ACTION_CLASS}>
-          {tr('chat.changes.seeDiff')}
-        </Button>
-        {taskId && against.kind === 'branch' && (
-          <>
-            <Button variant="ghost" size="sm" testId="chat-changes-merge" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
-              {tr('chat.changes.merge', { base: against.base })}
-            </Button>
-            <Button variant="ghost" size="sm" testId="chat-changes-discard" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
-              {tr('chat.changes.discard')}
-            </Button>
-          </>
+        {/* Words, not a second button: the whole row opens the panel. */}
+        {!open && (
+          <span data-testid="chat-changes-see-diff" className="ml-auto flex-shrink-0 text-mini font-medium text-app-text-secondary">
+            {tr('chat.changes.seeDiff')}
+          </span>
         )}
+      </button>
+      {/* Only a card's branch has something else to do with its files. */}
+      {taskId && against.kind === 'branch' && (
+        <div data-testid="chat-changes-actions" className="flex flex-wrap items-center gap-1 px-2.5 pb-1 pointer-coarse:@lg:flex-shrink-0 pointer-coarse:@lg:flex-nowrap pointer-coarse:@lg:pb-0">
+          <Button variant="ghost" size="sm" testId="chat-changes-merge" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
+            {tr('chat.changes.merge', { base: against.base })}
+          </Button>
+          <Button variant="ghost" size="sm" testId="chat-changes-discard" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
+            {tr('chat.changes.discard')}
+          </Button>
+        </div>
+      )}
       </div>
       {/* Below the header: the button keeps its place and the list unrolls under it (CHAT-USAB-14). */}
       <DockedStripPanel open={open} testId="chat-changes-panel" className="border-b-0 border-t border-app-border/50 max-h-[60vh] space-y-1.5 overflow-y-auto px-2.5 py-1.5">

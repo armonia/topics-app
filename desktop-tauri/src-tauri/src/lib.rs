@@ -86,6 +86,8 @@ mod chords_win;
 /// WebView2 e WebKitGTK, che il Mac non guarda mai. Il ramo macOS e ancora
 /// inline piu sotto, insieme al resto dell'FFI AppKit.
 mod browser_eval;
+#[cfg(target_os = "macos")]
+mod browser_identity;
 #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 mod browser_linux;
 #[cfg(target_os = "windows")]
@@ -109,10 +111,13 @@ mod daemon_record;
 mod boot_degraded;
 mod reconnect_page;
 mod browser_background;
+#[cfg(target_os = "macos")]
+mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;
 mod updater_background;
+mod refresh_rate;
 mod window_chrome;
 mod window_handoff;
 mod window_spaces;
@@ -285,6 +290,7 @@ fn register_ui_webview(window: &tauri::WebviewWindow, label: &str) {
                 m.insert(ns_window, platform.inner() as usize);
             }
         });
+        refresh_rate::apply(&wv);
     }
 }
 
@@ -602,6 +608,8 @@ pub fn run() {
             browser_panes::browser_take_download_events,
             browser_panes::browser_take_nav_errors,
             browser_panes::browser_take_new_tabs,
+            browser_panes::browser_active_popup,
+            browser_panes::browser_close_popup,
             browser_panes::browser_take_nav_state,
             browser_panes::browser_download_progress,
             sidecar_boot::updater_check,
@@ -609,6 +617,8 @@ pub fn run() {
             updater_background::updater_note_activity,
             updater_background::updater_get_idle_minutes,
             updater_background::updater_set_idle_minutes,
+            refresh_rate::refresh_rate_get,
+            refresh_rate::refresh_rate_set,
             sidecar_boot::sidecar_integrity,
             window_chrome::window_detach,
             window_chrome::window_detach_space,

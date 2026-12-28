@@ -69,9 +69,9 @@ export function WorkMeter({ work, size, onFill = false, context = null, classNam
     <span className={`inline-flex shrink-0 items-center gap-2 text-mini tabular-nums text-app-text-secondary ${className}`}>
       <ContextShare measure={context} />
       <span {...attrs} className="inline-flex items-center gap-2">
-        {line && <span className="w-16"><Rail line={line} state={state} size={size} /></span>}
+        {line && <span className="meter-rail w-16"><Rail line={line} state={state} size={size} /></span>}
         {/* The same width with one figure or two: the lines of a list stay under one another. */}
-        <span className="min-w-20 whitespace-nowrap text-right">{figure}{line && ` ${tr('meter.of')} ${text.total}`}</span>
+        <span className="meter-figures min-w-20 whitespace-nowrap text-right pointer-coarse:@lg:min-w-28">{figure}{line && ` ${tr('meter.of')} ${text.total}`}</span>
       </span>
     </span>
   );
@@ -96,6 +96,24 @@ export function WorkMeter({ work, size, onFill = false, context = null, classNam
       {detail && line && <Marks line={line} state={state} />}
       {detail && <p className="mt-2 text-mini text-app-text-tertiary">{meterWhy(tr, work, reading)}</p>}
     </div>
+  );
+}
+
+/**
+ * The time left, alone, for a row with no room for the line: what the work
+ * still has, how far over it is, or that it stands still. Always in the text's
+ * own colour: running over asks nothing of the reader.
+ */
+export function TimeLeft({ work, className = '' }: { work: MeterWork; className?: string }) {
+  const tr = useT();
+  const { reading, heldMin } = useReading(work);
+  const text = meterText(tr, reading, heldMin);
+  // Working with no estimate there is nothing left to say: the time worked stands in.
+  const figure = reading.line || reading.state !== 'working' ? text.note : text.spent;
+  return (
+    <span data-testid="work-time-left" title={text.say} className={`shrink-0 whitespace-nowrap text-right text-mini tabular-nums text-app-text-secondary ${className}`}>
+      {figure}
+    </span>
   );
 }
 
@@ -161,6 +179,20 @@ function Marks({ line, state }: { line: NonNullable<MeterReading['line']>; state
     <span aria-hidden="true" className="relative mt-1 block h-4 whitespace-nowrap text-mini text-app-text-tertiary">
       {line.revised && <span className="absolute top-0" style={{ right: `min(${100 - line.first}%, calc(100% - 5rem))` }}>{tr('meter.first', { time: time(line.firstMin) })}</span>}
       <span className="absolute top-0" style={{ left: `min(${line.mark}%, calc(100% - 5.5rem))` }}>{tr(line.revised ? 'meter.revised' : state === 'done' ? 'meter.planned' : 'meter.estimate', { time: time(line.againstMin) })}</span>
+    </span>
+  );
+}
+
+/** The cell of a table: the time worked against its estimate, the column's line under it. */
+export function WorkCell({ work }: { work: MeterWork }) {
+  const tr = useT();
+  const { reading, heldMin } = useReading(work);
+  const { line, state } = reading;
+  const text = meterText(tr, reading, heldMin);
+  return (
+    <span role="img" aria-label={text.say} title={`${text.say}. ${meterWhy(tr, work, reading)}`} data-testid="work-cell" className="block min-w-0 text-mini leading-4 tabular-nums text-app-text-secondary">
+      <span className="block truncate">{line ? `${text.bare ? bareMinutes(reading.workedMin) : text.spent} ${tr('meter.of')} ${text.total}` : text.spent}</span>
+      {line && <Rail line={line} state={state} size="column" />}
     </span>
   );
 }

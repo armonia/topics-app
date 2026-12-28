@@ -28,7 +28,7 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
-pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart};
+pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry};
 pub use routes::{Answer, Call, Verb};
 pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
@@ -127,6 +127,10 @@ pub trait Server: Send + Sync {
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal>;
     /// The dispatcher's answer for one more child; `None`: the machine cannot be measured.
     fn machine_room(&self) -> Option<ChildRoom>;
+    /// `machineFullReason`: why a turn that starts by itself would wait on this machine now.
+    fn machine_full(&self) -> Option<String> {
+        None
+    }
     /// `loadWaitOf`: why the child of this session is held for load.
     fn load_wait(&self, _session_key: &str) -> Option<String> {
         None
@@ -137,6 +141,23 @@ pub trait Server: Send + Sync {
     fn deliver_result(&self, info: ExitInfo) -> Result<(), String>;
     /// `noteSubagentWaitChanged`.
     fn wait_changed(&self, parent_session_key: &str);
+    /// The project whoever launches or writes belongs to (`launcherProjectId`).
+    fn project_of_launcher(&self, _who: &Launcher<'_>) -> Option<String> {
+        None
+    }
+    /// The project of the folder a child works in; `None` when it cannot be read.
+    fn project_of_folder(&self, _folder: &str) -> Option<String> {
+        None
+    }
+    /// Whether the pause stops a message to a child for this project.
+    fn pause_stops_send(&self, _project_id: Option<&str>) -> bool {
+        false
+    }
+    /// `holdUntilResumed`: `again` runs when the project goes on. `false`: nothing
+    /// here would run it.
+    fn hold_until_resumed(&self, _project_id: &str, _key: &str, _again: Box<dyn FnOnce() + Send>) -> bool {
+        false
+    }
     /// The children on paired nodes; `None`: the node client is not wired.
     fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
         None
@@ -160,6 +181,8 @@ pub(crate) struct Inner {
     pub(crate) births: Mutex<ChildBirths>,
     /// Children this server is closing itself: their exit is not a news.
     pub(crate) stopped_here: Mutex<HashSet<String>>,
+    /// Messages to a child of a paused project, by child, until «Continue».
+    pub(crate) held_sends: Mutex<std::collections::HashMap<String, Vec<String>>>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -196,7 +219,7 @@ impl Subagents {
             let host = host::Host { inner: weak.clone(), sweep: Mutex::default() };
             let transcripts = transcripts::Transcripts { home: home.clone() };
             let runtime = Runtime::new(Arc::new(store), Arc::new(host), Arc::new(transcripts), Arc::new(TokioClock::default()), handle.clone());
-            Inner { db, home, terminals, server, runtime, resuming: Mutex::default(), births: Mutex::default(), stopped_here: Mutex::default() }
+            Inner { db, home, terminals, server, runtime, resuming: Mutex::default(), births: Mutex::default(), stopped_here: Mutex::default(), held_sends: Mutex::default() }
         });
         Arc::new(Self { inner })
     }

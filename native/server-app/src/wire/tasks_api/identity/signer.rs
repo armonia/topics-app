@@ -6,13 +6,12 @@
 //! it is an error, never a yes.
 
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use topics_server_agents_around::ports::{AgentAuth, CreatedByGrammar};
 use topics_server_core::dirs;
 use topics_server_metering::machine::session_token::{self, SessionProof};
-use topics_server_system_around::security::person_key::root_anchor_path;
 
-use crate::wire::chat_around::person::system_keys;
+use crate::wire::chat_around::person::Person;
 use topics_server_system_around::security::passkey::PASSKEY_HEADER;
 
 use crate::wire::tasks_api::{not_wired, Env};
@@ -149,6 +148,12 @@ fn could_be_signature(header: &str, now: i64) -> bool {
     digits && nonce_ok && !signature.is_empty() && ts.parse::<i64>().is_ok_and(|ts| (now - ts).abs() <= SIGNATURE_WINDOW_MS)
 }
 
+/// The opposite of `noKeyRefuses`: behind the root anchor the door stays shut
+/// without a key, unless the owner of the machine wrote `off` there.
+fn no_key_is_enough(anchored: bool, protection_off: bool, required: bool) -> bool {
+    (!anchored || protection_off) && !required
+}
+
 /// `isVerifiedPerson`. The server's own requests (`isInternalRequest`) do not come over HTTP.
 pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, PortError> {
     if !is_person_by_interface(env, headers) {
@@ -159,21 +164,21 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
         return Ok(verdict == "1");
     }
     // A paired device's cookie is not a signature, on any system.
-    let anchored = root_anchor_path(std::env::consts::OS).is_some();
+    let person = Person::new(&env.app, &env.app.ctx);
+    let keys = person.keys();
+    let anchored = keys.root_folder().is_some();
     let unjudged = || not_wired("server-shared::person_signature::is_verified_person");
     // Without the root anchor no passkey is registered, so none is ever valid.
     let passkey = anchored && headers.get(PASSKEY_HEADER).is_some_and(|v| !v.is_empty());
     if passkey {
         return Err(unjudged());
     }
-    let keys = system_keys(dirs::topics_home());
     if keys.awaits_confirmation() {
         return Ok(false);
     }
     if keys.read().is_none() {
-        // Bun's compatibility door, off macOS only (`noKeyRefuses`).
         let required = std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1");
-        return Ok(!anchored && !required);
+        return Ok(no_key_is_enough(anchored, keys.protection_off(), required));
     }
     match headers.get(PERSON_SIGNATURE_HEADER) {
         Some(header) if could_be_signature(header, topics_server_core::js::now_ms()) => Err(unjudged()),
@@ -183,17 +188,20 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
 
 /// `personOnlyBody(what)`.
 pub(super) fn person_only_body(what: &str) -> Value {
-    let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
-    let link = topics_server_relay::config::relay_url(std::env::var("TOPICS_RELAY_URL").ok().as_deref());
-    match link {
-        Some(link) => json!({ "error": format!("{error}. From a phone, open {link} and approve it with the passkey"), "code": "person_only", "link": link }),
-        None => json!({ "error": error, "code": "person_only" }),
-    }
+    crate::wire::chat_around::person::Person::only_body(what)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_a_key_the_root_anchor_opens_only_on_the_owners_off() {
+        assert!(!no_key_is_enough(true, false, false));
+        assert!(no_key_is_enough(true, true, false));
+        assert!(no_key_is_enough(false, false, false));
+        assert!(!no_key_is_enough(true, true, true), "the environment still asks for the signature");
+    }
 
     #[test]
     fn a_name_is_never_the_person() {

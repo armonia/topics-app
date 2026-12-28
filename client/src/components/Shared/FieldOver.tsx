@@ -41,7 +41,7 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
       ref={rootRef}
       data-testid="command-palette"
       data-scope={scope ?? 'all'}
-      className={`fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
+      className={`fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex items-start justify-center pt-[calc(var(--visible-h)*0.12)]`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -55,7 +55,7 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
         </DoorSheet>
       ) : (
         // One height whatever it lists: sized by its rows the card would jump at every key.
-        <div ref={panelRef} className={`relative mx-4 flex h-5/6 max-h-150 w-full max-w-178 flex-col ${MODAL_PANEL}`} onClick={(e) => e.stopPropagation()}>
+        <div ref={panelRef} className={`relative mx-4 flex h-5/6 max-h-160 w-full max-w-178 flex-col ${MODAL_PANEL}`} onClick={(e) => e.stopPropagation()}>
           {field}
         </div>
       )}

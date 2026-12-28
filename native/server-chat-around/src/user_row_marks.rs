@@ -55,7 +55,9 @@ fn without_wake(mark: &Value) -> Value {
 }
 
 /// The blocks to write on the row, or `None` when the person really typed it.
-/// `origin` is the body of `POST /api/chat` plus `repeats`.
+/// `origin` is the body of `POST /api/chat` plus `repeats` (the marks of the row a
+/// declared repeat sends again), and `route` and `cards` of its sender
+/// (`server-shared`, `message_route`).
 pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
     let mut blocks: Vec<Value> = Vec::new();
     if let Some(n) = positive(&origin["goalNudge"]) {
@@ -75,11 +77,25 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
     if positive(&origin["toolBudgetResume"]).is_some() {
         blocks.push(json!({ "kind": "tool-budget-resume" }));
     }
+    let routed = |mut mark: Value| {
+        if origin["route"].is_object() {
+            mark["route"] = origin["route"].clone();
+        }
+        mark
+    };
     if origin["dispatched"] == true {
         let ids: Vec<&str> = origin["commentIds"].as_array().into_iter().flatten().filter_map(filled).collect();
-        blocks.push(if ids.is_empty() { json!({ "kind": "dispatched-envelope" }) } else { json!({ "kind": "dispatched-envelope", "commentIds": ids }) });
+        let mut mark = if ids.is_empty() { json!({ "kind": "dispatched-envelope" }) } else { json!({ "kind": "dispatched-envelope", "commentIds": ids }) };
+        if origin["byPerson"] == true {
+            mark["byPerson"] = true.into();
+        }
+        blocks.push(routed(mark));
     } else if origin["cardOutcome"] == true {
-        blocks.push(json!({ "kind": "dispatched-envelope", "wake": true }));
+        let mut mark = json!({ "kind": "dispatched-envelope", "wake": true });
+        if origin["cards"].as_array().is_some_and(|c| !c.is_empty()) {
+            mark["cards"] = origin["cards"].clone();
+        }
+        blocks.push(mark);
     }
     let exit = &origin["processExit"];
     if let Some(process_id) = filled(&exit["processId"]) {
@@ -88,7 +104,7 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
     }
     let job = &origin["scheduledJob"];
     if let (Some(job_id), Some(run_id)) = (filled(&job["jobId"]), filled(&job["runId"])) {
-        blocks.push(json!({ "kind": "scheduled-job", "jobId": job_id, "runId": run_id }));
+        blocks.push(routed(json!({ "kind": "scheduled-job", "jobId": job_id, "runId": run_id })));
     }
     let cards = subagent_cards(&origin["subagentResults"]);
     if !cards.is_empty() {
@@ -98,6 +114,11 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
             json!({ "kind": "subagent-result", "results": cards, "wake": true })
         });
     }
+    // Another session's words, or a channel's, with their sender: before the copied
+    // marks, because the same text sent again is a new message, by whoever sends it now.
+    if blocks.is_empty() && origin["route"].is_object() {
+        blocks.push(json!({ "kind": "agent-message", "route": origin["route"] }));
+    }
     if blocks.is_empty() {
         for mark in origin["repeats"].as_array().into_iter().flatten() {
             let kind = mark["kind"].as_str().unwrap_or_default();
@@ -106,14 +127,11 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
                 copy.insert("byPerson".into(), Value::Bool(true));
                 blocks.push(Value::Object(copy));
             } else if kind == "dispatched-envelope" {
-                blocks.push(json!({ "kind": "dispatched-envelope" }));
+                blocks.push(if mark["byPerson"] == true { json!({ "kind": "dispatched-envelope", "byPerson": true }) } else { json!({ "kind": "dispatched-envelope" }) });
             } else {
                 blocks.push(without_wake(mark));
             }
         }
-    }
-    if blocks.is_empty() && origin["fromAgent"] == true {
-        blocks.push(json!({ "kind": "agent-message" }));
     }
     (!blocks.is_empty()).then_some(blocks)
 }
@@ -145,7 +163,7 @@ pub fn repeated_row_marks(db: &Connection, codec: &dyn RowCodec, session_key: &s
     }
     let machine = codec.machine_row_kinds();
     let mut copied = machine.clone();
-    copied.push("tool-budget-resume".into());
+    copied.extend(["agent-message".into(), "tool-budget-resume".into()]);
     let blocks = blocks_of(codec, &column).ok()?;
     let mut marks: Vec<Value> = blocks.as_array().into_iter().flatten().filter(|b| kind_in(b, &copied)).cloned().collect();
     let order = match order {

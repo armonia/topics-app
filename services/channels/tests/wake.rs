@@ -4062,3 +4062,134 @@ async fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_alre
     assert_eq!(h.state(id).1.as_deref(), Some("w4"));
     h.done();
 }
+
+/// 27/12, job 3573: the parent's answer to the wake broke, so the job was closed by a round of ours and no wake was marked
+/// as read. The agent went back to work, and the answer to its real outcome, addressed to a client, stayed in Topics.
+/// The broken wake, already handed over by the round, is not said again when Topics ends its answer late.
+#[tokio::test]
+async fn an_agent_whose_job_was_closed_without_a_wake_still_brings_its_later_outcome_to_the_chat() {
+    let h = Harness::new("later-no-wake", "printf '%s' 'Si era fermato, lo faccio ripartire.'");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Firma dei documenti");
+    set_live(&h, vec![live_agent("ag1", "Firma dei documenti", "ended", day(), Some(day() + 5 * MIN))]);
+    let mut rows = vec![
+        wake_result("w1", "ag1", "failed", "Parto dalle foto di prova.", day() + 6 * MIN),
+        answer("a1", "w1", Some("error"), "⚠️ Il servizio non risponde: riprova tra poco.", day() + 6 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    h.tick(day() + 7 * MIN).await;
+    assert_eq!(h.state(id), ("closed".into(), None), "{:?}", h.calls());
+    let said = h.texts();
+    rows[1] = answer("a1", "w1", Some("done"), "Lo riprendo.", day() + 6 * MIN);
+    h.set_messages(rows.clone());
+    h.tick(day() + 10 * MIN).await;
+    assert_eq!(h.texts(), said);
+    rows.extend([wake_result("w2", "ag1", "completed", "Funziona su due telefoni.", day() + 90 * MIN), answer("a2", "w2", Some("done"), "Il timbro ora funziona.", day() + 90 * MIN)]);
+    h.set_messages(rows);
+    for m in [91, 94, 97] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.texts().len(), said.len() + 1, "{:?}", h.texts());
+    assert_eq!(h.texts().last().unwrap(), "Il timbro ora funziona.");
+    assert_eq!(h.state(id), ("closed".into(), Some("w2".into())));
+    h.done();
+}
+
+/// 26/12, job 3543: at night, with its job already closed, an agent came back and the parent answered NO_REPLY while it
+/// launched two new agents. Nobody registered them, and what they brought all day, addressed to the person, stayed in Topics.
+#[tokio::test]
+async fn an_agent_launched_by_a_quiet_later_wake_at_night_is_registered_and_its_outcome_reaches_the_chat() {
+    let h = Harness::new("wake-launch-closed", "printf mai");
+    let group = Meta { agent: "main".into(), owner: true, ..Default::default() };
+    let id = h.job("7", "group", &group, "agent", "ag1", "Primo pezzo");
+    let night = utc(23, 0);
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed', ended = ?2, wake_msg = 'w1' WHERE id = ?1", (id, night - 60 * MIN)).unwrap();
+    let mut rows = vec![
+        wake_agents("w1", &["ag1"], night - 60 * MIN),
+        answer("a1", "w1", Some("done"), "NO_REPLY", night - 60 * MIN),
+        wake_agents("w2", &["ag1"], night),
+        answer("a2", "w2", Some("done"), "Lancio il secondo. NO_REPLY", night),
+    ];
+    h.set_messages(rows.clone());
+    set_live(&h, vec![live_agent("ag2", "Secondo pezzo", "working", night + 10_000, None)]);
+    h.tick(night + 2 * MIN).await;
+    assert_eq!(jobs_of(&h, "ag2").len(), 1, "registered at once, not in the morning");
+    assert!(h.texts().is_empty());
+    let morning = night + 11 * 60 * MIN;
+    set_live(&h, vec![live_agent("ag2", "Secondo pezzo", "ended", night + 10_000, Some(morning))]);
+    rows.extend([wake_agents("w3", &["ag2"], morning), answer("a3", "w3", Some("done"), "Il secondo pezzo è pronto.", morning)]);
+    h.set_messages(rows);
+    for m in [2, 5, 8] {
+        h.tick(morning + m * MIN).await;
+    }
+    assert_eq!(h.texts().iter().filter(|t| *t == "Il secondo pezzo è pronto.").count(), 1, "{:?}", h.lines());
+    assert!(h.lines().iter().all(|l| l.1 == "7" && l.2.as_deref() == Some("th1")), "{:?}", h.lines());
+    h.done();
+}
+
+/// The same night, but the answer speaks, gives the closed agent an extra task and launches another one. The extra task used to
+/// take the place of the closed row, which is what brings those words to the chat in the morning: they were never said.
+#[tokio::test]
+async fn words_said_at_night_while_giving_the_closed_agent_an_extra_task_reach_the_chat_in_the_morning() {
+    let h = Harness::new("wake-launch-extra-task", "printf mai");
+    let group = Meta { agent: "main".into(), owner: true, ..Default::default() };
+    let id = h.job("7", "group", &group, "agent", "ag1", "Primo pezzo");
+    let night = utc(23, 0);
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed', ended = ?2, wake_msg = 'w1' WHERE id = ?1", (id, night - 60 * MIN)).unwrap();
+    let said = "Il primo pezzo è pronto, ora lo rifinisco.";
+    let mut rows = vec![
+        wake_agents("w1", &["ag1"], night - 60 * MIN),
+        answer("a1", "w1", Some("done"), "NO_REPLY", night - 60 * MIN),
+        wake_agents("w2", &["ag1"], night),
+        assistant_with("a2", "w2", vec![send_to_agent_block("ag1", night + 5_000, true)], said, night),
+    ];
+    h.set_messages(rows.clone());
+    let first = live_agent("ag1", "Primo pezzo", "working", night - 90 * MIN, None);
+    set_live(&h, vec![first.clone(), live_agent("ag2", "Secondo pezzo", "working", night + 10_000, None)]);
+    h.tick(night + 2 * MIN).await;
+    assert_eq!(jobs_of(&h, "ag2").len(), 1, "the launch is registered at once");
+    assert_eq!(h.state(id), ("closed".into(), Some("w1".into())), "the row that owes the words is still there");
+    assert!(h.texts().is_empty(), "a group waits for the morning");
+    let morning = night + 11 * 60 * MIN;
+    set_live(&h, vec![first, live_agent("ag2", "Secondo pezzo", "ended", night + 10_000, Some(morning))]);
+    rows.extend([wake_agents("w3", &["ag2"], morning), answer("a3", "w3", Some("done"), "Il secondo pezzo è pronto.", morning)]);
+    h.set_messages(rows);
+    h.tick(morning + 2 * MIN).await;
+    assert_eq!(h.texts().iter().filter(|t| *t == said).count(), 1, "{:?}", h.lines());
+    assert_eq!(jobs_of(&h, "ag1").last().map(|j| j.1.clone()).as_deref(), Some("running"), "read the words, the extra task is followed");
+    h.done();
+}
+
+/// 17/12, job 3038: the agent comes back in the middle of its job, still running, and the parent launches another one.
+#[tokio::test]
+async fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registered() {
+    let h = Harness::new("wake-launch-running", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Proposta");
+    let working = live_agent("ag1", "Proposta", "working", day(), None);
+    set_live(&h, vec![working.clone(), live_agent("ag2", "Causa del guasto", "working", day() + 20 * MIN + 5_000, None)]);
+    // the answer that launched it is still in flight: waited for, not given up
+    h.set_messages(vec![wake_agents("w1", &["ag1"], day() + 20 * MIN), answer("a1", "w1", None, "", day() + 20 * MIN)]);
+    h.tick(day() + 21 * MIN).await;
+    assert!(jobs_of(&h, "ag2").is_empty());
+    h.set_messages(vec![wake_agents("w1", &["ag1"], day() + 20 * MIN), answer("a1", "w1", Some("done"), "NO_REPLY", day() + 20 * MIN)]);
+    h.tick(day() + 24 * MIN).await;
+    assert_eq!(jobs_of(&h, "ag2").len(), 1);
+    let reads = h.probe.calls("messages");
+    h.tick(day() + 27 * MIN).await;
+    assert_eq!(h.probe.calls("messages"), reads, "nothing unknown: the heavy read does not happen");
+    h.done();
+}
+
+/// Work launched by a message written in Topics has no chat to answer to: never registered, and asked about only once.
+#[tokio::test]
+async fn an_agent_born_outside_a_wake_of_the_chat_is_not_registered() {
+    let h = Harness::new("wake-launch-other", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Proposta");
+    set_live(&h, vec![live_agent("ag1", "Proposta", "working", day(), None), live_agent("ag2", "Altro", "working", day() + 30 * MIN, None)]);
+    h.set_messages(vec![wake_agents("w1", &["ag1"], day() + 20 * MIN), answer("a1", "w1", Some("done"), "NO_REPLY", day() + 20 * MIN)]);
+    h.tick(day() + 31 * MIN).await;
+    let reads = h.probe.calls("messages");
+    h.tick(day() + 34 * MIN).await;
+    assert!(jobs_of(&h, "ag2").is_empty());
+    assert_eq!(h.probe.calls("messages"), reads);
+    h.done();
+}

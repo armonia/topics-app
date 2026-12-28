@@ -1,5 +1,110 @@
 [
   {
+    "version": "2.5.178",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
+          "scope": "worktrees"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.177",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "an answer between chats stays after a reload, and the server says who wrote it (#6086)",
+          "scope": "server-on-rust"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "the owner's choice to do without the key holds, as with Bun (#6075)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "the letter after ⌘T is in the new field, always (#6067)",
+          "scope": "newtab"
+        },
+        {
+          "text": "a folder created elsewhere shows up without a reload (#6084)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "the Rust server on main, switched off (#6053)",
+          "scope": "server-on-rust"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "the on-screen keyboard never covers the field you type in (#6029)",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.175",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "the subscription checkout asks for the person's signature (#5934)",
+          "scope": "billing"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "pages, clips and files show on a phone (#5902)",
+          "scope": "phone"
+        },
+        {
+          "text": "a card with no project opens no investigation (#5986)",
+          "scope": "self-check"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.174",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "two pull requests no longer meet on the lists every branch appends to (#5822)",
+          "scope": "ci"
+        },
+        {
+          "text": "a file grown past its baseline ceiling is red in its own PR (#5750)",
+          "scope": "gates"
+        },
+        {
+          "text": "a message to a child of a paused project is held, whoever sends it (#5921)",
+          "scope": "sub-agents"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.173",
     "date": "2026-12-26",
     "sections": {

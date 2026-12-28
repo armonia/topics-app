@@ -35,6 +35,7 @@ use topics_server_chat::resume::permission_bridge::PERMISSION_TTL_MS;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_files::paths;
+use topics_server_providers::openai::ports::CommandWork;
 use topics_server_providers::registry::Registry;
 use topics_server_providers::Provider;
 use topics_server_shared::services::retirement;
@@ -186,6 +187,9 @@ impl ArchiveHost for &Host {
     fn stop_processes(&self, topic_id: &str) {
         Ports(self).stop_topic_processes(topic_id);
     }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        crate::wire::shared::stop_chat_processes(&self.app, topic_id);
+    }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         Ports(self).record_retirement(topic_id, at, self.retirement_reason);
     }
@@ -194,9 +198,7 @@ impl ArchiveHost for &Host {
     }
     /// Without the bridge no tool call waits for an answer in this process.
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         Ports(self).set_topic_closed(topic_id, archived);
@@ -535,12 +537,22 @@ impl TopicsPorts for Ports<'_> {
         waiting_ask::waiting_ask_started_at(tool_calls.as_deref(), blocks.as_deref(), Some(now as f64), false).map(|at| at as i64)
     }
     fn with_background_work(&self, sessions: Vec<Value>) -> Vec<Value> {
-        sessions
+        let topic_of = |key: &str| {
+            let topic = self.0.topic_by_session_key(key)?;
+            Some((topic["id"].as_str()?.to_string(), topic["sessionKey"].as_str().map(str::to_string)))
+        };
+        let commands = crate::wire::fleet::processes::running_commands(&self.0.app);
+        if commands.is_none() {
+            self.0.skipped("server-fleet::Commands (the background line does not name commands)");
+        }
+        let commands = commands.as_ref().map(|c| c as &dyn CommandWork);
+        crate::wire::chat_api::background_work::with_background_work(&self.0.app, sessions, &topic_of, commands)
     }
     fn command_services(&self) -> Value {
-        // The listen addresses its watcher found are not public.
-        self.0.skipped("server-fleet::command_services");
-        json!([])
+        crate::wire::fleet::processes::command_services(&self.0.app).unwrap_or_else(|| {
+            self.0.skipped("server-fleet::command_services");
+            json!([])
+        })
     }
     fn is_side_question_topic(&self, id: &str) -> bool {
         shared_chat_fork::is_side_question_topic_id(id)
@@ -618,7 +630,7 @@ impl TopicsPorts for Ports<'_> {
         person.verified(&req.method, &req.path, &header_map(req), req.body.as_bytes())
     }
     fn person_only_body(&self, what: &str) -> Value {
-        json!({ "error": format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
+        crate::wire::chat_around::person::Person::only_body(what)
     }
     fn client_project_path_refused(&self, req: &topics::Request, path: &str) -> bool {
         if self.0.ctx.caller.device.is_none() || self.0.agent_auth_ok(|h| req.header(h).map(str::to_string)) {
@@ -810,6 +822,9 @@ impl TopicsPorts for Ports<'_> {
             Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
             None => self.0.skipped("server-review::ChatPreviewWiring"),
         }
+    }
+    fn stop_session_processes(&self, session_key: &str) {
+        crate::wire::shared::stop_session_processes(&self.0.app, session_key);
     }
     /// `parkTopicSession`: the tracked session goes dormant, no process is touched.
     fn park_topic_session(&self, session_key: &str) {

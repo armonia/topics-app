@@ -233,7 +233,9 @@ async function turn(sk: string, { message, options = {} }: Turn) {
   const bunSpecs = bunWrote.slice(marks.bunWrote);
   const rustSpecs = driver.wrote.slice(marks.rustWrote);
 
-  expect(rustSpecs).toEqual(bunSpecs);
+  // Each side names its own process as the server its guard must never let a command signal.
+  const samePid = (lines: string[]) => lines.map((l) => l.replace(/"serverPid":[1-9]\d*/, '"serverPid":1'));
+  expect(samePid(rustSpecs)).toEqual(samePid(bunSpecs));
   expect(plain(rustEvents)).toEqual(plain(bunEvents));
   expect(requests(rustFake, marks.rust)).toEqual(requests(bunFake, marks.bun));
   expect(rustEnds.get(sk)?.at(-1) ?? null).toEqual(bunEnd);

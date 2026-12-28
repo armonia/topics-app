@@ -61,6 +61,9 @@ impl ThreadWords for Words {
     fn is_agent_author(&self, author: &str) -> bool {
         author.starts_with("agent:")
     }
+    fn crosses_review(&self, content: &str) -> bool {
+        content.contains("review")
+    }
     fn language_directive(&self, lang: &str) -> String {
         format!("<{lang}>")
     }
@@ -222,7 +225,7 @@ async fn client_call(a: &Value) -> Result<Value, String> {
         "createRun" => outcome(client.create_run(base, token, &map(&i["body"]), run.capability).await, |id| json!({ "runId": id })),
         "readRun" => outcome(client.read_run(run, i["since"].as_str()).await, value),
         "fetchBundle" => outcome(client.fetch_bundle(run).await, |r| match r {
-            BundleResult::Empty => json!({ "empty": true }),
+            BundleResult::Empty { .. } => json!({ "empty": true }),
             BundleResult::Bytes(b) => json!({ "empty": false, "bytes": b }),
         }),
         "fetchMedia" => outcome(client.fetch_media(run, text(&i["path"])).await, value),

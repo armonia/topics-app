@@ -25,6 +25,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { waiterCount } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -128,21 +129,21 @@ test.describe("Chip «N la aspettano» · dipendenti fuori dalla lista", () => {
     // Tre card sulla board (bloccante, epica, dipendente): il sottotask non è
     // fra i task fetchati, eppure il contatore dice DUE — cioè non viene da lì.
     await expect(page.locator("[data-task-card]")).toHaveCount(3);
+    await expect.poll(() => waiterCount(card)).toBe(2);
     const chip = card.getByTestId("card-waiting-on-this");
-    await expect(chip).toContainText("2 la aspettano");
-    await expect(chip).toHaveAttribute("title", /2 task aspettano questa card/);
+    if (await chip.count()) await expect(chip).toHaveAttribute("title", /2 task aspettano questa card/);
     await beat(page, 2200);
 
     // Chiude il dipendente che è una card: resta quello invisibile, e il
     // contatore lo sa (prima sarebbe andato a zero, cioè chip sparito).
     await closeTask(request, dipendente.id);
-    await expect(chip).toContainText("1 la aspetta", { timeout: 10000 });
-    await expect(chip).toHaveAttribute("title", /Un task aspetta questa card/);
+    await expect.poll(() => waiterCount(card), { timeout: 10000 }).toBe(1);
+    if (await chip.count()) await expect(chip).toHaveAttribute("title", /Un task aspetta questa card/);
     await beat(page, 2200);
 
     // Chiude il sottotask: nessuno aspetta più, il chip si spegne.
     await closeTask(request, sottotask.id);
-    await expect(card.getByTestId("card-waiting-on-this")).toHaveCount(0, { timeout: 10000 });
+    await expect.poll(() => waiterCount(card), { timeout: 10000 }).toBe(0);
     await beat(page, 2200);
   });
 });

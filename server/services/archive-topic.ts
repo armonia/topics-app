@@ -33,6 +33,7 @@
  * di già archiviato RIPARAVA. Uscire subito la renderebbe un no-op, e l'unico
  * modo di rimediare a uno stato sporco tornerebbe a essere una query a mano.
  */
+import { stopChatProcesses } from "../lib/chat-processes";
 import type { Topic, UnreadData } from "../../shared/types";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { setClosed } from "../attention/store";
@@ -57,6 +58,8 @@ export interface ArchiveTopicDeps {
   parkClaudeSession?: (sessionKey: string) => void;
   /** Stop only registered command groups owned by this archived topic. */
   stopProcesses?: (topicId: string) => void;
+  /** What the chat's own commands left running; defaults to `lib/chat-processes`. */
+  stopChatProcesses?: (sessionKey: string) => unknown;
   /**
    * Timbra il fatto (`services/retirement.ts#recordRetirement` legata al db).
    * Iniettata per lo stesso motivo della purge: il servizio dichiara di averne
@@ -69,14 +72,13 @@ export interface ArchiveTopicDeps {
    */
   recordRetirement?: (topicId: string, at: string) => void;
   /**
-   * Cancels the question or permission prompt this session may be sitting on
-   * (`cancelAsk`, lib/ask-user-bridge.ts). Archiving takes away both the row
-   * and the tab, so the panel is on nobody's screen any more and the answer
-   * can never arrive. Left alone, that ask keeps parking the chat, and the
-   * quiescence gate defers every server restart until the ask TTL expires a
-   * day later. Injected like the two steps above; absent means step skipped.
+   * Ends the turn parked on the question this session may be sitting on
+   * (`closeAskedTurn`, lib/close-asked-turn.ts). Left alone, that turn keeps
+   * its process alive for ever and parks the chat for the quiescence gate. The
+   * question stays on its row, answerable. Required, so that no archive path
+   * can forget it (the dispatcher's one did).
    */
-  cancelPendingAsk?: (sessionKey: string, reason: string) => void;
+  cancelPendingAsk: (sessionKey: string, reason: string) => void;
 }
 
 export interface ArchiveTopicResult {
@@ -106,6 +108,7 @@ export function archiveTopicFully(deps: ArchiveTopicDeps, topicId: string): Arch
   const topic = deps.getTopicById(topicId);
   if (!topic) return { ok: false, notFound: true };
   deps.stopProcesses?.(topicId);
+  void (deps.stopChatProcesses ?? stopChatProcesses)(topic.sessionKey);
   const alreadyArchived = topic.archived;
 
   const now = new Date().toISOString();
@@ -144,13 +147,12 @@ export function archiveTopicFully(deps: ArchiveTopicDeps, topicId: string): Arch
   // terminale, quindi il ripasso non costa broadcast per niente.
   if (topic.sessionKey) deps.parkClaudeSession?.(topic.sessionKey);
 
-  // 5. The open question goes with the topic. Same reason as step 4, one layer
-  // up: an ask whose panel nobody can open any more is a wait for an answer
-  // that cannot come, and it parks the chat for the quiescence gate, which
-  // then defers every restart. Run on an already archived topic too, so a
-  // re-archive repairs a leaked ask, and it is a no-op when there is none.
+  // 5. The turn waiting on a question ends with the topic. Same reason as step
+  // 4, one layer up: a turn parked on a closed chat never finishes, and the
+  // process holding it never exits. Run on an already archived topic too, so a
+  // re-archive repairs a leaked one, and it is a no-op when there is none.
   if (topic.sessionKey) {
-    deps.cancelPendingAsk?.(topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
+    deps.cancelPendingAsk(topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
   }
 
   // 5b. The attention state (notifications-redesign, T13): the subject goes

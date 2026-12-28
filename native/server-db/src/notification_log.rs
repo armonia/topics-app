@@ -182,7 +182,7 @@ fn enforce_retention(db: &Connection, env: &dyn Env, now: i64) {
         if count > MAX_ROWS {
             db.execute(
                 "DELETE FROM notification_log WHERE id IN (
-         SELECT id FROM notification_log ORDER BY created_at ASC LIMIT ?
+         SELECT id FROM notification_log ORDER BY created_at ASC, rowid ASC LIMIT ?
        )",
                 [count - MAX_ROWS],
             )?;
@@ -215,7 +215,7 @@ pub fn list_notifications(
             ""
         };
         let mut statement = db.prepare(&format!(
-            "SELECT {COLUMNS} FROM notification_log {filter} ORDER BY created_at DESC LIMIT ?2"
+            "SELECT {COLUMNS} FROM notification_log {filter} ORDER BY created_at DESC, rowid DESC LIMIT ?2"
         ))?;
         if let Some(before) = before {
             statement.raw_bind_parameter(1, before)?;

@@ -35,6 +35,7 @@ use topics_server_shared::server::provider_hold::ProviderHolds;
 use crate::App;
 
 mod subagents;
+pub(super) use subagents::MovingChildren;
 
 /// Weak: the registry holds the agent, which must not hold the app back.
 struct Around(Weak<App>);
@@ -66,6 +67,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put::<McpFleet>(Arc::new(agent.fleet.clone()));
     app.services.put::<McpOAuth>(Arc::new(agent.oauth()));
     app.services.put(agent);
+    app.services.put(Arc::new(MovingChildren::default()));
 }
 
 async fn permissions(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
@@ -83,6 +85,7 @@ async fn permissions(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
             guest,
             user_agent: said(header::USER_AGENT),
             body: &[],
+            links: &[],
         })
     })
     .await;

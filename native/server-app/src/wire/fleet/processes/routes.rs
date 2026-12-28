@@ -355,6 +355,12 @@ fn judge(session: &str, cwd: &str, tool: &str, input: Value) -> Verdict {
     pre_tool(&dirs::topics_home().join("hooks.json"), session, cwd, tool, input)
 }
 
+/// What the `pre-tool` hooks see of a `run_command`: the command and the name the
+/// agent gave it, empty when none (a name guard judges it).
+fn run_command_input(command: &str, body: &Value) -> Value {
+    json!({ "command": command, "description": body["description"].as_str().unwrap_or_default() })
+}
+
 /// `POST /api/sessions/:sessionKey/scripts/run`: the MCP bridge. Only a script
 /// the project declares.
 async fn run_session_script(state: State, session: String, bytes: Bytes) -> Response {
@@ -411,7 +417,7 @@ async fn run_command(state: State, session: String, bytes: Bytes) -> Response {
             return failed(400, format!("cwd must be an existing directory inside {root}"));
         };
         let cwd = cwd.to_string_lossy().into_owned();
-        let verdict = judge(&session, &cwd, "run_command", json!({ "command": command }));
+        let verdict = judge(&session, &cwd, "run_command", run_command_input(&command, &body));
         if let Some(reason) = verdict.veto {
             return failed(403, reason);
         }
@@ -525,6 +531,18 @@ async fn command_password(ctx: Ctx, state: State, (session, run): (String, Strin
     }
     blocking(move || {
         let (status, body) = password::answer(&state.app, &state.fleet, &ctx, &headers, &target, &bytes, &session, &run);
+        Reply::json_status(status, body)
+    })
+    .await
+}
+
+/// `POST .../command-runs/:runId/confirm`: the passkey of the phone.
+async fn command_confirm(ctx: Ctx, state: State, (session, run): (String, String), headers: HeaderMap, bytes: Bytes) -> Response {
+    if let Some(refusal) = guest(&ctx) {
+        return refusal;
+    }
+    blocking(move || {
+        let (status, body) = password::confirm(&state.app, &state.fleet, &ctx, &headers, &bytes, &session, &run);
         Reply::json_status(status, body)
     })
     .await
@@ -902,6 +920,21 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
             "/api/sessions/{sessionKey}/command-runs/{runId}/password",
             post(route!(|s, ctx: Ctx, p: Segments<(String, String)>, u: Uri, h: HeaderMap, bytes: Bytes| command_password(ctx, s, p.0, h, u.path().to_string(), bytes))),
         )
+        .route(
+            "/api/sessions/{sessionKey}/command-runs/{runId}/confirm",
+            post(route!(|s, ctx: Ctx, p: Segments<(String, String)>, h: HeaderMap, bytes: Bytes| command_confirm(ctx, s, p.0, h, bytes))),
+        )
         .route("/api/processes", get(route!(|s, q: RawQuery| topic_processes(s, q.0))))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pre_tool_input_of_run_command_carries_the_description() {
+        let named = json!({ "description": "Say hi" });
+        assert_eq!(run_command_input("echo hi", &named), json!({ "command": "echo hi", "description": "Say hi" }));
+        assert_eq!(run_command_input("echo hi", &json!({})), json!({ "command": "echo hi", "description": "" }));
+    }
+}

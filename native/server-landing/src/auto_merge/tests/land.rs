@@ -152,6 +152,19 @@ fn a_branch_whose_own_commits_cannot_be_told_is_not_published() {
     World { others: others(), own: Some(0), ..World::default() }.refuses(None, Code::Unisolable);
 }
 
+/// With an open, green pull request on the tip the land goes through it: never a
+/// local merge in its place, never back to the agent.
+#[test]
+fn a_green_pull_request_lands_what_cannot_be_told_and_nothing_is_merged_here() {
+    let others = || Some(vec!["refs/heads/x".to_owned()]);
+    for (others, own) in [(None, None), (others(), None), (others(), Some(0))] {
+        // GitHub does not take it here: refused for that, with no local merge.
+        let world = World { others, own, green_head: Some(TIP.into()), ..World::default() }.answers("rev-parse --verify --quiet topics/card^{commit}", 0, TIP);
+        let reason = world.refuses(None, Code::PullRequestLandFailed);
+        assert!(reason.contains("solo dalla sua pull request"), "{reason}"); // allow-italian: shown on the card
+    }
+}
+
 #[test]
 fn a_branch_with_foreign_commits_main_lacks_is_refused_whole() {
     let mixed = || World { others: Some(vec!["refs/heads/x".into()]), own: Some(1), ..World::default() }.answers("rev-list --count main..", 0, "2");

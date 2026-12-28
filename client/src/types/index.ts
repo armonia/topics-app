@@ -155,6 +155,10 @@ export interface CreateTopicRequest {
   worktreeId?: string | null;
   /** Phase C · TOPIC-IM-01. Optional one-shot initial message. */
   initialMessage?: string;
+  /** Who answers it, from its first turn. Absent = the project's profile, then the app's. */
+  provider?: string;
+  model?: string;
+  effort?: string;
 }
 
 export interface UpdateTopicRequest {
@@ -233,6 +237,8 @@ export interface ChatRequest {
    * non rispedire. Con la chiave si rispedisce sempre, e decide il server.
    */
   clientMessageId?: string;
+  /** Retry: the last message sent again. Its row keeps the marks of the one it repeats (who wrote it, or what). */
+  retry?: boolean;
   /**
    * Who started this send: `composer` = a message the person typed by hand in the
    * app. The server asks the saving-phase question (`services/saving-hold.ts`) only

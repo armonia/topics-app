@@ -670,6 +670,60 @@ pub(crate) const POPUP_CLOSE_FROM_PANE_JS: &str =
 
 pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The popups opened from each pane, oldest first, as (popup label, pane id).
+/// Closed ones are dropped when the list is next read, so no close hook is needed.
+static PANE_POPUPS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn pane_popups() -> std::sync::MutexGuard<'static, Vec<(String, String)>> {
+    PANE_POPUPS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The popup on top for `pane_id`: the last one opened that is still alive.
+fn newest_live_popup(
+    popups: &mut Vec<(String, String)>,
+    pane_id: &str,
+    is_live: impl Fn(&str) -> bool,
+) -> Option<String> {
+    popups.retain(|(label, _)| is_live(label));
+    popups.iter().rev().find(|(_, pane)| pane == pane_id).map(|(label, _)| label.clone())
+}
+
+/// The webview an agent's read or action addresses: `id` is a pane id, or the
+/// label of a popup as `browser_active_popup` gave it. Only a registered popup
+/// label passes through, so no other window of the app can be named this way.
+fn agent_webview_label(id: &str) -> String {
+    if pane_popups().iter().any(|(label, _)| label == id) {
+        id.to_string()
+    } else {
+        browser_label(id)
+    }
+}
+
+/// The popup in front of pane `id`, if its page has one open. The agent's
+/// `browser_*` reads and actions go to it: a sized `window.open` is a window of
+/// its own, which the pane id alone does not reach.
+// ENGINES: wkwebview, webview2, webkitgtk - a registry filled by `open_page_popup`, which all three engines reach through `on_new_window`.
+#[tauri::command]
+pub(crate) fn browser_active_popup(app: tauri::AppHandle, id: String) -> Option<String> {
+    use tauri::Manager;
+    newest_live_popup(&mut pane_popups(), &id, |label| app.get_webview(label).is_some())
+}
+
+/// Close a popup by its label, from the shell. The page's own `window.close()`
+/// only closes the window where the redirect of `POPUP_CLOSE_JS` reached it.
+// ENGINES: wkwebview, webview2, webkitgtk - a tauri window close, nothing engine specific, on a label `open_page_popup` registered.
+#[tauri::command]
+pub(crate) fn browser_close_popup(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    if !pane_popups().iter().any(|(l, _)| *l == label) {
+        return Err("no such popup".to_string());
+    }
+    let window = app.get_webview_window(&label).ok_or("no such popup")?;
+    window.close().map_err(|e| e.to_string())?;
+    pane_popups().retain(|(l, _)| *l != label);
+    Ok(())
+}
+
 /// Whether a popup's navigation is the `close()` redirect above.
 ///
 /// WebKit hands that redirect to the navigation handler percent-encoded,
@@ -795,8 +849,21 @@ pub(crate) fn open_page_popup(
             false
         })
         .build()
+        .inspect(|_popup| {
+            if let Some(pane) = pane_id_from_label(pane_label) {
+                pane_popups().push((label.clone(), pane.to_string()));
+            }
+            #[cfg(target_os = "macos")]
+            install_page_dialogs(_popup.as_ref());
+        })
         .map_err(|e| eprintln!("[browser_open] popup {label}: {e}"))
         .ok()
+}
+
+/// `alert`, `confirm` and `prompt` of a pane or of its popup: see `browser_dialogs`.
+#[cfg(target_os = "macos")]
+fn install_page_dialogs(wv: &tauri::Webview) {
+    let _ = wv.with_webview(|platform| unsafe { crate::browser_dialogs::adopt(platform.inner().cast()) });
 }
 
 /// Drain the tabs `id`'s page asked to open. Empty is the normal answer.
@@ -1789,6 +1856,10 @@ pub(crate) fn browser_open_inner(
         .on_page_load(|_webview, _payload| {
             #[cfg(target_os = "macos")]
             {
+                // A page arrived: its white ground back (see browser_identity).
+                if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
+                    crate::browser_identity::set_ground(&_webview, true);
+                }
                 let label = _webview.label().to_string();
                 let _ = _webview.with_webview(move |platform| {
                     let pid =
@@ -1814,8 +1885,15 @@ pub(crate) fn browser_open_inner(
     // profilo condiviso: `isolate: true` diceva il falso. La leva che i due motori
     // hanno davvero e' la cartella. Vedi `pane_store_dir` per il prezzo in processi.
     #[cfg(target_os = "macos")]
-    if isolate.unwrap_or(false) {
-        builder = builder.data_store_identifier(data_store_uuid_for(&id));
+    {
+        let store = isolate.unwrap_or(false).then(|| data_store_uuid_for(&id));
+        builder = match crate::browser_identity::pane_configuration(store) {
+            Some(config) => builder.with_webview_configuration(config),
+            None => match store {
+                Some(store) => builder.data_store_identifier(store),
+                None => builder,
+            },
+        };
     }
     #[cfg(not(target_os = "macos"))]
     if isolate.unwrap_or(false) {
@@ -1986,11 +2064,14 @@ pub(crate) fn browser_open_inner(
     // animation to stack during a divider/sidebar/window-resize move).
     #[cfg(target_os = "macos")]
     if let Some(wv) = app.get_webview(&label) {
+        // Same main-thread turn as the creation: nothing has been drawn yet.
+        crate::browser_identity::set_ground(&wv, false);
         disable_layer_implicit_animations(&wv);
         install_nav_failure_hook(&wv, &id);
         // After the failure hook: that one populates the pointer→pane map both
         // read, and the KVO callback drops anything it cannot resolve to a pane.
         install_nav_state_observer(&wv, &id);
+        install_page_dialogs(&wv);
         if let Some((win_w, win_h)) = webview_window_logical_size(&wv) {
             // Card radius unknown at create; the client's first bounds push carries it.
             apply_browser_corner_mask(&wv, &id, x, y, width, height, win_w, win_h, 0.0, false);
@@ -3890,7 +3971,7 @@ pub(crate) fn eval_js_blocking(wv: &tauri::Webview, js: String, preserve_focus: 
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: WKWebView inline, then browser_win and browser_linux.
 #[tauri::command]
 pub(crate) async fn browser_eval_js(app: tauri::AppHandle, id: String, js: String, preserve_focus: Option<bool>) -> Result<String, String> {
-    let label = browser_label(&id);
+    let label = agent_webview_label(&id);
     let preserve_focus = preserve_focus.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
@@ -3986,7 +4067,7 @@ pub(crate) fn screenshot_blocking(wv: &tauri::Webview) -> Result<String, String>
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: WKWebView inline, then browser_win and browser_linux.
 #[tauri::command]
 pub(crate) async fn browser_screenshot(app: tauri::AppHandle, id: String) -> Result<String, String> {
-    let label = browser_label(&id);
+    let label = agent_webview_label(&id);
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
         let wv = app
@@ -5044,8 +5125,8 @@ pub(crate) fn focus_report(result: String) -> Result<(), String> {
 }
 
 /// Override the pane's User-Agent (device emulation). Empty string resets to the
-/// default. Takes effect on the next load, so the client reloads after setting
-/// it. Tutti e tre i motori: `setCustomUserAgent:` su WKWebView,
+/// default, which on macOS is the pane's signature (see `browser_identity`).
+/// Takes effect on the next load, so the client reloads after setting it. Tutti e tre i motori: `setCustomUserAgent:` su WKWebView,
 /// `ICoreWebView2Settings2::UserAgent` su WebView2, `WebKitSettings:user-agent`
 /// su WebKitGTK.
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: WKWebView inline, then browser_win and browser_linux.
@@ -5898,5 +5979,20 @@ mod popup_close_url_tests {
         assert!(!is_popup_close_url("about:blank"));
         assert!(!is_popup_close_url("https://example.com/#topics-popup-close"));
         assert!(!is_popup_close_url("https://example.com/?u=about:blank%23topics-popup-close"));
+    }
+}
+
+#[cfg(test)]
+mod popup_registry_tests {
+    use super::newest_live_popup;
+
+    #[test]
+    fn the_newest_live_popup_of_the_pane_is_on_top_and_closed_ones_leave() {
+        let entry = |label: &str, pane: &str| (label.to_string(), pane.to_string());
+        let mut popups = vec![entry("page-popup-0", "a"), entry("page-popup-1", "a"), entry("page-popup-2", "b")];
+        assert_eq!(newest_live_popup(&mut popups, "a", |_| true).as_deref(), Some("page-popup-1"));
+        assert_eq!(newest_live_popup(&mut popups, "a", |l| l != "page-popup-1").as_deref(), Some("page-popup-0"));
+        assert_eq!(popups.len(), 2);
+        assert_eq!(newest_live_popup(&mut popups, "c", |_| true), None);
     }
 }

@@ -17,8 +17,11 @@
  * A target is the agent's own when it descends from the tool's shell, or when
  * its cwd is inside the workspace (a dev server started by an earlier call is
  * no longer a descendant). The cwd rule is off when the workspace is `/` or
- * HOME, and it vouches for at most MAX_BY_CWD pids per call. Anything else is
- * refused before any signal leaves: the whole call fails, nobody is hit.
+ * HOME, and it vouches for at most MAX_BY_CWD pids per call. It is also its own
+ * when an earlier command of the same chat (or of a sub-agent of it) started it:
+ * those arrive as `pid:start` pairs (`server/lib/chat-processes.ts`), so a reused
+ * pid never matches. Anything else is refused before any signal leaves: the
+ * whole call fails, nobody is hit.
  *
  * ONE MORE TARGET, FOR TERM ONLY: the orphan a Topics test left behind (on
  * 23/12 nine fake fswatch ran for hours and no agent could stop them). Every
@@ -60,6 +63,29 @@ is_desc() { # $1 pid: descends from the tool's shell?
   [ -n "$root" ] || return 1
   printf '%s\n' "$table" | awk -v p="$1" -v r="$root" '
     { par[$1]=$2 } END { n=0; while (p!="" && p>1 && n<4096) { if (p==r) exit 0; p=par[p]; n++ } exit 1 }'
+}
+started_of() { # $1 pid: the start mark, as chat-processes.ts records it
+  local s f boot
+  if [ -r "/proc/$1/stat" ]; then
+    s=$(cat "/proc/$1/stat" 2>/dev/null); read -ra f <<< "$\{s##*) }"
+    read -r boot < /proc/sys/kernel/random/boot_id
+    echo "$\{boot%%-*}.$\{f[19]}"
+  else
+    read -ra f <<< "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null)"
+    local IFS=_; echo "$\{f[*]}"
+  fi
+}
+by_chat() { # $1 pid: it, or a process above it, was left running by this chat
+  local p=$1 n=0 found=1
+  [ -n "$TOPICS_SIGNAL_GUARD_OWNED" ] || return 1
+  while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 4096 ]; do
+    [ "$p" = "$TOPICS_SIGNAL_GUARD_PROTECT" ] && return 1 # never the server, nor what it runs
+    case " $TOPICS_SIGNAL_GUARD_OWNED " in
+      *" $p:"*) case " $TOPICS_SIGNAL_GUARD_OWNED " in *" $p:$(started_of "$p") "*) found=0 ;; esac ;;
+    esac
+    p=$(printf '%s\n' "$table" | awk -v p="$p" '$1==p {print $2}'); n=$((n+1))
+  done
+  return $found
 }
 cwd_of() {
   if [ -e "/proc/$1/cwd" ]; then readlink "/proc/$1/cwd"; else lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; fi
@@ -137,6 +163,7 @@ by_cwd=0
 owned() { # $1 pid
   [ "$1" = "$$" ] && return 0
   is_desc "$1" && return 0
+  by_chat "$1" && return 0
   if [ -n "$ws" ] && [ "$ws" != "/" ] && [ "$ws" != "$HOME" ]; then
     c=$(cwd_of "$1")
     case "$c/" in "$ws"/*) by_cwd=$((by_cwd+1)); [ "$by_cwd" -le "$max" ] && return 0 ;; esac
@@ -160,8 +187,8 @@ check_pids() {
 }
 deny() {
   {
-    echo "topics signal guard: refused, no signal sent. $\{#refused[@]} target(s) are not processes of this agent (not started by this command, cwd not in the workspace): $\{refused[*]:0:12}"
-    echo "Kill only the precise pid you started (save \$! when you launch it). With lsof, put -a between EVERY filter: lsof -tnP -a -iTCP:PORT -sTCP:LISTEN, and check the list before killing it."
+    echo "topics signal guard: refused, no signal sent. $\{#refused[@]} target(s) are not processes of this chat (not started by this command or an earlier one of this chat or its sub-agents, cwd not in the workspace): $\{refused[*]:0:12}"
+    echo "You can stop what this chat started, also in an earlier command: kill that exact pid (save \$! when you launch it); one started with run_command or run_script takes stop_process. Anything else is not yours: leave it, or ask the person to stop it. With lsof, put -a between EVERY filter: lsof -tnP -a -iTCP:PORT -sTCP:LISTEN, and check the list before killing it."
     [ $\{#whys[@]} -eq 0 ] || { echo "Not an orphan of a test either:"; printf '  %s\n' "$\{whys[@]}"; }
   } >&2
   exit 1

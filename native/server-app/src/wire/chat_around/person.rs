@@ -38,6 +38,16 @@ pub(crate) fn system_keys(home: std::path::PathBuf) -> PersonKeys {
     PersonKeys::system(home, platform)
 }
 
+/// The stand-in of the root owned folder of macOS.
+#[cfg(all(unix, debug_assertions))]
+fn bench_keys(folder: std::path::PathBuf) -> PersonKeys {
+    use std::os::unix::fs::MetadataExt;
+    let owner = std::fs::metadata(&folder).map_or(0, |m| m.uid());
+    let mut keys = PersonKeys::new(folder.clone(), Some(folder.join("person-key.pub")), None);
+    keys.trusted_owner = owner;
+    keys
+}
+
 pub(crate) struct Person {
     pub app: Arc<App>,
     /// The device of the request's cookie, resolved before any read that needs it:
@@ -76,7 +86,12 @@ impl Person {
     }
 
     /// The installed store, or a reader of the same files: reading keeps no state.
+    /// A debug build also takes the root owned files of the tests (CHAT-RUN-06).
     pub fn keys(&self) -> Arc<PersonKeys> {
+        #[cfg(all(unix, debug_assertions))]
+        if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS") {
+            return Arc::new(bench_keys(folder.into()));
+        }
         self.app.services.find::<PersonKeys>().unwrap_or_else(|| Arc::new(system_keys(dirs::topics_home())))
     }
 
@@ -115,6 +130,20 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// A real signature of the person over this very request (`is_signed_by_person`):
+    /// no missing key and no protection switched off stands in. Blocking, as `verified`.
+    pub fn signed(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(handle.block_on(person_signature::is_signed_by_person(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
     /// `isSignedByThisApp`: the key of the app of this machine signed this very
     /// request; no passkey and no missing key stands in. Blocking, as `verified`.
     pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
@@ -132,9 +161,11 @@ impl Person {
     /// `isPersonForOwnSetting`: a verified person, or the interface itself while
     /// no key of the person is enrolled and no signature is required.
     pub fn own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-        if self.verified(method, target, headers, body) {
-            return true;
-        }
+        self.verified(method, target, headers, body) || self.interface_alone(headers)
+    }
+
+    /// What `isPersonForOwnSetting` grants without a verified person. Blocking.
+    pub fn interface_alone(&self, headers: &HeaderMap) -> bool {
         if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
             return false;
         }
@@ -151,11 +182,12 @@ impl Person {
         })
     }
 
+    /// The refusal of an action only the person takes. A person away from this machine
+    /// is sent to the installation's door on the relay, when there is one: read at every
+    /// refusal, since the licence can end and the link goes with it.
     pub fn only_body(what: &str) -> Value {
-        // `leggiRelayUrl`: an http(s) address without query, or nothing.
-        let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());
-        let relay = relay.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-        person_signature::person_only_body(what, relay.as_deref())
+        let link = crate::wire::relay::phone_link();
+        person_signature::person_only_body(what, link.as_deref())
     }
 }
 
@@ -185,6 +217,10 @@ impl PersonPort for Person {
 
     fn root_anchored(&self) -> bool {
         self.keys().root_folder().is_some()
+    }
+
+    fn person_protection_off(&self) -> bool {
+        self.keys().protection_off()
     }
 
     async fn current_person_key(&self, _home: &str) -> Option<String> {
