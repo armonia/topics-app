@@ -483,7 +483,9 @@ describe("a close without a seq does not win forever", () => {
   const receive = (s: PaneState, snap: Record<string, unknown>, serverSeq: number) =>
     paneReducer(s, {
       type: "HYDRATE_FROM_SNAPSHOT",
-      payload: { snapshot: { ...snap, server_seq: serverSeq, lastSeq: Math.max(s.lastSeq, serverSeq) } },
+      payload: {
+        snapshot: { ...snap, server_seq: serverSeq, seq: serverSeq, lastSeq: Math.max(s.lastSeq, serverSeq) },
+      },
     });
   const undated = () => ({ ...snapshotWith({ other: { id: "other" } }), tombstones: { [ID]: T_CLOSE }, lastSeq: 100 });
 
