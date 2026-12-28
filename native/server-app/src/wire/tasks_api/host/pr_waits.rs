@@ -91,8 +91,14 @@ pub(in crate::wire::tasks_api) fn arm(app: &Arc<App>) {
     }
     let door = Door::new(app);
     let reader = GhPrReader { spawn: super::card::spawner(), cwd: app.root.to_string_lossy().into_owned() };
-    // `onChanged` of Bun rereads the external waits, which `server-attention` does not have armed.
-    let waits = Arc::new(PrWaits::new(app.ctx.db.clone(), Arc::new(reader), Arc::new(door), Arc::new(|_: &str| {})));
+    // `onChanged`: the chat that waits reads its external waits again.
+    let weak = Arc::downgrade(app);
+    let changed = move |_: &str| {
+        if let Some(app) = weak.upgrade() {
+            crate::wire::attention::external_waits_changed(&app);
+        }
+    };
+    let waits = Arc::new(PrWaits::new(app.ctx.db.clone(), Arc::new(reader), Arc::new(door), Arc::new(changed)));
     app.services.put(waits.clone());
     if !quiet("pull request waits") {
         waits.start();
