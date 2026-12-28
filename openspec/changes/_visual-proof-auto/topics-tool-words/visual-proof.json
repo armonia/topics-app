@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Board/SessionLiveRow.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]
