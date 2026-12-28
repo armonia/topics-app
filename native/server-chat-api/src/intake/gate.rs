@@ -8,6 +8,7 @@ use topics_server_core::js::stringify;
 
 use super::own_words::drop_server_fields;
 use super::steering::{replay_fields, steer_into_running_turn, SteerItem, SteerMeta, SteerRequest};
+use super::waiting::{Waiting, WaitingRoom};
 use super::{js, obj, Answer, TurnScope};
 use crate::ports::{IntakePort, ResolveError};
 
@@ -33,6 +34,9 @@ pub struct ChatRequest {
     pub server_built: bool,
     /// Who the server says is writing (`server-shared`, `message_route`).
     pub declared_sender: Option<Value>,
+    /// The message is already in line and its owner sends it again: it is not
+    /// a second copy of itself. Only server code sets it.
+    pub from_waiting: bool,
 }
 
 impl ChatRequest {
@@ -53,6 +57,8 @@ impl ChatRequest {
 pub struct IntakeState {
     /// A steered message still waiting for its turn, by idempotency slot.
     pending_steer_by_slot: Mutex<HashMap<String, String>>,
+    /// The messages waiting for a turn, and the chats whose turn is opening.
+    pub room: WaitingRoom,
 }
 
 impl IntakeState {
@@ -69,8 +75,9 @@ pub enum Outcome {
     /// `replay_returned_steer` with the item.
     Queued { answer: Answer, item: SteerItem },
     /// A request the server built itself waits its place under the machine
-    /// ceiling: once there is one, the same request goes through the gate again.
-    WaitPlace(String),
+    /// ceiling: once there is one, the same request goes through the gate again,
+    /// as the owner (`from_waiting`) of the key it is in line under.
+    WaitPlace { session_key: String, key: Option<String> },
     Proceed(Box<TurnScope>),
 }
 
@@ -272,6 +279,30 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         return refuse(Answer::error(409, &format!("this chat belongs to sub-agent {id}: its parent writes to it with send_to_agent(agent_id=\"{id}\")"), "subagent_chat"));
     }
 
+    // Words for the model, which a turn can carry beside its own message. A
+    // command, an answer to a question and a scheduled job need their own turn,
+    // and a turn-end nudge is a verdict on one row: any other turn outdates it.
+    let words = if !adotta && !global_orchestrator && last["role"] == "user" { last["content"].as_str() } else { None };
+    let words = words.filter(|t| {
+        let t = js::trim(t);
+        !t.is_empty() && !t.starts_with('/') && !js::truthy(&body["questionAnswer"]) && !js::truthy(&body["scheduledJob"]) && !js::truthy(&body["hookNudge"])
+    });
+    // 202 means taken: the same message sent again while it waits is not another one.
+    if let (Some(text), false) = (words, req.from_waiting) {
+        let author = req.author(port);
+        if let Some(waiting) = state.room.find(&session_key, idempotency_key.as_deref(), text, &author, &message_sender) {
+            return refuse(Answer::json(202, json!({ "queued": true, "steerId": waiting.id, "duplicate": true, "code": "queued_until_idle" })));
+        }
+    }
+    let in_line = |req: &ChatRequest, body: &Value, id: String, key: String, text: &str| {
+        let mut kept = body.clone();
+        if let Some(kept) = kept.as_object_mut() {
+            kept.remove("messages");
+        }
+        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept });
+        port.waiting_in_line(&session_key, &id);
+    };
+
     // Project quota: a turn that is not a person's does not start in a paused project.
     if !adotta {
         let origin = port.chat_turn_origin(json!({
@@ -324,7 +355,12 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     }
     if gated && port.is_internal() {
         if !port.machine_has_room(&session_key) {
-            return Outcome::WaitPlace(session_key);
+            let key = words.map(|text| {
+                let key = idempotency_key.clone().unwrap_or_else(|| format!("waiting-{}", port.new_uuid()));
+                in_line(req, &body, key.clone(), key.clone(), text);
+                key
+            });
+            return Outcome::WaitPlace { session_key, key };
         }
     } else if gated {
         // A key of its own, so a message sent again after a restart is never taken twice.
@@ -338,9 +374,11 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                 replay["origin"] = "automation".into();
             }
         }
-        let key = idempotency_key.clone().unwrap_or_else(|| last["content"].as_str().unwrap_or("").to_string());
-        if port.hold_at_ceiling(&session_key, &key, stringify(&replay), &message_sender) {
-            return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" })));
+        let own_key = replay["clientMessageId"].as_str().unwrap_or_default().to_string();
+        if port.hold_at_ceiling(&session_key, &own_key, stringify(&replay), &message_sender) {
+            let Some(text) = words else { return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" }))) };
+            in_line(req, &body, own_key.clone(), own_key.clone(), text);
+            return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy", "steerId": own_key })));
         }
     }
     // Saving phase: a message of the app's composer in a non-work project asks first.
@@ -362,11 +400,15 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         }
     }
 
-    // One turn per session.
+    // One turn per session. The requests run on threads of their own and the
+    // stream is registered well after this check: the first to pass holds the
+    // chat until it is.
+    let mut opening = None;
     if !adotta {
+        opening = state.room.open(&session_key);
         let live = port.is_streaming(&session_key);
         let ledger = port.turn_ledger(&session_key, resume_attempt > 0);
-        if live.is_some() || ledger.as_ref().is_some_and(|l| l.open) {
+        if opening.is_none() || live.is_some() || ledger.as_ref().is_some_and(|l| l.open) {
             let live_message = live.as_ref().and_then(|l| l.get("messageId").cloned());
             if body["steer"] == Value::Bool(true) {
                 let steer = SteerRequest {
@@ -374,18 +416,25 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                     live_message_id: live_message.clone(), sent_by_agent, route: message_sender.get("route").cloned(),
                 };
                 if let Some(answer) = steer_into_running_turn(port, state, req, &body, &session_key, steer) {
+                    if let Some(key) = &idempotency_key {
+                        state.room.leave(&session_key, key);
+                    }
                     register_recall(&session_key);
                     return refuse(answer);
                 }
             }
-            // Deliver when idle: held for the turn's end instead of the 409.
-            let idle = if body["deliverWhenIdle"] == Value::Bool(true) { port.last_user_text(&messages) } else { String::new() };
-            if !js::trim(&idle).is_empty() && !js::trim(&idle).starts_with('/') {
+            // Deliver when idle, and a steer the running turn does not take:
+            // held for the turn's end instead of the 409.
+            let held = body["deliverWhenIdle"] == Value::Bool(true) || body["steer"] == Value::Bool(true);
+            if let (true, Some(idle)) = (held, words) {
+                let id = format!("idle-{}", port.new_uuid());
+                let key = idempotency_key.clone().unwrap_or_else(|| id.clone());
+                in_line(req, &body, id.clone(), key.clone(), idle);
                 let item = SteerItem {
-                    id: format!("idle-{}", port.new_uuid()),
-                    text: idle,
+                    id,
+                    text: idle.to_string(),
                     meta: SteerMeta {
-                        key: idempotency_key.clone(), dispatched, dispatched_for: dispatched_for.clone(),
+                        key: Some(key), dispatched, dispatched_for: dispatched_for.clone(),
                         author: req.author(port), into: None,
                         replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal()),
                         route: message_sender.get("route").cloned(),
@@ -443,7 +492,18 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
     }
-    let turn_user_content = if carried.is_empty() {
+    // Who else waits for this chat goes in this turn: one row each, in order of arrival.
+    let (before, after) = match words {
+        Some(_) => state.room.take(&session_key, idempotency_key.as_deref().filter(|_| req.from_waiting), &body),
+        None => Default::default(),
+    };
+    for waiting in &before {
+        match store_waiting(port, &session_key, matched_topic.as_ref(), waiting) {
+            Ok(row) => carried.push(row),
+            Err(error) => eprintln!("[chat] {session_key}: a waiting message was not stored: {error}"),
+        }
+    }
+    let turn_user_content = if carried.is_empty() && after.is_empty() {
         match &last["content"] {
             Value::Null => Value::from(""),
             content => content.clone(),
@@ -451,6 +511,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     } else {
         let mut parts: Vec<String> = carried.iter().map(|c| c.1.clone()).collect();
         parts.push(js::display(&last["content"]));
+        parts.extend(after.iter().map(|w| w.text.clone()));
         Value::from(parts.join("\n\n"))
     };
     let mut scope = TurnScope {
@@ -458,11 +519,53 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         idempotency_key, idempotency_slot: slot, resume_attempt, dispatched, dispatched_for, board_agent_turn,
         global_orchestrator, forced_global_provider: forced, explicit_provider: explicit, turn_model_override,
         plan_mode, fast_mode_requested, is_reattach, is_woken, adotta_turno_vivo: adotta,
-        native_child_chat: native_child, sent_by_agent, sent_by_person, sender: message_sender, continuation, carry, carried,
+        native_child_chat: native_child, sent_by_agent, sent_by_person, sender: message_sender, continuation, carry, carried, opening,
         ..TurnScope::default()
     };
-    match super::prepare_turn_messages(port, req, &mut scope) {
-        Some(answer) => refuse(answer),
-        None => Outcome::Proceed(Box::new(scope)),
+    if let Some(answer) = super::prepare_turn_messages(port, req, &mut scope) {
+        return refuse(answer);
     }
+    // Those that arrived after this message are written after its row.
+    for waiting in &after {
+        match store_waiting(port, &scope.session_key, scope.matched_topic.as_ref(), waiting) {
+            Ok(row) => scope.carried.push(row),
+            Err(error) => eprintln!("[chat] {}: a waiting message was not stored: {error}", scope.session_key),
+        }
+    }
+    Outcome::Proceed(Box::new(scope))
+}
+
+/// The row of a message that waited: `(rowId, content)`.
+fn store_waiting(port: &impl IntakePort, session_key: &str, topic: Option<&Value>, waiting: &Waiting) -> Result<(String, String), String> {
+    let field = |name: &str| waiting.body.get(name).cloned();
+    let marks = port.user_row_marks(obj(vec![
+        ("goalNudge", field("goalNudge")),
+        ("hookNudge", field("hookNudge")),
+        ("hookAsker", field("hookAsker")),
+        ("toolBudgetResume", field("toolBudgetResume")),
+        ("dispatched", Some((waiting.body["dispatched"] == Value::Bool(true)).into())),
+        ("commentIds", field("dispatchedFor")),
+        ("processExit", field("processExit")),
+        ("subagentResults", field("subagentResults")),
+        ("subagentResultsShown", field("subagentResultsShown")),
+        ("cardOutcome", field("cardOutcome")),
+        ("route", waiting.sender.get("route").cloned()),
+        ("cards", waiting.sender.get("cards").cloned()),
+    ]));
+    let content = Value::from(waiting.text.as_str());
+    let stored = port.append_local_message(session_key, "user", &content, waiting.author.as_ref(), marks.as_ref(), Some(&waiting.key))?;
+    let row = js::display_opt(stored.get("id"));
+    port.idempotency_remember(&format!("{session_key} {}", waiting.key), &row);
+    port.waiting_taken(session_key, &waiting.id, &row);
+    if let Some(topic) = topic {
+        port.broadcast_all(obj(vec![
+            ("type", Some("message:new".into())), ("topicId", topic.get("id").cloned()), ("sessionKey", Some(session_key.into())),
+            ("role", Some("user".into())), ("messageId", stored.get("id").cloned()), ("content", Some(content.clone())),
+            ("preview", Some(js::slice_value(&content, 100))),
+            ("blocks", stored.get("blocks").filter(|b| b.as_array().is_some_and(|a| !a.is_empty())).cloned()),
+            ("clientMessageId", Some(waiting.key.as_str().into())),
+        ]));
+        super::bump_topic_activity(port, topic);
+    }
+    Ok((row, waiting.text.clone()))
 }

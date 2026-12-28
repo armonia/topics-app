@@ -208,6 +208,7 @@ impl Inner {
             heartbeat_gen: 0,
             wake_gen: 0,
             send_gen: 0,
+            lifecycle: None,
         })
     }
 

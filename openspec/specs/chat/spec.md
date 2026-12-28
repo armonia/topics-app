@@ -3274,7 +3274,7 @@ after the Stop waiting.
 - **WHEN** the window reconnects before the boot has reattached or resumed that turn
 - **THEN** the session SHALL be open until the boot has decided about it, and the message SHALL leave after the resumed turn
 
-### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running native turn at its next round
+### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running turn at its next boundary
 
 An exception to CHAT-QUEUE-07, opt-in per request. A `POST /api/chat` with
 `steer: true` on a session whose running turn is native (the `topics` runtime)
@@ -3298,14 +3298,26 @@ read it, whose journal ended before saying so, SHALL leave it `unknown` for the
 sender to decide. A resend under the same key while the message waits SHALL get
 the same steer id. `GET /api/chat/steer?sessionKey=&id=` SHALL say what became
 of it (pending, taken, returned, held, unknown, failed) and, once written, its
-row id. Without `steer: true`, or with no native turn running, CHAT-QUEUE-07
-applies unchanged.
+row id. Without `steer: true` CHAT-QUEUE-07 applies unchanged.
+
+A running claude-code turn SHALL take the message too: it is written on the
+CLI's stdin during the turn and read at the next tool boundary, and it counts as
+taken only when the CLI says `command_lifecycle started`. One the CLI has not
+started when the turn ends SHALL be taken back (`cancel_async_message`) and go
+as a turn of its own. A running turn that takes no messages (a turn the CLI
+opened by itself, another provider) SHALL NOT refuse it: the message is held as
+in CHAT-QUEUE-09 and answered 202 `queued`.
 
 #### Scenario: Taken at the next round
 - **GIVEN** a native turn running a tool
 - **WHEN** a message arrives with `steer: true`
 - **THEN** the answer is 202, and the next model call carries the message after the tool result
 - **AND** the person's row is written then, under the sender's key
+
+#### Scenario: Taken by a claude-code turn between two tools
+- **GIVEN** a claude-code turn with two tool calls
+- **WHEN** a message arrives with `steer: true` during the first
+- **THEN** it is read before the turn ends, once, and its row is in the chat
 
 #### Scenario: Not taken before the turn ends
 - **GIVEN** a steered message the turn never read
@@ -7406,6 +7418,28 @@ Without the flag CHAT-QUEUE-07 applies unchanged.
 - **GIVEN** a session with a turn running
 - **WHEN** a message arrives with `deliverWhenIdle: true`
 - **THEN** the answer is 202, the turn is not interrupted, and the message becomes a turn of its own when the first ends
+
+### Requirement: CHAT-QUEUE-10 — The messages waiting for a chat go in one turn, each once
+
+The messages waiting for a chat (held until idle, not read by the running turn,
+held under the machine ceiling) SHALL enter the chat's next turn together: one
+row each, in order of arrival, and one request to the model. A turn SHALL NOT
+start over another one of the same chat: from the gate to the registered stream
+the chat is taken. A 202 means the message was taken: sent again while it waits
+(same `clientMessageId`, or the same sender and text when there is none) it
+SHALL get the same id and no second row. A message that asked for another model
+or provider waits for its own turn, and a command, an answer to a question, a
+scheduled job and a turn-end nudge are never carried by another turn.
+
+#### Scenario: ten messages on a busy chat
+- **GIVEN** a chat with a turn running
+- **WHEN** ten messages arrive with `deliverWhenIdle: true`
+- **THEN** when it ends one turn starts, with ten user rows and one request to the model
+
+#### Scenario: the same message sent again
+- **GIVEN** a message waiting for its turn
+- **WHEN** it is sent again under the same key
+- **THEN** the answer is 202 with the same id
 
 ### Requirement: CHAT-RECALL-01 — A question born in a channel comes back to that channel
 

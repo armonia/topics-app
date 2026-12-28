@@ -83,6 +83,10 @@ impl Inner {
             self.deps.host.record_cli_slash_commands(&rec.pp.session_key, event);
         }
 
+        if let (false, Some(listener), Some(said)) = (rec.pp.replay_mute, &rec.lifecycle, super::steer::lifecycle_of(event)) {
+            let _ = listener.send(said);
+        }
+
         // Background work first, in every mode.
         let before = background_work_key(rec.pp.background.as_ref());
         let unattended = rec.pp.stream_handler.is_none();

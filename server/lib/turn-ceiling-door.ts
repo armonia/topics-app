@@ -10,6 +10,7 @@
  * restart does not lose it.
  */
 import type { DeclaredSender } from "./message-route";
+import { forgetWaitingMessages } from "./waiting-messages";
 import { hasServerFields } from "./user-row-marks";
 import { sharedTurnCeiling, type TurnCeiling } from "../services/turn-ceiling";
 
@@ -83,12 +84,20 @@ export async function holdAtCeiling(input: {
   return true;
 }
 
+let restored: ((turn: HeldTurn) => void) | null = null;
+
+/** Told of each message a restart found still in line: the chat's next turn carries it with the others. */
+export function onHeldTurnRestored(hear: (turn: HeldTurn) => void): void {
+  restored = hear;
+}
+
 /** The messages a restart found still in line. */
 export function restoreHeldTurns(): void {
   const ceiling = sharedTurnCeiling();
   const send = sender;
   if (!send) return;
   for (const saved of store?.all() ?? []) {
+    restored?.(saved);
     // Rows written before `internal` was kept: the server's own fields say it.
     const turn: HeldTurn = hasServerFields(JSON.parse(saved.payload)) ? { ...saved, internal: true } : saved;
     if (ceiling) { park(ceiling, turn, send); continue; }
@@ -109,4 +118,4 @@ export async function waitPlace(sessionKey: string, onWait: () => void = () => {
 }
 
 /** @internal Test seam: what a restart forgets. */
-export function _forgetHeldTurns(): void { waiting.clear(); }
+export function _forgetHeldTurns(): void { waiting.clear(); forgetWaitingMessages(); }

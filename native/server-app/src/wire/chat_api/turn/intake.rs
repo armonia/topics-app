@@ -611,6 +611,14 @@ impl IntakePort for Ports {
         self.steer()?.offer(key, text, meta).map(|item| item.id)
     }
 
+    fn waiting_in_line(&self, key: &str, id: &str) {
+        self.steer().inspect(|steer| steer.in_line(key, id));
+    }
+
+    fn waiting_taken(&self, key: &str, id: &str, row_id: &str) {
+        self.steer().inspect(|steer| steer.carried(key, id, row_id));
+    }
+
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str) {
         if let Some(steer) = self.steer() {
             steer.note_message(key, id, row_id);

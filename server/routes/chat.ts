@@ -48,7 +48,7 @@ import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-
 import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
-import { holdAtCeiling, registerHeldSender } from "../lib/turn-ceiling-door";
+import { holdAtCeiling, onHeldTurnRestored, registerHeldSender } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth"; import { provenSessionKey, senderOfRequest } from "../lib/message-route";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -86,8 +86,10 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
+import { steerState, waitingInLine, type SteerItem } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
+import { storeWaiting } from "./chat-waiting";
+import { findWaiting, isWaiting, joinLine, takeLine, type WaitingMessage } from "../lib/waiting-messages";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 
@@ -374,7 +376,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
   setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   const {
-    authorFor, senderAuthors, trustedRecallReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer,
+    authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer,
   } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter });
 
   /**
@@ -397,6 +399,17 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   // THE SAVING-PHASE BRAKE for a message typed by hand in a non-work project (`services/saving-hold.ts`).
   const savingHold = wireSavingHold(ctx, resendHeldChat);
   registerHeldSender(resendHeldChat);
+  // A message the ceiling held, listed again after a restart.
+  onHeldTurnRestored((held) => {
+    const body = JSON.parse(held.payload) as Record<string, unknown>;
+    const last = (body.messages as Array<{ role?: unknown; content?: unknown }> | undefined)?.at(-1);
+    const key = body.clientMessageId;
+    const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
+    if (typeof key !== "string" || !text.trim() || text.trim().startsWith("/") || body.questionAnswer || body.scheduledJob || body.hookNudge) return;
+    const { messages: _, ...kept } = body;
+    joinLine(held.sessionKey, { id: key, key, text, author: null, sender: held.sender ?? {}, body: kept });
+    waitingInLine(held.sessionKey, key);
+  });
 
   return chatRouter;
 
@@ -735,6 +748,24 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ error: `this chat belongs to sub-agent ${subagentOfChat!.id}: its parent writes to it with send_to_agent(agent_id="${subagentOfChat!.id}")`, code: "subagent_chat" }, 409);
       }
 
+      // Words for the model, which a turn can carry beside its own message. A
+      // command, an answer to a question and a scheduled job need their own turn,
+      // and a turn-end nudge is a verdict on one row: any other turn outdates it.
+      const words = !adottaTurnoVivo && !globalOrchestrator && lastIn?.role === "user" && typeof lastIn.content === "string"
+        && lastIn.content.trim() && !lastIn.content.trim().startsWith("/") && !body.questionAnswer && !body.scheduledJob && !body.hookNudge
+        ? lastIn.content as string : null;
+      // 202 means taken: the same message sent again while it waits is not another one.
+      const fromWaiting = waitingReplays.has(req);
+      if (words !== null && !fromWaiting) {
+        const waiting = findWaiting(sessionKey, idempotencyKey, words, authorFor(req), messageSender);
+        if (waiting) return json({ queued: true, steerId: waiting.id, duplicate: true, code: "queued_until_idle" }, 202);
+      }
+      const inLine = (id: string, key: string, text: string): void => {
+        const { messages: _, ...kept } = body as Record<string, unknown>;
+        joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept });
+        waitingInLine(sessionKey, id);
+      };
+
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
       // while the project of the chat it lands in is paused. It is parked in
       // memory: "Continua" sends it again through this same route, unless the
@@ -779,16 +810,26 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         const last = messages[messages.length - 1];
         // A key of its own, so a message sent again after a restart is never taken twice.
         const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
+        const ownKey = (JSON.parse(replayBody) as { clientMessageId: string }).clientMessageId;
+        // A request the server built waits in here, holding its connection.
+        const waitsInPlace = words !== null && isInternalRequest(req) && sharedTurnCeiling()?.tryAdmit(sessionKey) === false;
+        if (waitsInPlace) inLine(ownKey, ownKey, words!);
         const parked = await holdAtCeiling({
           ceiling: sharedTurnCeiling(), sessionKey, req, internal: isInternalRequest(req),
-          key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
+          key: ownKey,
           payload: replayBody,
           sender: messageSender,
           send: resendHeldChat,
         });
         if (parked) {
           console.log(`[HTTP] POST /api/chat 202 — turn waits its place on ${sessionKey}: the machine is full`);
-          return json({ held: true, code: "machine_busy" }, 202);
+          if (words === null) return json({ held: true, code: "machine_busy" }, 202);
+          inLine(ownKey, ownKey, words);
+          return json({ held: true, code: "machine_busy", steerId: ownKey }, 202);
+        }
+        // Another turn of the chat carried it while it waited.
+        if (waitsInPlace && !isWaiting(sessionKey, ownKey)) {
+          return json({ error: "message already accepted", code: "duplicate_message", messageId: rowStoredUnderKey(ctx.db, sessionKey, ownKey) }, 409);
         }
       }
 
@@ -856,15 +897,18 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             });
             if (steered) { registerRecall(); return steered; }
           }
-          // DELIVER WHEN IDLE (CHAT-QUEUE-09): held for the turn's end instead of the 409.
-          const idleText = body.deliverWhenIdle === true ? lastUserText(messages) : "";
-          if (idleText.trim() && !idleText.trim().startsWith("/")) {
+          // DELIVER WHEN IDLE (CHAT-QUEUE-09), and a steer the running turn does
+          // not take: held for the turn's end instead of the 409.
+          if (words !== null && (body.deliverWhenIdle === true || body.steer === true)) {
+            const id = `idle-${crypto.randomUUID()}`;
+            const key = idempotencyKey ?? id;
+            inLine(id, key, words);
             const item: SteerItem = {
-              id: `idle-${crypto.randomUUID()}`, text: idleText,
-              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
+              id, text: words,
+              meta: { key, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
             };
             replayReturnedSteer(sessionKey, item);
-            return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
+            return json({ queued: true, steerId: id, code: "queued_until_idle" }, 202);
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(
@@ -927,13 +971,22 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           }
         }
       }
-      // What the model reads for this turn: the carried answers first.
-      const turnUserContent: string = carried.length > 0
-        ? [...carried.map((c) => c.content), lastUserMsg.content].join("\n\n")
+      // Who else waits for this chat goes in this turn: one row each, in order of arrival.
+      const line = words !== null ? takeLine(sessionKey, fromWaiting ? idempotencyKey : null, body) : { before: [], after: [] };
+      const stored = (waiting: WaitingMessage) => {
+        const row = storeWaiting(ctx, chatIdempotency, bumpTopicActivity, sessionKey, matchedTopic, waiting);
+        if (row) carried.push(row);
+      };
+      line.before.forEach(stored);
+      // What the model reads for this turn: the carried messages first.
+      const turnUserContent: string = carried.length > 0 || line.after.length > 0
+        ? [...carried.map((c) => c.content), lastUserMsg.content, ...line.after.map((w) => w.text)].join("\n\n")
         : lastUserMsg?.content ?? "";
       turn.turnUserContent = turnUserContent;
       const earlyPersist = prepareTurnMessages(turn);
       if (earlyPersist) return earlyPersist;
+      // Those that arrived after this message are written after its row.
+      line.after.forEach(stored);
       // The opt-in checkpoint is the only await between the gate and `startStream`.
       if (turn.turnCheckpointMark) await takeTurnCheckpoint(turn);
 
