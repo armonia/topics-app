@@ -75,7 +75,12 @@ export function createDeleteChatRoutes(
   /** `files`: what the person was shown, set by the files request. */
   const tokens = new Map<string, { topicId: string; expiresAt: number; files?: ReadonlySet<string> }>();
   const running = new Set<string>();
-  clearWatches(db);
+  // A boot step: the routes of the chats come up even when it cannot run.
+  try {
+    clearWatches(db);
+  } catch (err) {
+    console.warn("[delete-chat] the watches of a dead deletion stay until the next one:", err);
+  }
 
   const turnRunning = (sessionKey: string) => activeStreams.has(sessionKey) || turnInLine(sessionKey);
 
