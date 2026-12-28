@@ -15,6 +15,7 @@ import { Spinner } from '../Shared/Spinner';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import '../../lib/i18n-code-words';
 
 type Tr = ReturnType<typeof useT>;
 
@@ -400,7 +401,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                   className="text-mini font-medium text-red-600 dark:text-red-400 bg-red-500/10 px-1 py-0.25 rounded-full flex-shrink-0 hover:bg-red-500/20 transition-colors"
                   title={tr('processes.openFailedLog')}
                 >
-                  exit {failed.exitCode}
+                  {tr('scripts.exit', { code: failed.exitCode ?? '?' })}
                 </button>
               )}
               <AwaitedChip watchers={running?.watchers} />

@@ -91,7 +91,7 @@ describe("(c) the refusal proposes, continue passes one turn only", () => {
     hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
     const g = turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR });
     expect(g.allowed).toBe(false);
-    expect(g.message).toContain("Prosegui questa volta");
+    expect(g.message).toContain("Prosegui stavolta");
     expect(g.message).toContain("Alza il tetto a 15% fino a fine settimana");
     expect(g.message).toContain("Lascia fermo");
     allowOnce(d, "zenocms");

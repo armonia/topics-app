@@ -370,7 +370,7 @@ test.describe("Chat — Rich Content Rendering", () => {
     // `.first()` per la STESSA ragione dichiarata tre righe sopra: i due diff
     // renderizzati (history mock + streamed send) portano due Apply, e senza
     // `.first()` lo strict mode fa esplodere il locator.
-    await expect(page.getByRole("button", { name: /Apply/ }).first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("button", { name: /Applica/ }).first()).toBeVisible({ timeout: 5_000 });
   });
 });
 

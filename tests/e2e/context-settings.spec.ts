@@ -155,7 +155,7 @@ test.describe("Context, Memory & Settings", () => {
     // Verify warnings section is visible - find by the "warning" text in the button
     const inspector = contextPage.inspector.first();
     const warningsSection = inspector.locator(
-      'button:has-text("warning")',
+      'button:has-text("Avvisi")',
     );
     await expect(warningsSection).toBeVisible();
 
