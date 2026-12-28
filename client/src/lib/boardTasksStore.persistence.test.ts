@@ -23,7 +23,7 @@ test('board cache folds distinct updates, flushes the last state on hide, and re
     globalThis.document = { visibilityState: 'visible', addEventListener: (name, handler) => documentEvents.set(name, handler) };
     globalThis.setTimeout = (handler, ms) => { delays.push(ms); timers.set(++timerId, handler); return timerId; };
     globalThis.clearTimeout = (id) => timers.delete(id);
-    const { setBoardTasks, patchBoardTask, applyBoardTaskFrame, getBoardTasks, subscribeBoardTasks } = await import(${JSON.stringify(storePath)});
+    const { setBoardTasks, patchBoardTask, applyBoardFrame, getBoardTasks, subscribeBoardTasks } = await import(${JSON.stringify(storePath)});
     const flushTimers = () => { const work = [...timers.values()]; timers.clear(); for (const run of work) run(); };
     const stringify = JSON.stringify;
     JSON.stringify = (...args) => { serializations++; return stringify(...args); };
@@ -33,7 +33,7 @@ test('board cache folds distinct updates, flushes the last state on hide, and re
     flushTimers();
     serializations = 0; saves = 0;
     subscribeBoardTasks(() => callbacks++);
-    for (let i = 0; i < 20; i++) applyBoardTaskFrame(structuredClone(rows[0]));
+    for (let i = 0; i < 20; i++) applyBoardFrame({ type: 'task:updated', task: structuredClone(rows[0]) });
     flushTimers();
     const noOp = { serializations, saves, callbacks };
     for (let i = 1; i <= 20; i++) patchBoardTask('t0', { agentTokens: i });

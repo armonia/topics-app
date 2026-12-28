@@ -29,6 +29,7 @@ import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
 import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
 import { toFeedTask } from "../../shared/board-feed";
+import { parseFrom, takePage } from "../../shared/list-page";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
@@ -480,8 +481,15 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // capped too - it is the same rows the board would draw.
       // The feed drops the fields no client reads (shared/board-feed.ts).
       // Revalidatable: an unchanged feed answers 304 with no body (see the helper).
-      try { return conditionalJson(req, { tasks: svc.list({ scope: "all", status: asTaskStatus(status), rootsOnly: true, includeOrphanSubtasks: true, doneLimit: DONE_FEED_LIMIT }).map(toFeedTask) }); }
-      catch (e) { return fail(e); }
+      // `?from=N`: one page of the feed (FEEDCOST-06), cut in id order so that a
+      // card that moves changes its own page and leaves the others a 304.
+      try {
+        const tasks = svc.list({ scope: "all", status: asTaskStatus(status), rootsOnly: true, includeOrphanSubtasks: true, doneLimit: DONE_FEED_LIMIT }).map(toFeedTask);
+        const from = parseFrom(new URL(req.url).searchParams.get("from"));
+        if (from === undefined) return conditionalJson(req, { tasks });
+        const page = takePage([...tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), from);
+        return conditionalJson(req, { tasks: page.rows, next: page.next });
+      } catch (e) { return fail(e); }
     }
 
     // GET /api/all-boards/tasks/:taskId — LA PORTA UNICA «da un id al suo task, a

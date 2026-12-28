@@ -1,6 +1,7 @@
 //! `tasks.ts`: the guest filter, the machine-wide routes, the agent and
 //! coordinator surfaces. The human board is `board.rs`.
 
+use topics_server_core::page;
 use std::collections::VecDeque;
 
 use serde_json::{json, Value};
@@ -176,6 +177,7 @@ fn brakes_body(call: &Call) -> Result<Value, PortError> {
 
 fn feed_query(call: &mut Call) -> Routed {
     let raw = call.req.param("status").map(String::from);
+    let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
         let input = object([
@@ -187,7 +189,17 @@ fn feed_query(call: &mut Call) -> Routed {
         ]);
         let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
-        Ok(Some(revalidate(call, reply(&json!({ "tasks": tasks }), 200))))
+        let body = match from {
+            None => json!({ "tasks": tasks }),
+            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
+            Some(from) => {
+                let mut rows = tasks.as_array().cloned().unwrap_or_default();
+                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                let (rows, next) = page::take_page(&rows, from);
+                json!({ "tasks": rows, "next": next })
+            }
+        };
+        Ok(Some(revalidate(call, reply(&body, 200))))
     })
 }
 
