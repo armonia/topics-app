@@ -18,6 +18,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { behindTheBar } from "./helpers/behind-bar";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { expectEvenRhythm } from "./helpers/motion-contract";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
@@ -318,4 +319,23 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
   await expect(row(page, "800").getByTestId("channel-side-down")).toHaveCount(0, { timeout: 20_000 });
+});
+
+test("CHROME-UNDER-04: a channel has no second row under its tab, and what people wrote passes behind the bar", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  sql(...Array.from({ length: 60 }, (_, i) => received("811", "#canale-02", "Leo", `Riga ${i}`, 30 * MIN - i * 1000, "done", "whatsapp")));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const pane = page.getByTestId("channel-pane");
+  await expect(pane.getByTestId("channel-line").nth(40)).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator(".pane-chrome-bar").getByTestId("channel-place")).toContainText("bosco");
+  const rest = await behindTheBar(page, 0);
+  expect(rest.behind, "nothing hidden at rest").toEqual([]);
+  expect(rest.first, "the first line rests below the bar").toBeGreaterThanOrEqual(-1);
+  expect(rest.first, "and right after it").toBeLessThanOrEqual(64);
+  let passed: string[] = [];
+  for (const by of [60, 90, 120, 160, 220]) if (!passed.length) passed = (await behindTheBar(page, by)).behind;
+  expect(passed, "the conversation passes behind the bar").not.toEqual([]);
 });

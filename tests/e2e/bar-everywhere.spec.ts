@@ -262,6 +262,49 @@ test("CHROME-UNDER-04e: a card dragged to the top of a scrolled column brings th
   await page.mouse.up();
 });
 
+for (const dark of [false, true]) {
+  test(`CHROME-UNDER-04g-${dark ? "dark" : "light"}: a coloured button going by behind the head of a column does not tint its name`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+    await open(page, request, SCENES["board of a project"]!);
+    await setTheme(page, dark);
+    const column = page.getByTestId("kanban-column-review");
+    const body = page.getByTestId("kanban-column-body-review");
+    const approve = body.getByRole("button", { name: /^Approva/ }).first();
+    await expect(approve).toBeVisible({ timeout: 20_000 });
+    const head = (await column.locator(".under-chrome-column-head").boundingBox())!;
+    const clip = { x: head.x + 4, y: head.y + 4, width: Math.min(head.width - 8, 420), height: head.height - 8 };
+    await page.mouse.move(4, 700);
+    const shoot = async () => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      return (await page.screenshot({ clip, animations: "disabled" })).toString("base64");
+    };
+    const rest = await shoot();
+    await approve.evaluate((el, middle) => {
+      const r = el.getBoundingClientRect();
+      el.closest<HTMLElement>('[data-testid^="kanban-column-body"]')!.scrollTop += r.top + r.height / 2 - middle;
+    }, head.y + head.height / 2);
+    const behind = (await approve.boundingBox())!;
+    expect(Math.abs(behind.y + behind.height / 2 - (head.y + head.height / 2)), "the button is behind the head").toBeLessThan(4);
+    const passing = await shoot();
+    // How much colour each pixel gained: the widest gap between its red, green and blue.
+    const tint = await page.evaluate(async (shots) => {
+      const [a, b] = await Promise.all(shots.map(async (png) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const cv = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+        const ctx = cv.getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height).data;
+      }));
+      const colour = (px: Uint8ClampedArray, i: number) => Math.max(px[i]!, px[i + 1]!, px[i + 2]!) - Math.min(px[i]!, px[i + 1]!, px[i + 2]!);
+      let most = 0;
+      for (let i = 0; i < a!.length; i += 4) most = Math.max(most, colour(b!, i) - colour(a!, i));
+      return most;
+    }, [rest, passing]);
+    console.log(`[TINT ${dark ? "dark" : "light"}] ${tint}`);
+    expect(tint, "levels of colour, of 255, gained by the head").toBeLessThanOrEqual(6);
+  });
+}
+
 test("CHROME-UNDER-01d: in a file the cursor, a found word and the line numbers never stop behind the bar", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-01" });
   await open(page, request, SCENES.file!);
