@@ -80,15 +80,19 @@ impl RemotePc {
         if !enabled(&env, std::env::consts::OS) {
             return None;
         }
+        Some(Self::read(&env, root))
+    }
+
+    fn read(env: &dyn Fn(&str) -> Option<String>, root: &Path) -> Self {
         let home = crate::sidecar::home_dir();
-        Some(Self {
+        Self {
             pw_remote: env("PW_OFFLOAD_PW_REMOTE").map(PathBuf::from).unwrap_or_else(|| home.join("bin/pw-remote")),
-            bun: find_bun(&env, &home),
+            bun: find_bun(env, &home),
             playwright: root.join("node_modules/playwright-core"),
-            exposed: exposed_ports(&env),
+            exposed: exposed_ports(env),
             log: env("PW_OFFLOAD_LOG").map(PathBuf::from).unwrap_or_else(|| home.join(".cache/offload/pw-offload.log")),
             wait: Duration::from_secs(env("TOPICS_BROWSER_PC_WAIT_S").and_then(|s| s.parse().ok()).unwrap_or(200)),
-        })
+        }
     }
 
     fn log_file(&self) -> Option<std::fs::File> {
@@ -254,6 +258,34 @@ mod tests {
         }
         for url in ["http://127.0.0.1:5173/", "https://example.com:3535/", "about:blank", "not a url"] {
             assert!(!needs_local_engine(url, &exposed), "{url}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    /// On a child process: `from_env` answers on a Mac, and reads the process
+    /// environment the other tests share.
+    #[test]
+    fn the_offload_variables_are_read_on_a_mac() {
+        if !cfg!(target_os = "macos") {
+            // Elsewhere there is no PC to hand the browser to: the names are
+            // checked through the same reader.
+            let read = |name: &str| match name {
+                "PW_OFFLOAD_PW_REMOTE" => Some("/x/pw-remote".to_string()),
+                "PW_OFFLOAD_LOG" => Some("/x/offload.log".to_string()),
+                "TOPICS_BROWSER_PC_WAIT_S" => Some("7".to_string()),
+                _ => None,
+            };
+            let pc = RemotePc::read(&read, Path::new("/root"));
+            assert_eq!(pc.pw_remote, PathBuf::from("/x/pw-remote"));
+            assert_eq!(pc.log, PathBuf::from("/x/offload.log"));
+            assert_eq!(pc.wait, Duration::from_secs(7));
+            let plain = RemotePc::read(&|_| None, Path::new("/root"));
+            assert!(plain.pw_remote.ends_with("bin/pw-remote") && plain.log.ends_with(".cache/offload/pw-offload.log"));
+            assert_eq!(plain.wait, Duration::from_secs(200));
         }
     }
 }

@@ -1,0 +1,39 @@
+{
+  "written tables: scheduled_review_outcomes": {
+    "rust": "native/server-landing/src/flow/scheduled.rs#INSERT INTO scheduled_review_outcomes",
+    "proof": "native/server-app/src/wire/landing/tests/reviews.rs#FROM scheduled_review_outcomes ORDER BY id"
+  },
+  "written tables: card_outcome_told": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM card_outcome_told WHERE task_id = 'c'"
+  },
+  "written tables: chat_move_grants": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM chat_move_grants WHERE session_key = 'topic:t'"
+  },
+  "written tables: machine_delegated_model_catalogs": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM machine_delegated_model_catalogs WHERE revoked_at IS NULL"
+  },
+  "written tables: machine_repository_authorizations": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM machine_repository_authorizations WHERE machine_id = 'm' AND repository_key = 'repo'"
+  },
+  "written tables: open_questions": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM open_questions"
+  },
+  "written tables: plan_closed_versions": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM plan_closed_versions"
+  },
+  "written tables: plan_sources": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM plan_sources WHERE task_id = 'd1'"
+  },
+  "written tables: readable_view_cache": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM readable_view_cache WHERE signature = 'sig'"
+  },
+  "written tables: task_no_local_check_reservations": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM task_no_local_check_reservations WHERE reservation_gb = 2.0"
+  },
+  "written tables: tool_phrase_cache": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM tool_phrase_cache WHERE tool_name = 'Bash'"
+  },
+  "written tables: topic_goal_steps": {
+    "proof": "native/server-app/src/wire/frames_tests.rs#FROM topic_goal_steps"
+  }
+}

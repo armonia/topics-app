@@ -102,10 +102,14 @@ async fn config_edit(env: Arc<Env>, ctx: Ctx, kind: &'static str, body: Bytes) -
     }
 }
 
+fn bot_token() -> Option<String> {
+    std::env::var("DISCORD_BOT_TOKEN").ok().filter(|t| !t.is_empty())
+}
+
 /// `GET /api/agent-channels/stale-threads`: without a token and a guild it touches nothing.
 async fn stale_threads(Query(query): Query<Vec<(String, String)>>) -> Response {
     let param = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
-    let token = std::env::var("DISCORD_BOT_TOKEN").ok().filter(|t| !t.is_empty());
+    let token = bot_token();
     let (Some(token), Some(guild)) = (token, param("guild").filter(|g| !g.is_empty())) else {
         return refusal(400, "DISCORD_BOT_TOKEN and ?guild= are required");
     };
@@ -180,4 +184,20 @@ pub fn start(app: &Arc<App>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stale_threads_need_the_bot_token_of_the_variable() {
+        std::env::remove_var("DISCORD_BOT_TOKEN");
+        assert_eq!(bot_token(), None);
+        let refused = stale_threads(Query(vec![("guild".into(), "g".into())])).await;
+        assert_eq!(refused.status(), 400);
+        std::env::set_var("DISCORD_BOT_TOKEN", "t0");
+        assert_eq!(bot_token().as_deref(), Some("t0"));
+        std::env::remove_var("DISCORD_BOT_TOKEN");
+    }
 }

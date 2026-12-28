@@ -116,6 +116,9 @@ pub(super) fn server_version(root: &Path) -> String {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|p| p["version"].as_str().map(str::to_string))
+        // A packaged build has no `package.json`: the shell that starts the
+        // server says its version.
+        .or_else(|| std::env::var("TOPICS_APP_VERSION").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
         .unwrap_or_else(|| "dev".into())
 }
 
@@ -267,15 +270,14 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     Ok(machines)
 }
 
+fn hold_announcer(events: Events) -> impl Fn(&topics_server_fleet::api::primary::PrimaryHoldStatus) + Send + Sync + 'static {
+    move |hold| events.publish(json!({ "type": "primary:hold", "hold": hold, "payload_version": 1 }))
+}
+
 /// `boot/core.ts`: with the lease the boot waits for the lease, without it a
 /// returning primary waits for its paired nodes.
 fn start_primary(m: &Machines, local_id: &str) {
-    let on_change = || {
-        let events = m.events.clone();
-        Box::new(move |hold: &topics_server_fleet::api::primary::PrimaryHoldStatus| {
-            events.publish(json!({ "type": "primary:hold", "hold": hold, "payload_version": 1 }));
-        })
-    };
+    let on_change = || Box::new(hold_announcer(m.events.clone()));
     let chosen = m.role.is_primary();
     let mut leased = false;
     if !ports::quiet_mode() {
@@ -343,4 +345,45 @@ pub fn install(app: &Arc<App>) {
 pub fn local_row(db: &Db) -> Option<String> {
     let host = topics_server_fleet::machine::host::hostname();
     db.read_blocking(move |c| c.query_row("SELECT id FROM machines WHERE hostname = ?", [&host], |r| r.get(0)).optional()).ok().flatten()
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_version_is_pinned_then_read_then_told_by_the_shell() {
+        let root = std::env::temp_dir().join(format!("server-version-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::env::set_var("TOPICS_APP_VERSION", " 3.2.1 ");
+        assert_eq!(server_version(&root), "3.2.1");
+        std::fs::write(root.join("package.json"), r#"{"version":"1.0.0"}"#).unwrap();
+        assert_eq!(server_version(&root), "1.0.0");
+        std::env::set_var("TOPICS_PINNED_APP_VERSION", "9.9.9");
+        assert_eq!(server_version(&root), "9.9.9");
+        std::env::remove_var("TOPICS_PINNED_APP_VERSION");
+        std::env::remove_var("TOPICS_APP_VERSION");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use topics_server_fleet::api::primary::PrimaryHoldNode;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_primary_waiting_for_its_nodes_says_so_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("primary-hold").await;
+        let hold = app.services.get::<BootHold>();
+        hold.start(HoldDeps {
+            paired_nodes: Box::new(|| vec![PrimaryHoldNode { id: "n".into(), name: "node".into() }]),
+            node_for: Box::new(|_| None),
+            on_change: Box::new(hold_announcer(app.ctx.events.clone())),
+            log: Box::new(|_| {}),
+            on_released_by_hand: None,
+        });
+        let frame = heard.first("primary:hold").await;
+        assert_eq!((frame["payload_version"].as_i64(), frame["hold"]["active"].as_bool()), (Some(1), Some(true)), "{frame}");
+    }
 }

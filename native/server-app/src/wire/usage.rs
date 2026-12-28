@@ -523,6 +523,10 @@ async fn top_list(wire: Arc<UsageWire>, app: Option<Arc<App>>, ctx: Ctx) -> Resp
     }
 }
 
+fn claude_binary() -> String {
+    std::env::var("TOPICS_CLAUDE_BIN").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "claude".into())
+}
+
 /// Resumes a listed session headless with the Claude CLI. An argument array, no
 /// shell. As in Bun, `text` is not fenced off from the CLI's flags.
 async fn top_send(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response {
@@ -546,7 +550,7 @@ async fn top_send(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response {
         let error = "This session is open right now: write in the open session instead of resuming it a second time.";
         return Reply::json_status(409, json!({ "ok": false, "live": true, "error": error }));
     }
-    let binary = std::env::var("TOPICS_CLAUDE_BIN").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "claude".into());
+    let binary = claude_binary();
     let mut command = tokio::process::Command::new(&binary);
     command.args(["--resume", &id, "-p", text]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     if let Some(cwd) = known["cwd"].as_str().filter(|c| !c.is_empty()) {
@@ -600,5 +604,18 @@ mod tests {
         let (status, none) = ask(&app, "GET", "/api/usage/consumption/tree?session=topic:nobody", json!({}), false).await;
         assert_eq!(status, 200, "{none}");
         assert_eq!(none["root"], Value::Null, "a session nothing runs for has no branch: {none}");
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_session_is_resumed_with_the_cli_the_variable_names() {
+        std::env::set_var("TOPICS_CLAUDE_BIN", "/opt/claude");
+        assert_eq!(claude_binary(), "/opt/claude");
+        std::env::remove_var("TOPICS_CLAUDE_BIN");
+        assert_eq!(claude_binary(), "claude");
     }
 }

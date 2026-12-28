@@ -171,10 +171,10 @@ impl KeyVerdicts {
 // ── Local whisper.cpp.
 
 pub struct LocalConfig {
-    whisper: Option<PathBuf>,
-    ffmpeg: Option<PathBuf>,
-    model: Option<PathBuf>,
-    language: Option<String>,
+    pub(super) whisper: Option<PathBuf>,
+    pub(super) ffmpeg: Option<PathBuf>,
+    pub(super) model: Option<PathBuf>,
+    pub(super) language: Option<String>,
 }
 
 const BIN_DIRS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"];

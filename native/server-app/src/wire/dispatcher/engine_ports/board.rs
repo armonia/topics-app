@@ -36,6 +36,12 @@ use super::{failed, lock, not_wired_once, DispatcherHost};
 const GIT_DEADLINE: Duration = Duration::from_secs(30);
 const PACE_ENV: &str = "TOPICS_CLOUD_PACE_RELEASE_MINUTES";
 
+/// How long after a paced launch the cloud takes the next one. Ten minutes.
+fn pace_release_ms() -> i64 {
+    let minutes = std::env::var(PACE_ENV).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|m| m.is_finite() && *m > 0.0);
+    (minutes.unwrap_or(10.0) * 60_000.0) as i64
+}
+
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
@@ -318,8 +324,7 @@ impl ResumePorts for DispatcherHost {
         topics_server_capacity::api::day_spend_sentence(day_block)
     }
     fn resume_cloud_pace_release_ms(&self) -> i64 {
-        let minutes = std::env::var(PACE_ENV).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|m| m.is_finite() && *m > 0.0);
-        (minutes.unwrap_or(10.0) * 60_000.0) as i64
+        pace_release_ms()
     }
     fn resume_attempts(&self, task_id: &str) -> PortResult<Vec<Value>> {
         self.attempts_json(task_id)
@@ -473,5 +478,18 @@ impl ReconcilePorts for DispatcherHost {
         };
         let spoke = stuck::sweep_stuck_cards(&Cards(self), &context, callbacks.requeue).map_err(failed)?;
         spoke.iter().map(|s| serde_json::to_value(s).map_err(failed)).collect()
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_cloud_pace_is_released_after_the_minutes_of_the_variable() {
+        std::env::set_var("TOPICS_CLOUD_PACE_RELEASE_MINUTES", "2");
+        assert_eq!(pace_release_ms(), 120_000);
+        std::env::remove_var("TOPICS_CLOUD_PACE_RELEASE_MINUTES");
+        assert_eq!(pace_release_ms(), 600_000);
     }
 }

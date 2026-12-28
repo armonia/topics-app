@@ -428,3 +428,28 @@ fn an_entry_without_a_command_says_why_and_the_home_is_never_a_cache() {
         assert!(usable_cache_dir(&path.display().to_string(), &home).is_none(), "{path:?}");
     }
 }
+
+/// The folders Bun reads from variables because the tool is not asked.
+#[tokio::test]
+async fn caches_found_without_their_tool_follow_the_variables() {
+    let w = World::new("variables");
+    for dir in ["bc", "bi/install/cache", "xdg/.bun/install/cache", "ch/registry", "home"] {
+        make(&w.root, dir);
+    }
+    let found = |id: &'static str, name: &'static str, dir: &str| {
+        let env = [(name.to_string(), w.root.join(dir).to_string_lossy().into_owned())].into();
+        let places = Places { home: w.root.join("home"), media_dir: w.root.join("media"), env };
+        let w = w.clone();
+        async move {
+            match topics_server_fleet::nodes::disk_entries::locate(&World::entry(id), &places, &w, &[]).await {
+                Located::Found { paths, .. } => paths,
+                _ => Vec::new(),
+            }
+        }
+    };
+    let there = |dir: &str| vec![std::fs::canonicalize(w.root.join(dir)).unwrap()];
+    assert_eq!(found("bun", "BUN_INSTALL_CACHE_DIR", "bc").await, there("bc"));
+    assert_eq!(found("bun", "BUN_INSTALL", "bi").await, there("bi/install/cache"));
+    assert_eq!(found("bun", "XDG_CACHE_HOME", "xdg").await, there("xdg/.bun/install/cache"));
+    assert_eq!(found("cargo", "CARGO_HOME", "ch").await, there("ch/registry"));
+}

@@ -1904,6 +1904,11 @@ pub(super) fn process_checks_lanes() -> usize {
     checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores)
 }
 
+/// Live chat previews at the same time, as this process is told.
+fn chat_previews_allowed() -> usize {
+    chat_preview_cap(std::env::var("TOPICS_MAX_CHAT_PREVIEWS").ok().as_deref())
+}
+
 /// `TOPICS_MAX_CHAT_PREVIEWS`, default 2.
 fn chat_preview_cap(forced: Option<&str>) -> usize {
     forced.and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 1.0).map_or(2, |n| n as usize)
@@ -1928,7 +1933,7 @@ pub fn install(app: &Arc<App>) {
         host.clone(),
         preview_api::PreviewConfig {
             media_dir: media_dir(&app.ctx).to_string_lossy().into_owned(),
-            max_chat_previews: Some(chat_preview_cap(std::env::var("TOPICS_MAX_CHAT_PREVIEWS").ok().as_deref())),
+            max_chat_previews: Some(chat_previews_allowed()),
             ..Default::default()
         },
     );
@@ -2663,6 +2668,9 @@ mod tests {
     fn lanes_and_the_cap_of_chat_previews_read_as_in_bun() {
         assert_eq!((checks_lanes(None, 8), checks_lanes(None, 12), checks_lanes(Some("3.7"), 1), checks_lanes(Some("0"), 16)), (1, 2, 3, 2));
         assert_eq!((chat_preview_cap(None), chat_preview_cap(Some("5")), chat_preview_cap(Some("x"))), (2, 5, 2));
+        std::env::set_var("TOPICS_MAX_CHAT_PREVIEWS", "4");
+        assert_eq!(chat_previews_allowed(), 4);
+        std::env::remove_var("TOPICS_MAX_CHAT_PREVIEWS");
     }
 
     #[tokio::test(flavor = "multi_thread")]

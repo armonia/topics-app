@@ -1,5 +1,20 @@
 {
   "periodic work: server/lib/serial-queue-survivor.ts:21": "Not part of the server: a child script that server/lib/serial-queue.test.ts spawns to prove a rejected job cannot crash a Bun process.",
   "periodic work: server/routes/e2e.ts:483": "Test surface: the body of the stand-in child that POST /api/test/session-usage spawns; the Rust test surface spawns its own (native/server-app/src/wire/test_surface/switches.rs).",
-  "periodic work: server/routes/status.ts:232": "Only refreshes the cached provider state behind GET /api/system/status; Rust reads the default provider's connected flag at every request (native/server-app/src/wire/system_around/status.rs), so there is no cache to refresh."
+  "periodic work: server/routes/status.ts:232": "Only refreshes the cached provider state behind GET /api/system/status; Rust reads the default provider's connected flag at every request (native/server-app/src/wire/system_around/status.rs), so there is no cache to refresh.",
+  "source files: server/db/test-schema.ts": "Test support: hand-written table DDL imported only by the Bun test helpers and harnesses; no server module imports it.",
+  "source files: server/services/merged-pr.harness.ts": "Test support: the harness of the Bun merged-PR tests; no server module imports it.",
+  "source files: server/lib/dev-validate-outbound.ts": "Development-only console warning on a malformed broadcast (does nothing when NODE_ENV=production and never changes what is sent).",
+  "source files: server/lib/park-ceiling-log.ts": "Only prints a console line when the terminal parking threshold tightens or relaxes; the rule itself is threshold_under_pressure in native/server-terminals/src/live/park.rs.",
+  "source files: server/lib/rust-front.ts": "Bun's side of starting, watching and health-reporting the Rust front and gate processes: with Bun gone the Rust server is the listener itself, so there is nothing to launch or to report as down.",
+  "environment variables: DEBUG_CLAUDE_CODE": "Only adds one console line per subagent heartbeat in the Bun Claude Code provider (server/providers/claude-code.ts); it changes nothing the server does, and the Rust engine has no such trace to switch on.",
+  "environment variables: MOONDREAM_DEBUG": "Only adds two console lines in server/integrations/moondream-client.ts with the size of a vision answer; it changes nothing the server does.",
+  "environment variables: TOPICS_LAG_PROFILE": "Samples the lag of Bun's single JavaScript event loop (server/lib/loop-lag-profile.ts, read by scripts/lag-by-profile.ts); the Rust server has no such loop to profile.",
+  "environment variables: DEV": "Not an environment variable: the match is `import.meta.env.DEV`, a Vite name quoted in a comment of server/routes/status.ts.",
+  "environment variables: TOPICS_QUIESCENCE_CAP_MS": "Caps how long Bun waits before restarting with work in flight. The Rust wait has no cap on purpose (native/server-app/src/wire/restart.rs: a turn is never cut by a clock); scripts/server-watch.sh reads the variable itself.",
+  "environment variables: TOPICS_QUIESCENCE_CHAT_CAP_MS": "Caps how long Bun waits for a chat before restarting. The Rust wait has no cap on purpose (native/server-app/src/wire/restart.rs: a chat turn holds the restart until it ends).",
+  "environment variables: TOPICS_RUST_FRONT": "Tells Bun to start the Rust front (server/lib/rust-front.ts); without Bun the Rust server is the one listening, so there is nothing to switch.",
+  "environment variables: TOPICS_RUST_FRONT_BIN": "Tells Bun which Rust program to spawn (server/lib/rust-front.ts); the Rust server is that program. scripts/server-engine.ts reads the variable on its own.",
+  "environment variables: TOPICS_RUST_GATE": "Tells Bun to hand the access gate to the Rust front (server/lib/rust-front.ts); without Bun the gate is always on (server-rs/src/solo.rs, `gate_info`).",
+  "environment variables: TOPICS_TEST_NODE": "Read only by server/lib/test-node-bin.ts, the helper with which Bun tests find `node`; no running server calls it."
 }

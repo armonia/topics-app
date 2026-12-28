@@ -249,10 +249,14 @@ pub fn install(app: &Arc<App>) {
     let ledger = MailLedger { db: ledger_db, registry: Arc::new(Register { db: Mutex::new(register_db) }) };
     let mut options = MailSendOptions::new(CLI_TIMEOUT_MS);
     // As Bun: a test cannot wait 150 s.
-    options.reconcile_delay_ms = std::env::var("TOPICS_MAIL_RECONCILE_DELAY_MS").ok().and_then(|v| v.parse().ok()).filter(|&ms| ms > 0);
+    options.reconcile_delay_ms = reconcile_delay();
     // Built here, before any request: the recovery must not meet a send of this process.
     app.services.put(Arc::new(MailSend::new(ports, ledger, options)));
     app.services.put(Arc::new(Boot { held }));
+}
+
+fn reconcile_delay() -> Option<u64> {
+    std::env::var("TOPICS_MAIL_RECONCILE_DELAY_MS").ok().and_then(|v| v.parse().ok()).filter(|&ms| ms > 0)
 }
 
 pub fn start(app: &Arc<App>) {
@@ -261,5 +265,18 @@ pub fn start(app: &Arc<App>) {
     let runtime = tokio::runtime::Handle::current();
     for scheduled in held {
         launch(Arc::downgrade(app), &runtime, scheduled);
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_doubtful_send_is_checked_after_the_wait_of_the_variable() {
+        std::env::set_var("TOPICS_MAIL_RECONCILE_DELAY_MS", "25");
+        assert_eq!(reconcile_delay(), Some(25));
+        std::env::remove_var("TOPICS_MAIL_RECONCILE_DELAY_MS");
+        assert_eq!(reconcile_delay(), None);
     }
 }

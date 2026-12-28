@@ -203,7 +203,7 @@ impl Computer for ThisComputer {
             media_dirs: [own.join("media"), own.join("workspace"), data.join("media"), data.join("workspace")].map(text).to_vec(),
             uploads_dir: Some(text(dirs::state_dir(&app.root).join("uploads"))),
             project_paths: projects.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect(),
-            extra_roots: parse_extra_roots(process_env("TOPICS_UPLOAD_ROOTS").as_deref()),
+            extra_roots: upload_extra_roots(),
         });
         check_upload_path(real_path, &roots)
     }
@@ -243,6 +243,11 @@ fn respond(reply: Reply) -> Response {
 /// Bun names no such folder.
 fn external_states_dir() -> Option<PathBuf> {
     ["TOPICS_EXTERNAL_STATES_DIR", "JARVIS_STATES_DIR"].into_iter().find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty())).map(PathBuf::from)
+}
+
+/// The folders `TOPICS_UPLOAD_ROOTS` adds to what a page may be given.
+fn upload_extra_roots() -> Vec<String> {
+    parse_extra_roots(process_env("TOPICS_UPLOAD_ROOTS").as_deref())
 }
 
 /// `setLocalFileServing` of `server/boot/listen.ts`.
@@ -608,5 +613,109 @@ impl BrowserEngine for Engine {
     }
     async fn import_storage_state(&self, id: &str, state: &Value) -> Result<Value> {
         self.0.import_storage_state(id, state.clone()).await.map_err(message)
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variables_add_upload_roots_and_name_the_login_states() {
+        std::env::set_var("TOPICS_UPLOAD_ROOTS", "/a:/b");
+        assert_eq!(upload_extra_roots(), ["/a", "/b"]);
+        std::env::remove_var("TOPICS_UPLOAD_ROOTS");
+        std::env::set_var("JARVIS_STATES_DIR", "/old");
+        assert_eq!(external_states_dir(), Some("/old".into()));
+        std::env::set_var("TOPICS_EXTERNAL_STATES_DIR", "/new");
+        assert_eq!(external_states_dir(), Some("/new".into()));
+        std::env::remove_var("TOPICS_EXTERNAL_STATES_DIR");
+        std::env::remove_var("JARVIS_STATES_DIR");
+        assert_eq!(external_states_dir(), None);
+    }
+}
+
+/// The reading tools of an agent, asked as a tool call asks them, on a real
+/// headless page. Skipped where the machine has no Chromium.
+#[cfg(test)]
+mod tool_tests {
+    use std::io::{Read, Write};
+
+    use serde_json::json;
+    use topics_server_core::Ctx;
+
+    use super::*;
+
+    const PAGE: &str = "<!doctype html><title>Reading</title><h1>Quarterly figures</h1><script>console.error('boom-in-console'); fetch('/api/missing')</script>";
+
+    fn serve() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for mut socket in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).unwrap_or(0);
+                    let (status, body) = if String::from_utf8_lossy(&buf[..n]).starts_with("GET /api/") { ("500 Internal Server Error", "no") } else { ("200 OK", PAGE) };
+                    let answer = format!("HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = socket.write_all(answer.as_bytes());
+                });
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn the_reading_tools_answer_about_the_page_that_is_open() {
+        if topics_server_browser::launch::chromium_path(None).is_err() {
+            eprintln!("SKIPPED: no Chromium on this machine");
+            return;
+        }
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let _entered = runtime.enter();
+        // A port of its own: never the one of a server running on this machine.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        std::env::set_var("TOPICS_CDP_PORT", free.to_string());
+        std::env::remove_var("MOONDREAM_API_KEY");
+        let folder = std::env::temp_dir().join(format!("browser-tools-{}", std::process::id()));
+        let data = folder.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: topics_server_core::Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: folder.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        let app = App::build(ctx, folder.clone(), 1);
+        let url = serve();
+        runtime.block_on(async {
+            let call = |tool: &'static str, args: Value| {
+                let app = app.clone();
+                async move { run_tool(&app, tool, args, "reading").await.unwrap() }
+            };
+            call("browser_open", json!({ "url": url })).await;
+            let text = call("browser_get_text", json!({})).await;
+            assert!(text.to_string().contains("Quarterly figures"), "{text}");
+            let checks = json!([{ "selector": "h1", "text": "Quarterly figures" }, { "selector": "h1", "text": "absent words" }]);
+            let verified = call("browser_verify", json!({ "checks": checks })).await;
+            assert_eq!((verified["checks"][0]["status"].as_str(), verified["checks"][1]["status"].as_str()), (Some("pass"), Some("fail")), "{verified}");
+            // The evidence is kept with the agent screenshots: this one goes.
+            let _ = std::fs::remove_file(verified["screenshot"]["path"].as_str().unwrap_or_default());
+            assert!(verified["consoleErrors"].to_string().contains("boom-in-console"), "{verified}");
+            assert!(verified["failedRequests"].to_string().contains("/api/missing"), "{verified}");
+            let network = call("browser_network", json!({ "only_failures": true })).await;
+            assert!(network.to_string().contains("/api/missing"), "{network}");
+            // The page is captured and handed to the provider, which has no key here.
+            let seen = call("browser_read_screen", json!({ "question": "what is it" })).await;
+            assert!(seen.to_string().contains("MOONDREAM_API_KEY not set"), "{seen}");
+            // The console is a tool of the visible pane alone.
+            let console = call("browser_console", json!({})).await;
+            assert!(console["error"].as_str().is_some_and(|e| e.contains("only for a visible native browser pane")), "{console}");
+        });
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

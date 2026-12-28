@@ -48,6 +48,8 @@ pub(crate) mod shared;
 mod anchored_tests;
 #[cfg(test)]
 pub(crate) mod switch_on_tests;
+#[cfg(test)]
+mod frames_tests;
 pub(crate) mod system_around;
 mod tasks;
 mod tasks_api;

@@ -147,3 +147,24 @@ pub fn agent_runtime(s: &Settings) -> String {
     let raw = written.trim().to_lowercase();
     if ["cli", "jcode", "topics"].contains(&raw.as_str()) { raw } else { "cli".into() }
 }
+
+#[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    #[test]
+    fn the_muse_model_is_the_one_of_the_settings_column() {
+        let path = std::env::temp_dir().join(format!("muse-settings-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let raw = topics_server_core::rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "CREATE TABLE app_settings (id INTEGER PRIMARY KEY, ai_provider TEXT, agent_runtime TEXT, claude_model TEXT, openai_model TEXT, openai_max_tokens TEXT, codex_model TEXT, \
+             codex_reasoning_effort TEXT, muse_model TEXT, claude_code_permission_mode TEXT, codex_approval_mode TEXT, claude_code_enabled INTEGER, agent_bin_paths TEXT); \
+             INSERT INTO app_settings (id, muse_model) VALUES (1, 'muse-named');",
+        )
+        .unwrap();
+        let db = Db::new(Some(path.clone()), []);
+        assert_eq!(muse_model(&settings(&db)).as_deref(), Some("muse-named"));
+        let _ = std::fs::remove_file(path);
+    }
+}

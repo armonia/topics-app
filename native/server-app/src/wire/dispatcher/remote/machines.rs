@@ -24,6 +24,7 @@ use topics_server_remote_agents::cloud::node::is_cloud_base_url;
 use topics_server_remote_agents::cloud::origin::resolve_github_slug;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
+use topics_server_metering::money::api::CloudQuotaReader;
 use super::super::host_ports::{on_main, on_thread, wait};
 use crate::wire::remote_agents::CloudLane;
 use crate::App;
@@ -170,6 +171,13 @@ fn present_secrets(dir: PathBuf, store: Option<Arc<topics_server_system_around::
     allowed.into_iter().filter(|n| names.contains(n)).collect()
 }
 
+/// The tools of this machine: the known ones found, and those the variable declares.
+fn probe() -> capabilities::MachineCapabilities {
+    let path = std::env::var_os("PATH");
+    let which = |name: &str| capabilities::on_path(name, path.as_deref());
+    capabilities::local_capabilities(platform(), &which, &[], std::env::var("TOPICS_DECLARED_TOOLS").ok().as_deref(), topics_server_core::playwright::has_playwright_browsers())
+}
+
 /// `thisMachineCapabilities`: the tools probed once, the secret names read again
 /// in the background. Never waits for them.
 pub(in crate::wire::dispatcher) fn local_capabilities(app: &App) -> Option<Value> {
@@ -180,11 +188,7 @@ pub(in crate::wire::dispatcher) fn local_capabilities(app: &App) -> Option<Value
     }
     static KEPT: OnceLock<Arc<Mutex<Kept>>> = OnceLock::new();
     static TOOLS: OnceLock<capabilities::MachineCapabilities> = OnceLock::new();
-    let probed = TOOLS.get_or_init(|| {
-        let path = std::env::var_os("PATH");
-        let which = |name: &str| capabilities::on_path(name, path.as_deref());
-        capabilities::local_capabilities(platform(), &which, &[], std::env::var("TOPICS_DECLARED_TOOLS").ok().as_deref(), topics_server_core::playwright::has_playwright_browsers())
-    });
+    let probed = TOOLS.get_or_init(probe);
     let kept = KEPT.get_or_init(Arc::default).clone();
     let mut now = lock(&kept);
     if now.read_at.is_none_or(|at| at.elapsed() >= SECRETS_EVERY) {
@@ -268,8 +272,15 @@ pub(in crate::wire::dispatcher) fn cloud_pace_reason(app: &App, task: &Value) ->
     brake.hold_reason(task.get("priority").and_then(Value::as_f64), now, client, slug.as_deref(), clock.as_ref().as_ref())
 }
 
-pub(in crate::wire::dispatcher) fn cloud_quota(_app: &App) -> Option<Value> {
-    None
+/// The weekly verdict of the placement tool (`cloud-quota.ts`): the last answer
+/// at once, refreshed on a thread of its own. `TOPICS_PLACEMENT_BIN` names it.
+pub(in crate::wire::dispatcher) fn cloud_quota(app: &App) -> Option<Value> {
+    // One per tool: the answer is cached, and belongs to the program that gave it.
+    static READERS: OnceLock<Mutex<std::collections::HashMap<std::path::PathBuf, Arc<CloudQuotaReader>>>> = OnceLock::new();
+    let named = std::env::var("TOPICS_PLACEMENT_BIN").ok();
+    let bin = CloudQuotaReader::default_bin(named.as_deref(), &app.ctx.home);
+    let reader = lock(READERS.get_or_init(Default::default)).entry(bin.clone()).or_insert_with(|| Arc::new(CloudQuotaReader::new(bin))).clone();
+    Some(reader.read().as_str().into())
 }
 
 /// Cloud Claude clones only from GitHub: the overflow asks before choosing it.
@@ -345,6 +356,32 @@ mod tests {
         assert_eq!(nodes[0]["capabilities"]["tools"], json!(["git"]), "{listed:?}");
         assert!(mac_bridge_covers(&app, &json!({}), &[]).is_none() || std::env::var("TOPICS_MAC_BRIDGE").is_ok());
         assert!(local_capabilities(&app).unwrap()["os"].is_string());
+
+        // The placement tool named by the variable is the one asked.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let tool = folder.join("placement");
+            std::fs::write(&tool, "#!/bin/sh\necho '{\"ok\":false}'\n").unwrap();
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::env::set_var("TOPICS_PLACEMENT_BIN", &tool);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while cloud_quota(&app) != Some(json!("over")) {
+                assert!(std::time::Instant::now() < deadline, "no verdict: {:?}", cloud_quota(&app));
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            std::env::remove_var("TOPICS_PLACEMENT_BIN");
+        }
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_declared_in_the_variable_is_one_of_this_machine() {
+        std::env::set_var("TOPICS_DECLARED_TOOLS", "sh, no-such-tool-here");
+        // A name the person declares is taken as theirs, found or not.
+        let told = serde_json::to_value(probe()).unwrap()["tools"].to_string();
+        std::env::remove_var("TOPICS_DECLARED_TOOLS");
+        assert!(told.contains(r#""sh""#) && told.contains(r#""no-such-tool-here""#), "{told}");
     }
 }

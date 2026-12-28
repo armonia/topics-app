@@ -356,3 +356,18 @@ mod tests {
         assert_eq!(parse_line("{\"t\":\"error\",\"peer\":\"p\"}"), Some(("p".into(), PeerEvent::Error("webrtc error".into()))));
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_turns_the_sidecar_off_even_with_a_binary_named() {
+        let here = std::env::current_exe().unwrap();
+        let mut env = Env::new();
+        env.insert("TOPICS_WEBRTC_BRIDGE_BIN".into(), here.to_string_lossy().into_owned());
+        assert_eq!(resolve_bin(&env, Path::new("/nowhere")), Some(here));
+        env.insert("TOPICS_DISABLE_WEBRTC_BRIDGE".into(), "1".into());
+        assert_eq!(resolve_bin(&env, Path::new("/nowhere")), None);
+    }
+}

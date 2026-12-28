@@ -127,3 +127,24 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
     let root = trash_root().ok_or("Nessun cestino disponibile su questo sistema")?;
     move_to_trash_dir(path, &root, !cfg!(target_os = "macos"))
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_desktop_session_is_what_allows_a_trash_that_does_not_exist_yet() {
+        let with = |extra: Option<&'static str>| {
+            move |name: &str| match name {
+                "HOME" => Some("/nowhere".to_string()),
+                n if Some(n) == extra => Some("yes".to_string()),
+                _ => None,
+            }
+        };
+        assert!(!has_trash(&with(None)));
+        for name in ["XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY"] {
+            assert!(has_trash(&with(Some(name))), "{name}");
+        }
+    }
+}

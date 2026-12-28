@@ -1,0 +1,323 @@
+{
+  "source files: server/boot/front.ts": {
+    "rust": "server-rs/src/listen.rs#pub async fn serve("
+  },
+  "source files: server/browser-cdp-surface.ts": {
+    "rust": "native/server-browser/src/service.rs#Page.stopLoading"
+  },
+  "source files: server/browser-chromium-extensions.ts": {
+    "rust": "native/server-browser/src/sidecar.rs#fn pick_extensions"
+  },
+  "source files: server/browser-chromium-sidecar.ts": {
+    "rust": "native/server-browser/src/sidecar.rs#struct Sidecar"
+  },
+  "source files: server/browser-dom-walker.ts": {
+    "rust": "native/server-browser/src/service.rs#const WALKER"
+  },
+  "source files: server/browser-engine-switch.ts": {
+    "rust": "native/server-browser/src/service.rs#pub async fn switch_engine"
+  },
+  "source files: server/browser-native-state.ts": {
+    "rust": "native/server-browser-api/src/tools.rs#fn load_state_in_the_pane"
+  },
+  "source files: server/browser-nav-error-log.ts": {
+    "rust": "native/server-browser-api/src/routes.rs#fn nav_error_line"
+  },
+  "source files: server/browser-network-log.ts": {
+    "rust": "native/server-browser/src/context.rs#struct NetworkEntry"
+  },
+  "source files: server/browser-page-limit.ts": {
+    "rust": "native/server-browser/src/service.rs#fn evict_one"
+  },
+  "source files: server/browser-shared-sessions.ts": {
+    "rust": "native/server-browser/src/state.rs#fn merge_shared"
+  },
+  "source files: server/browser-site-data.ts": {
+    "rust": "native/server-browser/src/state.rs#fn forget_silos"
+  },
+  "source files: server/browser-snapshot.ts": {
+    "rust": "native/server-browser/src/page.rs#fn act_by_ref"
+  },
+  "source files: server/browser-socket-reaper.ts": {
+    "rust": "native/server-browser/src/socket/mod.rs#fn beat"
+  },
+  "source files: server/browser-state-store.ts": {
+    "rust": "native/server-browser/src/state.rs#fn load_storage_state"
+  },
+  "source files: server/browser-store-keep-list.ts": {
+    "rust": "native/server-browser-api/src/routes.rs#fn collect_browser_context_ids"
+  },
+  "source files: server/browser-tool-spec.ts": {
+    "rust": "native/server-mcp/src/catalog.json#browser_list_tabs"
+  },
+  "source files: server/browser-verify.ts": {
+    "rust": "native/server-browser-api/src/dispatch.rs#async fn verify"
+  },
+  "source files: server/browser-viewer-count.ts": {
+    "rust": "native/server-browser/src/socket/mod.rs#pub fn viewer_count_except"
+  },
+  "source files: server/browser-viewport-wiring.ts": {
+    "rust": "native/server-browser/src/viewport.rs#struct Arbiter"
+  },
+  "source files: server/lib/absolute-path.ts": {
+    "rust": "native/server-app/src/wire/worktrees.rs#filter(|p| Path::new(p).is_absolute())"
+  },
+  "source files: server/lib/awaiting-person.ts": {
+    "rust": "native/server-app/src/wire/turn_ceiling.rs#fn awaits_person"
+  },
+  "source files: server/lib/browser-idle-reap.ts": {
+    "rust": "native/server-browser/src/service.rs#pub async fn sweep_idle"
+  },
+  "source files: server/lib/cpu-busy.ts": {
+    "rust": "native/server-app/src/wire/fleet/machines/version.rs#machine_cpu_pct(None)"
+  },
+  "source files: server/lib/device-auth.ts": {
+    "rust": "native/gate/src/lib.rs#SESSION_TTL_MS"
+  },
+  "source files: server/lib/disk-round-main.ts": {
+    "rust": "native/server-fleet/src/nodes/disk_map/round.rs#pub const ROUND_FLAG"
+  },
+  "source files: server/lib/drain-output.ts": {
+    "rust": "native/server-fleet/src/commands/scripts.rs#output drain stopped"
+  },
+  "source files: server/lib/file-manager.ts": {
+    "rust": "native/server-files/src/files.rs#fn reveal("
+  },
+  "source files: server/lib/git-branch-refs.ts": {
+    "rust": "native/server-files/src/git.rs#fn branch_line"
+  },
+  "source files: server/lib/git-hunks.ts": {
+    "rust": "native/server-files/src/git.rs#fn build_patch"
+  },
+  "source files: server/lib/git-show.ts": {
+    "rust": "native/server-files/src/git.rs#fn commit_files"
+  },
+  "source files: server/lib/held-child-send.ts": {
+    "rust": "native/server-subagents/src/routes.rs#child-send:"
+  },
+  "source files: server/lib/home-files-disk.ts": {
+    "rust": "native/server-files/src/home/disk.rs#fn move_entry"
+  },
+  "source files: server/lib/home-files-grant.ts": {
+    "rust": "native/server-app/src/wire/files/home.rs#MAX_GRANTS"
+  },
+  "source files: server/lib/home-files-list.ts": {
+    "rust": "native/server-files/src/home/disk.rs#fn list("
+  },
+  "source files: server/lib/home-files-system.ts": {
+    "rust": "native/server-app/src/wire/files/home.rs#fn spotlight_query"
+  },
+  "source files: server/lib/home-files-thread.ts": {
+    "rust": "native/server-app/src/wire/files/home.rs#async fn run<"
+  },
+  "source files: server/lib/home-files-worker.ts": {
+    "rust": "native/server-app/src/wire/files/home.rs#tokio::task::spawn_blocking"
+  },
+  "source files: server/lib/intent-classifier.ts": {
+    "rust": "native/server-app/src/wire/voice_call/routes.rs#fn by_keyword"
+  },
+  "source files: server/lib/load-wait.ts": {
+    "rust": "native/server-app/src/wire/metering/money/heat.rs#it resumes by itself, do not stop or restart it"
+  },
+  "source files: server/lib/open-cards-of-chat.ts": {
+    "rust": "native/server-app/src/wire/chat_around/wakes.rs#COALESCE(k.origin_topic_id, k.created_by_topic_id)"
+  },
+  "source files: server/lib/open-chat-tabs.ts": {
+    "rust": "native/server-shared/src/server/subagent_store.rs#let chats = layout[\"openChatTopicIds\"]"
+  },
+  "source files: server/lib/partial-turn-fixture.ts": {
+    "rust": "native/server-app/src/wire/test_surface/data.rs#fn partial_turn"
+  },
+  "source files: server/lib/permission-widening.ts": {
+    "rust": "native/server-projects/src/writes.rs#fn world_refusal"
+  },
+  "source files: server/lib/process-times.ts": {
+    "rust": "native/server-metering/src/machine/fleet.rs#pub fn process_started_at"
+  },
+  "source files: server/lib/provenienza.ts": {
+    "rust": "native/server-people/src/solo/pairing.rs#return \"ignota\""
+  },
+  "source files: server/lib/resume-line.ts": {
+    "rust": "native/server-app/src/wire/chat/resume.rs#fn take_place"
+  },
+  "source files: server/lib/rrweb-recorder.ts": {
+    "rust": "native/server-browser/src/service.rs#const RRWEB"
+  },
+  "source files: server/lib/subagent-place.ts": {
+    "rust": "native/server-native-agent/src/subagent/place.rs#pub fn placeable_under_known_project"
+  },
+  "source files: server/lib/subagent-remote-carried.ts": {
+    "rust": "native/server-system-around/src/processes/subagent_remote.rs#pub fn uncarried_mention"
+  },
+  "source files: server/lib/subagent-remote-log-epoch.ts": {
+    "rust": "native/server-subagents/src/remote.rs#pub fn encode_log_offset"
+  },
+  "source files: server/lib/subagent-remote-read.ts": {
+    "rust": "native/server-subagents/src/remote.rs#pub fn is_child_voice"
+  },
+  "source files: server/lib/subagent-remote-return.ts": {
+    "rust": "native/server-app/src/wire/agents_around/remote_children.rs#fn bring_branch_home"
+  },
+  "source files: server/lib/subagent-remote-stop.ts": {
+    "rust": "native/server-app/src/wire/agents_around/remote_children.rs#async fn stop("
+  },
+  "source files: server/lib/subagent-remote-wiring.ts": {
+    "rust": "native/server-app/src/wire/agents_around/remote_children.rs#async fn launch("
+  },
+  "source files: server/lib/subagent-wake-text.ts": {
+    "rust": "native/server-chat-around/src/subagent_wake.rs#pub fn subagent_wake_text"
+  },
+  "source files: server/lib/ws-send.ts": {
+    "rust": "native/server-hub/src/local.rs#socket.compresses("
+  },
+  "source files: server/mcp/local-wait-tools.ts": {
+    "rust": "native/server-mcp/src/tools/board.rs#async fn wait_for_local"
+  },
+  "source files: server/media-error-page.ts": {
+    "rust": "native/server-files/src/media.rs#fn error_page"
+  },
+  "source files: server/media-player-page.ts": {
+    "rust": "native/server-files/src/media.rs#fn player_page"
+  },
+  "source files: server/memory/recall.ts": {
+    "rust": "native/server-context/src/stores.rs#fn recall("
+  },
+  "source files: server/memory/retire.ts": {
+    "rust": "native/server-context/src/stores.rs#fn retire"
+  },
+  "source files: server/providers/acp/config-options.ts": {
+    "rust": "native/server-remote-agents/src/acp/config_options.rs#fn parse_model_options"
+  },
+  "source files: server/providers/acp/diagnostic.ts": {
+    "rust": "native/server-remote-agents/src/acp/diagnostic.rs#fn build_diagnostic"
+  },
+  "source files: server/providers/acp/helpers.ts": {
+    "rust": "native/server-remote-agents/src/acp/helpers.rs#fn flatten_messages"
+  },
+  "source files: server/providers/acp/jsonrpc.ts": {
+    "rust": "native/server-remote-agents/src/acp/jsonrpc.rs#struct JsonRpcPeer"
+  },
+  "source files: server/providers/acp/session-store.ts": {
+    "rust": "native/server-remote-agents/src/acp/session_store.rs#fn session_matches_cwd"
+  },
+  "source files: server/providers/acp/translate.ts": {
+    "rust": "native/server-remote-agents/src/acp/translate.rs#fn translate_session_update"
+  },
+  "source files: server/providers/claude-cloud/account-load.ts": {
+    "rust": "native/server-remote-agents/src/cloud/account_load.rs#struct AccountLoad"
+  },
+  "source files: server/providers/claude-cloud/accounts.ts": {
+    "rust": "native/server-remote-agents/src/cloud/accounts.rs#struct CloudAccountRotation"
+  },
+  "source files: server/providers/claude-cloud/capacity.ts": {
+    "rust": "native/server-remote-agents/src/cloud/capacity.rs#fn cloud_capacity"
+  },
+  "source files: server/providers/claude-cloud/creds.ts": {
+    "rust": "native/server-remote-agents/src/cloud/creds.rs#fn resolve_cloud_account"
+  },
+  "source files: server/providers/claude-cloud/gate.ts": {
+    "rust": "native/server-remote-agents/src/cloud/gate.rs#struct CloudGate"
+  },
+  "source files: server/providers/claude-cloud/keychain-status.ts": {
+    "rust": "native/server-remote-agents/src/cloud/keychain.rs#fn default_keychain_unlocked"
+  },
+  "source files: server/providers/claude-cloud/push-refusal.ts": {
+    "rust": "native/server-remote-agents/src/cloud/push_refusal.rs#fn watch_push"
+  },
+  "source files: server/providers/claude-cloud/repo-refusals.ts": {
+    "rust": "native/server-remote-agents/src/cloud/repo_refusals.rs#struct RepoRefusals"
+  },
+  "source files: server/providers/claude-cloud/run-store.ts": {
+    "rust": "native/server-remote-agents/src/cloud/node.rs#fn load_persisted"
+  },
+  "source files: server/providers/claude-cloud/session.ts": {
+    "rust": "native/server-remote-agents/src/cloud/session.rs#struct CloudSessionRunner"
+  },
+  "source files: server/providers/native/rm-guard-words.ts": {
+    "rust": "native/server-native-agent/src/guard/rm.rs#fn word_values"
+  },
+  "source files: server/routes/agent-permissions.ts": {
+    "rust": "native/server-app/src/wire/native_agent.rs#\"/api/agent-permissions/stopped\""
+  },
+  "source files: server/routes/chat-declared-wait.ts": {
+    "rust": "native/server-app/src/wire/chat_api/turn/stream.rs#fn reconcile_declared_wait"
+  },
+  "source files: server/routes/license.ts": {
+    "rust": "native/server-app/src/wire/system_around.rs#\"/api/license\""
+  },
+  "source files: server/routes/mcp.ts": {
+    "rust": "native/server-app/src/wire/mcp.rs#\"/api/mcp/fleet\""
+  },
+  "source files: server/routes/providers.ts": {
+    "rust": "native/server-app/src/wire/providers.rs#/api/providers"
+  },
+  "source files: server/routes/terminal-subagent-transcript.ts": {
+    "rust": "native/server-subagents/src/host.rs#fn adopt_transcript("
+  },
+  "source files: server/services/browser-orphan-reap.ts": {
+    "rust": "native/server-browser/src/sweep.rs#pub fn reap_at_boot"
+  },
+  "source files: server/services/card-autonomy-worker.ts": {
+    "rust": "native/server-app/src/wire/tasks_api/board/autonomy.rs#fn board_autonomy"
+  },
+  "source files: server/services/delivery-facts.ts": {
+    "rust": "native/server-nodes/src/repo.rs#fn delivery_facts"
+  },
+  "source files: server/services/external-proxy-ca.ts": {
+    "rust": "native/server-system-around/src/security/external_proxy/ca.rs#pub fn ensure_leaf"
+  },
+  "source files: server/services/external-proxy-trust.ts": {
+    "rust": "native/server-system-around/src/security/external_proxy/ca.rs#pub fn system_trusts"
+  },
+  "source files: server/services/land-instructions.ts": {
+    "rust": "native/server-landing/src/auto_merge/words.rs#const REBASE_INSTRUCTION"
+  },
+  "source files: server/services/node-run-head.ts": {
+    "rust": "native/server-nodes/src/repo.rs#fn head_mismatch"
+  },
+  "source files: server/services/node-run-liveness.ts": {
+    "rust": "native/server-nodes/src/repo.rs#fn newest_top_level_mtime"
+  },
+  "source files: server/services/plan-leave.ts": {
+    "rust": "native/server-tasks/src/service/write.rs#fn leave_versions"
+  },
+  "source files: server/services/project-icon-poll.ts": {
+    "rust": "native/server-projects/src/icon_watch.rs#fn check"
+  },
+  "source files: server/services/readable-view-fallback.ts": {
+    "rust": "native/server-prefs/src/readable_view.rs#readable_view_cache"
+  },
+  "source files: server/services/readable-view-settings.ts": {
+    "rust": "native/server-prefs/src/readable_view.rs#pub fn read_settings"
+  },
+  "source files: server/services/reconciler-topics-review-runs.ts": {
+    "rust": "native/server-app/src/wire/review/reconciler_reviews.rs#const MAX_RUNNING_REVIEWS"
+  },
+  "source files: server/services/swap-freeze-thaw.ts": {
+    "rust": "native/server-system-around/src/processes/swap_freeze/rules.rs#pub fn thaw_reason"
+  },
+  "source files: server/services/tasks/agent-in-todo.ts": {
+    "rust": "native/server-tasks/src/service/deps.rs#fn assign_agent_in_todo"
+  },
+  "source files: server/services/tasks/dispatch-settings.ts": {
+    "rust": "native/server-tasks/src/service/status/caps.rs#fn set_spend_caps"
+  },
+  "source files: server/services/ui-state-purge.ts": {
+    "rust": "native/server-app/src/wire/worktrees.rs#fn purge_ui_state"
+  },
+  "source files: server/services/worktree-add.ts": {
+    "rust": "native/server-worktrees/src/lifecycle/manager.rs#fn add_worktree"
+  },
+  "source files: server/services/worktree-folder-removal.ts": {
+    "rust": "native/server-worktrees/src/lifecycle/manager.rs#fn remove_folder_ourselves"
+  },
+  "source files: server/services/worktree-gc-failure-rest.ts": {
+    "rust": "native/server-worktrees/src/cleanup/runner.rs#const FAILED_PASS_REST_MS"
+  },
+  "source files: server/services/worktree-gc-ghost.ts": {
+    "rust": "native/server-worktrees/src/cleanup/decide.rs#pub fn decide_ghost_row"
+  },
+  "source files: server/services/worktree-gc-slim-task.ts": {
+    "rust": "native/server-worktrees/src/cleanup/runner.rs#pub fn slim_worktree_of_task"
+  }
+}

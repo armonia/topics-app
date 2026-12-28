@@ -26,6 +26,7 @@ use topics_server_metering::api::Fleet;
 use topics_server_metering::machine::fleet::{proc_footprint_kb, proc_resident_kb};
 use topics_server_metering::machine::governor::FreezableRun;
 use topics_server_native_agent::host::NativeAgent;
+use topics_server_prompt::memory_gate::MemoryPressureSignal;
 use topics_server_shared::server::swap_freeze_hold::{FreezerFacade, SwapFreezeHold};
 use topics_server_system_around::processes::agent_tool_children::{
     parse_process_table, AgentSessionRef, BackgroundBashRecord, GuardRoles, NativeCommandRef, PsRow, ToolRoot, ToolRootKind,
@@ -564,6 +565,15 @@ pub(super) fn install(app: &Arc<App>) {
     })));
     app.services.put(hold);
     app.services.put(freezer);
+    app.services.put(Arc::new(Mutex::new(MemoryPressureSignal::default())));
+}
+
+/// `memoryPressureSignal.update`: the windows hear it when the answer changes.
+fn tell_pressure(app: &App, sustained: bool) {
+    let frame = app.services.get::<Mutex<MemoryPressureSignal>>().lock().unwrap_or_else(PoisonError::into_inner).update(sustained);
+    if let Some(frame) = frame {
+        app.ctx.events.publish(frame);
+    }
 }
 
 /// The check brake first: what it did decides whether the freezer acts.
@@ -585,6 +595,9 @@ pub(super) fn start(app: &Arc<App>) {
             beat.tick().await;
             let Some(signal) = weak.upgrade().and_then(|app| app.services.find::<MemSignal>()) else { return };
             let (swap, held) = (signal.swap(), signal.held());
+            if let Some(app) = weak.upgrade() {
+                tell_pressure(&app, swap.sustained);
+            }
             let swap = SwapVerdict {
                 sustained: swap.sustained,
                 pages_read_back_per_s: swap.pages_read_back_per_s,
@@ -794,3 +807,23 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_the_freezer_holds_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("freeze-frame").await;
+        app.services.get::<SwapFreezeHold>().announce_swap_freeze();
+        assert!(heard.first("swap-freeze:state").await["views"].is_array());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sustained_swap_is_told_to_the_windows_once_per_change() {
+        let (app, heard) = crate::wire::nodes::heard_app("pressure").await;
+        tell_pressure(&app, false);
+        tell_pressure(&app, true);
+        assert_eq!(heard.first("memory:pressure").await["pressure"], true, "the unchanged answer said nothing");
+        assert_eq!(app.services.get::<Mutex<MemoryPressureSignal>>().lock().unwrap().frame()["pressure"], true);
+    }
+}

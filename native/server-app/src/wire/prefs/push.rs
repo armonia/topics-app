@@ -54,7 +54,7 @@ impl PushPorts for Ports {
     }
 
     fn vapid_subject(&self) -> Option<String> {
-        std::env::var("VAPID_SUBJECT").ok()
+        vapid_subject_variable()
     }
 
     fn deliverable_subscriptions(&self) -> Result<Vec<DeliverableSubscription>, String> {
@@ -312,4 +312,21 @@ async fn record(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request)
     }
     let keys = ctx.db.read(notifications::unseen_keys).await.unwrap_or_default();
     http::ok(json!({ "ok": true, "recorded": written.is_some(), "row": written, "unseen": keys.len(), "unseenKeys": keys }))
+}
+
+fn vapid_subject_variable() -> Option<String> {
+    std::env::var("VAPID_SUBJECT").ok()
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn push_is_signed_for_the_subject_of_the_variable() {
+        std::env::set_var("VAPID_SUBJECT", "mailto:me@example.org");
+        assert_eq!(vapid_subject_variable().as_deref(), Some("mailto:me@example.org"));
+        std::env::remove_var("VAPID_SUBJECT");
+        assert_eq!(vapid_subject_variable(), None);
+    }
 }

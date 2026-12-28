@@ -1,0 +1,26 @@
+{
+ "settings columns: decision_markers": {
+  "proof": "native/server-chat/src/resume/declared_wait/tests.rs#fn the_decision_markers_are_the_ones_of_the_settings_column",
+  "rust": "native/server-chat/src/resume/declared_wait.rs#SELECT decision_markers"
+ },
+ "settings columns: heat_control_enabled": {
+  "proof": "native/server-app/src/wire/metering/money/heat_tests.rs#fn the_switch_and_the_past_durations_are_read_back",
+  "rust": "native/server-app/src/wire/metering/money/heat.rs#SELECT heat_control_enabled"
+ },
+ "settings columns: machine_health_json": {
+  "proof": "native/server-app/src/wire/fleet/machines/memory.rs#fn the_history_keeps_the_days_the_settings_ask",
+  "rust": "native/server-app/src/wire/fleet/machines/memory.rs#ports::setting(db, \"machine_health_json\")"
+ },
+ "settings columns: muse_model": {
+  "proof": "native/server-providers/src/host/settings.rs#fn the_muse_model_is_the_one_of_the_settings_column",
+  "rust": "native/server-providers/src/host/settings.rs#codex_reasoning_effort, muse_model, claude_code"
+ },
+ "settings columns: production_checkout": {
+  "proof": "native/server-app/src/wire/system_around/jobs/release/tests.rs#fn a_landed_client_change_is_published_in_the_checkout_of_the_settings",
+  "rust": "native/server-app/src/wire/system_around/jobs/release.rs#SELECT production_checkout FROM app_settings"
+ },
+ "settings columns: worktree_quarantine_days": {
+  "proof": "native/server-app/src/wire/worktrees/tests.rs#fn a_cleanup_keeps_the_quarantine_the_settings_ask",
+  "rust": "native/server-app/src/wire/worktrees/host.rs#settings.worktree_quarantine_days"
+ }
+}

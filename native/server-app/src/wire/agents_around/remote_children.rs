@@ -28,7 +28,7 @@ use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_
 use topics_server_subagents::{native_row, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
 use topics_server_core::playwright::PLAYWRIGHT_BROWSERS_TOOL;
 use topics_server_system_around::processes::browser_words::read_browser_words;
-use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, mandate_tie_of, relative_to_checkout, LocalPlaceInput, RemoteSpawnRequest};
+use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, mandate_tie_of, relative_to_checkout, uncarried_mention, LocalPlaceInput, RemoteSpawnRequest};
 use topics_server_worktrees::api as trees;
 
 use crate::wire::db::mac_only_match;
@@ -275,9 +275,17 @@ impl State {
         if isolated && base.is_none() {
             return Ok((ChildSpawn::Stayed { reason: "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from".into() }, None));
         }
-        let mac_only = mac_only_match_of(&asked.prompt, asked.agent_type.as_deref(), blocked, |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
+        // A full machine asks the mandate alone: a path of the checkout does not hold the child
+        // when the node's copy has that file, and then the words are read off the text the node gets.
+        let uncarried = if blocked {
+            let (prompt, cwd, home, base) = (asked.prompt.clone(), asked.cwd.clone(), home.clone(), base.clone());
+            off_thread(move || uncarried_mention(&|at, args| { let (code, out, _) = child_git(at, args); (code, out) }, &prompt, &cwd, &home, base.as_deref())).await.map_err(|e| (500, e))?
+        } else {
+            None
+        };
+        let mac_only = mac_only_match_of(&prompt, asked.agent_type.as_deref(), blocked, |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
         // Headless work leaves only for a node that reports Playwright's browsers.
-        let words = || read_browser_words(&format!("{}\n{}", asked.prompt, asked.agent_type.as_deref().unwrap_or_default())).playwright;
+        let words = || read_browser_words(&format!("{}\n{}", prompt, asked.agent_type.as_deref().unwrap_or_default())).playwright;
         let headless = Some(()).filter(|()| blocked && asked.machine.is_none()).and_then(|()| words());
         let only = match &headless {
             Some(_) => Some(road.online_with(PLAYWRIGHT_BROWSERS_TOOL).await.map_err(|e| (500, e))?),
@@ -292,7 +300,10 @@ impl State {
         let scratch_dirs: Vec<String> = vec!["/tmp".into(), "/private/tmp".into(), folder(&std::env::temp_dir())];
         let local_place = if blocked {
             let own: Vec<String> = [own_checkout].into_iter().chain(data_dirs).chain(scratch_dirs).chain([home]).collect();
-            mandate_tie_of(&asked.prompt, &own)
+            match &uncarried {
+                Some(path) => Some(format!("the prompt names {path}, which the node's copy does not have")),
+                None => mandate_tie_of(&prompt, &own),
+            }
         } else {
             local_place_of(&LocalPlaceInput { cwd: asked.cwd.clone(), prompt: prompt.clone(), own_checkout, data_dirs, scratch_dirs }).map(str::to_string)
         };

@@ -59,6 +59,7 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(Arc::new(Mutex::new(CommandRuns::default())));
     app.services.put(Arc::new(Mutex::new(ServiceWatch::new())));
     app.services.put(Arc::new(MainRelease::default()));
+    app.services.put(Arc::new(super::release::Releases::read(&app.root)));
 
     let host: Arc<dyn ProjectWatchHost> =
         Arc::new(WatchHost { home: app.ctx.home.to_string_lossy().into_owned(), events: app.ctx.events.clone(), generation: AtomicU64::new(0) });
@@ -148,7 +149,7 @@ async fn repair_and_snapshot(app: Arc<App>) {
 }
 
 /// `publishBundle` as the release asks it: the reason when nothing whole is served.
-fn publish(staging: &str, public_dir: &str) -> Option<String> {
+pub(super) fn publish(staging: &str, public_dir: &str) -> Option<String> {
     match publish_bundle(std::path::Path::new(staging), std::path::Path::new(public_dir), js::now_ms()) {
         Ok(done) => done.broken,
         Err(error) => Some(error.to_string()),

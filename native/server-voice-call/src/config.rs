@@ -127,3 +127,16 @@ pub fn stamp(at_ms: f64, time_zone: &str, device_zone: &str) -> String {
     let t = zoned(at_ms, time_zone, device_zone);
     format!("{}{:02}{:02}-{:02}{:02}{:02}", t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second())
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_brain_provider_is_the_one_named() {
+        std::env::set_var("TOPICS_VOICE_BRAIN_PROVIDER", "codex");
+        assert_eq!(voice_settings(|k| std::env::var(k).ok()).brain_provider, "codex");
+        std::env::remove_var("TOPICS_VOICE_BRAIN_PROVIDER");
+        assert_eq!(voice_settings(|k| std::env::var(k).ok()).brain_provider, "");
+    }
+}

@@ -273,3 +273,17 @@ impl AdapterRunner for SpawnAdapter {
         Ok(AdapterResult { exit_code: status.and_then(|s| s.code()).unwrap_or(-1), signal, timed_out, stdout: text(&out), stderr: text(&err) })
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_adapter_is_told_which_delivery_it_runs() {
+        let config = AdapterConfig { argv: vec!["/bin/send".into()], env: Default::default() };
+        let values = AdapterValues { destination: Default::default(), title: "t".into(), key: "k1".into(), job_id: "j1".into(), run_id: "r1".into() };
+        let call = adapter_call(&config, &values, "", &BTreeMap::new()).unwrap();
+        let told = ["TOPICS_DELIVERY_KEY", "TOPICS_JOB_ID", "TOPICS_JOB_RUN_ID"].map(|name| call.env[name].clone());
+        assert_eq!(told, ["k1", "j1", "r1"]);
+    }
+}

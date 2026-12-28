@@ -546,3 +546,21 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_whose_password_question_moved_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("sudo-frame").await;
+        let events = RunEvents {
+            app: Arc::downgrade(&app),
+            fleet: Weak::new(),
+            about: About { session: "topic:t".into(), message: "m".into(), topic: None },
+            run: Arc::new(OnceLock::from("r".to_string())),
+        };
+        events.changed(None);
+        assert_eq!(heard.first("command-run:updated").await["runId"], "r");
+    }
+}

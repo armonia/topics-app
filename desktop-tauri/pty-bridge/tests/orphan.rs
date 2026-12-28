@@ -217,3 +217,19 @@ fn con_un_client_attaccato_non_si_ritira() {
     assert!(!bridge.exited(), "c'era un client attaccato: il backstop non deve uccidere chi è in uso");
     drop(client);
 }
+
+#[test]
+fn the_monitor_looks_as_often_as_the_variable_says() {
+    let sock = socket_path("tick");
+    let _ = std::fs::remove_file(&sock);
+    // A grace of one second, looked at once a minute: still up long after it.
+    let mut bridge = Bridge::spawn(
+        &sock,
+        dead_pid(),
+        &[("TOPICS_PTY_BRIDGE_ORPHAN_GRACE_MS", "1000"), ("TOPICS_PTY_BRIDGE_MONITOR_TICK_MS", "60000")],
+    );
+
+    wait_for_socket(&sock);
+    std::thread::sleep(Duration::from_secs(6));
+    assert!(!bridge.exited(), "the first look is a minute away");
+}

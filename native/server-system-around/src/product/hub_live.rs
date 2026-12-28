@@ -335,3 +335,41 @@ impl<H: HubHost> HubLive<H> {
         Value::Object(self.state().last.iter().map(|(t, l)| (t.clone(), Value::Object(l.entry.clone()))).collect())
     }
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use crate::product::ports::HubResponse;
+
+    #[derive(Default)]
+    struct Host(Mutex<Vec<Value>>);
+
+    impl HubHost for Host {
+        fn base(&self) -> Option<String> {
+            Some("http://hub".into())
+        }
+        async fn get(&self, _: &str, _: u64) -> Result<HubResponse, String> {
+            Ok(HubResponse { status: 200, body: r#"{"items":[1]}"#.into() })
+        }
+        fn broadcast(&self, frame: Value) {
+            self.0.lock().unwrap().push(frame);
+        }
+        fn now_ms(&self) -> i64 {
+            7
+        }
+        fn ingest_waiting(&self, _: Option<&Vec<Value>>) -> Option<Value> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reading_of_the_hub_is_broadcast_when_it_changes() {
+        let feed = HubLive::new(Host::default(), vec!["alerts".to_string()]);
+        feed.refresh().await;
+        feed.refresh().await;
+        let sent = feed.host.0.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1, "an unchanged body says nothing: {sent:?}");
+        assert_eq!((sent[0]["type"].as_str(), sent[0]["topic"].as_str()), (Some("hub:live"), Some("alerts")));
+        assert_eq!(sent[0]["data"]["items"], serde_json::json!([1]));
+    }
+}

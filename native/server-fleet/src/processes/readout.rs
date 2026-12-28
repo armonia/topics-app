@@ -329,3 +329,16 @@ mod tests {
         assert_eq!(parse_screen_file("window.STATO = oops"), None);
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_keeper_folder_is_the_variable() {
+        std::env::set_var("TOPICS_MACHINE_READOUT_DIR", " /keeper ");
+        assert_eq!(machine_readout_dir(), Some("/keeper".into()));
+        std::env::remove_var("TOPICS_MACHINE_READOUT_DIR");
+        assert_eq!(machine_readout_dir(), None);
+    }
+}

@@ -224,7 +224,7 @@ pub(super) fn start(terminals: &Arc<Terminals>) {
         t.reconcile().await;
     });
     terminals.runtime.spawn(auto_name_sweeps(terminals.clone()));
-    let Some(threshold) = park::idle_park_threshold_ms(host::var("TOPICS_TERMINAL_IDLE_PARK_MS").as_deref()) else { return };
+    let Some(threshold) = park::idle_park_from(host::var) else { return };
     println!("[Terminal] parking of idle sessions is on: threshold {} min.", (threshold + 30_000) / 60_000);
     let t = terminals.clone();
     terminals.runtime.spawn(async move {

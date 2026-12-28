@@ -221,3 +221,16 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/person-passkey/approve", post(serve.clone()))
         .route("/api/person-passkey", any(serve))
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_key_that_asks_to_sign_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("enroll").await;
+        app.services.get::<PersonKeyApprovals>().announce("ab:cd", Some("passkey"));
+        let frame = heard.first("person-key:enroll-requested").await;
+        assert_eq!((frame["fingerprint"].as_str(), frame["kind"].as_str()), (Some("ab:cd"), Some("passkey")));
+    }
+}

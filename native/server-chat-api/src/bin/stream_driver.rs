@@ -594,6 +594,10 @@ mod restart;
 #[path = "stream_driver/quota.rs"]
 mod quota;
 
+#[cfg(test)]
+#[path = "stream_driver/frames_tests.rs"]
+mod frames_tests;
+
 fn main() {
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {

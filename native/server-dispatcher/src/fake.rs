@@ -615,7 +615,7 @@ impl TaskStore for Fake {
         Ok(Vec::new())
     }
     fn sweep_unowned_backlog(&self) -> PortResult<Vec<Value>> {
-        Ok(Vec::new())
+        Ok(self.state().script["unowned"].as_array().cloned().unwrap_or_default())
     }
     fn sweep_unresolved_project_parked(&self, _resolvable: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         Ok(Vec::new())

@@ -144,3 +144,12 @@ async fn watched_rows_are_reported_gone_once_and_settled_ones_never() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(*said.lock().unwrap(), [(2, 0)]);
 }
+
+#[tokio::test]
+async fn the_ceiling_of_the_variable_shortens_every_deadline() {
+    std::env::set_var("TOPICS_SPAWN_TIMEOUT_CAP_MS", "200");
+    let started = std::time::Instant::now();
+    let done = api::run_bounded(&sh("sleep 20"), within(60_000)).await;
+    std::env::remove_var("TOPICS_SPAWN_TIMEOUT_CAP_MS");
+    assert!(done.timed_out && started.elapsed() < std::time::Duration::from_secs(10));
+}

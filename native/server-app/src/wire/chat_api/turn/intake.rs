@@ -837,7 +837,7 @@ impl IntakePort for Ports {
     }
 
     fn inline_dedup_off(&self) -> bool {
-        std::env::var("TOPICS_INLINE_CONTEXT_DEDUP").is_ok_and(|v| v == "0")
+        dedup_off()
     }
 
     fn claude_session_id(&self, key: &str) -> Option<String> {
@@ -918,3 +918,20 @@ impl IntakePort for Ports {
     }
 }
 
+/// `0` sends the inline context whole on every turn.
+fn dedup_off() -> bool {
+    std::env::var("TOPICS_INLINE_CONTEXT_DEDUP").is_ok_and(|v| v == "0")
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_turns_the_context_deduplication_off() {
+        std::env::set_var("TOPICS_INLINE_CONTEXT_DEDUP", "0");
+        assert!(dedup_off());
+        std::env::remove_var("TOPICS_INLINE_CONTEXT_DEDUP");
+        assert!(!dedup_off());
+    }
+}

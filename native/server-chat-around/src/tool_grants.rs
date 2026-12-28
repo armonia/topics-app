@@ -129,8 +129,21 @@ mod tests {
         db.execute_batch("CREATE TABLE project_tool_grants (project_id TEXT, pattern TEXT, created_at TEXT, created_by_session TEXT, PRIMARY KEY (project_id, pattern))").unwrap();
         assert!(add_project_tool_grant(&db, "p", " Edit ", Some("k"), 0) && add_project_tool_grant(&db, "p", "Edit", None, 1));
         assert!(!add_project_tool_grant(&db, "p", "*", None, 0));
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM project_tool_grants", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         assert_eq!(decide_grant_for_tool_in_project(&db, "Edit", Some("p")), "allow");
         assert_eq!(decide_grant_for_tool_in_project(&db, "Edit", Some("q")), "ask");
         assert_eq!(decide_grant_for_tool_in_project(&db, "Edit", None), "ask");
+    }
+
+    #[test]
+    fn a_global_grant_is_one_row_until_it_is_taken_back() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE tool_grants (pattern TEXT PRIMARY KEY, created_at TEXT, created_by_session TEXT)").unwrap();
+        let rows = || db.query_row("SELECT COUNT(*) FROM tool_grants", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert!(add_tool_grant(&db, " Edit ", Some("k"), 0) && add_tool_grant(&db, "Edit", None, 1));
+        assert!(!add_tool_grant(&db, "*", None, 0));
+        assert_eq!(rows(), 1);
+        assert!(remove_tool_grant(&db, "Edit"));
+        assert_eq!(rows(), 0);
     }
 }

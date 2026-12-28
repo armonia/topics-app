@@ -433,8 +433,12 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/machine/heat/resume", post(move |ctx: Ctx, headers: HeaderMap, body: Bytes| resume(resumes, ctx, headers, body)))
 }
 
+fn heat_switched_off() -> bool {
+    std::env::var("TOPICS_HEAT").is_ok_and(|v| v.trim() == "0")
+}
+
 pub(super) fn install(app: &Arc<App>) {
-    if std::env::var("TOPICS_HEAT").is_ok_and(|v| v.trim() == "0") || e2e() || quiet_skip("machine heat") {
+    if heat_switched_off() || e2e() || quiet_skip("machine heat") {
         return;
     }
     app.services.put(Arc::new(MachineHeat::new(Arc::new(Host::new(app)))));
@@ -472,3 +476,16 @@ pub(super) fn start(app: &Arc<App>) {
 #[cfg(all(test, unix))]
 #[path = "heat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_switches_the_heat_ladder_off() {
+        std::env::set_var("TOPICS_HEAT", " 0 ");
+        assert!(heat_switched_off());
+        std::env::remove_var("TOPICS_HEAT");
+        assert!(!heat_switched_off());
+    }
+}

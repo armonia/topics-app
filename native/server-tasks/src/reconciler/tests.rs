@@ -504,6 +504,8 @@ fn shadow_records_what_today_did_instead_and_a_step_nobody_takes_once() {
     p.run();
     let logged = r.ledger(|l| l.divergences("p").unwrap());
     assert_eq!(logged.len(), 1);
+    let rows: i64 = Connection::open(&r.path).unwrap().query_row("SELECT COUNT(*) FROM reconciler_divergences WHERE card_id = 'card-1'", [], |row| row.get(0)).unwrap();
+    assert_eq!(rows, 1);
     assert_eq!((logged[0].divergence.kind, logged[0].divergence.mine.as_str()), (DivergenceKind::TodayIdle, "merge"));
     // Today's code sends the card back.
     r.world.card.lock().unwrap().status = Status::InProgress;

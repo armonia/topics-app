@@ -6,11 +6,12 @@ pub(crate) mod pages;
 use std::sync::{Arc, Weak};
 
 use axum::Router;
-use serde_json::json;
+use serde_json::{json, Value};
 use topics_server_browser::remote_pc::RemotePc;
+use topics_server_browser::service::{contexts_to_warm, restore_cap, ChromiumEngine};
 use topics_server_browser::socket::{serve, webrtc_sidecar, ChromiumPane, PaneHub};
 use topics_server_browser::state::StateStore;
-use topics_server_browser::{slice, EngineHooks, Viewport};
+use topics_server_browser::{slice, BrowserEngine, CreateOptions, EngineHooks, Viewport};
 use topics_server_browser_api::{EngineSupport, PanesHandle};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::Ctx;
@@ -109,4 +110,39 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     app.services.get::<PaneHub>().start_heartbeat();
     pages::start(app);
+    let cap = restore_cap(|name| std::env::var(name).ok());
+    if cap > 0 {
+        tokio::spawn(warm_pages(app.clone(), cap));
+    }
+}
+
+/// The context and viewport of every topic, as `restoreAllContexts` reads them.
+fn topic_contexts(db: &Connection) -> rusqlite::Result<Vec<(String, Option<Viewport>)>> {
+    let mut rows = db.prepare("SELECT id, browser_state FROM topics")?;
+    let found = rows.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?;
+    found
+        .map(|row| {
+            let (id, state) = row?;
+            let state: Value = state.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let viewport = serde_json::from_value(state["viewport"].clone()).ok();
+            Ok((state["contextId"].as_str().map_or(id, str::to_owned), viewport))
+        })
+        .collect()
+}
+
+async fn warm_pages(app: Arc<App>, cap: usize) {
+    let (db, data) = (app.ctx.db.clone(), app.ctx.data_dir.clone());
+    let chosen = tokio::task::spawn_blocking(move || {
+        let rows = db.read_blocking(topic_contexts)?;
+        Ok::<_, topics_server_core::DbError>(contexts_to_warm(&StateStore::new(data), rows, cap, topics_server_core::js::now_ms() as i64))
+    })
+    .await;
+    let Ok(Ok(chosen)) = chosen else { return };
+    let engine = app.services.get::<ChromiumEngine>();
+    for (context, viewport) in chosen {
+        match engine.create_context(&context, CreateOptions { viewport, ..CreateOptions::default() }).await {
+            Ok(()) => println!("[BrowserService] Restored context {context}"),
+            Err(error) => eprintln!("[BrowserService] Failed to restore context {context}: {}", error.0),
+        }
+    }
 }

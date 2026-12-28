@@ -441,3 +441,42 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/topics/{id}/browser/{endpoint}", post(serve.clone()))
         .route("/api/sessions/{sessionKey}/browser/{endpoint}", post(serve))
 }
+
+#[cfg(test)]
+mod tests {
+    use topics_server_chat_around::browser_bridge::{announce, Announce};
+
+    use super::*;
+
+    /// Every frame the browser bridge sends a window, from the host that serves the routes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_windows_are_told_to_open_focus_close_and_log_in() {
+        let (app, heard) = crate::wire::nodes::heard_app("browser-frames").await;
+        app.ctx.db.write(|db| db.execute("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'x', 'x')", []).map(drop)).await.unwrap();
+        let host = Host { app: app.clone(), ctx: app.ctx.clone(), logins: Arc::default(), headers: HeaderMap::new(), unwired: Mutex::default() };
+
+        host.announce_login_request("c", true, Some("t"), None).unwrap();
+        assert_eq!(heard.first("browser:login-request").await["detached"], true);
+        assert!(!host.login_over("other", "logged_in", "t"), "a tab nobody asked about");
+        assert!(host.login_over("c", "logged_in", "t"));
+        assert_eq!(heard.first("browser:login-done").await["contextId"], "c");
+
+        // No window attaches: the focus is suggested, then forced.
+        assert!(!host.focus_pane("c").await.unwrap());
+        assert_eq!(heard.first("browser:focus-pane").await["contextId"], "c");
+        assert_eq!(heard.first("browser:force-open").await["contextId"], "c");
+
+        announce(&Announce::NearPane { terminal_id: "7".into(), context_id: "c".into() }, "http://a.test/", &host);
+        assert_eq!(heard.first("browser:open-near-pane").await["paneId"], "terminal:7");
+        announce(&Announce::TaskTab { task_id: "k".into(), context_id: "c".into(), title: "T".into() }, "http://a.test/", &host);
+        assert_eq!(heard.first("browser:open-task-tab").await["taskId"], "k");
+        announce(&Announce::FileSheet { context_id: "c".into(), topic: json!({ "id": "t" }) }, "http://a.test/", &host);
+        assert_eq!(heard.first("browser:file-sheet").await["url"], "http://a.test/");
+
+        use tower::ServiceExt;
+        let mut request = axum::http::Request::post("/api/topics/t/browser/close-pane").body(axum::body::Body::from(r#"{"contextId":"c"}"#)).unwrap();
+        request.extensions_mut().insert(topics_server_core::Caller::unknown());
+        assert!(app.router().with_state(app.ctx.clone()).oneshot(request).await.unwrap().status().is_success());
+        assert_eq!(heard.first("browser:close-pane").await["closeSheet"], true);
+    }
+}

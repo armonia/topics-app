@@ -199,6 +199,7 @@ async fn what_a_chat_waits_for_goes_to_the_other_one_and_comes_back() {
     let read = |sql: &'static str| w.app.ctx.db.read_blocking(|db| db.query_row(sql, [], |r| r.get::<_, String>(0))).unwrap();
     assert_eq!(closing.hand_off("a", "a").unwrap_err(), CloseRefused::Stale("that chat does not follow what this one waits for any more".into()));
     let id = closing.hand_off("a", "b").unwrap();
+    assert_eq!(read("SELECT from_topic_id || to_topic_id FROM chat_close_handoffs WHERE undone_at IS NULL"), "ab");
     assert_eq!(read("SELECT origin_topic_id FROM tasks WHERE id = 'c1'"), "b");
     assert_eq!(read("SELECT session_key || ' ' || state FROM pr_waits"), "sk-b open");
     assert_eq!(closing.undo_hand_off("a", &id).unwrap(), json!({ "restored": 1, "missed": 0 }));

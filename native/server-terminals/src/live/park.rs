@@ -60,6 +60,10 @@ pub fn decide_park(c: &ParkCandidate, threshold_ms: i64) -> Result<(), &'static 
 }
 
 /// `idleParkThresholdMs`: unset is off, which is the default.
+pub fn idle_park_from(env: impl Fn(&str) -> Option<String>) -> Option<i64> {
+    idle_park_threshold_ms(env("TOPICS_TERMINAL_IDLE_PARK_MS").as_deref())
+}
+
 pub fn idle_park_threshold_ms(raw: Option<&str>) -> Option<i64> {
     let raw = raw.map(str::trim).filter(|r| !r.is_empty())?;
     match raw.parse::<f64>() {
@@ -116,6 +120,7 @@ mod tests {
         ] {
             assert!(decide_park(&refused, 100).is_err());
         }
+        assert_eq!(idle_park_from(|name| (name == "TOPICS_TERMINAL_IDLE_PARK_MS").then(|| "90000".into())), Some(90_000));
         assert_eq!(idle_park_threshold_ms(None), None);
         assert_eq!(idle_park_threshold_ms(Some("5")), Some(60_000));
         assert_eq!(idle_park_threshold_ms(Some("x")), None);

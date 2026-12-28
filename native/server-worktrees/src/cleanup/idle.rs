@@ -361,3 +361,16 @@ pub fn active_card_over(db: &Db, ports: &dyn WorktreePorts, path: &str, branch: 
     // An older database has no `delivery_branch`: the row is the only link.
     by_branch.ok().flatten().map_or(ActiveCard::Free, ActiveCard::Held)
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_cargo_variable_wins_when_the_file_is_there() {
+        let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let env = |cargo: String| move |name: &str| (name == "CARGO").then(|| cargo.clone());
+        assert_eq!(resolve_cargo(&env(here.clone())), Some(here.clone()));
+        assert_ne!(resolve_cargo(&env("/no/such/cargo".into())), Some("/no/such/cargo".into()));
+    }
+}

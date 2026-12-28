@@ -68,6 +68,7 @@ fn a_fault_two_runners_report_is_one_card_on_the_project_that_cures_it() {
     let CurePlacement::Merged { task, answer_id, .. } = second else { panic!("the same fault opened a second card") };
     assert_eq!((task.id.as_str(), answer_id.as_str()), (born.id.as_str(), born.id.as_str()));
     assert!(has_several_reporters(&svc, &born.id).unwrap());
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM task_fault_reporters", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
 
     // One runner back is not the fault cured; the last one is.
     assert!(hold_automated_close(&svc, &born.id, &project_id, &born.id).unwrap());

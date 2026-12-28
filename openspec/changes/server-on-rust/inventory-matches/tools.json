@@ -1,0 +1,22 @@
+{
+ "agent tools: browser_console": {
+  "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_console\"",
+  "rust": "native/server-browser-api/src/dispatch.rs#\"browser_console\" => Ok("
+ },
+ "agent tools: browser_get_text": {
+  "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_get_text\"",
+  "rust": "native/server-browser-api/src/dispatch.rs#\"browser_get_text\" => tools::get_text"
+ },
+ "agent tools: browser_network": {
+  "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_network\"",
+  "rust": "native/server-browser-api/src/dispatch.rs#\"browser_network\" => Ok("
+ },
+ "agent tools: browser_read_screen": {
+  "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_read_screen\"",
+  "rust": "native/server-browser-api/src/dispatch.rs#\"browser_read_screen\" => tools::read_screen"
+ },
+ "agent tools: browser_verify": {
+  "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_verify\"",
+  "rust": "native/server-browser-api/src/dispatch.rs#\"browser_verify\" => verify("
+ }
+}

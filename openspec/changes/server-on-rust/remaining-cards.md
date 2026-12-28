@@ -3,24 +3,29 @@
 Testi pronti da copiare, una card e una PR per passo, nell'ordine. Regia del 28/12: il passo 1 e il Rust
 nell'app installata (3, 4) vanno avanti; la rimozione (7) aspetta 7 giorni di Rust acceso.
 
-## Resto del passo 1: chiudere l'elenco
+## Resto del passo 1: le righe aperte dell'elenco
 
 `bun run scripts/rust-port/inventory.ts` scrive `inventory.md`; la tabella in cima conta le righe aperte.
+Al 28/12 ne restano 18, tutte funzioni non portate o portate in parte:
+
+- **Passaggio del primario** (6 righe): `primary-claim*`, `primary-switch*`, `primary-lease-claim.ts`;
+  il demone Rust risponde «not wired» (`server-rs/src/daemon.rs`), quindi `bun run primary claim` non funziona.
+- **Prova visiva nelle consegne cloud**: `cloud-visual-proof.ts`, `visual-proof-ask.ts`, `session-prompt.ts`,
+  `delivery-bundle.ts`.
+- **Spazio su disco e cestino**: voce delle build Rust (`disk-space-rust*.ts`), cestino di Topics dove il
+  sistema non ne ha uno (`topics-trash.ts`).
+- **Browser**: strumenti ai provider SDK (`browser-tools.ts`), priorità bassa del Chromium (`browser-qos.ts`).
+- **Altro**: «apri nell'app desktop» (`desktop-handoff.ts`), PowerShell caldo su Windows (`warm-lister.ts`),
+  requisito dichiarato dalla board (`work-ref-declare.ts`).
+
 Fatta quando: `--check` esce 0, cioè ogni riga ha la riga Rust e la prova, oppure un motivo scritto in
-`inventory-waivers.json`. Le righe `words only` si leggono una per una. La sezione «startup» e i lavori
-periodici si abbinano a mano: in Rust hanno altri nomi.
+`inventory-waivers.json`.
 
-## Passo 2: se il Rust si guasta si torna al Rust precedente
+## Passi 2 e 3: fatti su questo ramo
 
-Oggi il ritorno automatico porta a Bun (`scripts/server-engine.ts`, `selectEngine("bun")`).
-Fatta quando: su una copia, con un programma guasto apposta, torna la versione Rust precedente in meno di
-60 secondi, senza Bun.
-
-## Passo 3: gli strumenti degli agenti in Rust
-
-`native/server-app/src/wire/claude_code.rs`, `bridge_launch`, lancia Bun; `run_stdio` esiste in
-`native/server-mcp/src/server.rs`. Il programma risponde a `--topics-mcp-bridge`.
-Fatta quando: una sessione Claude Code e una Codex hanno tutti gli strumenti senza `bun` nel PATH.
+Ritorno al programma Rust precedente (RUSTSRV-13) e strumenti degli agenti senza Bun (RUSTSRV-14).
+Restano da provare: su macOS, con la CLI `codex` vera, e il supervisore va riavviato una volta perché
+legga il nuovo `start-prod.sh`.
 
 ## Passo 4: Rust nell'app installata (Mac, Windows, Linux)
 

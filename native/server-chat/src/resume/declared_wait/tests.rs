@@ -223,3 +223,12 @@ fn the_restart_leaves_channels_cards_unfinished_old_and_replied_chats_alone() {
     add(&db, "replied", "sì", "MessageSquare", "user", 0, NOW);
     assert!(boot(&db).is_empty());
 }
+
+#[test]
+fn the_decision_markers_are_the_ones_of_the_settings_column() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, decision_markers TEXT); INSERT INTO app_settings VALUES (1, 'your call');").unwrap();
+    assert_eq!(read_decision_markers(&db), parse_decision_markers(Some("your call")));
+    db.execute("UPDATE app_settings SET decision_markers = NULL", []).unwrap();
+    assert_eq!(read_decision_markers(&db), parse_decision_markers(None));
+}

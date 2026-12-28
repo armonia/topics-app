@@ -99,3 +99,25 @@ pub(crate) fn machine_payment(app: &App) -> &'static str {
         (false, false) => "unknown",
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn a_codex_key_in_the_variable_is_paid_by_use() {
+        let empty = std::env::temp_dir().join(format!("codex-none-{}", std::process::id()));
+        std::env::set_var("CODEX_HOME", &empty);
+        let before = std::env::var_os("OPENAI_API_KEY");
+        std::env::remove_var("OPENAI_API_KEY");
+        std::env::set_var("CODEX_API_KEY", "k");
+        let keyed = matches!(codex(), Some(Payment::Metered));
+        std::env::remove_var("CODEX_API_KEY");
+        let bare = codex().is_none();
+        std::env::remove_var("CODEX_HOME");
+        if let Some(key) = before {
+            std::env::set_var("OPENAI_API_KEY", key);
+        }
+        assert!(keyed && bare);
+    }
+}

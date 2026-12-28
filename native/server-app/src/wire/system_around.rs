@@ -62,7 +62,7 @@ mod jobs;
 mod status;
 #[cfg(test)]
 pub(crate) use jobs::Probes;
-pub(crate) use jobs::{Freezer, SwapLedger};
+pub(crate) use jobs::{release_after_land, Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
 /// while it opens a socket: call both off the async workers.

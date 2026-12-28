@@ -76,3 +76,15 @@ pub(super) fn sync(app: &Arc<App>, session_key: &str) {
     }
     app.ctx.events.publish(json!({ "type": "background:changed", "topicId": topic_id, "sessionKey": session_key }));
 }
+
+#[cfg(test)]
+mod frame_tests {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_whose_waits_changed_is_told_to_the_windows() {
+        let (app, heard) = crate::wire::nodes::heard_app("waits").await;
+        app.ctx.db.write(|db| db.execute("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'x', 'x')", []).map(drop)).await.unwrap();
+        let inside = app.clone();
+        tokio::task::spawn_blocking(move || super::sync(&inside, "topic:t")).await.unwrap();
+        assert_eq!(heard.first("background:changed").await["topicId"], "t");
+    }
+}

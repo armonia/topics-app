@@ -322,3 +322,25 @@ pub fn watch_bundle(public_dir: PathBuf, state_dir: &Path, debounce: Duration, b
     });
     Some(BundleWatch { state, _watcher: watcher })
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_build_is_announced_once_and_only_where_the_flag_is() {
+        let dir = std::env::temp_dir().join(format!("topics-bundle-frame-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let build = |hash: &str| std::fs::write(dir.join("index.html"), format!("<script src=\"/assets/index-{hash}.js\">")).unwrap();
+        build("a");
+        assert!(BundleReload::start(dir.clone(), &dir).is_none(), "no flag file, no reload");
+        std::fs::write(dir.join(DEV_FLAG_FILE), "").unwrap();
+        let mut reload = BundleReload::start(dir.clone(), &dir).expect("on");
+        assert_eq!(reload.settled(1), None);
+        build("b");
+        let frame = reload.settled(2).expect("a new rev");
+        assert_eq!((frame["type"].as_str(), frame["rev"].as_str()), (Some("ui:bundle-updated"), Some("/assets/index-b.js")));
+        assert_eq!(reload.settled(3), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

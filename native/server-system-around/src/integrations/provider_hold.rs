@@ -26,3 +26,19 @@ pub fn on_hold_change(hold: Option<&Value>, broadcast: &dyn Fn(Value), nudge: &d
         nudge();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_the_hold_is_told_and_a_lift_wakes_the_sweep() {
+        let told = std::cell::RefCell::new(Vec::new());
+        let nudged = std::cell::Cell::new(0);
+        let change = |hold: Option<&Value>| on_hold_change(hold, &|frame| told.borrow_mut().push(frame), &|| nudged.set(nudged.get() + 1));
+        change(Some(&json!({ "untilMs": 5, "window": "five_hour", "secret": 1 })));
+        change(None);
+        assert_eq!(told.borrow()[0], json!({ "type": "provider:hold", "untilMs": 5, "window": "five_hour" }));
+        assert_eq!((told.borrow()[1]["untilMs"].clone(), nudged.get()), (Value::Null, 1));
+    }
+}

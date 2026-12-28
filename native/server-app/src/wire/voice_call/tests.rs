@@ -257,3 +257,59 @@ fn a_thought_is_asked_with_bun_s_messages_and_options() {
     assert_eq!((options.isolated, options.purpose.as_deref()), (Some(true), Some("voice-call")));
     assert_eq!(options.timeout_ms, Some(topics_server_voice_call::brain::THINK_MAX_MS));
 }
+
+#[test]
+fn the_local_engine_is_the_one_the_variables_name() {
+    let dir = std::env::temp_dir().join(format!("stt-local-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("models")).unwrap();
+    let program = dir.join("own-program").to_string_lossy().into_owned();
+    std::fs::write(&program, "p").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(dir.join("own.bin"), "m").unwrap();
+    std::fs::write(dir.join("models/ggml-base.bin"), "m").unwrap();
+    let text = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+    let env = |pairs: Vec<(&str, String)>| -> stt::EnvMap { pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect() };
+    let named = stt::local_config(&env(vec![
+        ("WHISPER_CLI_PATH", program.clone()),
+        ("FFMPEG_PATH", program.clone()),
+        ("WHISPER_MODEL_PATH", text(dir.join("own.bin"))),
+        ("STT_LANGUAGE", "IT".into()),
+    ]));
+    assert_eq!((named.whisper.as_deref(), named.ffmpeg.as_deref()), (Some(std::path::Path::new(&program)), Some(std::path::Path::new(&program))));
+    assert_eq!((named.model, named.language.as_deref()), (Some(dir.join("own.bin")), Some("it")));
+    let folder = stt::local_config(&env(vec![("WHISPER_MODEL_DIR", text(dir.join("models")))]));
+    assert_eq!(folder.model, Some(dir.join("models/ggml-base.bin")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cloud_transcription_is_asked_as_the_variables_say() {
+    let env: stt::EnvMap = [("OPENAI_API_KEY", "k"), ("STT_PROVIDER", "openai"), ("OPENAI_BASE_URL", "http://own.invalid/v1/"), ("STT_PROMPT", "Topics, worktree")]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+    let fake = Arc::new(FakeHttp { answers: vec![("audio/transcriptions", 200, r#"{"text":"hello there"}"#)], ..Default::default() });
+    let http: Arc<dyn Http> = fake.clone();
+    let audio = Audio { bytes: vec![1, 2, 3], filename: "a.webm".into(), mime: "audio/webm".into() };
+    stt::transcribe(audio, &env, &Default::default(), &http).await.unwrap();
+    let asked = lock(&fake.asked);
+    assert_eq!(asked[0].url, "http://own.invalid/v1/audio/transcriptions");
+    assert!(String::from_utf8_lossy(&asked[0].body).contains("name=\"prompt\"\r\n\r\nTopics, worktree"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_of_deepgram_is_sent_and_an_empty_answer_keeps_the_audio() {
+    let dump = std::env::temp_dir().join(format!("stt-dump-{}", std::process::id()));
+    std::fs::create_dir_all(&dump).unwrap();
+    let env: stt::EnvMap = [("DEEPGRAM_API_KEY", "dg-key".to_string()), ("STT_PROVIDER", "deepgram".to_string()), ("STT_DUMP_DIR", dump.to_string_lossy().into_owned())]
+        .map(|(k, v)| (k.to_string(), v))
+        .into();
+    let fake = Arc::new(FakeHttp { answers: vec![("deepgram", 200, r#"{"results":{"channels":[{"alternatives":[{"transcript":""}]}]}}"#)], ..Default::default() });
+    let http: Arc<dyn Http> = fake.clone();
+    let audio = Audio { bytes: vec![9, 8, 7], filename: "a.webm".into(), mime: "audio/webm".into() };
+    stt::transcribe(audio, &env, &Default::default(), &http).await.unwrap();
+    assert!(lock(&fake.asked)[0].headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("authorization") && v.contains("dg-key")));
+    let kept: Vec<_> = std::fs::read_dir(&dump).unwrap().flatten().map(|f| std::fs::read(f.path()).unwrap()).collect();
+    assert_eq!(kept, [vec![9, 8, 7]]);
+    let _ = std::fs::remove_dir_all(dump);
+}

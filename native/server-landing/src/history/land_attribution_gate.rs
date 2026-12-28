@@ -249,3 +249,16 @@ mod tests {
         assert_eq!(got.violations, None);
     }
 }
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn the_assistants_are_those_of_the_variable() {
+        std::env::set_var("TOPICS_ASSISTANT_AUTHOR_EMAILS", " Bot@Example.com ");
+        let named = configured_assistants();
+        std::env::remove_var("TOPICS_ASSISTANT_AUTHOR_EMAILS");
+        assert!(named.contains("bot@example.com") && named.len() == 1, "{named:?}");
+    }
+}

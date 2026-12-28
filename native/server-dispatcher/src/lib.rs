@@ -64,3 +64,5 @@ mod concurrency_test;
 mod resume_test;
 #[cfg(test)]
 mod restart_test;
+#[cfg(test)]
+mod frames_test;
