@@ -312,8 +312,9 @@ function QuestionsForm({
           onChange={() => toggle(q, OTHER)}
           disabled={submitting}
         />
-        <div className="flex flex-1 min-w-0 items-center gap-2">
-          <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
+        {/* The label of a confirmation is long: on a phone the field goes under it instead of shrinking to a column. */}
+        <div className={`flex flex-1 min-w-0 items-center gap-2 ${q.confirmation ? 'flex-wrap' : ''}`}>
+          <div className="text-app-text">{tr(q.confirmation ? 'ask.confirm.other' : OTHER_LABEL_KEY)}</div>
           <textarea
             value={otherText[q.question] || ''}
             onChange={(e) => writeOther(q, e.target.value)}
@@ -321,7 +322,7 @@ function QuestionsForm({
             rows={1}
             placeholder={tr('ask.answerPlaceholder')}
             data-testid={`ask-other-input-${qIdx}`}
-            className="min-w-0 flex-1 [field-sizing:content] max-h-[6lh] text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
+            className={`${q.confirmation ? 'min-w-48' : 'min-w-0'} flex-1 [field-sizing:content] max-h-[6lh] text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none`}
           />
         </div>
       </label>

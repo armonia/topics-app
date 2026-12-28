@@ -27,7 +27,7 @@ export interface RedactionCounts { toolCalls: number; blocks: number; toolOutput
  */
 export function rewriteIfUnchanged(db: Database, t: { table: string; col: string; key: string; compress: boolean }, key: string, read: unknown, text: string): boolean {
   const value = t.compress ? Bun.zstdCompressSync(Buffer.from(text, "utf8"), { level: 3 }) : encodeCol(text);
-  return db.prepare(`UPDATE ${t.table} SET ${t.col} = ? WHERE ${t.key} = ? AND ${t.col} IS ?`).run(value as never, key, read as never).changes === 1;
+  return db.prepare(`UPDATE ${t.table} SET ${t.col} = ? WHERE ${t.key} = ? AND ${t.col} IS ?`).run(value as never, key, read as never).changes > 0;
 }
 
 /** Masks the stored secrets in `db`; with `apply` false it only counts the rows it would change. */

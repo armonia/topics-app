@@ -22,6 +22,8 @@ import { shortTokens } from '../../lib/formatTokens';
 import { formatDurationMs, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
+import { SendOutcomeLine } from './SendOutcomeLine';
+import { sendOutcomeOf } from '../../../../shared/outbound-confirm';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -288,6 +290,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isQuestionTool = toolCall.name === 'AskUserQuestion'
     || toolCall.name === 'ask_user_question'
     || toolCall.name.endsWith('__ask_user_question');
+  // A send confirmation that expired, or was answered without the yes.
+  const sendOutcome = sendOutcomeOf(toolCall);
   const askIsTheWholeCall = toolCall.userInputSchema?.kind === 'questions' && isQuestionTool;
   // A QUESTION THAT ENDED WITHOUT AN ANSWER says so in plain words, not as a
   // red stack of "Error" text: the person needs to know the panel is closed
@@ -698,6 +702,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {isQuestionTool && toolCall.answerRelay === 'queued' && (
         <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">{tr('chat.question.answerQueued')}</div>
       )}
+      {/* Outside the body as well: whether something left has to read on the closed row. */}
+      {sendOutcome && <SendOutcomeLine toolCall={toolCall} outcome={sendOutcome} />}
       <FindToolIdContext.Provider value={toolCall.id}>
       <DisclosureBody open={effectiveOpen} className="ml-5 pb-1.5" onMotion={onRowResize ?? undefined}>
           {/* Pending input form takes precedence: when the agent is asking
@@ -725,7 +731,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           ) : isWaiting && deckAskId === toolCall.id ? (
             <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
-          ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
+          ) : isWaiting && sendOutcome !== 'expired' && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}
             <ErrorBoundary fallbackMessageKey="crash.toolInput">
@@ -775,12 +781,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </>
           )}
           <ToolDetailFetchStatus state={fetchState.state} error={fetchState.error} />
-          {isWaiting && toolCall.askerGone && (
+          {isWaiting && toolCall.askerGone && sendOutcome !== 'expired' && (
             <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">{tr('chat.question.askerGone')}</div>
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
-          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && (
+          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && sendOutcome !== 'expired' && (
             <div className="mt-1.5">
               <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">{tr('chat.tool.error')}</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">

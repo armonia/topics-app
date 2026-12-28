@@ -3,7 +3,8 @@
  * (CHAT-USAB-02): what the program does, the options it knows, the working
  * folder and the exit code. Esc or leaving closes it.
  */
-import { useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { useHoverCard } from '../../hooks/useHoverCard';
 import { useT } from '../../hooks/useT';
 import { explainCommand } from './shellExplain';
 
@@ -14,23 +15,23 @@ export function ShellCommandHover({ command, cwd, exitCode, children }: {
   children: ReactNode;
 }) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLSpanElement>(null);
+  const { open, handlers } = useHoverCard(anchor, card);
   const explanation = explainCommand(command);
   return (
     <span
       data-testid="shell-command-hover"
       className="tap-expand-y min-w-0 flex items-baseline"
       tabIndex={0}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}
+      ref={anchor}
+      {...handlers}
     >
       {children}
       {open && (
         <span
           data-testid="shell-command-card"
+          ref={card}
           className="pointer-events-none absolute left-0 top-full z-30 mt-1 w-80 max-w-[80vw] rounded-md border border-app-border bg-app-bg-secondary p-2 text-mini text-app-text shadow-lg whitespace-normal font-sans"
         >
           <span className="block font-mono text-app-text break-all">{command}</span>

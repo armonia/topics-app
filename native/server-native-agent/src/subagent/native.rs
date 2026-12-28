@@ -961,10 +961,12 @@ impl NativeSubagents {
     }
 
     /// The chats of children that are over and nobody will come back to: the
-    /// parent's chat is archived, or the resume window has passed.
+    /// parent's chat is archived, or the resume window has passed. A chat whose tab is
+    /// open in a saved layout stays until the tab is closed.
     pub fn archive_ended_child_chats(&self, now: Option<i64>) -> usize {
         let _turn = self.inner.runtime.turn();
         let now = now.unwrap_or_else(|| self.now());
+        let Some(open_tabs) = self.store().open_chat_tabs() else { return 0 };
         let mut archived = 0;
         for row in self.store().ended_native() {
             let Some(session_key) = row.session_key.as_deref() else { continue };
@@ -979,6 +981,9 @@ impl NativeSubagents {
             }
             let swept = (|| -> Result<bool, HostError> {
                 let Some(topic) = self.topic(session_key)?.filter(|t| !flag(t, "archived") && !holds_project(t)) else { return Ok(false) };
+                if topic.get("id").and_then(Value::as_str).is_some_and(|id| open_tabs.contains(id)) {
+                    return Ok(false);
+                }
                 let past = row.ended_at.as_deref().and_then(parse_iso).is_some_and(|at| now - at > RESUME_WINDOW_MS);
                 let parent_archived = self.topic(&row.parent_session_key)?.is_some_and(|p| p.get("archived") == Some(&Value::Bool(true)));
                 if !past && !parent_archived {

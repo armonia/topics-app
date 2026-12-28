@@ -8,7 +8,9 @@
  * log row the coordinator reads even when not connected.
  *
  * The line wakes NO turn: it is a note written straight onto the message
- * chain, like the boot note and the one from `goal-continuation`. The "card
+ * chain, like the boot note and the one from `goal-continuation`. It carries the
+ * `card-born` mark, a service line: written mid-turn, under the turn's report,
+ * it must not stand for the report as the chat's last word. The "card
  * without an owner for ten minutes" check already lives in `task-dispatcher`
  * (`task:unowned`) and does not belong here.
  */
@@ -51,6 +53,7 @@ export function cardOriginText(taskId: string, title: string): string {
 export function confirmCardOrigin(deps: CardOriginDeps, input: CardOriginInput): string | null {
   const { db } = deps;
   const text = cardOriginText(input.taskId, input.title);
+  const blocks = [{ kind: "card-born" as const, taskId: input.taskId, title: input.title }];
   try {
     const id = crypto.randomUUID();
     const maxRow = db
@@ -61,8 +64,8 @@ export function confirmCardOrigin(deps: CardOriginDeps, input: CardOriginInput):
       .get(input.sessionKey) as { id: string } | null;
     db.run(
       `INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order, parent_id, branch_index)
-       VALUES (?, ?, 'assistant', ?, NULL, 0, ?, ?, ?, 0)`,
-      [id, input.sessionKey, text, new Date().toISOString(), (maxRow?.mo ?? -1) + 1, last?.id ?? null],
+       VALUES (?, ?, 'assistant', ?, ?, 0, ?, ?, ?, 0)`,
+      [id, input.sessionKey, text, JSON.stringify(blocks), new Date().toISOString(), (maxRow?.mo ?? -1) + 1, last?.id ?? null],
     );
     deps.broadcast({
       type: "message:new",
@@ -72,6 +75,7 @@ export function confirmCardOrigin(deps: CardOriginDeps, input: CardOriginInput):
       messageId: id,
       content: text,
       preview: text.slice(0, 100),
+      blocks,
     });
   } catch {
     return null;

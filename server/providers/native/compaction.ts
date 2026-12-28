@@ -49,7 +49,7 @@
  * size, and even the 400 carries the exact number.
  */
 
-import { droppedNotice, recentUserWords } from "./compaction-user-words";
+import { droppedNotice, noticeChars, PERSON_WORDS_BUDGET, withoutNotice, wordsInHistory, wordsNotIn, type PersonWord } from "./compaction-user-words";
 import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
@@ -371,6 +371,8 @@ export function compact(
     windowTokens?: number; overheadChars?: number; charsPerToken?: number; compactAt?: number; compactTo?: number;
     /** Where clipping the recent results starts, as a fraction of the window; defaults to `compactAt`. */
     clipAt?: number;
+    /** What the person wrote in this chat, from the sender recorded on each row. Absent: read off the removed messages. */
+    personWords?: readonly PersonWord[];
   },
 ): { messages: AgentMessage[]; before: number; after: number; droppedMessages: number } {
   const overhead = opts?.overheadChars ?? 0;
@@ -432,7 +434,7 @@ export function compact(
   // have used.
   let droppedMessages = 0;
   if (target != null && after > target) {
-    const cut = dropOldest(next, target, overhead, ratio);
+    const cut = dropOldest(next, target, overhead, ratio, opts?.personWords);
     droppedMessages = cut.dropped;
     if (cut.dropped > 0) {
       next = cut.messages;
@@ -451,8 +453,9 @@ export function compact(
 export function compactToBudget(
   messages: AgentMessage[],
   budgetTokens: number,
+  personWords?: readonly PersonWord[],
 ): ReturnType<typeof compact> {
-  return compact(messages, { windowTokens: budgetTokens / COMPACT_TO });
+  return compact(messages, { windowTokens: budgetTokens / COMPACT_TO, personWords });
 }
 
 /**
@@ -479,28 +482,36 @@ function dropOldest(
   target: number,
   overhead: number,
   ratio: number,
+  personWords?: readonly PersonWord[],
 ): { messages: AgentMessage[]; dropped: number } {
-  const head = messages[0];
-  if (!head || messages.length <= KEEP_RECENT + 1) return { messages, dropped: 0 };
+  if (!messages[0] || messages.length <= KEEP_RECENT + 1) return { messages, dropped: 0 };
+  // With the record of who wrote what, the notice of an earlier cut is rewritten
+  // whole; without it, that notice is the only copy of the words it quotes.
+  const { head, dropped: before } = personWords ? withoutNotice(messages[0]) : { head: messages[0], dropped: 0 };
+
+  // Kept notices share one budget, or each cut would add another to the head.
+  const budget = personWords ? PERSON_WORDS_BUDGET : Math.max(0, PERSON_WORDS_BUDGET - noticeChars(head));
 
   // The possible boundaries: the indices of an `assistant`, stopping before
   // the recent tail, which stays intact by contract.
   const lastCut = messages.length - KEEP_RECENT;
-  let best: { messages: AgentMessage[]; dropped: number } | null = null;
+  let best = 0;
   for (let i = 1; i < lastCut; i++) {
-    if (messages[i]!.role !== "assistant") continue;
-    const dropped = i - 1;
-    if (dropped <= 0) continue;
-    const kept: AgentMessage[] = [withNotice(head, dropped, recentUserWords(messages.slice(1, i))), ...messages.slice(i)];
-    best = { messages: kept, dropped };
-    if (estimateTokens(kept, overhead, ratio) <= target) return best;
+    if (messages[i]!.role !== "assistant" || i < 2) continue;
+    best = i;
+    // Weighed with every word quoted: at most what the kept request will carry.
+    const words = personWords ?? wordsInHistory(messages.slice(1, i));
+    if (estimateTokens([withNotice(head, before + i - 1, words, budget), ...messages.slice(i)], overhead, ratio) <= target) break;
   }
-  return best ?? { messages, dropped: 0 };
+  if (!best) return { messages, dropped: 0 };
+  const tail = messages.slice(best);
+  const words = personWords ? wordsNotIn(personWords, [head, ...tail]) : wordsInHistory(messages.slice(1, best));
+  return { messages: [withNotice(head, before + best - 1, words, budget), ...tail], dropped: best - 1 };
 }
 
 /** The initial request with the notice appended. Does not mutate the original. */
-function withNotice(head: AgentMessage, dropped: number, recentUser: string[] = []): AgentMessage {
-  const notice = droppedNotice(dropped, recentUser);
+function withNotice(head: AgentMessage, dropped: number, words: readonly PersonWord[], budget: number): AgentMessage {
+  const notice = droppedNotice(dropped, words, budget);
   if (typeof head.content === "string") return { ...head, content: head.content + notice };
   return { ...head, content: [...head.content, { type: "text", text: notice }] };
 }

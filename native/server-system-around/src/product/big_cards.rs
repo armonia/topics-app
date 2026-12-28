@@ -126,7 +126,16 @@ pub fn list_big_cards(db: &Connection, project_id: &str, title: Option<&str>) ->
             }
             branches.push(json!({ "areaId": branch.area_id, "area": branch.area, "cards": cards }));
         }
-        out.push(json!({ "title": group.title, "branches": branches }));
+        let mut shown = json!({ "title": group.title, "branches": branches });
+        let of = [project_id, group.key.as_str()];
+        if db.query_row("SELECT 1 FROM plan_closed_versions WHERE project_id = ? AND title_key = ?", of, |_| Ok(())).optional()?.is_some() {
+            shown["closed"] = true.into();
+        }
+        let date = db.query_row("SELECT target_date FROM plan_version_dates WHERE project_id = ? AND title_key = ?", of, |r| r.get::<_, String>(0)).optional()?;
+        if let Some(date) = date {
+            shown["targetDate"] = date.into();
+        }
+        out.push(shown);
     }
     Ok(out)
 }
@@ -197,6 +206,8 @@ pub fn save_big_card(db: &Connection, rules: &dyn PlanRules, project_id: &str, i
     }
     let new_title = text(input, "newTitle");
     let branches = parse_branches(input.get("branches"))?;
+    let closed = input.get("closed").and_then(Value::as_bool);
+    let target_date = parse_date(input.get("targetDate"))?;
     let change = db.unchecked_transaction()?;
     let find = || -> Result<Option<BigCardGroup>, PlanError> {
         let key = title_key(title);
@@ -213,9 +224,45 @@ pub fn save_big_card(db: &Connection, rules: &dyn PlanRules, project_id: &str, i
     if !new_title.is_empty() {
         rename(db, project_id, title, new_title)?;
     }
-    change.commit()?;
     let shown = if new_title.is_empty() { title } else { new_title };
+    save_version_state(db, project_id, shown, closed, target_date)?;
+    change.commit()?;
     Ok(list_big_cards(db, project_id, Some(shown))?.into_iter().next().unwrap_or(Value::Null))
+}
+
+/// `None`: left as it is. `Some(None)`: the date is taken away.
+fn parse_date(raw: Option<&Value>) -> Result<Option<Option<String>>, PlanError> {
+    let shaped = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+    match raw {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(date)) if shaped(date) => Ok(Some(Some(date.clone()))),
+        Some(_) => invalid("targetDate must be a date, YYYY-MM-DD, or null"),
+    }
+}
+
+/// The date and the end of a big card, kept beside it for one with no milestone
+/// to hold them. A big card that is gone leaves neither.
+fn save_version_state(db: &Connection, project_id: &str, title: &str, closed: Option<bool>, target_date: Option<Option<String>>) -> Result<(), PlanError> {
+    let key = title_key(title);
+    let of = [project_id, key.as_str()];
+    let gone = !big_card_groups(db, Some(project_id))?.iter().any(|g| g.key == key);
+    if gone || closed == Some(false) {
+        db.execute("DELETE FROM plan_closed_versions WHERE project_id = ? AND title_key = ?", of)?;
+    }
+    if gone || target_date == Some(None) {
+        db.execute("DELETE FROM plan_version_dates WHERE project_id = ? AND title_key = ?", of)?;
+    }
+    if gone {
+        return Ok(());
+    }
+    if closed == Some(true) {
+        db.execute("INSERT OR REPLACE INTO plan_closed_versions (project_id, title_key, closed_at) VALUES (?,?,?)", params![project_id, key, now()])?;
+    }
+    if let Some(Some(date)) = target_date {
+        db.execute("INSERT OR REPLACE INTO plan_version_dates (project_id, title_key, target_date) VALUES (?,?,?)", params![project_id, key, date])?;
+    }
+    Ok(())
 }
 
 fn save_branch(
@@ -311,6 +358,10 @@ fn rename(db: &Connection, project_id: &str, title: &str, new_title: &str) -> Re
     if key != group.key {
         db.execute("DELETE FROM plan_forecasts WHERE project_id = ? AND title_key = ?", [project_id, &key])?;
         db.execute("UPDATE plan_forecasts SET title_key = ? WHERE project_id = ? AND title_key = ?", [&key, project_id, &group.key])?;
+        for table in ["plan_closed_versions", "plan_version_dates"] {
+            db.execute(&format!("DELETE FROM {table} WHERE project_id = ? AND title_key = ?"), [project_id, &key])?;
+            db.execute(&format!("UPDATE {table} SET title_key = ? WHERE project_id = ? AND title_key = ?"), [&key, project_id, &group.key])?;
+        }
     }
     Ok(())
 }

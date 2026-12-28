@@ -8,6 +8,11 @@ SHALL NOT reach the worktree. Where the disk does not clone, the worktree SHALL
 be born as `git worktree add` makes it. Sparse checkout patterns and the
 `post-checkout` hook SHALL apply as with `git worktree add`.
 
+The throwaway checkouts of this repository (a native chat's own checkout, a node
+check, a node delivery proof, the reviewer's, the inspection's and the
+integration measure's) SHALL be born the same way. A birth stopped by a signal
+while the checkout is filled SHALL leave no checkout behind.
+
 #### Scenario: A dirty main checkout
 
 - GIVEN a main checkout with a modified, a staged, a deleted and an untracked file
@@ -25,3 +30,15 @@ be born as `git worktree add` makes it. Sparse checkout patterns and the
 - GIVEN a checkout of this repository on macOS
 - WHEN a worktree is born from it
 - THEN, once the command is over, its files and index own less than 20 MB of disk, and at least one file is a clone
+
+#### Scenario: A throwaway checkout on APFS or btrfs
+
+- GIVEN a checkout of this repository on a disk that clones
+- WHEN a native chat's checkout or a node check checkout is born from it
+- THEN its `git status` is empty, its content is the commit's, and before any package is installed it owns less than 20 MB of disk
+
+#### Scenario: A birth stopped half-way
+
+- GIVEN a birth that is filling its checkout
+- WHEN its process group receives SIGTERM
+- THEN no folder, registration or new branch of it remains

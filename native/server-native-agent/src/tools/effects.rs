@@ -12,6 +12,7 @@ use topics_server_core::js::now_ms;
 use topics_server_core::server_jobs::{record_ended_job, EndedJob, JobOwner};
 
 use super::ToolDeps;
+use crate::chat_procs::ChatProcess;
 use crate::ports::NativeCommand;
 
 /// A control line the server sends to the host on stdin.
@@ -44,6 +45,14 @@ pub struct TurnEffects {
 /// `applyTurnEffects`.
 pub fn apply_turn_effects(deps: &ToolDeps, session_key: &str, control: impl Fn(HostControl) + Send + Sync + 'static) -> TurnEffects {
     TurnEffects { deps: deps.clone(), session_key: session_key.into(), control: Arc::new(control), commands: Mutex::default(), started_at: Mutex::default(), host_pid: AtomicU32::new(0) }
+}
+
+fn chat_process(entry: &Value) -> Option<ChatProcess> {
+    Some(ChatProcess {
+        pid: u32::try_from(entry.get("pid")?.as_u64()?).ok()?,
+        started: entry.get("started")?.as_str()?.to_string(),
+        keep: entry.get("keep").and_then(Value::as_bool).unwrap_or(false),
+    })
 }
 
 impl TurnEffects {
@@ -113,6 +122,10 @@ impl TurnEffects {
             ("cmd_end", _, Some(pid)) => {
                 self.forget(pid);
                 self.ended(pid);
+            }
+            ("procs_started", _, _) => {
+                let list: Vec<ChatProcess> = event.get("list").and_then(Value::as_array).into_iter().flatten().filter_map(chat_process).collect();
+                self.deps.commands.record_processes(&self.session_key, &list);
             }
             _ => {}
         }
