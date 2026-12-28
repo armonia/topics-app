@@ -15,6 +15,8 @@ import { orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoard
 import type { Run } from './accountCardParts';
 import { useClock } from './useAccountClock';
 import { readJson } from '../../lib/readJson';
+import { readResets, type AccountResets } from '../../lib/accountResets';
+import type { ResetsRead } from './ResetCredits';
 
 /** The proxy recomputes its windows on every request; a read every 15 s is plenty for a view. */
 const POLL_MS = 15_000;
@@ -59,6 +61,18 @@ function useProxyReads(enabled: boolean): { reads: ProxyReads | null; failing: b
   return { reads, failing, reread };
 }
 
+/** The resets per account, read like the rest; a read that fails keeps the last list. */
+function useAccountResets(enabled: boolean): ResetsRead {
+  const [last, setLast] = useState<{ list: AccountResets[]; at: number }>({ list: [], at: 0 });
+  const reread = useCallback(() => readJson('/api/account-resets').then((raw) => { const list = readResets(raw); if (list) setLast({ list, at: Date.now() }); }), []);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    void reread();
+    return startVisibleInterval(() => void reread(), POLL_MS);
+  }, [enabled, reread]);
+  return { ...last, reread };
+}
+
 /**
  * The hub's pace and brake, kept at their last good reading: the live reader
  * drops the numbers when the hub stops answering, and this view keeps them
@@ -90,6 +104,7 @@ export function useAccountQuotas() {
   const hub = useKeptHub();
   const { reads, failing, reread } = useProxyReads(present);
   const [failure, setFailure] = useState<string | null>(null);
+  const resets = useAccountResets(present);
 
   const proxy = useMemo(() => readProxyAccounts(reads?.profiles), [reads]);
   const settings = useMemo(() => readProxySettings(reads?.settings), [reads]);
@@ -142,5 +157,5 @@ export function useAccountQuotas() {
     }
   }, [reread, tr]);
 
-  return { present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, orphans, hold, decision, run };
+  return { resets, present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, orphans, hold, decision, run };
 }

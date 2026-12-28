@@ -24,7 +24,7 @@ import { SCROLL_TO_MESSAGE_EVENT, peekScrollToMessage } from '../../state/scroll
 import { openPeer, usePeerNow, type PeerNow } from '../../state/sessionPeers';
 import { createKeyedListeners } from '../../lib/keyedListeners';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
@@ -100,6 +100,7 @@ const tailOf = (text: string): string => (text.length <= PREVIEW_CHARS ? text : 
  * the app's one hint (`Shared/TooltipDelegate.tsx`).
  */
 function usePeerPreview(party: MessageParty, now: PeerNow, name: string, entry: SessionMessageEntry): { title?: string; onPointerEnter?: () => void; onFocus?: () => void } {
+  useProjectNames();
   const tr = useT();
   const topicId = now.topicId ?? party.topicId;
   const from = entry.direction === 'from' ? entry.peerMessageId : undefined;
@@ -141,6 +142,7 @@ function useOpenPeer(entry: SessionMessageEntry, party: MessageParty, now: PeerN
 
 /** Icon, way, name: who is at the other end, and the way there. */
 function Peer({ entry, showWay = true }: { entry: SessionMessageEntry; showWay?: boolean }) {
+  useProjectNames();
   const tr = useT();
   const { party } = entry;
   const now = usePeerNow(party);

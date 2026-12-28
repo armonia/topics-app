@@ -54,9 +54,8 @@ impl Database for Ledger {
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| DbError(e.to_string()))?;
         // The writer is async and the router records from a `poll`: a thread of
         // its own waits for it, on any kind of runtime.
-        let written = std::thread::scope(|scope| {
-            scope.spawn(|| runtime.block_on(db.write(move |c| c.execute(&sql, params_from_iter(params))))).join()
-        });
+        let write = move || runtime.block_on(db.write(move |c| c.execute(&sql, params_from_iter(params))));
+        let written = topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join()));
         match written {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(error)) => Err(DbError(error.to_string())),

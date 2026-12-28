@@ -13,7 +13,7 @@
  * - a card for an account whose login died (no quota, so no other card);
  * - in the header, the proxy's probes of the week and its queue now.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Radar, Rows3 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useSharesOnly } from '../Shared/rowLook';
@@ -297,7 +297,7 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
 }
 
 /** An account whose login died: no quota to read, so its own card says it and where to log in again. */
-export function LoginCard({ board: b }: { board: BoardAccount }) {
+export function LoginCard({ board: b, resets }: { board: BoardAccount; resets: ReactNode }) {
   const tr = useT();
   const locale = useLocale();
   const name = ['claude', 'codex', 'muse'].includes(b.provider) ? tr(`accounts.provider.${b.provider}`) : b.provider;
@@ -311,6 +311,7 @@ export function LoginCard({ board: b }: { board: BoardAccount }) {
     <CardShell current={false} testId="login-card" data={{ provider: b.provider, account: b.account, login: b.access?.state ?? '' }}>
       <CardHead name={name} plan={b.account} chip={chip} />
       <div className={`mb-2.25 min-h-4.25 leading-snug ${!ended && loginBroken(b) ? DANGER_TEXT : 'text-app-text-secondary'}`}>{say ?? tr('accounts.login.caption')}</div>
+      {resets}
       <AccessAndSpend board={b} />
     </CardShell>
   );

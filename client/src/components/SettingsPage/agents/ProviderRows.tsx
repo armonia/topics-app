@@ -17,6 +17,7 @@ import type { PlanUsage } from '../../../../../shared/provider-hold';
 import { ClaudeCard } from '../../Accounts/ClaudeAccountCard';
 import { LoginCard } from '../../Accounts/AccountInsights';
 import { MeteredCard } from '../../Accounts/AccountSections';
+import { AccountReset } from '../../Accounts/ResetCredits';
 import { useClock, type Clock } from '../../Accounts/useAccountClock';
 import type { useAccountQuotas } from '../../Accounts/useAccountQuotas';
 import { providerNameForEndpoint } from '../../../../../shared/direct-endpoints';
@@ -160,10 +161,10 @@ function AccountCards({ provider, accounts: a }: { provider: string; accounts: A
   return (
     <div className="grid gap-2.5 @2xl:grid-cols-2" data-testid="settings-accounts">
       {claude.map((c) => (
-        <ClaudeCard key={c.name} account={c} trail={a.trails.get(c.name) ?? null} readAt={a.reads?.at ?? 0} board={boardAccountFor(a.board, 'claude', c.label, c.name)} run={a.run} clock={a.clock} />
+        <ClaudeCard key={c.name} account={c} trail={a.trails.get(c.name) ?? null} readAt={a.reads?.at ?? 0} board={boardAccountFor(a.board, 'claude', c.label, c.name)} run={a.run} clock={a.clock} resets={<AccountReset resets={a.resets} provider="claude" name={c.label} also={[c.name]} />} />
       ))}
-      {metered.map((m) => <MeteredCard key={m.account} provider={m} board={boardAccountFor(a.board, m.provider, m.account)} run={a.run} clock={a.clock} />)}
-      {orphans.map((b) => <LoginCard key={b.account} board={b} />)}
+      {metered.map((m) => <MeteredCard key={m.account} provider={m} board={boardAccountFor(a.board, m.provider, m.account)} run={a.run} clock={a.clock} resets={<AccountReset resets={a.resets} provider={m.provider} name={m.account} />} />)}
+      {orphans.map((b) => <LoginCard key={b.account} board={b} resets={<AccountReset resets={a.resets} provider={b.provider} name={b.account} />} />)}
     </div>
   );
 }

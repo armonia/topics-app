@@ -127,15 +127,11 @@ pub(crate) fn on_board<T: Send + 'static>(
         return Err("the board's writer is already held by this thread".into());
     }
     let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
-    std::thread::scope(|scope| {
-        scope
-            .spawn(move || {
-                let _inside = runtime.enter();
-                board.write(change).map_err(|e| e.to_string())
-            })
-            .join()
-            .map_err(|_| "the write stopped".to_string())?
-    })
+    let write = move || {
+        let _inside = runtime.enter();
+        board.write(change).map_err(|e| e.to_string())
+    };
+    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())?
 }
 
 /// The `task:updated` frame of a card.
@@ -265,9 +261,9 @@ impl ReviewHost {
     fn write_now<T: Send + 'static>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static) -> Result<T, String> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
         let db = self.db().clone();
-        std::thread::scope(|scope| {
-            scope.spawn(move || runtime.block_on(db.write(change))).join().map_err(|_| "the write stopped".to_string())?.map_err(|e| e.to_string())
-        })
+        let write = move || runtime.block_on(db.write(change));
+        let written = topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join()));
+        written.map_err(|_| "the write stopped".to_string())?.map_err(|e| e.to_string())
     }
 
     /// One optional text column of one card.
@@ -670,9 +666,8 @@ impl cp::ReviewDesk for ReviewHost {
         let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
         let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        std::thread::scope(|scope| {
-            scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
-        })
+        let bounce = move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how));
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(bounce).join())).map_err(|_| "the bounce stopped".to_string())
     }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {

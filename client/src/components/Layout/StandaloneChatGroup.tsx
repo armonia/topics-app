@@ -43,7 +43,8 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
 import { orchestratorSessionsApi } from '../../lib/api';
 import { ProjectWindowPane } from './ProjectWindow';
-import { getProjectName, hashToColor } from './projectColors';
+import { hashToColor } from './projectColors';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { usePaneOrdering } from './hooks/usePaneOrdering';
 import { useActivePaneState } from './hooks/useActivePaneState';
 import { usePaneResidency } from './hooks/usePaneResidency';
@@ -405,9 +406,12 @@ export function StandaloneChatGroup({
     return isStrayProjectPane(p) && p.type !== 'browser' && p.type !== 'terminal' ? p : null;
   })));
 
+  const projectNames = useProjectNames();
+
   // Build Pane[] for PaneTabBar (mix of chat topics, utility panes, project panes, browser panes, and terminal panes)
-  const panes: Pane[] = useMemo(() =>
-    validatedOrderedIds.map(id => {
+  const panes: Pane[] = useMemo(() => {
+    void projectNames;
+    return validatedOrderedIds.map(id => {
       const isPreview = !effectivePinnedIds.has(id);
       if (isBrowserPaneId(id)) {
         const facts = browserFacts.get(id);
@@ -443,7 +447,7 @@ export function StandaloneChatGroup({
           // rollup badge) — they'd only render on the sidebar, which uses the
           // raw path. Set it so the project TAB matches the row.
           projectPath,
-          title: getProjectName(projectPath),
+          title: getProjectLabel(projectPath),
           preview: false, // project panes are always pinned
           color: hashToColor(projectPath),
         };
@@ -485,7 +489,8 @@ export function StandaloneChatGroup({
         title: topics[id]?.name || 'New Chat',
         preview: isPreview,
       };
-    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes]);
+    });
+  }, [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes, projectNames]);
 
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
   // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).

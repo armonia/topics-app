@@ -144,7 +144,7 @@ export function HoldRow({ until, run, clock }: { until: number | null; run: Run;
 
 // ── Codex and Muse, read-only ─────────────────────────────────────────────────
 
-export function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProvider; board: BoardAccount | null; run: Run; clock: Clock }) {
+export function MeteredCard({ provider: m, board, run, clock, resets }: { provider: MeteredProvider; board: BoardAccount | null; run: Run; clock: Clock; resets: ReactNode }) {
   const tr = useT();
   const locale = useLocale();
   const reason = hubProse(m.brakeReason, locale);
@@ -187,6 +187,7 @@ export function MeteredCard({ provider: m, board, run, clock }: { provider: Mete
         {caption}
         {subSay && <span data-testid="metered-subscription-say" className="block text-app-text-secondary">{subSay}</span>}
       </div>
+      {resets}
       {board?.api && <ApiCredit credit={board.api} />}
       {!ended && <div className="mt-auto flex items-center gap-1.5">
         {m.unlockedUntil !== null

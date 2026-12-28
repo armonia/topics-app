@@ -18,6 +18,7 @@ import { SettingGroup } from '../../ui/settings/SettingList';
 import { ApiKeys, Archived, Band, Brake, Decide, ExpiringCredits, HoldRow, Rules } from '../Accounts/AccountSections';
 import { ProxyHealthLine } from '../Accounts/AccountInsights';
 import { useAccountQuotas } from '../Accounts/useAccountQuotas';
+import { NextResetExpiry } from '../Accounts/ResetCredits';
 import { AddProviderForm, type AddWhat } from '../Settings/AIProvidersSection';
 import { AgentRuntimeChoice } from '../Settings/AgentRuntimeChoice';
 import { KeepAwakeChoice } from '../Settings/KeepAwakeChoice';
@@ -86,6 +87,7 @@ export function AgentSettings() {
               </Band>
             )}
             {accounts.present && <ProxyHealthLine health={accounts.health} />}
+            {accounts.present && <NextResetExpiry list={accounts.resets.list} now={accounts.resets.at} />}
             {accounts.expiring.length > 0 && <ExpiringCredits accounts={accounts.expiring} />}
             {empty
               ? <EmptyState icon={Bot} title={tr('settingsPage.agents.empty')}>{tr('settingsPage.agents.empty.hint')}</EmptyState>

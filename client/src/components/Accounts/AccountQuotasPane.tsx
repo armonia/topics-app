@@ -30,6 +30,7 @@ import { ApiKeys, Archived, Band, Brake, Decide, ExpiringCredits, HoldRow, LIST,
 import { strategyLabel } from './strategyLabel';
 import { useAccountQuotas } from './useAccountQuotas';
 import { ClaudeCard } from './ClaudeAccountCard';
+import { AccountReset, NextResetExpiry } from './ResetCredits';
 import { LoginCard, ProxyHealthLine } from './AccountInsights';
 import { FreeUsageNote } from '../Shared/FreeUsage/FreeUsageNote';
 
@@ -38,7 +39,7 @@ export function AccountQuotasPane() {
   const locale = useLocale();
   const {
     present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring,
-    orphans, hold, decision, run,
+    orphans, hold, decision, run, resets,
   } = useAccountQuotas();
 
   if (!present) return null;
@@ -74,6 +75,7 @@ export function AccountQuotasPane() {
           </div>
         )}
         {expiring.length > 0 && <ExpiringCredits accounts={expiring} />}
+        <NextResetExpiry list={resets.list} now={resets.at} />
         {decision && <Decide decision={decision} held={hold !== null} canHold={hub.gates !== undefined} run={run} clock={clock} />}
 
         <h2 className={SECTION_TITLE}>
@@ -88,10 +90,10 @@ export function AccountQuotasPane() {
         )}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
-            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} />
+            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} resets={<AccountReset resets={resets} provider="claude" name={a.label} also={[a.name]} />} />
           ))}
-          {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
-          {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
+          {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} resets={<AccountReset resets={resets} provider={m.provider} name={m.account} />} />)}
+          {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} resets={<AccountReset resets={resets} provider={b.provider} name={b.account} />} />)}
         </div>
 
         <FreeUsageNote variant="pane" />

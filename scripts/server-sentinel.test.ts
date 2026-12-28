@@ -6,7 +6,7 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetSignals, limits, notPortedPath, notPortedRoutes, overload, readPs, sentinel, unaskedExit, type SentinelDeps, type Usage } from "./server-sentinel";
@@ -252,6 +252,15 @@ describe.skipIf(process.platform === "win32")("a running server", () => {
     expect(w.verdict()?.reason).toStartWith("healthz failed 3 times in a row: no answer");
     await w.server.exited;
     expect(w.server.signalCode).toBe("SIGKILL");
+    // Killed without this, nobody can tell why it had stopped (28/12). `sample` exists on macOS only.
+    if (process.platform === "darwin") {
+      const kept = join(w.home, "logs", "server-engine");
+      const [sample, ...others] = readdirSync(kept);
+      expect(others).toEqual([]);
+      const text = readFileSync(join(kept, sample!), "utf8");
+      expect(text).toContain("vm.swapusage");
+      expect(text).toContain("Call graph:");
+    }
   }, 90_000);
 
   test("whose database breaks is stopped", async () => {

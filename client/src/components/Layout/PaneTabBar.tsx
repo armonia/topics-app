@@ -7,7 +7,7 @@ import { NewTabButton } from '../Shared/NewTabButton';
 import type { Pane, PaneType, PaneGroupType, AttentionTier } from '../../types';
 import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyForPaneId } from '../../state/pane/adapters';
 import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
-import { getProjectLabel } from '../../lib/buildSidebarItems';
+import { getProjectLabel } from '../../lib/projectLabel';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
