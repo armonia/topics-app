@@ -59,8 +59,8 @@ for (const [width, height] of WINDOWS) {
   /** The chat has room for the panel beside its text. */
   const wide = width >= 1440;
   test(`the work of the chat at ${width}`, async ({ page }) => {
-    // Eight full pages are photographed only when asked: they take longer than the test.
-    if (process.env.WORK_SHOT_DIR) test.setTimeout(120_000);
+    // Its own waits are of twenty seconds each, and when asked it photographs eight full pages.
+    test.setTimeout(process.env.WORK_SHOT_DIR ? 150_000 : 90_000);
     const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
     const agent = (id: string, name: string, preview: string, min: number, state = "working") => ({ kind: "agent", id, name, runtime: "cli", state, preview, startedAt: at(min) });
     await page.route(`**/api/topics/${topicId}/live-work`, (route) => route.fulfill({ json: { rows: [
