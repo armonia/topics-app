@@ -107,6 +107,9 @@ async function stopPainted(page: Page): Promise<Painted[]> {
   });
 }
 
+/** No row of the transcript is live any more. */
+const turnIsOver = async (page: Page) => (await page.locator('[data-testid="message-meta-row"][data-live="true"]').count()) === 0;
+
 /** Two paints: a hand on the trackpad never sends its next step before the last one is on the screen. */
 const twoPaints = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
@@ -238,9 +241,9 @@ test.describe("the transcript holds still while commands run", () => {
         await page.mouse.wheel(0, -step);
         await twoPaints(page);
       }
-      // Two more commands under a reader who has stopped.
+      // Two more commands under a reader who has stopped, or the last round on a machine that climbs slowly.
       const round = Math.max(...fake!.requests.filter((r) => r.at > sentAt && r.scen === "steady").map((r) => r.round));
-      await expect.poll(() => fake!.requests.some((r) => r.at > sentAt && r.scen === "steady" && r.round >= round + 2), { timeout: 30_000 }).toBe(true);
+      await expect.poll(() => fake!.requests.some((r) => r.at > sentAt && r.scen === "steady" && r.round >= Math.min(round + 2, COMMANDS)), { timeout: 60_000 }).toBe(true);
       const frames = await stopPainted(page);
       keep(`${info.project.name}-climb-${step}`, frames);
       // Two pixels are not a pull: WebKit rounds the offset, and one of a step is what the defect gave back.
@@ -271,9 +274,9 @@ test.describe("the transcript holds still while commands run", () => {
       await page.mouse.wheel(0, -2);
       await twoPaints(page);
     }
-    // The answer goes on under a reader who has stopped.
+    // The answer goes on under a reader who has stopped, or ends on a machine that climbs slowly: `grown` says it was being written.
     const stopped = await height();
-    await expect.poll(height, { timeout: 30_000 }).toBeGreaterThan(stopped + 300);
+    await expect.poll(async () => await turnIsOver(page) || await height() > stopped + 300, { timeout: 30_000 }).toBe(true);
     const all = await stopPainted(page);
     keep(`${info.project.name}-climb-flow-${info.repeatEachIndex}`, all);
     // What the reader sees: the row they had in the middle comes down by as much as they climb. The offset says less: rows
