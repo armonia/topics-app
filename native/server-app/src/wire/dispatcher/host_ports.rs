@@ -329,9 +329,16 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    fn slim_worktree(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {
-        not_wired("server-worktrees::cleanup::slim_worktree_of_task (no collector is installed)");
-        None
+    fn slim_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        let Some(runner) = self.app.services.find::<worktrees::GcRunner>() else {
+            not_wired("server-worktrees::GcRunner");
+            return None;
+        };
+        let task = task_id.to_string();
+        Some(on_thread(move || {
+            runner.slim_worktree_of_task(&task);
+            Ok(())
+        }))
     }
 
     // Delivery.
