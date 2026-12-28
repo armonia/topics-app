@@ -6,8 +6,8 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron_cli::{list_cron_runs, read_job_list, sync_cron_runs, LIST_ARGS};
 use crate::schedule::engine::{in_flight, Engine};
-use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, Caller, JobsError, JobsService, StartSubject, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, CronCli, ScheduleRouteHost};
+use crate::schedule::jobs::{self, owned_by_topics, owned_by_topics_message, Caller, JobsError, JobsService, StartSubject, StartVerdict, Verdict};
+use crate::schedule::ports::{CronCli, ScheduleRouteHost};
 use crate::schedule::store::Fail;
 use crate::schedule::time::js_trim;
 
@@ -105,7 +105,6 @@ pub struct ScheduledJobsRouter<'a> {
     pub jobs: &'a JobsService,
     pub starts: &'a Engine,
     pub host: &'a dyn ScheduleRouteHost,
-    pub board: &'a dyn Board,
 }
 
 impl ScheduledJobsRouter<'_> {
@@ -181,6 +180,7 @@ impl ScheduledJobsRouter<'_> {
         // whose outcome goes to anyone but the owner.
         let reserved = self.jobs.hooks.agent_job_mode() == "ask"
             || self.jobs.get(db, id)?["action"]["kind"] == "card"
+                        || self.jobs.get(db, id)?["action"]["kind"] == "workflow"
             || self.jobs.sends_elsewhere(db, id, input)?;
         if !signed {
             // The app signs on this refusal, so what the person starts or rewrites stays theirs.
@@ -266,6 +266,7 @@ impl ScheduledJobsRouter<'_> {
                 if off && !caller.signed {
                     let reserved = self.jobs.hooks.agent_job_mode() == "ask"
                         || self.jobs.get(db, id)?["action"]["kind"] == "card"
+                        || self.jobs.get(db, id)?["action"]["kind"] == "workflow"
                         || self.jobs.sends_elsewhere(db, id, &Map::new())?;
                     if self.host.needs_key() || reserved || self.jobs.switched_off_by_person(db, id)? {
                         return Ok(person_only("running a job that is switched off"));
@@ -288,19 +289,16 @@ impl ScheduledJobsRouter<'_> {
                     None => Some((200, self.jobs.postpone(db, id, &input)?)),
                 }
             }
-            (2, "POST", Some("convert-to-card")) => {
-                // The destination board is a person's confirmation.
-                if !self.host.strictly_verified_person() {
-                    return Ok(person_only("converting a scheduled job into a card"));
-                }
-                let body = req.object();
-                if let Some(stale) = self.outdated(db, id, body.get("seen"), true)? {
-                    return Ok(Some(stale));
-                }
-                convert_agent_job_to_card(db, self.board, id, body.get("projectId").and_then(Value::as_str), self.jobs.host.now_ms())?;
-                Some((200, self.jobs.get(db, id)?))
-            }
             (2, "GET", Some("runs")) => Some((200, json!({ "runs": jobs::runs(db, id, runs_limit(req))? }))),
+            (4, "POST", Some("runs")) if matches!(parts[3], "approve" | "reject") => {
+                // The ok a step stops for is the person's, whatever the setting says about agent jobs.
+                if !self.host.verified_person() {
+                    return Ok(person_only("answering a step of a workflow"));
+                }
+                let run_id = decode_component(parts[2]).ok_or_else(|| JobsError::new("URI error", 500))?;
+                let step = req.object().get("step").and_then(Value::as_u64).map_or(usize::MAX, |s| s as usize);
+                Some((200, self.jobs.answer_step(db, id, &run_id, parts[3] == "approve", step)?))
+            }
             _ => None,
         })
     }

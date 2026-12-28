@@ -85,7 +85,7 @@ describe('one list of automations', () => {
 });
 
 describe('what the person starts names the version on screen', () => {
-  test('switching on, running and converting send the digest the list holds', async () => {
+  test('switching on and running send the digest the list holds', async () => {
     const list = [{ id: 'j1', contentDigest: 'v1' }, { id: 'j2', contentDigest: 'v2' }];
     const seen = shownVersion(list, 'j2');
     const sent: Array<[string, unknown]> = [];
@@ -97,9 +97,8 @@ describe('what the person starts names the version on screen', () => {
     try {
       await scheduledJobsApi.update('j2', { enabled: true }, seen);
       await scheduledJobsApi.runNow('j2', seen);
-      await scheduledJobsApi.convertToCard('j2', 'board', seen);
     } finally { globalThis.fetch = original; }
-    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }], ['convert-to-card', { projectId: 'board', seen: 'v2' }]]);
+    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }]]);
     expect(shownVersion(null, 'j2')).toBeUndefined();
   });
 });

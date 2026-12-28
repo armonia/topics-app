@@ -1,7 +1,8 @@
 /**
- * AUTOMATIONS: one list of everything that starts on its own, by project. What
- * needs a look comes first in each group; a row opens in place on why it is
- * stopped, its rounds, how it is made and its commands. The usage hub's jobs,
+ * AUTOMATIONS: one list of everything that starts on its own, in three
+ * sections: what needs a look, what starts next, what is off (or by project,
+ * agent, purpose, engine). A row opens in place on why it is stopped, its
+ * steps, its rounds, how it is made and its commands. The usage hub's jobs,
  * Topics' own and the computer's apps are rows of the same kind
  * (`lib/automationList`).
  *
@@ -24,7 +25,8 @@ import type { AgentsPageData } from '../Agents/useAgentsPage';
 import { AutomationDetail } from './AutomationDetail';
 import { AutomationItemRow } from './AutomationItemRow';
 import { HubState, SourcesFooter } from './AutomationsHead';
-import { JobForm, JobPanel } from './JobPanel';
+import { JobForm } from './JobForm';
+import { JobPanel } from './JobPanel';
 import { ProjectLinksPanel } from './ProjectLinksPanel';
 import { useProjectLinks } from './useProjectLinks';
 import { TopicsCheckRow } from './TopicsCheckRow';
@@ -34,7 +36,7 @@ import { useAutomationsKeys } from './useAutomationsKeys';
 import type { AutomationsData } from './useAutomationsData';
 import { BOX, type Clock } from './automationsUi';
 
-const GROUPINGS: ItemGrouping[] = ['project', 'agent', 'area', 'system'];
+const GROUPINGS: ItemGrouping[] = ['state', 'project', 'agent', 'area', 'system'];
 /** A group longer than this folds what is fine; what needs a look is always out. */
 const FOLD_OVER = 7;
 const FOLD_TO = 5;
@@ -74,7 +76,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [filter, setFilter] = useState<ItemFilter>('all');
-  const [grouping, setGrouping] = useState<ItemGrouping>('project');
+  const [grouping, setGrouping] = useState<ItemGrouping>('state');
   const [query, setQuery] = useState('');
   const [making, setMaking] = useState(false);
   const links = useProjectLinks();
@@ -91,6 +93,13 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
     window.addEventListener(AUTOMATION_TARGET_EVENT, onTarget);
     return () => window.removeEventListener(AUTOMATION_TARGET_EVENT, onTarget);
   }, []);
+  // The bell names a job; a job the hub also knows is listed under the hub's key.
+  useEffect(() => {
+    const merged = items.find((item) => item.job && openId === `job:${item.job.id}` && item.id !== openId);
+    if (!merged) return;
+    settleAutomationTarget(openId!);
+    setOpenId(merged.id);
+  }, [items, openId]);
   const opened = openId !== null && items.some((item) => item.id === openId);
   useEffect(() => {
     if (!opened || peekAutomationTarget() !== openId) return;

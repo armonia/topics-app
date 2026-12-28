@@ -3,7 +3,7 @@
  * and who does it, how the last round went, the last 24 hours, the next round
  * and the switch. It opens in place on everything else.
  */
-import { Bot, ChevronDown, ChevronRight, CircleX, Copy, Hand, Monitor, PanelRight, Play, Power, PowerOff, SquareKanban, Terminal, Trash2, type LucideIcon } from 'lucide-react';
+import { Bot, ChevronDown, ChevronRight, CircleX, Copy, Hand, ListChecks, Monitor, PanelRight, Play, Power, PowerOff, SquareKanban, Terminal, Trash2, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { AutomationItem, ItemKind } from '../../lib/automationList';
 import { failStreak } from '../../lib/automations';
@@ -21,12 +21,13 @@ import { RunStatus } from './JobPanel';
 import type { ItemActions } from './useItemActions';
 import { lastRunWords, nextRunWords, type Clock } from './automationsUi';
 
-const KIND_ICON: Record<ItemKind, LucideIcon> = { agent: Bot, card: SquareKanban, command: Terminal, app: Monitor };
+const KIND_ICON: Record<ItemKind, LucideIcon> = { agent: Bot, card: SquareKanban, command: Terminal, workflow: ListChecks, app: Monitor };
 
 function Outcome({ item, clock, ran }: { item: AutomationItem; clock: Clock; ran: boolean }) {
   const tr = useT();
   if (ran) return <span className="text-primary">{tr('auto.cmd.ranNow')}</span>;
-  if (item.running) return <span className={`inline-flex items-center gap-1.5 ${STATUS_INK.working}`}><SparkLoader size={10} activity="tool" />{tr('ag.running')}</span>;
+  if (item.running && !item.job?.asks) return <span className={`inline-flex items-center gap-1.5 ${STATUS_INK.working}`}><SparkLoader size={10} activity="tool" />{tr('ag.running')}</span>;
+  if (item.job?.asks) return <span className={WARNING_TEXT} data-testid="sj-asking">{tr('sj.stoppedAt', { n: item.job.asks.step + 1 })}</span>;
   if (item.level === 'te') return <span className={WARNING_TEXT} data-testid={item.job?.waitsForSwitchOn ? 'sj-waits' : undefined}>{tr('ag.waitsYou')}</span>;
   if (item.hub) {
     const streak = failStreak(item.hub);

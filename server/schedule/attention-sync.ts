@@ -1,0 +1,47 @@
+/**
+ * WHAT WAITS FOR THE PERSON REACHES THE BELL (change automazioni-pannello-unico,
+ * AUTO-05). Read off the tables at every tick, so a restart, an approval or a
+ * switch-on needs no second bookkeeping:
+ *  - a workflow stopped on a step, and a job waiting to be switched on, are a
+ *    wait of the subject `job:<id>`;
+ *  - a job whose last round failed ends a turn of that subject with an error,
+ *    once per round.
+ */
+import type { Database } from "bun:sqlite";
+import { OPEN_RUNS } from "./store";
+import { workflowStateOf } from "./workflow-state";
+
+export interface AutomationBell {
+  /** A wait is open (the same id again is the same wait). */
+  waits(jobId: string, waitId: string, words: string): void;
+  /** Nothing of this job waits any more. */
+  clear(jobId: string): void;
+  failed(jobId: string, turnId: string, words: string): void;
+}
+
+const BAD = ["error", "timeout", "failed_to_start", "interrupted"];
+
+export function syncAutomationAttention(db: Database, bell: AutomationBell, instant: Date): void {
+  const jobs = db.query("SELECT id, name, enabled, awaiting_owner, deleted_at FROM scheduled_jobs")
+    .all() as { id: string; name: string; enabled: number; awaiting_owner: number; deleted_at: string | null }[];
+  const asking = new Map<string, { waitId: string; title: string }>();
+  const open = db.query(`SELECT id, job_id, workflow_json FROM scheduled_job_runs WHERE status = 'running' AND ${OPEN_RUNS} AND workflow_json IS NOT NULL`)
+    .all() as { id: string; job_id: string; workflow_json: string }[];
+  for (const row of open) {
+    const state = workflowStateOf(row.workflow_json)!;
+    const step = state.steps[state.at];
+    if (step?.state === "asking") asking.set(row.job_id, { waitId: `${row.id}:${state.at}`, title: step.title });
+  }
+  for (const job of jobs) {
+    const ask = job.deleted_at ? undefined : asking.get(job.id);
+    if (ask) bell.waits(job.id, ask.waitId, `${job.name} · ${ask.title}`);
+    else if (!job.deleted_at && job.awaiting_owner === 1) bell.waits(job.id, "switch-on", job.name);
+    else bell.clear(job.id);
+    if (job.deleted_at || !job.enabled) continue;
+    const last = db.query("SELECT id, status, bell_at FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(job.id) as { id: string; status: string; bell_at: string | null } | null;
+    if (!last || last.bell_at || !BAD.includes(last.status)) continue;
+    db.prepare("UPDATE scheduled_job_runs SET bell_at = ? WHERE id = ?").run(instant.toISOString(), last.id);
+    bell.failed(job.id, `job-run:${last.id}`, job.name);
+  }
+}

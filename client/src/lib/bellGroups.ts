@@ -201,7 +201,7 @@ function countedOf(
   now: number,
 ): Counted[] {
   const out: Counted[] = [];
-  const blocked = waiting.filter((item) => item.kind !== 'job' && stopsTheTurn(item));
+  const blocked = waiting.filter(stopsTheTurn);
   const blockedCards = new Set(blocked.filter((item) => item.kind === 'card').map((item) => item.id));
   const cardsById = new Map(cards.map((c) => [c.id, c]));
   for (const item of blocked) out.push({ entry: topicsEntry(item), group: 'blocked', rank: RANK.blocked, due: null, since: item.since });
@@ -258,7 +258,8 @@ export function bellLayout(input: {
   health?: readonly HealthProblem[];
 }): BellLayout {
   const { model, hub, cards, now = Date.now(), needsYou = null, openQuestions = [], health = [] } = input;
-  let counted = countedOf(needsYou ? [] : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
+  // An automation stopped on the person's ok is not in the needs-you list: it is read here in either mode.
+  let counted = countedOf(needsYou ? model.waiting.filter((i) => i.kind === 'job') : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
   if (needsYou) {
     counted = [...counted, ...needsYou.map((row): Counted => ({
       entry: { source: 'needs-you', key: row.key, row }, group: 'blocked', rank: RANK.hub, due: row.due, since: row.since ?? LATEST,
@@ -282,7 +283,7 @@ export function bellLayout(input: {
     broken: [
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
       // A scheduled job that broke three times in a row (R24) sits with the other failures.
-      ...[...model.waiting.filter((i) => i.kind === 'job'), ...model.finished.filter(broken)].map(topicsEntry),
+      ...model.finished.filter(broken).map(topicsEntry),
       // A parked card (the launch failed) is not a question, but it must be somewhere.
       ...(needsYou ? [] : model.waiting.filter((i) => i.kind === 'card' && i.reason === 'parked').map(topicsEntry)),
       ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),

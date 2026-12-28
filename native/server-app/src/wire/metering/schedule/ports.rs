@@ -10,7 +10,9 @@ use serde_json::Value;
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_core::Ctx;
 use topics_server_fleet::api::commands::{process_group_alive, read_process_group_identity, Commands, JobCommandSpec};
+use topics_server_attention::api::TurnEnd;
 use topics_server_metering::schedule::agent::AgentAction;
+use topics_server_metering::schedule::attention_sync::AutomationBell;
 use topics_server_metering::schedule::command::CommandAction;
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::engine::{Executor, StartResult};
@@ -237,7 +239,7 @@ impl Executor for CommandExecutor {
     }
     fn sweep(&self, db: &Connection, now: i64) -> Result<(), Fail> {
         if commands(&self.app).is_none() {
-            let sql = "SELECT 1 FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND json_extract(j.action_json, '$.kind') = 'command' LIMIT 1";
+            let sql = "SELECT 1 FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'command' LIMIT 1";
             // Said only when there is a run to judge.
             return match topics_server_metering::schedule::store::exists(db, sql, [])? {
                 true => Err(NO_PROCESSES.into()),
@@ -250,6 +252,38 @@ impl Executor for CommandExecutor {
 
 pub struct Bell {
     pub app: Weak<App>,
+}
+
+impl Bell {
+    fn attention(&self, work: impl FnOnce(&mut topics_server_attention::api::AttentionStore)) {
+        type Store = Mutex<topics_server_attention::api::AttentionStore>;
+        match self.app.upgrade().and_then(|app| app.services.find::<Store>()) {
+            Some(store) => work(&mut store.lock().unwrap_or_else(|p| p.into_inner())),
+            None => eprintln!("[schedule] not wired: server-attention::AttentionStore"),
+        }
+    }
+}
+
+impl AutomationBell for Bell {
+    fn waits(&self, job_id: &str, wait_id: &str, words: &str) {
+        let subject = topics_server_attention::api::job_subject(job_id);
+        self.attention(|store| {
+            store.open_hold(&subject, "automation", "permission", wait_id, Some(words), None);
+        });
+    }
+    fn clear(&self, job_id: &str) {
+        let subject = topics_server_attention::api::job_subject(job_id);
+        self.attention(|store| {
+            store.close_hold(&subject, "automation");
+        });
+    }
+    fn failed(&self, job_id: &str, turn_id: &str, words: &str) {
+        let subject = topics_server_attention::api::job_subject(job_id);
+        let end = TurnEnd { turn_id: Some(turn_id.to_string()), outcome: Some("error".into()), detail: Some(words.to_string()), ..Default::default() };
+        self.attention(|store| {
+            store.turn_ended(&subject, end);
+        });
+    }
 }
 
 impl Bell {
@@ -346,6 +380,17 @@ pub struct RouteHost {
     pub start: Option<StartVerdict>,
 }
 
+impl RouteHost {
+    /// `isVerifiedPerson`: the signature, judged once.
+    fn strictly_verified_person(&self) -> bool {
+        *self.verdict.get_or_init(|| {
+            self.app.upgrade().is_some_and(|app| {
+                tokio::task::block_in_place(|| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
+            })
+        })
+    }
+}
+
 impl ports::ScheduleRouteHost for RouteHost {
     /// SECURITY, inherited from Bun: off macOS, with no enrolled key and
     /// `TOPICS_REQUIRE_PERSON_SIGNATURE` other than `1`, the header
@@ -354,13 +399,6 @@ impl ports::ScheduleRouteHost for RouteHost {
     fn verified_person(&self) -> bool {
         self.strictly_verified_person()
             || self.app.upgrade().is_some_and(|app| tokio::task::block_in_place(|| Person::new(&app, &app.ctx).interface_alone(&self.headers)))
-    }
-    fn strictly_verified_person(&self) -> bool {
-        *self.verdict.get_or_init(|| {
-            self.app.upgrade().is_some_and(|app| {
-                tokio::task::block_in_place(|| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
-            })
-        })
     }
     fn needs_key(&self) -> bool {
         // Only a registered key can answer the refusal.

@@ -51,6 +51,7 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { bellSum, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
+import { openAutomation } from '../../state/automationTarget';
 import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
@@ -102,6 +103,7 @@ const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
 
 function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
   if (item.url) { openDeepLinkInApp(item.url); return; }
+  if (item.kind === 'job') { openAutomation(`job:${item.id}`); return; }
   if (item.kind === 'terminal') {
     window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: item.id, name: item.title } }));
   }
@@ -412,6 +414,8 @@ const SWIPE_COMMIT_PX = 72;
 
 /** The words of a row of Topics that waits: what it asks on top, where it is under it. */
 function decideText(item: InboxItem, tr: ReturnType<typeof useT>): { title: string; detail: string | null } {
+  // A job's title is what it waits on (its name, and the step when it is a workflow).
+  if (item.kind === 'job') return { title: item.title, detail: tr('bell.topics.job') };
   switch (item.reason) {
     case 'question':
       return item.detail ? { title: item.detail, detail: item.title } : { title: item.title, detail: null };

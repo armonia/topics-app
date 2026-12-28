@@ -13,6 +13,7 @@ import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { recordWouldRun } from "./shadow";
+import { advanceWorkflow } from "./workflow";
 import { OPEN_RUNS, parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -72,7 +73,9 @@ export interface EngineOptions {
 
 export const FAIL_STALE_STARTING_SQL = `UPDATE scheduled_job_runs SET status = 'failed_to_start', finished_at = ?, reason = 'Never started.'
   WHERE status = 'starting' AND ${OPEN_RUNS} AND process_ref IS NULL AND task_id IS NULL AND started_at < ?`;
-export const IN_FLIGHT_COUNT_SQL = `SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running') AND ${OPEN_RUNS}`;
+/** A workflow with no step in flight holds no slot: it waits for the person, maybe for days. */
+const HOLDS_A_SLOT = "(workflow_json IS NULL OR json_extract(action_json, '$.kind') != 'workflow')";
+export const IN_FLIGHT_COUNT_SQL = `SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running') AND ${OPEN_RUNS} AND ${HOLDS_A_SLOT}`;
 
 export function createScheduleEngine(db: Database, options: EngineOptions) {
   const now = options.now ?? (() => new Date());
@@ -400,6 +403,8 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   /** A run still open, closed as `status` only if nobody closed it first. True when this call closed it. */
   function closeIfOpen(runId: string, status: RunStatus, reason: string | null, extra: { exitCode?: number | null; stdoutTail?: string; stderrTail?: string } = {}): boolean {
+    // A workflow step that ended well hands over to the next: the run stays open.
+    if (advanceWorkflow(db, runId, status, extra.stdoutTail ?? null)) return true;
     return db.prepare(`UPDATE scheduled_job_runs SET status = ?, finished_at = ?, reason = COALESCE(?, reason),
       exit_code = COALESCE(?, exit_code), stdout_tail = COALESCE(?, stdout_tail), stderr_tail = COALESCE(?, stderr_tail)
       WHERE id = ? AND status IN ('pending','starting','running')`)
@@ -433,7 +438,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** Runs that hold a slot: what a shutdown or a planned restart has to wait for (R28). */
   /** The runs that hold a slot, one by one: what a primary switch waits for or parks. */
   function inFlightRuns(): Array<{ runId: string; jobId: string }> {
-    return (db.query("SELECT id, job_id FROM scheduled_job_runs WHERE status IN ('starting','running') ORDER BY id").all() as { id: string; job_id: string }[])
+    return (db.query(`SELECT id, job_id FROM scheduled_job_runs WHERE status IN ('starting','running') AND ${HOLDS_A_SLOT} ORDER BY id`).all() as { id: string; job_id: string }[])
       .map((r) => ({ runId: r.id, jobId: r.job_id }));
   }
 

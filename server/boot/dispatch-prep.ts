@@ -29,6 +29,8 @@ import { createScheduledCardsService } from "../schedule/cards-service";
 import { createScheduleEngine, DEFAULT_MAX_CONCURRENT, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
+import { createWorkflowAction } from "../schedule/workflow";
+import { syncAutomationAttention, type AutomationBell } from "../schedule/attention-sync";
 import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
 import { agentChatPin } from "../schedule/unsigned-start";
@@ -42,6 +44,7 @@ import { startMailWaits } from "../mail/waits/wiring";
 import { createPrWaits, ghPrReader } from "../pr-waits/service";
 import { createLocalWaits } from "../local-waits/service";
 import { recordSubjectNotice } from "../attention/owner-notices";
+import { closeHold, openHold, turnEnded } from "../attention/store";
 import { noteExternalWaitChanged } from "../attention/external-waits";
 import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
@@ -273,20 +276,31 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   });
   late.mailRules = mailRules;
   if (!quietSkip("mail inbox polling")) startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
+  const workflowAction = createWorkflowAction(ctx.db, { command: commandAction.executor, agent: agentAction?.executor, now: scheduleNow });
+  // What waits for the person lights the bell under the job's own subject.
+  const automationBell: AutomationBell = {
+    waits: (jobId, waitId, words) => { openHold(jobSubject(jobId), "automation", { kind: "permission", id: waitId, text: words }); },
+    clear: (jobId) => { closeHold(jobSubject(jobId), "automation"); },
+    failed: (jobId, turnId, words) => { turnEnded(jobSubject(jobId), { turnId, outcome: "error", detail: words }); },
+  };
+  const syncBell = () => {
+    try { syncAutomationAttention(ctx.db, automationBell, scheduleNow()); } catch (error) { console.warn("[schedule] bell sync failed:", error); }
+  };
   const scheduleEngine = createScheduleEngine(ctx.db, {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
-    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
+    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}), workflow: workflowAction.executor }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
     onTick: () => {
       void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error));
       // A run started or ended, a next run moved or passed: the chats a kept job comes back to read it again (BGVIS-11).
       noteExternalWaitChanged();
+      syncBell();
     },
   });
   // The registry reports a scheduled command's end; the ones that ended while the server was down close now.
   jobRunner.onEnd((end) => commandAction.ended(end));
   const scheduledJobs = createJobsService(ctx.db, {
-    engine: scheduleEngine, now: scheduleNow, onChanged: noteExternalWaitChanged,
+    engine: scheduleEngine, now: scheduleNow, workflow: workflowAction, onChanged: () => { noteExternalWaitChanged(); syncBell(); },
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),

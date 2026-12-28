@@ -88,11 +88,6 @@
     "value": "rename in place of a short name, the old one is already on screen",
     "renameValue": "rename in place of a short name, the old one is already on screen"
   },
-  "client/src/components/Board/ScheduledCardsControl.tsx": {
-    "form.cron": "short name or identifier, not a sentence",
-    "form.timeZone": "short name or identifier, not a sentence",
-    "labelDraft": "short name or identifier, not a sentence"
-  },
   "client/src/components/Board/TaskThread.tsx": {
     "draft": "value owned by TaskDetail: the reply, kept on the server with useReplyDraft"
   },
@@ -168,12 +163,16 @@
   "client/src/components/Agents/NewAgentForm.tsx": {
     "name": "short name or identifier, not a sentence"
   },
-  "client/src/components/Automations/JobPanel.tsx": {
+  "client/src/components/Automations/JobForm.tsx": {
     "draft.name": "short name or identifier, not a sentence",
     "draft.commandLine": "command line: may carry a token, never stored in the browser",
     "draft.cwd": "path or address, not a sentence",
     "draft.cron": "short name or identifier, not a sentence",
     "draft.timeZone": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Automations/WorkflowFields.tsx": {
+    "step.title": "short name or identifier, not a sentence",
+    "step.text": { "reason": "a step of the form, moved and removed with no stable key; its command line may carry a token", "count": 2 }
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
     "text": {

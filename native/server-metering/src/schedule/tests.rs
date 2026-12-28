@@ -11,12 +11,12 @@ use topics_server_core::rusqlite::Connection;
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::ports::{NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
 
-const SCHEMA: [&str; 13] = [
+const SCHEMA: [&str; 14] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
     include_str!("../../../../server/db/migrations/20261118130000-cron-runs.sql"),
     include_str!("../../../../server/db/migrations/20261121105631-scheduled-jobs.sql"),
@@ -29,6 +29,7 @@ const SCHEMA: [&str; 13] = [
     include_str!("../../../../server/db/migrations/20261202010151-scheduled-job-handovers.sql"),
     include_str!("../../../../server/db/migrations/20261224000304-scheduled-job-unsigned-start.sql"),
     include_str!("../../../../server/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"),
+    include_str!("../../../../server/db/migrations/20261228130000-automation-workflows.sql"),
     include_str!("../../../../server/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
 ];
 
@@ -296,17 +297,6 @@ impl ScheduleRouteHost for Asking {
     }
 }
 
-struct NoBoard;
-
-impl Board for NoBoard {
-    fn create_scheduled_card(&self, _db: &Connection, _card: &NewCard) -> Result<String, String> {
-        Err("no board".into())
-    }
-    fn project_id_for_path(&self, path: &str) -> String {
-        path.into()
-    }
-}
-
 /// `server/routes/scheduled-jobs.ts`: what is signed is the job as it was read,
 /// and what the person switched off stays theirs.
 #[test]
@@ -319,7 +309,7 @@ fn the_door_of_a_job_holds_what_is_the_persons() {
     let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
     let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
     let ask = |host: Asking, method: &str, path: &str, body: Value| {
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host };
         let body = body.to_string();
         let answer = router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap();
         (answer.0, answer.1)
@@ -385,9 +375,9 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
         let body = body.to_string();
         let request = RouteRequest { method, path, query: &[], body: body.as_bytes() };
         let silent = Agent(None);
-        let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent, board: &NoBoard }.pending_start(&db, &request);
+        let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent }.pending_start(&db, &request);
         let host = Agent(verdict.zip(subject).map(|(verdict, subject)| StartVerdict { verdict, reason: "why".into(), subject, record: "judged".into() }));
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host };
         router.handle(&db, &request).unwrap().unwrap()
     };
     let new = |id: &str| json!({ "id": id, "name": id, "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": { "kind": "command", "argv": ["ls"], "cwd": "/srv" } });
@@ -467,7 +457,7 @@ fn the_gates_of_a_job_answer_in_buns_order() {
     let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
     let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
     let ask = |method: &str, path: &str, body: Value| {
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned };
         let body = body.to_string();
         router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap()
     };

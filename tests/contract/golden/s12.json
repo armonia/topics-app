@@ -175,7 +175,7 @@
    "cache-control": "no-store"
   },
   "body": {
-   "error": "Only the command and agent actions can be created here for now."
+   "error": "A job runs an agent, a command or a workflow."
   }
  },
  "POST create a scheduled job without a name": {

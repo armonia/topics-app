@@ -131,6 +131,7 @@ const ATTENTION_EN: Dict = {
   'bell.action.openCard': 'Open the card',
   'bell.topics.permission': 'Permission: {tool}',
   'bell.topics.review': 'Review: {title}',
+  'bell.topics.job': 'Automation stopped: needs your ok',
   'bell.topics.plan': 'Plan: {title}',
   'bell.footer.idle': 'nobody at work',
   'bell.footer.hubDown': 'hub stopped',

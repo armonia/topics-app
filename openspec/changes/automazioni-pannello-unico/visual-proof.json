@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Automations/AutomationItemRow.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationsView.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/JobForm.tsx",
+    "widths": {
+      "375": "new-375.jpg",
+      "768": "new-768.jpg",
+      "1440": "new-1440.jpg",
+      "3440": "new-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/WorkflowFields.tsx",
+    "widths": {
+      "375": "new-375.jpg",
+      "768": "new-768.jpg",
+      "1440": "new-1440.jpg",
+      "3440": "new-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/JobPanel.tsx",
+    "widths": {
+      "375": "detail-375.jpg",
+      "768": "detail-768.jpg",
+      "1440": "detail-1440.jpg",
+      "3440": "detail-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/JobSteps.tsx",
+    "widths": {
+      "375": "detail-375.jpg",
+      "768": "detail-768.jpg",
+      "1440": "detail-1440.jpg",
+      "3440": "detail-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "widths": {
+      "375": "board-375.jpg",
+      "768": "board-768.jpg",
+      "1440": "board-1440.jpg",
+      "3440": "board-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]
