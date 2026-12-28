@@ -13,6 +13,7 @@ use axum::Router;
 use serde_json::Value;
 use topics_server_core::{Ctx, Reply, Role, Slice};
 
+use crate::links::for_request;
 use crate::{Env, Request, Routes};
 
 /// The largest body Bun takes, its default.
@@ -29,6 +30,8 @@ const CLAIMED: &[(MethodFilter, &str)] = &[
     (GET, "/api/providers/endpoints"),
     (GET, "/api/agent-channels"),
     (GET, "/api/agent-channels/card/{id}"),
+    (GET, "/api/agent-channels/column"),
+    (GET, "/api/agent-channels/conversation"),
     (GET, "/api/agent-channels/messages"),
     (GET, "/api/agent-channels/places"),
     (GET, "/api/agent-channels/activity"),
@@ -74,6 +77,13 @@ async fn answer(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
         }
     };
     let asked = parts.uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
+    let links = match for_request(&ctx, parts.uri.path()).await {
+        Ok(links) => links,
+        Err(error) => {
+            eprintln!("[agent-channels] {error}");
+            return Reply::error(500, "Internal Server Error");
+        }
+    };
     let guest = ctx.caller.role == Some(Role::Guest);
     let answered = {
         let body = body.clone();
@@ -89,6 +99,7 @@ async fn answer(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
                 guest,
                 user_agent: said(header::USER_AGENT),
                 body: &body,
+                links: &links,
             })
         })
         .await
