@@ -1,6 +1,8 @@
 //! A cut must not lose what the person wrote, and a row the machine wrote must
 //! not pass for theirs. The case of 2026-12-27: of the three "last messages of
 //! the person" quoted after a cut, two were a sub-agent's notice and a resume.
+//!
+//! @covers CHAT-COMPACT-08
 
 #[path = "support/session_fakes.rs"]
 mod fakes;
