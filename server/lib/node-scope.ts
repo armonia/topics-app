@@ -24,6 +24,7 @@
  *    GET /api/system/machine-security.
  *  - `routes/machine-readout.ts`: GET /api/system/machine-readout.
  *  - `routes/machines-overview.ts`: GET /api/system/machine-metrics.
+ *  - `services/disk-map-peers.ts`: GET /api/disk-space/map.
  *  - `services/node-client.ts` again, for the worktrees of the node (`routes/nodes-worktrees.ts`):
  *    `worktreeSummary` (GET /api/nodes/worktrees), `putWorktreePolicy`
  *    (PUT /api/nodes/worktree-policy), `worktreeGc` (POST /api/nodes/worktrees/gc).
@@ -48,6 +49,7 @@ const EXACT = new Set([
   "GET /api/system/machine-metrics",
   "GET /api/system/machine-security",
   "GET /api/system/machine-readout",
+  "GET /api/disk-space/map",
   "GET /api/nodes/worktrees",
   "PUT /api/nodes/worktree-policy",
   "POST /api/nodes/worktrees/gc",

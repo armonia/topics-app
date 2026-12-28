@@ -148,6 +148,8 @@ import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
 import { useNewTabLauncher } from './useNewTabLauncher';
 import { holdArrivals } from '../state/tabArrivals';
 import { appToast } from '../state/appToast';
+import { isInProject } from '../state/projectRoots';
+import { listProjectRows } from '../lib/projectFamilyApi';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -2809,7 +2811,14 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
 
   const handleArchiveProject = useCallback(async (projectPath: string, archive: boolean) => {
     const success = await archiveProject(projectPath, archive);
-    if (success && archive) {
+    if (!success) {
+      appToast.error(tr(archive ? 'sidebar.archiveProjectFailed' : 'sidebar.restoreProjectFailed'));
+      return false;
+    }
+    if (archive) {
+      // A closed project tab keeps a closed row: archived, that row goes too.
+      const paneId = createPaneId('project', projectPath);
+      for (const record of closedTabs) if (record.pane.id === paneId) removeClosedTab(record.id);
       handleCloseProject(projectPath);
       // Prune the project's per-path persistence keys — nothing else ever
       // removes them, so archived projects' layout/tab records accumulate
@@ -2817,9 +2826,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // which matches the 2-state model (closed ⟺ archived).
       // The page memory of its session-only panes goes with them.
       forgetProjectPersistence(projectPath);
+    } else if (!Object.values(topicsRef.current).some((t) => isInProject(t.projectPath, projectPath))) {
+      // With no chat, nothing would draw the restored project: its tab does.
+      // A folder of projects is drawn by its members, so it needs none.
+      const rows = await listProjectRows().catch(() => []);
+      const own = rows.find((r) => r.path === projectPath);
+      if (own && !rows.some((r) => r.parentId === own.id)) handleProjectClick(projectPath);
     }
-    return success;
-  }, [archiveProject, handleCloseProject]);
+    return true;
+  }, [archiveProject, handleCloseProject, handleProjectClick, closedTabs, removeClosedTab, topicsRef, tr]);
 
   const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic) => {
     e.preventDefault();

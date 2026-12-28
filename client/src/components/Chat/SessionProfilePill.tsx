@@ -65,6 +65,8 @@ interface Props {
   /** The topic's model when no runtime is pinned (what `/model` writes): the
    *  server judges the route on it, so the pill and the band do too. */
   pinnedModel?: string | null;
+  /** The model Automatic moved this chat up to (MSEL-15). */
+  autoModel?: string | null;
   onChange: (override: ProviderModelOverride | null) => void;
   /** «Automatico» within one engine (an engine that lists no model, revision
    *  §3.7): the chat's provider, with no model of its own. */
@@ -123,7 +125,7 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 }
 
 export function SessionProfilePill({
-  override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
+  override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
   openRef, openProvidersRef, paneFocused = false, returnFocus, align, tall,
 }: Props) {
@@ -275,10 +277,15 @@ export function SessionProfilePill({
   );
   const routingEnabled = effectiveTopicsRouting(topicsRouting, null, 'chat');
   const automaticWho = appDefaultLabel ?? '';
+  // Moved up by Automatic: the chat runs that model while nothing was chosen by
+  // hand and the turn still goes through the Topics engine (MSEL-15).
+  const climbed = !override && !pinnedModel && autoModel && (chatProvider === 'topics' || route.via === 'topics') ? autoModel : null;
   // The model's name alone: who runs it and the route live in the panel.
-  const modelName = inUse?.model
-    ? modelTriggerText(inUse, { snapshot, tr, surface: 'chat' }).label
+  const shownModel = climbed ? { provider: chatProvider ?? 'topics', model: climbed } : inUse;
+  const shownName = shownModel?.model
+    ? modelTriggerText(shownModel, { snapshot, tr, surface: 'chat' }).label
     : tr('ai.selector.chipNone');
+  const modelName = climbed ? tr('ai.selector.auto.running', { model: shownName }) : shownName;
   const failed = loadState === 'failed' || loadState === 'broken';
   const pillTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
@@ -477,7 +484,7 @@ export function SessionProfilePill({
         scope="chat"
         variant="compact"
         value={value}
-        inUse={inUse}
+        inUse={climbed ? shownModel : inUse}
         routingTarget={routingTarget}
         sectionTestId="session-profile-section-model"
         hideRoutingBand

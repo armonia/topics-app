@@ -190,6 +190,11 @@ const EMPTY_FAMILIES: BoardFamilyLink[] = [];
 const getFamilies = (): BoardFamilyLink[] => families;
 const getNoFamilies = (): BoardFamilyLink[] => EMPTY_FAMILIES;
 
+/** The projects drawn inside the folder of this board id (not its other checkouts). */
+export function folderMemberCount(boardId: string): number {
+  return families.filter((l) => l.parentProjectId === boardId && l.mode === 'accorpa' && l.linkedCheckout === false).length;
+}
+
 /** The family links, reactive. Empty until the index answers, and when nobody has a parent. */
 export function useBoardFamilies(enabled = true): BoardFamilyLink[] {
   return useSyncExternalStore(enabled ? subscribeBoardProjects : noopSubscribe, enabled ? getFamilies : getNoFamilies, getNoFamilies);

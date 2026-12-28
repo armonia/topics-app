@@ -323,6 +323,9 @@ export function createAppContext(baseDir: string): AppContext {
     if (row.permission_policy) topic.permissionPolicy = row.permission_policy;
     if (row.provider) topic.provider = row.provider;
     if (row.model) topic.model = row.model;
+    // The model Automatic moved this chat up to (MSEL-15). Written only by
+    // `lib/auto-model.ts`: the upsert leaves the column alone.
+    if (row.auto_model) topic.autoModel = row.auto_model;
     // topics_routing (AICTRL-01, migration 20260922180000). NULL omitted:
     // the reader falls back to the legacy topics:<model> prefix.
     if (row.topics_routing !== undefined && row.topics_routing !== null) topic.topicsRouting = !!row.topics_routing;
