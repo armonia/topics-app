@@ -333,11 +333,16 @@ nuovo nella stessa richiesta, senza che serva riavviare l'applicazione.
 
 ### Requirement: USERMENU-01 — Il menu utente è corto, e le preferenze stanno nelle Impostazioni
 
-Il menu utente SHALL tenere solo ciò che si usa ogni giorno: l'account col suo
-Piano, le persone, i Dispositivi con le Macchine, una riga per ogni pagina
-delle Impostazioni (SETPAGE-08), Pannelli e Sistema. NON SHALL avere i livelli
-«Aspetto», «Notifiche» e «Vista», né le righe della prima configurazione e del
-supporto: quelle stanno in fondo alla pagina «Aspetto». I moduli che non sono
+Il menu utente SHALL tenere solo ciò che si usa ogni giorno, sotto il blocco
+dell'account: Consumi, Amici, Gruppi; UNA riga «Impostazioni» (SETPAGE-08) e i
+Terminali vivi; Attività, Dispositivi con le Macchine e la versione. Otto righe
+al massimo; nove dove c'è l'usage hub, che aggiunge «Account e quote», perché il
+limite del giorno si guarda ogni giorno. NON SHALL avere i livelli «Aspetto»,
+«Notifiche» e «Vista», il Piano, gli Strumenti degli agenti, la porta del
+Sistema, i comandi sui pannelli (che restano righe del campo), né la prima
+configurazione e il supporto. Il Piano, gli Strumenti degli agenti, il Sistema
+e lo Spazio su disco SHALL stare nella pagina «Modelli e account»; prima
+configurazione e supporto in fondo alla pagina «Aspetto». I moduli che non sono
 l'account (Provider e chiavi, Strumenti MCP, Calendario) vivono dove si usano
 (SETHOME-01).
 
@@ -347,13 +352,13 @@ cambio, senza «Salva».
 
 #### Scenario: cambiare tema partendo dal menu
 - **GIVEN** il tema `system`
-- **WHEN** apro il menu utente, la riga «Aspetto», e scelgo «Scuro»
+- **WHEN** apro il menu utente, la riga «Impostazioni», e scelgo «Scuro»
 - **THEN** la pagina ha la classe `dark`
 - **AND** `GET /api/ui-state/theme` rilegge `dark`
 
 #### Scenario: il menu corto
-- **WHEN** apro il menu utente
-- **THEN** non ci sono le righe dei livelli Aspetto, Notifiche e Vista, né la prima configurazione e il supporto
+- **WHEN** apro il menu utente senza usage hub
+- **THEN** le righe sono, in ordine: Consumi, Amici, Gruppi, Impostazioni, Terminali vivi, Attività, Dispositivi, Versione, e nessun'altra
 
 ### Requirement: USERMENU-02 — La pagina «Colonna» dice lo stato che c'è, non quello che verrà
 
@@ -511,16 +516,12 @@ ha due.
 La casa di Aspetto, Colonna e tab, Notifiche e Agenti SHALL essere la tab
 Impostazioni (SETPAGE-01; emendamento del 23/12, che supera il divieto del 03/10:
 quel divieto toglieva una finestra senza indirizzi né ricerca, la tab ha
-entrambi). I livelli del menu utente che mostrano le stesse preferenze restano
-una via breve, SHALL scrivere con gli stessi comandi della pagina e se ne
-vanno col riordino del menu. Le
-preferenze di tutti i giorni (Aspetto, Notifiche, Vista) e i due moduli che
-SONO l'account e le sue macchine (Piano, sotto l'account; Macchine, dentro
-Dispositivi: aggiungere un nodo, MACHINE-02, e le richieste da altri computer)
-SHALL essere livelli del menu utente: i moduli larghi quanto un pannello (420 px,
-`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il corpo che scorre sotto
-l'altezza massima del menu; sul telefono prendono il posto delle righe del
-foglio, a tutta larghezza (`MENU-02`).
+entrambi). Il Piano è un modulo della pagina «Modelli e account», e le Macchine
+stanno dentro Dispositivi, nel menu utente (aggiungere un nodo, MACHINE-02, e le
+richieste da altri computer): i moduli larghi quanto un pannello (420 px,
+`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il
+corpo che scorre sotto l'altezza massima; sul telefono a tutta larghezza
+(`MENU-02`).
 Provider e chiavi, Strumenti MCP e Calendario SHALL vivere dove si usano
 (SETHOME-01).
 
@@ -545,7 +546,7 @@ da Sistema, Prestazioni).
 - **WHEN** premo ⌘,
 - **THEN** è aperto il menu utente con il fuoco sulla riga dell'account
 - **AND** non esiste nessun elemento `settings-panel` né `topics-menu-settings`
-- **AND** il menu ha la riga Piano e non le righe Provider AI, Strumenti, Calendario, Nodi
+- **AND** il menu non ha le righe Piano, Provider AI, Strumenti, Calendario, Nodi
 
 #### Scenario: ⌘, col menu aperto
 - **GIVEN** il livello Piano aperto e un gettone scritto a metà
@@ -582,13 +583,13 @@ giù, Home ed End. Nei livelli di preferenze il segmento SHALL essere un
 `radiogroup` (frecce sinistra e destra cambiano e applicano), il passo uno
 `spinbutton`, l'interruttore `role="switch"`.
 
-Sotto 768 px i livelli del menu utente (Piano, Dispositivi, Nodi, Provider AI,
+Sotto 768 px i livelli (Piano dalla sua pagina; Dispositivi, Nodi, Provider AI,
 Strumenti, Calendario) SHALL essere nel menu del
 titolo, aperti dentro il foglio a tutta larghezza con «‹ Titolo» in cima
 (`MENU-02`), con bersagli di almeno 44 px.
 
 #### Scenario: tutto da tastiera
-- **WHEN** apro il menu dalla card, scendo con le frecce fino alla riga «Aspetto» e premo Invio
+- **WHEN** apro il menu dalla card, scendo con le frecce fino alla riga «Impostazioni» e premo Invio
 - **THEN** è aperta la pagina Aspetto
 - **AND** sulla scelta del tema, freccia destra cambia il tema
 
@@ -632,7 +633,7 @@ sia sul telefono.
 Ogni riga che apre un modulo SHALL dire in coda come sta adesso, breve e in
 cifre tabellari, come la coda di Vista, lì dove la riga sta:
 
-- Piano, sotto l'account nel menu utente: il piano di Topics da
+- Piano, nella pagina «Modelli e account»: il piano di Topics da
   `/api/license`, «Gratuito» o «Team · N posti»; quando la scadenza è entro
   trenta giorni (`scadenzaVicina`) l'avviso SHALL venire PRIMA («Scade tra
   N g · Team · 5 posti», «Scaduto · …»), nel tono di avviso, perché la coda si
@@ -666,7 +667,7 @@ lingue.
 
 #### Scenario: il piano senza aprire niente
 - **GIVEN** il piano gratuito
-- **WHEN** apro il menu utente
+- **WHEN** apro la pagina «Modelli e account»
 - **THEN** la riga Piano dice «Gratuito» senza aprire il suo livello
 
 #### Scenario: il piano Claude
@@ -714,7 +715,7 @@ col proprio nome:
   fissata di una pagina di calendario, che apre il pannello ancorato alla
   tessera; chi non ha fissato un calendario non vede niente nella colonna, e lo
   trova dalla palette;
-- Piano: sotto l'account, nel menu utente;
+- Piano: nella pagina «Modelli e account»;
 - Macchine: dentro il livello Dispositivi, col badge delle richieste sulla riga
   Dispositivi;
 - la palette SHALL avere i comandi «Provider e chiavi», «Strumenti MCP»,
@@ -783,9 +784,9 @@ fuoco SHALL tornare all'ancora.
 - **THEN** il pannello è accanto alla tessera e dice che un indirizzo è salvato
 - **AND** riaprendo il menu della tessera la riga dice «Collegato»
 
-#### Scenario: il piano sotto l'account
-- **WHEN** apro il menu utente
-- **THEN** la riga Piano è subito sotto l'account e dice «Gratuito»
+#### Scenario: il piano nella sua pagina
+- **WHEN** apro la pagina «Modelli e account»
+- **THEN** la riga Piano dice «Gratuito»
 - **WHEN** apro il livello, scrivo un gettone e premo «Installa»
 - **THEN** il gettone parte al server
 
@@ -802,7 +803,7 @@ fuoco SHALL tornare all'ancora.
 - **GIVEN** nessuna chat aperta
 - **WHEN** cerco «Provider e chiavi» nella palette e lo scelgo
 - **THEN** il pannello si apre come foglio al centro della finestra
-- **AND** «Strumenti MCP» e «Calendario» aprono i loro pannelli, «Piano», «Macchine», «Aspetto» e «Notifiche» i loro livelli del menu utente
+- **AND** «Strumenti MCP» e «Calendario» aprono i loro pannelli, «Piano», «Aspetto» e «Notifiche» le loro pagine, «Macchine» il suo livello del menu utente
 - **AND** «Impostazioni» apre la pagina delle impostazioni
 
 #### Scenario: la palette con una chat aperta
