@@ -14,6 +14,7 @@ use crate::close_state::tail::is_person_row;
 use crate::turn::shared_message_blob::decode_col;
 
 const MAX_CARDS: usize = 40;
+const MAX_COMMENT: usize = 300;
 /// Past this many answers that could not be read, the chat is archived as before: an archive can be undone.
 const MAX_UNREAD: u32 = 3;
 const MAX_LINE: usize = 600;
@@ -71,25 +72,41 @@ fn person_words(rows: &[Said]) -> Vec<String> {
         .collect()
 }
 
-fn cards_of(db: &Connection, sources: &[String], except: &str) -> rusqlite::Result<String> {
-    if sources.is_empty() {
-        return Ok(String::new());
-    }
+/// The cards that may cover a request of this chat: born from one of its
+/// messages, born from the chat itself (`session:<key>`), or commented by its
+/// agent, whose last comment says why.
+fn cards_of(db: &Connection, session_key: &str, message_ids: &[&str], except: &str) -> rusqlite::Result<String> {
+    let born: Vec<String> = std::iter::once(format!("session:{session_key}")).chain(message_ids.iter().map(|id| format!("message:{id}"))).collect();
     let sql = format!(
-        "SELECT id, text, status FROM tasks WHERE created_source IN (SELECT value FROM json_each(?1)) AND id <> ?2 AND archived = 0 LIMIT {MAX_CARDS}"
+        "WITH said AS (SELECT c.task_id, c.content, max(c.rowid) FROM task_comments c JOIN topics t ON c.author = 'agent:' || t.id
+                        WHERE t.session_key = ?1 AND c.kind = 'comment' GROUP BY c.task_id)
+         SELECT k.id, k.text, k.status, said.content FROM tasks k LEFT JOIN said ON said.task_id = k.id
+          WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL) AND k.id <> ?3 AND k.archived = 0
+          ORDER BY k.rowid DESC LIMIT {MAX_CARDS}"
     );
-    let ids = serde_json::to_string(sources).unwrap_or_default();
+    let born = serde_json::to_string(&born).unwrap_or_default();
     let mut query = db.prepare(&sql)?;
     let rows: Vec<String> = query
-        .query_map(params![ids, except], |r| {
-            Ok(format!("{} [{}] {}", r.get::<_, String>(0)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get::<_, Option<String>>(1)?.unwrap_or_default()))
+        .query_map(params![session_key, born, except], |r| {
+            let text = |at: usize| r.get::<_, Option<String>>(at).map(Option::unwrap_or_default);
+            let comment = text(3)?.split_whitespace().collect::<Vec<_>>().join(" ");
+            let wrote = if comment.is_empty() { String::new() } else { format!(" | this chat wrote there: {}", squeeze_with(&comment, MAX_COMMENT, LINE_CUT)) };
+            Ok(format!("{} [{}] {}{wrote}", text(0)?, text(2)?, text(1)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows.join("\n"))
 }
 
-/// The sources of a card born from a message, or `None` when it was not (or the message is gone).
-pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<Option<RequestSources>> {
+struct Origin {
+    id: String,
+    session_key: String,
+    position: Option<f64>,
+    /// The message as the person wrote it, dated.
+    requests: String,
+}
+
+/// The message a card was born from, or `None` when it was not (or the message is gone).
+fn card_origin(db: &Connection, task_id: &str) -> rusqlite::Result<Option<Origin>> {
     let source: Option<Option<String>> = db.query_row("SELECT created_source FROM tasks WHERE id = ?", [task_id], |r| r.get(0)).optional()?;
     let source = source.flatten().unwrap_or_default();
     let id = js_trim(source.strip_prefix("message:").unwrap_or(""));
@@ -102,10 +119,21 @@ pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<
         })
         .optional()?;
     let Some((session_key, position, requests, at)) = origin.filter(|(_, _, text, _)| !text.is_empty()) else { return Ok(None) };
+    Ok(Some(Origin { id: id.to_string(), session_key: session_key.unwrap_or_default(), position, requests: format!("{}{requests}", dated(at.as_deref())) }))
+}
+
+/// The words of the message a card was born from, empty when there is none.
+pub fn card_origin_words(db: &Connection, task_id: &str) -> rusqlite::Result<String> {
+    Ok(card_origin(db, task_id)?.map(|o| o.requests).unwrap_or_default())
+}
+
+/// The sources of a card born from a message, or `None` when `card_origin` finds none.
+pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<Option<RequestSources>> {
+    let Some(Origin { id, session_key, position, requests }) = card_origin(db, task_id)? else { return Ok(None) };
     let sql = format!("SELECT id, role, content, {MARKS}, timestamp FROM messages WHERE session_key = ? AND role = 'user' AND sort_order > ? ORDER BY sort_order");
     let later: Vec<Said> = db.prepare(&sql)?.query_map(params![session_key, position], said)?.collect::<rusqlite::Result<_>>()?;
-    let other_cards = cards_of(db, &[format!("message:{id}")], task_id)?;
-    Ok(Some(RequestSources { requests: format!("{}{requests}", dated(at.as_deref())), other_cards, later: person_words(&later).join("\n\n") }))
+    let other_cards = cards_of(db, &session_key, &[&id], task_id)?;
+    Ok(Some(RequestSources { requests, other_cards, later: person_words(&later).join("\n\n") }))
 }
 
 fn parsed(row: &Row, at: usize) -> rusqlite::Result<Vec<Value>> {
@@ -132,7 +160,7 @@ fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
         .collect()
 }
 
-/// A whole chat: what the person asked and the cards born from it, and what was
+/// A whole chat: what the person asked and the cards that may cover it, and what was
 /// answered. `None` when nobody asked anything.
 pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Option<(RequestSources, String)>> {
     let sql = format!(
@@ -167,8 +195,8 @@ pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Res
         return Ok(None);
     }
     let (requests, delivered) = fit_exchanges(&exchanges);
-    let ids: Vec<String> = rows.iter().filter(|(r, _)| r.role == "user").map(|(r, _)| format!("message:{}", r.id)).collect();
-    let sources = RequestSources { requests, other_cards: cards_of(db, &ids, "")?, later: String::new() };
+    let ids: Vec<&str> = rows.iter().filter(|(r, _)| r.role == "user").map(|(r, _)| r.id.as_str()).collect();
+    let sources = RequestSources { requests, other_cards: cards_of(db, session_key, &ids, "")?, later: String::new() };
     Ok(Some((sources, delivered)))
 }
 
@@ -257,7 +285,10 @@ mod tests {
         let db = Connection::open_in_memory().expect("db");
         db.execute_batch(
             "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT);
-             CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0);",
+             CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0);
+             CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT);
+             CREATE TABLE topics (id TEXT, session_key TEXT);
+             INSERT INTO topics VALUES ('t1', 's');",
         )
         .expect("schema");
         say(&db, "m1", "user", ASK, None);
@@ -294,6 +325,19 @@ mod tests {
         assert_eq!(origin.other_cards, "c2 [todo] dark mode");
         assert_eq!(origin.later, "forget the banner, keep it");
         assert!(card_request_sources(&db, "c3").expect("read").is_none());
+    }
+
+    #[test]
+    fn a_card_born_from_the_chat_or_commented_by_it_covers_too() {
+        let db = world();
+        db.execute_batch(
+            "INSERT INTO tasks VALUES ('c1', 'the banner', 'done', 'session:s', 0), ('c2', 'search', 'todo', NULL, 0), ('c3', 'else', 'todo', 'session:x', 0);
+             INSERT INTO task_comments VALUES ('c2', 'agent:t1', 'first', 'comment'), ('c2', 'agent:t1', 'also  faster\nsearch', 'comment'),
+               ('c3', 'agent:t9', 'another chat', 'comment'), ('c3', 'agent:t1', 'todo to review', 'status');",
+        )
+        .expect("cards");
+        let (sources, _) = chat_request_sources(&db, "s").expect("read").expect("sources");
+        assert_eq!(sources.other_cards, "c2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner");
     }
 
     #[test]

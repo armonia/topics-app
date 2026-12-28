@@ -6,7 +6,7 @@ use topics_server_core::js::iso_time;
 use topics_server_core::rusqlite::{self, params, Connection};
 use topics_server_shared::shared::request_audit::origin_words;
 
-use super::request_audit::card_request_sources;
+use super::request_audit::card_origin_words;
 use super::util::js_trim;
 use crate::close_state::tail::is_person_row;
 use crate::turn::shared_message_blob::decode_col;
@@ -68,7 +68,7 @@ pub fn with_person_asks(db: &Connection, parent_key: &str, prompt: &str, now: i6
         return Ok(prompt.to_string());
     }
     let origin = match task_id {
-        Some(id) => card_request_sources(db, id)?.map(|s| origin_words(&s.requests)).unwrap_or_default(),
+        Some(id) => origin_words(&card_origin_words(db, id)?),
         None => String::new(),
     };
     let sql = "SELECT content, timestamp, client_message_id, CASE WHEN typeof(blocks) = 'text' THEN blocks END FROM messages

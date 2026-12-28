@@ -18,6 +18,9 @@ function world() {
   const db = new Database(":memory:");
   db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+  db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
+  db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
+  db.run("INSERT INTO topics VALUES ('t1', 's')");
   let order = 0;
   const say = (id: string, role: string, content: string, blocks: unknown[] | null = null) =>
     db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
@@ -45,6 +48,18 @@ describe("the card review reads the original message", () => {
     const { db } = world();
     db.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', NULL, 0)");
     expect(cardRequestSources(db, "c1")).toBeNull();
+  });
+});
+
+describe("the cards that may cover a request", () => {
+  test("born from the chat or commented by it, and no other", async () => {
+    const { db } = world();
+    db.run("INSERT INTO tasks VALUES ('c1', 'the banner', 'done', 'session:s', 0), ('c2', 'search', 'todo', NULL, 0), ('c3', 'else', 'todo', 'session:x', 0)");
+    db.run("INSERT INTO task_comments VALUES ('c2', 'agent:t1', 'first', 'comment'), ('c2', 'agent:t1', 'also  faster\nsearch', 'comment'), ('c3', 'agent:t9', 'another chat', 'comment'), ('c3', 'agent:t1', 'todo to review', 'status')");
+    let seen = "";
+    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "" }; } });
+    await held(["s"]);
+    expect(seen).toContain("<<<OTHER-CARDS-n1\nc2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner\nOTHER-CARDS-n1>>>");
   });
 });
 

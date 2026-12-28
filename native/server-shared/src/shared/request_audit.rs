@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub struct RequestSources {
     /// What the person asked, oldest first.
     pub requests: String,
-    /// The other cards born from those messages: who covers what.
+    /// The other cards born from that chat or commented by it: who covers what.
     #[serde(rename = "otherCards")]
     pub other_cards: String,
     /// What the person wrote afterwards: a newer decision replaces an older request.
@@ -24,9 +24,11 @@ const MAX_DELIVERED: usize = 32_000;
 const MIN_COMMAND: usize = 80;
 
 /// The statuses every request gets. Both callers judge with the same words.
-pub const REQUEST_RULES: [&str; 5] = [
+pub const REQUEST_RULES: [&str; 7] = [
     r#"Requests (MESSAGE): list EVERY explicit request the person made, one line each: "done (proof)", "covered by <card id>" (a card in OTHER-CARDS asks for it), "superseded by <the person's newer words>" (LATER or a later message decides otherwise; quote it) or "missing"."#,
     r#"A request is a thing the person wants done, changed or answered, and each separate thing is its own request. How to do it (constraints, style, tools, what not to touch), background, and the details or examples of a request are not requests: they get no line of their own and never make one missing."#,
+    r#"A constraint or a condition put on a request ("without X", "only if Y", "keep W as it is", "do not touch Z") is never a line of the list, not even when it was not respected."#,
+    r#"A request the agent really tried and that someone else refused (a permission, a service, a person) is "done (tried, refused: the refusal)" when the agent told the person, even though the result they wanted did not happen: what was asked was the action. Never tried, or only the agent saying it cannot be done, is "missing"."#,
     r#"Dates in [brackets] are when the person wrote: count "today", "yesterday" or "the last N days" in a request from that date, never from now."#,
     r#"Only "missing" blocks. A request covered or superseded never does. An agent saying it is done is not a proof on its own; a question or a request to explain is done when the agent's words answer it."#,
     r#"For each missing request quote the person's own words, so that a card for it is already written. Never create the card."#,
