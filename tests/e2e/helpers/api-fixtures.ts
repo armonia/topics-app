@@ -988,3 +988,23 @@ export async function cleanupAll(
 export async function holdDispatchReconcile(request: APIRequestContext, ms: number): Promise<void> {
   await request.post(`${BASE}/api/test/dispatch-hold`, { data: { ms }, ignoreHTTPSErrors: true });
 }
+
+/**
+ * Wait for the server to have a return in full: no window holds a tab of a
+ * project any more, and the project's saved layout lists `chatIds`. Past this,
+ * the debounced saves and their echoes have nothing left to move.
+ */
+export async function expectProjectTookBack(request: APIRequestContext, projectPath: string, chatIds: string[]): Promise<void> {
+  const read = async <T>(key: string): Promise<T | undefined> => {
+    const res = await request.get(`${BASE}/api/ui-state/${key}`, { ignoreHTTPSErrors: true });
+    return res.ok() ? ((await res.json()) as { value?: T }).value : undefined;
+  };
+  await expect.poll(async () => {
+    const store = await read<{ panes?: Record<string, { stableKey?: string }> }>("pane-store-v2");
+    const saved = await read<{ openChatTopicIds?: string[] }>(projectPanesKey(appProjectPath(projectPath)));
+    return {
+      held: Object.values(store?.panes ?? {}).filter((p) => p.stableKey?.startsWith("project-tab:")).length,
+      missing: chatIds.filter((id) => !saved?.openChatTopicIds?.includes(id)),
+    };
+  }, { timeout: 15_000 }).toEqual({ held: 0, missing: [] });
+}

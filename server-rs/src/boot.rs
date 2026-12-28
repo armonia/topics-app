@@ -50,6 +50,9 @@ const STEP_LIMIT: Duration = Duration::from_secs(5);
 pub fn prepare_environment() {
     // The old gateway token is good for nothing: no child inherits it.
     std::env::remove_var("GATEWAY_TOKEN");
+    // Started by a chat's command (a restart), this server is not that chat's
+    // process, and what it starts later must not be either (`chat_procs`).
+    std::env::remove_var("TOPICS_PROC_CALL");
     let env = process_env();
     if env.get("TOPICS_ALLOW_WORKTREE_PROD").is_some_and(|v| !v.is_empty()) {
         return;

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
+use topics_server_core::outbound_confirm::expire_google_confirm;
 use topics_server_core::rusqlite::types::Value as SqlValue;
 
 use super::row::{self, text, truthy};
@@ -222,6 +223,11 @@ fn close_tool_calls(
             "waiting_for_input" | "awaiting_permission" => {
                 if tc.get("id").and_then(Value::as_str).is_some_and(|id| keep.contains(id)) {
                     return Fix::Untouched;
+                }
+                // A Google confirmation dies with its turn: nothing can execute a late yes.
+                if expire_google_confirm(tc, ended_at) {
+                    ports.release_human_hold(session_key, "the turn holding the confirmation has ended");
+                    return Fix::Ended;
                 }
                 let permission = status == "awaiting_permission";
                 if !permission && !opts.cancel_questions {

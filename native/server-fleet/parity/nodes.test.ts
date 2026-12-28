@@ -370,6 +370,7 @@ test("hanging tool rows and the park plan", async () => {
     { status: "awaiting_permission" }, { status: "waiting_for_input" }, { status: "waiting_for_input", askerGone: true }, { status: "success" },
     { status: "running", name: "mcp__x__ask_user_question", userResponse: { kind: "questions", answers: { a: 1 } } },
     { status: "running", name: "ask_user_question", userResponse: { kind: "questions", answers: null } },
+    { status: "waiting_for_input", name: "mcp__topics__google_call" }, { status: "waiting_for_input", name: "google_call", askerGone: true, endedAt: 3 },
   ];
   for (const alive of [false, true]) {
     const bunTools = structuredClone(tools);

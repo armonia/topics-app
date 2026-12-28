@@ -187,7 +187,7 @@ pub fn merge_queue_hold(ports: &dyn QueueReturn, pr: &PullRequestRead, repo_path
         return Some(waiting(format!("PR #{number} uscita dalla merge queue ({why}) sullo stesso commit del ramo: niente riallineamento, push né riarmo da parte della board"))); // allow-italian: board comment
     }
     Some(ports.queue_ejection(json!({
-        "repoPath": repo_path, "number": number, "head": head, "ejectedAt": ejected.at,
+        "repoPath": repo_path, "branch": branch, "number": number, "head": head, "ejectedAt": ejected.at,
         "earlierRed": ejected.earlier_failed_checks > 0, "retry": rearm.is_some(),
     })))
     .filter(|v| !v.is_null())

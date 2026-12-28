@@ -37,7 +37,8 @@ export function resolveBashTimeoutMs(requested: unknown, fallbackMs: number): nu
 export const BASH_DESCRIPTION =
   "Run a shell command in the workspace. Use it for git, builds, tests, and any tool the machine already has. Output is captured (stdout+stderr) and truncated if huge. Non-interactive only: a command that waits for input will hit the timeout. "
   + `The command is killed after "timeout" milliseconds: ${DEFAULT_BASH_TIMEOUT_MS} by default, at most ${MAX_BASH_TIMEOUT_MS}. `
-  + "For anything longer, start it with run_command and follow it with wait_for_process: it is capped too (10 minutes by default, a service holding a port excepted), so shorten the work or schedule it if that is not enough.";
+  + "For anything longer, start it with run_command and follow it with wait_for_process: it is capped too (10 minutes by default, a service holding a port excepted), so shorten the work or schedule it if that is not enough."
+  + " A process left running is stopped when this chat is archived: start a service meant to stay with TOPICS_KEEP=1.";
 
 /** The `timeout` field of the `bash` input schema. */
 export const BASH_TIMEOUT_PROPERTY = {

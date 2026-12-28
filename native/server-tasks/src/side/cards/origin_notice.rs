@@ -1,7 +1,7 @@
 //! `server/services/card-origin-notice.ts`: one line in the chat a card came
 //! from, with the link to it.
 
-use serde_json::{json, Value};
+use serde_json::json;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 
 use super::text;
@@ -37,17 +37,18 @@ fn last_row(db: &Connection, session_key: &str) -> topics_server_core::rusqlite:
 /// The text written, or `None` when the chat could not be written to.
 pub fn confirm_card_origin(db: &Connection, ports: &dyn CardPorts, input: &CardOriginInput) -> Option<String> {
     let content = card_origin_text(&input.task_id, &input.title);
+    let blocks = json!([{ "kind": "card-born", "taskId": input.task_id, "title": input.title }]);
     let id = ports.uuid();
     let (max, parent) = last_row(db, &input.session_key).ok()?;
     ports
         .insert_chat_message(json!({
-            "id": id, "session_key": input.session_key, "role": "assistant", "content": content, "blocks": Value::Null,
+            "id": id, "session_key": input.session_key, "role": "assistant", "content": content, "blocks": blocks.to_string(),
             "partial": 0, "timestamp": ports.now(), "sort_order": max.saturating_add(1), "parent_id": parent, "branch_index": 0,
         }))
         .ok()?;
     ports.broadcast(json!({
         "type": "message:new", "topicId": input.topic_id, "sessionKey": input.session_key, "role": "assistant",
-        "messageId": id, "content": content, "preview": text::head(&content, 100),
+        "messageId": id, "content": content, "preview": text::head(&content, 100), "blocks": blocks,
     }));
     let title = if input.title.is_empty() { "Task" } else { &input.title };
     ports.record_activity(json!({

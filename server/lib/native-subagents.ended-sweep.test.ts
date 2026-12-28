@@ -31,6 +31,7 @@ afterEach(() => {
   configureNativeSubagents(null);
   _resetNativeSubagents();
   getDatabase().run("DELETE FROM subagents");
+  getDatabase().run("DELETE FROM ui_state");
 });
 
 const HOUR = 60 * 60_000;
@@ -38,6 +39,10 @@ const NOW = Date.parse("2026-12-10T12:00:00.000Z");
 
 function topic(sessionKey: string, archived = false): Topic {
   return { id: sessionKey.slice(6), name: "test chat", sessionKey, archived } as Topic;
+}
+
+function saveLayout(key: string, value: unknown) {
+  getDatabase().run("INSERT OR REPLACE INTO ui_state (key, value) VALUES (?, ?)", [key, JSON.stringify(value)]);
 }
 
 /** A native child of `parent`, ended `hoursAgo` hours before NOW in `state`. */
@@ -125,5 +130,21 @@ describe("ended sub-agents leave the sidebar (SUBAGENT-32)", () => {
     const archived = wire([topic("topic:parent"), topic("topic:stale-cut")]);
     expect(archiveEndedChildChats(NOW)).toBe(1);
     expect(archived).toEqual(["topic:stale-cut"]);
+  });
+
+  test.each([
+    ["the app's pane store", "pane-store-v2", (id: string) => ({ panes: { [id]: { id, type: "chat", topicId: id } } })],
+    ["a project window", "topics-project-panes-abc", (id: string) => ({ nonChatPanes: [], openChatTopicIds: [id] })],
+  ])("a chat with a tab open in %s stays, and leaves once the tab is closed", (_where, key, layout) => {
+    endedChild("watched", "topic:gone", "retired", 30);
+    const archived = wire([topic("topic:gone", true), topic("topic:watched")]);
+    saveLayout(key, layout("watched"));
+
+    expect(archiveEndedChildChats(NOW)).toBe(0);
+    expect(archived).toEqual([]);
+
+    saveLayout(key, { panes: {}, openChatTopicIds: [], closedStack: [{ id: "watched", pane: { id: "watched", topicId: "watched" } }], tombstones: { watched: NOW } });
+    expect(archiveEndedChildChats(NOW)).toBe(1);
+    expect(archived).toEqual(["topic:watched"]);
   });
 });

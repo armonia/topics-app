@@ -1,4 +1,5 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { edgeGrip } from './edgeGrip';
 import { prefersReducedMotion } from './reducedMotion';
 import { ROW_INSET } from './selectionStyles';
 
@@ -77,20 +78,23 @@ export function markNativeBeside(rail: HTMLElement): void {
 
 let pressed = { x: 0, y: 0 };
 
-/** What the resize strip does with the mouse, with the scrollbar's share taken out. */
-export function edgeStripHandlers(startResize: (e: ReactMouseEvent) => void, toggleColumn: () => void) {
+/** What the resize strip does, with the scrollbar's share taken out of the mouse's. */
+export function edgeStripHandlers(startResize: (e: ReactPointerEvent<HTMLElement>) => void, toggleColumn: () => void) {
   const barInMargin = (e: ReactMouseEvent): Bar | null => {
     const bar = barAt(e.clientY);
     return bar && e.clientX <= bar.rail.getBoundingClientRect().right + 1 ? bar : null;
   };
   return {
+    ...edgeGrip('x', (e) => {
+      if (e.button !== 0 || (e.pointerType === 'mouse' && barAt(e.clientY)?.onThumb)) return;
+      startResize(e);
+    }),
     onMouseDown: (e: ReactMouseEvent) => {
+      e.preventDefault();
       if (e.button !== 0) return;
       pressed = { x: e.clientX, y: e.clientY };
       const bar = barAt(e.clientY);
-      if (!bar?.onThumb) { startResize(e); return; }
-      e.preventDefault();
-      drag(bar, e.clientY);
+      if (bar?.onThumb) drag(bar, e.clientY);
     },
     onClick: (e: ReactMouseEvent) => {
       if (Math.abs(e.clientX - pressed.x) > CLICK_SLOP_PX || Math.abs(e.clientY - pressed.y) > CLICK_SLOP_PX) return;

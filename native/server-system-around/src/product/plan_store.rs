@@ -11,7 +11,7 @@ use super::plan::{build_plan, rows, PlanOptions};
 use super::ports::{PlanRules, ProjectIds};
 
 /// The tables only this slice writes once it is on.
-pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_forecasts"];
+pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_forecasts", "plan_closed_versions", "plan_version_dates"];
 const MILESTONE_STATUS: [&str; 3] = ["open", "done", "dropped"];
 
 #[derive(Debug)]

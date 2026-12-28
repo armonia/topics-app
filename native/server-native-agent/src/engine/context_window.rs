@@ -7,8 +7,9 @@ use regex::Regex;
 use serde_json::{json, Value};
 use topics_server_core::js;
 
-use super::compaction::{
-    chars_per_token_from, compact, compaction_thresholds, estimate_image_tokens_total, needs_compaction,
+use super::user_words::PersonWord;
+use super::compaction::{compact_with_words, 
+    chars_per_token_from, compaction_thresholds, estimate_image_tokens_total, needs_compaction,
     prompt_too_long, strip_all_images, CompactOptions, COMPACT_AT, COMPACT_AT_UNMEASURED, COMPACT_TO,
     DEFAULT_CHARS_PER_TOKEN,
 };
@@ -46,6 +47,8 @@ pub struct WindowContext<'a> {
     pub window_tokens: f64,
     pub overhead_chars: usize,
     pub session_id: Option<&'a str>,
+    /// What the person wrote in this chat: a compaction quotes it.
+    pub person_words: Option<&'a [PersonWord]>,
     pub notes: &'a dyn ImageNotes,
     pub handler: &'a dyn StreamHandler,
 }
@@ -102,7 +105,7 @@ pub fn compact_if_needed(
         compact_to: Some(compact_to),
         clip_at: Some(window_at),
     };
-    let done = compact(history, options, context.notes);
+    let done = compact_with_words(history, options, context.person_words, context.notes);
     if done.after >= done.before {
         return false;
     }
@@ -149,7 +152,7 @@ pub fn recover_from_full_context(
         compact_to: Some(COMPACT_TO),
         clip_at: None,
     };
-    let done = compact(history, options, context.notes);
+    let done = compact_with_words(history, options, context.person_words, context.notes);
     if done.after >= done.before {
         return Err(ApiError::Other(context_full_message(tokens, max, state.attempts)));
     }
