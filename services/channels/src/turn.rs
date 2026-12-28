@@ -339,6 +339,54 @@ fn taken_steers(db: &Db, r: &TurnRow) -> Vec<(i64, Option<String>)> {
     .unwrap_or_default()
 }
 
+/// The message of this turn entered a turn in flight (`steer`), and a turn before it sent something to this chat after
+/// it arrived: that was its answer, under the id of the turn that wrote it. 28/12: the owner's question was answered
+/// «Sì, …» as `invio:1003394`, then its own row (1003402) went back to the queue, read that turn's NO_REPLY and was
+/// asked again, a second answer 21 minutes later. Returns (sending turn, when).
+fn answered_by_joined_turn(db: &Db, r: &TurnRow) -> Option<(i64, i64)> {
+    db.lock().unwrap()
+        .query_row(
+            "SELECT t.id, o.created FROM outbox o JOIN turns t ON o.origin IN ('invio:' || t.id, 'manda:' || t.id)
+              WHERE t.key = ?1 AND t.id < ?2 AND o.channel = ?3 AND o.chat = ?4 AND o.status NOT IN ('failed', 'cancelled')
+                AND o.created >= (SELECT created FROM turns WHERE id = ?2)
+                AND EXISTS (SELECT 1 FROM log WHERE what IN ('messaggio_nel_turno', 'messaggio_nel_turno_tardi') AND detail LIKE 'turno:' || ?2 || ' %')
+              ORDER BY o.created DESC LIMIT 1",
+            (&r.key, r.id, &r.channel, &r.chat),
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )
+        .ok()
+}
+
+/// The estimate this turn gave the chat (`send_explicit`) has run out and nothing was said since: (when it was given,
+/// its minutes). Once per estimate.
+fn overdue_estimate(db: &Db, turn: i64, now: i64) -> Option<(i64, i64)> {
+    let c = db.lock().unwrap();
+    let (given, detail): (i64, String) = c
+        .query_row("SELECT t, detail FROM log WHERE what = 'stima_detta' AND detail LIKE 'turno:' || ?1 || ' %' ORDER BY rowid DESC LIMIT 1", [turn], |x| Ok((x.get(0)?, x.get(1)?)))
+        .ok()?;
+    let minutes: i64 = detail.rsplit(' ').next()?.parse().ok()?;
+    if now < given + minutes * 60_000 {
+        return None;
+    }
+    let spoken: i64 = c
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM outbox WHERE origin = 'invio:' || ?1 AND created > ?2)
+                  + (SELECT COUNT(*) FROM log WHERE what = 'stima_scaduta_detta' AND detail = 'turno:' || ?1 || ' ' || ?2)",
+            (turn, given),
+            |x| x.get(0),
+        )
+        .ok()?;
+    (spoken == 0).then_some((given, minutes))
+}
+
+/// The estimate a turn writes in a message is remembered with its time: the queue empties the text of a delivered
+/// message, and `overdue_estimate` needs it later.
+fn note_estimate(db: &Db, turn: Option<i64>, text: &str) {
+    if let (Some(turn), Some(minutes)) = (turn, crate::tick::eta_from_text(text)) {
+        note(db, "stima_detta", &format!("turno:{turn} {minutes}"));
+    }
+}
+
 /// Un messaggio è entrato nel turno quando il messaggio cresciuto in streaming era già nella chat (`since`: quando è
 /// nato). Quel messaggio sta SOPRA il nuovo: il testo finale scritto lì come modifica non suona e resta fuori vista.
 /// 18/12, thread di un cliente: il «Sì» alla domanda di Attilio è finito nel messaggio delle 01:40, lui ha scritto «?»
@@ -476,6 +524,7 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
         if let Some(ogg) = crate::media::speak(text).await {
             if let Some(n) = Outbox::writer(db.clone()).enqueue(Message { channel, chat, thread, text: "", origin: &origin, media: Some(&ogg) }) {
                 invite_from_text(db, turn, text);
+                note_estimate(db, Some(turn), text);
                 out.push(format!("in coda ({n}), a voce"));
                 voiced = true;
             }
@@ -492,7 +541,10 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
     let message = Message { channel, chat, thread, text, origin: &origin, media: file };
     let queued = if turn.is_some_and(|t| walled_and_running(db, t)) { outbox.enqueue_held(message) } else { outbox.enqueue(message) };
     match queued {
-        Some(n) => out.push(format!("in coda ({n})")),
+        Some(n) => {
+            note_estimate(db, turn, text);
+            out.push(format!("in coda ({n})"));
+        }
         // fermato dalle regole d'uscita: lo si dice all'agente, che altrimenti crederebbe partito il messaggio
         None => out.push("non mandato: le regole d'uscita l'hanno fermato".into()),
     }
@@ -1899,6 +1951,9 @@ impl TurnQueue {
                     // only in the owner's direct chat: a group holds other people, and its prompt rules out a bare «taken» note
                     if n > 0 && in_progress && r.meta.owner && r.chat_type == "dm" {
                         me.joined_note(&r);
+                    } else if n > 0 {
+                        // no «taken» note: the log says why the sender heard nothing until the turn's end
+                        note(&me.db, "unito_non_detto", &format!("turno:{} chat {}, turno in corso {}", r.id, r.chat_type, if in_progress { "sì" } else { "no" }));
                     }
                 }
                 // its answer exists only in Topics: behind the turn in the lane it waited for that turn's end, which a
@@ -2745,6 +2800,16 @@ impl TurnQueue {
                     continue;
                 }
                 crate::voice::progress_ready(&r.channel, &r.chat, r.meta.msg_id.as_deref(), &l.tools);
+                // 28/12, turn 1003403: «about 10 minutes», then 35 of work with no word
+                let now = self.now();
+                if let Some((given, minutes)) = overdue_estimate(&self.db, r.id, now) {
+                    note(&self.db, "stima_scaduta_detta", &format!("turno:{} {given}", r.id));
+                    let line = format!("⏳ Ho superato la stima di {minutes} minuti: ci sto ancora lavorando (da {} minuti) e ti scrivo appena finisco.", (now - started).max(0) / 60_000);
+                    self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: &line, origin: "attesa", media: None });
+                    if let Some(b) = self.busy.lock().unwrap().get_mut(&r.key) {
+                        b.1 = Some(std::time::Instant::now());
+                    }
+                }
                 // la conferma compariva solo in Topics: dal telefono il turno restava fermo (03/11, 20 minuti)
                 self.follow_confirm(&r, thread.as_deref(), &l, &mut asked);
                 let text = if in_channel { String::new() } else { progress_view(&l, stream, &r.channel, &self.outbox) };
@@ -3020,6 +3085,11 @@ impl TurnQueue {
             let sent = self.db.lock().unwrap()
                 .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
                 .unwrap_or(0) > 0;
+            let joined = if sent { None } else { answered_by_joined_turn(&self.db, &r) };
+            if let Some((turn, at)) = joined {
+                note(&self.db, "risposta_dal_turno_in_volo", &format!("turno:{} invio:{turn} {at}", r.id));
+            }
+            let sent = sent || joined.is_some();
             let stopped = match crate::policy::decide(&text) {
                 crate::policy::Verdict::Cancel(why) => Some(why),
                 _ => None,
