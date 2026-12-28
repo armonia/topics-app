@@ -78,12 +78,13 @@ function sentence(tr: Tr, locale: string, standing: Standing, c: WorkCounts): { 
     case 'stopped': {
       const w = standing.waits.find((x) => x.kind !== 'goal');
       const key = w && STOPPED_WHY[w.kind];
-      return only(tr('chat.standing.stoppedFor', { why: !w ? tr('chat.standing.nobody') : key ? tr(key) : waitText(w, tr, locale) }));
+      return only(tr('chat.standing.stoppedFor', { why: !w ? tr('chat.standing.nobody') : key ? tr(key) : tr('chat.standing.why.waits', { what: waitText(w, tr, locale) }) }));
     }
     default: return only(tr(`chat.standing.${standing.kind}`));
   }
 }
 
+const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
 const PLACE = 'yields-to-keyboard mx-2 mb-1';
 /** Something to open and nothing to say: the way in alone, with no row drawn around it. */
 const QUIET: { tone?: StatusTone; ground: string } = { ground: 'border-transparent' };
@@ -135,11 +136,13 @@ export function ChatWorkRow({ topicId, counts, hasContent, open, mode, onToggle,
         <span className={`flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md ${open && mode === 'panel' ? 'bg-app-hover text-app-text' : ''}`}><Toggle size={14} aria-hidden="true" /></span>
       </button>}
       {!hasContent && <span className="flex-1" />}
-      {standing?.kind === 'needsYou' && <Button size="compact" testId="chat-standing-answer" onClick={onAnswer}>{tr('chat.standing.answer')}</Button>}
-      {standing?.kind === 'stopped' && <Button size="compact" variant="outline" icon={Play} testId="chat-standing-resume" onClick={onResume}>{tr('chat.standing.resume')}</Button>}
-      {standing?.kind === 'finished' && <Button size="compact" variant="outline" icon={Archive} testId="chat-standing-archive" onClick={() => requestArchive({ topicId })}>{tr('chat.standing.archive')}</Button>}
+      {standing?.kind === 'needsYou' && <Button size="compact" testId="chat-standing-answer" className={TOUCH} onClick={onAnswer}>{tr('chat.standing.answer')}</Button>}
+      {standing?.kind === 'stopped' && <Button size="compact" variant="outline" icon={Play} testId="chat-standing-resume" className={TOUCH} onClick={onResume}>{tr('chat.standing.resume')}</Button>}
+      {standing?.kind === 'finished' && <Button size="compact" variant="outline" icon={Archive} testId="chat-standing-archive" className={TOUCH} onClick={() => requestArchive({ topicId })}>{tr('chat.standing.archive')}</Button>}
       {standing?.kind === 'onItsOwn' && state?.handoff && (
-        <Button size="compact" variant="ghost" icon={Archive} testId="chat-standing-handoff" title={tr('chat.closeHandoff', { name: state.handoff.name })} onClick={() => requestArchive({ topicId, handoffTo: state.handoff! })}>{tr('chat.standing.archive')}</Button>
+        <Button size="compact" variant="ghost" icon={Archive} testId="chat-standing-handoff" className={`max-w-[55%] ${TOUCH}`} title={tr('chat.closeHandoff', { name: state.handoff.name })} onClick={() => requestArchive({ topicId, handoffTo: state.handoff! })}>
+          <span className="min-w-0 truncate">{tr('chat.closeHandoff', { name: state.handoff.name })}</span>
+        </Button>
       )}
     </div>
   );

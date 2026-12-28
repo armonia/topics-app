@@ -91,11 +91,12 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     return ((await res.json()) as { id: string }).id;
   }
 
-  const button = (page: Page) => page.getByTestId("close-chat-button").getByRole("button");
+  const button = (page: Page) => page.getByTestId("chat-standing-archive").filter({ visible: true });
   // Chats in the other tabs stay mounted, hidden: only the one on screen counts.
-  const waitingRow = (page: Page) => page.getByTestId("close-chat-waiting").filter({ visible: true });
+  const waitingRow = (page: Page) => page.locator('[data-testid="chat-work-row"]:is([data-standing="onItsOwn"], [data-standing="needsYou"], [data-standing="stopped"])').filter({ visible: true });
 
-  const undeclaredRow = (page: Page) => page.getByTestId("close-chat-undeclared").filter({ visible: true });
+  /** Nothing to say: the place of the row, with nothing drawn in it. */
+  const noRow = (page: Page) => page.locator('[data-testid="chat-work-row"][data-empty]').filter({ visible: true });
 
   const sidebarRow = (page: Page, chat: Chat) =>
     page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name: new RegExp(chat.name) });
@@ -151,7 +152,6 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   test("«Puoi chiuderla.» mostra il tasto, il click archivia e l'annulla ripristina", async ({ page, request }) => {
     const chat = await seeded(page, request, "Fatto. Puoi chiuderla.");
     await expect(button(page)).toBeVisible();
-    await expect(undeclaredRow(page)).toHaveCount(0);
     await shoot(page, "close-button", button(page));
     await archiveAndUndo(page, request, chat, button(page));
   });
@@ -162,25 +162,25 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(waitingRow(page)).toContainText("la CI");
     // The row already starts with the verb, the reason must not say it again.
     await expect(waitingRow(page)).not.toContainText(/aspetta:\s*aspetta/i);
-    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+    await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 
   test("«Puoi chiuderla» con una domanda in fondo aspetta una risposta e non mostra il tasto", async ({ page, request }) => {
     await seeded(page, request, "Puoi chiuderla.\n\nApro la card?");
     await expect(waitingRow(page)).toContainText("una tua risposta");
-    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+    await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 
-  test("una chat ferma che non dice niente e non aspetta niente lo ammette e offre il tasto secondario", async ({ page, request }) => {
-    const chat = await seeded(page, request, "Fatto, tutto verde.");
-    await expect(undeclaredRow(page)).toContainText("Non ha detto se ha finito");
-    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+  test("una chat ferma che non dice niente e non aspetta niente non ha una riga", async ({ page, request }) => {
+    await seeded(page, request, "Fatto, tutto verde.");
+    // The server has a verdict for it, `undeclared`: that is no news, so nothing is drawn (28/12).
+    await expect.poll(async () => Object.values(await closeStates(request)).some((v) => v.phase === "undeclared")).toBe(true);
+    await expect(noRow(page)).toHaveCount(1);
+    await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
     await expect(waitingRow(page)).toHaveCount(0);
-    await shoot(page, "close-undeclared", undeclaredRow(page));
-    await archiveAndUndo(page, request, chat, undeclaredRow(page).getByRole("button"));
   });
 
-  test("la card aperta dalla chat è nominata finché è aperta, poi la chat che non ha dichiarato niente lo ammette", async ({ page, request }) => {
+  test("la card aperta dalla chat è nominata finché è aperta, poi la riga se ne va", async ({ page, request }) => {
     const final = "Card aperta, la segue un agente.";
     const chat = await seedChat(request, final);
     const title = `Sistemare il footer ${chat.name}`;
@@ -188,13 +188,13 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await openChat(page, chat, final);
 
     await expect(waitingRow(page)).toContainText(`Aspetta: ${title}`);
-    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
-    // One wait, one line: the background work line does not name the card too.
-    await expect(page.getByTestId("background-work-line")).toHaveCount(0);
+    await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
+    // One wait, one line, which names the card once.
+    expect((await waitingRow(page).innerText()).split(title).length - 1).toBe(1);
     await shoot(page, "close-waiting", waitingRow(page));
 
-    await finishCardLive(page, request, cardId, undeclaredRow(page));
-    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+    await finishCardLive(page, request, cardId, noRow(page));
+    await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 
   test("l'attesa dichiarata su una card finisce con la card e compare il tasto senza ricaricare", async ({ page, request }) => {
@@ -207,7 +207,6 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(waitingRow(page)).toContainText(`Aspetta: ${title}`);
 
     await finishCardLive(page, request, cardId, button(page));
-    await expect(undeclaredRow(page)).toHaveCount(0);
     await shoot(page, "close-settled", button(page));
   });
 
@@ -238,7 +237,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
       await openChat(page, chat, final);
 
       await expect(waitingRow(page)).toContainText(`Aspetta: ${name}`);
-      await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+      await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
 
       // A fresh chat for each round: the job stays on and no longer comes back here.
       await patch({ action: { ...action, chatMode: "fresh" } });
@@ -261,7 +260,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     const chat = await seedChat(request, final);
     await declareWaitOnCard(request, chat, cardId);
     await openChat(page, chat, final, [follower]);
-    const handoff = page.getByTestId("close-chat-handoff").filter({ visible: true });
+    const handoff = page.getByTestId("chat-standing-handoff").filter({ visible: true });
     await expect(handoff).toHaveText(`Passa a «${follower.name}» e archivia`);
     return { chat, follower, cardId, handoff };
   }
@@ -313,24 +312,26 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
       await page.goto(E2E_BASE);
       const heights: number[] = [];
-      for (const [chat, testId] of [[said, "close-chat-button"], [silent, "close-chat-undeclared"], [handed, "close-chat-waiting"]] as const) {
+      for (const [chat, standing] of [[said, "finished"], [silent, null], [handed, "onItsOwn"]] as const) {
         // The list covers the chat: open each one from its row, as a finger does.
         await sidebarRow(page, chat).tap();
         await expect(sidebarRow(page, chat)).not.toBeInViewport();
-        const row = page.getByTestId(testId).filter({ visible: true });
+        const row = standing ? page.locator(`[data-testid="chat-work-row"][data-standing="${standing}"]`).filter({ visible: true }) : noRow(page);
         await expect(row).toBeInViewport({ timeout: 15_000 });
         expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
+        heights.push((await row.boundingBox())!.height);
+        if (!standing) { await page.getByTestId("sidebar-reopen").filter({ visible: true }).tap(); continue; }
+        const key = row.getByTestId(/^chat-standing-(archive|handoff)$/);
         // Nothing lies over it: a trial tap does everything but press.
-        await row.getByRole("button").tap({ trial: true });
-        const box = (await row.getByRole("button").boundingBox())!;
-        const size = `${testId} ${Math.round(box.width)}x${Math.round(box.height)}`;
+        await key.tap({ trial: true });
+        const box = (await key.boundingBox())!;
+        const size = `${standing} ${Math.round(box.width)}x${Math.round(box.height)}`;
         test.info().annotations.push({ type: "touch", description: size });
         console.log(`touch ${size}`);
         expect(box.width, size).toBeGreaterThanOrEqual(44);
         expect(box.height, size).toBeGreaterThanOrEqual(44);
         expect(box.x + box.width, "the button stays on screen").toBeLessThanOrEqual(375);
-        heights.push((await row.boundingBox())!.height);
-        await page.screenshot({ path: test.info().outputPath(`touch-${testId}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`touch-${standing}.png`) });
         await page.getByTestId("sidebar-reopen").filter({ visible: true }).tap();
       }
       expect(new Set(heights).size, `row heights ${heights.join(", ")}`).toBe(1);

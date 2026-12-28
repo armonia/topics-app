@@ -75,7 +75,7 @@ describe('the row of a chat', () => {
   });
   test('the work left running is named, says when it went silent and when it is about to come back', () => {
     const row = draw({ phase: 'working', waits: [], handoff: null }, { waits: [{ key: 'b', kind: 'monitor', label: 'build', count: 1 }, { key: 'c', kind: 'pr', label: 'PR #12', count: 3 }], silentMs: 25 * 60_000 });
-    expect(row.says()).toContain('Aspetta build, PR #12');
+    expect(row.says()).toContain('Aspetta: build, PR #12');
     expect(row.byId('chat-work-silent')).toBeDefined();
     openTurn();
     expect(draw(null, { resuming: true }).says()).toContain('Sta per riprendere');

@@ -41,7 +41,7 @@ finita non ha stato: la chiude la board.
 #### Scenario: Chat ferma senza verdetto e senza pendenze
 - **GIVEN** una chat il cui ultimo messaggio dice «Mi serve l'email del vecchio account.» e che non aspetta niente
 - **WHEN** il turno è finito
-- **THEN** lo stato è `undeclared`: la riga dice che la chat non ha detto se ha finito, il tasto secondario la archivia
+- **THEN** lo stato è `undeclared` e sopra il campo non compare niente (CHAT-WORK-02)
 - **AND** l'archiviazione automatica non la tocca mai
 
 #### Scenario: Il turno finisce sotto gli occhi di chi legge
