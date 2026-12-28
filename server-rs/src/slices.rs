@@ -172,14 +172,14 @@ pub fn router(app: Arc<App>) -> Router {
             move |ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>| front_door(State(app.clone()), ConnectInfo(caller), req)
         });
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
-    Router::new().fallback_service(routes).layer(axum::middleware::from_fn_with_state(app, gate::layer))
+    let routes = Router::new().fallback_service(routes);
+    // Between the gate and every route, as in Bun: a route that takes any method never sees a preflight.
+    let routes = if app.solo.is_some() { routes.layer(axum::middleware::from_fn(solo::preflight)) } else { routes };
+    routes.layer(axum::middleware::from_fn_with_state(app, gate::layer))
 }
 
 async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {
     if app.solo.is_some() {
-        if let Some(res) = solo::before_the_bundle(&app, &req) {
-            return res;
-        }
         if let Some(res) = crate::solo_static::answer(&app, req.method().clone(), req.uri().path().to_string(), req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).map(str::to_string)).await {
             return res;
         }

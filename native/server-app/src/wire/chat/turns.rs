@@ -15,7 +15,7 @@ use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
-use topics_server_providers::AbortReason;
+use topics_server_shared::server::abort_cause::is_wanted_stop;
 
 use super::ports::Topics;
 use super::resume::open_connection;
@@ -125,16 +125,26 @@ impl HeadlessReader for Reader {
     }
 }
 
-/// The judge of a stalled turn asks a model, and none is wired: no turn is cut
-/// for being silent here; the stale sweep still closes dead streams.
-struct NoJudge;
+/// No server left to ask: nothing is watched.
+struct Unwatched;
 
-impl StallWatch for NoJudge {
+impl StallWatch for Unwatched {
     fn note_activity(&mut self) {}
     fn stuck(&self) -> bool {
         false
     }
     fn clear(&mut self) {}
+}
+
+/// Stops a turn through the route of the Stop, which closes its row too.
+pub(super) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -> Result<(), String> {
+    // The route reads a cause it does not know as a person's.
+    if !is_wanted_stop(&cause.into()) {
+        return Err(format!("unknown cause of a stop: {cause}"));
+    }
+    let response = route::post(app, "/api/chat/abort", json!({ "sessionKey": session_key, "cause": cause }).to_string()).await?;
+    let status = response.status();
+    if status.is_success() { Ok(()) } else { Err(format!("POST /api/chat/abort → HTTP {}", status.as_u16())) }
 }
 
 impl HeadlessHost for Headless {
@@ -148,29 +158,18 @@ impl HeadlessHost for Headless {
 
     fn abort(&self, session_key: &str, cause: &str) -> Result<(), String> {
         let (app, handle) = self.here()?;
-        let reason = match cause {
-            "user" => AbortReason::User,
-            "watchdog" => AbortReason::Watchdog,
-            "server-shutdown" => AbortReason::ServerShutdown,
-            "stall" => AbortReason::Stall,
-            "superseded" => AbortReason::Superseded,
-            "wall-clock" => AbortReason::WallClock,
-            other => return Err(format!("unknown cause of a stop: {other}")),
-        };
-        let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
-        let Some(owner) = registry.session_owner(session_key) else { return Ok(()) };
-        if let Some(ends) = app.services.find::<TurnEnds>() {
-            ends.record(session_key, json!({ "end": "cancelled", "cause": cause }));
-        }
-        handle.block_on(owner.abort(session_key, None, reason)).map_err(|e| e.to_string())
+        handle.block_on(abort_turn(&app, session_key, cause))
     }
 
     fn take_turn_end(&self, session_key: &str) -> Option<Value> {
         self.app.upgrade()?.services.find::<TurnEnds>()?.take(session_key)
     }
 
-    fn arm_stall(&self, _session_key: &str, _idle_ms: i64) -> Box<dyn StallWatch> {
-        Box::new(NoJudge)
+    fn arm_stall(&self, session_key: &str, idle_ms: i64) -> Box<dyn StallWatch> {
+        match self.here() {
+            Ok((app, handle)) => super::stall::arm(&app, handle, session_key, idle_ms),
+            Err(_) => Box::new(Unwatched),
+        }
     }
 
     fn is_sse_comment_only(&self, chunk: &[u8]) -> bool {

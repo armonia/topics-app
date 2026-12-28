@@ -1,6 +1,8 @@
 //! Cleanup: what may be removed, and in which order it is made safe first.
 
 mod announce;
+mod card_close;
+mod card_evidence;
 mod decide;
 pub mod disk;
 pub mod driver;
@@ -34,6 +36,8 @@ mod summary;
 mod sweep;
 
 pub use announce::*;
+pub use card_close::*;
+pub use card_evidence::*;
 pub use decide::*;
 pub use gate::*;
 pub use gc_mode::*;

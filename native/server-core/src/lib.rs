@@ -15,6 +15,7 @@ pub mod js;
 mod off_loop;
 mod reply;
 pub mod other_base;
+pub mod playwright;
 pub mod reconciler_mode;
 pub mod server_jobs;
 pub mod settings;

@@ -11,6 +11,7 @@ struct Fake {
     grants: Mutex<Vec<(String, String)>>,
     focused: Mutex<Vec<String>>,
     cards: Mutex<usize>,
+    revoked: Mutex<bool>,
 }
 
 fn stream_frame(topic: &str) -> Value {
@@ -39,8 +40,12 @@ impl World for Fake {
     fn principals_rev(&self) -> f64 {
         1.0
     }
+    fn is_revoked(&self, _: &str) -> bool {
+        *lock(&self.revoked)
+    }
     fn resolve_principals(&self, device_id: &str) -> Principals {
-        Principals { list: vec![Grantee { kind: "device".into(), id: device_id.into() }], confined: true, rev: 1.0 }
+        // `tablet` is a paired device of the owner; any other is a guest's.
+        Principals { list: vec![Grantee { kind: "device".into(), id: device_id.into() }], confined: device_id != "tablet", rev: 1.0 }
     }
     fn has_grant(&self, _: &[Grantee], kind: &str, id: &str) -> bool {
         lock(&self.grants).iter().any(|(k, i)| k == kind && i == id)
@@ -274,6 +279,27 @@ async fn a_guest_hears_only_the_granted_and_a_revoked_device_is_closed() {
     assert!(!hub.connected("phone"));
     let close = tokio::time::timeout(Duration::from_secs(5), guest.message()).await.expect("in time");
     assert_eq!(close, Some(Message::Close(4003, "device revoked".into())));
+}
+
+/// The gate judged the upgrade, then the device lost its rights, then the socket
+/// reached the hub: the revocation found nothing, so the admission asks again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_right_lost_between_the_gate_and_the_hub_closes_the_socket_unread() {
+    let owner = Principals { list: vec![Grantee { kind: "device".into(), id: "phone".into() }], confined: false, rev: 0.0 };
+    // Demoted (the world says confined), then revoked (a guest stays confined).
+    for (principals, revoked) in [(Some(owner), false), (None, true)] {
+        let (hub, world) = hub();
+        *lock(&world.revoked) = revoked;
+        assert_eq!(hub.close_device_sockets("phone"), 0);
+        let (stream, server) = tokio::io::duplex(1 << 20);
+        let admission = Admission { device_id: Some("phone".into()), principals, ..Admission::default() };
+        let serving = hub.clone();
+        tokio::spawn(async move { serving.serve(server, admission).await });
+        assert!(!hub.connected("phone"));
+        let mut peer = Peer { stream, decoder: Decoder::new(false, true, 1 << 22), id: String::new() };
+        let first = tokio::time::timeout(Duration::from_secs(5), peer.message()).await.expect("in time");
+        assert_eq!(first, Some(Message::Close(4003, "device revoked".into())));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
