@@ -187,6 +187,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
+  const toast = useToast();
   // Cards that cannot move yet (far wake, far schedule, open blocker) stay in the column, at the foot.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -880,11 +881,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Answering a question re-kicks the same agent tab (server routes reject →
   // dispatcher.resume), so the answer is a reject carrying the human's choice.
   const answer = (text: string) => review('reject', text);
-  const answers: ReviewAnswer[] = compact || asked === null ? [] : replyOptions.map((opt, i) => {
-    const { label, isRecommended } = readRecommendation({ label: opt });
-    // The words sent are the whole option: the server matches some of them by value.
-    return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
-  });
   /**
    * ENTER IN THE FIELD = A BUTTON FROM THE ROW ABOVE, carrying what you wrote.
    *
@@ -994,6 +990,11 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded;
   // Three stops (`DensitySlider`): the title alone, the compact card, the whole card.
   const compact = density !== 'full';
+  const answers: ReviewAnswer[] = compact || asked === null ? [] : replyOptions.map((opt, i) => {
+    const { label, isRecommended } = readRecommendation({ label: opt });
+    // The words sent are the whole option: the server matches some of them by value.
+    return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
+  });
   const titleOnly = density === 'title';
   const showPriority = !priorityAwaitingAgent(task) && task.priority !== 2;
   // "done" that never reached main — the 19/07 loss, made visible. Il predicato
