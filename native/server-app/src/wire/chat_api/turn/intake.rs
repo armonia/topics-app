@@ -9,6 +9,7 @@ use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::slash_command_source::is_known_slash_command;
 use topics_server_shared::server::subagent_store;
 use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
 use topics_server_chat_api::api::{next_of, TurnMessage};
@@ -786,11 +787,13 @@ impl IntakePort for Ports {
         format!("{}#{compactions}#{}", claude_session_id.unwrap_or("(none)"), epoch.unwrap_or(0))
     }
 
-    fn adapt_envelope(&self, envelope: &Value, _dedup: Option<&str>, _slash_cwd: Option<&str>, _cli_session_key: Option<&str>) -> Value {
+    fn adapt_envelope(&self, envelope: &Value, _dedup: Option<&str>, slash_cwd: Option<&str>, cli_session_key: Option<&str>) -> Value {
         let content = envelope["userMessage"]["content"].clone();
         match serde_json::from_str::<ContextEnvelope>(&envelope.to_string()) {
             Ok(envelope) => {
-                let payload = adapt_envelope(&envelope, &AdaptOptions::default());
+                let home = self.app.ctx.home.to_string_lossy();
+                let known = |name: &str| is_known_slash_command(name, &home, slash_cwd, cli_session_key);
+                let payload = adapt_envelope(&envelope, &AdaptOptions { is_slash_command: Some(&known), ..AdaptOptions::default() });
                 let mut out = json!({ "userContent": payload.user_content });
                 if let Some(value) = payload.slash_context {
                     out["slashContext"] = value.into();
