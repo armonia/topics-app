@@ -58,5 +58,15 @@
       "3440": "branches-3440.jpg"
     },
     "reference": "Only one label moved to the catalogues, with the same Italian words; nothing draws differently."
+  },
+  {
+    "component": "client/src/components/Board/SessionPeek.tsx",
+    "widths": {
+      "375": "session-peek-375.jpg",
+      "768": "session-peek-768.jpg",
+      "1440": "session-peek-1440.jpg",
+      "3440": "session-peek-3440.jpg"
+    },
+    "reference": "The peek now hangs from its card through the app's Menu. Light and dark are shot by tests/e2e/board-session-peek.spec.ts."
   }
 ]

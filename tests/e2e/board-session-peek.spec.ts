@@ -11,6 +11,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { beat, didascalia } from "./helpers/evidence";
 import { VIDEO_ON } from "./video-evidence";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { shoot } from "./helpers/visual-proof";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -108,6 +109,15 @@ test("D5e: la sbirciata segue l'ultimo messaggio senza aprire la sessione", asyn
     await expect(peek).toBeVisible();
     await card.press("Escape");
     await expect(peek).toBeHidden();
+
+    // The screens of the design-system gate: four widths, light and dark.
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await shoot(page, `board-session-peek-${theme}`, peek, async () => {
+        await page.mouse.move(0, 0);
+        await card.hover();
+      });
+    }
   } finally {
     uninstallCli?.();
     if (originalSettings) {
