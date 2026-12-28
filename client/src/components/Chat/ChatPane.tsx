@@ -52,6 +52,7 @@ import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
+import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
@@ -1152,6 +1153,7 @@ function ChatPaneComponent({
           blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
+            traceViewAfterAnswer(topic.id, () => paneRootRef.current);
             const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));
