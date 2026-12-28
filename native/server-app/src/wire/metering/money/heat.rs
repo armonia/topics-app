@@ -36,6 +36,7 @@ use topics_server_shared::server::low_priority::{set_background, set_background_
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::turn_ceiling::machine_noun;
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_owner_names};
+use topics_server_system_around::processes::offload_guard::parse_offload_guard_config;
 use topics_server_system_around::processes::probes::capture_with_deadline;
 use topics_server_terminals::api::TerminalPort;
 use topics_server_terminals::live::Terminals;
@@ -180,6 +181,12 @@ impl Host {
     }
 }
 
+/// The command this user routes work elsewhere with; empty when none is set.
+fn offload_command() -> String {
+    let raw = read_json(&dirs::topics_home().join("offload-guard.json"));
+    raw.map(|raw| parse_offload_guard_config(&raw).offload_command).unwrap_or_default()
+}
+
 /// `ps -o lstart=` of one pid: `None` when `ps` did not answer, `Some(None)` when it is gone.
 fn start_of(pid: i64) -> Option<Option<String>> {
     start_times(&[pid]).map(|mut starts| starts.remove(&pid))
@@ -255,7 +262,8 @@ impl HeatHost for Host {
         let commands = freezer.agent_commands().into_iter().filter(|run| !frozen.contains(&run.id)).collect();
         let detached = app.services.find::<Fleet>().map(|fleet| fleet.detached_pids()).unwrap_or_default().into_values().collect();
         let (rows, processes) = lock(&self.table).clone();
-        let input = TargetsInput { rows: &rows, processes: &processes, commands, detached, hobbies: &self.hobbies() };
+        let launcher = offload_command();
+        let input = TargetsInput { rows: &rows, processes: &processes, commands, detached, hobbies: &self.hobbies(), launcher: &launcher };
         heat_targets(input, &mut |pid| freezer.stoppable(pid))
     }
 
