@@ -77,6 +77,16 @@ fn turn(home: &Path, reg: &Path, key: &str, text: &str) -> (String, Vec<String>,
     (stdout, args, stdin, cwd)
 }
 
+/// @covers CHANNELS-MODEL-01
+#[test]
+fn engine_note_names_a_family_as_its_newest_version() {
+    let family = jarvis_channels::engine::engine_note("opus", None);
+    assert!(family.starts_with("Rispondi su l'ultima versione di opus:"), "{family}");
+    let exact = jarvis_channels::engine::engine_note("claude-opus-5-5", None);
+    assert!(exact.starts_with("Rispondi su claude-opus-5-5:"), "{exact}");
+}
+
+/// @covers CHANNELS-MODEL-01
 #[tokio::test]
 async fn walled_cli() {
     // this test stands in for a confined machine: the claude here is fake and reads no secret
@@ -316,6 +326,15 @@ async fn walled_cli() {
     assert_eq!(value_after(&args, "--model"), "claude-opus-4-1", "modello tradotto: {args:?}");
     assert!(stdin.contains(&format!("immagine {}", img.display())), "allegati: immagine nominata");
     assert!(stdin.contains("jc s --file"), "allegati: invio di file spiegato");
+
+    // a family alias reaches the CLI as written (prefix cut), it does not fall back to the configured model
+    for (id, key, asked, want) in [(10, "lib:opus:", "opus", "opus"), (11, "lib:sonnet:", "anthropic/sonnet", "sonnet")] {
+        meta.model = Some(asked.into());
+        let t = Turn { id, key, channel: "-", chat: "prova", thread: None, chat_type: "group", text: "x", meta: &meta };
+        run_turn(&home, &t).await;
+        let args: Vec<String> = std::fs::read_to_string(reg.with_extension("args")).unwrap().lines().map(str::to_string).collect();
+        assert_eq!(value_after(&args, "--model"), want, "alias di famiglia: {args:?}");
+    }
 
     meta.model = Some("muse-cli/muse-spark-1.3".into());
     let t = Turn { id: 8, key: "lib:fb:", channel: "-", chat: "prova", thread: None, chat_type: "group", text: "x", meta: &meta };

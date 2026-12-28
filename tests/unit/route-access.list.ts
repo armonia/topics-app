@@ -17,6 +17,8 @@ export type Caller = "person" | "agent" | "owner" | "public";
 export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   // server-rs/src/solo.rs: the server without Bun, its own event channel, proven by the per-boot secret
   "POST /__front/publish": "agent",
+  // server/routes/account-resets.ts
+  "POST /api/account-resets/use": "person",
   // server/routes/account.ts
   "DELETE /api/auth/account": "owner",
   "DELETE /api/auth/account/code": "owner",
@@ -443,6 +445,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "DELETE /api/scheduled-jobs": "owner",
   "PATCH /api/scheduled-jobs": "owner",
   "POST /api/scheduled-jobs": "owner",
+  // server/routes/sidebar-folders.ts
+  "DELETE /api/sidebar-folders/:id": "owner",
+  "PATCH /api/sidebar-folders/:id": "owner",
+  "POST /api/sidebar-folders": "owner",
+  "POST /api/sidebar-folders/move": "owner",
   // server/routes/static-files.ts
   "ANY /": "owner",
   "ANY /index.html": "owner",

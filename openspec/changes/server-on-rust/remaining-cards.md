@@ -6,7 +6,7 @@ nell'app installata (3, 4) vanno avanti; la rimozione (7) aspetta 7 giorni di Ru
 ## Resto del passo 1: le righe aperte dell'elenco
 
 `bun run scripts/rust-port/inventory.ts` scrive `inventory.md`; la tabella in cima conta le righe aperte.
-Al 28/12 ne restano 18, tutte funzioni non portate o portate in parte:
+Al 28/12 ne restano 19, funzioni non portate o portate in parte, più un modulo da spostare:
 
 - **Passaggio del primario** (6 righe): `primary-claim*`, `primary-switch*`, `primary-lease-claim.ts`;
   il demone Rust risponde «not wired» (`server-rs/src/daemon.rs`), quindi `bun run primary claim` non funziona.
@@ -17,6 +17,7 @@ Al 28/12 ne restano 18, tutte funzioni non portate o portate in parte:
 - **Browser**: strumenti ai provider SDK (`browser-tools.ts`), priorità bassa del Chromium (`browser-qos.ts`).
 - **Altro**: «apri nell'app desktop» (`desktop-handoff.ts`), PowerShell caldo su Windows (`warm-lister.ts`),
   requisito dichiarato dalla board (`work-ref-declare.ts`).
+- **Da spostare (passo 6)**: `sidebar-folder-restore.ts`, lo usa `scripts/sidebar-folders-restore.ts`.
 
 Fatta quando: `--check` esce 0, cioè ogni riga ha la riga Rust e la prova, oppure un motivo scritto in
 `inventory-waivers.json`.

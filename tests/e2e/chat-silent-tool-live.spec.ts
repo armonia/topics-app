@@ -28,7 +28,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
-import { STOP, watchStop, openChat, cutFirstReply, removeSilentToolCli } from "./helpers/silent-tool-live";
+import { STOP, watchStop, openChat, cutFirstReply, registryPolls, turnRelease, removeSilentToolCli } from "./helpers/silent-tool-live";
 
 hermetic(test);
 
@@ -49,22 +49,29 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
     try {
       expect((await request.post(`${E2E_BASE}/api/test/stale-stream-clock`, { data: { timeoutMs: 1_000, tickMs: 1_000 } })).ok()).toBe(true);
       // Sent from outside this page: its own SSE would keep it lit whatever the registry said.
+      const release = turnRelease();
       const turn = request.post(`${E2E_BASE}/api/chat`, {
-        data: { sessionKey, messages: [{ role: "user", content: "silent 44" }] },
+        data: { sessionKey, messages: [{ role: "user", content: `silent 44 ${release.until}` }] },
         timeout: 150_000,
       });
       await expect(page.getByText("Starting a silent tool.").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.locator(STOP).first()).toBeVisible({ timeout: 10_000 });
 
-      // Past the threshold (swept every second here) and two 15 s registry polls.
-      const trace = await watchStop(page, 36_000);
-      expect(trace, "the Stop went away during a silent tool").toEqual([{ t: 0, on: true }]);
+      // Past the threshold (1 s, swept every second here) by a few passes of the
+      // server's clock, then past two 15 s registry polls on the page's.
+      const silentSince = Date.now();
+      await expect.poll(() => Date.now() - silentSince, { timeout: 10_000 }).toBeGreaterThan(3_500);
+      const trace = watchStop(page, 36_000);
+      await registryPolls(page, 2);
+      await page.clock.runFor(6_000);
+      expect(await trace, "the Stop went away during a silent tool").toEqual([{ t: 0, on: true }]);
 
       // The gate reads the same registry: a second turn waits for this one.
       const second = await request.post(`${E2E_BASE}/api/chat`, {
         data: { sessionKey, messages: [{ role: "user", content: "a second turn" }] },
       });
       expect(second.status()).toBe(409);
+      release.now();
 
       await expect(page.getByText("SILENT-TOOL-DONE").first()).toBeVisible({ timeout: 40_000 });
       await expect(page.locator(STOP)).toHaveCount(0, { timeout: 15_000 });
@@ -78,11 +85,15 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
     const { topic, sessionKey } = await openChat(page, request, chatPage, "silent-cut");
     try {
       const chat = await cutFirstReply(page, request, sessionKey);
-      await chatPage.sendMessage("silent 25");
+      const release = turnRelease();
+      await chatPage.sendMessage(`silent 25 ${release.until}`);
       await expect(page.getByText("Starting a silent tool.").first()).toBeVisible({ timeout: 30_000 });
 
-      const trace = await watchStop(page, 12_000);
-      expect(trace, "the Stop went away after the reply was cut").toEqual([{ t: 0, on: true }]);
+      const trace = watchStop(page, 36_000);
+      await registryPolls(page, 2);
+      await page.clock.runFor(6_000);
+      expect(await trace, "the Stop went away after the reply was cut").toEqual([{ t: 0, on: true }]);
+      release.now();
 
       await expect(page.getByText("SILENT-TOOL-DONE").first()).toBeVisible({ timeout: 40_000 });
       await expect(page.locator(STOP)).toHaveCount(0, { timeout: 15_000 });

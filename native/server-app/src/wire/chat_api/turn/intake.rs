@@ -1,5 +1,6 @@
 //! `IntakePort`: the request up to the provider call.
 
+use topics_server_shared::server::mention_facts::{self, MentionChat, MentionWriter};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -161,6 +162,14 @@ impl IntakePort for Ports {
     fn request_identity(&self) -> Value {
         // The access gate already judged the request: nothing narrows it here.
         Value::Null
+    }
+
+    fn told_with_mentions(&self, text: &str, writer: &MentionWriter, topic: Option<&Value>) -> String {
+        self.db("mention note", |db| Ok(mention_facts::told_with_mentions(db, text, writer, &MentionChat::of(topic)))).unwrap_or_else(|| text.to_string())
+    }
+
+    fn guest_device(&self) -> Option<String> {
+        self.guest.then(|| self.device.clone()).flatten()
     }
 
     fn parse_sender(&self, raw: &Value) -> Option<Value> {

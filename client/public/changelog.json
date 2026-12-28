@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "replies are short, plain and say what is up to the person (#6208)",
+          "en": "",
+          "scope": "context",
+          "breaking": false
+        }
+      ],
+      "fixes": [],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
     "version": "2.5.179",
     "date": "2026-12-28",
     "sections": {
@@ -36,6 +53,12 @@
           "it": "The trains of 28/12: the delivered cards and five cures, in one round (#6262)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "the steady transcript asks for frames per command, not for a fast machine (#6317)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
         }
       ]
     }

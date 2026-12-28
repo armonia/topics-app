@@ -21,6 +21,7 @@
  *   server-engine              "rust" while the Rust server is selected
  *   server-engine-not-ported.log, server-engine-exits   what the sentinel counts
  *   server-engine-verdict.json what the last health check decided
+ *   logs/server-engine/        what a server that stopped answering was doing (process-sample.ts)
  *   server-engine-supervisor   pid of the start-prod.sh that reads the marker
  *   server-rs/<key>/           the program of each release (server-program.ts)
  */
@@ -32,6 +33,7 @@ import { fetchLocal } from "../cli/topics";
 import { topicsHome } from "../server/services/daemon-state";
 import { LIVE_DB_NAME, resolveDataDir, resolveStateDir } from "../server/lib/data-dir";
 import { integrity } from "./rust-port/db-check";
+import { sampleProcess } from "./process-sample";
 import { BINARY_NAME, ensure, fallbackFor, forgetFailures, install, isFailed, markFailed, markGood, lastLaunched, treeKey, type Version } from "./server-program";
 import { forgetSignals, limits, notPortedRoutes, readPs, sentinel, unaskedExit, type Signal } from "./server-sentinel";
 
@@ -176,6 +178,17 @@ async function stop(pid: number, waitMs = 30_000): Promise<void> {
   if (alive(pid)) process.kill(pid, "SIGKILL");
 }
 
+/** Saves what a silent server is doing. Whatever goes wrong here, it is still stopped. */
+function keepEvidence(pid: number): void {
+  if (!alive(pid)) return;
+  try {
+    const path = sampleProcess(pid, join(topicsHome(), "logs", "server-engine"), 3);
+    if (path) console.log(`[server-engine] what the server was doing before it was stopped: ${path}`);
+  } catch (error) {
+    console.error(`[server-engine] no sample of the server: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function writeVerdict(verdict: Verdict): void {
   writeFileSync(`${verdictPath()}.tmp`, JSON.stringify(verdict));
   renameSync(`${verdictPath()}.tmp`, verdictPath());
@@ -221,6 +234,7 @@ async function fallBack(pid: number, signal: Signal, program: Version | null): P
   revert(program, pid, signal.reason + copy);
   const state = readState();
   if (signal.drain && state?.pid === pid) await drain(pid, state, seconds("TOPICS_SENTINEL_DRAIN_S", 1800));
+  if (signal.reason.startsWith("healthz failed")) keepEvidence(pid);
   await stop(pid, seconds("TOPICS_SENTINEL_STOP_S", grace));
 }
 
@@ -316,6 +330,7 @@ async function check(pid: number): Promise<void> {
     return watchHealthy(pid, program);
   }
   revert(program, pid, verdict.reason);
+  keepEvidence(pid);
   await stop(pid, quick ? 5_000 : 30_000);
 }
 
