@@ -31,7 +31,6 @@
     "client/src/components/Browser/DownloadsMenu.tsx": 3,
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 5,
     "client/src/components/Chat/PlanApprovalBar.tsx": 1,
-    "client/src/components/Chat/TodoStrip.tsx": 2,
     "client/src/components/Chat/ToolCards.tsx": 1,
     "client/src/components/Chat/chatSlashCommands.ts": 6,
     "client/src/components/Chat/useChatPlanAndGoal.ts": 3,
