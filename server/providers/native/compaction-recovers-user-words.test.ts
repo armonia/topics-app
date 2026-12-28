@@ -81,7 +81,10 @@ describe("compaction keeps every word the person wrote, and only theirs", () => 
       { kind: "dispatched-envelope", byPerson: true, route: {} },
       { kind: "steered", route: {} },
     ]);
-    for (let i = 0; i < 40; i++) push("assistant", `work ${"x".repeat(2_000)}`), push("user", "go", [{ kind: "goal-nudge", attempt: 1 }]);
+    for (let i = 0; i < 40; i++) {
+      push("assistant", `work ${"x".repeat(2_000)}`);
+      push("user", "go", [{ kind: "goal-nudge", attempt: 1 }]);
+    }
     push("user", "and now?");
 
     const head = String(historyFromPersistedThread(thread, 1, 10_000)[0]!.content);

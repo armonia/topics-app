@@ -400,8 +400,7 @@ export interface AskUserQuestionItem {
    * files the agent already wrote. At most 4, shown above the options.
    */
   images?: string[];
-  /** Set on the confirmation of a send: any answer but the confirm label sends nothing. */
-  confirmation?: boolean;
+  confirmation?: boolean; // Set on the confirmation of a send: any answer but the confirm label sends nothing.
   options: {
     label: string;
     description?: string;
@@ -1166,6 +1165,7 @@ export type ContentBlock =
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
    * on `goal-nudge` (SUBAGENT-34). */
   | { kind: 'tool-budget-resume'; byPerson?: true }
+  | { kind: 'card-born'; taskId: string; title: string } // This request became a card (KANBAN-103): a service line, never the last word.
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1174,9 +1174,6 @@ export type ContentBlock =
    * is rendered translated by the client; `content` carries the English text,
    * which is what the model reads on the next turn.
    */
-  // The request of this chat became a card (`services/card-origin-notice.ts`):
-  // a service line with the link, never the chat's last word.
-  | { kind: 'card-born'; taskId: string; title: string }
   | { kind: 'goal-stop'; reason: 'capped' | 'stalled' }
   /**
    * THE MACHINE STOPPED THIS TURN ON PURPOSE, before it said anything.
@@ -1237,8 +1234,7 @@ export type ContentBlock =
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
   /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
-   * in front of that turn (SUBAGENT-33), never on a copy of it. */
-  /* `byPerson`: a channel relayed what a person typed (`sender.kind: "person"`). */
+   * in front of that turn (SUBAGENT-33), never on a copy of it. `byPerson`: a channel relayed what a person typed. */
   | { kind: 'dispatched-envelope'; commentIds?: string[]; byPerson?: true; wake?: true; cards?: MessageParty[]; route?: MessageRoute }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
@@ -1450,8 +1446,7 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
-  /** The model Automatic moved this chat up to (MSEL-15), set by the server only. */
-  autoModel?: string;
+  autoModel?: string; // The model Automatic moved this chat up to (MSEL-15), set by the server only.
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine
