@@ -181,10 +181,8 @@ impl HistoryPorts for Ports<'_> {
         self.host.thread(|t| t.hydrate_message_bodies(&mut rows, tool_outputs));
         values(rows)
     }
-    fn message_ids(&self, sql: &str, session_key: &str) -> Vec<String> {
-        self.host
-            .read(|db| db.prepare_cached(sql)?.query_map([session_key], |r| r.get(0))?.collect())
-            .unwrap_or_default()
+    fn message_ids(&self, sql: &str, session_key: &str) -> Option<Vec<String>> {
+        self.host.read(|db| db.prepare_cached(sql)?.query_map([session_key], |r| r.get(0))?.collect())
     }
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         self.host.thread(|t| t.get_message_by_id(id))?.map(Value::Object)
