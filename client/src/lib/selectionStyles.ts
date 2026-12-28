@@ -577,8 +577,6 @@ export const TAB_GAP_CLASS = 'gap-1.5';
  */
 /** `coarse:h-11` keeps a 768px touch screen (an iPad in portrait is at `md:`) on a 44px row. */
 export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
-/** A row that carries two lines of text (a chat, an agent): the pair needs the same air above and below that one line has. */
-export const ROW_H_TWO = 'h-12 md:h-10 coarse:h-12';
 /**
  * THE HEIGHTS OF THE COLUMN'S OWN ROWS (index.css, `.row-one`): one line of
  * words, two for the states that have something to say, a project's header.
@@ -1277,13 +1275,12 @@ export function sidebarRowCard(
  * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
  * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = 'nav-row @container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-// Glyph over name and nothing else, centred: a third line under one name left the other tiles half empty (card 76c69af7).
+// Glyph, figures and name on one line; three tiles in the row go back to the glyph over the name (index.css).
 export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 items-center justify-center gap-1.5 min-h-11 md:min-h-8 coarse:min-h-11 px-1 leading-none select-none';
 // The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
 export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
 // A tile's figures sit on the glyph's line, one pill shape, beside it and never over it. They follow the glyph in one
 // group, what asks for you first, then what runs (a figure on each side did not read as one thing), at every width.
-// Two figures shift the glyph (`--tile-shift`, index.css).
 export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex items-center gap-1';
 export const NAV_TILE_FIGURES = 'nav-tile-figures flex gap-0.5 empty:hidden';
 export const NAV_TILE_BADGE = 'nav-tile-badge';

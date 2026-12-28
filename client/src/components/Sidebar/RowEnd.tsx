@@ -37,9 +37,7 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
       <StateSign state={state} count={count} label={label} onPress={onPress} />
       {word && state === 'error' ? <span className="row-end-word">{word}</span>
-        : <span className="row-end-time">{time ?? (state === 'still'
-          ? <RelativeTime at={last} suffix={tr('activity.updatedAgo', { label: '{label}' })} />
-          : <RelativeTime at={since || last} />)}</span>}
+        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
     </div>
   );
 }

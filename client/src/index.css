@@ -2533,6 +2533,8 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+/* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
+@media (width < 768px) { .nav-row { margin-block: -6px -3px; } }
 /* A NAV TILE IS ONE LINE: glyph, its figures, its name. Three of them do not fit their names on a line: they go back to
  * the glyph over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-row:has(> :nth-child(3)) .nav-tile { flex-direction: column; gap: 2px; }
@@ -2601,6 +2603,7 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * line, so a column keeps as many rows as it had. One axis: everything after the name is centred on the row. */
 .row-card { --row-letter: 6.7px; --row-one: 32px; --row-two: 42px; --row-head: 34px; }
 @media (width < 768px), (pointer: coarse) { .row-card { --row-one: 40px; --row-two: 50px; --row-head: 40px; } }
+@media (width < 768px) { .row-card { --row-two: 48px; } }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 .row-two { height: calc(var(--row-two) + 2 * var(--row-hair, 0px)); }
 .row-head { height: var(--row-head); }
@@ -2630,9 +2633,11 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
   --fill: #cf2a21; --fill-over: #ba241c; --text: #fff; --fill-soft: #ffefed; --fill-chip: rgb(0 0 0 / 0.2); --pill: #fff; --pill-ink: #b8241c;
 }
 @media (hover: hover) { .row-card:has(> .row-end[data-fill]):hover, [data-tile-fill]:hover { background-color: var(--fill-over); } }
-/* THE ONE IN FRONT KEEPS ITS COLOUR and takes a rim in the row's own ink; the keyboard's focus is a second one, inside it. */
+/* THE ONE IN FRONT KEEPS ITS COLOUR and takes a rim in the row's own ink. The keyboard's focus runs outside it, in the
+ * page's ink: taken here, above the rows, where no row has changed it yet. */
+[data-sidebar] { --focus-rim: var(--text); }
 .row-card:has(> .row-end[data-fill]):is([aria-selected="true"], [data-front], [data-nest-target]) { box-shadow: inset 0 0 0 2px var(--text); }
-.row-card:has(> .row-end[data-fill]):focus-visible, .row-card:has(> .row-end[data-fill]):has(> button:focus-visible) { outline: 2px solid var(--text); outline-offset: -5px; }
+.row-card:has(> .row-end[data-fill]):focus-visible, .row-card:has(> .row-end[data-fill]):has(> button:focus-visible) { outline: 2px solid var(--focus-rim, var(--text)); outline-offset: 1px; }
 /* A brand mark keeps its colours on a plain row; on a coloured one it is ink like the rest. */
 .row-card:has(> .row-end[data-fill]) [data-row-glyph-slot] svg { color: var(--text); }
 
@@ -2687,7 +2692,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-card { isolation: isolate; }
 
 /* THE PHONE'S BAR: what scrolls under it fades into the page, on every page, instead of showing between the buttons. */
-.phone-bar::before { content: ""; position: absolute; inset: -20px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg) 26px); }
+.phone-bar::before { content: ""; position: absolute; inset: -12px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg) 18px); }
 
 /* ── THE SYSTEM NOTICE (`SystemNoticeBar`): one line as tall as a tab, one shape for every notice. The tone is in the
  * icon and in a breath of ground, never in the words. ── */
