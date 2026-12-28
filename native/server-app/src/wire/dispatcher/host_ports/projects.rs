@@ -18,29 +18,24 @@ use topics_server_providers::codex::external as codex;
 use topics_server_providers::host::bins::Bins;
 use topics_server_providers::host::codex::Server as CodexServer;
 use topics_server_providers::host::HostContext;
-use topics_server_shared::ports::BoardIds;
 use topics_server_shared::services::project_path_resolver::{
-    build_project_candidates, canonical_project_for, resolve_project_path, AliasPathFinder, CanonicalProjectDeps, CanonicalProjectRow, ProjectCandidate,
+    build_project_candidates, canonical_project_for, CanonicalProjectDeps, CanonicalProjectRow, ProjectCandidate,
 };
 use topics_server_shared::services::project_store;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 
 use super::super::DispatcherHost;
 use super::{machine, not_wired, wait};
+use crate::wire::project_reads::ProjectReads;
 use crate::App;
-
-pub(super) struct Ids;
-
-impl BoardIds for Ids {
-    fn project_id_for_path(&self, path: &str) -> String {
-        project_id_for_path(path)
-    }
-}
 
 /// `DISPATCH_WORKSPACE_DIR`.
 pub(super) fn workspace_dir(app: &App) -> PathBuf {
     app.ctx.data_dir.join("workspace")
 }
+
+/// The name of this reader in [`ProjectReads`].
+const READER: &str = "dispatcher";
 
 fn candidates(host: &DispatcherHost) -> Vec<ProjectCandidate> {
     let registered: Vec<(String, String)> = host
@@ -61,8 +56,7 @@ fn candidates(host: &DispatcherHost) -> Vec<ProjectCandidate> {
 }
 
 fn find(host: &DispatcherHost, project_id: &str) -> Option<ProjectCandidate> {
-    let mut aliases = AliasPathFinder::new(&host.app.ctx.home.to_string_lossy());
-    resolve_project_path(&Ids, project_id, &candidates(host), |path| aliases.alias_paths_of(path))
+    host.app.services.find::<ProjectReads>().unwrap_or_default().find(READER, project_id, &host.app.ctx.home, &|| Some(candidates(host)))
 }
 
 /// A folder with `.git` and no row gets one, so isolation works for it.
@@ -144,6 +138,7 @@ impl DispatcherHost {
         };
         if store_id.as_deref().is_none_or(str::is_empty) && Path::new(&path).join(".git").exists() {
             store_id = register(self, &path);
+            self.app.services.find::<ProjectReads>().unwrap_or_default().forget();
         }
         Some(ResolvedProject { path, project_store_id: store_id })
     }
@@ -276,7 +271,8 @@ impl CensusHost for Census {
     }
     fn candidate_paths(&self) -> Result<Vec<String>, String> {
         let host = DispatcherHost { app: self.app()? };
-        let paths: HashSet<String> = candidates(&host).into_iter().map(|c| c.path).collect();
+        let known = host.app.services.find::<ProjectReads>().unwrap_or_default().candidates(READER, &|| Some(candidates(&host))).unwrap_or_default();
+        let paths: HashSet<String> = known.iter().map(|c| c.path.clone()).collect();
         Ok(paths.into_iter().collect())
     }
     fn project_id(&self, path: &str) -> String {

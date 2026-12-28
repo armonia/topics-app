@@ -164,7 +164,13 @@ fn merged_work_leaves_nothing_behind_and_the_attachment_still_opens() {
     let logged: Vec<Value> = register.lines().map(|l| serde_json::from_str(l).expect("line")).collect();
     assert_eq!(logged.iter().map(|l| l["path"].clone()).collect::<Vec<_>>(), [json!(text(&b.wt)), json!(text(&b.evidence))]);
     assert_eq!((&logged[1]["road"], &logged[1]["repo"], &logged[1]["head"]), (&json!("card-close"), &json!(""), &Value::Null));
-    let report = fs::read_to_string(b.base.join("reports/cleanup-last-card-close.json")).expect("report");
+    // The report is written after the two folders are gone, which is all `close` waits for.
+    let last = b.base.join("reports/cleanup-last-card-close.json");
+    let end = Instant::now() + Duration::from_secs(60);
+    while !last.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let report = fs::read_to_string(last).expect("report");
     assert!(report.contains("dal Cestino"));
     let media: Vec<String> = serde_json::from_str(&b.one("SELECT media FROM task_comments")).expect("media");
     assert!(media[0].contains("card-attachments"));

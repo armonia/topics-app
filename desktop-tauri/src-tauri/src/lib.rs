@@ -86,6 +86,8 @@ mod chords_win;
 /// WebView2 e WebKitGTK, che il Mac non guarda mai. Il ramo macOS e ancora
 /// inline piu sotto, insieme al resto dell'FFI AppKit.
 mod browser_eval;
+#[cfg(target_os = "macos")]
+mod browser_identity;
 #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 mod browser_linux;
 #[cfg(target_os = "windows")]

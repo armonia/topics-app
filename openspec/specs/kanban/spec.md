@@ -3684,6 +3684,11 @@ dell'utente restano vivi sempre. Un check congelato SHALL fermare anche il PROPR
 orologio, perché un'attesa nostra non è uno stallo, e SHALL essere detto nel
 thread della card («congelata per carico, riprende da sola»).
 
+Finché un check di una card è congelato, nessuna card nuova SHALL partire su
+questa macchina: il posto liberato è suo. Il comando di una chat fermato dallo
+stesso controllo NON SHALL trattenere la coda: sopra il budget ce n'è sempre uno
+fermo, e la coda non ripartirebbe più.
+
 **La lettura del controllo è SOLO la CPU, e la memoria NON SHALL congelare
 niente** — con l'unica eccezione di KANBAN-85, che sotto swap sostenuto congela
 un COMANDO di un agente (mai una corsa di check, mai un CLI) con regole sue di
