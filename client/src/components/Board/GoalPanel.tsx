@@ -196,7 +196,8 @@ export function GoalPanel({ goal, versions, tasksById, forecast, tree, actions, 
     try { localStorage.setItem(WIDE_KEY, w ? '0' : '1'); } catch { /* private mode */ }
     return !w;
   });
-  const large = useMediaQuery('(min-width: 1280px)');
+  // The scale's `xl`: under it two columns are too narrow to read.
+  const large = useMediaQuery('(min-width: 80rem)');
   const brief = useGoalBrief(goal);
   const dossier = useMemo(() => goalDossier(goal, tasksById), [goal, tasksById]);
   const state = goalState(goal, forecast);
