@@ -169,13 +169,14 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
         }
         None => ports.load_local_messages(key, MessageColumns { blocks: true, tool_calls: true, tool_outputs: false }),
     };
+    // Unknown is not empty: taken as empty, the cleanup below would delete the answers this list keeps.
     let partials_with_body = if capped_read {
         ports.message_ids(
             "SELECT id FROM messages WHERE session_key = ? AND partial = 1 AND ((blocks IS NOT NULL AND length(blocks) > 2) OR (tool_calls IS NOT NULL AND length(tool_calls) > 2))",
             key,
         )
     } else {
-        Vec::new()
+        Some(Vec::new())
     };
     let coordinator = ports.is_global_orchestrator_session(key);
     // "Is it streaming?" is not asked of this process's memory alone: see `policy`.
@@ -184,10 +185,11 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
     let stream_in_memory = ports.is_streaming(key).is_some();
     let has_partial_rows = local.iter().any(|m| truthy(&m["partial"]));
     let broker_state = (!coordinator && !boot_held && should_consult_broker(stream_in_memory, has_partial_rows)).then(|| ports.broker_turn_state(key));
-    let active = boot_held || is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
+    let active = boot_held || partials_with_body.is_none() || is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
     if broker_state == Some(BrokerTurnState::Open) {
         eprintln!("[History] {key}: the broker says the turn is open, cleanup skipped");
     }
+    let partials_with_body = partials_with_body.unwrap_or_default();
     // Moved, not copied: the thread is as long as the chat, the page is not.
     let (mut complete, dropped): (Vec<Value>, Vec<Value>) =
         local.into_iter().partition(|m| active || !truthy(&m["partial"]) || is_real(m, &partials_with_body));
@@ -222,7 +224,7 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
             false => stubs,
         };
         let machine = machine.unwrap_or_else(|| {
-            ports.message_ids(&format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key)
+            ports.message_ids(&format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key).unwrap_or_default()
         });
         let numbers = ports.prompt_numbers(&complete, &machine);
         let stream = ports.is_streaming(key);

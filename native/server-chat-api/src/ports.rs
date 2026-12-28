@@ -1168,8 +1168,8 @@ pub trait HistoryPorts: SessionStore {
     fn load_local_messages(&self, session_key: &str, columns: MessageColumns) -> Vec<Value>;
     /// `hydrateMessageBodies`: blocks and tool calls read back into these rows.
     fn hydrate_message_bodies(&self, rows: Vec<Value>, tool_outputs: bool) -> Vec<Value>;
-    /// The ids `sql` selects among the messages of a session, its one parameter.
-    fn message_ids(&self, sql: &str, session_key: &str) -> Vec<String>;
+    /// The ids `sql` selects among the messages of a session, its one parameter. `None`: the read failed.
+    fn message_ids(&self, sql: &str, session_key: &str) -> Option<Vec<String>>;
     fn get_message_by_id(&self, id: &str) -> Option<Value>;
     /// `decodeCol` (`shared/message-blob.ts`).
     fn decode_column(&self, value: rusqlite::types::Value) -> Option<String>;

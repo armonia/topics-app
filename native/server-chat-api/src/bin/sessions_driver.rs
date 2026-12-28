@@ -100,9 +100,9 @@ impl HistoryPorts for Fake {
             })
             .collect()
     }
-    fn message_ids(&self, sql: &str, key: &str) -> Vec<String> {
+    fn message_ids(&self, sql: &str, key: &str) -> Option<Vec<String>> {
         let read = |db: rusqlite::Connection| -> rusqlite::Result<Vec<String>> { db.prepare(sql)?.query_map([key], |r| r.get(0))?.collect() };
-        self.db().and_then(|db| read(db).ok()).unwrap_or_default()
+        self.db().and_then(|db| read(db).ok())
     }
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         self.some("get_message_by_id", id)
