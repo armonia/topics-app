@@ -4,7 +4,7 @@ import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
 import { RelativeTime } from '../Shared/RelativeTime';
 import { StateSign } from '../Shared/StateSign';
-import type { WaitingWords } from '../Shared/SessionActivity';
+import type { WaitingWords } from '../Shared/useWaitingWords';
 import { formatBadgeCount } from '../Shared/NotificationBadge';
 
 /** The sign's width in pixels: a dot, a round pill, or as wide as its figures. */
