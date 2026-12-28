@@ -61,4 +61,6 @@ pub mod usage;
 #[cfg(test)]
 mod concurrency_test;
 #[cfg(test)]
+mod resume_test;
+#[cfg(test)]
 mod restart_test;

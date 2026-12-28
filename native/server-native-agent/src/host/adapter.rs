@@ -87,8 +87,7 @@ fn messages(list: &[contract::ChatMessage]) -> Vec<Value> {
     list.iter().map(|m| json!({ "role": role(m.role), "content": m.content })).collect()
 }
 
-/// `SendOptions` of the contract carries no `systemPrompt`, `slashContext`,
-/// `stableContext` or `messageRows`: the chat route cannot hand them over yet.
+/// `SendOptions` of the contract carries no `systemPrompt`: no caller has one.
 pub struct Contract(pub NativeProvider);
 
 #[async_trait]
@@ -121,8 +120,10 @@ impl contract::Provider for Contract {
             history: messages(&options.history.unwrap_or_default()),
             turn_id: options.turn_id,
             continuation: options.continuation,
-            message_rows: 1,
-            ..SendOptions::default()
+            message_rows: options.message_rows.unwrap_or(1),
+            slash_context: options.slash_context,
+            stable_context: options.stable_context,
+            system_prompt: None,
         };
         // On its own task: a caller that stops waiting does not cut the turn.
         let (provider, key, message) = (self.0.clone(), session_key.to_string(), message.to_string());

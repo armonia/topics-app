@@ -1,3 +1,4 @@
+import '../../lib/i18n-modals-words';
 import { useState, useEffect, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
 import type { CreateTopicRequest, TopicTemplate, Topic, Project, Worktree, WSMessage } from '../../types';

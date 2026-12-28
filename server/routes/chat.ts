@@ -19,8 +19,8 @@ import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
-import { assembleTurnContext } from "./chat-context";
-import { resolveTurnProvider } from "./chat-provider";
+import { assembleTurnContext, groundLeanTurn } from "./chat-context";
+import { automaticTurnModel, resolveTurnProvider } from "./chat-provider";
 import { createFailureHandlers } from "./chat-failure";
 import { setupTurnStream } from "./chat-stream-setup";
 import { armTurnTimers } from "./chat-timers";
@@ -943,6 +943,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
       const earlyProvider = resolveTurnProvider(turn);
       if (earlyProvider) return earlyProvider;
+      groundLeanTurn(turn);
 
       // Per-message override wins; otherwise the topic's persisted model is
       // used (set by the picker via PUT /api/topics/:id and broadcast as
@@ -953,7 +954,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // A catalog can be stale or incomplete. Keep the chosen ID: only the
       // provider can reject it. Silently using its default would run a different
       // model from the one shown on the task and in the composer.
-      const overrideModel = requestedModel;
+      // Neither a message nor the chat names one: the native engine picks (MSEL-15).
+      const overrideModel = requestedModel ?? automaticTurnModel(turn);
       turn.overrideModel = overrideModel;
 
       // ─── Fast Mode ────────────────────────────────────────────────────

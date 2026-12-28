@@ -1862,6 +1862,7 @@ export function ChatInput({
                   override={providerOverride ?? null}
                   defaultProviderLabel={defaultProviderLabel}
                   pinnedModel={pinnedModel}
+                  autoModel={topic.autoModel}
                   onChange={onProviderOverrideChange}
                   onProviderOnly={onProviderOnlyChange}
                   topicsRouting={topicsRouting ?? null}

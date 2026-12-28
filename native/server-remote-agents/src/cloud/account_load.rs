@@ -68,7 +68,8 @@ impl AccountLoad {
                 load.young += u32::from(started.is_some_and(|at| (self.now)() - at < YOUNG_SESSION_MS));
             }
         };
-        for p in persisted.iter().filter(|p| !in_memory.contains(p.sid.as_str())) {
+        // A delivered session stays on disk: after a restart it is only there, and it weighs nothing.
+        for p in persisted.iter().filter(|p| !p.over && !in_memory.contains(p.sid.as_str())) {
             count(p.account.as_deref(), p.started_at);
         }
         for r in runs.iter().filter(|r| !r.over && !on_disk.get(r.sid.as_str()).is_some_and(|p| p.over)) {
@@ -82,5 +83,21 @@ impl AccountLoad {
     pub fn reserve(&self, account: &str) -> Reservation {
         *lock(&self.pending).entry(account.to_owned()).or_insert(0) += 1;
         Reservation { account: account.to_owned(), pending: self.pending.clone() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(sid: &str, over: bool) -> LoadedRun {
+        LoadedRun { sid: sid.into(), account: Some("a".into()), started_at: Some(0), over }
+    }
+
+    #[test]
+    fn after_a_restart_a_delivered_session_on_disk_does_not_weigh_on_its_account() {
+        let disk: RunsReader = Arc::new(|| vec![run("delivered", true), run("open", false)]);
+        let load = AccountLoad::new(Arc::new(|| YOUNG_SESSION_MS * 2), disk, Arc::new(Vec::new));
+        assert_eq!(load.of("a"), Load { live: 1, young: 0 });
     }
 }

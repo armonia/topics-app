@@ -28,7 +28,7 @@ const LOOKUP_MAX_CHARS = 120;
 
 export interface NewTabChat { id: string; name: string; at: number; projectPath?: string }
 export interface NewTabProject { path: string; name: string }
-export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string }
+export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string; /** The command the manifest declares. */ detail?: string }
 export interface NewTabWebTab { paneId: string; title: string; url: string }
 export interface NewTabVisit { url: string; title: string; at: number; favicon?: string }
 /** A page of Topics and the words that name it, in the person's language. */

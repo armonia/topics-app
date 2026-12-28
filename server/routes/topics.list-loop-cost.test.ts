@@ -175,8 +175,9 @@ describe("the routes that only needed a count or one project", () => {
     expect(h.ctx.getTopicById("count-p1-b")?.archived).toBe(true);
     expect(h.ctx.getTopicById("count-p2-a")?.archived).toBe(false);
     expect(h.broadcasts.filter((m) => m.type === "topic:archived").map((m) => m.topic?.id).sort()).toEqual(["count-p1-a", "count-p1-b"]);
-    // An unknown project, or a projectPath that is not a string, is still a 404.
-    expect((await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: "/work/none", archived: true })).status).toBe(404);
-    expect((await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: 7, archived: true })).status).toBe(404);
+    // A project with no chats is archived with nothing to do; a projectPath that is not a string is refused.
+    const none = await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: "/work/none", archived: true });
+    expect(none.status).toBe(200);
+    expect((await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: 7, archived: true })).status).toBe(400);
   });
 });

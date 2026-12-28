@@ -123,7 +123,9 @@ async function openChat(id: string) {
   /** Turns heavy enough for a compaction to have something to drop. */
   const fill = async () => { for (let i = 0; i < 5; i++) await turn(`filler ${i} ${"x".repeat(20_000)}`); };
   const overflowOnce = (meanwhile?: () => void) => { overflow = { meanwhile }; };
-  return { turn, index, compactions, fill, overflowOnce };
+  /** What an hour without turns does to the session (`sweepIdleSessions`). */
+  const leaveMemory = () => (provider as unknown as { sessions: Map<string, unknown> }).sessions.delete(sessionKey);
+  return { turn, index, compactions, fill, overflowOnce, leaveMemory };
 }
 
 const lastMessage = (b: Body) => JSON.stringify(b.messages.at(-1));
@@ -231,8 +233,23 @@ describe("the shared context of a live native chat", () => {
 
     otherChats("lean");
     writeFileSync(index, "- VERSION-C\n");
-    await turn("carry on", { contextMode: "lean" });
+    // Forgotten, the lean turn is a whole one: the correction travels with it.
+    const resumed = await turn("carry on", { contextMode: "lean" });
+    expect(lastMessage(resumed)).toContain("VERSION-C");
     const full = await turn("a full turn");
-    expect(lastMessage(full)).toContain("VERSION-C");
+    expect(JSON.stringify(full.messages)).toContain("VERSION-C");
+  });
+
+  test("a lean resume of a session that left memory brings the documents back", async () => {
+    const { turn, index, leaveMemory } = await openChat("native-left");
+    writeFileSync(index, "- INDEX-OF-THE-CARD\n");
+    await turn("first");
+    const held = await turn("carry on", { contextMode: "lean" });
+    expect(JSON.stringify(held.system)).toContain("INDEX-OF-THE-CARD");
+    expect(lastMessage(held)).not.toContain("INDEX-OF-THE-CARD");
+
+    expect(leaveMemory()).toBe(true);
+    const resumed = await turn("carry on", { contextMode: "lean" });
+    expect(JSON.stringify(resumed.system)).toContain("INDEX-OF-THE-CARD");
   });
 });

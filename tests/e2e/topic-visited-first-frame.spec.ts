@@ -332,6 +332,34 @@ test.describe("Una topic gia' visitata si apre gia' pronta", () => {
     expect(Math.abs((await topOf()) - before), `the answer moved the rows already on screen. ${detail}`).toBeLessThan(1);
   });
 
+  // The first render waits 300 ms for the chat's code (`lib/firstFrameGate`): on a
+  // loaded machine it lands later, and the pane was an empty box until then.
+  for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
+    test(`the chat's code comes late: the skeleton is there meanwhile, at ${width}`, async ({ page, request }, testInfo) => {
+      test.info().annotations.push({ type: "spec", description: "TOPIC-FIRST-01" });
+      await page.setViewportSize({ width, height });
+      await resetPaneStore(request, [topic.id, other.id]);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/assets/ChatPane-*.js", async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        await page.goto(`/?topic=${topic.id}`);
+        const shell = page.locator(`[data-pane-shell="${topic.id}"]`);
+        await expect(shell.locator('[aria-busy="true"]').first()).toBeAttached({ timeout: 20_000 });
+        await page.screenshot({ path: testInfo.outputPath(`chat-code-late-${width}.png`) });
+        await expect(shell.getByTestId("chat-skeleton")).toBeVisible();
+        release();
+        await expect(shell.locator('[data-testid="chat-message"]').filter({ hasText: rowText(SEEDED) })).toBeVisible({ timeout: 20_000 });
+        await expect(shell.getByTestId("chat-skeleton")).toHaveCount(0);
+      } finally {
+        release();
+      }
+    });
+  }
+
   test("una copia locale piu' corta della pagina: la risposta non antepone righe sotto gli occhi", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TOPIC-FIRST-01" });
     test.setTimeout(120_000);
