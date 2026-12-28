@@ -10,8 +10,9 @@
  *
  * @covers HOLD-31
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { startFakeHub } from "./helpers/fake-hub";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { sessionKeyOf } from "./helpers/attention";
@@ -24,7 +25,22 @@ hermetic(test);
 test.use({ video: VIDEO_ON });
 test.describe.configure({ timeout: 90_000 });
 
+/**
+ * A hub that is up and waits for nothing. The server keeps the last thing a hub
+ * said, so the items of the spec before this one would otherwise fill the top
+ * of the bell: this scene starts from its own.
+ */
+async function emptyHub(request: APIRequestContext) {
+  const hub = await startFakeHub([], { quiet: true });
+  await expect.poll(async () => {
+    const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as { attesa?: { data?: { items?: unknown[] } } };
+    return snap.attesa?.data?.items?.length;
+  }, { timeout: 30_000, message: "the server never read the empty hub" }).toBe(0);
+  return hub;
+}
+
 test("the bell lists what /api/needs-you lists, and the pill counts it", async ({ page, request }, testInfo) => {
+  const hub = await emptyHub(request);
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-needs-you-bell`);
   await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
@@ -54,6 +70,7 @@ test("the bell lists what /api/needs-you lists, and the pill counts it", async (
   } finally {
     await request.put(`${E2E_BASE}/api/app-settings`, { data: { dockCount: before.settings.dockCount } });
     await deleteTask(request, boardId, cardId).catch(() => {});
+    await hub.close();
   }
 });
 
