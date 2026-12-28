@@ -99,7 +99,7 @@ pub struct NativeCommand {
     pub command: String,
     pub started_at: i64,
     pub on_freeze: Box<dyn Fn() + Send + Sync>,
-    pub on_thaw: Box<dyn Fn(u64) + Send + Sync>,
+    pub on_thaw: Box<dyn Fn(u64, &'static str) + Send + Sync>,
 }
 
 pub trait CommandRegistry: Send + Sync {

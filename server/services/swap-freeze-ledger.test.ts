@@ -13,7 +13,7 @@
  * @covers KANBAN-85
  */
 import { describe, expect, test } from "bun:test";
-import { createSwapFreezeLedger, thawLedgerAtBoot, type LedgerFile, type LedgerIo } from "./swap-freeze-ledger";
+import { createSwapFreezeLedger, thawLedgerAtBoot, thawRecordedTree, type LedgerFile, type LedgerIo } from "./swap-freeze-ledger";
 
 function memoryIo(initial: string | null = null): LedgerIo & { text: () => string | null; logs: string[] } {
   let text = initial;
@@ -131,6 +131,20 @@ describe("F13: written before the signal, and only the same incarnation is conti
     const sent: number[] = [];
     await thawLedgerAtBoot({ ledger, lstartOf: async () => new Map(), signal: (p) => { sent.push(p); }, unslow: () => {}, log: () => {} });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("a tree continued by the brake that stopped it", () => {
+  test("every recorded process is continued, with the root already gone", async () => {
+    const io = memoryIo();
+    const ledger = createSwapFreezeLedger(io);
+    ledger.begin({ treeId: "heat:cmd:51000", sessionKey: "heat:cmd:51000", frozenAt: 1, root: ref(51000) });
+    ledger.addBatch("heat:cmd:51000", { groups: [{ pgid: 51000, leaderLstart: "start-51000" }], pids: [ref(51000), ref(51004)] });
+    const sent: number[] = [];
+    // 51000 has exited; 51004 has a session of its own and is nobody's descendant.
+    await thawRecordedTree("heat:cmd:51000", { ledger, lstartOf: async () => new Map([[51004, "start-51004"]]), signal: (pid) => { sent.push(pid); } });
+    expect(sent).toEqual([51004]);
+    expect(ledger.snapshot().active).toEqual([]);
   });
 });
 

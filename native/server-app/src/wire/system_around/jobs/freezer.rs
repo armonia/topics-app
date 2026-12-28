@@ -128,7 +128,7 @@ fn freezable_run(root: &ToolRoot, started_at: i64, native: Option<NativeCommandE
                     *lock(&at) = Some(now_ms());
                     stop();
                 }) as Arc<dyn Fn() + Send + Sync>),
-                Some(Arc::new(move || thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64))) as Arc<dyn Fn() + Send + Sync>),
+                Some(Arc::new(move |brake| thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64), brake)) as Arc<dyn Fn(&'static str) + Send + Sync>),
             )
         }
         None => (None, None),
@@ -540,7 +540,7 @@ impl FreezerWorld for World<'_> {
         }
         if root.kind == ToolRootKind::Native {
             if let Some(command) = self.native(root.pid) {
-                (command.on_thaw)(frozen_ms as f64);
+                (command.on_thaw)(frozen_ms as f64, "memory");
             }
         } else if let Some(path) = self.memory.outputs.remove(&root.pid) {
             probes::append_frozen_note(std::path::Path::new(&path), frozen_ms);
@@ -669,7 +669,7 @@ mod tests {
                 command: script.into(),
                 started_at: now_ms(),
                 on_freeze: Box::new(move || drop(a.fetch_add(1, Ordering::SeqCst))),
-                on_thaw: Box::new(move |_| drop(b.fetch_add(1, Ordering::SeqCst))),
+                on_thaw: Box::new(move |_, _| drop(b.fetch_add(1, Ordering::SeqCst))),
             });
             Busy { child, stopped, let_go, forget: Some(forget) }
         }
@@ -705,7 +705,7 @@ mod tests {
         assert_eq!(run.id, format!("cmd:{}", busy.child.id()));
         // The governor's stop holds the command's own deadline and re-arms it.
         (run.on_freeze.as_ref().unwrap())();
-        (run.on_thaw.as_ref().unwrap())();
+        (run.on_thaw.as_ref().unwrap())("cpu");
         assert_eq!((busy.stopped.load(Ordering::SeqCst), busy.let_go.load(Ordering::SeqCst)), (1, 1));
     }
 

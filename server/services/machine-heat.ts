@@ -21,7 +21,7 @@
  * build that heats the computer by itself would be stopped again the moment it
  * resumes, for ever.
  */
-import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
+import { causeKindOf, loadsThisComputer, ON_CPU_PCT, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 
@@ -216,8 +216,6 @@ export interface MachineHeat {
 
 /** Shorter runs teach nothing about when the next one ends. */
 const MIN_RECORDED_MS = 30_000;
-/** Percent of one core. Below it a process is not timed or named, and a job is never paused: it is waiting. */
-const ON_CPU_PCT = 20;
 
 const median = (list: number[]): number | null => {
   if (list.length === 0) return null;
@@ -273,7 +271,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
 
   /** What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time. */
   async function weighing(): Promise<PausableJob[]> {
-    return (await deps.pausable().catch(() => [] as PausableJob[])).filter((j) => j.cpuPct >= ON_CPU_PCT);
+    return (await deps.pausable().catch(() => [] as PausableJob[])).filter((j) => loadsThisComputer(j.cpuPct));
   }
 
   async function pauseOne(at: number): Promise<void> {

@@ -28,6 +28,7 @@
  */
 import { EMPTY_FREEZE_STATE, freezePlan, type FreezeState, type FreezeTarget } from "../../shared/board";
 import { getDescendantPids } from "../lib/process-tree";
+import type { FreezeBrake } from "../../shared/swap-freeze";
 
 /** A check run that may be paused. Registered by whoever spawned it. */
 export interface FreezableRun {
@@ -51,7 +52,7 @@ export interface FreezableRun {
   /** Called when the run is paused, so its own deadline can stop counting.
    *  A frozen gate that times out would be this module inventing a red. */
   onFreeze?: () => void;
-  onThaw?: () => void;
+  onThaw?: (brake?: FreezeBrake) => void;
 }
 
 const runs = new Map<string, FreezableRun>();
@@ -106,7 +107,7 @@ export interface GovernorDeps {
    * SIGCONT, or when the stop failed.
    */
   record?: (id: string, pid: number) => Promise<void>;
-  release?: (id: string) => void;
+  release?: (id: string) => void | Promise<void>;
 }
 
 export interface BudgetGovernor {
@@ -203,7 +204,7 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
     try {
       await deps.signalTree(run.pid, sig);
     } catch {
-      if (sig === "SIGSTOP") { try { deps.release?.(id); } catch { /* nothing recorded to undo */ } }
+      if (sig === "SIGSTOP") { try { await deps.release?.(id); } catch { /* nothing recorded to undo */ } }
       // A signal that cannot be delivered (the process just exited) is not an
       // error worth a line: the next sample will find it gone from the registry.
       return;
@@ -217,8 +218,8 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
       deps.log(`congelo "${run.name}" per carico: Topics e' sopra il budget da due letture`);
       if (run.taskId && !noted.has(id)) { noted.add(id); try { deps.note?.(run.taskId, FROZEN_NOTE); } catch { /* the freeze holds anyway */ } }
     } else {
-      try { deps.release?.(id); } catch { /* the boot thaw finds a running pid and does nothing */ }
-      try { run.onThaw?.(); } catch { /* the deadline stays as it was */ }
+      try { await deps.release?.(id); } catch { /* the boot thaw finds a running pid and does nothing */ }
+      try { run.onThaw?.("cpu"); } catch { /* the deadline stays as it was */ }
       const since = frozenSince.get(id);
       frozenSince.delete(id);
       const secs = since === undefined ? 0 : Math.round((Date.now() - since) / 1000);

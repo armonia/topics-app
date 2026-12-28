@@ -46,11 +46,11 @@ describe("the native bash deadline stops while the command is frozen", () => {
     await Bun.sleep(1_200);
     // Still alive: without the pause it would have been killed at 700 ms.
     expect(listNativeCommands()).toHaveLength(1);
-    entry.onThaw(1_200);
+    entry.onThaw(1_200, "heat");
 
     const out = await running;
     const elapsed = Date.now() - startedAt;
-    expect(out.content).toContain("[fermo 1 s");
+    expect(out.content).toContain("[fermo 1 s: Topics lo ha congelato (freno del calore)");
     expect(out.content).toContain("ucciso dopo 700ms");
     expect(elapsed, "the 500 ms left were re-armed after the thaw, not spent during it").toBeGreaterThan(1_600);
     expect(listNativeCommands(), "the registration ends with the command").toHaveLength(0);

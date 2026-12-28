@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 pub use jobs::{
-    agent_processes, cause_kind_of, classify_command, heat_targets, tool_name, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
+    agent_processes, cause_kind_of, classify_command, heat_targets, tool_name, weighing_commands, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
     PersonalShells, TargetsInput,
 };
 pub use ladder::{judge_heat, HeatSample, OwnShare, Verdict};
@@ -34,12 +34,11 @@ pub use sensors::{parse_gpu_percent, parse_thermal_state};
 pub use words::heat_signal_it;
 
 use super::util::{js_round, lock};
+use jobs::{loads_this_computer, ON_CPU_PCT};
 use ladder::{step_heat, HeatAverage, HeatState, MAX_PAUSE_MS, RESUME_PER_TICK, STUCK_AFTER_MS};
 
 /// Shorter runs teach nothing about when the next one ends.
 const MIN_RECORDED_MS: i64 = 30_000;
-/// Percent of one core. Below it a process is not timed or named, and a job is never paused: it is waiting.
-const ON_CPU_PCT: f64 = 20.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatCause {
@@ -262,7 +261,7 @@ impl MachineHeat {
     /// What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time.
     fn weighing(&self) -> Vec<PausableJob> {
         let mut jobs = self.host.pausable();
-        jobs.retain(|j| j.cpu_pct >= ON_CPU_PCT);
+        jobs.retain(|j| loads_this_computer(j.cpu_pct));
         jobs
     }
 

@@ -61,6 +61,46 @@ export function toolName(command: string): string {
   return name;
 }
 
+/** Percent of one core. Below it a process is waiting: it is not timed or named, and no brake stops its job. */
+export const ON_CPU_PCT = 20;
+
+/** Whether stopping work of this weight would give this computer anything back. */
+export const loadsThisComputer = (localCpu: number): boolean => localCpu >= ON_CPU_PCT;
+
+/** A pid and everything below it. */
+export function treeOf(rows: readonly HeatRow[], root: number): Set<number> {
+  const tree = new Set([root]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const r of rows) if (tree.has(r.ppid) && !tree.has(r.pid)) { tree.add(r.pid); grew = true; }
+  }
+  return tree;
+}
+
+/** The pids of the launches to another machine and of everything they start. */
+export function launchedElsewhere(rows: readonly HeatRow[], launcher = ""): Set<number> {
+  const elsewhere = new Set<number>();
+  for (const r of rows) {
+    if (!elsewhere.has(r.pid) && isRemoteLaunch(r.command, launcher)) for (const pid of treeOf(rows, r.pid)) elsewhere.add(pid);
+  }
+  return elsewhere;
+}
+
+/** What a tree loads THIS computer, in percent of one core. */
+export function localCpuPct(rows: readonly HeatRow[], tree: ReadonlySet<number>, elsewhere: ReadonlySet<number>): number {
+  return rows.reduce((n, r) => (tree.has(r.pid) && !elsewhere.has(r.pid) ? n + r.cpuPct : n), 0);
+}
+
+/**
+ * The one rule of who a brake may stop, asked by the budget governor as the heat
+ * ladder asks it of its jobs: a command that loads this computer. One in
+ * `stopped` stays listed, or nobody would continue it: stopped, it weighs nothing.
+ */
+export function weighingCommands<T extends { id: string; pid: number }>(commands: readonly T[], rows: readonly HeatRow[], launcher: string, stopped: readonly string[]): T[] {
+  const elsewhere = launchedElsewhere(rows, launcher);
+  return commands.filter((run) => stopped.includes(run.id) || loadsThisComputer(localCpuPct(rows, treeOf(rows, run.pid), elsewhere)));
+}
+
 /** The command that routes work to another machine; `offload-guard.json` may name one more. */
 const LAUNCHER = "offload";
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);

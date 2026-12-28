@@ -367,7 +367,7 @@ async fn answer(request: Value) -> Value {
             }
             for command in lock(&registered).iter() {
                 (command.on_freeze)();
-                (command.on_thaw)(1500);
+                (command.on_thaw)(1500, "memory");
             }
             fx.close();
             let hold = lock(&memo.hold).clone().map(|h| json!({ "untilMs": h.until_ms, "window": h.window }));
