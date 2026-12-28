@@ -128,7 +128,7 @@ const CHAT_EN: Dict = {
   'chat.profile.effortOwn': 'This chat only · default {tier}',
   'chat.profile.effortIsDefault': 'The default: picked, the chat follows it again',
   'chat.profile.fast': 'Fast',
-  'chat.profile.fastCost': 'Faster {n}×',
+  'chat.profile.fastCost': 'Costs {n}×',
   'chat.profile.fastHint': 'Faster',
   'chat.profile.delegate': 'Delegate to',
   'chat.profile.delegateProject': "The project's sub-agents",
