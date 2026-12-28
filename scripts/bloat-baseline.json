@@ -452,7 +452,6 @@
 
     "native/server-app/src/wire/chat_api/turn/intake.rs": 809,
 
-    "native/server-app/src/wire/chat_api/turn/stream.rs": 1265,
 
     "native/server-app/src/wire/chat_around/wakes.rs": 822,
 
@@ -998,11 +997,6 @@
     },
 
     "native/server-app/src/wire/chat_api/turn/intake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/server-app/src/wire/chat_api/turn/stream.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
