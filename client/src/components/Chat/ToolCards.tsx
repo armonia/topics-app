@@ -720,7 +720,7 @@ export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
       {/* What a call that is not a shell says while it runs (a card's checks,
           a Muse tool), until its own answer takes the place (CHAT-TOOL-18). */}
       {props.isRunning && props.liveResult && props.detail.type !== 'shell' && !cardCarries(props.detail, props.liveResult) && (
-        <ClampedPre text={props.liveResult} testId="tool-call-partial" />
+        <div className="mt-1"><ClampedPre text={props.liveResult} testId="tool-call-partial" /></div>
       )}
     </div>
   );
