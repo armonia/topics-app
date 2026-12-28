@@ -12,6 +12,7 @@ import './i18n-board-words';
 import './i18n-bell-words';
 import './i18n-code-words';
 import './i18n-first-run-words';
+import './i18n-live-words';
 import './i18n-settings-words';
 import {
   t,
