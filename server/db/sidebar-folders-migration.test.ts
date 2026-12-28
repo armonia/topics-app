@@ -50,10 +50,10 @@ test("a README-only project with children, no git, chats or cards becomes a fold
   project("box-second", dir("box-second", {}), "box");
   container("has-git", { "README.md": "x", ".git": "gitdir: elsewhere" });
   container("has-source", { "README.md": "x", "index.ts": "" });
-  const chatted = container("has-chat");
+  const withChat = container("has-chat");
   const carded = container("has-card");
   project("childless", dir("childless", { "README.md": "x" }));
-  db.run("INSERT INTO topics (id, name, slug, session_key, project_path, archived, created_at, updated_at) VALUES ('t', 'n', 's', 'k', ?, 1, 'now', 'now')", [chatted]);
+  db.run("INSERT INTO topics (id, name, slug, session_key, project_path, archived, created_at, updated_at) VALUES ('t', 'n', 's', 'k', ?, 1, 'now', 'now')", [withChat]);
   db.run("INSERT INTO tasks (id, project_id, text, created_at, updated_at) VALUES ('c', ?, 'x', 'now', 'now')", [projectIdForPath(carded)]);
   db.run("INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES ('sidebar-state', ?, 2, 7, 'now')", [
     JSON.stringify({ pinnedItems: [`project:${box}`, "keep"] }),

@@ -194,5 +194,9 @@
     "value": "short name of a goal or of a group, not a sentence",
     "title": "short name of a goal or of a group, not a sentence",
     "group": "short name of a goal or of a group, not a sentence"
+  },
+  "client/src/components/Sidebar/FolderDialogHost.tsx": {
+    "icon": "short name or identifier, not a sentence",
+    "name": "short name or identifier, not a sentence"
   }
 }

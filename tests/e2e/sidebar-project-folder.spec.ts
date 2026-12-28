@@ -325,7 +325,7 @@ test.describe("Sidebar folders", () => {
     await expect(projectRow(page, exactly(one!))).toBeVisible();
   });
 
-  test("TOPIC-FOLDER-03: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
+  test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");
     await open(page);
@@ -346,7 +346,7 @@ test.describe("Sidebar folders", () => {
     expect(cycle.status()).toBe(409);
   });
 
-  test("TOPIC-FOLDER-03: a project with an archived worktree goes into a folder", async ({ page }) => {
+  test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {
     const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
     const linked = await register(page.request, "e2e-own-tree", { ".git": `gitdir: ${repo.path}/.git/worktrees/e2e-own-tree\n` });
     const merged = await page.request.patch(`${E2E_BASE}/api/projects/${linked.id}`, { data: { parentId: repo.id, mergeMode: "accorpa" } });
@@ -362,7 +362,7 @@ test.describe("Sidebar folders", () => {
     await expect(within(page, "e2e-box", "e2e-own-repo")).toBeVisible();
   });
 
-  test("TOPIC-FOLDER-03: order by hand and open or closed are found from a second browser", async ({ page, browser }) => {
+  test("TOPIC-FOLDER-03d: order by hand and open or closed are found from a second browser", async ({ page, browser }) => {
     const [one, two, three] = KEPT;
     await makeFolder(page.request, "e2e-order", { items: KEPT.map(key) });
     await makeFolder(page.request, "e2e-shut");
@@ -389,7 +389,7 @@ test.describe("Sidebar folders", () => {
     }
   });
 
-  test("TOPIC-FOLDER-03: a pinned project is also in its folder", async ({ page }) => {
+  test("TOPIC-FOLDER-03e: a pinned project is also in its folder", async ({ page }) => {
     const [one] = KEPT;
     await makeFolder(page.request, "e2e-pins", { items: [key(one!)] });
     await setPins(page, [key(one!)]);
@@ -402,7 +402,7 @@ test.describe("Sidebar folders", () => {
     }
   });
 
-  test("TOPIC-FOLDER-03: deleting a folder leaves its projects, one level up", async ({ page }) => {
+  test("TOPIC-FOLDER-03f: deleting a folder leaves its projects, one level up", async ({ page }) => {
     const [one, two] = KEPT;
     const top = await makeFolder(page.request, "e2e-keep");
     await makeFolder(page.request, "e2e-gone", { parentId: top, items: [key(one!), key(two!)] });
@@ -416,7 +416,7 @@ test.describe("Sidebar folders", () => {
     for (const name of [one!, two!]) expect((await page.request.get(`${E2E_BASE}/api/projects/${projects[name]!.id}`)).status()).toBe(200);
   });
 
-  test("TOPIC-FOLDER-03: a chat with no project goes in, a shut folder counts it, dragging takes it out", async ({ page, request }) => {
+  test("TOPIC-FOLDER-03g: a chat with no project goes in, a shut folder counts it, dragging takes it out", async ({ page, request }) => {
     const chat = await createTopic(request, `own-loose-${STAMP}`);
     const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
     const sessionKey = topics.topics[chat.id]!.sessionKey;
@@ -448,7 +448,7 @@ test.describe("Sidebar folders", () => {
     }
   });
 
-  test("TOPIC-FOLDER-03: command K finds a folder and says where a project is", async ({ page }) => {
+  test("TOPIC-FOLDER-03h: command K finds a folder and says where a project is", async ({ page }) => {
     const [one] = KEPT;
     await makeFolder(page.request, "e2e-findme", { items: [key(one!)] });
     await open(page);
