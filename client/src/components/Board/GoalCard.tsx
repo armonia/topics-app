@@ -3,6 +3,7 @@
  * much is done, when it should end, what slows it down, how many wait for you.
  * It opens in the right panel (`GoalPanel`).
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useRef } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { Button, RowButton } from '../../ui/primitives/Button';

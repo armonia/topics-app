@@ -28,6 +28,7 @@ import { skillDirs } from "../../../server/lib/slash-command-source";
 import { languageDirective } from "../../../server/lib/topics-agent-prompt";
 import { assembleTurnContext } from "../../../server/routes/chat-context";
 import { getActiveGoal, goalContextContent, goalToolsHintContent, replaceSteps, setGoal } from "../../../server/services/goals";
+import { askOpenQuestion, listOpenQuestions, openQuestionsContextContent } from "../../../server/services/open-questions";
 import { declaredWindowForModel } from "../../../server/usage/declared-windows";
 import type { Topic } from "../../../server/types";
 import { startDriver } from "./run";
@@ -119,6 +120,8 @@ beforeAll(() => {
   const goal = setGoal(db, { topicId: "goal", content: "ship it" });
   replaceSteps(db, goal.id, [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }, { content: "c", status: "pending" }]);
 
+  askOpenQuestion(db, { topicId: "goal", question: "Ship the release today?", options: [{ label: "yes", recommended: true }, { label: "no" }] });
+
   driver = startDriver({ ...process.env, HOME: home, NODE_ENV: "test" });
 });
 
@@ -136,9 +139,14 @@ function world(extra: Record<string, unknown> = {}) {
     const content = goalContextContent(getActiveGoal(db, t.id));
     if (content) goals[t.id] = content;
   }
+  const openQuestions: Record<string, string> = {};
+  for (const t of topics) {
+    const content = openQuestionsContextContent(listOpenQuestions(db, t.id));
+    if (content) openQuestions[t.id] = content;
+  }
   const nativeCwd = nativeWorkingDir(null);
   return {
-    topics, cwds, goals,
+    topics, cwds, goals, openQuestions,
     goalHint: goalToolsHintContent(),
     language: languageDirective(),
     nativeCwd,

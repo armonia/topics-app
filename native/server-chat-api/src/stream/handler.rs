@@ -458,6 +458,12 @@ impl ChatStream {
         if let Some(model) = usage["model"].as_str().filter(|m| !m.is_empty()) {
             self.live_model = Some(model.to_string());
         }
+        // What Automatic looks at next turn (MSEL-15): the latest call, not the sum.
+        if self.input.provider_name == "topics" {
+            if let Some(id) = self.topic.as_ref().and_then(|t| t["id"].as_str()) {
+                self.ports.record_prompt_size(id, usage["inputTokens"].as_f64().unwrap_or(0.0));
+            }
+        }
         self.live_calls.push(usage);
         if self.topic.is_none() {
             return;

@@ -380,7 +380,7 @@ describe('regressioni della verifica avversaria', () => {
     expect(ul).toMatch(/class="[^"]*\bmin-w-0\b/);
   });
   test('card in coda senza motivo dal server: la riga dice perché e il tooltip non è vuoto', () => {
-    const it = readFileSync(join(import.meta.dir, '../../lib/i18n-it.ts'), 'utf8');
+    const it = ['i18n-it.ts', 'i18n-board-it.ts'].map((f) => readFileSync(join(import.meta.dir, '../../lib', f), 'utf8')).join('\n');
     const tr = (k: string) => it.match(new RegExp(`'${k.replace(/\./g, '\\.')}': '([^']*)'`))?.[1] ?? '';
     const [c] = queuedCards([{ id: 'n', text: 'n', status: 'in_progress', dispatchState: 'queued', parentTaskId: null, priority: 1, createdAt: '2026-10-28T10:00:00Z', updatedAt: '2026-10-28T11:00:00Z', projectId: 'p', queueReason: null } as unknown as BoardTask], tr, NOW);
     expect(c!.reason).toBe('in coda: aspetta un posto libero');
