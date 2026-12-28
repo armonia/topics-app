@@ -12,12 +12,13 @@ import { useGitStatus } from '@/hooks/useGitStatus';
 import { useScripts } from '@/hooks/useScripts';
 import { useProjectQuota } from '@/hooks/useProjectQuota';
 import { useProjectPause } from '@/hooks/useProjectPause';
-import { useT } from '@/hooks/useT';
+import { useActiveLocale, useT } from '@/hooks/useT';
 import { TextButton } from '@/ui/primitives/Button';
 import { boardIdForPath } from '@/lib/board';
 import { formatPoints, quotaTone, type QuotaTone } from '@/lib/projectQuotaMeter';
 import { DANGER_TEXT, WARNING_TEXT } from '@/lib/popoverStyles';
 import { ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { money } from '../../../../shared/usage-amount';
 import { useProjectOpenFiles } from '@/state/projectOpenFiles';
 import { requestProjectSection } from '@/state/projectSectionRequest';
 import { fitProjectTab, projectTabWantPx, type ProjectTabKind, type ProjectTabWant } from './projectTabFit';
@@ -72,9 +73,6 @@ export function ProjectTabNumbersView({ entries, roomPx, tone, onOpen, onFill }:
 const wantsOf = (entries: ReadonlyMap<ProjectTabKind, Entry>): ProjectTabWant[] =>
   Array.from(entries, ([kind, entry]) => ({ kind, px: projectTabWantPx(kind, entry.text) }));
 
-/** A limit written in money is measured in cents. */
-const money = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
-
 export function ProjectTabNumbers({ paneId, projectPath, roomPx, onWant, onActivate, onFill }: {
   paneId: string;
   projectPath: string;
@@ -85,6 +83,7 @@ export function ProjectTabNumbers({ paneId, projectPath, roomPx, onWant, onActiv
   onFill?: boolean;
 }) {
   const tr = useT();
+  const locale = useActiveLocale();
   const { gitStatus, notGit } = useGitStatus({ projectPath });
   const { runningCount } = useScripts({ projectPath });
   const openFiles = useProjectOpenFiles(projectPath);
@@ -104,7 +103,8 @@ export function ProjectTabNumbers({ paneId, projectPath, roomPx, onWant, onActiv
   const limit = row?.limit ?? null;
   if (row && used !== null && (limit !== null || used > 0)) {
     const currency = row.limitUnit === 'currency';
-    const write = (n: number) => (currency ? money(n) : `${formatPoints(n)}%`);
+    // A limit written in money is measured in cents.
+    const write = (n: number) => (currency ? money(n, locale) : `${formatPoints(n)}%`);
     const values = { points: formatPoints(used), limit: limit === null ? '' : formatPoints(limit) };
     let title = tr(limit === null ? 'projectQuota.meterNoLimit' : 'projectQuota.meter', values);
     if (currency) title = tr('tab.project.spend', { used: write(used) });
