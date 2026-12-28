@@ -19,6 +19,7 @@ import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
 import CHAT_MOVE_IT from './i18n-chat-move-it';
 import DIALOGS_IT from './i18n-dialogs-it';
+import SURFACES_IT from './i18n-surfaces-it';
 import FIND_IT from './i18n-find-it'; import SESSION_DEFAULTS_IT from './i18n-session-defaults-it';
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
@@ -33,6 +34,7 @@ const IT: Dict = {
   'doing.any': 'Al lavoro', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
+  ...SURFACES_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'nav.back': 'Indietro',
@@ -703,7 +705,7 @@ const IT: Dict = {
   'chat.project.workspace': 'Progetti nello spazio di lavoro:',
   'chat.project.more': '…e altri {count}',
   'chat.slash.resume.description': 'Riprendi una sessione Claude di questo progetto',
-  'chat.slash.permissions.description': 'Scegli quanto può fare l\'agente da solo',
+  'chat.slash.permissions.description': 'Dove si cambia quanto può fare l\'agente da solo',
   'chat.slash.fast.description': 'Modalità veloce (o /fast on|off)',
   'chat.slash.usage.description': 'Abbonamento Claude e uso del piano',
   'chat.slash.mcp.description': 'Gli strumenti MCP con cui lavora l\'agente',
@@ -713,9 +715,9 @@ const IT: Dict = {
   'chat.slash.export.description': 'Scarica la conversazione in .md',
   'chat.slash.opens': 'apre {what}',
   'chat.slash.opens.model': 'il selettore',
+  'chat.slash.opens.permissions': 'la spiegazione',
   'chat.slash.opens.effort': 'lo sforzo',
   'chat.slash.opens.context': 'il contesto',
-  'chat.slash.opens.autonomy': 'l\'autonomia',
   'chat.slash.opens.fast': 'l\'interruttore',
   'chat.slash.opens.providers': 'Provider e chiavi',
   'chat.slash.opens.tools': 'Strumenti',
