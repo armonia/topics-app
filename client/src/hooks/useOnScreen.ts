@@ -12,3 +12,19 @@ export function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   }, [ref]);
   return on;
 }
+
+/**
+ * Does the element have a box? False behind another tab (`display: none`), true when it is only scrolled out of
+ * sight, so what stands beside it keeps its figures. The ref is a callback: the element may come after the first render.
+ */
+export function useDrawn(): [boolean, (el: HTMLElement | null) => void] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [drawn, setDrawn] = useState(true);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => { setDrawn(el.getClientRects().length > 0); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return [drawn, setEl];
+}

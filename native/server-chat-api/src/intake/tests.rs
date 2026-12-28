@@ -220,7 +220,7 @@ async fn a_held_turn_waits_for_the_busy_chat() {
         answers.push(Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))));
         answers.push(Ok(Answer::json(202, json!({}))));
     }
-    resend_held_chat(&route, "topic:t1", "{\"sessionKey\":\"topic:t1\"}").await;
+    resend_held_chat(&route, "topic:t1", "{\"sessionKey\":\"topic:t1\"}", None).await;
     assert_eq!(route.asked.lock().map(|a| a.len()).unwrap_or(0), 2);
 }
 
@@ -269,7 +269,8 @@ fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_star
 
     let mut wake = say("a child ended");
     wake["subagentResults"] = json!([{}]);
-    let (outcome, port) = run(full.clone(), wake.clone());
+    let port = FakePort::new(world(full.clone()));
+    let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built: true, ..request(wake.clone()) });
     let (status, body) = answered(outcome);
     assert_eq!((status, body["code"].as_str()), (202, Some("machine_busy")));
     let parked = port.recorded().into_iter().find(|e| e[0] == "park").map(|e| e[1].clone()).unwrap_or_default();
@@ -280,7 +281,9 @@ fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_star
     // A request the server built waits in place, its sender keeps the copy.
     let mut internal = full.clone();
     internal["internal"] = true.into();
-    assert!(matches!(run(internal, wake).0, Outcome::WaitPlace(key) if key == "topic:t1"));
+    let port = FakePort::new(world(internal));
+    let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built: true, ..request(wake) });
+    assert!(matches!(outcome, Outcome::WaitPlace(key) if key == "topic:t1"));
 }
 
 #[test]

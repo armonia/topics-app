@@ -95,7 +95,7 @@ for (const width of [1440, 390]) {
     await expect(surface.getByTestId("subagent-row")).toHaveCount(width === 1440 ? 6 : 3);
     // Open, the counts are in the panel: the row keeps only how the chat stands.
     if (width === 1440) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
-    for (const name of await surface.getByTestId("subagent-name").all()) {
+    for (const name of await surface.getByTestId("live-work-name").all()) {
       expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "a name is never cut").toBe(true);
     }
     await expect(surface.getByTestId("chat-work-done")).toHaveText("11 fatti");
@@ -120,17 +120,44 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("a question and an answer: no row, nothing to open", async ({ page, request }) => {
-  const quiet = (await createTopic(request, "Chat quieta " + Date.now())).id;
-  try {
-    const sessionKey = `topic:${quiet.slice(0, 8)}`;
-    const u = await seedMessage(request, { sessionKey, role: "user", content: "Che ore sono a Tokyo?" });
-    await seedMessage(request, { sessionKey, role: "assistant", content: "Le 9 di mattina.", parentId: u.id });
-    await resetPaneStore(request, [quiet]);
-    await page.setViewportSize({ width: 1440, height: 860 });
-    await page.goto(`/?topic=${quiet}`);
-    await expect(page.getByTestId("chat-scroll-container").getByText("Le 9 di mattina.")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("chat-work-row")).toHaveAttribute("data-empty", "");
-    await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
-  } finally { await deleteTopic(request, quiet); }
-});
+for (const width of [1440, 390]) {
+  test(`a quiet chat at ${width}: no row, a breath in its place, and work that starts moves no text`, async ({ page, request }) => {
+    const quiet = (await createTopic(request, "Chat quieta " + Date.now())).id;
+    try {
+      const sessionKey = `topic:${quiet.slice(0, 8)}`;
+      let parentId: string | undefined;
+      for (let i = 0; i < 12; i++) {
+        const role = i % 2 ? "assistant" : "user";
+        parentId = (await seedMessage(request, { sessionKey, role, parentId, content: i % 2 ? `Alle ${i + 3} a Tokyo sono le ${i + 11}.\n\nIl fuso è di otto ore, e in Giappone l'ora legale non c'è.` : `E alle ${i + 4}?` })).id;
+      }
+      await resetPaneStore(request, [quiet]);
+      let rows: unknown[] = [];
+      await page.route(`**/api/topics/${quiet}/live-work`, (route) => route.fulfill({ json: { rows } }));
+      await page.setViewportSize({ width, height: 860 });
+      const dir = process.env.WORK_SHOT_DIR;
+      const last = page.getByTestId("chat-scroll-container").getByText("Alle 14 a Tokyo", { exact: false });
+      const card = page.getByTestId("composer-card");
+      const place = page.getByTestId("chat-work-row");
+      /** The chat open and at rest at its bottom. */
+      const measure = async (shot: string) => {
+        await page.goto(`/?topic=${quiet}`);
+        if (!(await last.isVisible({ timeout: 5_000 }).catch(() => false))) await page.getByRole("treeitem", { name: /Chat quieta/ }).first().click({ timeout: 10_000 }).catch(() => {});
+        await expect(last).toBeVisible({ timeout: 20_000 });
+        await expect.poll(() => page.locator('[data-testid="chat-message-list"]:visible').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+        if (rows.length) await expect(place).toContainText("2 agenti al lavoro", { timeout: 20_000 });
+        if (dir) await page.screenshot({ path: join(dir, `${shot}-${width}-${test.info().project.name}.png`) });
+        return { words: (await last.boundingBox())!, card: (await card.boundingBox())!, place: (await place.boundingBox())! };
+      };
+      const without = await measure("senza-riga");
+      await expect(place).toHaveAttribute("data-empty", "");
+      await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
+      expect(without.place.height, "a breath, not a hole").toBeLessThanOrEqual(12);
+      const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+      rows = ["Orari di Tokyo", "Orari di Seul"].map((name, i) => ({ kind: "agent", id: `q${i}`, name, runtime: "cli", state: "working", preview: "Read: fusi.ts", startedAt }));
+      const withRow = await measure("con-riga");
+      expect(Math.abs(withRow.words.y - without.words.y), "the words stay where they were").toBeLessThanOrEqual(1);
+      expect(Math.abs(withRow.card.y - without.card.y), "and so does the field").toBeLessThanOrEqual(1);
+      expect(withRow.place.y, "over the air, not over the words").toBeGreaterThanOrEqual(withRow.words.y + withRow.words.height - 1);
+    } finally { await deleteTopic(request, quiet); }
+  });
+}

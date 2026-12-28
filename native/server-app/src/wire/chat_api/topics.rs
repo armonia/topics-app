@@ -18,9 +18,11 @@ use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use serde_json::{Map, Value};
+use topics_server_core::rusqlite::Connection;
+use topics_server_shared::server::message_route::blocks_for_guest;
 use topics_server_chat::external::archive_topic;
 use topics_server_chat_api::topics::{dispatch, Answer, Body, Request};
-use topics_server_core::{js, Ctx, Reply};
+use topics_server_core::{js, Caller, Ctx, Reply, Role};
 
 use host::Host;
 
@@ -107,10 +109,24 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub(super) fn start(_app: &Arc<App>) {}
 
+/// The rows of a shared chat without the names, the folders and the rows of the
+/// chats that are not shared with this guest (CHAT-AGENTMSG-02).
+fn for_guest(db: &Connection, device: &str, mut answer: Answer) -> Answer {
+    let Body::Json(body) = &mut answer.body else { return answer };
+    let shared = crate::wire::hub::shared_with_guest(db, device);
+    for row in body.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(blocks) = row.get_mut("blocks").and_then(Value::as_array_mut) {
+            *blocks = blocks_for_guest(blocks, &shared);
+        }
+    }
+    answer
+}
+
 async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let (head, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else { return Reply::error(413, "body too large") };
     let request = read(&head, &body);
+    let guest = head.extensions.get::<Caller>().filter(|c| c.role == Some(Role::Guest)).map(|c| c.device.clone().unwrap_or_default());
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
         let path = request.path.as_str();
@@ -122,7 +138,10 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
         let Some(db) = host.open_reader() else { return (None, host.failure()) };
         let answer = dispatch(&ports::Ports(&host), &db, &request).map_err(|e| e.to_string());
         let answer = match answer {
-            Ok(answer) => answer,
+            Ok(answer) => answer.map(|a| match &guest {
+                Some(device) => for_guest(&db, device, a),
+                None => a,
+            }),
             Err(why) => {
                 host.fail(why);
                 None

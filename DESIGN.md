@@ -143,6 +143,9 @@ Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide
 non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
 «+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
 
+**Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
+la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).
@@ -393,6 +396,9 @@ non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: conte
   definitivo; ciò che lo decide si legge dal dispositivo, mai dal server.
 - 23/12 «sto facendo un prompt lungo ma lo spazio che mi mostra per leggerlo è molto piccolo» → il campo
   di scrittura cresce col testo fino a circa metà del pannello prima di scorrere.
+- 23/12 i riavvii devono essere senza perdite, anche per ciò che si sta scrivendo → ogni campo di testo
+  libero tiene una bozza, che dopo un ricarico o un riavvio torna dov'era; si butta solo quando
+  l'invio o il salvataggio è confermato. Le eccezioni si dichiarano col motivo.
 - 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
   eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
   del tipo giusto dopo l'invio.
@@ -413,6 +419,8 @@ non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: conte
   sposta. Una voce che non si può usare non c'è, oppure dice il perché.
   Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
   Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
+- 24/12 l'albero dei consumi, approvato sull'immagine («2 e 3 ok») → ogni riga è la somma di ciò che
+  contiene; ciò che non si sa è scritto.
 - 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
   indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
   con «indietro» sempre visibile, Esc e freccia sinistra.
