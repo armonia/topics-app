@@ -16,7 +16,7 @@ use crate::schedule::cron::{is_repeated_wall_time, next_occurrence, zone_used_by
 use crate::schedule::ports::ScheduleHost;
 use crate::schedule::store::{self, all, exists, one, run_row, said, Fail, Job, RunRow};
 use crate::schedule::time::{iso, parse_date, Zone};
-use crate::schedule::workflow::advance_workflow;
+use crate::schedule::workflow::{advance_workflow, has_open_workflow_round};
 
 pub const TICK_INTERVAL_MS: i64 = 15_000;
 /// A job whose action reported no process or turn this long after `starting` did not start.
@@ -643,7 +643,7 @@ impl Engine {
     pub fn run_now(&self, db: &Connection, job_id: &str) -> Result<Option<RunRow>, Fail> {
         let job = store::job(db, job_id)?;
         let Some(job) = job.filter(|j| !j.deleted && !j.shadow) else { return Ok(None) };
-        if awaiting_owner(db, job_id)? {
+        if awaiting_owner(db, job_id)? || has_open_workflow_round(db, job_id)? {
             return Ok(None);
         }
         let at = self.host.now_ms();

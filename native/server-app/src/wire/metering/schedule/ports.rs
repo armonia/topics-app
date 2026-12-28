@@ -277,6 +277,15 @@ impl AutomationBell for Bell {
             store.close_hold(&subject, "automation");
         });
     }
+    fn recovered(&self, job_id: &str) {
+        let subject = topics_server_attention::api::job_subject(job_id);
+        self.attention(|store| {
+            let now = store.get_attention(&subject);
+            if now["lit"] == true && now["outcome"] == "error" {
+                store.mark_seen(&[serde_json::json!({ "subject": subject, "epoch": now["epoch"], "turnAt": now["lastTurnAt"] })], false);
+            }
+        });
+    }
     fn failed(&self, job_id: &str, turn_id: &str, words: &str) {
         let subject = topics_server_attention::api::job_subject(job_id);
         let end = TurnEnd { turn_id: Some(turn_id.to_string()), outcome: Some("error".into()), detail: Some(words.to_string()), ..Default::default() };

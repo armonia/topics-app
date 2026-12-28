@@ -13,6 +13,7 @@
  * @covers AUTO-03
  * @covers AUTO-04
  * @covers AUTO-05
+ * @covers AUTO-06
  */
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -25,6 +26,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
+import { startFakeHub } from "./helpers/fake-hub";
 import { VIDEO_ON } from "./video-evidence";
 import { automationHead, openAutomations } from "./helpers/agents-door";
 import { setTheme } from "./helpers/chrome-contrast";
@@ -175,6 +177,90 @@ test.describe("the one panel of automations", () => {
       .toEqual(["done", "done", "done", "done"]);
     await expect(row.getByTestId("automation-last")).toHaveAttribute("data-status", "ok", { timeout: 30_000 });
     await shots(page, testInfo, "list");
+  });
+
+  test("on in Jarvis reads as on, a failed round is counted, and each says its own words", async ({ page }, testInfo) => {
+    const hub = await startFakeHub(undefined, { automations: true });
+    try {
+      // The pair of the real data: the importer's copy in Topics is off, the job in Jarvis is on.
+      const sites = "Siti dei clienti: avviso se uno è giù";
+      await createJob(page, sites, echo("siti"), { id: "e2e-sites", enabled: false, schedule: { kind: "every", minutes: 15 } });
+      let jarvisOn = true;
+      const patched: unknown[] = [];
+      await page.route("**/api/cron/jobs**", async (route) => {
+        const request = route.request();
+        if (request.method() === "PATCH") {
+          patched.push([new URL(request.url()).pathname, request.postDataJSON()]);
+          jarvisOn = (request.postDataJSON() as { enabled: boolean }).enabled;
+          return route.fulfill({ json: { ok: true } });
+        }
+        return route.fulfill({ json: { jobs: [{ id: "e2e-sites", name: sites, enabled: jarvisOn, schedule: { kind: "every", everyMs: 900_000 } }] } });
+      });
+      const failed = await createJob(page, "Copia di sicurezza del database", { kind: "command", argv: ["false"], cwd: canonicalTmpRoot() });
+      expect((await page.request.post(`${E2E_BASE}/api/scheduled-jobs/${failed}/run`, { headers: PERSON, data: {} })).ok()).toBe(true);
+      await stoppedWorkflow(page);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goToApp(page);
+      await (await inboxBell(page)).click();
+      const rows = page.getByTestId("inbox-row");
+      const broken = rows.filter({ hasText: "Copia di sicurezza del database" });
+      await expect(broken).toContainText("Ultimo giro fallito", { timeout: 60_000 });
+      await expect(rows.filter({ hasText: "Rilascio della settimana · Pubblica" })).toContainText("serve il tuo ok");
+      for (const width of [375, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const dark of [false, true]) {
+          await goToApp(page);
+          await setTheme(page, dark);
+          await (await inboxBell(page)).click();
+          await expect(broken).toBeVisible({ timeout: 40_000 });
+          await keep(testInfo, `states-bell-${width}${dark ? "-dark" : ""}.jpg`, await page.screenshot({ type: "jpeg", quality: 80, animations: "disabled" }));
+        }
+      }
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await setTheme(page, false);
+      await goToApp(page);
+      const pane = await openAutomations(page);
+      const row = pane.getByTestId("automation-row").filter({ hasText: sites });
+      // The fake hub brings its own automations: the shots keep the three of this case in sight.
+      // A change of width mounts the view again, with its long groups folded: opened until the row is there.
+      const show = () => expect(async () => {
+        await expect(pane).toBeVisible({ timeout: 2_000 });
+        for (const more of await pane.getByTestId("automations-more").all()) if (await more.getAttribute("aria-expanded") === "false") await more.click({ timeout: 2_000 });
+        await expect(row).toHaveCount(1, { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await show();
+      await expect(row).toHaveCount(1);
+      await expect(pane.getByTestId("automation-row").filter({ hasText: "Copia di sicurezza del database" })).toHaveAttribute("data-level", "rotto");
+      await expect(row).toHaveAttribute("data-enabled", "true", { timeout: 20_000 });
+      for (const width of [375, 1440]) {
+        // Tall enough for the three in one shot: the waiting and the failed on top, the Jarvis one further down.
+        await page.setViewportSize({ width, height: 2400 });
+        for (const dark of [false, true]) {
+          await setTheme(page, dark);
+          // The view can mount again after the change of size: the shot counts only if the row is still there after it.
+          let shot: Buffer | null = null;
+          await expect(async () => {
+            await show();
+            shot = await page.screenshot({ type: "jpeg", quality: 80, animations: "disabled" });
+            await expect(row).toHaveAttribute("data-enabled", "true", { timeout: 1_000 });
+          }).toPass({ timeout: 40_000 });
+          expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+          await keep(testInfo, `states-list-${width}${dark ? "-dark" : ""}.jpg`, shot!);
+        }
+      }
+      await setTheme(page, false);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await show();
+      // The one switch is Jarvis own: the Topics copy never comes on.
+      await row.getByTestId("automation-toggle").click();
+      await expect(row).toHaveAttribute("data-enabled", "false");
+      expect(patched).toEqual([["/api/cron/jobs/e2e-sites", { enabled: false }]]);
+      expect(await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs/e2e-sites`)).json()).toMatchObject({ enabled: false });
+    } finally {
+      await hub.close();
+    }
   });
 
   test("a recurring card is edited here and keeps its column and labels; a new one is an agent's", async ({ page }, testInfo) => {

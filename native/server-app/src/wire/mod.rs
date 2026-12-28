@@ -47,6 +47,8 @@ pub(crate) mod shared;
 #[cfg(all(test, unix))]
 mod anchored_tests;
 #[cfg(test)]
+mod automation_bell_tests;
+#[cfg(test)]
 pub(crate) mod switch_on_tests;
 pub(crate) mod system_around;
 mod tasks;

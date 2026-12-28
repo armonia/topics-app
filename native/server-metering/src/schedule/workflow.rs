@@ -18,7 +18,7 @@ use crate::schedule::api::ScheduleError;
 use crate::schedule::command::normalize_command_action;
 use crate::schedule::engine::{Executor, StartResult};
 use crate::schedule::ports::ScheduleHost;
-use crate::schedule::store::{self, all, run_row, Fail, Job, RunRow};
+use crate::schedule::store::{self, all, one, run_row, Fail, Job, RunRow};
 use crate::schedule::time::{iso, js_head, js_tail, js_trim};
 
 pub const WORKFLOW_MAX_STEPS: usize = 12;
@@ -73,6 +73,12 @@ pub fn current_step(state: &Value) -> Option<&Value> {
 /// The occurrence key of the step in flight: two agent steps of one run are two turns.
 pub fn step_key(occurrence_key: &str, at: usize) -> String {
     format!("{occurrence_key}#s{at}")
+}
+
+/// Whether a workflow job has a round open: running a step, or stopped on the person's ok.
+pub fn has_open_workflow_round(db: &Connection, job_id: &str) -> Result<bool, Fail> {
+    let found = one(db, "SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running') AND workflow_json IS NOT NULL LIMIT 1", [job_id], |r| r.get::<_, i64>(0))?;
+    Ok(found.is_some())
 }
 
 /// A step of a run ended. `true`: the run goes on and stays open; `false`: it is

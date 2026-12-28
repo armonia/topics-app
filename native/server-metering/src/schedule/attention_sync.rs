@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use topics_server_core::rusqlite::{params, Connection};
 
+use crate::schedule::api::JobSchedule;
 use crate::schedule::store::{self, all, one, Fail};
 use crate::schedule::time::iso;
 use crate::schedule::workflow::{current_step, state_of};
@@ -15,10 +16,22 @@ pub trait AutomationBell {
     fn waits(&self, job_id: &str, wait_id: &str, words: &str);
     /// Nothing of this job waits any more.
     fn clear(&self, job_id: &str);
+    /// A good round, or the job is gone: a failure still on the bell is over.
+    fn recovered(&self, job_id: &str);
     fn failed(&self, job_id: &str, turn_id: &str, words: &str);
 }
 
 const BAD: [&str; 4] = ["error", "timeout", "failed_to_start", "interrupted"];
+
+/// How the last round that ended well or badly did; a round at work, missed or cancelled says nothing.
+fn last_outcome(db: &Connection, job_id: &str) -> Result<Option<String>, Fail> {
+    one(
+        db,
+        "SELECT status FROM scheduled_job_runs WHERE job_id = ? AND status IN ('ok', 'error', 'timeout', 'failed_to_start', 'interrupted') ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        [job_id],
+        |r| r.get(0),
+    )
+}
 
 pub fn sync_automation_attention(db: &Connection, bell: &dyn AutomationBell, now: i64) -> Result<(), Fail> {
     let open: Vec<(String, String, String)> = all(
@@ -35,14 +48,21 @@ pub fn sync_automation_attention(db: &Connection, bell: &dyn AutomationBell, now
             asking.insert(job_id, (wait, step["title"].as_str().unwrap_or("").to_string()));
         }
     }
-    let jobs: Vec<(String, String, i64, i64, Option<String>)> =
-        all(db, "SELECT id, name, enabled, awaiting_owner, deleted_at FROM scheduled_jobs", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
-    for (id, name, enabled, awaiting_owner, deleted_at) in jobs {
+    type Row = (String, String, i64, i64, Option<String>, String);
+    let jobs: Vec<Row> = all(db, "SELECT id, name, enabled, awaiting_owner, deleted_at, schedule_json FROM scheduled_jobs", [], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+    })?;
+    for (id, name, enabled, awaiting_owner, deleted_at, schedule) in jobs {
+        // A one-time job past its date: nobody can switch it on. An unreadable schedule is not called spent.
+        let spent = serde_json::from_str::<JobSchedule>(&schedule).is_ok_and(|s| s.is_spent_one_time(now));
         let deleted = deleted_at.is_some_and(|d| !d.is_empty());
         match asking.get(&id).filter(|_| !deleted) {
             Some((wait, title)) => bell.waits(&id, wait, &format!("{name} · {title}")),
-            None if !deleted && awaiting_owner == 1 => bell.waits(&id, "switch-on", &name),
+            None if !deleted && awaiting_owner == 1 && !spent => bell.waits(&id, "switch-on", &name),
             None => bell.clear(&id),
+        }
+        if deleted || last_outcome(db, &id)?.as_deref() == Some("ok") {
+            bell.recovered(&id);
         }
         if deleted || enabled != 1 {
             continue;

@@ -84,6 +84,35 @@ describe('one list of automations', () => {
   });
 });
 
+describe('AUTO-06: a job two engines know has the state of the one that runs it', () => {
+  // The shape of the real data: the importer's copy in Topics is off, the job in Jarvis is on.
+  const jarvis = (enabled: boolean) => ({ ...blankRow('cron:sites', 'jarvis', 'Sites down alert'), jobId: 'sites', enabled, next: enabled ? NOW + 60_000 : null });
+  const copy = (enabled: boolean, over: Partial<ScheduledJob> = {}) => job('sites', { enabled, createdBy: 'importer', schedule: { kind: 'every', minutes: 15 }, nextRunAt: enabled ? '2026-12-23T12:15:00.000Z' : null, ...over });
+  const only = (rows: ListSources['rows'], jobs: ScheduledJob[]) => automationList(sources({ rows, jobs }))[0]!;
+
+  test('on in Jarvis and off in Topics: it is on, and the switch is Jarvis own', () => {
+    const item = only([jarvis(true)], [copy(false)]);
+    expect([item.enabled, item.next]).toEqual([true, NOW + 60_000]);
+    // No Topics job behind it: nothing here can switch the second engine on.
+    expect(item.job).toBeNull();
+  });
+
+  test('off in both, or only shadowed by Topics: the switch stays Jarvis own', () => {
+    expect(only([jarvis(false)], [copy(false)]).job).toBeNull();
+    expect(only([jarvis(true)], [copy(true, { shadow: true })]).job).toBeNull();
+  });
+
+  test('on in Topics and off in Jarvis: Topics runs it', () => {
+    const item = only([jarvis(false)], [copy(true)]);
+    expect([item.enabled, item.job?.id]).toEqual([true, 'sites']);
+  });
+
+  test('on in both: said as broken, so the person switches both off', () => {
+    const item = only([jarvis(true)], [copy(true)]);
+    expect([item.enabled, item.twice, item.level]).toEqual([true, true, 'rotto']);
+  });
+});
+
 describe('what the person starts names the version on screen', () => {
   test('switching on and running send the digest the list holds', async () => {
     const list = [{ id: 'j1', contentDigest: 'v1' }, { id: 'j2', contentDigest: 'v2' }];

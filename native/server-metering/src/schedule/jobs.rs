@@ -16,7 +16,7 @@ use crate::schedule::engine::{list_would_run, Engine};
 use crate::schedule::ports::ScheduleHost;
 use crate::schedule::store::{self, all, exists, job_row, one, parse_job, run_row, Fail, Job, JobRow, RunRow};
 use crate::schedule::time::{iso, js_head, js_trim, parse_date};
-use crate::schedule::workflow::{current_step, normalize_workflow_action, state_of};
+use crate::schedule::workflow::{current_step, has_open_workflow_round, normalize_workflow_action, state_of};
 
 /// A refusal with its HTTP status, or (500) something that threw.
 #[derive(Debug, Clone, PartialEq)]
@@ -246,10 +246,7 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
     let job = parse_job(row)?;
     let last = one(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1", [&row.id], RunRow::read)?;
     // Born off under a creator that is not the person: it waits for them.
-    let spent = match &job.schedule {
-        JobSchedule::At { at } => parse_date(at, "UTC").is_some_and(|at| at <= now),
-        _ => false,
-    };
+    let spent = job.schedule.is_spent_one_time(now);
     let born_off = !job.enabled && last.is_none() && row.next_run_at.is_none() && !OWN_CREATORS.contains(&row.created_by.as_str()) && !spent;
     let deliver: Value = match row.deliver_json.as_deref().filter(|d| !d.is_empty()) {
         Some(text) => serde_json::from_str(text).map_err(|e| format!("JSON Parse error: {e}"))?,
@@ -261,7 +258,7 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
         "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
         "contentDigest": content_digest(row),
-        "waitsForSwitchOn": !job.shadow && (row.awaiting_owner == 1 || born_off),
+        "waitsForSwitchOn": !job.shadow && !spent && (row.awaiting_owner == 1 || born_off),
         "lastRun": last,
         "asks": asks_of(db, &row.id)?,
     }))
@@ -632,6 +629,10 @@ impl JobsService {
         }
         if live(db, id)?.shadow != 0 {
             return Err(refused(409, "This job is in shadow mode: it only records what it would run."));
+        }
+        // A second round beside a stopped one would run again the steps already done (AUTO-02).
+        if has_open_workflow_round(db, id)? {
+            return Err(refused(409, "A round of this workflow is still open: answer it or wait for it to end."));
         }
         // Running a job that is off starts it for one run: the person's own, or
         // judged like a switch-on (PERMPOL-08).

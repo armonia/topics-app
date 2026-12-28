@@ -20,12 +20,15 @@ export function useItemActions(page: AgentsPageData): ItemActions & { ranAt(item
   const [ran, setRan] = useState<Record<string, number>>({});
   return {
     ranAt: (item) => ran[item.id] ?? (item.hub ? hub.ranAt[item.hub.key] ?? 0 : 0),
-    blocked: (item) => (item.job ? (item.job.shadow ? 'readOnly' : null) : !item.hub?.jobId ? 'readOnly' : hub.gatewayDown || item.hub.enabled === null ? 'off' : null),
+    // A copy brought over from Jarvis is not switched on while Jarvis cannot say whether it runs it.
+    blocked: (item) => (item.job ? (item.job.shadow ? 'readOnly' : hub.gatewayDown && page.hubPresent && item.job.createdBy === 'importer' && !item.job.enabled ? 'off' : null) : !item.hub?.jobId ? 'readOnly' : hub.gatewayDown || item.hub.enabled === null ? 'off' : null),
     run: (item) => {
       if (item.job) void jobs.runNow(item.job.id).then((ok) => { if (ok) setRan((r) => ({ ...r, [item.id]: Date.now() })); });
       else if (item.hub) void hub.command(item.hub, { kind: 'run' });
     },
     enable: (item, on) => {
+      // On in both: the one switch turns the Jarvis copy off with the Topics one.
+      if (item.twice && item.hub && !on) void hub.command(item.hub, { kind: 'enable', on });
       if (item.job) void jobs.update(item.job.id, { enabled: on });
       else if (item.hub) void hub.command(item.hub, { kind: 'enable', on });
     },

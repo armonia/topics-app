@@ -8,7 +8,11 @@ The Automations panel SHALL list everything that starts by itself in three secti
 - **THEN** each one is an automation with the same schedule and text, on if it was on and off if it was off, and none is added or lost
 
 ### Requirement: AUTO-02 — Un workflow è un'automazione a passi
-An automation MAY run a workflow: up to 12 steps, each an agent turn or a command, run one after the other in one round. A step that does not end well SHALL end the round and nothing after it SHALL run. A round SHALL keep its own copy of the steps. A command lost with the machine SHALL NOT start the workflow again from the first step.
+An automation MAY run a workflow: up to 12 steps, each an agent turn or a command, run one after the other in one round. A step that does not end well SHALL end the round and nothing after it SHALL run. A round SHALL keep its own copy of the steps. A command lost with the machine SHALL NOT start the workflow again from the first step. While a round of a workflow is open, «run now» SHALL be refused.
+
+#### Scenario: Run now beside a stopped round
+- **WHEN** a round is stopped on an ok and somebody asks to run the workflow now
+- **THEN** the request is refused and no step runs twice
 
 #### Scenario: Steps in order
 - **WHEN** the first step of a round ends well
@@ -33,7 +37,7 @@ The panel SHALL have one action that makes an automation: it asks when it starts
 - **THEN** the automation is listed with its next round
 
 ### Requirement: AUTO-05 — Ciò che aspetta la persona non va cercato
-An automation stopped on a step's ok, waiting to be switched on, or whose last round failed, SHALL appear in the bell and in «Now», and clicking it SHALL open that automation's detail.
+An automation stopped on a step's ok, waiting to be switched on, or whose last round failed, SHALL appear in the bell and in «Now», and clicking it SHALL open that automation's detail. A failed round SHALL say its own words, not those of a wait for an ok, and SHALL be on the bell's number. The next good round SHALL take it off. A one-time job whose date has passed SHALL NOT wait to be switched on. What a person does to an automation SHALL reach the bell at once.
 
 #### Scenario: A stopped workflow
 - **WHEN** a workflow stops for an ok while the panel is closed
@@ -41,7 +45,29 @@ An automation stopped on a step's ok, waiting to be switched on, or whose last r
 
 #### Scenario: A failed round
 - **WHEN** the last round of an automation that is on fails
-- **THEN** the bell lists it once
+- **THEN** the bell lists it once, counted, as a failed round
+
+#### Scenario: The failure is over
+- **WHEN** the next round of that automation ends well
+- **THEN** the bell no longer lists it
+
+#### Scenario: A date that passed
+- **WHEN** a one-time job made by an agent was never switched on and its date has passed
+- **THEN** neither server lists it as waiting
+
+### Requirement: AUTO-06 — Stato e interruttore sono di chi esegue
+A job that both Jarvis and Topics know SHALL show the state of the one that runs it, and its switch and commands SHALL reach that one. Topics runs it when its copy is on and not in shadow mode; otherwise Jarvis does. The panel SHALL NOT offer a command that switches a second engine on for the same job. A job on in both SHALL be shown as broken, and switching it off SHALL switch both off.
+
+#### Scenario: On in Jarvis, off in Topics
+- **WHEN** a job brought over from Jarvis is off in Topics and on in Jarvis
+- **THEN** it reads as on, and its switch turns the Jarvis job off, leaving the Topics copy off
+
+### Requirement: AUTO-07 — «Annulla» annulla
+Cancelling the form of an automation SHALL drop the text typed in it. A kept text whose saved value changed meanwhile SHALL NOT be written over it until the person chooses.
+
+#### Scenario: Cancel, then change the hour
+- **WHEN** a person types a new text, cancels, and reopens the form to change the hour
+- **THEN** the saved text is shown and kept
 
 ## REMOVED Requirements
 

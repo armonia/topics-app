@@ -8,6 +8,9 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { jobSubject } from "../../shared/attention";
+import { configureAttentionStore, getAttention, resetAttentionStore } from "../attention/store";
+import { wireAutomations } from "./automation-wiring";
 import { createAgentAction } from "./agent-action";
 import { fakeChatDoor } from "./agent-test-support";
 import { syncAutomationAttention, type AutomationBell } from "./attention-sync";
@@ -33,6 +36,7 @@ const bell: AutomationBell = {
   waits: (jobId, waitId, words) => rang.push(`waits ${jobId} ${waitId.split(":")[1]} ${words}`),
   clear: (jobId) => rang.push(`clear ${jobId}`),
   failed: (jobId) => rang.push(`failed ${jobId}`),
+  recovered: () => {},
 };
 
 function build() {
@@ -201,5 +205,55 @@ describe("AUTO-05: what waits for the person, or failed, reaches the bell", () =
   test("a job waiting to be switched on is a wait too", () => {
     db.run("UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1 WHERE id = 'release'");
     expect(sync()).toEqual(["waits release undefined release"]);
+  });
+
+  test("a one-time job whose date passed waits for nobody: nothing can switch it on any more", () => {
+    const at = (iso: string) => db.run("UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1, schedule_json = ? WHERE id = 'release'", [JSON.stringify({ kind: "at", at: iso })]);
+    at("2026-12-05T09:00:00.000Z");
+    expect(sync()).toEqual(["waits release undefined release"]);
+    at("2026-12-01T09:00:00.000Z");
+    expect(sync()).toEqual(["clear release"]);
+    expect(build().jobs.get("release").waitsForSwitchOn).toBe(false);
+  });
+
+  test("a failure left behind by a good round leaves the bell", () => {
+    resetAttentionStore();
+    configureAttentionStore({ db: () => null, recordRow: () => null, sendPush: () => {} });
+    const { engine, jobs } = build();
+    const automation = wireAutomations(db, { now: () => clock.now });
+    engine.tick();
+    end(0, 1);
+    engine.tick();
+    automation.syncBell();
+    expect(getAttention(jobSubject("release"))).toMatchObject({ lit: true, outcome: "error" });
+
+    clock.now = new Date(clock.now.getTime() + 60_000);
+    jobs.runNow("release");
+    end(1, 0);
+    engine.tick();
+    engine.tick();
+    jobs.answerStep("release", jobs.get("release").asks!.runId, "approve", 1);
+    end(2, 0);
+    engine.tick();
+    engine.tick();
+    end(3, 0);
+    engine.tick();
+    expect(runsOf(db, "release").at(-1)!.status).toBe("ok");
+    automation.syncBell();
+    expect(getAttention(jobSubject("release")).lit).toBe(false);
+    resetAttentionStore();
+  });
+});
+
+describe("AUTO-02: «run now» does not open a second round of a stopped workflow", () => {
+  test("refused while a round is open, and no step runs twice", () => {
+    const { engine, jobs } = build();
+    engine.tick();
+    end(0, 0);
+    engine.tick();
+    engine.tick();
+    expect(() => jobs.runNow("release")).toThrow(/still open/);
+    expect(runsOf(db, "release")).toHaveLength(1);
+    expect(argvOf()).toEqual(["notes"]);
   });
 });

@@ -357,6 +357,8 @@ describe("a workflow", () => {
     await t.route("POST", "/api/scheduled-jobs/flow/run");
     await t.close("ok");
     await t.tick();
+    // Stopped on the ok again: a second «run now» is refused by both.
+    await t.route("POST", "/api/scheduled-jobs/flow/run");
     await answer("flow", "live", 1, "reject");
     await t.route("GET", "/api/scheduled-jobs/flow/runs");
   });

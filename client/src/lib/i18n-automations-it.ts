@@ -36,6 +36,7 @@ const AUTOMATIONS_IT: Dict = {
   'auto.less': 'mostra meno',
   'auto.empty': 'Nessuna automazione con questo nome.',
   'auto.readOnly': 'sola lettura',
+  'auto.twice': 'Accesa sia in Topics sia in Jarvis: parte due volte. Spegnila.',
   'auto.gatewayOff': 'Il pianificatore di Jarvis non risponde: esegui, accendi ed elimina sono spenti.',
   'auto.off': 'spenta',
   'auto.cmd.run': 'Esegui ora',

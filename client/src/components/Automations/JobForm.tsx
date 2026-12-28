@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { previewOccurrences } from '../../lib/scheduledJobs';
+import { DraftConflict } from '../Shared/DraftConflict';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
 import { Button } from '../../ui/primitives/Button';
@@ -26,7 +27,7 @@ export function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: 
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   // The one long sentence of the form is kept as it is typed: a closed view or a reload does not lose it.
-  const [prompt, setPrompt, clearPrompt] = useTextDraft(`automation-prompt:${id ?? 'new'}`, initial.prompt);
+  const [prompt, setPrompt, clearPrompt, promptConflict] = useTextDraft(`automation-prompt:${id ?? 'new'}`, initial.prompt);
   const projects = useBoardProjects();
   const set = <K extends keyof JobDraft>(key: K, value: JobDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // The preview is read from the shared schedule module on every keystroke: it is the same arithmetic the server does.
@@ -42,6 +43,8 @@ export function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: 
   };
   const submit = async (event?: React.FormEvent) => {
     event?.preventDefault();
+    // A text rewritten meanwhile is not written over until the person chooses.
+    if (draft.kind === 'agent' && promptConflict) return;
     setBusy(true);
     const ok = await save();
     setBusy(false);
@@ -94,7 +97,7 @@ export function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: 
             : <span className="text-compact text-app-text">{tr(`sj.action.${draft.kind}`)}</span>}
         </div>
       )}
-      {draft.kind === 'agent' && <div data-testid="sj-prompt"><TextArea label={tr('sj.prompt')} value={prompt} onChange={setPrompt} placeholder={tr('sj.promptPlaceholder')} /></div>}
+      {draft.kind === 'agent' && <div data-testid="sj-prompt"><TextArea label={tr('sj.prompt')} value={prompt} onChange={setPrompt} placeholder={tr('sj.promptPlaceholder')} /><DraftConflict conflict={promptConflict} /></div>}
       {draft.kind === 'command' && <div data-testid="sj-command"><TextField label={tr('sj.command')} value={draft.commandLine} onChange={(v) => set('commandLine', v)} placeholder={tr('sj.commandPlaceholder')} mono /></div>}
       {draft.kind === 'workflow' && <WorkflowFields steps={draft.steps} onChange={(steps) => set('steps', steps)} />}
       {(draft.kind === 'command' || (draft.kind === 'workflow' && draft.steps.some((step) => step.kind === 'command'))) && (
@@ -114,8 +117,8 @@ export function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: 
       )}
       {data.error && <p role="alert" className="m-0 text-mini text-red-600 dark:text-red-400" data-testid="sj-form-error">{data.error}</p>}
       <div className="flex justify-end gap-2">
-        <Button onClick={() => { data.clearError(); onDone(); }}>{tr('sj.cancel')}</Button>
-        <span data-testid="sj-save"><Button variant="primary" onClick={busy || !preview.ok ? false : () => { void submit(); }}>{tr(id ? 'sj.save' : 'sj.create')}</Button></span>
+        <Button onClick={() => { clearPrompt(); data.clearError(); onDone(); }}>{tr('sj.cancel')}</Button>
+        <span data-testid="sj-save"><Button variant="primary" onClick={busy || !preview.ok || (draft.kind === 'agent' && promptConflict) ? false : () => { void submit(); }}>{tr(id ? 'sj.save' : 'sj.create')}</Button></span>
       </div>
     </form>
   );

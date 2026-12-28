@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
+use crate::schedule::attention_sync::{sync_automation_attention, AutomationBell};
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
@@ -15,6 +16,7 @@ use crate::schedule::ports::{NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
+use crate::schedule::workflow::WorkflowAction;
 
 const SCHEMA: [&str; 14] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
@@ -543,4 +545,77 @@ fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
     assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
     assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
     drop(path);
+}
+
+#[derive(Default)]
+struct Rang(Mutex<Vec<String>>);
+
+impl AutomationBell for Rang {
+    fn waits(&self, job_id: &str, wait_id: &str, _words: &str) {
+        self.0.lock().unwrap().push(format!("waits {job_id} {wait_id}"));
+    }
+    fn clear(&self, job_id: &str) {
+        self.0.lock().unwrap().push(format!("clear {job_id}"));
+    }
+    fn recovered(&self, job_id: &str) {
+        self.0.lock().unwrap().push(format!("recovered {job_id}"));
+    }
+    fn failed(&self, job_id: &str, _turn_id: &str, _words: &str) {
+        self.0.lock().unwrap().push(format!("failed {job_id}"));
+    }
+}
+
+fn rung(db: &Connection, clock: &Clock) -> Vec<String> {
+    let bell = Rang::default();
+    sync_automation_attention(db, &bell, clock.now_ms()).unwrap();
+    bell.0.into_inner().unwrap()
+}
+
+/// AUTO-05: a one-time job whose date passed cannot be switched on by anybody.
+#[test]
+fn an_expired_one_time_job_waits_for_nobody() {
+    let (_path, db) = database("spent");
+    add_job(&db, "j", json!({ "kind": "at", "at": "2026-12-05T09:00:00.000Z" }), "2026-12-05T09:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1, next_run_at = NULL", []).unwrap();
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: Arc::new(engine(&clock, &Arc::new(Launches::default()))) as Arc<dyn JobsEngine> };
+    assert_eq!(rung(&db, &clock), ["waits j switch-on"]);
+    clock.set("2026-12-06T09:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j"]);
+    assert_eq!(jobs.get(&db, "j").unwrap()["waitsForSwitchOn"], false);
+}
+
+/// AUTO-05: the next good round takes a failure off the bell.
+#[test]
+fn a_good_round_takes_the_failure_off() {
+    let (_path, db) = database("recovered");
+    add_job(&db, "j", json!({ "kind": "every", "minutes": 60 }), "2027-01-01T00:00:00.000Z");
+    let round = |id: &str, status: &str, at: &str| {
+        db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES (?1, 'j', ?1, ?3, ?2, ?3)", [id, status, at]).unwrap();
+    };
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    round("a", "error", "2026-12-04T07:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j", "failed j"]);
+    round("b", "running", "2026-12-04T08:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j"]);
+    db.execute("UPDATE scheduled_job_runs SET status = 'ok' WHERE id = 'b'", []).unwrap();
+    assert_eq!(rung(&db, &clock), ["clear j", "recovered j"]);
+}
+
+/// AUTO-02: «run now» beside a stopped round would run again the steps already done.
+#[test]
+fn a_stopped_workflow_is_not_run_a_second_time() {
+    let (_path, db) = database("second-round");
+    add_job(&db, "j", json!({ "kind": "every", "minutes": 600 }), "2027-01-01T00:00:00.000Z");
+    let step = json!({ "title": "Publish", "ask": true, "action": { "kind": "command", "argv": ["true"] } });
+    db.execute("UPDATE scheduled_jobs SET action_json = ?1", [json!({ "kind": "workflow", "steps": [step] }).to_string()]).unwrap();
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    let command: Arc<dyn Executor> = Arc::new(Launches::default());
+    let workflow: Arc<dyn Executor> = Arc::new(WorkflowAction { host: clock.clone(), command, agent: None });
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: Arc::new(Engine::new(clock.clone(), vec![("workflow", workflow)])) as Arc<dyn JobsEngine> };
+    jobs.run_now(&db, "j").unwrap();
+    let second = jobs.run_now(&db, "j");
+    assert!(format!("{second:?}").contains("still open"), "{second:?}");
+    let rounds: i64 = db.query_row("SELECT COUNT(*) FROM scheduled_job_runs", [], |r| r.get(0)).unwrap();
+    assert_eq!(rounds, 1);
 }

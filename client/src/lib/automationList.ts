@@ -21,6 +21,8 @@ export interface AutomationItem {
   running: boolean;
   /** It fires on one date and never again. */
   once: boolean;
+  /** On in both engines that know it, so it starts twice: the switch turns both off. */
+  twice?: boolean;
   project: string | null;
   agent: string | null;
   area: AutomationArea | null;
@@ -73,7 +75,21 @@ function ofJob(job: ScheduledJob, { projects, agents, jobAgents }: ListSources):
   };
 }
 
-/** Every automation once: a job both engines know is the hub's row with the job's commands. */
+/**
+ * A job two engines know has one state and one switch: the ones of who runs it.
+ * Topics runs it when its copy is on and records nothing only (shadow);
+ * otherwise it is Jarvis's, and the Topics copy is left out, so that no command
+ * of the row can switch a second engine on (AUTO-06).
+ */
+function merged(item: AutomationItem, job: ScheduledJob, sources: ListSources): AutomationItem {
+  const own = ofJob(job, sources);
+  const project = own.project ?? item.project;
+  if (!job.enabled || job.shadow) return { ...item, project };
+  const twice = item.hub?.enabled === true;
+  return { ...item, job, project, enabled: true, running: own.running, next: own.next, level: twice ? 'rotto' : own.level === 'te' ? own.level : item.level, ...(twice ? { twice } : {}) };
+}
+
+/** Every automation once: a job both engines know is the hub's row, commanded by the engine that runs it. */
 export function automationList(sources: ListSources): AutomationItem[] {
   const byId = new Map(sources.jobs.map((job) => [job.id, job]));
   const hub = sources.rows.map((row) => {
@@ -81,8 +97,7 @@ export function automationList(sources: ListSources): AutomationItem[] {
     const job = row.jobId ? byId.get(row.jobId) : undefined;
     if (!job) return item;
     byId.delete(job.id);
-    const own = ofJob(job, sources);
-    return { ...item, job, project: own.project ?? item.project, running: own.running, level: own.level === 'te' ? own.level : item.level, enabled: own.enabled };
+    return merged(item, job, sources);
   });
   return [...hub, ...sources.own.map((row) => ofHub(row, true, sources)), ...[...byId.values()].map((job) => ofJob(job, sources))];
 }

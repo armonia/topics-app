@@ -14,6 +14,7 @@ import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { recordWouldRun } from "./shadow";
 import { advanceWorkflow } from "./workflow";
+import { hasOpenWorkflowRound } from "./workflow-state";
 import { OPEN_RUNS, parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -427,7 +428,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** R5: `run now` has its own key and never moves `next_run_at`. */
   function runNow(jobId: string): ScheduledRun | null {
     const job = readJob(jobId);
-    if (!job || job.deletedAt || job.shadow || awaitingOwner(jobId)) return null;
+    if (!job || job.deletedAt || job.shadow || awaitingOwner(jobId) || hasOpenWorkflowRound(db, jobId)) return null;
     const at = now();
     const run = insertRun(job, `manual:${crypto.randomUUID()}`, at, "pending", {}, at);
     if (!run) return null;

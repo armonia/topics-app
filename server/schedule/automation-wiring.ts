@@ -5,7 +5,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { recordSubjectNotice } from "../attention/owner-notices";
-import { closeHold, openHold, turnEnded } from "../attention/store";
+import { closeHold, getAttention, markAttentionSeen, openHold, turnEnded } from "../attention/store";
 import { jobSubject } from "../../shared/attention";
 import { syncAutomationAttention, type AutomationBell } from "./attention-sync";
 import { createWorkflowAction, type WorkflowOptions } from "./workflow";
@@ -13,6 +13,10 @@ import { createWorkflowAction, type WorkflowOptions } from "./workflow";
 const bell: AutomationBell = {
   waits: (jobId, waitId, words) => { openHold(jobSubject(jobId), "automation", { kind: "permission", id: waitId, text: words }); },
   clear: (jobId) => { closeHold(jobSubject(jobId), "automation"); },
+  recovered: (jobId) => {
+    const at = getAttention(jobSubject(jobId));
+    if (at.lit && at.outcome === "error") markAttentionSeen([{ subject: at.subject, epoch: at.epoch, turnAt: at.lastTurnAt }]);
+  },
   failed: (jobId, turnId, words) => { turnEnded(jobSubject(jobId), { turnId, outcome: "error", detail: words }); },
 };
 

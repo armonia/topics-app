@@ -5,9 +5,10 @@
  *  - a workflow stopped on a step, and a job waiting to be switched on, are a
  *    wait of the subject `job:<id>`;
  *  - a job whose last round failed ends a turn of that subject with an error,
- *    once per round.
+ *    once per round; the next good round takes it off.
  */
 import type { Database } from "bun:sqlite";
+import { isSpentOneTime, type JobSchedule } from "../../shared/schedule";
 import { OPEN_RUNS } from "./store";
 import { workflowStateOf } from "./workflow-state";
 
@@ -16,14 +17,28 @@ export interface AutomationBell {
   waits(jobId: string, waitId: string, words: string): void;
   /** Nothing of this job waits any more. */
   clear(jobId: string): void;
+  /** A good round, or the job is gone: a failure still on the bell is over. */
+  recovered(jobId: string): void;
   failed(jobId: string, turnId: string, words: string): void;
 }
 
 const BAD = ["error", "timeout", "failed_to_start", "interrupted"];
 
+/** A one-time job past its date: nobody can switch it on. An unreadable schedule is not called spent. */
+function spent(scheduleJson: string, instant: Date): boolean {
+  try { return isSpentOneTime(JSON.parse(scheduleJson) as JobSchedule, instant); } catch { return false; }
+}
+
+/** How the last round that ended well or badly did; a round at work, missed or cancelled says nothing. */
+function lastOutcome(db: Database, jobId: string): string | null {
+  const row = db.query(`SELECT status FROM scheduled_job_runs WHERE job_id = ? AND status IN ('ok', ${BAD.map((status) => `'${status}'`).join(", ")}) ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .get(jobId) as { status: string } | null;
+  return row?.status ?? null;
+}
+
 export function syncAutomationAttention(db: Database, bell: AutomationBell, instant: Date): void {
-  const jobs = db.query("SELECT id, name, enabled, awaiting_owner, deleted_at FROM scheduled_jobs")
-    .all() as { id: string; name: string; enabled: number; awaiting_owner: number; deleted_at: string | null }[];
+  const jobs = db.query("SELECT id, name, enabled, awaiting_owner, deleted_at, schedule_json FROM scheduled_jobs")
+    .all() as { id: string; name: string; enabled: number; awaiting_owner: number; deleted_at: string | null; schedule_json: string }[];
   const asking = new Map<string, { waitId: string; title: string }>();
   const open = db.query(`SELECT id, job_id, workflow_json FROM scheduled_job_runs WHERE status = 'running' AND ${OPEN_RUNS} AND workflow_json IS NOT NULL`)
     .all() as { id: string; job_id: string; workflow_json: string }[];
@@ -35,8 +50,9 @@ export function syncAutomationAttention(db: Database, bell: AutomationBell, inst
   for (const job of jobs) {
     const ask = job.deleted_at ? undefined : asking.get(job.id);
     if (ask) bell.waits(job.id, ask.waitId, `${job.name} · ${ask.title}`);
-    else if (!job.deleted_at && job.awaiting_owner === 1) bell.waits(job.id, "switch-on", job.name);
+    else if (!job.deleted_at && job.awaiting_owner === 1 && !spent(job.schedule_json, instant)) bell.waits(job.id, "switch-on", job.name);
     else bell.clear(job.id);
+    if (job.deleted_at || lastOutcome(db, job.id) === "ok") bell.recovered(job.id);
     if (job.deleted_at || !job.enabled) continue;
     const last = db.query("SELECT id, status, bell_at FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .get(job.id) as { id: string; status: string; bell_at: string | null } | null;

@@ -50,7 +50,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
   const Lead = item.level === 'rotto' ? CircleX : item.level === 'te' ? Hand : Icon;
   const tone = item.level === 'rotto' ? DANGER_TEXT : item.level === 'te' ? WARNING_TEXT : 'text-app-text-secondary';
   const blocked = actions.blocked(item);
-  const note = brake ?? item.hub?.warn ?? null;
+  const note = brake ?? (item.twice ? tr('auto.twice') : item.hub?.warn ?? null);
   const who = item.agent ?? (item.job ? tr(`sj.action.${item.job.action.kind}`) : item.hub?.where ?? null);
   const author = item.job ? jobAuthor(item.job.createdBy) : null;
   const next = !item.enabled ? tr('auto.off') : item.hub ? nextRunWords(item.hub, now, clock) : item.next !== null ? clock.dayTime(item.next) : tr('sj.noNext');

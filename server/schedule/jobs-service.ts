@@ -9,8 +9,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { listWouldRun } from "./shadow";
+import { hasOpenWorkflowRound } from "./workflow-state";
 import type { Database } from "bun:sqlite";
-import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
+import { isSpentOneTime, firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
 import { normalizeAgentAction, type KnownAgentChoices } from "./agent-action";
 import { normalizeWorkflowAction } from "./workflow";
@@ -176,8 +177,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     const last = lastRunOf(row.id);
     // An unsigned HTTP create is born off without `awaiting_owner`, under whatever name the tool writes. A job never
     // switched on has no next occurrence and no run; one whose single instant is gone cannot be switched on any more.
-    const bornOff = !job.enabled && !last && row.next_run_at === null && !OWN_CREATORS.includes(row.created_by)
-      && !(job.schedule.kind === "at" && Date.parse(job.schedule.at) <= now().getTime());
+    const bornOff = !job.enabled && !last && row.next_run_at === null && !OWN_CREATORS.includes(row.created_by);
+    const spent = isSpentOneTime(job.schedule, now());
     return {
       id: job.id, name: job.name, projectId: job.projectId, schedule: job.schedule, action: job.action,
       deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
@@ -185,7 +186,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       lastRun: last ? runView(last) : null,
       asks: asksOf(row.id),
       contentDigest: createHash("sha256").update(JSON.stringify([row.name, row.action_json, row.schedule_json, row.project_id, row.deliver_json])).digest("hex"),
-      waitsForSwitchOn: !job.shadow && (row.awaiting_owner === 1 || bornOff),
+      waitsForSwitchOn: !job.shadow && !spent && (row.awaiting_owner === 1 || bornOff),
     };
   }
 
@@ -482,6 +483,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     runNow(id: string, caller: CreateCaller = { signed: true }): RunView {
       if (live(id).awaiting_owner) throw new JobsError("This job was created without the person's signature and waits for the owner to turn it on.", 409);
       if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
+      // A second round beside a stopped one would run again the steps already done (AUTO-02).
+      if (hasOpenWorkflowRound(db, id)) throw new JobsError("A round of this workflow is still open: answer it or wait for it to end.", 409);
       // Running a job that is off is starting it for one run: the person's own, or judged like a switch-on (PERMPOL-08).
       const started = startWithoutPerson({ enabled: true }, id);
       if (started) {

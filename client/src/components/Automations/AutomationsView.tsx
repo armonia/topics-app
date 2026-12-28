@@ -85,7 +85,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   // A link of the hub (`#automations/<key>`) opens the list on that automation.
   const [asked, setOpenId] = useState<string | null>(() => peekAutomationTarget());
   // The bell names a job; a job the hub also knows is listed under the hub's key.
-  const openId = items.find((item) => item.job && asked === `job:${item.job.id}`)?.id ?? asked;
+  const openId = items.find((item) => asked === `job:${item.job?.id ?? item.hub?.jobId}`)?.id ?? asked;
   useEffect(() => {
     const onTarget = () => {
       const key = peekAutomationTarget();

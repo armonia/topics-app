@@ -10,6 +10,8 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { freshDb, PID } from "../services/tasks-test-db";
+import { syncAutomationAttention } from "./attention-sync";
+import { migratedDb } from "./command-test-support";
 import { createJobsService } from "./jobs-service";
 
 const dir = join(import.meta.dir, "../db/migrations");
@@ -63,5 +65,28 @@ describe("AUTO-01: the board recurrences are automations, on if they were on and
     const listed = createJobsService(db, { engine: { runNow: () => null, cancelOpenRuns: () => 0 }, projectPath: () => "board-dir" }).list();
     expect(listed.map((job) => [job.id, job.enabled, (job.schedule as { expr: string }).expr, (job.action as { text: string }).text]))
       .toEqual(rows.map(([id, text, cron, enabled]) => [id, enabled === 1, cron, text]));
+  });
+});
+
+describe("AUTO-01: the workflow migration changes no automation", () => {
+  test("306 jobs, 114 on: the same states and times before and after, and after the first reading of the bell", () => {
+    const db: Database = migratedDb({ without: "20261228130000-automation-workflows.sql" });
+    const insert = db.prepare(`INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, enabled, next_run_at, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, '{"kind":"command","argv":["true"]}', ?, ?, 'importer', 'c', 'u')`);
+    const schedules = [{ kind: "cron", expr: "2-59/5 * * * *", tz: "Europe/Rome" }, { kind: "every", minutes: 15 }, { kind: "at", at: "2026-01-01T09:00:00.000Z" }];
+    for (let i = 0; i < 306; i++) {
+      const on = i < 114;
+      insert.run(`j${i}`, `Job ${i}`, JSON.stringify(schedules[i % schedules.length]), on ? 1 : 0, on ? "2027-01-01T00:00:00.000Z" : null);
+    }
+    const count = () => db.query("SELECT COUNT(*) AS total, SUM(enabled) AS enabled FROM scheduled_jobs").get();
+    const rows = () => db.query("SELECT id, enabled, next_run_at, schedule_json, action_json, updated_at FROM scheduled_jobs ORDER BY id").all();
+    const before = rows();
+    expect(count()).toEqual({ total: 306, enabled: 114 });
+
+    db.run(readFileSync(join(dir, "20261228130000-automation-workflows.sql"), "utf8"));
+    syncAutomationAttention(db, { waits: () => {}, clear: () => {}, recovered: () => {}, failed: () => {} }, new Date("2026-12-28T12:00:00.000Z"));
+
+    expect(count()).toEqual({ total: 306, enabled: 114 });
+    expect(rows()).toEqual(before);
   });
 });
