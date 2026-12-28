@@ -48,7 +48,7 @@ export function soonText(ms: number, now: number, locale: string, tr: Tr): strin
   const at = new Date(Math.round(ms / 3_600_000) * 3_600_000);
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
   const h = at.getHours();
-  const hour = locale === 'it' ? (h === 0 ? 'mezzanotte' : h === 1 ? "l'una" : `le ${h}`) : at.toLocaleTimeString('en-US', { hour: 'numeric' });
+  const hour = tr(`quotaUse.hour.${h > 1 ? 'other' : h}`, { h, clock: at.toLocaleTimeString('en-US', { hour: 'numeric' }) });
   const day = days <= 0 ? tr('quotaUse.today') : days === 1 ? tr('quotaUse.tomorrow') : at.toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-US', { weekday: 'long' });
   return tr('quotaUse.around', { day, hour });
 }
