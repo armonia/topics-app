@@ -3,7 +3,7 @@
  * and what Topics is doing about it (`shared/machine-heat.ts`).
  *
  * `POST /api/machine/heat/resume { sessionKey }`: «Resume now». A person's
- * control: an agent that could lift its own wait would make the ladder useless.
+ * control (`{ all: true }`: everything that is held): an agent that could lift its own wait would make the ladder useless.
  *
  * `POST /api/machine/heat/choice { choice: "pause" | "leave" }`: the owner's
  * answer when the remedies were not enough, from the app. Channels offer no
@@ -42,7 +42,13 @@ export function createMachineHeatRouter(ctx: Pick<AppContext, "json" | "db">): R
     if (pathname === "/api/machine/heat/resume" && method === "POST") {
       // One click and nothing more, but never an agent's.
       if (!isPersonByInterface(req, ctx.db)) return json(personOnlyBody("resuming work held for load"), 403);
-      const body = await req.json().catch(() => null) as { sessionKey?: unknown } | null;
+      const body = await req.json().catch(() => null) as { sessionKey?: unknown; all?: unknown } | null;
+      if (body?.all === true) {
+        const ceiling = sharedTurnCeiling();
+        for (const waiting of ceiling?.queued() ?? []) ceiling?.release(waiting);
+        await sharedMachineHeat()?.resumeAll();
+        return json({ ok: true });
+      }
       const sessionKey = typeof body?.sessionKey === "string" ? body.sessionKey : "";
       if (!sessionKey) return json({ error: "sessionKey required" }, 400);
       sharedTurnCeiling()?.release(sessionKey);

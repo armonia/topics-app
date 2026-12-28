@@ -15,7 +15,6 @@ import { Chip } from '../../../../ui/primitives/Chip';
 import { Select, Toggle } from '../../../../ui/primitives/Field';
 import { Table } from '../../../../ui/primitives/Table';
 import { Block, SettingRow } from '../../../../ui/settings/Block';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { Tone } from '../../../../ui/types';
 import type { ScreenCtx } from '../../../app/kit';
 import { dayLabel, daysTo, noticeDate } from '../../model/contracts';
@@ -107,7 +106,7 @@ export function NotificationsPage({ ctx }: { ctx: ScreenCtx }) {
                     <button
                       type="button"
                       onClick={() => ctx.go(SP.contract(c.id))}
-                      className={clsx('flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1 py-0.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                      className={clsx('flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1 py-0.5 text-left hover:bg-app-hover')}
                     >
                       <FileSignature size={13} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
                       <span className="min-w-0 flex-1 text-prose text-app-text">{c.title}</span>

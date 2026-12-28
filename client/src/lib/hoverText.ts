@@ -14,6 +14,12 @@ export const ROW =
   'button, a, label, li, tr, [role="button"], [role="treeitem"], [role="tab"], [role="option"], [role="row"], ' +
   '[role^="menuitem"], [data-tab-state], [draggable="true"]';
 
+/**
+ * A row with a name of its own (a sidebar row, a tab, a tile): everything in it
+ * speaks for that name, the chips and the commands at its end included.
+ */
+export const NAMED_ROW = '.row-card';
+
 /** Inside a tall card only the line near the pointer answers, not a title 200px away. */
 const REACH_PX = 24;
 
@@ -68,7 +74,7 @@ export function addsNothing(hint: string, el: Element, readable: Element | null 
 export function cutLineAt(target: Element, y: number): HTMLElement | null {
   const direct = target.closest<HTMLElement>(`${LINE}, ${CLAMP}`);
   if (direct && isCut(direct)) return direct;
-  const row = target.closest(ROW);
+  const row = target.closest(NAMED_ROW) ?? target.closest(ROW);
   if (!row) return null;
   for (const line of row.querySelectorAll<HTMLElement>(LINE)) {
     if (inSideControl(line, row)) continue;
@@ -79,8 +85,24 @@ export function cutLineAt(target: Element, y: number): HTMLElement | null {
   return null;
 }
 
+/**
+ * The lines that slide with this one: a name and what is written under it are
+ * one text to the eye, and one of the two moving alone read as a fault.
+ * Measured from the line and not from the pointer, so any point of the row
+ * starts the same set.
+ */
+export function linesWith(line: HTMLElement): HTMLElement[] {
+  const row = line.closest(NAMED_ROW) ?? line.closest(ROW);
+  if (!row) return [line];
+  const middle = (el: Element) => { const b = el.getBoundingClientRect(); return (b.top + b.bottom) / 2; };
+  const at = middle(line);
+  return [...row.querySelectorAll<HTMLElement>(LINE)].filter((other) => other === line
+    || (!inSideControl(other, row) && Math.abs(middle(other) - at) <= REACH_PX && isCut(other) && canScroll(other)));
+}
+
 /** Whether the line belongs to a chip or button at the side of the row, not to the button that fills it. */
 function inSideControl(line: Element, row: Element): boolean {
+  if (line.matches('[data-row-name]')) return false;
   const control = line.closest(ROW);
   return !!control && control !== row && control.clientWidth < row.clientWidth / 2;
 }

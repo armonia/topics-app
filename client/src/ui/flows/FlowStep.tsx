@@ -32,7 +32,7 @@ export function OpensChip({ target, copy, link, onOpen, wrap }: { target: string
         'inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 text-mini dark:bg-white/10',
         wrap ? 'min-h-5 max-w-full py-0.5 text-left leading-4 [overflow-wrap:break-word]' : 'h-5 shrink-0 whitespace-nowrap',
         link ? 'text-primary hover:underline dark:text-primary-dark' : 'text-app-text-secondary',
-        onOpen && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        onOpen && '',
       )}
     >
       <Eye size={12} aria-hidden="true" className="shrink-0" />

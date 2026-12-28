@@ -1,0 +1,55 @@
+/**
+ * THE COMPOSER IS ONE ROW (CHAT-FIELD-02).
+ *
+ * Under the card there used to be a second row: permissions, context ring,
+ * model. The ring is in the card now, the model shows only when it is not the
+ * usual one, and the «+» holds them all with the value in use.
+ *
+ * @covers CHAT-FIELD-02
+ */
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { hermetic } from "./fixtures/hermetic";
+import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { seedMessage } from "./helpers/seed-messages";
+
+hermetic(test);
+const NAME = "Campo in una riga " + Date.now();
+let topicId = "";
+
+test.beforeAll(async ({ request }) => {
+  topicId = (await createTopic(request, NAME)).id;
+  const u = await seedMessage(request, { sessionKey: `topic:${topicId.slice(0, 8)}`, role: "user", content: "Quanto manca?" });
+  await seedMessage(request, { sessionKey: `topic:${topicId.slice(0, 8)}`, role: "assistant", content: "Domani alle 9.", parentId: u.id });
+});
+test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
+test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
+
+for (const width of [1440, 390]) {
+  test(`one row at ${width}, the model in the «+»`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto(`/?topic=${topicId}`);
+    const field = page.getByTestId("chat-message-input");
+    if (!(await field.isVisible().catch(() => false))) {
+      await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
+    }
+    const ring = page.getByTestId("chat-input-context-ring");
+    await expect(ring).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("composer-controls")).toHaveCount(0);
+    const [f, r] = [(await field.boundingBox())!, (await ring.boundingBox())!];
+    expect(Math.abs(f.y + f.height / 2 - (r.y + r.height / 2)), "the ring is on the row of the words").toBeLessThan(8);
+    expect(f.width, "the words keep the room").toBeGreaterThan(width === 390 ? 150 : 500);
+    const shoot = async (name: string) => {
+      const dir = process.env.WORK_SHOT_DIR;
+      if (dir) await page.screenshot({ path: join(dir, `${name}-${width}-${test.info().project.name}.png`) });
+    };
+    await shoot("campo");
+    await page.getByTestId("composer-add-menu").click();
+    const model = page.getByTestId("composer-model-row");
+    await expect(model.getByTestId("composer-model-said")).toHaveText(/\S/);
+    await shoot("piu");
+    await model.click();
+    await expect(page.getByTestId("session-profile-panel")).toBeVisible();
+    await shoot("modello");
+  });
+}

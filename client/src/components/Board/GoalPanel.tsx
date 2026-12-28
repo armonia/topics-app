@@ -6,7 +6,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, Maximize2, Minimize2, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck, Maximize2, Minimize2, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -26,6 +26,7 @@ import type { BoardTask } from '../../lib/board';
 import { goalDossier } from './goalDossier';
 import { GoalBriefSection, GoalEvidenceSection, GoalHistorySection, GoalWorkingSection } from './GoalSections';
 import { useGoalBrief } from './useGoalBrief';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const SECTION = 'border-b border-app-border px-3 py-2.5';
 const HEADING = 'text-mini font-semibold uppercase tracking-wide text-app-text-muted';
@@ -358,7 +359,7 @@ export function GoalPanel({ goal, versions, tasksById, forecast, tree, actions, 
                     onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, id)}
                   >
                     <RowButton aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
-                      <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
+                      <FoldArrow open={expanded} className="text-app-text-secondary" />
                       <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{groupName(group)}</span>
                       {counts && <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', counts)}</span>}
                     </RowButton>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Check, ChevronDown, ClipboardList, CornerDownRight, Laptop, Link2, Lock, Paperclip, Send, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, CornerDownRight, Folder, Laptop, Link2, Lock, Paperclip, Send, Sparkles, X } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { useToast } from '../Shared/Toast';
 import { insertAtCaret } from '../../lib/insertAtCaret';
@@ -8,7 +8,7 @@ import { ZoomableImage } from '../Shared/ImageLightbox';
 import { boardApi, boardDrafts, AUTO_PROJECT_ID, STATUS_LABEL, UNASSIGNED_PROJECT_ID, type BoardProjectRef, type BoardSettings, type LinkProposal, type TaskStatus } from '../../lib/board';
 import { addBoardProject, loadBoardProjects, projectNameFromId, useBoardProjects, useNewProjectDir } from '../../lib/boardProjectsStore';
 import { writeCursor, markActiveComposer, restoreCursor } from '../../lib/composerCursor';
-import { CHIP_LABEL, COMPOSER_CURSOR_KEY, PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './constants';
+import { CHIP_CHEVRON, CHIP_STACK, COMPOSER_CURSOR_KEY, PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './constants';
 import { autoGrow } from './format';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { StatusIcon } from './atoms';
@@ -44,6 +44,14 @@ const START_CHOICES: readonly (readonly [BirthStatus, string])[] = [
 
 /** Le sole due colonne che sono un'ORIGINE (le altre si raggiungono). */
 type BirthStatus = Extract<TaskStatus, 'todo' | 'backlog'>;
+
+/** What a chip says: its value on a wide row; on a narrow one the value if somebody chose it, or else the name of the choice. */
+function ChipWord({ long, short }: { long: string; short: string }) {
+  return <>
+    <span className="truncate @max-md:hidden">{long}</span>
+    <span className="hidden w-full truncate text-center text-mini leading-none @max-md:block">{short}</span>
+  </>;
+}
 
 /**
  * The "dai questo all'agent" entry point: a floating input at the bottom of
@@ -541,7 +549,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
         // il caso normale in un layout a riquadri. Stesso schema del composer
         // della chat (ChatInput.tsx).
         className={`input-glass @container pointer-events-auto relative w-full max-w-2xl rounded-2xl border shadow-2xl shadow-black/50 transition-all duration-fast ease-out ${
-          dragOver ? '-translate-y-2 border-emerald-400/70' : expanded ? '-translate-y-2 border-app-border-light' : 'translate-y-0 border-app-border'
+          dragOver ? '-translate-y-2 border-emerald-400/70' : expanded ? '-translate-y-2 border-app-border' : 'translate-y-0 border-app-border'
         }`}
       >
         {dragOver && (
@@ -551,6 +559,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
           >{tr('board.composer.dropToAttach')}</div>
         )}
         <textarea
+          data-sole-field=""
           value={text} rows={1}
           ref={(el) => { taRef.current = el; autoGrow(el); }}
           onChange={(e) => { setText(e.target.value); autoGrow(e.currentTarget); saveCursor(); }}
@@ -566,7 +575,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             if (images.length) { e.preventDefault(); void addFiles(images); }
           }}
           placeholder={tr('board.composer.placeholder')}
-          className={`block max-h-40 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-body-lg leading-5 text-app-text outline-none transition-[min-height] duration-fast ease-out placeholder:text-app-placeholder ${
+          className={`block max-h-40 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-body-lg leading-5 text-app-text transition-[min-height] duration-fast ease-out placeholder:text-app-placeholder ${
             expanded ? 'min-h-18' : 'min-h-0'
           }`}
         />
@@ -674,7 +683,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             )}
           </div>
         )}
-        <div className={`flex items-center gap-2 overflow-hidden px-2.5 transition-all duration-fast ease-out ${expanded ? 'max-h-12 pb-2 opacity-100' : 'max-h-0 pb-0 opacity-0'}`}>
+        <div className={`flex items-center gap-2 overflow-hidden px-2.5 transition-all @max-md:gap-1 @max-md:px-1.5 duration-fast ease-out ${expanded ? 'max-h-12 pb-2 opacity-100' : 'max-h-0 pb-0 opacity-0'}`}>
           {/* Cluster dei chip: `min-w-0 flex-1` gli lascia stringersi sotto la
               larghezza del contenuto e `overflow-x-auto` lo fa SCORRERE invece
               di tagliare — prima la riga era un unico flex con `overflow-hidden`
@@ -683,26 +692,27 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               proprio dove serve di più (pane stretta, telefono). I figli restano
               `shrink-0` perché lo scroll funzioni davvero: senza, si
               schiaccerebbero sotto il minimo tattile invece di traboccare. */}
-          <div data-testid="board-composer-chips" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide">
+          <div data-testid="board-composer-chips" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide @max-md:gap-1">
             {global && (
               <>
                 <button
                   ref={projBtnRef}
                   onClick={() => setProjOpen(true)}
                   data-testid="composer-project-chip"
+                  aria-label={`${tr('common.project')}: ${targetLabel || tr('board.composer.projectPlaceholder')}`}
                   title={autoTarget
                     ? tr('board.composer.projectAutoTitle')
                     : targetLabel ? tr('board.composer.projectNamedTitle', { label: targetLabel }) : tr('board.composer.projectPickTitle')}
                   // L'UNICO chip che può stringersi (l'etichetta è troncabile),
                   // con un pavimento: sotto ~5.5rem resterebbero icona e chevron
                   // senza una lettera di nome, che è peggio di far scorrere la riga.
-                  className="flex min-w-22 max-w-52 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-compact leading-4 text-app-text hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+                  className={`flex min-w-22 max-w-52 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-compact leading-4 text-app-text hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
                 >
                   {autoTarget
-                    ? <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
+                    ? <Folder className="h-3 w-3 shrink-0 text-app-text-muted" />
                     : <ProjectFavicon path={targetRef?.path ?? ''} size={13} fallback={<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${targetProject && !noneTarget ? 'bg-emerald-400' : 'bg-app-text-faint'}`} />} />}
-                  <span className="truncate">{targetLabel || tr('board.composer.projectPlaceholder')}</span>
-                  <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
+                  <ChipWord long={targetLabel || tr('board.composer.projectPlaceholder')} short={autoTarget || !targetLabel ? tr('common.project') : targetLabel} />
+                  <ChevronDown className={CHIP_CHEVRON} />
                 </button>
                 <Menu
                   open={projOpen}
@@ -730,9 +740,9 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={modelBtnRef}
               onClick={() => setModelOpen(true)}
               data-testid="composer-model-chip"
-              aria-label={modelTrigger.line}
-              className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
-            ><Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" /><span className={CHIP_LABEL}>{modelTrigger.line}</span><ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /></button>
+              aria-label={`${tr('board.composer.model')}: ${modelTrigger.line}`}
+              className={`flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
+            ><Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" /><ChipWord long={modelTrigger.line} short={model ? modelTrigger.line : tr('board.composer.model')} /><ChevronDown className={CHIP_CHEVRON} /></button>
             <TaskModelSelector
               open={modelOpen}
               anchorRef={modelBtnRef}
@@ -753,12 +763,13 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={prioBtnRef}
               onClick={() => setPrioOpen(true)}
               data-testid="composer-priority-chip"
+              aria-label={`${tr('board.task.priority')}: ${prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAuto')}`}
               title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: PRIORITY_LABEL[prio] }) : tr('board.composer.priorityAutoTitle')}
-              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className={`flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
-              <span className={CHIP_LABEL}>{prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAutoChip')}</span>
-              <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
+              <ChipWord long={prio !== null ? PRIORITY_LABEL[prio]! : tr('board.composer.priorityAutoChip')} short={prio !== null ? PRIORITY_LABEL[prio]! : tr('board.task.priority')} />
+              <ChevronDown className={CHIP_CHEVRON} />
             </button>
             <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.priority')}</p>
@@ -788,18 +799,19 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={startBtnRef}
               onClick={() => setStartOpen(true)}
               data-testid="composer-start-chip"
+              aria-label={`${tr('board.composer.start')}: ${STATUS_LABEL[birthStatus]}`}
               title={`${tr(todo ? 'board.composer.startTodoTitle' : 'board.composer.startBacklogTitle')}${
                 planFirst ? tr('board.composer.startPlanFirstTitle') : ''
               }`}
-              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className={`flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
             >
               <StatusIcon status={birthStatus} className="h-3 w-3" />
-              <span className={CHIP_LABEL}>{STATUS_LABEL[birthStatus]}</span>
+              <ChipWord long={STATUS_LABEL[birthStatus]} short={STATUS_LABEL[birthStatus]} />
               {/* Lo stato del piano si legge a menu CHIUSO: dentro il menu ha
                   nome e spiegazione, qui basta il glifo acceso. */}
               {planFirst && <ClipboardList className="h-3 w-3 shrink-0 text-violet-300" />}
               {stayLocal && <Laptop className="h-3 w-3 shrink-0 text-sky-300" />}
-              <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
+              <ChevronDown className={CHIP_CHEVRON} />
             </button>
             <Menu open={startOpen} anchorRef={startBtnRef} onClose={() => setStartOpen(false)} role="menu">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.composer.start')}</p>

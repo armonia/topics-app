@@ -11,7 +11,7 @@ use serde_json::json;
 use topics_server_core::worktree_birth;
 use topics_server_files::paths;
 
-use super::owner::{list_repo_worktrees, mark_owned, path_key, read_lock_off_disk, unlock_owned, worktree_admin_dir};
+use super::owner::{forget_gone_checkout, list_repo_worktrees, mark_owned, path_key, read_lock_off_disk, unlock_owned, worktree_admin_dir};
 use super::platform::{io_means_alive, removal_means_alive, worktree_git_args};
 use super::provision::{install_worktree_deps, provision_tauri_sidecars, INSTALL_TIMEOUT};
 use super::queue::{lock, SerialQueue};
@@ -368,7 +368,11 @@ impl WorktreeManager {
         let base = input.base_ref.as_str();
         let branch = row.branch_name.as_deref().unwrap_or_default();
         match (input.mode, &input.resume_branch) {
-            (Mode::Branch, Some(existing)) => add_worktree(repo, path, &[path, existing])?,
+            (Mode::Branch, Some(existing)) => {
+                // A folder deleted without telling git still holds the branch, and the card would restart from main.
+                forget_gone_checkout(repo, existing, |entry| entry.may_be_unlocked(|| self.ports.abandon_days()));
+                add_worktree(repo, path, &[path, existing])?;
+            }
             (Mode::Branch, None) => add_worktree(repo, path, &["-b", branch, path, base])?,
             (Mode::Reuse, _) => add_worktree(repo, path, &[path, base])?,
             (Mode::Detached, _) => add_worktree(repo, path, &["--detach", path, base])?,

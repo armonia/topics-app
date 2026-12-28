@@ -232,6 +232,20 @@ pub fn unlock_owned(repo: &Path, path: &Path, may_lift: impl FnOnce(&ListedWorkt
     }
 }
 
+/// Makes git forget the checkout of `branch` whose folder is gone, so the branch
+/// can be checked out again. Only when the place it lived in is there: a missing
+/// disk is not a deleted folder. A foreign lock stays.
+pub fn forget_gone_checkout(repo: &Path, branch: &str, may_lift: impl FnOnce(&ListedWorktree) -> bool) {
+    let gone = |w: &ListedWorktree| {
+        let path = Path::new(&w.path);
+        w.branch.as_deref() == Some(branch) && !path.exists() && path.parent().is_some_and(Path::exists)
+    };
+    let Some(entry) = list_repo_worktrees(repo).and_then(|list| list.into_iter().find(gone)) else { return };
+    if unlock_owned(repo, Path::new(&entry.path), may_lift) {
+        git(repo, &["worktree", "remove", &entry.path]);
+    }
+}
+
 /// What the rule of a `claude-code:` lock looks at.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

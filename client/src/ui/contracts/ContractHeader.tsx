@@ -5,7 +5,6 @@ import type { UiCopy } from '../copy/types';
 import type { Tone } from '../types';
 import { Chip } from '../primitives/Chip';
 import { StateChip } from './StateChip';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_CHIP } from '../tone';
 import type { AlertModel, FactModel, FamilyNodeModel } from './model';
 
@@ -42,7 +41,7 @@ export function AlertStrip({ alerts, onOpen, copy, compact }: {
         return (
           <li key={a.id}>
             {a.clauseLabel && !a.here ? (
-              <button type="button" onClick={() => onOpen(a.id)} className={clsx('flex w-full items-start gap-2 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+              <button type="button" onClick={() => onOpen(a.id)} className={clsx('flex w-full items-start gap-2 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover')}>
                 {body}
               </button>
             ) : (
@@ -88,7 +87,7 @@ export function ContractFamily({ nodes, onOpen, copy }: {
               {n.current ? (
                 <div aria-current="true" className="flex min-h-7 items-center gap-2 rounded-md bg-black/[0.04] px-2 dark:bg-white/[0.06]">{inner}</div>
               ) : (
-                <button type="button" onClick={() => onOpen(n.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>{inner}</button>
+                <button type="button" onClick={() => onOpen(n.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-app-hover')}>{inner}</button>
               )}
             </li>
           );

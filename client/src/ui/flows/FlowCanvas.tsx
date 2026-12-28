@@ -6,7 +6,6 @@ import { FIELD_ICON, FIELD_TONE } from '../icons';
 import { TONE_TEXT } from '../tone';
 import { Chip, FieldChip } from '../primitives/Chip';
 import { IconButton } from '../primitives/Button';
-import { FOCUS_RING } from '../shell/pressable';
 import { ActorBadge } from '../orbit/WorkParts';
 import type { CanvasLane, CanvasMode, CanvasNode, CanvasStep, CanvasStepState, FlowCanvasModel, StepEditing } from './model';
 import { MAIN_CONTAINER } from './model';
@@ -93,7 +92,7 @@ export function CanvasStepCard({ step, copy, selected, quiet, onPress, menu, onO
         'relative min-w-0 flex-1 rounded-lg border px-3 py-2',
         state === 'current' ? 'border-primary/60 bg-primary/[0.05]' : state === 'error' ? 'border-rose-500/60 bg-rose-500/[0.05]' : state === 'waiting' ? 'border-amber-500/50 bg-amber-500/[0.05]' : 'border-app-border bg-surface',
         selected && 'ring-2 ring-primary/60 ring-offset-1 ring-offset-surface',
-        onPress && 'cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-primary/60',
+        onPress && 'cursor-pointer transition-colors',
         onPress && !selected && 'hover:border-primary/50',
       )}
     >
@@ -108,7 +107,7 @@ export function CanvasStepCard({ step, copy, selected, quiet, onPress, menu, onO
       <p className={clsx('mt-1 min-w-0 text-prose font-semibold leading-5 [overflow-wrap:break-word]', quiet ? 'text-app-text-secondary' : 'text-app-text')}>
         {onPress ? (
           // The title is the one button of the card; its ::after stretches over the whole card so a click anywhere presses it without nesting buttons.
-          <button type="button" onClick={(e: MouseEvent) => { e.stopPropagation(); onPress(); }} aria-pressed={selected !== undefined ? selected : undefined} className="text-left font-semibold after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-none">{step.title}</button>
+          <button type="button" onClick={(e: MouseEvent) => { e.stopPropagation(); onPress(); }} aria-pressed={selected !== undefined ? selected : undefined} className="text-left font-semibold after:absolute after:inset-0 after:rounded-lg after:content-['']">{step.title}</button>
         ) : step.title}
       </p>
       {step.note && <p className="mt-0.5 text-compact leading-5 text-app-text-tertiary [overflow-wrap:break-word]">{step.note}</p>}
@@ -118,7 +117,7 @@ export function CanvasStepCard({ step, copy, selected, quiet, onPress, menu, onO
             <button
               type="button"
               onClick={(e: MouseEvent) => { e.stopPropagation(); onOpenView(); }}
-              className={clsx('inline-flex min-h-5 max-w-full items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 text-left text-mini leading-4 text-primary hover:underline dark:bg-white/10 dark:text-primary-dark', FOCUS_RING)}
+              className={clsx('inline-flex min-h-5 max-w-full items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 text-left text-mini leading-4 text-primary hover:underline dark:bg-white/10 dark:text-primary-dark')}
             >
               <Eye size={12} aria-hidden="true" className="shrink-0" />
               <span className="min-w-0">{copy.common.opens(step.opens)}</span>
@@ -150,7 +149,7 @@ export function CanvasStepCard({ step, copy, selected, quiet, onPress, menu, onO
                 type="button"
                 onClick={(e: MouseEvent) => { e.stopPropagation(); o.onOpen(); }}
                 data-flow-original={o.id}
-                className={clsx('flex min-w-0 items-center gap-2 rounded-md border border-app-border bg-surface px-2 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06]', FOCUS_RING)}
+                className={clsx('flex min-w-0 items-center gap-2 rounded-md border border-app-border bg-surface px-2 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06]')}
               >
                 <Icon size={14} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -182,7 +181,7 @@ function Insert({ editing, container, afterId }: { editing: StepEditing; contain
           className={clsx(
             'inline-flex h-4 w-4 items-center justify-center rounded-full border border-app-border-light bg-surface text-app-text-tertiary transition-all',
             'opacity-30 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100',
-            'hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+            'hover:border-primary hover:text-primary',
             'disabled:cursor-default disabled:opacity-20 disabled:hover:border-app-border-light disabled:hover:text-app-text-tertiary',
           )}
         >
@@ -492,7 +491,6 @@ function Lanes({ split, joins, phone, row }: { split: Extract<CanvasNode, { kind
           LANE_GAP,
           phone && 'snap-x snap-mandatory scroll-px-0',
           overflow && !phone && (dragging ? 'cursor-grabbing select-none' : 'cursor-grab'),
-          FOCUS_RING,
           'rounded-sm [scrollbar-width:thin]',
         )}
       >
@@ -660,7 +658,7 @@ export function StepDetail({ step, copy, onClose, besideCard, children }: { step
                   type="button"
                   onClick={o.onOpen}
                   data-flow-detail-original={o.id}
-                  className={clsx('flex min-w-0 items-center gap-2 rounded-md border border-app-border bg-surface px-2 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06]', FOCUS_RING)}
+                  className={clsx('flex min-w-0 items-center gap-2 rounded-md border border-app-border bg-surface px-2 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06]')}
                 >
                   <Icon size={14} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
                   <span className="min-w-0 flex-1">

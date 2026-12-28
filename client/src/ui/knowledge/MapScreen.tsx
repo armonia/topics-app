@@ -8,7 +8,6 @@ import { Card, StatCard } from '../primitives/Card';
 import { Chip } from '../primitives/Chip';
 import { Table } from '../primitives/Table';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { MapActivityModel, MapKpiModel, MapNextModel, MapOfficeModel, MapPersonModel, MapView } from './model';
 
 /** The share of written activities as a thin bar and a number. */
@@ -216,7 +215,7 @@ export function MapScreen({
             <ul className="-mx-2 space-y-0.5">
               {mostUnwritten.map((p) => (
                 <li key={p.id}>
-                  <button type="button" onClick={() => onOpenPerson(p.id)} className={clsx('flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-prose text-app-text hover:bg-app-hover', FOCUS_RING)}>
+                  <button type="button" onClick={() => onOpenPerson(p.id)} className={clsx('flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-prose text-app-text hover:bg-app-hover')}>
                     <span className="min-w-0 flex-1 truncate">{p.label}</span>
                     <span className="shrink-0 tabular-nums font-semibold">{m.activitiesOnly(p.activities, p.only)}</span>
                     <ArrowRight size={13} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />

@@ -86,7 +86,7 @@ test.describe("Task drawer: words and one status line", () => {
     await expect(column.getByText(EXIT_LABEL)).toHaveCount(0);
     await expect(column.getByTestId("task-service-fold")).toHaveCount(0);
     await expect(page.getByTestId("task-session-live")).toHaveCount(1);
-    await expect(page.getByTestId("turn-running-tool")).toContainText("bun test");
+    await expect(page.getByTestId("turn-running-tool")).toContainText("Lancia i test");
 
     await page.getByTestId("task-details-toggle").click();
     const chronicle = page.getByTestId("task-chronicle");
