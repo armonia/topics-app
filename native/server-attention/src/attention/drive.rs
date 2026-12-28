@@ -225,7 +225,7 @@ impl Script {
             "age" => json!(store.age_finished_subjects(step["hours"].as_f64().unwrap_or(0.0), now)),
             "get" => store.get_attention(subject),
             "init" => store.init_frame(),
-            "lit" => json!([store.lit_subject_count(), store.push_badge_count()]),
+            "lit" => json!([store.lit_subject_count(false), store.push_badge_count()]),
             "list" => Value::Array(store.list_snapshots()),
             "externalSubjects" => json!(store.subjects_with_external_waits()),
             "counting" => json!(store.counting_tasks(subject)),

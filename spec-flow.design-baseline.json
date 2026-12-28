@@ -10,7 +10,6 @@
       "raw-size": 1
     },
     "client/src/app/SidebarHeader.tsx": {
-      "raw-control": 2,
       "raw-size": 12
     },
     "client/src/app/TopicsMenuPortal.tsx": {
@@ -656,6 +655,9 @@
     "client/src/components/Notifications/PushEnrollPrompt.tsx": {
       "raw-control": 3
     },
+    "client/src/components/Processes/ConsumptionTree.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Processes/Gauge.tsx": {
       "raw-size": 1
     },
@@ -885,6 +887,9 @@
     "client/src/components/Sidebar/BellRows.tsx": {
       "raw-size": 2,
       "raw-control": 11
+    },
+    "client/src/components/Sidebar/BellStale.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Sidebar/BrowserStoreReapRows.tsx": {
       "raw-control": 1

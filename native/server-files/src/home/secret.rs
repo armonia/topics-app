@@ -112,7 +112,7 @@ pub fn bytes_hold_secret(bytes: &[u8], code: bool) -> bool {
 
 // ---- by name and place ----
 
-re!(SECRET_NAME = r"(?i)\.env|\.key|key.*\.json$|token|secret|credential|passw|keychain|^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)|^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$");
+re!(SECRET_NAME = r"(?i)\.env|\.key|\.tfvars|kubeconfig|key.*\.json$|service[-_.]?account.*\.json$|token|secret|credential|passw|keychain|^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)|^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$");
 re!(SECRET_FOLDER = r"(?i)^(\.(ssh|gnupg|aws|azure|kube|docker|password-store|topics-secrets|1password)|keychains|keyrings)$");
 re!(SECRET_SHAPE = r"(?i)^(\.git-credentials|\.credentials\.json|_netrc|daemon-state\.json|logins\.json|key4\.db|cookies|login data|id_[^.]+)$|\.(kdbx|mobileconfig|gpg)$");
 re!(PUBLIC_SHAPE = r"(?i)^\.env\.(example|sample|template)$|\.pub$");

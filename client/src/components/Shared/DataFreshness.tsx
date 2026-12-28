@@ -1,6 +1,6 @@
 /**
  * How fresh the numbers of a view are, said ONE way everywhere: a dot and
- * «updated now» / «updated 3m ago». The exact time is in the tooltip.
+ * «updated now» / «updated 3 min ago». The exact time is in the tooltip.
  *
  * Five views each had their own sentence for it («live · 03:17», «hub alive ·
  * 0 s ago», «read at 03:17»), so the same fact had to be learned five times.

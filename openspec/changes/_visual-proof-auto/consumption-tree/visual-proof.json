@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Processes/ConsumptionTree.tsx",
+    "widths": {
+      "375": "tree-375.jpg",
+      "768": "tree-768.jpg",
+      "1440": "tree-1440.jpg",
+      "3440": "tree-3440.jpg"
+    },
+    "reference": "tree-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Button.tsx",
+    "widths": {
+      "375": "tree-375.jpg",
+      "768": "tree-768.jpg",
+      "1440": "tree-1440.jpg",
+      "3440": "tree-3440.jpg"
+    },
+    "reference": "tree-1440.jpg"
+  },
+  {
+    "component": "client/src/components/LoadScreen/LoadScreen.tsx",
+    "widths": {
+      "375": "screen-375.jpg",
+      "768": "screen-768.jpg",
+      "1440": "screen-1440.jpg",
+      "3440": "screen-3440.jpg"
+    },
+    "reference": "screen-1440.jpg"
+  },
+  {
+    "component": "client/src/components/LoadScreen/ScreenSession.tsx",
+    "widths": {
+      "375": "screen-375.jpg",
+      "768": "screen-768.jpg",
+      "1440": "screen-1440.jpg",
+      "3440": "screen-3440.jpg"
+    },
+    "reference": "screen-1440.jpg"
+  }
+]

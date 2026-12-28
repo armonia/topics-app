@@ -1,0 +1,88 @@
+{
+ "GET before the first round": {
+  "request": "GET /api/topics-check",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ageMin": null,
+   "at": null,
+   "cures": {
+    "capped": [],
+    "cured": [],
+    "investigated": [],
+    "notes": []
+   },
+   "daily": null,
+   "state": "waiting",
+   "voices": [
+    {
+     "cause": null,
+     "detail": "le card avanzano",
+     "hoursLost": 0,
+     "id": "cards",
+     "red": false
+    },
+    {
+     "cause": null,
+     "detail": "i nodi danno i posti promessi",
+     "hoursLost": 0,
+     "id": "seats",
+     "red": false
+    },
+    {
+     "cause": null,
+     "detail": "nessuna prova dichiarata",
+     "hoursLost": 0,
+     "id": "proofs",
+     "red": false
+    }
+   ]
+  }
+ },
+ "GET after the first round": {
+  "request": "GET /api/topics-check",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ageMin": 0,
+   "at": "<ms>",
+   "cures": {
+    "capped": [],
+    "cured": [],
+    "investigated": [],
+    "notes": []
+   },
+   "daily": null,
+   "state": "live",
+   "voices": [
+    {
+     "cause": null,
+     "detail": "le card avanzano",
+     "hoursLost": 0,
+     "id": "cards",
+     "red": false
+    },
+    {
+     "cause": null,
+     "detail": "i nodi danno i posti promessi",
+     "hoursLost": 0,
+     "id": "seats",
+     "red": false
+    },
+    {
+     "cause": null,
+     "detail": "nessuna prova dichiarata",
+     "hoursLost": 0,
+     "id": "proofs",
+     "red": false
+    }
+   ]
+  }
+ }
+}
