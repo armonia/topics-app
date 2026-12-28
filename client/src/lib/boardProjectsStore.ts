@@ -20,7 +20,7 @@
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import { boardApi, boardIdForPath, type BoardProjectRef, type BoardFamilyLink } from './board';
-import { unregisteredProjectName } from '../../../shared/project-name';
+import { projectNameFromId as nameInId, unregisteredProjectName } from '../../../shared/project-name';
 import { formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../shared/project-family';
 import { subscribeFrames } from './wsFrameBus';
 import { projectRootOf } from '../state/projectRoots';
@@ -326,7 +326,12 @@ export function useBoardProjects(enabled = true): BoardProjectRef[] | null {
  * corsia e alla tessera due intestazioni diverse. Qui si riesporta perché i
  * chiamanti della Board lo importano da questo store.
  */
-export { projectNameFromId, UNKNOWN_PROJECT_NAME } from '../../../shared/project-name';
+export { UNKNOWN_PROJECT_NAME } from '../../../shared/project-name';
+
+/** The registered name, else the one written inside the id, else null. */
+export function projectNameFromId(projectId: string): string | null {
+  return registeredNameOfBoard(projectId) ?? nameInId(projectId);
+}
 
 /**
  * Risolve una lista di `projectId` (quelli che compaiono nei task) in
