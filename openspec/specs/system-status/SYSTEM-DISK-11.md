@@ -26,6 +26,9 @@ ne restano e quanto pesano. Dove il sistema dice cosa è cambiato (macOS, Window
 giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio (salvo riprendere un giro tagliato),
 quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
 
+Mentre un giro è in corso la mappa SHALL dire quante cartelle del catalogo ha letto su quante, e
+la schermata SHALL mostrarlo; a giro finito o fermato quel conto SHALL sparire.
+
 `GET /api/disk-space/machines` (le mappe) e `GET /api/disk-space` (le voci da liberare) SHALL
 rispondere dall'ultima misura salvata, senza aspettare una cartella né un altro computer. La mappa
 SHALL avere rotte sue: la risposta di `GET /api/disk-space` SHALL restare quella che dà anche il
@@ -69,6 +72,11 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 - **GIVEN** un giro in corso e il computer che si scalda
 - **THEN** il giro SHALL fare una pausa di 30 secondi fra due pezzi
 - **AND** SHALL arrivare in fondo anche se il computer resta carico
+
+#### Scenario: a che punto è il giro
+- **GIVEN** un giro in corso su un computer carico
+- **THEN** la mappa SHALL dire le cartelle lette e il totale
+- **AND** fermato il giro, il conto SHALL sparire
 
 #### Scenario: Windows a processore pieno
 - **GIVEN** un computer Windows con tutti i processori occupati
