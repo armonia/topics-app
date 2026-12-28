@@ -15,7 +15,7 @@ import { sharePct, type HubUsage, type HubUsageDays, type HubUsageFilter, type M
 import { usageFilterQuery } from '../../../../shared/hub-usage';
 import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { BUTTON, Bar, Box, CARD, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
+import { BUTTON, Bar, Box, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
 /** The empty folder on a picker: «all» is the empty value. */
@@ -26,6 +26,8 @@ const KEEP = 6;
 /** The proxy's folders before «N more», as the hub had them. */
 const KEEP_PROXY = 10;
 
+/** What carried something never reads 0%. */
+const partText = (pct: number) => (pct > 0 ? `${pct}%` : '<1%');
 const numText = (n: number, locale: string) => n.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US');
 
 /** The pickers of the window and the CSV of its rows. */
@@ -84,7 +86,7 @@ export function SplitStrip({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
     { key: 'requests', icon: <Hash size={12} />, label: tr('hubUsage.split.requests'), value: usage ? numText(usage.totals.requests, locale) : null },
   ];
   return (
-    <div data-testid="hub-usage-split" className={`${CARD} grid grid-cols-3 tabular-nums`} title={tr('hubUsage.split.title')}>
+    <div data-testid="hub-usage-split" className="grid grid-cols-3 tabular-nums" title={tr('hubUsage.split.title')}>
       {cells.map((c) => (
         <div key={c.key} data-testid={`hub-usage-split-${c.key}`} className="flex items-baseline gap-1.5 border-l border-app-border-subtle px-3 py-1.5 first:border-l-0 @max-2xl:flex-col @max-2xl:gap-0">
           <span className="flex items-center gap-1 truncate text-mini text-app-text-muted"><span aria-hidden="true">{c.icon}</span>{c.label}</span>
@@ -106,13 +108,13 @@ function RepoRow({ repo, usage, tr }: { repo: HubUsage['repos'][number]; usage: 
         className={`${LINE} w-full text-left tabular-nums hover:bg-app-hover`} title={tr('hubUsage.repo.branches', { n: repo.branches.length })}>
         <span className={`${NAME_COL} flex items-center gap-1 text-app-text`}><Icon size={12} aria-hidden="true" className="flex-none text-app-text-muted" /><span className="truncate">{name}</span></span>
         <Bar pct={sharePct(repo, usage)} />
-        <span className={FIGURE_COL}><b className="font-semibold text-app-text">{sharePct(repo, usage)}%</b> · {tokensShort(repo.tokens, locale)}</span>
+        <span className={FIGURE_COL}><b className="font-semibold text-app-text">{partText(sharePct(repo, usage))}</b> · {tokensShort(repo.tokens, locale)}</span>
       </button>
       {open && repo.branches.map((b) => (
         <div key={b.key} data-testid="hub-usage-branch-row" data-branch={b.key} className={`${LINE} bg-app-hover/40 pl-7 tabular-nums`}>
           <span className={`${NAME_COL} w-24 text-app-text-secondary`}>{b.key === '' ? tr('hubUsage.noBranch') : b.key}</span>
           <Bar pct={sharePct(b, usage)} tone="bg-app-text-tertiary" />
-          <span className={FIGURE_COL}>{sharePct(b, usage)}% · {tokensShort(b.tokens, locale)}</span>
+          <span className={FIGURE_COL}>{partText(sharePct(b, usage))} · {tokensShort(b.tokens, locale)}</span>
         </div>
       ))}
     </>

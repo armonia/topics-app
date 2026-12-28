@@ -166,7 +166,7 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.savingMeta': 'stessi token, rispetto alle API',
   'hubUsage.savingClaude': 'Abbonamenti Claude',
   'hubUsage.saved': 'il loro prezzo',
-  'hubUsage.savingLine': '{share} di una settimana · {n} abbonamenti',
+  'hubUsage.savingLine': '{n} abbonamenti',
   'hubUsage.unpriced': '{n} abbonamenti senza prezzo noto, fuori dal conto',
   'hubUsage.savingMuse': 'Muse',
   'hubUsage.museTokens': 'token tolti a Claude',

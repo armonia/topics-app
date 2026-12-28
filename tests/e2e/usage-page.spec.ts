@@ -57,6 +57,7 @@ const SIZES = [
   { name: "375-chiaro", width: 375, height: 812, dark: false, touch: true },
   { name: "3440-chiaro", width: 3440, height: 1440, dark: false, touch: false },
   { name: "768-chiaro", width: 768, height: 1024, dark: false, touch: true },
+  { name: "1280-chiaro", width: 1280, height: 800, dark: false, touch: false },
 ];
 const context = (browser: Browser, s: (typeof SIZES)[number]) => browser.newContext({
   baseURL: E2E_BASE, viewport: { width: s.width, height: s.height }, hasTouch: s.touch, isMobile: s.touch && s.width < 500, colorScheme: s.dark ? "dark" : "light", locale: "it-IT", timezoneId: "Europe/Rome",
@@ -95,6 +96,14 @@ test.describe("the usage page", () => {
         await expect(pane).not.toContainText(/[€$]/);
         // Nothing wider than the pane, and no word cut in the headline.
         expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        // Every name whole, and no note over a name.
+        const clashes = await pane.evaluate((el) => [...el.querySelectorAll('[data-testid="usage-row"], [data-testid="usage-account"]')].flatMap((row) => {
+          const cells = [...row.children].filter((c) => (c as HTMLElement).offsetParent && c.textContent).map((c) => c.getBoundingClientRect());
+          const name = row.querySelector<HTMLElement>("[data-cut-hint]")!;
+          const over = cells.some((c, i) => i > 0 && c.left < cells[i - 1]!.right - 1);
+          return over || name.scrollWidth > name.clientWidth ? [row.textContent] : [];
+        }));
+        expect(clashes).toEqual([]);
         await page.mouse.move(0, 0);
         await page.screenshot({ path: info.outputPath(`${size.name}.png`) });
         if (size.touch) {
@@ -114,6 +123,12 @@ test.describe("the usage page", () => {
         await pane.getByTestId("usage-row").first().click();
         await expect(pane.getByTestId("usage-facts")).toBeVisible();
         await page.screenshot({ path: info.outputPath(`${size.name}-aperta.png`) });
+        await pane.getByTestId("usage-details-toggle").click();
+        for (const id of ["tokens", "models", "folders", "yield", "board"]) await pane.getByTestId(`usage-detail-${id}`).click();
+        await expect(pane.getByTestId("hub-usage-saving")).not.toContainText("di una settimana");
+        expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await pane.getByTestId("usage-details").evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.screenshot({ path: info.outputPath(`${size.name}-dettagli.png`) });
       } finally { await ctx.close(); }
     });
   }

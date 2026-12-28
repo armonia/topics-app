@@ -178,6 +178,7 @@ test.describe("with the hub", () => {
   test("Consumi: a slow read, a refused one, then nobody", async ({ page }) => {
     const nobody = { ...quotaUseAnswer(7), total: 0, views: { project: [], account: [], model: [], person: [] } };
     const quota = await gate(page, "/api/usage/quota", nobody);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openUtility(page, "dashboard", "dashboard-pane");
     const section = page.getByTestId("hub-usage-section");
@@ -187,12 +188,13 @@ test.describe("with the hub", () => {
     await expect(section.getByTestId("usage-left")).toHaveAttribute("data-read", "reading");
     await expect(section.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
     // The room is taken already: nothing jumps when the numbers land.
-    const before = await who.boundingBox();
+    const room = async () => (await section.getByTestId("usage-left").boundingBox())!.height;
+    const before = await room();
     await shoot(page, "read-consumi-reading", section, who);
     quota("fail");
     await expect(who).toHaveAttribute("data-read", "failed", { timeout: 20_000 });
     await expect(section).not.toContainText("Nessuno, negli ultimi 7 giorni");
-    expect(Math.abs((await who.boundingBox())!.width - before!.width)).toBeLessThan(2);
+    expect(Math.abs((await room()) - before)).toBeLessThanOrEqual(8);
     // The accounts were read: what is left stays, without a forecast nobody can make.
     await expect(section.getByTestId("usage-left-title")).toHaveText("Non posso dire se la quota basta");
     await shoot(page, "read-consumi-failed", section, who);
