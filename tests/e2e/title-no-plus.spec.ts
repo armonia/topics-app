@@ -1,0 +1,104 @@
+/**
+ * WITH THE TABS AT THE SIDE THE «+» IS AT THE TOP OF THE COLUMN, and only there.
+ *
+ * The owner (28/12): "sometimes I still see the + in the top bar, but it should
+ * be only in the version with the bar on top". It was on every cell's title but
+ * a project's: alone and split, on a chat and on a browser.
+ *
+ * @covers PLUS-01
+ */
+import { test, expect, type Page } from "@playwright/test";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
+import { hermetic } from "./fixtures/hermetic";
+import { E2E_BASE } from "./helpers/test-server";
+
+hermetic(test);
+
+const tabsAt = (tabsPosition: "side" | "top") => ({
+  cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition }) }] }],
+});
+const BAR_PLUS = '.pane-chrome-bar [data-testid="new-tab-button"]';
+const COLUMN_PLUS = '[aria-label="Topics sidebar"] .sidebar-header [data-testid="new-tab-button"]';
+const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
+const visible = (page: Page, sel: string) => page.locator(`${sel}:visible`);
+
+for (const tabs of ["side", "top"] as const) {
+  test.describe(`tabs at the ${tabs}`, () => {
+    test.use({ storageState: tabsAt(tabs) });
+
+    test("the «+» of the bar, alone, split, and with the column closed", async ({ page, request }, info) => {
+      const chat = await createTopic(request, `no-plus-${tabs}-${Date.now()}`);
+      const browserId = `browser:no-plus-${tabs}-${Date.now()}`;
+      const openedAt = Date.now();
+      await page.routeWebSocket(/\/ws\/browser\//, () => {});
+      const seed = (front: string) => seedPaneStore(request, () => ({
+        panes: {
+          [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
+          [browserId]: { id: browserId, type: "browser", url: "http://no-plus.test/page", openedAt },
+        },
+        groups: { "group:default": { id: "group:default", paneIds: [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: front } },
+        projects: {},
+      }));
+      const shot = (step: string) => page.screenshot({ path: info.outputPath(`${step}-${tabs}.png`), animations: "disabled" });
+      try {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        for (const [kind, front] of [["browser", browserId], ["chat", chat.id]] as const) {
+          await seed(front);
+          await goToApp(page);
+          if (tabs === "top") {
+            await expect.soft(visible(page, BAR_PLUS)).toHaveCount(1, { timeout: 20_000 });
+          } else {
+            await expect.soft(page.locator(TITLE)).toHaveAttribute("data-pane-id", front, { timeout: 20_000 });
+            await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+          }
+          await expect.soft(visible(page, COLUMN_PLUS)).toHaveCount(1);
+          await shot(`title-${kind}-1440`);
+        }
+        if (tabs === "top") return;
+
+        // Two cells, the browser on the right.
+        const row = page.locator('[role="treeitem"]').filter({ hasText: "no-plus.test" }).first();
+        await row.click({ button: "right" });
+        await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+        await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
+        await expect.soft(page.locator("[data-cell-lit]")).toHaveCount(2, { timeout: 10_000 });
+        for (const width of [1440, 1024, 768]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+          await shot(`split-${width}`);
+        }
+
+        // The column closed: none on the titles either.
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByTestId("sidebar-collapse").click();
+        await expect.soft(page.getByTestId("sidebar-reopen")).toBeVisible();
+        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+        await shot("split-column-closed-1440");
+        await page.getByTestId("sidebar-reopen").click();
+
+        // The column's own opens one, and the two cells stay.
+        await visible(page, COLUMN_PLUS).click();
+        await expect.soft(1).toBe(1); await expect.poll(() => page.locator(TITLE).evaluateAll((els, known) =>
+          els.filter((el) => !known.includes(el.getAttribute("data-pane-id") ?? "")).length, [chat.id, browserId])).toBe(1);
+        await expect.soft(page.locator("[data-cell-lit]")).toHaveCount(2);
+        await shot("split-new-tab-1440");
+      } finally {
+        await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+
+    test("on a phone the title holds none", async ({ page, request }, info) => {
+      const chat = await createTopic(request, `no-plus-phone-${tabs}-${Date.now()}`);
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`/tab/chat/${chat.id}`);
+        await expect.soft(page.locator(".pane-chrome-bar").first()).toBeAttached({ timeout: 20_000 });
+        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath(`title-phone-390-${tabs}.png`), animations: "disabled" });
+      } finally {
+        await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+  });
+}
