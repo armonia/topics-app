@@ -1515,10 +1515,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const { wait, matched } = created;
       if (matched) return json({ waitId: wait.id, status: "matched", matchedMessageId: wait.matchedMessageId });
       if (taskId) {
+        const keepBranch = await svc.branchToKeep(taskId);
         try {
           const task = dispatcher
-            ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id })
-            : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id });
+            ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id }, undefined, keepBranch)
+            : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id, keepBranch });
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
@@ -1590,6 +1591,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (typeof body?.reason !== "string" || !body.reason.trim()) {
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
+      // Before the guards below, so that they judge the card as it is when the wait is written.
+      const keepBranch = await svc.branchToKeep(deferRoute.taskId);
       // Same project guard as every other agent write: only defer a task on this session's board.
       const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
       const owned = ownedRow?.task;
@@ -1604,8 +1607,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;
       try {
         const task = dispatcher
-          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId)
-          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId });
+          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId, keepBranch)
+          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId, keepBranch });
         if (!dispatcher) {
           broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
           // Anche l'host degradato annuncia il park: qui la board è l'unico

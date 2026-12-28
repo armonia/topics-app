@@ -365,7 +365,7 @@ export interface RemoteNodeHost {
     args: Parameters<TaskService["release"]>[0],
     opts?: { announce?: boolean },
   ) => Task;
-  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string) => Task;
+  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string, keepBranch?: string | null) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** A machine's last reported capabilities. Absent or null = unknown. */
   capabilitiesOf?: (machineId: string) => MachineCapabilities | null;
@@ -552,7 +552,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * in `dispatch_error`, because `deriveQueueReason` matches a word and not the
    * prose the deferral leaves there.
    */
-  function deferForSilentNode(task: Task, why: string, untilMs?: number | null, chipError: string = NODE_UNREACHABLE_ERROR): void {
+  async function deferForSilentNode(task: Task, why: string, untilMs?: number | null, chipError: string = NODE_UNREACHABLE_ERROR): Promise<void> {
     if (untilMs && task.overflowedAt && chipError === NODE_UNREACHABLE_ERROR && requeueOffMachine(task.id,
       `${NODE_LEFT_NOTE}: ${why}; fino alle ${hourLabel(untilMs)} non riceve card. Torna in coda e parte dove c'è posto.`,
       NODE_LEFT_NOTE)) return;
@@ -560,7 +560,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // With the wake breaker open the card waits until it closes, not the fixed 5 minutes:
       // the doubling window (15 min … 4 h) was announced on the card and never applied to it.
       const minutes = untilMs ? Math.max(NODE_RETRY_MINUTES, Math.ceil((untilMs - Date.now()) / 60_000)) : NODE_RETRY_MINUTES;
-      const after = host.deferWait(task.id, why, minutes, "machine");
+      const after = host.deferWait(task.id, why, minutes, "machine", undefined, undefined, await svc.branchToKeep?.(task.id));
       // The sentinel goes ONLY on a card that is still waiting in the queue.
       // Past its own cap the wait parks the card and announces the park with
       // its own chip (`waited_out`) and note: overwriting that would hide "the
@@ -713,7 +713,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       ? node.delegatedTokenOf?.(machineId, policy.id) ?? null
       : node.tokenOf(machineId);
     if (!baseUrl || !token) {
-      deferForSilentNode(
+      await deferForSilentNode(
         task,
         `il nodo «${name}» non risponde` + (baseUrl ? " (nessun accoppiamento valido)" : " (nessun indirizzo noto)"),
       );
@@ -733,7 +733,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         return;
       }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
-      deferForSilentNode(task, paceReason, Date.now() + PACE_HOLD_MS, paceReason);
+      await deferForSilentNode(task, paceReason, Date.now() + PACE_HOLD_MS, paceReason);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
@@ -743,14 +743,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // counts it as the same wait.
     const blockedUntil = wakeBreaker.openUntil(machineId);
     if (blockedUntil) {
-      deferForSilentNode(task, `il nodo «${name}» non si sveglia da più tentativi`, blockedUntil);
+      await deferForSilentNode(task, `il nodo «${name}» non si sveglia da più tentativi`, blockedUntil);
       return;
     }
     // Same read, same reason, for the OTHER breaker: a node that accepted the
     // last two runs and then answered neither.
     const hungUntil = hangBreaker.openUntil(machineId);
     if (hungUntil) {
-      deferForSilentNode(task, `il nodo «${name}» non risponde più da due corse di fila`, hungUntil);
+      await deferForSilentNode(task, `il nodo «${name}» non risponde più da due corse di fila`, hungUntil);
       return;
     }
     // The node resolves the project by its git ORIGIN, never by id or path:
@@ -809,6 +809,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           `il ramo «${branch}» non è su origin e non si è potuto pusharlo (${ready.reason}): il nodo «${name}» partirebbe da main senza i suoi commit`,
           NODE_RETRY_MINUTES,
           "agent",
+          undefined,
+          undefined,
+          await svc.branchToKeep?.(task.id),
         );
         return;
       }
@@ -875,7 +878,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
                 content: `«${name}» è attivo ma rifiuta le card da più tentativi: fino alle ${hourLabel(refusedUntil)} non gli mando altre card.` });
             } catch { /* the note never blocks the deferral */ }
           }
-          deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, refusedUntil);
+          await deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, refusedUntil);
           return;
         }
         wakeBreaker.failure(machineId);
@@ -887,7 +890,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
               content: `«${name}» non si sveglia da più tentativi: fino alle ${hourLabel(until)} non gli mando altre card.` });
           } catch { /* the note never blocks the deferral */ }
         }
-        deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, until);
+        await deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, until);
         return;
       }
       // THE OLD RUN DIES BEFORE A NEW ONE IS BORN. A run this board buried may
@@ -1127,7 +1130,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         const elsewhere = host.machineFitsElsewhere?.(task, skipped) ?? true;
         if (task.overflowedAt && elsewhere && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
         paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
-        deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
+        await deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
         return;
       }
       if (reason === "cloud_quota") {
@@ -1172,12 +1175,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         startSetupFails.set(task.id, fails);
         log(`nodo: avvio su «${name}» rifiutato dall'account per ${task.id} (${fails}/${NODE_SETUP_POLLS})`, err);
         const why = err instanceof Error ? err.message : String(err);
-        deferForSilentNode(task, `«${name}» non ha accettato l'avvio (${why}), riprovo`);
+        await deferForSilentNode(task, `«${name}» non ha accettato l'avvio (${why}), riprovo`);
         return;
       }
       startSetupFails.delete(task.id);
       log(`nodo: creazione della corsa per ${task.id} fallita`, err);
-      deferForSilentNode(task, `il nodo «${name}» non risponde`);
+      await deferForSilentNode(task, `il nodo «${name}» non risponde`);
     }
   }
 
@@ -2112,13 +2115,15 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       ) {
         const declared = [...report.comments].reverse().find((c) => /^\s*in attesa/i.test(c.content));
         const why = declared?.content.replace(/^\s*in attesa:?\s*/i, "").trim().slice(0, 300) || "attesa dichiarata dall'agente sul nodo";
+        // Asked while the run still holds the card: nobody else may take it meanwhile.
+        const keepBranch = await svc.branchToKeep?.(taskId);
         inFlight.delete(taskId);
         lastNodeRun.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
         // A wait for another machine is not a wait: deferred with its pin, the card went back to this same node.
         const fresh = svc.get(taskId)?.task ?? task;
         if (leaveUnfitNode({ svc, releaseAndEmit, emit, log }, fresh, nodeName(node.machineId), nodeNeeds(node, report))) continue;
-        try { host.deferWait(taskId, why, undefined, "agent"); }
+        try { host.deferWait(taskId, why, undefined, "agent", undefined, undefined, keepBranch); }
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
         continue;
       }

@@ -213,7 +213,7 @@ export function createReconcile(ctx: DispatcherCtx) {
       // treat it like the queue, with a deferral that puts it back where the timer finds it.
       if (t.dispatchState === "waiting") {
         try {
-          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine");
+          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine", undefined, undefined, await deps.svc.branchToKeep?.(t.id));
           inCoda++;
         } catch (err) { log(`reconcile: attesa di ${t.id} non rinviata`, err); }
         continue;

@@ -289,7 +289,7 @@ describe("claim, release, waits", () => {
       for (const args of shapes) {
         const s = b.open(answers as never, seed);
         for (const taskId of ["t", "run", "long", "many", "fin", "nope"]) {
-          await call(s, "deferForWait", { taskId, ...args }, (v) => v.deferForWait({ taskId, ...args } as never));
+          await call(s, "deferForWait", { taskId, ...args }, async (v) => v.deferForWait({ taskId, ...args, keepBranch: await v.branchToKeep(taskId) } as never));
         }
         s.sameRows();
         s.close();
