@@ -22,7 +22,7 @@ const signWidth = (state: RowState, count = 1) => (state === 'still' ? 0 : state
  * The time follows the sign: at work since, waiting for you since, finished
  * since; alone it is the last time something happened.
  */
-export function RowEnd({ state, since, last, count, label, time, word, onPress, plain, waits }: {
+export function RowEnd({ state, since, last, count, label, time, word, onPress, plain, waits, signTestId }: {
   state: RowState;
   /** When the state began, in ms. */
   since?: number | null;
@@ -41,13 +41,15 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
   word?: string;
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
+  /** The sign's test id, where a row is asked for by what it counts. */
+  signTestId?: string;
 }) {
   const failure = state === 'error' && !!word;
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined} style={{ '--sign': `${signWidth(state, count)}px` } as CSSProperties}>
       {/* A failure with a word of its own counts nothing: its shape, then the word. */}
       {failure ? <span className="row-end-word" title={label} data-testid="row-state" data-state="error"><TriangleAlert size={12} aria-hidden="true" />{word}</span> : (<>
-        <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} />
+        <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} testId={signTestId} />
         <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>
       </>)}
     </div>

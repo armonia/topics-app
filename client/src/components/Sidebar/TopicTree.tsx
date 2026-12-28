@@ -1723,12 +1723,12 @@ export function TopicTree({
               con il secondo eventualmente aprire il progetto». Il chevron resta
               la scorciatoia per chi vuole solo aprire e chiudere. */}
           {/* THE ARROW LEADS, in the column of every other row that opens. A folder's project with nothing open has
-              nothing to unfold. Its box is the slot alone in the flow, and wider for the hand: 24 with a mouse (WCAG
+              nothing to unfold: the column stays empty, so its name sits on its siblings' (LAYOUT-48). Its box is the slot alone in the flow, and wider for the hand: 24 with a mouse (WCAG
               target size), 44 under a finger, laid over the row's own padding. */}
-          {!(item.inFolder && children.length === 0) && (
+          {item.inFolder && children.length === 0 ? <span aria-hidden="true" className={ROW_LEAD_SLOT} /> : (
             <button
               onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
-              className={`${ROW_CHEVRON_SLOT} coarse:h-11 coarse:-my-0.5 text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
+              className={`${ROW_CHEVRON_SLOT} coarse:h-11 coarse:-my-0.5 coarse:self-center text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
               data-testid={`project-chevron-${item.name}`}
               aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
               aria-expanded={isExpanded}

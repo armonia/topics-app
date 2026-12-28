@@ -1,11 +1,14 @@
 /**
  * The person's folders at the top of the column: a header per folder, what it
  * holds under it. The rows themselves are the column's own (`renderRow`).
- * A shut folder says how many of its chats wait for an answer and how many work,
- * every level summed.
+ *
+ * A folder has the shape of a project (LAYOUT-47, LAYOUT-48): the arrow first,
+ * the counts in round pills, the one state at the end, on the project's card.
+ * Shut, it counts what is inside, every level summed, and wears the colour of the
+ * most urgent state; open, its rows say their own and the header keeps the number.
  */
 import { useState, type ReactNode } from 'react';
-import { Folder, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Activity, Folder, Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { folderPinKey } from '../../../../shared/sidebar-folders';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -13,18 +16,38 @@ import { useFolderActions } from '../../hooks/useFolderActions';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { useMobile } from '../../hooks/useMobile';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
-import { NotificationBadge } from '../Shared/NotificationBadge';
 import { DisclosureRowButton } from '../Shared/DisclosureRowButton';
-import { sidebarRowCard, rowIndent, ROW_H, ROW_PX, ROW_GAP, ROW_INSET, COLUMN_GAP, SIDEBAR_INDENT_STEP, TAB_LABEL } from '../../lib/selectionStyles';
+import { DisclosureBody } from '../Chat/DisclosureBody';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
+import { rowState } from '../../lib/rowState';
+import { openChatWithQuestions } from '../../state/chatQuestions';
+import type { AttentionTier } from '../../types';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import type { FolderNode } from '../../lib/sidebarFolderRows';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { rememberDraggedFolder, FOLDER_DRAG_TYPE } from './useSidebarFolderDrag';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
-import { FoldChevron } from './FoldChevron';
+import { ProjectShell } from './ProjectShell';
+import { RowCounts, type RowSegment } from './RowCounts';
+import { RowEnd } from './RowEnd';
+import { useAsked, useQuestionSegment } from './useChatCounts';
 
-export interface FolderCounts { waiting: number; working: number }
+export interface FolderCounts {
+  /** The most urgent lit state inside. */
+  tier: AttentionTier | null;
+  /** Chats that wait for an answer, chats that work, rows with something for the person. */
+  waiting: number;
+  working: number;
+  ringing: number;
+  /** The chats inside, at any depth: their questions are the folder's. */
+  chats: string[];
+  /** Open cards on the boards of the projects inside, and those that wait for the person. */
+  cards: number;
+  cardsWaiting: number;
+  lastActivity: number;
+}
 
 interface Props {
   nodes: FolderNode[];
@@ -56,67 +79,94 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const { folder } = node;
   const open = folder.open || searching;
   const pinKey = folderPinKey(folder.id);
-  const counts = open ? null : countsOf(node.items);
+  const counts = countsOf(node.items);
+  const { n: asks } = useAsked(counts.chats);
+  const state = rowState({ tier: counts.tier, working: !open && counts.working > 0, asks: asks > 0, news: counts.ringing });
+  const asked = useQuestionSegment(counts.chats, state, openChatWithQuestions);
+  // Open, its rows say their own numbers.
+  const segments: RowSegment[] = [];
+  if (!open) {
+    if (asked) segments.push(asked);
+    if (counts.working > 0) segments.push({ id: 'working', icon: Activity, n: counts.working, label: tr('folders.working', { n: counts.working }), working: true, testId: 'folder-working' });
+    if (counts.cards > 0) segments.push({ id: 'board', icon: Kanban, n: counts.cardsWaiting || counts.cards, urgent: counts.cardsWaiting > 0, label: tr('sidebar.projectBoard', { name: folder.name }), testId: 'folder-board' });
+  }
+  const lit = state === 'needs-you' || state === 'unread';
+  const toggle = () => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); };
 
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
-      <div
-        data-sidebar-flip=""
-        data-sidebar-folder-head={folder.id}
-        draggable={!isTouch}
-        onDragStart={(e) => {
-          e.stopPropagation();
-          e.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
-          e.dataTransfer.effectAllowed = 'move';
-          rememberDraggedFolder(folder.id);
-        }}
-        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
-        {...press.handlers}
-        data-pressing={press.pressed || undefined}
-        className={`group flex items-center ${ROW_H} ${ROW_PX} ${sidebarRowCard({})}`}
-      >
-        <DisclosureRowButton
-          testId={`folder-toggle-${folder.name}`}
-          open={open}
-          onClick={() => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); }}
-          className={`flex h-full min-w-0 flex-1 items-center ${ROW_GAP} text-left`}
+      {/* The project's own card; a folder inside a folder sits on its parent's, one step in. */}
+      <ProjectShell open={open} member={node.depth > 1}>
+        <div
+          data-sidebar-folder-head={folder.id}
+          draggable={!isTouch}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+            e.dataTransfer.effectAllowed = 'move';
+            rememberDraggedFolder(folder.id);
+          }}
+          onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
+          {...press.handlers}
+          data-pressing={press.pressed || undefined}
+          data-attention={counts.tier ?? undefined}
+          className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ inline: true })}`}
         >
-          {folder.icon
-            ? <span aria-hidden="true" className="w-3.5 flex-shrink-0 text-center leading-none">{folder.icon}</span>
-            : <Folder size={14} className="flex-shrink-0 text-app-text-secondary" style={folder.color ? { color: folder.color, fill: `${folder.color}33` } : undefined} />}
-          <span className={`${TAB_LABEL} min-w-0 truncate`} data-row-name="folder">{folder.name}</span>
-          <FoldChevron open={open} className="flex-shrink-0 text-app-text-tertiary" />
-        </DisclosureRowButton>
-        {counts && counts.working > 0 && (
-          <span data-testid="folder-working" title={tr('folders.working', { n: counts.working })} aria-label={tr('folders.working', { n: counts.working })} className="flex flex-shrink-0 items-center gap-1 text-mini tabular-nums text-app-text-secondary">
-            <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-            {counts.working}
-          </span>
-        )}
-        {counts && counts.waiting > 0 && (
-          <span data-testid="folder-waiting" title={tr('folders.waiting', { n: counts.waiting })} aria-label={tr('folders.waiting', { n: counts.waiting })}>
-            <NotificationBadge count={counts.waiting} />
-          </span>
-        )}
-      </div>
-
-      {open && (
-        <div className="flex flex-col" data-sidebar-folder-body="" style={{ gap: COLUMN_GAP / 2, paddingBottom: COLUMN_GAP / 2 }}>
-          {node.entries.map((entry) => ('folder' in entry ? (
-            <div key={entry.folder.folder.id} style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
-              <FolderBlock node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
-            </div>
-          ) : (
-            // A project's row is a card: it ends where the loose cards do. A chat row brings its own inset.
-            <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col" style={entry.item.type === 'project' ? { paddingRight: ROW_INSET } : undefined}>
-              {renderRow(entry.item)}
-            </div>
-          )))}
-          {node.entries.length === 0 && (
-            <div className="py-1 text-mini text-app-text-muted" style={{ paddingLeft: rowIndent(1) }}>{tr('folders.empty')}</div>
-          )}
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); toggle(); }}
+            className={`${ROW_CHEVRON_SLOT} coarse:h-11 coarse:-my-0.5 coarse:self-center text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
+            data-testid={`folder-chevron-${folder.name}`}
+            aria-label={tr(open ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: folder.name })}
+            aria-expanded={open}
+          >
+            <FoldArrow open={open} />
+          </button>
+          <DisclosureRowButton
+            testId={`folder-toggle-${folder.name}`}
+            open={open}
+            onClick={toggle}
+            // Hugs its name, as a project's: the time leaves before a letter of it does (`.row-end`).
+            className={`flex h-full min-w-0 shrink items-center ${ROW_GAP} text-left ${TAB_LABEL}`}
+          >
+            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="folder" aria-hidden="true">
+              {folder.icon
+                ? <span className="leading-none">{folder.icon}</span>
+                : <Folder size={ROW_GLYPH} className="text-app-text-secondary" style={folder.color ? { color: folder.color, fill: `${folder.color}33` } : undefined} />}
+            </span>
+            <span className={`truncate row-name-steady ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
+          </DisclosureRowButton>
+          {/* The empty stretch between the name and the counts answers like the name. */}
+          <span aria-hidden="true" className="flex-1 self-stretch min-w-0 -mx-2" onClick={toggle} />
+          <RowCounts segments={segments} name={folder.name} lead={38} />
+          <RowEnd
+            state={state}
+            // The chats that wait (TOPIC-FOLDER-03), not their questions.
+            count={state === 'needs-you' ? counts.waiting : state === 'working' ? 1 : counts.ringing}
+            label={state === 'needs-you' ? tr('folders.waiting', { n: counts.waiting }) : state === 'working' ? tr('folders.working', { n: counts.working }) : undefined}
+            signTestId={state === 'needs-you' ? 'folder-waiting' : undefined}
+            last={counts.lastActivity || null}
+            plain={open}
+          />
         </div>
-      )}
+
+        <DisclosureBody open={open} className="project-rows flex flex-col" followContent={false}>
+          {() => (
+            <div data-sidebar-folder-body="" className="flex flex-col">
+              {node.entries.map((entry) => ('folder' in entry ? (
+                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
+              ) : (
+                <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
+                  {renderRow(entry.item)}
+                </div>
+              )))}
+              {node.entries.length === 0 && (
+                <div className="py-1 text-mini text-app-text-muted" style={{ paddingLeft: rowIndent(1) }}>{tr('folders.empty')}</div>
+              )}
+            </div>
+          )}
+        </DisclosureBody>
+      </ProjectShell>
 
       {menu && (
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="folder-menu">
