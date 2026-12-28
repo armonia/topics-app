@@ -158,7 +158,7 @@ fn what_answered_501_without_bun_answers() {
         assert!(status == 401 || (status == 403 && body.contains(code)), "{method} {path}: {status} {body}");
     }
 
-    // A route left behind is written for the sentinel, an `OPTIONS` never: Bun has no route for it either.
+    // An `OPTIONS` is nothing for the sentinel: Bun has no route for it either.
     let said = server.root.join("topics/server-engine-not-ported.log");
     std::fs::write(server.root.join("topics/server-engine"), "rust").unwrap();
     for path in ["/api/projects/icon-versions", "/api/app-settings", "/api/local-waits", "/api/nowhere"] {
@@ -168,6 +168,10 @@ fn what_answered_501_without_bun_answers() {
         assert!(status == 204 && head.contains("access-control-allow-origin: tauri://localhost") && head.contains("access-control-max-age: 86400"), "{path}: {status} {head}");
     }
     assert!(!said.exists(), "{}", std::fs::read_to_string(&said).unwrap_or_default());
-    assert_eq!(ask(port, "GET", "/api/nowhere", "").0, 404);
-    assert!(std::fs::read_to_string(&said).unwrap().trim_end().ends_with("GET /api/nowhere"), "control: a route left behind is said");
+    // The three an agent made up on 28/12, which Bun does not know either.
+    for path in ["/api/topics/", "/api/chat/history", "/api/sessions/5f0c1d9a/messages"] {
+        let (status, _, body) = ask(port, "GET", path, "");
+        assert!(status == 404 && body == "Not Found", "{path}: {status} {body}");
+    }
+    assert!(!said.exists(), "{}", std::fs::read_to_string(&said).unwrap_or_default());
 }

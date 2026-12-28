@@ -1,3 +1,4 @@
+import '../../lib/i18n-perf-words';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, HardDrive } from 'lucide-react';
 import { useFps, useFpsHistory, type FpsSample } from '@/lib/fpsMonitor';

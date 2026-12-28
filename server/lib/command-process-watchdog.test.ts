@@ -17,7 +17,8 @@ const real = test.skipIf(!hasCommandShell());
 
 /** Pids of the processes whose command line holds `needle`, the probe itself excluded. */
 const pidsRunning = (needle: string) =>
-  execSync("ps -eo pid=,args=", { encoding: "utf8" }).split("\n")
+  // A CI node lists megabytes of command lines: the default 1 MB buffer turns the probe into ENOBUFS.
+  execSync("ps -eo pid=,args=", { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n")
     .filter((line) => line.includes(needle) && !line.includes("ps -eo"))
     .map((line) => Number(line.trim().split(/\s+/)[0]));
 

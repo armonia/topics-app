@@ -28,6 +28,9 @@ import { captureTurnCheckpoint } from "../services/turn-checkpoints";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { messageQuotaField } from "../usage/project-quota";
 import { onChatTurnEnd } from "../boot/chat-preview";
+import { PIN_YOUR_QUESTION } from "../services/declared-wait";
+import { pinWaitAtTurnEnd } from "./chat-declared-wait";
+import { channelKindOfIcon } from "../../shared/channel-origin";
 
 /** The persisted blocks minus the thinking ones; unreadable JSON is left as it is. */
 function withoutThinkingBlocks(json: string | null): string | null {
@@ -644,6 +647,11 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
           ? { chainLength: hookChainLength(ctx.db, sessionKey), turnLastRowId: lastRowIdOf(ctx.db, sessionKey) }
           : null;
         const goalOutcome = goalLoop.onTurnEnd(goalTurn).catch((err) => { console.warn("[goal] end-of-turn hook failed:", err); return "error"; });
+        // What the report says it waits for is pinned above the chat (OPENQ-14).
+        const endedCleanly = goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError;
+        const ownChat = !dispatched && !boardAgentTurn && !turn.nativeChildChat && !channelKindOfIcon(matchedTopic.icon);
+        const askToPin = endedCleanly && ownChat
+          && pinWaitAtTurnEnd({ db: ctx.db, sessionKey, topicId: matchedTopic.id, report: turn.fullContent, byPerson: sentByPerson, startedAtMs: requestStartMs }, broadcastToAll);
         // THE USER'S TURN-END HOOK, in the same deferred slot and for
         // the same reason: the SSE is already closed, and nothing here
         // waits. It cannot block (HOOKS-02): a non-zero exit only
@@ -665,7 +673,8 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
             stop_hook_active: chainLength > 0,
           }).then(async (verdict) => {
             if (verdict.ok) {
-              if (!verdict.continueWith) return;
+              const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
+              if (!text) return;
               // ONE TURN PER TURN END, the goal loop first: the hook's
               // request is decided only once the goal loop has, and it
               // yields only when the goal loop really bought a turn. A goal
@@ -675,11 +684,11 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
               await continueAfterTurnEndHook({
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
-                text: verdict.continueWith,
+                text,
                 askedBy: verdict.askedBy,
                 chainLength,
                 turnLastRowId,
-                endedCleanly: goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError,
+                endedCleanly,
                 pendingAsk: goalTurn.pendingAsk,
                 goalOwnsTurn,
               }, { db: ctx.db, resend: goalLoop.resend });
