@@ -40,10 +40,13 @@ const anatomy = (page: Page) => page.evaluate(() => {
     const box = el.getBoundingClientRect();
     return {
       name: name.textContent ?? "", height: box.height, middle: mid(el),
-      off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .state-sign, .row-end > *")].map((x) => Math.abs(mid(x) - mid(el))),
+      off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .state-sign, .row-end > *")]
+        // A time that left the row for want of room has no box.
+        .filter((x) => x.getClientRects().length > 0).map((x) => Math.abs(mid(x) - mid(el))),
       signs: el.querySelectorAll(".state-sign").length,
       arrow: arrow && { left: arrow.left - 0, width: arrow.width },
       sign: sign && sign.left + sign.width / 2,
+      timed: (end.querySelector(".row-end-time")?.getClientRects().length ?? 0) > 0,
       endRight: end.getBoundingClientRect().right,
       above: Math.min(...lines.map((l) => words(l).top)) - box.top,
       below: box.bottom - Math.max(...lines.map((l) => words(l).bottom)),
@@ -91,8 +94,9 @@ for (const view of [
       expect(arrows.length).toBeGreaterThanOrEqual(6);
       expect(new Set(arrows.map((a) => a.width.toFixed(1))).size).toBe(1);
       expect(Math.max(...arrows.map((a) => a.left)) - Math.min(...arrows.map((a) => a.left))).toBeLessThan(0.1);
-      // The ends finish on one line and the signs stand under one another. `right` differs by the card's own edge.
-      const inShop = rows.filter((r) => r.state && r.state !== "error" && r.sign && !([SHOP, STUDIO, RECIPES, PHOTOS] as string[]).includes(r.name));
+      // The ends finish on one line, and the signs that have a time beside them stand under one another: in a narrow
+      // column the time is the first to leave. `right` differs by the card's own edge.
+      const inShop = rows.filter((r) => r.state && r.timed && r.sign && !([SHOP, STUDIO, RECIPES, PHOTOS] as string[]).includes(r.name));
       expect(Math.max(...inShop.map((r) => r.endRight)) - Math.min(...inShop.map((r) => r.endRight))).toBeLessThan(0.1);
       // Linux draws a time with a wider font than any device the app runs on, and a long one takes more than its place.
       const linux = await page.evaluate(() => /Linux/.test(navigator.platform));
@@ -128,7 +132,7 @@ test("a phone shows sixteen whole rows of the scene above its bar", async ({ bro
       const seen = await page.evaluate(() => {
         const bar = Math.min(...[...document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')].map((b) => b.getBoundingClientRect().top));
         const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar] .row-card:not(.nav-tile)")].map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
-        return { whole: rows.filter((r) => r.top >= 0 && r.bottom <= bar).length, bar, bottoms: rows.map((r) => Math.round(r.bottom)), first: Math.round(rows[0]?.top ?? -1) };
+        return { whole: rows.filter((r) => r.top >= 0 && r.bottom <= bar).length, bar, bottoms: rows.map((r) => Math.round(r.bottom)), first: Math.round(rows[0]?.top ?? -1), doors: [...document.querySelectorAll(".nav-tile")].map((t) => { const b = t.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; }) };
       });
       console.info(JSON.stringify(seen));
       return seen.whole;

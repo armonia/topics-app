@@ -2534,7 +2534,7 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
-@media (width < 768px) { .nav-row { margin-block: -6px -3px; } }
+@media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -4px; } }
 /* A NAV TILE IS ONE LINE: glyph, its figures, its name. Three of them do not fit their names on a line: they go back to
  * the glyph over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-row:has(> :nth-child(3)) .nav-tile { flex-direction: column; gap: 2px; }
