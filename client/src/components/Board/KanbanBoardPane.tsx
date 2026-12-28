@@ -1406,6 +1406,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       aria-label={named ? tr('board.toolbar.dispatchSettings') : undefined}
     ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchLabel')}</button>
   </>;
+  // The two version chips of the filter bar, for the desktop row and for the narrow screen's sheet alike.
+  const versionChips = {
+    unversioned: goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined,
+    proposals: triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined,
+  };
+
   return (
     // `reveal-in`: la board non compare di scatto al posto dell'anello. Il
     // nodo nasce quando `loading` si spegne, quindi la dissolvenza parte una
@@ -1444,12 +1450,14 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
           {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
           <BoardFiltersSheet
+            // A new sheet once the proposals open, so it does not stay over them.
+            key={String(proposalsOpen)}
             anchorRef={sheetBtnRef}
             // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
             active={sheetFilterCount(projectsFit ? { ...filters, projectId: [] } : filters) + (tablet && filters.forYou ? 1 : 0)}
             show={<>
               {scopeControls}
-              {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} wrap />}
+              {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} wrap {...versionChips} />}
               {!projectsFit && <div className="flex w-full empty:hidden"><ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(ids) => setFilters({ ...filters, projectId: ids })} /></div>}
               {tablet && <FilterReset filters={filters} onFiltersChange={setFilters} named />}
             </>}
@@ -1546,9 +1554,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail !== 'workflow' && !narrow && !tablet && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName}
-            unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
-            proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
+          {detail !== 'workflow' && !narrow && !tablet && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} {...versionChips} />}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
