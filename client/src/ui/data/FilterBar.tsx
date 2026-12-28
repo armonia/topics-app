@@ -6,7 +6,6 @@ import { Button } from '../primitives/Button';
 import { Select, TextField } from '../primitives/Field';
 import { MenuButton, type MenuItemModel } from '../primitives/Menu';
 import { Popover } from '../primitives/Popover';
-import { FOCUS_RING } from '../shell/pressable';
 import type { Action } from '../types';
 import type { FilterChipModel, FilterColumnModel } from './model';
 
@@ -57,7 +56,7 @@ export function FilterBar({ copy, chips, onRemove, columns, onAdd, group, groupO
               aria-label={t.removeFilter(c.text)}
               data-tip={t.removeFilter(c.text)}
               onClick={() => onRemove(c.id)}
-              className={clsx('inline-flex h-4 w-4 items-center justify-center rounded text-app-text-tertiary hover:bg-black/[0.08] hover:text-app-text dark:hover:bg-white/[0.14]', FOCUS_RING)}
+              className={clsx('inline-flex h-4 w-4 items-center justify-center rounded text-app-text-tertiary hover:bg-black/[0.08] hover:text-app-text dark:hover:bg-white/[0.14]')}
             >
               <X size={11} aria-hidden="true" />
             </button>
@@ -71,7 +70,7 @@ export function FilterBar({ copy, chips, onRemove, columns, onAdd, group, groupO
             aria-haspopup="dialog"
             aria-expanded={adding}
             onClick={() => setAdding((v) => !v)}
-            className={clsx('inline-flex h-6 items-center gap-1 px-1.5 text-compact font-medium text-primary dark:text-primary-dark', FOCUS_RING)}
+            className={clsx('inline-flex h-6 items-center gap-1 px-1.5 text-compact font-medium text-primary dark:text-primary-dark')}
           >
             <Plus size={12} aria-hidden="true" />{t.addFilter}
           </button>

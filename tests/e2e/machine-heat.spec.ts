@@ -5,7 +5,7 @@
  * The server of the suite runs with the heat off, so the frames are written
  * into the socket. Screenshots go to `HEAT_SHOTS` (default: test-results/).
  *
- * @covers TURN-CEILING-05
+ * @covers TURN-CEILING-05, LAYOUT-49
  */
 import { mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -16,6 +16,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { apiCreateTask, openGlobalBoard } from "./helpers/board-topbar";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { noticeBar, noticePanel, openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -38,7 +39,7 @@ async function heatSocket(page: Page, hot: boolean) {
       ws.send(JSON.stringify({
         type: "heat:state", level: 3, since: Date.now() - 60_000, resumeAt: Date.now() + 4 * 60_000,
         cause: { name: "swift-build", kind: "compile", project: "arm-tracker", sessionKey: null },
-        paused: [], stuckSince: null, machine: "Mac",
+        paused: [], stuckSince: null, waiting: 2, outside: null, causeSince: Date.now() - 5 * 60_000, machine: "Mac",
       }));
       ws.send(JSON.stringify({ type: "turn:queued", sessionKey: `topic:${topic.id.slice(0, 8)}`, queued: true, machine: "Mac" }));
     });
@@ -76,7 +77,7 @@ test.describe("A hot computer is said in one line where someone waits", () => {
   });
 
   // The four widths of the visual proof (`visual-proof.json`).
-  for (const [width, height] of [[1440, 900], [375, 812], [768, 1024], [3440, 1440]] as const) {
+  for (const [width, height] of [[1440, 900], [390, 844], [834, 1194], [3440, 1440]] as const) {
     test(`column, chat and card at ${width}`, async ({ page }) => {
       await resetPaneStore(page.request, [topic.id]);
       await page.setViewportSize({ width, height });
@@ -85,15 +86,26 @@ test.describe("A hot computer is said in one line where someone waits", () => {
       await heldCard(page);
       await page.goto("/");
 
-      const signal = page.getByTestId("sidebar-heat");
-      await expect(signal).toHaveText("Mac carico · compilazione · ~4 min", { timeout: 20_000 });
+      const signal = page.getByTestId("notice-heat");
+      await expect(signal).toContainText("Mac carico · ", { timeout: 20_000 });
+      await expect(signal).toContainText("compilazione");
+      await expect(signal).toContainText("~4 min");
       await page.screenshot({ path: join(SHOTS, `colonna-${width}.png`) });
+      // A press says what weighs, what is held and when it goes on, and how to go on now.
+      const box = await openNotices(page);
+      await expect(box).toContainText("Per questo aspettano 2 lavori.");
+      await expect(box).toContainText("Riparte da solo fra circa");
+      await expect(box.getByTestId("notice-heat-resume")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(noticePanel(page)).toHaveCount(0);
 
       await page.getByText(CHAT, { exact: true }).first().click();
       const strip = page.getByTestId("turn-queued-strip");
       await expect(strip).toContainText("Aspetta la compilazione · ~4 min");
       await expect(strip).toHaveCount(1);
       await expect(strip.getByRole("button", { name: `Riprendi ora ${CHAT}` })).toBeVisible();
+      // As tall as the other strips of a chat: one line of small text, its button inside the row's own padding.
+      expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(31);
       await page.screenshot({ path: join(SHOTS, `chat-${width}.png`) });
     });
 
@@ -123,7 +135,7 @@ test.describe("A hot computer is said in one line where someone waits", () => {
       await heatSocket(page, false);
       await page.goto("/");
       await expect(page.getByText(CHAT, { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByTestId("sidebar-heat")).toHaveCount(0);
+      await expect(noticeBar(page)).toHaveCount(0);
       await page.screenshot({ path: join(SHOTS, `calmo-${width}.png`) });
     });
   }

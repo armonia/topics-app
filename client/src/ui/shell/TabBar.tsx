@@ -10,7 +10,7 @@ import { TAB_ICON } from '../icons';
 import { IconButton } from '../primitives/Button';
 import { MenuButton } from '../primitives/Menu';
 import { useMeasuredRef } from '../primitives/scrollEdges';
-import { FOCUS_RING, pressable } from './pressable';
+import { pressable } from './pressable';
 
 /** A tab is 150px wide in the product (`TAB_W` in PaneTabBar) and grows with its name up to 240px. */
 const TAB_WIDTH = 150;
@@ -129,7 +129,7 @@ function Tab({ tab, closeLabel, previewTip, onSelect, onClose, onPin, onMove }: 
       data-tip-clipped={previewing ? undefined : ''}
       className={clsx(
         `group ${ROW_CARD} edge-lit flex items-center ${ROW_GAP} ${ROW_PX} ${CARD_H} ${TAB_LABEL} relative select-none overflow-hidden rounded-lg`,
-        onSelect && `cursor-pointer ${FOCUS_RING}`,
+        onSelect && `cursor-pointer`,
         tab.active ? TAB_SELECTED_SURFACE : TAB_RESTING_SURFACE,
       )}
     >
@@ -151,7 +151,6 @@ function Tab({ tab, closeLabel, previewTip, onSelect, onClose, onPin, onMove }: 
           }}
           className={clsx(
             'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-app-text-secondary hover:bg-black/[0.08] dark:hover:bg-white/[0.12]',
-            FOCUS_RING,
             tab.active ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
           )}
         >

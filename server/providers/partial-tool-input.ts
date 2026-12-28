@@ -18,6 +18,16 @@
  */
 export const PARTIAL_ARGS_EMIT_MS = 50;
 
+/**
+ * How long until a still-streaming input is looked at again, `shown` being the
+ * characters already sent. Every look sends the whole argument again: at a fixed
+ * 50 ms a heredoc of 10 KB would put 200 KB/s on the wire and in the turn's
+ * journal. Past 1,000 characters the pace slows with the length, 20 KB/s at most.
+ */
+export function partialArgsEvery(shown: number): number {
+  return Math.max(PARTIAL_ARGS_EMIT_MS, Math.floor(shown / 20));
+}
+
 /** Primary input fields, in priority order. */
 const PARTIAL_PRIMARY_KEYS = ["file_path", "filePath", "path", "command", "cmd", "url", "pattern", "query"] as const;
 

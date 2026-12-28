@@ -160,11 +160,6 @@ export function overBudget(p: HubProject): boolean {
   return p.budgetPct !== null && p.claude >= p.budgetPct;
 }
 
-/** The share the row and the menu state: the Claude share where a budget is set (the budget's own figure), the whole week otherwise. */
-export function shownShare(p: HubProject): number {
-  return p.budgetPct !== null ? p.claude : p.total;
-}
-
 /**
  * The accounts a quota gate waits on, from its raw reason
  * (`codex/work@x: ...; claude/home@y: ...` reads as Codex work, Claude home), as the

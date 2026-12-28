@@ -7,7 +7,6 @@ import { PaneHeader } from '../shell/PaneHeader';
 import { Tabs } from '../primitives/Tabs';
 import { Slider as RangeSlider } from '../primitives/Slider';
 import { SegmentedControl } from '../../components/Shared/Segmented';
-import { FOCUS_RING } from '../shell/pressable';
 import { FlowCanvas } from '../flows/FlowCanvas';
 import type { CanvasActor, CanvasStepState, FlowCanvasModel } from '../flows/model';
 import type { FlowViewId, RailItem, StepKind } from './model';
@@ -102,7 +101,7 @@ export function FlowHeader({ copy, flowName, here, detail, status, views, view, 
           <button
             type="button"
             onClick={onBack}
-            className={clsx('-ml-1.5 inline-flex h-7 items-center rounded-lg px-1.5 text-prose text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}
+            className={clsx('-ml-1.5 inline-flex h-7 items-center rounded-lg px-1.5 text-prose text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}
           >
             {flowName}
           </button>
@@ -172,5 +171,5 @@ export function FactRow({ label, value, tone, onOpen }: { label: ReactNode; valu
   );
   const row = 'flex min-h-7 w-full flex-wrap items-baseline gap-x-3 gap-y-0 py-0.5 text-left text-prose leading-5';
   if (!onOpen) return <div className={row}>{body}</div>;
-  return <button type="button" onClick={onOpen} className={clsx(row, 'rounded transition-colors hover:bg-app-hover', FOCUS_RING)}>{body}</button>;
+  return <button type="button" onClick={onOpen} className={clsx(row, 'rounded transition-colors hover:bg-app-hover')}>{body}</button>;
 }
