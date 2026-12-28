@@ -1,0 +1,15 @@
+scripts/check-bloat.ts:68	const EXTENSIONS = [".ts", ".tsx", ".mjs", ".rs"];
+scripts/check-comment-language.ts:55	const ROOTS = [
+scripts/check-security.ts:174	const SCANNABLE = /\.(ts|tsx|js|jsx|mjs|cjs|json|jsonc|md|sql|sh|yml|yaml|toml|css|html|rs|plist|txt|env|example)$/;
+scripts/check-nul-bytes.ts:29	const TEXT_EXTENSIONS = new Set([
+scripts/check-dup.ts:31	const SCOPE = ["server", "client/src", "shared"];
+scripts/lint.ts:27	const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+scripts/check-any-budget.ts:42	const GLOBS = ["server.ts", ":(glob)server/**/*.ts", ":(glob)shared/**/*.ts", ":(glob)relay/**/*.ts"];
+scripts/check-identifier-language.ts:80	const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
+scripts/check-emdash.ts:41	const EXTENSIONS = [".ts", ".tsx"];
+scripts/check-ui-isolation.mjs:66	const EXTENSIONS = [".ts", ".tsx"];
+scripts/check-eslint-disable.ts:43	const SOURCE_EXT = /\.(ts|tsx|mjs)$/;
+scripts/check-e2e-sleeps.ts:58	const SOURCE_EXT = /\.tsx?$/;
+scripts/check-spec-coverage.ts:270	if (!/\.(test|spec)\.(ts|tsx)$/.test(f)) continue;
+scripts/start-test-server.sh:281	exec bun run --preload ./tests/setup/file-person-key.ts server.ts --started-by=start-test-server
+stryker.config.mjs:22	mutate: tierA.targets,

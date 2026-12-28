@@ -11,7 +11,7 @@ Il requisito `MEMGROW-01` (`openspec/specs/performance/spec.md:1813`) chiede che
 Rifare tutto: `bench/rust-quality-2812/measure/run.sh <cartella vuota>`; grezzi in `raw/`, i giri a orologio in `loops.md`.
 Misure prese il 28/12 su Linux a 4 core; rilanciate sullo stesso commit, gli stessi numeri (i tempi di build no).
 
-## 1. I controlli leggono il Rust? (dove si decide)
+## 1. I controlli leggono il Rust? — `measure/checks.sh` (righe in `raw/1-checks.txt`)
 | sì | |
 |---|---|
 | `check:bloat` (taglia e cloni ≥20 righe; 63 `.rs` oltre 800 righe già in baseline) | `check-bloat.ts:68` |
