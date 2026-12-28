@@ -1,13 +1,44 @@
 [
   {
+    "version": "2.5.179",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "text": "the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "two false holds that stopped the cards of the Mac and of the cloud (#6184)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.178",
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "sections": {
       "new": [],
       "fixes": [
         {
           "text": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
           "scope": "worktrees"
+        },
+        {
+          "text": "a goal nudge that waited is dropped when its goal no longer runs (#6103)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "the transcript never goes back while commands run (#6063)",
+          "scope": "chat"
+        },
+        {
+          "text": "what the Rust server lacked on 27/12, in one tree (#6153)",
+          "scope": "server-on-rust"
         }
       ],
       "perf": []
