@@ -153,11 +153,18 @@ test.describe("The card of a file named in a message", () => {
     await expect(card(page)).toHaveCount(0);
   });
 
+  // Written out whole: the board picks the card's preview among the CI shots by
+  // finding the file name, without its width, in the source of the spec.
+  const SHOTS = {
+    light: { text: "file-hover-text-light", picture: "file-hover-picture-light" },
+    dark: { text: "file-hover-text-dark", picture: "file-hover-picture-dark" },
+  } as const;
+
   for (const theme of ["light", "dark"] as const) {
     test(`the card at four widths, ${theme}`, async ({ page }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-19" });
       await page.emulateMedia({ colorScheme: theme });
-      for (const [name, text, state] of [["text", "src/app.ts", "text"], ["picture", "docs/shot.png", "picture"]] as const) {
+      for (const [stem, text, state] of [[SHOTS[theme].text, "src/app.ts", "text"], [SHOTS[theme].picture, "docs/shot.png", "picture"]] as const) {
         await page.setViewportSize({ width: 1440, height: 900 });
         const open = async () => {
           await page.mouse.move(2, 2);
@@ -165,7 +172,7 @@ test.describe("The card of a file named in a message", () => {
           await expect(card(page)).toHaveAttribute("data-state", state);
         };
         await open();
-        await shoot(page, `file-hover-${name}-${theme}`, card(page), open);
+        await shoot(page, stem, card(page), open);
         await page.mouse.move(2, 2);
       }
     });
