@@ -8,7 +8,7 @@ use topics_server_core::js;
 
 use crate::api::{PublishCache, Reply};
 use crate::call::{
-    either, field, match_route, not_found, object, ok, param, refuse, reply, spread, status, str_of, string, strings, task_not_found,
+    either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
 };
 use crate::guards::{
@@ -188,13 +188,7 @@ fn feed_query(call: &mut Call) -> Routed {
         let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
         let mut answer = reply(&json!({ "tasks": tasks }), 200);
-        let tag = crate::etag::tag(&answer.body);
-        if call.req.header("if-none-match").as_deref() == Some(&tag) {
-            answer.status = 304;
-            answer.body.clear();
-        }
-        answer.headers.push(("ETag".into(), tag));
-        answer.headers.push(("Access-Control-Expose-Headers".into(), "ETag".into()));
+        revalidate(call, &mut answer);
         Ok(Some(answer))
     })
 }

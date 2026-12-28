@@ -958,6 +958,7 @@ async function readFeedIfChanged(read?: { ttlMs: number }): Promise<BoardTask[]>
 /** @internal Tests only: forget the held feed. */
 export function __resetFeedRevalidation(): void {
   lastFeed = null;
+  heldLists.clear();
 }
 
 export interface CreateTaskBody {
@@ -1316,8 +1317,29 @@ function listBoardPage(
   if (opts.archived) qs.set('archived', '1');
   if (opts.doneLimit !== undefined) qs.set('doneLimit', String(opts.doneLimit));
   const q = qs.toString();
-  return req<{ tasks: BoardTask[]; doneTotal?: number }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
-    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null }));
+  return readBoardListIfChanged(`/api/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`);
+}
+
+type BoardPage = { tasks: BoardTask[]; doneTotal: number | null };
+
+/** The project lists as last delivered, by URL, with their ETag. A board is
+ *  re-read on task events and reconnects and mostly gets the same answer: on
+ *  304 these same rows are handed out, with nothing to download or parse. */
+const heldLists = new Map<string, { tag: string; page: BoardPage }>();
+/** One entry per board and filter looked at lately; the oldest leaves. */
+const HELD_LISTS = 8;
+
+async function readBoardListIfChanged(url: string): Promise<BoardPage> {
+  const held = heldLists.get(url);
+  const resp = await apiFetch(url, interfaceInit(held ? { headers: { 'If-None-Match': held.tag } } : undefined));
+  if (resp.status === 304 && held) return held.page;
+  const body = await parseOrThrow<{ tasks: BoardTask[]; doneTotal?: number }>(resp);
+  const page = { tasks: body.tasks, doneTotal: body.doneTotal ?? null };
+  const tag = resp.headers.get('ETag');
+  heldLists.delete(url);
+  if (tag) heldLists.set(url, { tag, page });
+  if (heldLists.size > HELD_LISTS) heldLists.delete(heldLists.keys().next().value!);
+  return page;
 }
 
 /** One delegated sight-ok close, as the server lists it. */

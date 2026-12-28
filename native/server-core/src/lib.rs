@@ -10,6 +10,7 @@ mod caller;
 mod channels_db;
 mod db;
 pub mod dirs;
+pub mod etag;
 mod events;
 pub mod js;
 mod off_loop;
