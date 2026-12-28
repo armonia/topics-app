@@ -295,7 +295,7 @@ describe("la riga di memoria è quella della board della card", () => {
 
 describe("la riga della card leggera alleggerisce solo la memoria", () => {
   it("card 10469e3e: un check congelato tiene ferma anche la card leggera, sotto il pavimento di memoria", async () => {
-    setActiveBudgetGovernor({ frozenCount: () => 1 } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => 1 } as unknown as BudgetGovernor);
     try {
       const roomy: MachineBudgetSample = {
         cores: 12, totalMemGB: 32, ourCoreUnits: 0.5, otherCoreUnits: 1,
@@ -315,7 +315,7 @@ describe("la riga della card leggera alleggerisce solo la memoria", () => {
       cores: 12, totalMemGB: 32, ourCoreUnits: 0.5, otherCoreUnits: 1,
       ourMemGB: 1, availableMemGB: 5, running: 1,
     };
-    setActiveBudgetGovernor({ frozenCount: () => 1 } as unknown as BudgetGovernor);
+    setActiveBudgetGovernor({ frozenCheckCount: () => 1 } as unknown as BudgetGovernor);
     try {
       const h = await withOneQuietTurn({ held: 20, budget: sample });
       pastTheRamp();

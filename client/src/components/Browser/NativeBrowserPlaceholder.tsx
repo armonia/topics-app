@@ -15,6 +15,7 @@
  * documented hide pattern (verified via context7 + Electron docs).
  */
 import { PausedPane } from './PausedPane';
+import { NativePageWait } from './NativePageWait';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import type { NativeBrowserHandle } from './browserDevTypes';
@@ -488,8 +489,11 @@ export function NativeBrowserPlaceholder({ browser, isVisible = true }: NativeBr
       //     una cache, e puo' descrivere un posto in cui la pane non e' piu'.
       data-native-browser-slot={browser.viewId ?? ''}
     >
-      {/* Loading shimmer while WebContentsView spins up. */}
-      {!browser.ready && (
+      {/* Under the view until its first page. A still of the page beats it. */}
+      {!browser.pausedImage && !browser.frozenImage && <NativePageWait browser={browser} />}
+
+      {/* No address yet: there is no page to wait for, only the view. */}
+      {!browser.ready && !browser.url && (
         <div className="absolute inset-0 flex items-center justify-center text-text-muted">
           <Spinner size={16} box={20} tone="current" className="mr-2" />
           {tr('browser.native.initializing')}
