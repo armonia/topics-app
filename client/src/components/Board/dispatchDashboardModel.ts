@@ -2,6 +2,7 @@
  * The dashboard's pure computations (queue, age, axis top), outside the
  * components file because fast refresh wants only components there.
  */
+import '../../lib/i18n-board-words';
 import type { BoardTask } from '../../lib/board';
 import { WAITING_MEMORY_REASON } from '../../../../shared/board';
 import { queueReasonText } from '../../../../shared/queue-reason-text';

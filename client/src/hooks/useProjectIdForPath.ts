@@ -4,8 +4,12 @@ import { listProjectRows } from '../lib/projectFamilyApi';
 /** The project rows, fetched once per window: a topic names its project by
  *  path, the project's own settings (its default session profile) by id. */
 let rows: Promise<Map<string, string>> | null = null;
+let readAt = 0;
+/** A folder that is no registered project was looked for again at every mount. */
+const AGAIN_AFTER_MS = 60_000;
 
 function projectIds(): Promise<Map<string, string>> {
+  if (!rows) readAt = Date.now();
   rows ??= listProjectRows()
     .then((list) => new Map(list.map((project) => [project.path, project.id])))
     .catch(() => { rows = null; return new Map<string, string>(); });
@@ -21,8 +25,8 @@ export function useProjectIdForPath(path: string | null | undefined): string | n
     if (!path) return;
     let alive = true;
     void projectIds().then((map) => {
-      // A project registered after the list was read: the next mount asks again.
-      if (!map.has(path)) rows = null;
+      // A project registered after the list was read: a later mount asks again.
+      if (!map.has(path) && Date.now() - readAt > AGAIN_AFTER_MS) rows = null;
       if (alive) setFound({ path, id: map.get(path) ?? null });
     });
     return () => { alive = false; };

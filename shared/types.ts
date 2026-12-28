@@ -1210,8 +1210,7 @@ export type ContentBlock =
    */
   | { kind: 'background-notice'; event: 'deferred'; change: 'autonomy' | 'model' | 'effort'; text: string }
   | { kind: 'background-notice'; event: 'closed'; tasks: string[]; why?: 'silent' | 'stuck-turn' | 'deadline' | 'superseded'; cron?: true; text: string }
-  /** Keeps a finished chat open (server/services/request-audit.ts); a renderer that does not know it draws `text`. */
-  | { kind: 'request-audit'; text: string }
+  | { kind: 'request-audit'; text: string } // keeps a finished chat open (server/services/request-audit.ts)
   /**
    * THIS ROW IS AN ENVELOPE THE DISPATCHER WROTE, not something a person typed.
    *
@@ -1446,6 +1445,8 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
+  /** The model Automatic moved this chat up to (MSEL-15), set by the server only. */
+  autoModel?: string;
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine

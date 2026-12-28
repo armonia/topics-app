@@ -155,6 +155,8 @@ pub(crate) struct PendingHook {
     pub(crate) turn_last_row_id: Value,
     pub(crate) goal_turn: Value,
     pub(crate) turn_error: bool,
+    /// The report waits and nothing is pinned: the continuation asks for it.
+    pub(crate) ask_to_pin: bool,
 }
 
 /// `SAVE_INTERVAL` of the setup.

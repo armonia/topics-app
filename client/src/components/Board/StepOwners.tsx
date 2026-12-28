@@ -2,6 +2,7 @@
  * Who does each step of a card (KANBAN-RECON-03, 04): the line that says whose
  * turn it is, the drawer's control, and the board's defaults.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, ChevronDown, Hand, UserRound } from 'lucide-react';
 import { useT } from '../../hooks/useT';

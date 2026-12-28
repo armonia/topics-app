@@ -329,6 +329,13 @@ fn push_blocks(
             Ok(_) => {}
             Err(error) => eprintln!("[assemble] goal block skipped: {error}"),
         }
+        match ports.open_questions_context(&topic.id) {
+            Ok(Some(content)) if !content.is_empty() => {
+                blocks.push("synthetic:open-questions", "Open questions", Synthetic, content);
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("[assemble] open questions block skipped: {error}"),
+        }
     }
     if ordinary && !lean && topic.mcp_policy.as_deref() != Some("bridge-only") {
         // A failing query says nothing: the tools would fail anyway.
