@@ -49,6 +49,16 @@ pub fn pr_wait_task(pr_number: i64, created_at: &str) -> Value {
     task("pr", &format!("PR #{pr_number}"), created_at)
 }
 
+/// `localWaitTask`: a path is named by its last part, what a person recognises in a one-line label.
+pub fn local_wait_task(kind: &str, target: &str, created_at: &str) -> Value {
+    let label = match kind {
+        "file" => target.split(['\\', '/']).rfind(|part| !part.is_empty()).unwrap_or(target).to_string(),
+        "pid" => format!("pid {target}"),
+        _ => target.to_string(),
+    };
+    task("local", &label, created_at)
+}
+
 /// `scheduledJobTask` on a `ScheduledJobRowLite` object.
 pub fn scheduled_job_task(job: &Value, now_ms: i64) -> Option<Value> {
     let ahead = truthy(job.get("enabled"))
@@ -180,6 +190,16 @@ pub fn read_external_waits(db: &Connection, now_ms: i64, checks_running: &dyn Fn
     for (session, id, task) in prs {
         out.add(session, format!("pr:{id}"), Some(task));
     }
+    let locals = rows(
+        db,
+        "local waits",
+        "SELECT id, session_key, kind, target, created_at FROM local_waits WHERE state = 'open' AND expires_at > ?",
+        [&now],
+        |r| Ok((r.get::<_, Option<String>>(1)?, r.get::<_, String>(0)?, local_wait_task(&r.get::<_, String>(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?))),
+    );
+    for (session, id, task) in locals {
+        out.add(session, format!("local:{id}"), Some(task));
+    }
     let jobs = rows(
         db,
         "scheduled jobs",
@@ -252,10 +272,10 @@ impl ExternalWaits {
         self.pending.get_or_insert(now_ms + COALESCE_MS);
     }
 
-    /// An outbound frame: a mail wait or a card whose wait fields moved asks for a reading.
+    /// An outbound frame: a wait for a mail or a local fact, or a card whose wait fields moved asks for a reading.
     pub fn note_frame(&mut self, message: &Value, now_ms: i64) {
         let Some(kind) = message["type"].as_str() else { return };
-        if kind == "mail-wait:changed" {
+        if matches!(kind, "mail-wait:changed" | "local-wait:changed") {
             return self.note_changed(now_ms);
         }
         if !kind.starts_with("task:") || kind == "task:usage-live" {

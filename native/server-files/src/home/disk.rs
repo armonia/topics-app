@@ -44,8 +44,10 @@ pub(super) fn identity(_meta: &Metadata, path: &Path) -> (u64, u64) {
     (0, hasher.finish())
 }
 
-fn ms(time: std::io::Result<std::time::SystemTime>) -> f64 {
-    time.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+pub(super) fn ms(time: std::io::Result<std::time::SystemTime>) -> f64 {
+    // The sum of `changed_ms`: `as_secs_f64() * 1000.0` rounds elsewhere, and one time in
+    // eight the same instant read as earlier than itself.
+    time.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs() as f64 * 1000.0 + f64::from(d.subsec_nanos()) / 1e6)
 }
 
 pub(super) fn mtime_ms(meta: &Metadata) -> f64 {

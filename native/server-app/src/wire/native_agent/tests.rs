@@ -103,8 +103,50 @@ fn app(base: &Path) -> Arc<App> {
     App::build(ctx, base.join("root"), 1)
 }
 
+/// The environment of the engine is the process's: one engine at a time.
+static MACHINE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The server built on `base`, with the real broker and turn host, and `url` as
+/// the model API.
+fn built(base: &Path, url: &str) -> Arc<App> {
+    let name = base.file_name().unwrap().to_string_lossy().into_owned();
+    let set = |name: &str, value: &Path| std::env::set_var(name, value);
+    set("HOME", &base.join("home"));
+    set("TOPICS_HOME", &base.join("home/.topics"));
+    set("APP_DATA_DIR", &base.join("home/.topics"));
+    set("TOPICS_WORKTREES_DIR", &base.join("worktrees"));
+    std::env::set_var("ANTHROPIC_BASE_URL", url);
+    std::env::set_var("NODE_ENV", "test");
+    std::env::remove_var("TOPICS_SWITCHBOARD_URL");
+
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    // Node cannot run a script given as a Windows verbatim path (`\\?\D:\...`).
+    let checkout = PathBuf::from(checkout.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+    if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
+        let built = checkout.join("native/turn-host/target/release").join(format!("turn-host{}", std::env::consts::EXE_SUFFIX));
+        assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
+        set("TOPICS_TURN_HOST_BIN", &built);
+    }
+    let app = app(base);
+    // The broker the Claude Code area builds, on a socket of this run.
+    if app.services.find::<AiBridgeClient>().is_none() {
+        // A socket path has a short limit: the system temp folder, not `base`.
+        // On Windows the daemon listens on a named pipe: a file path never answers.
+        let socket = if cfg!(windows) {
+            PathBuf::from(format!(r"\\.\pipe\topics-guard-{}-{name}", std::process::id()))
+        } else {
+            std::env::temp_dir().join(format!("guard-{}-{name}.sock", std::process::id()))
+        };
+        let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
+        let launch = Launch { cmd: "node".into(), args: vec![script] };
+        app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
+    }
+    app
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
+    let _machine = MACHINE.lock().await;
     // Not under the system temp folder: `rm` is allowed there.
     let base: PathBuf = std::env::current_exe().unwrap().parent().unwrap().join(format!("guard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -132,38 +174,8 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
         bash("echo alive > proof".into()),
     ];
     let url = stub(calls).await;
-    let set = |name: &str, value: &Path| std::env::set_var(name, value);
-    set("HOME", &base.join("home"));
-    set("TOPICS_HOME", &base.join("home/.topics"));
-    set("APP_DATA_DIR", &base.join("home/.topics"));
-    set("TOPICS_WORKTREES_DIR", &base.join("worktrees"));
-    set("TOPICS_LIVE_CHECKOUT", &live);
-    std::env::set_var("ANTHROPIC_BASE_URL", &url);
-    std::env::set_var("NODE_ENV", "test");
-    std::env::remove_var("TOPICS_SWITCHBOARD_URL");
-
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-    // Node cannot run a script given as a Windows verbatim path (`\\?\D:\...`).
-    let checkout = std::path::PathBuf::from(checkout.to_string_lossy().trim_start_matches(r"\\?\").to_string());
-    if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
-        let built = checkout.join("native/turn-host/target/release").join(format!("turn-host{}", std::env::consts::EXE_SUFFIX));
-        assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
-        set("TOPICS_TURN_HOST_BIN", &built);
-    }
-    let app = app(&base);
-    // The broker the Claude Code area builds, on a socket of this run.
-    if app.services.find::<AiBridgeClient>().is_none() {
-        // A socket path has a short limit: the system temp folder, not `base`.
-        // On Windows the daemon listens on a named pipe: a file path never answers.
-        let socket = if cfg!(windows) {
-            PathBuf::from(format!(r"\\.\pipe\topics-guard-{}", std::process::id()))
-        } else {
-            std::env::temp_dir().join(format!("guard-{}.sock", std::process::id()))
-        };
-        let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
-        let launch = Launch { cmd: "node".into(), args: vec![script] };
-        app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
-    }
+    std::env::set_var("TOPICS_LIVE_CHECKOUT", &live);
+    let app = built(&base, &url);
     let config = ProviderConfig::new("native").with("defaultWorkspace", Some(work.to_string_lossy().into_owned()));
     let provider = build_provider(&app, &config).unwrap();
     assert_eq!(provider.name(), "topics");
@@ -218,10 +230,18 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
         assert!(response.starts_with(&format!("HTTP/1.1 {status}")) && response.contains(part), "{path}: {response}");
     }
 
-    if let Some(pid) = app.services.find::<AiBridgeClient>().and_then(|c| c.daemon_pid()) {
-        let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
-    }
+    end_daemon(&app);
     let _ = sleeper.kill();
     let _ = sleeper.wait();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+fn end_daemon(app: &App) {
+    if let Some(pid) = app.services.find::<AiBridgeClient>().and_then(|c| c.daemon_pid()) {
+        let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+    }
+}
+
+#[cfg(unix)]
+#[path = "stall_tests.rs"]
+mod stall;
