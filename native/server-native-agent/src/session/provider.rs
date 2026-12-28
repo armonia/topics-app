@@ -909,6 +909,8 @@ impl NativeProvider {
         let delegate = topics.is_some() && !policy.as_ref().is_some_and(|p| p.no_delegation);
         let delegation_text = delegate.then(|| host.delegation_policy());
         let server = &deps.tools.server;
+        // Read now: the route wrote this turn's row, with who sent it, before calling.
+        let person_words = topics_server_core::off_the_loop(|| deps.threads.as_deref().and_then(|t| t.person_words(session_key)));
         let spec = {
             let mut s = lock(session);
             let prompt = native_system_prompt(&SystemPromptArgs {
@@ -934,6 +936,7 @@ impl NativeProvider {
                 history: s.history.clone(),
                 calibration: s.calibration.clone(),
                 compact_at_tokens: profile.compact_at_tokens,
+                person_words,
                 delegation,
                 tools: own_tools(),
                 mcp_tools: if !global && fleet_allowed { turn_mcp() } else { Vec::new() },
