@@ -279,6 +279,7 @@ GET pattern /api/terminal/sessions/:id/screen
 GET pattern /api/topics/:id/changes
 GET pattern /api/topics/:id/changes/diff
 GET pattern /api/topics/:id/context-preview
+GET pattern /api/topics/:id/deletion/files
 GET pattern /api/topics/:id/environment
 GET pattern /api/topics/:id/messages
 GET pattern /api/topics/:id/messages/:messageId
@@ -329,6 +330,7 @@ GET|POST pattern /api/boards/:projectId/scheduled-cards
 GET|POST pattern /api/boards/:projectId/tasks
 GET|POST pattern /api/boards/:projectId/tasks/:taskId/land
 GET|POST pattern /api/topics/:id/checkpoints
+GET|POST pattern /api/topics/:id/deletion
 GET|POST prefix /api/agent-config
 GET|POST prefix /api/providers/endpoints/free-router/v1/
 GET|POST regex ^/api/live-terminals/([^/]+)/(screen|send)$
