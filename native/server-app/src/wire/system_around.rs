@@ -259,6 +259,7 @@ impl GoalsStore for Goals<'_> {
             class: parse_person_ask_class(&Value::from(class)),
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
+            declared: false,
         };
         sql(questions::ask_open_question(self.db, &Pictures, topic, question, &body))
     }

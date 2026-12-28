@@ -14,11 +14,12 @@ import type { useToast } from '../components/Shared/Toast';
 import type { useT } from '../hooks/useT';
 import type { ClosedTabRecord } from '../state/pane/adapters';
 import type { PastedImage } from './newTabDraft';
+import type { ChatPicks } from './composerMemory';
 import type { TerminalAgentType } from '../../../shared/terminal-session-types';
 
 export type NewTabTarget =
-  /** `text` is sent; `draft` only waits in the composer (a slash command). */
-  | { kind: 'chat'; projectPath?: string; text?: string; draft?: string; images?: readonly PastedImage[]; filePath?: string }
+  /** `text` is sent; `draft` only waits in the composer (a slash command). `picks`: who answers, when it was chosen here. */
+  | { kind: 'chat'; projectPath?: string; text?: string; draft?: string; picks?: ChatPicks; images?: readonly PastedImage[]; filePath?: string }
   /** `command` is typed in the shell and run: the page decides when it may. */
   | { kind: 'terminal'; projectPath?: string; agent: TerminalAgentType; command?: string; title?: string }
   | { kind: 'file'; projectPath: string; path: string }
@@ -52,7 +53,8 @@ export interface NewTabDeps {
   sendMessage: (sessionKey: string, content: string, options?: SendMessageOptions) => unknown;
   promoteDraft: (draftId: string, firstMessage: string, options?: SendMessageOptions) => Promise<void>;
   openProject: (projectPath: string) => void;
-  openNewChat: () => Promise<Topic | string | null>;
+  /** `seed` runs on the draft's id before its composer reads its memory. */
+  openNewChat: (seed?: (draftId: string) => void) => Promise<Topic | string | null>;
   reopenClosedTab: (record: ClosedTabRecord) => Promise<unknown> | void;
   settleOtherEmptyChats: (keepId?: string) => void;
   terminalOps: TerminalOps;

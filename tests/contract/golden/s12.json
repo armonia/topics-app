@@ -4525,6 +4525,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "decisionMarkers": "null",
     "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
