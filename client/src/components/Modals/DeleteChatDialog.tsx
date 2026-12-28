@@ -3,10 +3,21 @@ import { Dialog, DialogButton } from '@/components/Shared/Dialog';
 import { Checkbox } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
 import { DeletionError, deleteForever, previewDeletion, previewDeletionFiles } from '@/lib/deleteChat';
-import type { DeletionFiles, DeletionPart, DeletionPreview } from '../../../../shared/delete-chat';
+import type { DeletionFile, DeletionFiles, DeletionPart, DeletionPreview } from '../../../../shared/delete-chat';
 
 const cardKey = (c: { storeId: string; file: string }) => `${c.storeId}\n${c.file}`;
 const asError = (e: unknown) => (e instanceof DeletionError ? e : new DeletionError(String(e)));
+
+function Files({ label, files, testId }: { label: string; files: readonly DeletionFile[]; testId: string }) {
+  return (
+    <div data-testid={testId}>
+      <p>{label}</p>
+      <ul className="max-h-28 overflow-y-auto list-disc pl-4 text-compact break-all">
+        {files.map((file, i) => <li key={`${i}-${file.name}`}>{file.name} <span className="text-app-text-muted">{file.folder}</span></li>)}
+      </ul>
+    </div>
+  );
+}
 
 function Names({ label, names, testId }: { label: string; names: readonly string[]; testId: string }) {
   return (
@@ -27,7 +38,7 @@ function Failure({ error }: { error: DeletionError }) {
   return (
     <div role="alert" className="text-red-500">
       {error.code === 'person_only' && <p>{tr('deleteChat.needsSignature')}</p>}
-      {error.code !== 'person_only' && !outcome && <p>{tr('deleteChat.error', { error: error.message })}</p>}
+      {error.code !== 'person_only' && error.code !== 'subagents_running' && !outcome && <p>{tr('deleteChat.error', { error: error.message })}</p>}
       {outcome && <>
         <p>{tr('deleteChat.failed')}</p>
         <p>{outcome.removed.length ? tr('deleteChat.gone', { parts: parts(outcome.removed) }) : tr('deleteChat.goneNothing')}</p>
@@ -112,7 +123,7 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
       footer={
         <>
           <DialogButton ref={cancelRef} onClick={onClose} disabled={busy}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="danger" onClick={() => { void confirm(); }} disabled={busy || !preview || !files}>
+          <DialogButton tone="danger" onClick={() => { void confirm(); }} disabled={busy || !preview || !files || preview.runningSubagents > 0}>
             {busy ? tr('deleteChat.deleting') : tr('deleteChat.confirm')}
           </DialogButton>
         </>
@@ -125,11 +136,14 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
           <p>{tr('deleteChat.counts', { messages: String(preview.messages) })}</p>
           {!files && !error && <p className="text-app-text-muted" role="status">{tr('deleteChat.filesLoading')}</p>}
           {files && (files.files.length > 0
-            ? <Names testId="delete-chat-files" label={tr('deleteChat.files', { n: String(files.files.length) })} names={files.files} />
+            ? <Files testId="delete-chat-files" label={tr('deleteChat.files', { n: String(files.files.length) })} files={files.files} />
             : <p data-testid="delete-chat-files">{tr('deleteChat.noFiles')}</p>)}
-          {files && files.sharedFiles.length > 0 && <Names testId="delete-chat-shared" label={tr('deleteChat.shared', { n: String(files.sharedFiles.length) })} names={files.sharedFiles} />}
+          {files && files.sharedFiles.length > 0 && <Files testId="delete-chat-shared" label={tr('deleteChat.shared', { n: String(files.sharedFiles.length) })} files={files.sharedFiles} />}
+          {preview.trash && <p className="text-app-text-muted">{tr('deleteChat.trash')}</p>}
           {preview.openCards.length > 0 && <Names testId="delete-chat-open-cards" label={tr('deleteChat.openCards')} names={preview.openCards} />}
           {preview.childChats > 0 && <p data-testid="delete-chat-children">{tr('deleteChat.children', { n: String(preview.childChats) })}</p>}
+          {preview.subagents > 0 && <p data-testid="delete-chat-subagents">{tr('deleteChat.subagents', { n: String(preview.subagents) })}</p>}
+          {preview.runningSubagents > 0 && <p role="alert" className="text-red-500">{tr('deleteChat.subagentsRunning', { n: String(preview.runningSubagents) })}</p>}
           {preview.turnRunning && <p>{tr('deleteChat.running')}</p>}
           {preview.memoryCards.length > 0 && (
             <fieldset className="flex flex-col gap-1">

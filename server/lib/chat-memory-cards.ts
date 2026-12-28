@@ -3,7 +3,7 @@
  * the `originSessionId` Claude Code writes in a card's front matter: a card
  * without it is never guessed to be this chat's.
  */
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { storeLabel, type MemoryStore } from "../memory/stores";
 import type { DeletionMemoryCard } from "../../shared/delete-chat";
@@ -44,11 +44,10 @@ export function chatMemoryCards(stores: readonly MemoryStore[], sessionIds: Read
   return { cards, withoutOrigin };
 }
 
-/** Removes a card and its line in the store's index. No backup copy: the person asked for it to be gone. */
-export function removeMemoryCard(store: MemoryStore, file: string): void {
+/** Removes a card and its line in the store's index; `remove` takes the file off the disk. */
+export async function removeMemoryCard(store: MemoryStore, file: string, remove: (path: string) => Promise<unknown>): Promise<void> {
   if (!store.cards.some((c) => c.file === file)) return;
-  const path = join(store.path, file);
-  if (existsSync(path)) unlinkSync(path);
+  await remove(join(store.path, file));
   const index = join(store.path, "MEMORY.md");
   if (!existsSync(index)) return;
   const lines = readFileSync(index, "utf8").split("\n");

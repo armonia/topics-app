@@ -7,19 +7,24 @@
  * listed, says which piece would not go, and can be deleted again. It is never
  * reported «deleted» half done.
  *
+ * IN DOUBT THE FILE STAYS. What leaves the disk goes to the system's Trash where
+ * there is one, and each file is checked again against what was written since the
+ * scan began, right before it goes.
+ *
  * A person's gesture only (routes/delete-chat.ts): no agent tool, no sweep and
  * no scheduled job calls this.
  */
 import type { Database } from "bun:sqlite";
-import { existsSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Topic } from "../types";
 import { forgetSubject } from "../attention/store";
 import { dropResourceGrants } from "../lib/grants-query";
 import { topicSubject } from "../../shared/attention";
 import type { MemoryStore } from "../memory/stores";
-import { collectChatFiles, type ChatFileRoots, type ChatFiles } from "../lib/chat-files";
+import { collectChatFiles, type ChatFileRoots, type ChatScan } from "../lib/chat-files";
 import { chatMemoryCards, removeMemoryCard, type ChatMemoryCards } from "../lib/chat-memory-cards";
+import type { TrashResult } from "../lib/trash";
 import { removeTranscripts, transcriptPaths, unreachableEngines, type EngineSession, type TranscriptHomes } from "../lib/chat-transcripts";
 import type { DeletionFailure, DeletionOutcome, DeletionPart } from "../../shared/delete-chat";
 
@@ -39,6 +44,8 @@ export interface DeleteChatDeps {
   memoryHome: (topic: Topic) => string | null;
   browserContextOf: (topic: Topic) => string | null;
   turnRunning: (sessionKey: string) => boolean;
+  /** The system's Trash, or null where this machine has none: then a removal is for good. */
+  trash: ((path: string) => Promise<TrashResult>) | null;
   /** Stops the turn, the chat's commands and its engine process. */
   stopWork: (topic: Topic) => Promise<void>;
   /** Closes the chat for every window, as archiving does (tabs, unread, asks). */
@@ -80,6 +87,17 @@ function memoryCardsOf(deps: DeleteChatDeps, topic: Topic, sessions: EngineSessi
   return chatMemoryCards(deps.memoryStores(), new Set(sessions.map((s) => s.sessionId)), deps.memoryHome(topic));
 }
 
+/**
+ * Sub-agents with no chat of their own: their row and transcript go with the
+ * parent, so one still at work stops the deletion.
+ */
+export function chatSubagents(db: Database, sessionKey: string): { total: number; running: number } {
+  return db.query(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(state = 'running'), 0) AS running
+     FROM subagents WHERE parent_session_key = ? AND session_key IS NULL`,
+  ).get(sessionKey) as { total: number; running: number };
+}
+
 /** Cards of this chat that are not closed yet. */
 const OPEN_CARDS_SQL = `
   SELECT text FROM tasks WHERE status != 'done' AND COALESCE(archived, 0) = 0 AND (
@@ -92,11 +110,14 @@ export interface DeletionSurvey {
   openCards: string[];
   childChats: number;
   turnRunning: boolean;
+  subagents: number;
+  runningSubagents: number;
+  trash: boolean;
   cards: ChatMemoryCards;
   unreachableEngines: string[];
 }
 
-export function surveyChatFiles(deps: DeleteChatDeps, topic: Topic): Promise<ChatFiles> {
+export function surveyChatFiles(deps: DeleteChatDeps, topic: Topic): Promise<ChatScan> {
   return collectChatFiles(deps.db, deps.roots, { topicId: topic.id, sessionKey: topic.sessionKey, browserContextId: deps.browserContextOf(topic) });
 }
 
@@ -108,19 +129,35 @@ export function surveyChatDeletion(deps: DeleteChatDeps, topic: Topic): Deletion
     openCards: (deps.db.query(OPEN_CARDS_SQL).all({ $id: topic.id }) as Array<{ text: string }>).map((c) => c.text),
     childChats: childChats(deps.db, topic),
     turnRunning: deps.turnRunning(topic.sessionKey),
+    subagents: chatSubagents(deps.db, topic.sessionKey).total,
+    runningSubagents: chatSubagents(deps.db, topic.sessionKey).running,
+    trash: deps.trash !== null,
     cards: memoryCardsOf(deps, topic, sessions),
     unreachableEngines: unreachableEngines(sessions),
   };
 }
 
-function removeFiles(paths: readonly string[]): void {
+/** To the Trash where there is one, never `rm` instead of it. A link goes, never its target. */
+async function discard(trash: DeleteChatDeps["trash"], path: string): Promise<void> {
+  if (!lstatSync(path, { throwIfNoEntry: false })) return;
+  if (!trash) return rmSync(path, { recursive: true, force: true });
+  const moved = await trash(path);
+  if (!moved.ok) throw new Error(moved.error ?? `not moved to the Trash: ${path}`);
+}
+
+/** Every one is tried: one that will not go does not keep the others. `keep` is asked right before each. */
+async function removeFiles(trash: DeleteChatDeps["trash"], paths: readonly string[], keep: (path: string) => boolean = () => false): Promise<string[]> {
   let first: unknown;
-  // Every one is tried: one that will not go does not keep the others.
+  const kept: string[] = [];
   for (const path of paths) {
-    try { rmSync(path, { force: true }); } catch (err) { first ??= err; }
+    try {
+      if (keep(path)) kept.push(path);
+      else await discard(trash, path);
+    } catch (err) { first ??= err; }
   }
-  const left = paths.find((p) => existsSync(p));
-  if (left) throw new Error(`still on disk: ${left}`, { cause: first });
+  const left = paths.find((p) => !kept.includes(p) && existsSync(p));
+  if (left || first) throw new Error(`still on disk: ${left ?? (first as Error).message}`, { cause: first });
+  return kept;
 }
 
 /** Drops the folders a removal left empty, the chat's context folder included. */
@@ -133,13 +170,13 @@ function removeEmptyFolders(dir: string): void {
 }
 
 /** ⌘K still reads the legacy gateway transcripts: the chat's entry and files go. Says whether there was one. */
-function removeLegacySearchEntry(dir: string, sessionKey: string): boolean {
+async function removeLegacySearchEntry(trash: DeleteChatDeps["trash"], dir: string, sessionKey: string): Promise<boolean> {
   const store = join(dir, "sessions.json");
   if (!existsSync(store)) return false;
   const entries = JSON.parse(readFileSync(store, "utf8")) as Record<string, { sessionId?: unknown }>;
   const id = entries[sessionKey]?.sessionId;
   if (!(sessionKey in entries)) return false;
-  if (typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id)) removeFiles([join(dir, `${id}.jsonl`), join(dir, `${id}.jsonl.gz`)]);
+  if (typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id)) await removeFiles(trash, [join(dir, `${id}.jsonl`), join(dir, `${id}.jsonl.gz`)]);
   delete entries[sessionKey];
   const tmp = `${store}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(entries, null, 2));
@@ -188,7 +225,12 @@ function removeRows(db: Database, topic: Topic): void {
       db.run("DELETE FROM handoffs WHERE from_session = ?1 OR to_session = ?1", [key]);
       db.run("DELETE FROM chat_close_handoffs WHERE from_topic_id = ?1 OR to_topic_id = ?1", [id]);
       // The spend stays counted; nothing in it names the chat any more.
-      db.run("UPDATE usage_records SET topic_id = NULL, label = NULL WHERE session_key = ?", [key]);
+      db.run("UPDATE usage_records SET topic_id = NULL, label = NULL, session_key = 'deleted' WHERE session_key = ?", [key]);
+      // What still pointed at the chat by name: a wait would wake it, a grant would only say where it came from.
+      db.run("DELETE FROM mail_waits WHERE owner_kind = 'chat' AND owner_id = ?", [key]);
+      db.run("UPDATE terminal_sessions SET parent_session_key = NULL WHERE parent_session_key = ?", [key]);
+      db.run("UPDATE tool_grants SET created_by_session = NULL WHERE created_by_session = ?", [key]);
+      db.run("UPDATE project_tool_grants SET created_by_session = NULL WHERE created_by_session = ?", [key]);
       for (const table of BY_SESSION_KEY) db.run(`DELETE FROM ${table} WHERE session_key = ?`, [key]);
       for (const table of BY_TOPIC_ID) db.run(`DELETE FROM ${table} WHERE topic_id = ?`, [id]);
       db.run("DELETE FROM topic_links WHERE source_id = ?1 OR target_id = ?1", [id]);
@@ -211,6 +253,20 @@ function removeRows(db: Database, topic: Topic): void {
   } catch (err) {
     console.warn(`[delete-chat] ${topic.id}: checkpoint:`, err);
   }
+}
+
+/**
+ * From here to `endWatch`, triggers record every row written where a file can be
+ * named. A watch left by a server that died is dropped by the next one.
+ */
+function beginWatch(db: Database): number {
+  db.run("DELETE FROM chat_deletion_watch WHERE started_at < ?", [new Date(Date.now() - 3_600_000).toISOString()]);
+  return Number(db.run("INSERT INTO chat_deletion_watch (started_at) VALUES (?)", [new Date().toISOString()]).lastInsertRowid);
+}
+
+function endWatch(db: Database, id: number): void {
+  db.run("DELETE FROM chat_deletion_watch WHERE id = ?", [id]);
+  db.run("DELETE FROM chat_deletion_touched WHERE NOT EXISTS (SELECT 1 FROM chat_deletion_watch)");
 }
 
 export interface DeleteChatOptions {
@@ -239,6 +295,8 @@ export async function deleteChatForever(deps: DeleteChatDeps, topic: Topic, opti
   try {
     await deps.stopWork(topic);
     if (deps.turnRunning(topic.sessionKey)) throw new Error("the running turn did not stop");
+    // One born while the turn was stopping: the route refused those there before.
+    if (chatSubagents(deps.db, topic.sessionKey).running) throw new Error("a sub-agent of this chat is still working");
   } catch (err) {
     failures.push(fail("turn", err));
     return outcome();
@@ -257,44 +315,54 @@ export async function deleteChatForever(deps: DeleteChatDeps, topic: Topic, opti
 
   // Read before anything goes: the cards are told apart by the sessions, the files by the messages.
   const wanted = new Set(options.cards.map((c) => `${c.storeId}\n${c.file}`));
-  await step("memoryCards", () => {
+  await step("memoryCards", async () => {
     if (!wanted.size) return false;
     const born = memoryCardsOf(deps, topic, sessions).cards.filter((c) => wanted.has(`${c.storeId}\n${c.file}`));
     const stores = deps.memoryStores();
     for (const card of born) {
       const store = stores.find((s) => s.id === card.storeId);
-      if (store) removeMemoryCard(store, card.file);
+      if (store) await removeMemoryCard(store, card.file, (path) => removeFiles(deps.trash, [path]));
     }
     return born.length > 0;
   });
   let going: string[] = [];
-  await step("files", async () => {
-    going = (await surveyChatFiles(deps, topic)).own.filter((p) => options.files.has(p));
-    removeFiles(going);
-    removeEmptyFolders(join(deps.roots.contextDir, topic.id));
-    return going.length > 0;
-  });
+  const watch = beginWatch(deps.db);
+  try {
+    await step("files", async () => {
+      const found = await surveyChatFiles(deps, topic);
+      going = found.own.filter((p) => options.files.has(p));
+      const kept = await removeFiles(deps.trash, going, (p) => found.recheck().has(p));
+      going = going.filter((p) => !kept.includes(p));
+      removeEmptyFolders(join(deps.roots.contextDir, topic.id));
+      return going.length > 0;
+    });
+  } finally {
+    endWatch(deps.db, watch);
+  }
   const filesFailure = failures.find((f) => f.part === "files");
   if (filesFailure && going.length) {
     filesFailure.total = going.length;
     filesFailure.gone = going.filter((p) => !existsSync(p)).length;
   }
-  await step("transcript", () => {
+  await step("transcript", async () => {
     const had = transcriptPaths(deps.transcripts, sessions).length > 0;
-    removeTranscripts(deps.transcripts, sessions);
+    await removeTranscripts(deps.transcripts, sessions, (path) => discard(deps.trash, path));
     return had;
   });
-  await step("memory", () => {
+  await step("memory", async () => {
     const path = join(deps.topicMemoryDir, `${topic.id}.md`);
     const had = existsSync(path);
-    removeFiles([path]);
+    await removeFiles(deps.trash, [path]);
     return had;
   });
-  await step("search", () => {
-    const entry = removeLegacySearchEntry(deps.legacySessionsDir, topic.sessionKey);
-    const own = [deps.legacyMessagesFile(topic.sessionKey), deps.sessionTokenFile(topic.sessionKey)];
-    const had = entry || own.some((p) => existsSync(p));
-    removeFiles(own);
+  await step("search", async () => {
+    const entry = await removeLegacySearchEntry(deps.trash, deps.legacySessionsDir, topic.sessionKey);
+    const messages = deps.legacyMessagesFile(topic.sessionKey);
+    const token = deps.sessionTokenFile(topic.sessionKey);
+    const had = entry || existsSync(messages) || existsSync(token);
+    await removeFiles(deps.trash, [messages]);
+    // A secret, not something to restore: never to the Trash.
+    await removeFiles(null, [token]);
     return had;
   });
   if (failures.length) return outcome();

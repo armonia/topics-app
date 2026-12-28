@@ -4,32 +4,44 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use super::TrashDoor;
+
 /// A link whose target is gone is still a file of the folder.
 pub fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// `rmSync(path, { recursive: true, force: true })`: a link goes, never its target.
-pub fn remove(path: &Path) -> Result<(), String> {
-    let gone = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
-        Ok(_) => fs::remove_file(path),
-        Err(error) => Err(error),
-    };
+/// To the Trash where there is one, never `rm` instead of it. A link goes, never its target.
+pub fn discard(trash: Option<&TrashDoor>, path: &Path) -> Result<(), String> {
+    let Ok(meta) = fs::symlink_metadata(path) else { return Ok(()) };
+    if let Some(trash) = trash {
+        return trash(path);
+    }
+    let gone = if meta.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
     match gone {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(format!("{}: {error}", path.display())),
         _ => Ok(()),
     }
 }
 
-/// Files only. Every one is tried: one that will not go does not keep the others.
-pub fn remove_files(paths: &[PathBuf]) -> Result<(), String> {
+/// Every one is tried: one that will not go does not keep the others. `keep` is
+/// asked right before each; answers the ones it kept.
+pub fn remove_files(
+    trash: Option<&TrashDoor>,
+    paths: &[PathBuf],
+    mut keep: impl FnMut(&Path) -> Result<bool, String>,
+) -> Result<Vec<PathBuf>, String> {
+    let (mut kept, mut first) = (Vec::new(), None);
     for path in paths {
-        let _ = fs::remove_file(path);
+        match keep(path) {
+            Ok(true) => kept.push(path.clone()),
+            Ok(false) => first = first.or(discard(trash, path).err()),
+            Err(why) => first = first.or(Some(why)),
+        }
     }
-    match paths.iter().find(|p| exists(p)) {
+    match paths.iter().find(|p| !kept.contains(p) && exists(p)) {
         Some(left) => Err(format!("still on disk: {}", left.display())),
-        None => Ok(()),
+        None => first.map_or(Ok(kept), Err),
     }
 }
 

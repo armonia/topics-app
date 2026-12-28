@@ -7,10 +7,11 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createTopicsRouter } from "./topics";
+import { setDeleteChatTrashForTests } from "./delete-chat";
 import { personKeyStore, setRootAnchorForTests } from "../lib/person-key-store";
 import type { AppContext, Topic } from "../types";
 import type { DeletionFiles, DeletionPreview } from "../../shared/delete-chat";
@@ -22,8 +23,11 @@ beforeAll(() => {
   process.env.CLAUDE_CONFIG_DIR = `${ROOT}/claude`;
   process.env.CODEX_HOME = `${ROOT}/codex`;
   process.env.TOPICS_HOME = `${ROOT}/home`;
+  // Never the Trash of whoever runs the tests.
+  setDeleteChatTrashForTests(null);
 });
 afterAll(() => {
+  setDeleteChatTrashForTests(undefined);
   for (const [key, value] of [["CLAUDE_CONFIG_DIR", before.claude], ["CODEX_HOME", before.codex], ["TOPICS_HOME", before.home]] as const) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -104,7 +108,7 @@ function toolCalls(ctx: AppContext, sessionKey: string, calls: unknown[]) {
 const preview = async (ctx: AppContext, id: string) => {
   const shown = (await call(ctx, `/api/topics/${id}/deletion`, { headers: PERSON })).body as DeletionPreview;
   const files = (await call(ctx, `/api/topics/${id}/deletion/files?token=${shown.token}`, { headers: PERSON })).body as DeletionFiles;
-  return { ...shown, ...files };
+  return { ...shown, files: files.files.map((x) => x.name), sharedFiles: files.sharedFiles.map((x) => x.name), listed: files };
 };
 const remove = (ctx: AppContext, id: string, body: unknown) =>
   call(ctx, `/api/topics/${id}/deletion`, { method: "POST", headers: PERSON, body: JSON.stringify(body) });
@@ -176,7 +180,7 @@ describe("delete a chat forever", () => {
     f.ctx.appendLocalMessage(f.chat.sessionKey, "user", `metti il logo ${logo} e la foto ${photo}`);
     toolCalls(f.ctx, f.chat.sessionKey, [
       { id: "1", name: "Bash", args: { command: `curl -o ${downloaded} https://example.test/l.pdf` }, status: "success", result: downloaded },
-      { id: "2", name: "Write", args: { file_path: written, content: "x" }, status: "success", result: "ok" },
+      { id: "2", name: "Write", args: { file_path: written, content: "x" }, status: "success", result: `File created successfully at: ${written}` },
     ]);
     // The other chat made the photo: only its tool result says so.
     f.ctx.appendLocalMessage(f.other.sessionKey, "assistant", "fatto");
@@ -279,5 +283,170 @@ describe("delete a chat forever", () => {
     // Asked again once the cause is gone, it goes through.
     expect((await remove(f.ctx, f.chat.id, { token: (await preview(f.ctx, f.chat.id)).token })).status).toBe(200);
     expect(f.ctx.getTopicById(f.chat.id)).toBeNull();
+  });
+
+  test("a file the chat only rewrote stays: nothing proves it was not there before", async () => {
+    const f = await fixture("10");
+    const media = join(`${ROOT}/home`, "media", "w10");
+    const [rewritten, native, codex, created, nativeNew] = ["rewritten.md", "native-rewrite.md", "codex-added.md", "created-here.md", "native-new.md"]
+      .map((n) => file(join(media, n)));
+    const call_ = (id: string, name: string, path: string, result: string) => ({ id, name, args: { file_path: path, content: "x" }, status: "success", result });
+    toolCalls(f.ctx, f.chat.sessionKey, [
+      call_("1", "Write", rewritten!, `The file ${rewritten} has been updated successfully.`),
+      call_("2", "write_file", native!, `scritto ${native} (1 byte)`),
+      call_("3", "write", codex!, ""),
+      call_("4", "Write", created!, `File created successfully at: ${created}`),
+      call_("5", "write_file", nativeNew!, `creato ${nativeNew} (1 byte)`),
+    ]);
+    const shown = await preview(f.ctx, f.chat.id);
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    expect([rewritten, native, codex, created, nativeNew].map((p) => existsSync(p!))).toEqual([true, true, true, false, false]);
+  });
+
+  /** A file this chat provably created, alone in its folder unless `folder` says otherwise. */
+  const madeBy = (ctx: AppContext, sessionKey: string, paths: string[]) => {
+    for (const path of paths) file(path);
+    toolCalls(ctx, sessionKey, paths.map((path, i) => ({
+      id: `w${i}`, name: "Write", args: { file_path: path, content: "x" }, status: "success", result: `File created successfully at: ${path}`,
+    })));
+  };
+
+  test("named any other way, or through its folder, a file stays", async () => {
+    const f = await fixture("11");
+    const media = join(`${ROOT}/home`, "media");
+    const at = (path: string) => join(media, path);
+    // What the other side says, and the file it is about.
+    const cases: Array<[file: string, said: string]> = [
+      ["by-folder/quarterly-figures.txt", `everything is in ${at("by-folder")}`],
+      ["by-star/monthly-figures.txt", `cp ${at("by-star")}/*.txt /backup`],
+      ["by-parent/deep/nested-figures.txt", `tar cf x.tar ${at("by-parent")}/`],
+      ["by-escape/nota spese.txt", "cat nota\\ spese.txt"],
+      ["by-url/nota di credito.txt", "/open?f=nota%20di%20credito.txt"],
+      ["by-accent/perche\u0301-no.txt", "leggi perch\u00e9-no.txt"],
+      ["by-case/Offerta-Finale.TXT", "open offerta-finale.txt"],
+      ["by-cd/a.txt", `cd ${at("by-cd")} && cat a.txt`],
+      ["by-relative/b.txt", "cat media/by-relative/b.txt"],
+      ["c.txt", `cd ${media} && cat c.txt`],
+    ];
+    const paths = cases.map(([name]) => at(name));
+    const alone = at("nobody/never-named-elsewhere.txt");
+    madeBy(f.ctx, f.chat.sessionKey, [...paths, alone]);
+    // The command keeps its escapes, as a provider stores it.
+    f.ctx.appendLocalMessage(f.other.sessionKey, "assistant", "fatto");
+    toolCalls(f.ctx, f.other.sessionKey, cases.map(([, said], i) => ({ id: `c${i}`, name: "Bash", args: { command: said }, status: "success", result: "" })));
+
+    const shown = await preview(f.ctx, f.chat.id);
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    expect(paths.filter((p) => !existsSync(p))).toEqual([]);
+    expect(existsSync(alone)).toBe(false);
+  });
+
+  test("a goal, the interface state, a memory and a system prompt name files too", async () => {
+    const f = await fixture("12");
+    const media = join(`${ROOT}/home`, "media", "p12");
+    const [goal, ui, memory, prompt] = ["in-a-goal.txt", "in-ui-state.txt", "in-a-memory.txt", "in-a-prompt.txt"].map((n) => join(media, n));
+    madeBy(f.ctx, f.chat.sessionKey, [goal!, ui!, memory!, prompt!]);
+    const now = new Date().toISOString();
+    f.ctx.db.run("INSERT INTO topic_goals (id, topic_id, content, created_at) VALUES ('g12', ?, 'ship in-a-goal.txt', ?)", [f.other.id, now]);
+    f.ctx.db.run("INSERT INTO ui_state (key, value) VALUES ('tabs-12', '[\"in-ui-state.txt\"]')");
+    f.ctx.db.run("INSERT INTO memory (scope, topic_id, content, updated_at) VALUES ('global', '__global__', 'see in-a-memory.txt', ?)", [now]);
+    f.ctx.db.run("UPDATE topics SET system_prompt = 'read in-a-prompt.txt first' WHERE id = ?", [f.other.id]);
+    const shown = await preview(f.ctx, f.chat.id);
+    expect(shown.sharedFiles).toEqual(expect.arrayContaining(["in-a-goal.txt", "in-ui-state.txt", "in-a-memory.txt", "in-a-prompt.txt"]));
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    expect([goal, ui, memory, prompt].map((p) => existsSync(p!))).toEqual([true, true, true, true]);
+  });
+
+  for (const [how, write] of [
+    ["a new row", (ctx: AppContext, key: string, said: string) => ctx.appendLocalMessage(key, "user", said)],
+    ["a row already read, changed", (ctx: AppContext, key: string, said: string) =>
+      ctx.db.run("UPDATE messages SET content = ? WHERE rowid = (SELECT MIN(rowid) FROM messages WHERE session_key = ?)", [said, key])],
+  ] as const) {
+    test(`named while the deletion runs, by ${how}: the file stays`, async () => {
+      const n = how === "a new row" ? "13" : "14";
+      const f = await fixture(n);
+      const pair = [`first-of-pair-${n}.txt`, `second-of-pair-${n}.txt`].map((name) => join(`${ROOT}/home`, "media", `r${n}`, name));
+      madeBy(f.ctx, f.chat.sessionKey, pair);
+      const bin = join(ROOT, `bin-${n}`);
+      mkdirSync(bin, { recursive: true });
+      let spared = "";
+      // The first of the pair to go stands for the moment another chat names the other one.
+      setDeleteChatTrashForTests(async (path) => {
+        if (!spared && pair.includes(path)) {
+          spared = pair.find((p) => p !== path)!;
+          write(f.ctx, f.other.sessionKey, `use ${basename(spared)}`);
+        }
+        renameSync(path, join(bin, `${Date.now()}-${Math.random()}-${basename(path)}`));
+        return { ok: true };
+      });
+      try {
+        const shown = await preview(f.ctx, f.chat.id);
+        expect(shown.trash).toBe(true);
+        expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+        expect(spared).not.toBe("");
+        expect(pair.filter((p) => existsSync(p))).toEqual([spared]);
+        // Nothing left of the watch.
+        expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM chat_deletion_touched").get()).toEqual({ n: 0 });
+      } finally {
+        setDeleteChatTrashForTests(null);
+      }
+    });
+  }
+
+  test("what goes is moved to the Trash, and a file the Trash refuses stays", async () => {
+    const f = await fixture("15");
+    const bin = join(ROOT, "bin-15");
+    mkdirSync(bin, { recursive: true });
+    const moved: string[] = [];
+    let refuse = true;
+    setDeleteChatTrashForTests(async (path) => {
+      if (refuse && path === f.mine) return { ok: false, error: "the Trash is on another disk" };
+      moved.push(path);
+      renameSync(path, join(bin, `${moved.length}-${basename(path)}`));
+      return { ok: true };
+    });
+    try {
+      const stuck = await remove(f.ctx, f.chat.id, { token: (await preview(f.ctx, f.chat.id)).token });
+      expect([stuck.status, stuck.body.failures.map((x: { part: string }) => x.part)]).toEqual([500, ["files"]]);
+      expect(existsSync(f.mine)).toBe(true);
+      refuse = false;
+      expect((await remove(f.ctx, f.chat.id, { token: (await preview(f.ctx, f.chat.id)).token })).status).toBe(200);
+      expect(moved).toEqual(expect.arrayContaining([f.mine, f.shot, ...f.transcripts, f.topicMemory]));
+    } finally {
+      setDeleteChatTrashForTests(null);
+    }
+  });
+
+  test("a sub-agent with no chat of its own stops the deletion while it works, and is counted", async () => {
+    const f = await fixture("16");
+    const session = "33333333-3333-3333-3333-000000000016";
+    const transcript = file(join(`${ROOT}/claude/projects/-p/${session}.jsonl`), "agent");
+    f.ctx.db.run(
+      "INSERT INTO subagents (id, parent_session_key, name, cwd, claude_session_id, state, created_at) VALUES ('a16', ?, 'helper', '/tmp', ?, 'running', 'x')",
+      [f.chat.sessionKey, session],
+    );
+    const shown = await preview(f.ctx, f.chat.id);
+    expect(shown).toMatchObject({ subagents: 1, runningSubagents: 1 });
+    const res = await remove(f.ctx, f.chat.id, { token: shown.token });
+    expect([res.status, res.body.code]).toEqual([409, "subagents_running"]);
+    expect([existsSync(transcript), existsSync(f.mine), f.ctx.getTopicById(f.chat.id) !== null]).toEqual([true, true, true]);
+    f.ctx.db.run("UPDATE subagents SET state = 'retired' WHERE id = 'a16'");
+    expect((await remove(f.ctx, f.chat.id, { token: (await preview(f.ctx, f.chat.id)).token })).status).toBe(200);
+    expect(existsSync(transcript)).toBe(false);
+  });
+
+  test("nothing keeps naming the deleted chat", async () => {
+    const f = await fixture("17");
+    const key = f.chat.sessionKey;
+    f.ctx.db.run("INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('m17', 'chat', ?, 'b', 'a', 'x', 'x', 'x')", [key]);
+    f.ctx.db.run("INSERT INTO usage_records (id, timestamp, session_key, model) VALUES ('u17', 1, ?, 'm')", [key]);
+    f.ctx.db.run("INSERT INTO terminal_sessions (id, name, cwd, created_at, parent_session_key) VALUES ('t17', 'n', '/tmp', 'x', ?)", [key]);
+    f.ctx.db.run("INSERT INTO tool_grants (pattern, created_at, created_by_session) VALUES ('Bash(ls17)', 'x', ?)", [key]);
+    expect((await remove(f.ctx, f.chat.id, { token: (await preview(f.ctx, f.chat.id)).token })).status).toBe(200);
+    for (const [table, column] of [["mail_waits", "owner_id"], ["usage_records", "session_key"], ["terminal_sessions", "parent_session_key"], ["tool_grants", "created_by_session"]]) {
+      expect([table, f.ctx.db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).get(key)]).toEqual([table, { n: 0 }]);
+    }
+    // The spend stays counted.
+    expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM usage_records WHERE id = 'u17'").get()).toEqual({ n: 1 });
   });
 });

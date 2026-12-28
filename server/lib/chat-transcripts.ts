@@ -2,7 +2,7 @@
  * The engine's own copy of a chat: the session transcripts each CLI writes
  * outside `topics.db`. Only "delete forever" removes them.
  */
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -121,8 +121,12 @@ function scrubHistory(file: string, ids: readonly string[]): void {
 }
 
 /** Removes every transcript of these sessions. Throws naming the first path that would not go. */
-export function removeTranscripts(homes: TranscriptHomes, sessions: readonly EngineSession[]): void {
-  for (const path of transcriptPaths(homes, sessions)) rmSync(path, { recursive: true, force: true });
+export async function removeTranscripts(
+  homes: TranscriptHomes,
+  sessions: readonly EngineSession[],
+  discard: (path: string) => Promise<void>,
+): Promise<void> {
+  for (const path of transcriptPaths(homes, sessions)) await discard(path);
   const ids = sessions.map((s) => s.sessionId).filter((id) => SESSION_ID.test(id));
   if (ids.length) {
     for (const home of homes.claude) scrubHistory(join(home, "history.jsonl"), ids);

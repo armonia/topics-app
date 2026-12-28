@@ -180,8 +180,11 @@
    "messages": 1,
    "name": "Chat gone",
    "openCards": [],
+   "runningSubagents": 0,
+   "subagents": 0,
    "token": "<hex>",
    "topicId": "<uuid>",
+   "trash": false,
    "turnRunning": false,
    "unreachableEngines": []
   }
@@ -219,10 +222,16 @@
   },
   "body": {
    "files": [
-    "only-of-this-chat.txt"
+    {
+     "folder": "<scratch>/uploads",
+     "name": "only-of-this-chat.txt"
+    }
    ],
    "sharedFiles": [
-    "of-both-the-chats.txt"
+    {
+     "folder": "<scratch>/uploads",
+     "name": "of-both-the-chats.txt"
+    }
    ]
   }
  },

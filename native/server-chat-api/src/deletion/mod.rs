@@ -5,22 +5,29 @@
 //! only when every piece of it is gone: a failure leaves a chat that is still
 //! listed, says which piece would not go, and can be deleted again.
 //!
+//! IN DOUBT THE FILE STAYS. What leaves the disk goes to the system's Trash where
+//! there is one, and each file is checked again against what was written since the
+//! scan began, right before it goes.
+//!
 //! A person's gesture only: no agent tool, no sweep and no scheduled job calls this.
 
 mod cards;
 mod disk;
 mod files;
+mod mentions;
 mod rows;
 mod transcripts;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 pub use cards::{Card, CardStore};
 pub use files::{ChatFiles, Decode, FileRoots};
+pub use rows::subagents;
 pub use rows::{is_deleted_chat, remove_rows};
 pub use transcripts::TranscriptHomes;
 
@@ -47,9 +54,18 @@ pub struct Chat<'a> {
     pub browser_context: Option<&'a str>,
 }
 
+/// Moves a path to the system's Trash.
+pub type TrashDoor = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
 /// What a deletion needs from the rest of the server.
 pub trait DeletionHost {
     fn decode(&self) -> Decode;
+    /// `None` where this machine has no Trash: then a removal is for good.
+    fn trash(&self) -> Option<TrashDoor>;
+    /// From here to `end_watch`, triggers record every row written where a file
+    /// can be named. A watch left by a server that died is dropped by the next one.
+    fn begin_watch(&self) -> Result<i64, String>;
+    fn end_watch(&self, id: i64);
     fn turn_running(&self) -> bool;
     /// Stops the turn, the chat's commands and its engine process.
     fn stop_work(&self) -> Result<(), String>;
@@ -80,6 +96,9 @@ pub fn survey(host: &dyn DeletionHost, db: &Connection, chat: &Chat<'_>) -> Resu
         "openCards": rows::open_cards(db, chat.id).map_err(told)?,
         "childChats": rows::child_chats(db, chat.session_key, chat.id).map_err(told)?,
         "turnRunning": host.turn_running(),
+        "subagents": rows::subagents(db, chat.session_key).map_err(told)?.0,
+        "runningSubagents": rows::subagents(db, chat.session_key).map_err(told)?.1,
+        "trash": host.trash().is_some(),
         "memoryCards": cards,
         "cardsWithoutOrigin": without_origin,
         "unreachableEngines": transcripts::unreachable_engines(&sessions),
@@ -89,8 +108,21 @@ pub fn survey(host: &dyn DeletionHost, db: &Connection, chat: &Chat<'_>) -> Resu
 
 /// Its files, apart: finding who else names them reads the whole database.
 pub fn survey_files(host: &dyn DeletionHost, db: &Connection, folders: &Folders, chat: &Chat<'_>) -> Result<ChatFiles, String> {
-    let chat = files::ChatRef { topic_id: chat.id, session_key: chat.session_key, browser_context: chat.browser_context };
-    files::collect(db, host.decode(), &folders.files, &chat)
+    Ok(files::collect(db, host.decode(), &folders.files, &file_chat(chat))?.files)
+}
+
+fn file_chat<'a>(chat: &Chat<'a>) -> files::ChatRef<'a> {
+    files::ChatRef { topic_id: chat.id, session_key: chat.session_key, browser_context: chat.browser_context }
+}
+
+/// The folder of a file as the confirmation says it: from `~` when it is under home.
+pub fn shown_folder(folders: &Folders, path: &Path) -> String {
+    let dir = path.parent().unwrap_or(path);
+    match dir.strip_prefix(&folders.files.home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.to_string_lossy().replace('\\', "/")),
+        Err(_) => dir.to_string_lossy().into_owned(),
+    }
 }
 
 /// The name the person knows: an upload is stored behind the time it arrived.
@@ -104,7 +136,7 @@ pub fn shown_name(folders: &Folders, path: &Path) -> String {
 }
 
 /// The search still reads the legacy gateway transcripts: the chat's entry and files go. Says whether there was one.
-fn remove_legacy_search_entry(dir: &Path, session_key: &str) -> Result<bool, String> {
+fn remove_legacy_search_entry(trash: Option<&TrashDoor>, dir: &Path, session_key: &str) -> Result<bool, String> {
     let store = dir.join("sessions.json");
     if !disk::exists(&store) {
         return Ok(false);
@@ -114,7 +146,7 @@ fn remove_legacy_search_entry(dir: &Path, session_key: &str) -> Result<bool, Str
     let Some(entry) = entries.shift_remove(session_key) else { return Ok(false) };
     let plain = |id: &&str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if let Some(id) = entry["sessionId"].as_str().filter(plain) {
-        disk::remove_files(&[dir.join(format!("{id}.jsonl")), dir.join(format!("{id}.jsonl.gz"))])?;
+        disk::remove_files(trash, &[dir.join(format!("{id}.jsonl")), dir.join(format!("{id}.jsonl.gz"))], |_| Ok(false))?;
     }
     let text = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
     disk::replace_file(&store, text.as_bytes())?;
@@ -169,7 +201,7 @@ fn remove_cards(host: &dyn DeletionHost, sessions: &HashSet<&str>, wanted: &[(St
         }
         any = true;
         if let Some(store) = stores.iter().find(|s| s.id == id) {
-            cards::remove_card(store, file)?;
+            cards::remove_card(store, file, host.trash().as_ref())?;
         }
     }
     Ok(any)
@@ -186,7 +218,14 @@ pub fn delete_forever(
     confirmed: &HashSet<PathBuf>,
 ) -> Result<(), Value> {
     let mut progress = Progress { topic_id: chat.id.to_string(), failures: Vec::new(), removed: Vec::new() };
-    let stopped = host.stop_work().and_then(|()| if host.turn_running() { Err("the running turn did not stop".into()) } else { Ok(()) });
+    let stopped = host.stop_work().and_then(|()| {
+        // A sub-agent born while the turn was stopping: the route refused those there before.
+        match (host.turn_running(), rows::subagents(db, chat.session_key).map_err(told)?.1) {
+            (true, _) => Err("the running turn did not stop".into()),
+            (false, 0) => Ok(()),
+            _ => Err("a sub-agent of this chat is still working".into()),
+        }
+    });
     // Read before anything goes: the cards and the transcripts are told apart by the sessions.
     let sessions = match stopped.and_then(|()| rows::engine_sessions(db, chat.session_key).map_err(told)) {
         Ok(sessions) => sessions,
@@ -198,29 +237,41 @@ pub fn delete_forever(
     let ids: HashSet<&str> = sessions.iter().map(|s| s.session_id.as_str()).collect();
     progress.step("memoryCards", remove_cards(host, &ids, cards));
 
-    let going: Result<Vec<PathBuf>, String> =
-        survey_files(host, db, folders, chat).map(|found| found.own.into_iter().filter(|p| confirmed.contains(p)).collect());
-    let gone = going.as_ref().map_err(Clone::clone).and_then(|going| {
-        disk::remove_files(going)?;
+    let trash = host.trash();
+    let watch = host.begin_watch();
+    let mut going: Vec<PathBuf> = Vec::new();
+    let gone = watch.clone().and_then(|_| {
+        let seen = file_chat(chat);
+        let mut scan = files::collect(db, host.decode(), &folders.files, &seen)?;
+        going = scan.files.own.iter().filter(|p| confirmed.contains(*p)).cloned().collect();
+        // Asked right before each file: what was written meanwhile may name it.
+        let kept = disk::remove_files(trash.as_ref(), &going, |path| Ok(scan.recheck(db, host.decode(), &seen)?.contains(path)))?;
+        going.retain(|p| !kept.contains(p));
         disk::remove_empty_folders(&folders.files.context.join(chat.id))?;
         Ok(!going.is_empty())
     });
+    if let Ok(id) = watch {
+        host.end_watch(id);
+    }
     let stuck = gone.is_err();
     progress.step("files", gone);
-    if let (true, Some(going), Some(failure)) = (stuck, going.ok().filter(|g| !g.is_empty()), progress.failures.last_mut()) {
+    if let (true, false, Some(failure)) = (stuck, going.is_empty(), progress.failures.last_mut()) {
         failure["total"] = going.len().into();
         failure["gone"] = going.iter().filter(|p| !disk::exists(p)).count().into();
     }
 
-    progress.step("transcript", transcripts::remove_transcripts(&folders.transcripts, &sessions));
+    progress.step("transcript", transcripts::remove_transcripts(&folders.transcripts, &sessions, trash.as_ref()));
 
-    let remove_all = |paths: &[PathBuf]| {
+    let remove_all = |door: Option<&TrashDoor>, paths: &[PathBuf]| {
         let had = paths.iter().any(|p| disk::exists(p));
-        disk::remove_files(paths).map(|()| had)
+        disk::remove_files(door, paths, |_| Ok(false)).map(|_| had)
     };
-    progress.step("memory", remove_all(&[folders.topic_memory.join(format!("{}.md", chat.id))]));
-    progress.step("search", remove_legacy_search_entry(&folders.legacy_sessions, chat.session_key).and_then(|entry| {
-        Ok(remove_all(&[legacy_messages_file(folders, chat.session_key), host.session_token_file()])? || entry)
+    progress.step("memory", remove_all(trash.as_ref(), &[folders.topic_memory.join(format!("{}.md", chat.id))]));
+    progress.step("search", remove_legacy_search_entry(trash.as_ref(), &folders.legacy_sessions, chat.session_key).and_then(|entry| {
+        let messages = remove_all(trash.as_ref(), &[legacy_messages_file(folders, chat.session_key)])?;
+        // A secret, not something to restore: never to the Trash.
+        let token = remove_all(None, &[host.session_token_file()])?;
+        Ok(messages || token || entry)
     }));
     if !progress.failures.is_empty() {
         return Err(progress.outcome(&["database"], false));

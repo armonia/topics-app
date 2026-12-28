@@ -6,7 +6,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::disk::{exists, remove, replace_file};
+use super::disk::{discard, exists, replace_file};
+use super::TrashDoor;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EngineSession {
@@ -125,10 +126,10 @@ fn scrub_history(file: &Path, ids: &[&str]) -> Result<(), String> {
 
 /// Removes every transcript of these sessions, or names the first path that would not go.
 /// Says whether there was one.
-pub fn remove_transcripts(homes: &TranscriptHomes, sessions: &[EngineSession]) -> Result<bool, String> {
+pub fn remove_transcripts(homes: &TranscriptHomes, sessions: &[EngineSession], trash: Option<&TrashDoor>) -> Result<bool, String> {
     let paths = transcript_paths(homes, sessions)?;
     for path in &paths {
-        remove(path)?;
+        discard(trash, path)?;
     }
     let ids: Vec<&str> = sessions.iter().map(|s| s.session_id.as_str()).filter(|id| is_session_id(id)).collect();
     if !ids.is_empty() {
