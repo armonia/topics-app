@@ -2,7 +2,7 @@
  * The task feed store: not-yet-read is not the same as empty, patching one
  * task in place, and the feed having exactly one owner.
  *
- * @covers KANBAN-06, KANBAN-WORK-CLOCK-01
+ * @covers KANBAN-06, KANBAN-WORK-CLOCK-01, FEEDCOST-07
  */
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { BoardTask } from './board';
@@ -249,5 +249,21 @@ describe('one owner of the feed, N askers', () => {
     oldUnhook();
     requestBoardTasksRefresh();
     expect([vecchio, nuovo]).toEqual([0, 1]);
+  });
+});
+
+describe('the card another one waits on (FEEDCOST-07)', () => {
+  test('a frame of a blocker with no row rewrites the waiting card', () => {
+    const blockedBy = { id: 'step', text: 'the step', status: 'in_progress' as const, archived: false };
+    setBoardTasks([task('a', { blockedByTaskId: 'step', blockedBy })]);
+    const effect = applyBoardFrame(updated(task('step', { text: 'the step', status: 'done', parentTaskId: 'epic' })));
+    expect(effect).toBe('moved');
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['a']);
+    expect(getBoardTasks()[0]!.blockedBy).toEqual({ ...blockedBy, status: 'done' });
+  });
+
+  test('a blocker that leaves the board is read at once', () => {
+    setBoardTasks([task('a', { blockedByTaskId: 'step' })]);
+    expect(applyBoardFrame({ type: 'task:deleted', taskId: 'step' })).toBe('read');
   });
 });
