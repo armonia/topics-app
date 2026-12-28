@@ -20,7 +20,7 @@
  */
 import type { ChatMessage } from "./types";
 import type { AgentMessage, Block } from "./native/agent-loop";
-import { rehydrateHistory } from "./native/history-rehydrate";
+import { personWordsFor, rehydrateHistory } from "./native/history-rehydrate";
 import { compactToBudget, DROPPED, estimateTokens } from "./native/compaction";
 
 /**
@@ -142,6 +142,7 @@ export function handoffFromStore(
   const turns = rehydrateHistory(sessionKey, opts.messageRows ?? 1, null);
   if (turns.length === 0) return null;
   const target = opts.budgetTokens ?? HANDOFF_BUDGET_TOKENS;
+  const personWords = personWordsFor(sessionKey);
   // THE BUDGET IS CHECKED ON THE TEXT, not on the messages. `compact` measures
   // the message array; the written text adds a line per call, and on a chat
   // with 1,483 tool calls (topic:11111111, 09/10) a 60k budget came out at
@@ -149,7 +150,7 @@ export function handoffFromStore(
   let budget = target;
   let text = "";
   for (let round = 0; round < MAX_FIT_ROUNDS; round++) {
-    const c = compactToBudget(turns, budget);
+    const c = compactToBudget(turns, budget, personWords);
     text = renderHandoff(c.messages, {
       droppedTurns: droppedFrom(c.messages) || c.droppedMessages,
       // Checked on the rows, not on `after < before`: the reader must be told

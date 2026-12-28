@@ -11,7 +11,7 @@ import { apiErrorCode, commandRunsApi, ApiError } from '../../lib/api';
 import { commandBlockKey, type CommandRunTarget } from './commandRunContext';
 import { runnableCommand } from './runnableCommand';
 import { commandRisk, type RiskReason } from './commandRisk';
-import { putStartedRun, useMessageRuns } from './commandRunStore';
+import { putStartedRun, refreshMessageRuns, useMessageRuns } from './commandRunStore';
 import { isCommandCut } from '../../../../shared/cut-fence';
 
 /** A refusal of Run, said in the reader's language: the server's text never reaches the screen. */
@@ -22,6 +22,7 @@ function commandRunRefusal(err: unknown, tr: (key: string) => string): string {
   if (err.status === 404 || code === 'message_not_found') return tr('run.err.notFound');
   if (err.status === 409 || code === 'message_partial') return tr('run.err.partial');
   if (err.status === 501 || code === 'no_shell') return tr('run.err.noShell');
+  if (code === 'person_only') return tr('pass.runUnsigned');
   if (err.status === 401 || err.status === 403) return tr('run.err.forbidden');
   return tr('run.err.failed');
 }
@@ -56,6 +57,8 @@ export function useCommandRun(target: CommandRunTarget | null, language: string,
         runId: started.runId, blockKey, command, cwd: started.cwd, status: 'running', exitCode: null,
         startedAt: started.startedAt, endedAt: null, output: null, droppedLines: 0,
       });
+      // Its `sudo` may have asked already: the list carries the question.
+      refreshMessageRuns(target.sessionKey, target.messageId);
     } catch (err) {
       toast.error(commandRunRefusal(err, tr), 6000);
     } finally {

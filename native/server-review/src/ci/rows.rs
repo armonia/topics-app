@@ -1,7 +1,7 @@
 //! The rows a CI outcome becomes on the card. The words are read by people and
 //! by agents: they are Bun's, byte for byte.
 
-use super::evidence::{row_kind, CiEvidence, RowKind, GATES_JOB, GATES_STEPS, UNIT_JOB, UNIT_STEP};
+use super::evidence::{is_rust_run, row_kind, CiEvidence, RowKind, GATES_JOB, GATES_STEPS, UNIT_JOB, UNIT_STEP};
 use super::github::{GithubJob, GithubRun};
 use super::js;
 use crate::ports::ci::{CheckRun, Contract, ReviewCheck, NOT_MEASURED_EXIT};
@@ -98,10 +98,13 @@ fn job_list(kind: &RowKind, jobs: &[GithubJob], pass: bool) -> String {
 /// The row of a settled outcome; `None` while it is pending. `fail_rows`: the
 /// `(fail)` rows of its log.
 pub fn ci_check_run(contract: &dyn Contract, check: &ReviewCheck, outcome: &CiEvidence, ctx: &RowContext, fail_rows: &[String]) -> Option<CheckRun> {
-    let kind = row_kind(contract, check);
+    // A verdict of the Rust server run has its own jobs, not the steps the row reads in ci.yml.
+    let rust = outcome.run().is_some_and(is_rust_run);
+    let kind = if rust { RowKind::Job("Rust server".into()) } else { row_kind(contract, check) };
     let label = match &kind {
         RowKind::Unit => "unit tests".to_string(),
         RowKind::Gates => "typecheck, lint and static guard rails".to_string(),
+        RowKind::Job(name) if rust => name.clone(),
         RowKind::Job(name) => format!("job {name}"),
         RowKind::E2e => "e2e".to_string(),
     };

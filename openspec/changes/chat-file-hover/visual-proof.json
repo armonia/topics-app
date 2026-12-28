@@ -1,0 +1,72 @@
+[
+  {
+    "component": "client/src/components/Chat/FilePathPreview.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "The card of the tool rows (CHAT-USAB-03), same panel and two Button primitives: it now also shows a picture and a one-line note for a file that is gone or protected."
+  },
+  {
+    "component": "client/src/components/Chat/ShellCommandHover.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "The same card as before: only when it opens changed (short wait, keyboard focus, held finger)."
+  },
+  {
+    "component": "client/src/components/Chat/FileRefs.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "New wrapper around the existing card for paths in a message: dotted underline on the words, the card is FilePathPreview."
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No pixel of its own: it hands the project folder of the chat to the message list."
+  },
+  {
+    "component": "client/src/components/ChatMarkdown.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Links to a file of the chat get the same card; every other link is drawn as before."
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Bare paths and code spans that name a file get the card; other text is drawn as before."
+  },
+  {
+    "component": "client/src/components/Project/FileExplorer.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No visual change: the selected tree row now says aria-selected."
+  }
+]

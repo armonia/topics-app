@@ -27,6 +27,7 @@ import { completePartialMarkdown, createTailGate, openFenceStart, splitMarkdownB
 import { rehypeStreamFade, useStreamArrivals } from '../lib/streamFade';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
 import { MarkdownImage } from './MarkdownImage';
+import { FileLink } from './Chat/FileRefs';
 import { MediaRenderer } from './MediaBlocks';
 import { localClipPath } from '../../../shared/media-kind';
 import { useToast } from './Shared/Toast';
@@ -124,7 +125,9 @@ const DEFAULT_COMPONENTS: Components = {
     const mention = href && words.startsWith('@') ? parseMentionHref(href, words.slice(1)) : null;
     if (mention) return <MentionChip mention={mention} />;
     const clip = href && localClipPath(href);
-    return clip ? <>{children}<MediaRenderer path={clip} /></> : <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>;
+    return clip
+      ? <>{children}<MediaRenderer path={clip} /></>
+      : <FileLink href={href} otherwise={<DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>}>{children}</FileLink>;
   },
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };

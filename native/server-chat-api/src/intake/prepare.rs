@@ -36,6 +36,7 @@ pub fn prepare_turn_messages(port: &impl IntakePort, req: &ChatRequest, turn: &m
                 ("cardOutcome", field("cardOutcome")),
                 ("scheduledJob", field("scheduledJob")),
                 ("route", turn.sender.get("route").cloned()),
+                ("byPerson", turn.sender.get("byPerson").cloned()),
                 ("cards", turn.sender.get("cards").cloned()),
                 ("repeats", is_repeat(&body, turn.resume_attempt).then(|| port.repeated_row_marks(&key, &content))),
                 // A resend that spent no attempt (`ripresa: 0`) is still the machine's.

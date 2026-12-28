@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql, CARD_NOTICE_SQL};
 
 use super::phrase::{read_close_phrase, Reading, Said};
 use crate::external::util::js_trim;
@@ -83,6 +83,8 @@ struct TailRow {
     partial: bool,
     ended: Option<String>,
     marks: Option<String>,
+    /// The card's service line: no words of the agent's and nothing that reached the chat.
+    card_notice: bool,
 }
 
 /// A text column; anything else in it reads as nothing.
@@ -90,12 +92,17 @@ fn text(row: &Row, at: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get_ref(at)?.as_str().ok().map(str::to_string))
 }
 
-const ROWS_BACK: &str = "SELECT rowid, role, content, timestamp, sort_order, COALESCE(partial, 0), end_reason,
-         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END
-    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?";
+fn rows_back_sql() -> String {
+    format!(
+        "SELECT rowid, role, content, timestamp, sort_order, COALESCE(partial, 0), end_reason,
+         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END,
+         CASE WHEN role = 'assistant' THEN {CARD_NOTICE_SQL} END
+    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
+    )
+}
 
 fn rows_back(db: &Connection, session_key: &str, limit: usize, offset: usize) -> rusqlite::Result<Vec<TailRow>> {
-    let mut query = db.prepare_cached(ROWS_BACK)?;
+    let mut query = db.prepare_cached(&rows_back_sql())?;
     let rows = query
         .query_map(params![session_key, limit as i64, offset as i64], |r| {
             Ok(TailRow {
@@ -107,6 +114,7 @@ fn rows_back(db: &Connection, session_key: &str, limit: usize, offset: usize) ->
                 partial: r.get::<_, i64>(5)? != 0,
                 ended: text(r, 6)?,
                 marks: text(r, 7)?,
+                card_notice: r.get::<_, Option<bool>>(8)?.unwrap_or(false),
             })
         })?
         .collect();
@@ -140,16 +148,22 @@ pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusq
     let mut tail = ChatTail { empty: true, ..ChatTail::default() };
     let (mut turn_end, mut words) = (false, false);
     let (mut row, mut size) = (0, TAIL_PAGE);
+    let mut card_notices = 0;
     while row < TAIL_ROWS {
         let page = rows_back(db, session_key, size, row)?;
         let read = page.len();
         for m in page {
-            let is_last = row == 0;
-            row += 1;
-            if is_last {
+            // The newest row dates the chat and places it, a card's line included.
+            if row == 0 {
                 tail.empty = false;
                 tail.last_at = m.at.clone().unwrap_or_default();
                 tail.last_order = m.position;
+            }
+            let is_last = row == card_notices;
+            row += 1;
+            if m.card_notice {
+                card_notices += 1;
+                continue;
             }
             // An undated row sorts after every declaration.
             let when = || m.at.clone().unwrap_or_else(|| "9".into());
@@ -226,6 +240,9 @@ pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusq
 pub fn follow_up_done(db: &Connection, session_key: &str, declared_at: Option<&str>, phrases: &[String]) -> rusqlite::Result<bool> {
     let mut rows: Vec<(TailRow, Option<Opener>)> = Vec::new();
     for row in rows_back(db, session_key, TAIL_ROWS, 0)? {
+        if row.card_notice {
+            continue;
+        }
         let opener = (row.role == "user").then(|| opener_of(row.content.as_deref(), row.marks.as_deref()));
         if opener == Some(Opener::Person) {
             break;

@@ -28,6 +28,8 @@ export interface DeclaredSender {
   sourceMessageId?: string;
   /** A route already worked out on the first request (a replayed message). */
   route?: MessageRoute;
+  /** A trusted channel says a person typed the message it dispatches. */
+  byPerson?: boolean;
   /** The cards whose outcome this wake reports. */
   cards?: MessageParty[];
 }

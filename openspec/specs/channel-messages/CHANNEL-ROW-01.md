@@ -16,3 +16,8 @@ Each chat channel linked to a project SHALL be a row under it in the column, tog
 - **GIVEN** a channel in the column
 - **WHEN** the channel service stops answering
 - **THEN** the row stays, with its name and last time, and says it is not connected
+
+#### Scenario: a channel nobody had written in
+- **GIVEN** a channel in the column with no name yet
+- **WHEN** the first message arrives in it
+- **THEN** the row takes its name at that reading, not at the end of the minute the names are kept

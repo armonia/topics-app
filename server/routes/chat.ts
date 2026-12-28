@@ -714,6 +714,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && (!dispatched || personDispatch) && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
       const messageSender = senderOfRequest(ctx.db, ctx.activeStreams, req, sessionKey, sentByAgent, senderTrusted ? sender : null); turn.sender = messageSender;
+      if (personDispatch && !sentByAgent) messageSender.byPerson = true;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
@@ -860,7 +861,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, told,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, byPerson: messageSender.byPerson, told,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -869,7 +870,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           if (idleText.trim() && !idleText.trim().startsWith("/")) {
             const item: SteerItem = {
               id: `idle-${crypto.randomUUID()}`, text: idleText,
-              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req), messageSender.byPerson), route: messageSender.route },
             };
             replayReturnedSteer(sessionKey, item);
             return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);

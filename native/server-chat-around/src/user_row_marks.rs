@@ -85,7 +85,11 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
     };
     if origin["dispatched"] == true {
         let ids: Vec<&str> = origin["commentIds"].as_array().into_iter().flatten().filter_map(filled).collect();
-        blocks.push(routed(if ids.is_empty() { json!({ "kind": "dispatched-envelope" }) } else { json!({ "kind": "dispatched-envelope", "commentIds": ids }) }));
+        let mut mark = if ids.is_empty() { json!({ "kind": "dispatched-envelope" }) } else { json!({ "kind": "dispatched-envelope", "commentIds": ids }) };
+        if origin["byPerson"] == true {
+            mark["byPerson"] = true.into();
+        }
+        blocks.push(routed(mark));
     } else if origin["cardOutcome"] == true {
         let mut mark = json!({ "kind": "dispatched-envelope", "wake": true });
         if origin["cards"].as_array().is_some_and(|c| !c.is_empty()) {
@@ -123,7 +127,7 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
                 copy.insert("byPerson".into(), Value::Bool(true));
                 blocks.push(Value::Object(copy));
             } else if kind == "dispatched-envelope" {
-                blocks.push(json!({ "kind": "dispatched-envelope" }));
+                blocks.push(if mark["byPerson"] == true { json!({ "kind": "dispatched-envelope", "byPerson": true }) } else { json!({ "kind": "dispatched-envelope" }) });
             } else {
                 blocks.push(without_wake(mark));
             }

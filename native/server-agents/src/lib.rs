@@ -64,7 +64,8 @@ struct Cached {
 /// The routes and what they remember between calls, one per server.
 pub struct Routes {
     env: Env,
-    titles: Mutex<Option<Cached>>,
+    /// The signature of the file they were read under, and the names.
+    titles: Mutex<Option<(String, Cached)>>,
     places: Mutex<Option<Cached>>,
     activity: Mutex<Option<Cached>>,
     health: Mutex<Option<Cached>>,
@@ -141,7 +142,7 @@ impl Routes {
             }
             ("GET", "/api/providers/endpoints") => ok(json!({ "endpoints": settings::endpoints(env) })),
             ("GET", "/api/agent-channels") => {
-                ok(json!({ "titles": self.titles_now()? }))
+                ok(json!({ "titles": self.titles_now(&[])? }))
             }
             ("GET", "/api/agent-channels/column") => ok(self.column(request.links)?),
             ("GET", "/api/agent-channels/conversation") => self.conversation(request.links, param("chat").unwrap_or("")),

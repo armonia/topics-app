@@ -1,5 +1,6 @@
-//! The two jobs that write cards on their own: the backlog triage
-//! (`services/backlog-triage.ts`, off per board) and the automatic review of
+//! The model and the card writes of the backlog triage
+//! (`services/backlog-triage.ts`, off per board; `placement` runs it when a card
+//! changes) and the job of the automatic review of
 //! pull requests (`services/revisione-pr.ts`, off until `REVIEW_PR_REPO` and
 //! `REVIEW_PR_WORKFLOW` are set).
 //!
@@ -10,7 +11,7 @@
 
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -18,22 +19,19 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{dirs, js};
 use topics_server_providers::api::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_providers::registry::registry::Registry;
-use topics_server_system_around::integrations::backlog_triage::{cheap_model, run_backlog_triage};
+use topics_server_system_around::integrations::backlog_triage::cheap_model;
 use topics_server_system_around::integrations::jsx;
 use topics_server_system_around::integrations::ports::{PrReviewDeps, Triage};
 use topics_server_system_around::integrations::revisione_pr::{self as pr, commands, CardRequest, OpenPr, PrReviewConfig};
 use topics_server_system_around::processes::probes::capture_with_deadline;
 use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput, UpdateArgs};
 
-use super::follow::own_connection;
-use super::timers::{every, is_primary};
-use super::{e2e, quiet_skip};
+use super::quiet_skip;
+use super::timers::every;
 use crate::wire::tasks::{date_ms, Board};
 use crate::App;
 
-const MODEL_TIMEOUT_MS: u64 = 120_000;
-const FIRST_TRIAGE: Duration = Duration::from_secs(90);
-const TRIAGE_EVERY: Duration = Duration::from_secs(10 * 60);
+pub(super) const MODEL_TIMEOUT_MS: u64 = 120_000;
 const COMMAND_TIMEOUT_MS: u64 = 120_000;
 
 /// Runs a command; its standard output when it left with zero.
@@ -51,9 +49,9 @@ fn board_of(app: &App) -> Result<Arc<Board>, String> {
     app.services.find::<Board>().ok_or_else(|| "not wired: the board".to_string())
 }
 
-struct Cards {
-    app: Arc<App>,
-    runtime: tokio::runtime::Handle,
+pub(super) struct Cards {
+    pub(super) app: Arc<App>,
+    pub(super) runtime: tokio::runtime::Handle,
 }
 
 impl Triage for Cards {
@@ -145,7 +143,7 @@ fn is_tooling_dir(path: &str) -> bool {
 }
 
 /// `listSelectableProjectDirs`: the folders a board can be opened on.
-fn project_dirs(app: &App) -> Vec<String> {
+pub(super) fn project_dirs(app: &App) -> Vec<String> {
     let workspace = app.ctx.data_dir.join("workspace");
     let home = app.ctx.home.clone();
     let column = |sql: &str| -> Vec<String> {
@@ -231,23 +229,6 @@ impl PrReviewDeps for Reviews {
     }
 }
 
-/// The model call is paid: the e2e server skips it, and only the server that may
-/// resume runs it.
-fn triage(app: &Arc<App>) {
-    if e2e() || quiet_skip("backlog triage (model call)") {
-        return;
-    }
-    let weak: Weak<App> = Arc::downgrade(app);
-    let runtime = tokio::runtime::Handle::current();
-    every(FIRST_TRIAGE, TRIAGE_EVERY, move || {
-        let Some(app) = weak.upgrade().filter(|app| is_primary(app)) else { return };
-        let round = own_connection(&app).and_then(|db| run_backlog_triage(&db, &Cards { app: app.clone(), runtime: runtime.clone() }));
-        if let Err(error) = round {
-            eprintln!("[backlog-triage] round failed: {error}");
-        }
-    });
-}
-
 fn pr_review(app: &Arc<App>) {
     if quiet_skip("automatic PR review (GitHub)") {
         return;
@@ -264,6 +245,5 @@ fn pr_review(app: &Arc<App>) {
 }
 
 pub(super) fn start(app: &Arc<App>) {
-    triage(app);
     pr_review(app);
 }
