@@ -36,6 +36,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        # A pull request is judged on Linux. The whole organization shares five hosted Macs, and on 27/12
+        # these builds held 24 jobs in line for four hours; main and topics/rust-port still build all three.
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest"},{"os":"windows-latest"}]' || '[]') }}
     # macOS on the Intel pool, as in ci.yml: the arm64 hosted pool left this job unclaimed (run 51470333966).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
@@ -104,6 +107,8 @@ jobs:
   # unclaimed: cross-compiled on the Intel one.
   macos-arm64:
     name: build (macos arm64)
+    # The program a release runs is built from main or topics/rust-port, never from a pull request.
+    if: github.event_name != 'pull_request'
     # A cold cross-compile of the two crates takes longer than 45 minutes: run 52035039648 was cut there.
     timeout-minutes: 110
     runs-on: macos-26-intel
