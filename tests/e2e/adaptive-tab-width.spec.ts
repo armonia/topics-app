@@ -71,7 +71,12 @@ test("the project numbers show with two tabs and not with twelve", async ({ page
   await expect(two.getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
   await expect(two.getByTestId("tab-project-number-git")).toHaveAttribute("title", /1/);
 
-  const twelve = await open(page, [...chats.slice(3), project]);
+  // The first chat stays in the list: a second load keeps the tabs of the first.
+  const twelve = await open(page, [chats[0]!, ...chats.slice(3, 13), project]);
+  // Wide first: the numbers have loaded, so their absence at 1440 is about room.
+  await page.setViewportSize({ width: 5120, height: 900 });
+  await expect(twelve.getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(twelve.getByTestId("tab-project-numbers")).toHaveCount(0);
 });
 
