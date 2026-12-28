@@ -333,9 +333,14 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     if let Some(reply) = api::resolve_turn_provider(&ports, &mut scope) {
         return drop(answer.send(respond(reply)));
     }
-    // A lean turn brings no rules, skills, memory or project files. The native engine
-    // lives without them only while its conversation still holds the copy it started with.
-    if envelope["lean"] == true && scope.topic_provider.name == "topics" && !ports.holds_shared_context("topics", &scope.session_key) {
+    // A lean turn brings no rules, skills, memory or project files. An engine lives
+    // without them only while its conversation still holds the copy it started with:
+    // the native one knows what it holds, a CLI loses it with its session.
+    let lost = |name: &str| match name {
+        "topics" => !ports.holds_shared_context(name, &scope.session_key),
+        name => ports.starts_cli_session(name, &scope.session_key),
+    };
+    if envelope["lean"] == true && lost(&scope.topic_provider.name) {
         if let Some(whole) = assemble(&ports, &scope, false) {
             (envelope, messages) = whole;
         }
