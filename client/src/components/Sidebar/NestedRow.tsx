@@ -3,7 +3,7 @@ import { ExternalLink, Link as LinkIcon, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { cn } from '../../lib/utils';
-import { ROW_CARD, ROW_GAP, ROW_H, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { ROW_CARD, ROW_GAP, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 
 /**
  * A card or a page under the chat it belongs to: the row every other child has,
@@ -38,7 +38,7 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
       {...rest}
       {...menu.target}
       title={title}
-      className={cn(`${ROW_CARD} ${ROW_WIDTH_SCOPE} flex min-w-0 items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer`, sidebarRowCard({}))}
+      className={cn(`${ROW_CARD} ${ROW_WIDTH_SCOPE} flex min-w-0 items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer`, sidebarRowCard({}))}
       style={{ marginLeft: rowIndent(depth) }}
       // The whole row answers, its end too; the button inside is for the keyboard, and its press arrives here.
       // The menu is a portal: its own presses come up here too and are not the row's.

@@ -11,8 +11,9 @@ import { workCountText } from './workCountText';
 
 /**
  * The counts and the end of a project's row, in the shape of every other row:
- * its board as a segment of the capsule (the cards that wait for the person,
- * else all the open ones) and, while it is folded, the most urgent state inside.
+ * its board as a pill (the cards that wait for the person, else all the open
+ * ones) and the most urgent state inside. Folded, the row wears that state's
+ * colour; open, its rows do, and only the number up here keeps it.
  */
 export function ProjectRowTail({ signals, name, askingNames, ringingWords, openCards, onOpenBoard, lastActivity }: {
   signals: ProjectRowSignals;
@@ -45,10 +46,11 @@ export function ProjectRowTail({ signals, name, askingNames, ringingWords, openC
       <RowCounts segments={segments} name={name} lead={38} />
       <RowEnd
         state={state}
-        count={state === 'needs-you' ? asks : state === 'working' ? 1 : ringing}
+        count={state === 'needs-you' ? Math.max(asks, ringing) : state === 'working' ? 1 : ringing}
         label={state === 'still' ? undefined : [tr(`rowState.${state}`), state === 'needs-you' && askingNames, ringingWords].filter(Boolean).join(' · ')}
         since={state === 'working' ? since : null}
         last={lastActivity}
+        plain={!signals.folded}
         onPress={state === 'needs-you' && first ? () => openChatWithQuestions(first) : undefined}
       />
     </>

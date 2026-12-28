@@ -9,7 +9,7 @@ import { useT } from '../../hooks/useT';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { ROW_EXIT_ATTR } from '../../lib/rowExit';
-import { ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_H, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 import { markChannelRead, openChannel } from '../../state/channelColumn';
 import { setAgentsPlace } from '../Agents/agentsNav';
 import { channelBrand } from '../Agents/channelBrand';
@@ -51,7 +51,7 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
       aria-selected={focused}
       aria-label={[name, channel.down && tr('channelRow.down')].filter(Boolean).join(', ')}
       tabIndex={focused ? 0 : -1}
-      className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ focused, open, tab: open ? 'open' : 'closed' })}`}
+      className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ focused, open, tab: open ? 'open' : 'closed' })}`}
       style={{ marginLeft: rowIndent(depth) }}
       // The menu is a portal inside this row, and its clicks bubble here.
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) read(); }}
@@ -68,6 +68,7 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
       {/* Down is a fall: the red sign and its word, like a chat that failed. */}
       <RowEnd
         state={state}
+        count={channel.unread}
         last={channel.last}
         label={channel.down ? channel.why ?? tr('channelRow.downWhy') : state === 'working' ? tr('channelRow.answering') : undefined}
         word={channel.down ? tr('channelRow.down') : undefined}

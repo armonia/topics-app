@@ -13,7 +13,7 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
-import { mostUrgent, rowState } from '@/lib/rowState';
+import { fillsRow, mostUrgent, rowState } from '@/lib/rowState';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useSubjectWork } from '@/state/subjectWork';
@@ -22,7 +22,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H_TWO, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_LEAD_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_ONE, ROW_TWO, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_LEAD_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -38,6 +38,7 @@ import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { RowEnd } from './RowEnd';
+import { StateGlyph } from './StateGlyph';
 import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
@@ -212,6 +213,8 @@ export const TopicItem = memo(function TopicItem({
     // A child that asks, folded away under this row, asks from here.
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
+  /** Only a row with something to say has a second line; a command held stopped says why. */
+  const second = fillsRow(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
   const counts = useChatCounts({ here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
@@ -430,7 +433,7 @@ export const TopicItem = memo(function TopicItem({
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H_TWO} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_TWO : ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
@@ -480,7 +483,7 @@ export const TopicItem = memo(function TopicItem({
         </button>
       ) : depth > 0 && !channelMark ? (
         // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
-        <span aria-hidden="true" className={ROW_CHEVRON_SLOT} />
+        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -545,8 +548,8 @@ export const TopicItem = memo(function TopicItem({
           />
         ) : <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
-          // The name says read or unread by its weight; the sign at the end says the rest.
-          !isFocused && (state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : state === 'still' && 'text-app-text-secondary'),
+          // Its weight goes with the row's colour.
+          fillsRow(state) && 'font-semibold',
         )}>
           {topic.name}
         </span>}
@@ -556,7 +559,7 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : <RowSecondLine topicId={topic.id} state={state} asking={here} />}
+          : second && <RowSecondLine topicId={topic.id} state={state} asking={here} />}
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
@@ -589,7 +592,7 @@ export const TopicItem = memo(function TopicItem({
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}
         last={topic.updatedAt}
-        count={state === 'needs-you' ? asked.n : 1}
+        count={state === 'needs-you' ? asked.n : shownCount}
         onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
         time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}
       />

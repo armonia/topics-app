@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { ROW_TRAIL } from '../../lib/selectionStyles';
-import type { RowState } from '../../lib/rowState';
+import { fillsRow, type RowState } from '../../lib/rowState';
 import { RelativeTime } from '../Shared/RelativeTime';
 import { StateSign } from '../Shared/StateSign';
 
@@ -14,7 +14,7 @@ import { StateSign } from '../Shared/StateSign';
  * finished since. Alone it is the last time something happened, and says «fa»
  * so it never reads as a duration. A failure says its word instead of a time.
  */
-export function RowEnd({ state, since, last, count, label, time, word, onPress }: {
+export function RowEnd({ state, since, last, count, label, time, word, onPress, plain }: {
   state: RowState;
   /** When the state began, in ms. */
   since?: number | null;
@@ -27,18 +27,19 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress }
   time?: ReactNode;
   /** What a press on the sign does. */
   onPress?: () => void;
-  /** What a failure is called, when «error» is not it. */
+  /** A failure's own word in place of the time, where the row has no second line to say it. */
   word?: string;
+  /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
+  plain?: boolean;
 }) {
   const tr = useT();
-  return (<>
-    {state === 'needs-you' && <span aria-hidden="true" className="ask-ground" data-testid="ask-ground" />}
-    <div className={`${ROW_TRAIL} row-end text-mini tabular-nums`} data-testid="row-end" data-row-state={state}>
+  return (
+    <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
       <StateSign state={state} count={count} label={label} onPress={onPress} />
-      {state === 'error' ? <span className="row-end-word">{word ?? tr('rowState.errorWord')}</span>
-        : time ?? (state === 'still'
-          ? <RelativeTime at={last} suffix={tr('activity.updatedAgo', { label: '{label}' })} className="row-end-time" />
-          : <RelativeTime at={since || last} className="row-end-time" />)}
+      {word && state === 'error' ? <span className="row-end-word">{word}</span>
+        : <span className="row-end-time">{time ?? (state === 'still'
+          ? <RelativeTime at={last} suffix={tr('activity.updatedAgo', { label: '{label}' })} />
+          : <RelativeTime at={since || last} />)}</span>}
     </div>
-  </>);
+  );
 }

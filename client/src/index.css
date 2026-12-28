@@ -2533,36 +2533,14 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
-/* A TILE IS A THIRD OF A COLUMN. Two figures do not fit right of a centred glyph, so the glyph steps left and the
- * group stays in the middle. Where even that does not fit (a narrow column, or the split map in the corner) only what
- * asks for you is drawn: the other one is in the tile's tooltip. */
-.nav-tile-glyph { left: var(--tile-shift, 0px); }
-.nav-tile:has(.nav-tile-badge):has(.nav-tile-side) { --tile-shift: -22px; }
-.nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) { --tile-shift: 0px; }
+/* A NAV TILE IS ONE LINE: glyph, its figures, its name. Three of them do not fit their names on a line: they go back to
+ * the glyph over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
+.nav-row:has(> :nth-child(3)) .nav-tile { flex-direction: column; gap: 2px; }
 .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
-@container (width < 230px) {
-  .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) { --tile-shift: -8px; }
-  .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) .nav-tile-side { display: none; }
-}
-
-/* A TILE'S CLOSING CIRCLE sits beside the glyph, on its middle line (11px over the tile's middle while the name is
- * drawn, on it when the tile is icon-only): in the corner it read as detached (card 76c69af7). Its button keeps the
- * full finger target and stops at the tile's edge. */
-.nav-tile > .row-actions {
-  position: absolute;
-  top: calc(50% - 11px);
-  right: auto;
-  left: min(calc(50% + 7px + var(--tile-shift, 0px) + var(--tile-figure, 0px)), calc(100% - var(--row-action-box)));
-  transform: translateY(-50%);
-}
-.nav-tile > .row-actions button { align-items: center; justify-content: flex-start; padding: 0 0 0 4px; }
-@container (width < 210px) { .nav-tile > .row-actions { top: 50%; } }
-/* Under a finger the circle is always drawn: it follows the figure, and only what asks for you stays. */
-@media (hover: none) {
-  .nav-tile > .row-actions { --row-action-box: 44px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge, .nav-tile-side) { --tile-shift: -22px; --tile-figure: 22px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
-}
+@container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
+/* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
+.nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
+@media (hover: none) { .nav-tile > .row-actions { --row-action-box: 44px; } }
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
@@ -2583,7 +2561,7 @@ input[type="range"]::-webkit-slider-thumb {
  * A row pays part of it with its own transparent edge (`--row-hair`, above and below), which is still the row's
  * target, and the rest with its margin. Every rule below is that one sum. With a finger the edge pays all of it: the
  * rows stack every 44px, all of it target. */
-.project-rows { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-block: var(--row-hair) calc(var(--row-gap) - var(--row-hair)); }
+.project-rows { --row-gap: 4px; --row-base: -16px; --row-base-end: 0px; --row-hair: 2px; padding-block: var(--row-hair) calc(var(--row-gap) - var(--row-hair)); }
 .project-rows .row-card { margin-right: 0; }
 .project-rows .row-card,
 .project-rows .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
@@ -2605,10 +2583,10 @@ input[type="range"]::-webkit-slider-thumb {
  * read as another project. The 4px come off the row's own padding, so the names stay on the project name's column.
  * Two lines of text need the 32px drawn here, so the transparent edge is 1px and the margin pays the rest. */
 @media (min-width: 768px) {
-  .project-rows { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
+  .project-rows { --row-gap: 3px; --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
   .project-rows .row-card { margin-right: 4px; padding-inline: var(--row-px); }
-  .project-rows .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
-  .dark .project-rows .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
+  .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.5); }
+  .dark .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
 }
@@ -2617,75 +2595,99 @@ input[type="range"]::-webkit-slider-thumb {
 [data-fold-arrow="details"] { transition: rotate 150ms ease; }
 details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 
-/* ── A ROW'S COUNTS AND ITS END (`RowCounts`, `RowEnd`, `StateSign`) ─────────
+/* ── A ROW OF THE COLUMN: its heights, its colour, its counts and its end (`RowCounts`, `RowEnd`, `StateSign`) ──
  *
- * One axis: everything after the name is centred on the row, whether it has one
- * line of text or two. */
-.row-card { --row-letter: 7px; }
-@media (width < 768px) { .row-card { --row-letter: 7.6px; } }
+ * TWO LINES ONLY WHERE THE SECOND ONE SAYS SOMETHING (`fillsRow`: it asks, it is new, it broke); every other row is one
+ * line, so a column keeps as many rows as it had. One axis: everything after the name is centred on the row. */
+.row-card { --row-letter: 6.7px; --row-one: 32px; --row-two: 42px; --row-head: 34px; }
+@media (width < 768px), (pointer: coarse) { .row-card { --row-one: 40px; --row-two: 50px; --row-head: 40px; } }
+.row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
+.row-two { height: calc(var(--row-two) + 2 * var(--row-hair, 0px)); }
+.row-head { height: var(--row-head); }
+.row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
+.row-ask-lead { font-weight: 600; color: var(--text); }
+@media (width < 768px) {
+  .row-card { --row-letter: 8.2px; }
+  .row-card [data-row-name] { font-size: 15.5px; line-height: 20px; }
+  .row-second, .row-second > * { font-size: 13px; }
+}
 
-.row-counts {
-  display: inline-flex; flex: 0 0 auto; align-items: center; height: 20px; margin-left: -2px; padding-inline: 5px; border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 7%, transparent); color: color-mix(in srgb, var(--text) 82%, transparent); font-size: 11px; line-height: 1; font-weight: 500;
+/* THE COLOUR OF A STATE, OVER THE WHOLE ROW: amber asks, blue is new, red broke. The end of the row declares it
+ * (`data-fill`), so a chat, a project, a terminal, a page and a channel take it alike. The inks are redefined HERE, on the
+ * row: every text, glyph and count on it follows, each at 4.5:1 or more on its ground, in both themes
+ * (`rowFill.test.ts`). `--fill-chip` darkens under white and under black alike: a lighter plate took white below it. */
+.row-card:has(> .row-end[data-fill]), [data-tile-fill] {
+  --text-secondary: var(--fill-soft); --text-tertiary: var(--fill-soft); --text-muted: var(--fill-soft); --text-hover: var(--text);
+  background-color: var(--fill); color: var(--text);
 }
-.row-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; font-variant-numeric: tabular-nums; border-radius: 4px; }
+.row-card:has(> .row-end[data-fill="needs-you"]), [data-tile-fill="needs-you"] {
+  --fill: #ffa726; --fill-over: #ffb54a; --text: #1b1200; --fill-soft: #3d2a00; --fill-chip: rgb(27 18 0 / 0.13); --pill: #1b1200; --pill-ink: #ffb647;
+}
+.row-card:has(> .row-end[data-fill="unread"]), [data-tile-fill="unread"] {
+  --fill: #0864e0; --fill-over: #0759c9; --text: #fff; --fill-soft: #e4efff; --fill-chip: rgb(0 0 0 / 0.2); --pill: #fff; --pill-ink: #0a58c4;
+}
+.row-card:has(> .row-end[data-fill="error"]), [data-tile-fill="error"] {
+  --fill: #cf2a21; --fill-over: #ba241c; --text: #fff; --fill-soft: #ffefed; --fill-chip: rgb(0 0 0 / 0.2); --pill: #fff; --pill-ink: #b8241c;
+}
+@media (hover: hover) { .row-card:has(> .row-end[data-fill]):hover, [data-tile-fill]:hover { background-color: var(--fill-over); } }
+/* THE ONE IN FRONT KEEPS ITS COLOUR and takes a rim in the row's own ink; the keyboard's focus is a second one, inside it. */
+.row-card:has(> .row-end[data-fill]):is([aria-selected="true"], [data-front], [data-nest-target]) { box-shadow: inset 0 0 0 2px var(--text); }
+.row-card:has(> .row-end[data-fill]):focus-visible, .row-card:has(> .row-end[data-fill]):has(> button:focus-visible) { outline: 2px solid var(--text); outline-offset: -5px; }
+/* A brand mark keeps its colours on a plain row; on a coloured one it is ink like the rest. */
+.row-card:has(> .row-end[data-fill]) [data-row-glyph-slot] svg { color: var(--text); }
+
+.row-counts { display: inline-flex; flex: 0 0 auto; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
+.row-count {
+  display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 3px; height: 20px; padding-inline: 7px; border-radius: 10px;
+  background: var(--fill-chip, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font-variant-numeric: tabular-nums;
+}
 button.row-count { cursor: pointer; }
-button.row-count:hover { color: var(--text); }
-/* A count alone is narrower than a target: it answers on the capsule's own ends too, and under a finger over the time
- * beside it, which answers nothing. Never over the name, on the other side: the capsule starts 2px before the name's
- * box ends, and a count that reached 3 shared that edge with it to the pixel. */
-button.row-count:first-child::after { left: -2px; }
-button.row-count:last-child::after { right: -5px; }
-@media (pointer: coarse) {
-  button.row-count:last-child::after { right: -23px; }
-}
-.row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
-/* A segment that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
+button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--text) 15%, transparent)); }
+/* A pill is narrower than a target: under a finger the last one answers over the time beside it, which answers nothing.
+ * Never over the name, on the other side. */
+@media (pointer: coarse) { button.row-count:last-child::after { right: -18px; } }
+.row-count:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.row-card:has(> .row-end[data-fill]) .row-count:focus-visible { outline-color: var(--text); }
+/* A pill that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
  * until it is a yes or a no. `cqi` is the width of the row's content (`@container/row`). */
 .row-count[data-fold] {
   overflow: hidden;
   max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 6rem);
-  margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 8px);
+  margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px);
+  padding-inline: clamp(0px, calc((100cqi - var(--need)) * 1000), 7px);
 }
-/* The one count that waits for the person is the one with a colour. */
-.row-count[data-urgent] { color: var(--color-amber-900); font-weight: 600; }
-.dark .row-count[data-urgent] { color: var(--color-amber-300); }
 
-/* As wide as the commands that come over it (two at most), so they never reach the capsule. */
-.row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 3px; height: 20px; min-width: 44px; margin-left: -3px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
-/* Next to counts the end has a sign's room at rest too: one that comes or goes moves no count. */
-.row-counts ~ .row-end { min-width: 52px; }
+/* As wide as the command that comes over it, so it never reaches the pills; two commands (a turn to stop) need two. */
+.row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 6px; height: 20px; min-width: 22px; font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
+.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: 52px; }
 /* Beside a sign the time keeps one width: the signs of a column stand under one another. */
-.state-sign ~ * { min-width: 35px; text-align: right; }
-/* A chat with a number in its sign and counts beside it: in a narrow column the time leaves, or its name loses its first letters. */
+.state-sign ~ .row-end-time { min-width: 36px; text-align: right; }
+/* IN A NARROW COLUMN THE TIME LEAVES FIRST: before a pill, before a letter of the name. */
 @container row (width < 300px) {
-  .row-counts ~ .row-end:has(> .state-sign[data-count]) > .row-end-time { display: none; }
+  .row-counts ~ .row-end:has(> .state-sign) > .row-end-time,
+  .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
 }
-.row-end-word { color: var(--color-red-800); font-weight: 600; }
-.dark .row-end-word { color: var(--color-red-400); }
+/* On a phone the moving mark beside the pills is enough. */
+.row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
+.row-end-word { font-weight: 600; }
 
-.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 2px; font-size: 11px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
-.state-sign[data-state="needs-you"] { min-width: 18px; height: 18px; padding-inline: 3px; border-radius: 9px; background: var(--color-amber-500); color: #000; }
-/* Every sign takes 14 in the row, so their middles are one column; the disc is larger and spills 2 at each side. */
-.state-sign[data-state="needs-you"]:not([data-count]) { margin-inline: -2px; }
-.state-sign[data-state="needs-you"][data-count] { padding-inline: 5px; }
-.state-sign[data-state="error"] { min-width: 14px; color: var(--color-red-600); }
-.dark .state-sign[data-state="error"] { color: var(--color-red-400); }
-/* Its movement is the sign: no hue, so blue stays with what is to read and amber with what asks. */
-.state-sign[data-state="working"] { width: 14px; height: 14px; }
+/* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
+ * open project) it carries the colour. */
+.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding-inline: 6px; border-radius: 10px; font-size: 11.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.state-sign[data-state="needs-you"] { background: var(--pill, #ffa726); color: var(--pill-ink, #1b1200); }
+.state-sign[data-state="unread"] { background: var(--pill, #0864e0); color: var(--pill-ink, #fff); }
+.state-sign[data-state="error"] { background: var(--pill, #cf2a21); color: var(--pill-ink, #fff); }
+.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; }
 .state-sign[data-state="working"] > * { color: var(--text); }
-.state-sign[data-state="unread"] { min-width: 14px; height: 18px; }
-.state-sign[data-state="unread"]::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #0a84ff; }
-.state-sign[data-state="unread"][data-count] { min-width: 18px; padding-inline: 5px; border-radius: 9px; background: #0066ff; color: #fff; }
-.state-sign[data-state="unread"][data-count]::before { content: none; }
-
-/* A ROW THAT ASKS: a breath of the sign's amber over whatever ground the row has (at rest, selected, under the pointer).
- * A layer of its own, drawn by the end of the row (`RowEnd`), so every kind of row takes it with the sign. */
+@media (width < 768px) {
+  .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
+  .state-sign:not([data-state="working"]) { min-width: 23px; }
+  .row-end { font-size: 13px; }
+}
 .row-card { isolation: isolate; }
-.ask-ground { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--color-amber-500) 16%, transparent); }
-.dark .ask-ground { background: color-mix(in srgb, var(--color-amber-500) 15%, transparent); }
-.row-ask-lead { color: var(--color-amber-900); font-weight: 600; }
-.dark .row-ask-lead { color: var(--color-amber-400); }
+
+/* THE PHONE'S BAR: what scrolls under it fades into the page, on every page, instead of showing between the buttons. */
+.phone-bar::before { content: ""; position: absolute; inset: -20px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg) 26px); }
 
 /* ── THE SYSTEM NOTICE (`SystemNoticeBar`): one line as tall as a tab, one shape for every notice. The tone is in the
  * icon and in a breath of ground, never in the words. ── */
