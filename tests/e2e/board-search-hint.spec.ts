@@ -1,7 +1,7 @@
 /**
  * board-search-hint.spec.ts - what gives way in a full bar: the search's long hint, never the first project filter.
  *
- * At 1440 with «Consegna» lit and two projects there is no room for both in a wide font: the filter lost its place to a hint. The hint is a
+ * At 1440 with «Delivery» lit and two projects there is no room for both in a wide font: the filter lost its place to a hint. The hint is a
  * help and has a short form; the filter is a command with its number.
  *
  * @covers KANBAN-SEARCH-ROOM-01, KANBAN-DELIVERY-READS-01

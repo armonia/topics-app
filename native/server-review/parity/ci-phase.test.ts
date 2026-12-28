@@ -1067,6 +1067,7 @@ describe("waits for a pull request", () => {
     await play(tally, "cancelled", [create(), { op: "cancel", now: T0, wait: 0 }, { op: "cancel", now: T0, wait: 0 }, { op: "cancel", now: T0 }, sweep(merged), see(), see(9)]);
     await play(tally, "a busy chat", [create(), sweep(merged, { wake: "retry" }), see(), sweep(merged, { wake: "throw" }), sweep(merged), sweep(merged), see()]);
     await play(tally, "a chat that is gone", [create(), sweep(merged, { wake: "gone" }), see(), sweep(merged)]);
+    await play(tally, "asked again", [create(), create({ repo: "O/R", now: T0 + 60_000, expiresAt: "2026-12-21T15:00:00Z" }), create({ until: "dequeued" }), create({ expiresAt: "2026-12-21T11:00:00Z" }), see(), see(1), sweep(merged), see()]);
     await play(tally, "a chat that closed", [create(), create({ sessionKey: "chat-2" }), sweep(look(), { closed: ["chat-1"] }), see(), see(1)]);
     const r = seeded(32);
     for (let i = 0; i < 200; i++) {
