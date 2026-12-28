@@ -4,12 +4,27 @@
  * a control too near. Both are read here from the geometry of every text field on
  * screen, not from the one that happens to have the focus.
  */
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-/** One line per spoiled field: who it is, which side, who cuts or is touched. Empty = every halo has its room. */
-export async function haloFaults(page: Page, scope = "body"): Promise<{ read: number; faults: string[] }> {
-  // A panel still coming in has no geometry of its own yet. Spinners never end: they do not count.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().endTime === Infinity));
+type Room = { read: number; faults: string[] };
+
+/**
+ * One line per spoiled field: who it is, which side, who cuts or is touched. Empty =
+ * every halo has its room. Read until the place of every field stops changing: a
+ * panel still coming in has no geometry of its own yet.
+ */
+export async function haloFaults(page: Page, scope = "body"): Promise<Room> {
+  let last = await readRoom(page, scope);
+  await expect.poll(async () => {
+    const now = await readRoom(page, scope);
+    const still = now.places === last.places;
+    last = now;
+    return still;
+  }, { message: "the fields come to rest", intervals: [150, 150, 250] }).toBe(true);
+  return { read: last.read, faults: last.faults };
+}
+
+function readRoom(page: Page, scope: string): Promise<Room & { places: string }> {
   return page.evaluate((within) => {
     const HALO = 3;
     const TEXT = "textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=button], [type=submit], [type=hidden])";
@@ -17,12 +32,12 @@ export async function haloFaults(page: Page, scope = "body"): Promise<{ read: nu
     const name = (el: Element) => (el as HTMLElement).dataset?.testid ?? el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ").slice(0, 6).join(".")}`;
     const controls = [...document.querySelectorAll(`button, a[href], ${TEXT}`)].filter(seen);
     const faults: string[] = [];
-    let read = 0;
+    const places: string[] = [];
     for (const field of document.querySelectorAll(`${within} :is(${TEXT})`)) {
       if (!seen(field) || field.matches("[data-sole-field], .xterm *")) continue;
       const wearer = field.closest(".focus-box") ?? field;
       const r = wearer.getBoundingClientRect();
-      read++;
+      places.push([r.x, r.y, r.width, r.height].map(Math.round).join());
       for (let el = wearer.parentElement, from: Element = wearer; el && el !== document.documentElement; from = el, el = el.parentElement) {
         if (getComputedStyle(from).position === "fixed") break;
         const s = getComputedStyle(el);
@@ -51,6 +66,6 @@ export async function haloFaults(page: Page, scope = "body"): Promise<{ read: nu
         if (gap > -1 && gap < HALO - 0.5) faults.push(`${name(field)}: touches ${name(other)}, ${gap.toFixed(1)} px away`);
       }
     }
-    return { read, faults: [...new Set(faults)] };
+    return { read: places.length, faults: [...new Set(faults)], places: places.join(" ") };
   }, scope);
 }
