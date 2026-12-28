@@ -7,6 +7,8 @@ a browser, a file and the board. A file of a project has a row only while it is 
 
 - the tab SHALL be there once, not archived, with its unsaved text and its process;
 - asked back by "Riporta", the menu or a drag, it SHALL be in front;
+- a window that has not read the chats yet SHALL take a tab handed to it only once it
+  has: a project's chat SHALL NOT arrive there as a loose one;
 - the window that takes it SHALL save the move at once, so that a save of the window
   that gives it up does not undo it;
 - it SHALL NOT matter whether its project is mounted, closed in the column or behind

@@ -261,12 +261,20 @@ export function useWindowTabs(args: WindowTabsArgs) {
   }, [isDetached, holderOf, latest, tearOff, projectOf, canLandOn]);
 
   // ── Asked by another window, through the shell ────────────────────────────
+  // Tabs handed to this window before it has read the chats: taken for loose
+  // ones, a project's chat would lose its project and be drawn twice.
+  const early = useRef<ShowPaneDetail[]>([]);
+  useEffect(() => {
+    if (!ready) return;
+    for (const detail of early.current.splice(0)) window.dispatchEvent(new CustomEvent(SHOW_PANE_EVENT, { detail }));
+  }, [ready]);
   useEffect(() => {
     if (!isTauri) return;
     const onShow = (e: Event) => {
       const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
-      const { topicsRef, opensAsProjectPane, openTopic, showHere } = latest.current;
+      const { topicsRef, opensAsProjectPane, openTopic, showHere, ready: read } = latest.current;
       const s = usePaneStore.getState();
+      if (adopt && !read) { early.current.push({ paneId, adopt, pane }); return; }
       if (adopt) {
         const own = spaceWindowId();
         const topic = topicsRef.current[paneId];
