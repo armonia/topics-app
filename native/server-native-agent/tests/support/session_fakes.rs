@@ -508,7 +508,7 @@ impl EngineHost for Nothing {
     fn detect_user_input_request(&self, _: &str, _: &Value) -> Option<Value> {
         None
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn provider_held(&self) -> bool {

@@ -357,6 +357,7 @@ pub async fn drive(op: &str, input: Value) -> Result<Value, String> {
             Some((key, value)) => json!({ "key": key, "value": value }),
             None => Value::Null,
         }),
+        "openai.partialArgs" => Ok(json!(partial_tool_input::extract_partial_tool_args(&text("name"), &text("buf")))),
         "openai.askUser" => Ok(json!(ask_user::detect_user_input_request(&text("name"), &input["input"], &Ids))),
         "openai.handoff" => {
             let source = Scripted::from(&input["script"]);

@@ -54,7 +54,7 @@ export interface ToolSpec {
   /**
    * The API holds each argument back until its value is complete, unless the
    * tool asks for it as it is written. Set on the tools whose one long argument
-   * the row shows growing: a command (CHAT-TOOL-17).
+   * the row shows growing: a command (CHAT-TOOL-17), a file (CHAT-TOOL-19).
    */
   eager_input_streaming?: boolean;
 }
@@ -299,6 +299,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["path", "content"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "edit_file",
@@ -313,6 +314,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["path", "old", "new"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "bash",

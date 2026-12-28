@@ -269,7 +269,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // Claude Code announces its calls `running`, clock included, while the model
   // still writes them: the row says the same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
-  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
+  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command) || (detail.type === 'write' && !detail.content));
+  // A file fills its card while it is written, and stays open through the
+  // moment it waits for its turn (CHAT-TOOL-19).
+  const isFileCall = detail.type === 'write' || detail.type === 'edit';
+  const showsFile = isQueued && isFileCall && (detail.type === 'write' ? !!detail.content : !!(detail.newString || detail.oldString));
   const held = heldCommandOf(toolCall);
   const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
   // A row born during the live turn fades in where it stands; a row from the
@@ -344,7 +348,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     // the model reading the answer: opening its body would swap the one-line
     // recap for the full card, and a window that was not the one answering
     // (slower, or in the background) never got to read the choice.
-    const plan = autoOpenSchedule(isRunning && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
+    const plan = autoOpenSchedule((isRunning || showsFile) && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
     if (!plan) return;
     const t = setTimeout(() => {
       if (plan.action === 'open') {
@@ -355,7 +359,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       }
     }, plan.delayMs);
     return () => clearTimeout(t);
-  }, [isRunning, answer, autoOpen]);
+  }, [isRunning, showsFile, answer, autoOpen]);
   const effectiveOpen = bodyIsOpen({
     userToggled,
     open,
@@ -558,7 +562,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               className="inline-flex items-center gap-1 text-mini text-app-text-muted"
             >
               {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(isWriting ? 'tool.writingInput' : 'tool.queued')}
+              {tr(!isWriting ? 'tool.queued' : detail.type === 'shell' ? 'tool.writingInput' : isFileCall ? 'tool.writingFile' : 'tool.writingCall')}
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (

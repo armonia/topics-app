@@ -754,8 +754,9 @@ export interface WSProvidersSnapshotMessage {
 export type ToolCallDetail =
   | { type: 'shell'; command: string; description?: string; cwd?: string; output?: string; exitCode?: number | null; background?: boolean }
   | { type: 'read'; filePath: string; content?: string; offset?: number; limit?: number }
-  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string }
-  | { type: 'write'; filePath: string; content?: string }
+  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string; linesAbove?: number }
+  // `linesAbove`, here and on `edit`: the text is the END of one still being written, and that many lines come before it (CHAT-TOOL-19).
+  | { type: 'write'; filePath: string; content?: string; linesAbove?: number }
   | { type: 'search'; query: string; toolName?: 'search' | 'grep' | 'glob' | 'web_search' | 'tool_search'; content?: string; filePaths?: string[]; numFiles?: number; numMatches?: number; mode?: 'content' | 'files_with_matches' | 'count' }
   | { type: 'fetch'; url: string; prompt?: string; result?: string; statusCode?: number; bytes?: number }
   | { type: 'todo'; items: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }> }
