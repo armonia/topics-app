@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
+import { columnOfCard, reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { DecideWhenChoice, ReviewAsk, ReviewSections } from './ReviewSections';
 
@@ -67,6 +67,13 @@ describe('the place is read, never worked out', () => {
     expect(splitReview([old])).toEqual({ yours: [old], moving: [] });
     expect(reviewPlaceText(reviewPlaceOf(old)!, say)).toBe('[board.review.ask.approve]');
     expect(waitsOnPerson(old)).toBe(true);
+  });
+  test('a card of the CI phase that waits for the person is drawn in Review, the others stay in their column', () => {
+    const columns = [{ id: 'review', label: 'Review', base: 'review' as const }, { id: 'ci', label: 'CI', base: 'review' as const, explicitOnly: true }];
+    const ci = (place?: CardReviewPlace) => columnOfCard(columns, { ...card('c', place), stage: 'ci' })?.id;
+    expect(ci(you('question', 'Lo pubblico?'))).toBe('review');
+    expect(ci(moving('approved'))).toBe('ci');
+    expect(columnOfCard(columns, card('r', moving('queued')))?.id).toBe('review');
   });
   test('the place is of a card in review: any other keeps its own wait', () => {
     expect(reviewPlaceOf({ status: 'in_progress', reviewPlace: moving('checks') })).toBeNull();

@@ -5,6 +5,8 @@
  */
 import './i18n-board-words';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
+import { columnOfTask, type WorkflowColumn } from '../../../shared/workflow';
+import type { TaskStatus } from '../../../shared/board';
 import type { Placed } from './waitsOnPerson';
 
 export type { CardReviewPlace } from '../../../shared/review-place-field';
@@ -32,4 +34,12 @@ export function splitReview<T extends Placed>(cards: readonly T[]): { yours: T[]
   const moving: T[] = [];
   for (const card of cards) (reviewPlaceOf(card)?.section === 'moving' ? moving : yours).push(card);
   return { yours, moving };
+}
+
+/**
+ * The column a card is DRAWN in. A card of the CI phase that waits for the person is drawn in Review, under what is up
+ * to them: in a column of its own the badge counted it and the section did not. The rest of the phase stays where it is.
+ */
+export function columnOfCard(columns: readonly WorkflowColumn[], card: Placed & { status: TaskStatus; stage?: string | null }): WorkflowColumn | null {
+  return columnOfTask(columns, reviewPlaceOf(card)?.section === 'you' ? { status: card.status } : card);
 }

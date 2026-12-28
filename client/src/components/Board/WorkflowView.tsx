@@ -9,7 +9,8 @@ import '../../lib/i18n-board-words';
 import { CheckCircle2, ChevronDown, ChevronRight, GitMerge, Inbox, ListTodo, Settings2, UserRound, Bot } from 'lucide-react';
 import { useMemo } from 'react';
 import { useT } from '../../hooks/useT';
-import { columnOfTask, type BoardTask } from '../../lib/board';
+import type { BoardTask } from '../../lib/board';
+import { columnOfCard } from '../../lib/reviewPlace';
 import type { WorkflowColumn, WorkflowRules } from '../../../../shared/workflow';
 
 const STEP_KEYS = ['backlog', 'todo', 'in_progress', 'review', 'ci', 'done'] as const;
@@ -31,7 +32,7 @@ export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettin
   const counts = useMemo(() => {
     const out = new Map<string, number>();
     for (const t of tasks) {
-      const col = columnOfTask(columns, t);
+      const col = columnOfCard(columns, t);
       if (col) out.set(col.id, (out.get(col.id) ?? 0) + 1);
     }
     return out;
