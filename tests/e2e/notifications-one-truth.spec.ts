@@ -24,6 +24,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { postHook, runChatTurn, sessionKeyOf, setAwake, stubBannersAndWindow } from "./helpers/attention";
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -96,7 +97,7 @@ test.describe("one number, one seen", () => {
   test.beforeAll(() => { removeCli = installSlowTurnCli(); });
   test.afterAll(() => { removeCli?.(); removeCli = null; });
 
-  test("NOTIF-ONE: two chats, six messages: the Dock and the bell say 2; opening one from the inbox drops its unread, row, tab and number together", async ({ page, request }) => {
+  test("NOTIF-ONE: two finished chats are no number on the Dock or the bell; opening one from «Cronologia» drops its unread, row and tab together", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "NOTIF-ONE-02" });
     test.info().annotations.push({ type: "spec", description: "NOTIF-ONE-01" });
     const stamp = Date.now();
@@ -118,9 +119,10 @@ test.describe("one number, one seen", () => {
       await runChatTurn(request, few.id, "few");
       expect(await unreadOf(request, many.id), "the first chat holds several unread").toBeGreaterThan(1);
 
-      // Subjects, not messages: two.
-      await expectBoth(page, before, 2);
+      // Finished chats ask nothing: no number, and «Cronologia» lists each once.
+      await expectBoth(page, before, 0);
       await page.getByTestId("inbox-button").click();
+      await page.getByTestId("inbox-panel").getByTestId("inbox-tab-history").click();
       for (const subject of [`topic:${many.id}`, `topic:${few.id}`]) {
         await expect(page.getByTestId("inbox-panel").locator(`[data-testid="inbox-row"][data-subject="${subject}"]`)).toHaveCount(1);
       }
@@ -130,7 +132,7 @@ test.describe("one number, one seen", () => {
       // Opening it from the inbox is seeing it: everything drops together.
       await setAwake(page, true);
       await page.getByTestId("inbox-panel").locator(`[data-testid="inbox-row"][data-subject="topic:${many.id}"] [data-inbox-row]`).click();
-      await expectBoth(page, before, 1);
+      await expectBoth(page, before, 0);
       await expect.poll(() => unreadOf(request, many.id), { timeout: 10_000 }).toBe(0);
       await expect(rowBadge(page, many.name)).toHaveCount(0);
       await expect(tabBadge(page, many.id)).toHaveCount(0);
@@ -164,11 +166,13 @@ test.describe("one number, one seen", () => {
         return cli;
       }, { timeout: 10_000 }).not.toBe("");
       await postHook(request, "Stop", { session_id: cli });
-      await expectBoth(page, before, 1);
+      await expectBoth(page, before, 0);
+      await expectFinished(page, [`topic:${chat.id}`]);
 
       // Read: nothing counts, though the phase is still awaiting-user.
       await setAwake(page, true);
       await page.locator(`[data-pane-id="${chat.id}"]`).click();
+      await expectFinished(page, []);
       await expectBoth(page, before, 0);
       await expect(rowBadge(page, chat.name)).toHaveCount(0);
     } finally {

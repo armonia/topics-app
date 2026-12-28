@@ -200,3 +200,21 @@ describe('a chat waiting inside a project of a folder', () => {
     expect(subjects([nested(true)], ['project:/box'], rowsOf(waiting('question', 'Q')))).toEqual(['Q']);
   });
 });
+
+describe('a question the agent pinned', () => {
+  const asked = (...ids: string[]) => new Map(ids.map((id) => [id, { open: 1, blocking: 0 }]));
+  const queue = (items: SidebarItem[], attention: AttentionRows, ...ids: string[]) => waitingQueue(items, [], attention, asked(...ids)).map((t) => t.subject);
+
+  test('counts, after the chats that are stopped', () => {
+    expect(queue([chat('A'), chat('B'), chat('C')], rowsOf(waiting('permission', 'C')), 'A')).toEqual(['C', 'A']);
+  });
+  test('a chat both stopped and asking counts once', () => {
+    expect(queue([chat('A'), chat('B')], rowsOf(waiting('question', 'A')), 'A')).toEqual(['A']);
+  });
+  test("a child's question counts on the row of its chat", () => {
+    expect(queue([chat('A', { subAgents: [chat('kid')] })], rowsOf(), 'kid')).toEqual(['A']);
+  });
+  test('answered, it is out', () => {
+    expect(queue([chat('A')], rowsOf())).toEqual([]);
+  });
+});
