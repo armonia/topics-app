@@ -14,6 +14,7 @@ import {
   type FolderRefusal,
   type SidebarFolderTree,
 } from "../../shared/sidebar-folders";
+import { vedeProgetto, visibilitaDi, type Osservatore } from "../lib/project-visibility";
 
 export class FolderRefusedError extends Error {
   constructor(public readonly reason: FolderRefusal) {
@@ -24,6 +25,8 @@ export class FolderRefusedError extends Error {
 
 interface FolderRow { id: string; name: string; color: string | null; icon: string | null; parent_id: string | null; is_open: number; position: number }
 
+interface VisibilityRow { id: string; parent_id: string | null; org_id: string | null; owner_person_id: string | null; incognito: number }
+
 export interface FolderPatch { name?: string; color?: string | null; icon?: string | null; open?: boolean }
 
 export function loadFolderTree(db: Database): SidebarFolderTree {
@@ -33,6 +36,38 @@ export function loadFolderTree(db: Database): SidebarFolderTree {
     folders: folders.map((f) => ({ id: f.id, name: f.name, color: f.color, icon: f.icon, parentId: f.parent_id, open: f.is_open === 1, position: f.position })),
     items: items.map((i) => ({ key: i.item_key, folderId: i.folder_id, position: i.position })),
   };
+}
+
+/**
+ * The folders this viewer may not see: a folder follows the rule of a project,
+ * and a private folder hides what is inside it.
+ */
+export function hiddenFolders(db: Database, who: Osservatore): Set<string> {
+  const rows = db.query("SELECT id, parent_id, org_id, owner_person_id, incognito FROM sidebar_folders").all() as VisibilityRow[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const sees = (r: VisibilityRow) => vedeProgetto(who, visibilitaDi({ orgId: r.org_id, ownerPersonId: r.owner_person_id, incognito: r.incognito === 1 }));
+  return new Set(rows.filter((row) => {
+    const seen = new Set<string>();
+    for (let at: VisibilityRow | undefined = row; at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
+      seen.add(at.id);
+      if (!sees(at)) return true;
+    }
+    return false;
+  }).map((r) => r.id));
+}
+
+/** The visibility a folder made inside `parentId` takes: a private parent, or one above it, keeps it private. */
+function privacyFrom(db: Database, parentId: string | null): { org_id: string | null; owner_person_id: string | null } | null {
+  const read = db.prepare("SELECT parent_id, org_id, owner_person_id, incognito FROM sidebar_folders WHERE id = ?");
+  const seen = new Set<string>();
+  for (let id = parentId; id && !seen.has(id);) {
+    seen.add(id);
+    const row = read.get(id) as VisibilityRow | null;
+    if (!row) return null;
+    if (row.incognito === 1) return row;
+    id = row.parent_id;
+  }
+  return null;
 }
 
 /** Writes the structure of `next` (parents and places), and drops the rows it no longer has. */
@@ -68,7 +103,10 @@ export function moveInFolders(db: Database, ref: FolderEntryRef, folderId: strin
 /** A new folder at the end of `parentId`, holding `items` when given. Returns its id. */
 export function createFolder(
   db: Database,
-  input: { name: string; parentId: string | null; color: string | null; icon: string | null; items: string[] },
+  input: {
+    name: string; parentId: string | null; color: string | null; icon: string | null; items: string[];
+    orgId: string | null; ownerPersonId: string | null;
+  },
 ): string {
   const id = randomUUID();
   db.transaction(() => {
@@ -79,9 +117,11 @@ export function createFolder(
     // «New folder» on a filed row: the folder takes the row's place among its siblings.
     const first = input.items[0] === undefined ? null : { item: input.items[0] };
     const takesPlaceOf = first && folderOfEntry(tree, first) === input.parentId && input.parentId !== null ? first : null;
+    const hidden = privacyFrom(db, input.parentId);
+    const [orgId, ownerPersonId] = hidden ? [hidden.org_id, hidden.owner_person_id] : [input.orgId, input.ownerPersonId];
     db.run(
-      "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
-      [id, input.name, input.color, input.icon, input.parentId, now, now],
+      "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, org_id, owner_person_id, incognito, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)",
+      [id, input.name, input.color, input.icon, input.parentId, orgId, ownerPersonId, hidden ? 1 : 0, now, now],
     );
     const made = loadFolderTree(db);
     const placed = moveEntry(made, { folder: id }, input.parentId, takesPlaceOf);

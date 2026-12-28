@@ -2,10 +2,13 @@
 //! the rules of `shared/sidebar-folders.ts`: the sidebar's folders, an entity of
 //! their own with no directory on disk.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use topics_server_system_around::api::strip_ctrl;
 
+use crate::writes::{acting_person, installation_org};
 use crate::{by_column, visibility, Outcome, Reply, Request};
 
 /// Folder, subfolder, then the project: never a third folder level.
@@ -223,6 +226,44 @@ fn write_structure(db: &Connection, prev: &Tree, next: &Tree) -> rusqlite::Resul
     Ok(())
 }
 
+struct Privacy {
+    id: String,
+    parent: Option<String>,
+    org: Option<String>,
+    owner: Option<String>,
+    incognito: bool,
+}
+
+fn privacy(db: &Connection) -> rusqlite::Result<Vec<Privacy>> {
+    db.prepare("SELECT id, parent_id, org_id, owner_person_id, incognito FROM sidebar_folders")?
+        .query_map([], |r| Ok(Privacy { id: r.get(0)?, parent: r.get(1)?, org: r.get(2)?, owner: r.get(3)?, incognito: r.get::<_, i64>(4)? == 1 }))?
+        .collect()
+}
+
+/// The row of `id` and those of the folders above it.
+fn chain<'a>(rows: &'a [Privacy], id: Option<&str>) -> Vec<&'a Privacy> {
+    let mut out: Vec<&Privacy> = Vec::new();
+    let mut at = id.and_then(|id| rows.iter().find(|r| r.id == id));
+    while let Some(row) = at.filter(|row| !out.iter().any(|seen| seen.id == row.id)) {
+        out.push(row);
+        at = row.parent.as_deref().and_then(|p| rows.iter().find(|r| r.id == p));
+    }
+    out
+}
+
+/// `hiddenFolders`: a folder follows the rule of a project, and a private folder
+/// hides what is inside it.
+fn hidden_folders(db: &Connection, request: &Request) -> rusqlite::Result<HashSet<String>> {
+    let rows = privacy(db)?;
+    let viewer = visibility::viewer(db, request.device_id)?;
+    let sees = |r: &Privacy| viewer.sees(&json!({ "orgId": r.org, "ownerPersonId": r.owner, "incognito": r.incognito }));
+    Ok(rows
+        .iter()
+        .filter(|row| chain(&rows, Some(&row.id)).into_iter().any(|at| !sees(at)))
+        .map(|row| row.id.clone())
+        .collect())
+}
+
 /// A chat with no project, not archived.
 fn loose_chat(db: &Connection, id: &str) -> rusqlite::Result<bool> {
     db.prepare("SELECT 1 FROM topics WHERE id = ? AND (project_path IS NULL OR project_path = '')")?.exists([id])
@@ -239,8 +280,9 @@ fn can_be_filed(db: &Connection, key: &str) -> rusqlite::Result<bool> {
 fn shown(db: &Connection, request: &Request) -> rusqlite::Result<Value> {
     let tree = load(db)?;
     let viewer = visibility::viewer(db, request.device_id)?;
+    let hidden = hidden_folders(db, request)?;
     let mut items = Vec::new();
-    for item in &tree.items {
+    for item in tree.items.iter().filter(|i| !hidden.contains(&i.folder)) {
         let seen = match item.key.strip_prefix("project:") {
             Some(path) => by_column(db, "path", path)?.is_none_or(|p| p["archived"] != true && viewer.sees(&p)),
             None => db
@@ -254,6 +296,7 @@ fn shown(db: &Connection, request: &Request) -> rusqlite::Result<Value> {
     let folders: Vec<Value> = tree
         .folders
         .iter()
+        .filter(|f| !hidden.contains(&f.id))
         .map(|f| json!({ "id": f.id, "name": f.name, "color": f.color, "icon": f.icon, "parentId": f.parent, "open": f.open, "position": f.position }))
         .collect();
     Ok(json!({ "folders": folders, "items": items }))
@@ -350,6 +393,9 @@ fn create(db: &Connection, request: &Request, body: &Value) -> rusqlite::Result<
             _ => return refuse(400, "items must be projects or chats with no project"),
         }
     }
+    if parent.as_ref().is_some_and(|p| hidden_folders(db, request).is_ok_and(|h| h.contains(p))) {
+        return refuse(404, "Folder not found");
+    }
     let tree = load(db)?;
     if let Some(reason) = tree.refuse_parent(None, parent.as_deref()) {
         return refused(reason);
@@ -361,11 +407,18 @@ fn create(db: &Connection, request: &Request, body: &Value) -> rusqlite::Result<
         .first()
         .filter(|key| parent.is_some() && tree.items.iter().any(|i| i.key == **key && Some(&i.folder) == parent.as_ref()))
         .map(|key| Entry::Item(key.clone()));
+    // Stamped like a new project; inside a private folder it stays private.
+    let rows = privacy(db)?;
+    let private = chain(&rows, parent.as_deref()).into_iter().find(|r| r.incognito);
+    let (org, owner) = match private {
+        Some(row) => (row.org.clone(), row.owner.clone()),
+        None => (installation_org(db), acting_person(db, request.device_id)),
+    };
     db.execute_batch("SAVEPOINT folder")?;
     let write = || -> rusqlite::Result<()> {
         db.execute(
-            "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
-            params![id, name, patch.color.clone().flatten(), patch.icon.clone().flatten(), parent, now, now],
+            "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, org_id, owner_person_id, incognito, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)",
+            params![id, name, patch.color.clone().flatten(), patch.icon.clone().flatten(), parent, org, owner, private.is_some(), now, now],
         )?;
         let made = load(db)?;
         let mut next = made.moved(&Entry::Folder(id.clone()), parent.as_deref(), takes_place_of.as_ref()).map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -421,6 +474,11 @@ pub(crate) fn handle(db: &Connection, request: &Request) -> Option<rusqlite::Res
                 }
             }
             let Some(folder) = parent_of(&body, "folderId") else { return refuse(400, "folderId must be a folder id or null") };
+            let hidden = hidden_folders(db, request)?;
+            let touches_hidden = matches!(&moved, Entry::Folder(id) if hidden.contains(id)) || folder.as_ref().is_some_and(|f| hidden.contains(f));
+            if touches_hidden {
+                return refuse(404, "Folder not found");
+            }
             let tree = load(db)?;
             match tree.moved(&moved, folder.as_deref(), entry(body.get("before")).as_ref()) {
                 Ok(next) => {
@@ -433,6 +491,9 @@ pub(crate) fn handle(db: &Connection, request: &Request) -> Option<rusqlite::Res
         (method, rest) => {
             let id = rest.strip_prefix('/').filter(|id| !id.is_empty() && !id.contains('/'))?;
             let id = crate::decode(id)?;
+            if matches!(method, "PATCH" | "DELETE") && hidden_folders(db, request).is_ok_and(|h| h.contains(&id)) {
+                return Some(refuse(404, "Folder not found"));
+            }
             match method {
                 "PATCH" => with_body(&|body| update(db, request, &id, &body)),
                 "DELETE" => (|| {
@@ -489,5 +550,60 @@ mod tests {
         let flat = tree.without("a");
         assert_eq!(flat.entries(None), vec![Entry::Folder("sub".into()), Entry::Folder("b".into())]);
         assert_eq!(flat.items.len(), 1);
+    }
+
+    fn database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE devices (id TEXT, person_id TEXT, revoked_at TEXT);
+             CREATE TABLE people (id TEXT, revoked_at TEXT);
+             CREATE TABLE installation (singleton INTEGER, org_id TEXT);
+             CREATE TABLE installation_owners (person_id TEXT, is_default INTEGER);
+             CREATE TABLE orgs (id TEXT, revoked_at TEXT, created_at INTEGER);
+             CREATE TABLE org_members (org_id TEXT, person_id TEXT, revoked_at TEXT, local_blocked_at TEXT);
+             CREATE TABLE topics (id TEXT, project_path TEXT, archived INTEGER);
+             CREATE TABLE sidebar_folders (id TEXT PRIMARY KEY, name TEXT, color TEXT, icon TEXT, parent_id TEXT, is_open INTEGER DEFAULT 1,
+               position INTEGER DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT);
+             CREATE TABLE sidebar_folder_items (item_key TEXT PRIMARY KEY, folder_id TEXT, position INTEGER DEFAULT 0);
+             INSERT INTO people VALUES ('me', NULL), ('other', NULL);
+             INSERT INTO devices VALUES ('d-me','me',NULL), ('d-other','other',NULL);
+             INSERT INTO installation_owners VALUES ('me', 1), ('other', 0);
+             INSERT INTO sidebar_folders (id, name, owner_person_id) VALUES ('open', 'Open', 'me');
+             INSERT INTO sidebar_folders (id, name, owner_person_id, incognito) VALUES ('secret', 'Secret', 'me', 1);
+             INSERT INTO sidebar_folders (id, name, owner_person_id, parent_id) VALUES ('inside', 'Inside', 'me', 'secret');",
+        )
+        .unwrap();
+        db
+    }
+
+    fn call(db: &Connection, device: &str, method: &str, path: &str, body: &str) -> Reply {
+        let request = Request { method, path, query: "", body: body.as_bytes(), device_id: Some(device) };
+        handle(db, &request).unwrap().unwrap().reply
+    }
+
+    fn names(db: &Connection, device: &str) -> Vec<String> {
+        let mut names: Vec<String> = call(db, device, "GET", BASE, "").body["folders"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_private_folder_is_its_owners_only() {
+        let db = database();
+        assert_eq!(names(&db, "d-me"), ["Inside", "Open", "Secret"]);
+        assert_eq!(names(&db, "d-other"), ["Open"]);
+        for (method, path, body) in [
+            ("PATCH", "/api/sidebar-folders/secret", r#"{"name":"Mine now"}"#),
+            ("DELETE", "/api/sidebar-folders/inside", ""),
+            ("POST", "/api/sidebar-folders", r#"{"name":"New","parentId":"secret"}"#),
+            ("POST", "/api/sidebar-folders/move", r#"{"ref":{"folder":"open"},"folderId":"secret"}"#),
+        ] {
+            assert_eq!(call(&db, "d-other", method, path, body).status, 404, "{method} {path}");
+        }
+        let made = call(&db, "d-me", "POST", BASE, r#"{"name":"Born private","parentId":"secret"}"#);
+        assert_eq!(made.status, 201);
+        let id = made.body["folderId"].as_str().unwrap();
+        call(&db, "d-me", "POST", "/api/sidebar-folders/move", &format!(r#"{{"ref":{{"folder":"{id}"}},"folderId":null}}"#));
+        assert_eq!(names(&db, "d-other"), ["Open"]);
     }
 }

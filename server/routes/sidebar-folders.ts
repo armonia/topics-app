@@ -2,6 +2,9 @@
  * Routes of the sidebar folders. Every write answers with the whole tree as the
  * caller sees it, and tells the other windows that it changed.
  *
+ * A folder is seen by the rule of a project (org, owner, incognito): for anyone
+ * else it, what is inside it and its rows do not exist.
+ *
  *   GET    /api/sidebar-folders
  *   POST   /api/sidebar-folders          {name, parentId?, color?, icon?, items?}
  *   POST   /api/sidebar-folders/move     {ref: {folder}|{item}, folderId, before?}
@@ -10,7 +13,8 @@
  */
 import type { AppContext, RouteHandler } from "../types";
 import type { FolderEntryRef, SidebarFolderTree } from "../../shared/sidebar-folders";
-import { createFolder, deleteFolder, FolderRefusedError, loadFolderTree, moveInFolders, updateFolder, type FolderPatch } from "../services/sidebar-folders";
+import { createFolder, deleteFolder, FolderRefusedError, hiddenFolders, loadFolderTree, moveInFolders, updateFolder, type FolderPatch } from "../services/sidebar-folders";
+import { actingPersonId, installationOrgId } from "../lib/orgs";
 import { osservatoreDaDispositivo, vedeProgetto, visibilitaDi } from "../lib/project-visibility";
 import { stripCtrl } from "../lib/strip-ctrl";
 
@@ -23,22 +27,29 @@ const COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 export function createSidebarFoldersRouter(ctx: AppContext): RouteHandler {
   const { db, json, readJSON, matchRoute, errorResponse, projectStore, broadcastToAll } = ctx;
 
+  const viewer = (req: Request) => osservatoreDaDispositivo(db as never, ctx.requestIdentity?.(req)?.deviceId ?? null);
+
+  /** True for a folder the caller may not see: it answers like one that is not there. */
+  const hiddenFrom = (req: Request, id: unknown): boolean => typeof id === "string" && hiddenFolders(db, viewer(req)).has(id);
+
   /**
-   * The rows the caller can see: a project they may not see, an archived
+   * The folders and rows the caller can see: a hidden folder, a project they may not see, an archived
    * project, a chat that is gone, archived or moved into a project are left
    * out. Their rows stay stored, so a restore puts them back where they were.
    */
   function shownTree(req: Request): SidebarFolderTree {
     const tree = loadFolderTree(db);
-    if (tree.items.length === 0) return tree;
-    const who = osservatoreDaDispositivo(db as never, ctx.requestIdentity?.(req)?.deviceId ?? null);
+    if (tree.folders.length === 0 && tree.items.length === 0) return tree;
+    const who = viewer(req);
+    const hidden = hiddenFolders(db, who);
     const projects = new Map(projectStore.list({ archived: false }).concat(projectStore.list({ archived: true })).map((p) => [p.path, p]));
     const chats = new Set(
       (db.query("SELECT id FROM topics WHERE archived = 0 AND (project_path IS NULL OR project_path = '')").all() as { id: string }[]).map((t) => t.id),
     );
     return {
-      folders: tree.folders,
-      items: tree.items.filter(({ key }) => {
+      folders: tree.folders.filter((f) => !hidden.has(f.id)),
+      items: tree.items.filter(({ key, folderId }) => {
+        if (hidden.has(folderId)) return false;
         if (!key.startsWith("project:")) return chats.has(key);
         const project = projects.get(key.slice("project:".length));
         return !project || (!project.archived && vedeProgetto(who, visibilitaDi(project)));
@@ -112,6 +123,7 @@ export function createSidebarFoldersRouter(ctx: AppContext): RouteHandler {
       if (!Array.isArray(items) || items.length > ITEMS_MAX || !items.every((k) => typeof k === "string" && k.length <= KEY_MAX && canBeFiled(k))) {
         return errorResponse(400, "items must be projects or chats with no project");
       }
+      if (hiddenFrom(req, body.parentId)) return errorResponse(404, "Folder not found");
       try {
         const folderId = createFolder(db, {
           name: parsed.patch.name,
@@ -119,6 +131,9 @@ export function createSidebarFoldersRouter(ctx: AppContext): RouteHandler {
           color: parsed.patch.color ?? null,
           icon: parsed.patch.icon ?? null,
           items: items as string[],
+          // Stamped like a new project (`routes/projects.ts`).
+          orgId: installationOrgId(db as never),
+          ownerPersonId: actingPersonId(db as never, ctx.requestIdentity?.(req)?.deviceId ?? null),
         });
         return changed(req, { folderId }, 201);
       } catch (err) {
@@ -133,6 +148,7 @@ export function createSidebarFoldersRouter(ctx: AppContext): RouteHandler {
       if (!ref) return errorResponse(400, "ref must be {folder} or {item}");
       if ("item" in ref && !canBeFiled(ref.item)) return errorResponse(400, "only projects and chats with no project go in a folder");
       if (body.folderId != null && typeof body.folderId !== "string") return errorResponse(400, "folderId must be a folder id or null");
+      if (("folder" in ref && hiddenFrom(req, ref.folder)) || hiddenFrom(req, body.folderId)) return errorResponse(404, "Folder not found");
       try {
         moveInFolders(db, ref, body.folderId ?? null, entryRef(body.before) ?? null);
         return changed(req);
@@ -142,6 +158,7 @@ export function createSidebarFoldersRouter(ctx: AppContext): RouteHandler {
     }
 
     const params = matchRoute(pathname, "/api/sidebar-folders/:id");
+    if (params && (method === "PATCH" || method === "DELETE") && hiddenFrom(req, params.id)) return errorResponse(404, "Folder not found");
     if (params && method === "PATCH") {
       const body = await readJSON(req);
       if (!body) return errorResponse(400, "body required");

@@ -41,6 +41,11 @@ export const EMPTY_FOLDER_TREE: SidebarFolderTree = { folders: [], items: [] };
 
 export const projectItemKey = (path: string): string => `project:${path}`;
 
+/** A pinned folder's key in `sidebar-state.pinnedItems`: a shortcut to the folder. */
+export const folderPinKey = (id: string): string => `folder:${id}`;
+/** The folder a pin key names, or null for the pin of anything else. */
+export const folderIdOfPin = (key: string): string | null => (key.startsWith("folder:") ? key.slice("folder:".length) : null);
+
 export const isFolderRef = (ref: FolderEntryRef): ref is { folder: string } => "folder" in ref;
 
 const sameRef = (a: FolderEntryRef, b: FolderEntryRef): boolean =>

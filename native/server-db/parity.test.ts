@@ -255,7 +255,18 @@ const BEFORE: Record<string, (db: Database) => void> = {
     for (const [id, path, parent] of [["box", box, null], ["box-kid", "/srv/nowhere/kid", "box"]] as const) {
       db.run(`INSERT INTO projects (id, name, slug, path, parent_id, updated_at, archived${required.map((c) => `, ${c.name}`).join("")}) VALUES (?, ?, ?, ?, ?, '2020-01-02T00:00:00.000Z', 0${required.map((c) => (/INT/.test(c.type) ? ", 1" : `, '${c.name}'`)).join("")})`, [id, `n-${id}`, id, path, parent]);
     }
-    db.run("INSERT OR REPLACE INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES ('sidebar-state', ?, 2, 1, '2020-01-01')", [JSON.stringify({ pinnedItems: [`project:${box}`, "keep"] })]);
+    const win = `project:${encodeURIComponent(box)}`;
+    const ui = (key: string, value: unknown) =>
+      db.run("INSERT OR REPLACE INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES (?, ?, 2, 1, '2020-01-01')", [key, JSON.stringify(value)]);
+    ui("sidebar-state", { pinnedItems: [`project:${box}`, "keep"], pinnedLayout: [{ keys: [`project:${box}`, "keep"], widths: [0.25, 0.75] }] });
+    ui("pane-store-v2", {
+      panes: { [win]: { id: win, type: "project", title: "a \ud83d cut title" }, keep: { id: "keep" } },
+      groups: { "group:default": { id: "group:default", paneIds: ["keep"] }, "group:box": { id: "group:box", paneIds: [win] } },
+      groupOrder: ["group:default", "group:box"],
+      closedStack: [{ id: win, closedAt: 1 }, { id: "keep", closedAt: 2 }],
+      focusedPaneId: win,
+      tombstones: { older: 5 },
+    });
   },
 };
 
