@@ -2,7 +2,6 @@ import { BellRing, MessageCircleQuestion } from 'lucide-react';
 import { useTopics } from '../../contexts/TopicsContext';
 import { useT } from '../../hooks/useT';
 import { STATUS_INK } from '../../lib/statusVisual';
-import { cn } from '../../lib/utils';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { RowCountChip } from './RowCountChip';
 
@@ -31,28 +30,7 @@ interface QuestionsChipProps {
   ownId?: string;
 }
 
-/**
- * The same questions where the chip has no room, a pinned tile down to its
- * icon: the chip's glyph in the chip's ink and under its label, on a plate of
- * its own because it lies over the icon. The place comes from the caller.
- */
-export function QuestionsSign({ topicIds, ownId, className }: { topicIds: readonly string[]; ownId?: string; className: string }) {
-  const sum = sumQuestions(useQuestionsByChat(), topicIds);
-  return sum.open + sum.blocking === 0 ? null : <Sign {...sum} ownId={ownId} className={className} />;
-}
-
 type Asked = { open: number; blocking: number; chats: readonly string[]; ownId?: string };
-
-function Sign({ className, ...asked }: Asked & { className: string }) {
-  const { label } = useWords(asked);
-  const Icon = asked.blocking > 0 ? QUESTION_GLYPH.blocking : QUESTION_GLYPH.open;
-  return (
-    <span role="img" aria-label={label} data-testid="questions-sign" data-signal={asked.blocking > 0 ? 'blocking' : 'open'}
-      className={cn('h-3.5 w-3.5 items-center justify-center rounded-full bg-app-bg', asked.blocking > 0 ? STATUS_INK.wait : 'text-app-text-secondary', className)}>
-      <Icon size={11} aria-hidden="true" />
-    </span>
-  );
-}
 
 function useWords({ open, blocking, chats, ownId }: Asked): { label: string; hidden: string } {
   const tr = useT();

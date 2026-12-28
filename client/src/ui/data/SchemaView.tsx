@@ -8,7 +8,6 @@ import { KeyValue, PanelHeading, PanelSection, SectionLabel } from '../primitive
 import { Stepper } from '../primitives/Stepper';
 import { Table, type TableRowModel } from '../primitives/Table';
 import { FIELD_ICON, FIELD_TONE } from '../icons';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { Action } from '../types';
 import type { SchemaDetailModel, SchemaGroupModel, TableOverviewRow } from './model';
@@ -26,7 +25,7 @@ export function TypeList({ groups, selectedId, onSelect, phone, copy }: {
     return (
       <nav aria-label={copy.dataMore.schema.typesLabel} className="scrollbar-none flex shrink-0 gap-1.5 overflow-x-auto border-b border-app-border px-3 py-2">
         {all.map((i) => (
-          <button key={i.id} type="button" aria-current={i.id === selectedId || undefined} onClick={() => onSelect(i.id)} className={clsx('inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-prose', i.id === selectedId ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.04] text-app-text-secondary dark:bg-white/[0.06]', FOCUS_RING)}>{i.label}</button>
+          <button key={i.id} type="button" aria-current={i.id === selectedId || undefined} onClick={() => onSelect(i.id)} className={clsx('inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-prose', i.id === selectedId ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.04] text-app-text-secondary dark:bg-white/[0.06]')}>{i.label}</button>
         ))}
       </nav>
     );
@@ -46,7 +45,7 @@ export function TypeList({ groups, selectedId, onSelect, phone, copy }: {
                     type="button"
                     aria-current={on || undefined}
                     onClick={() => onSelect(i.id)}
-                    className={clsx('flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-prose leading-5 transition-colors', on ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.03] text-app-text hover:bg-black/[0.06] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]', FOCUS_RING)}
+                    className={clsx('flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-prose leading-5 transition-colors', on ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.03] text-app-text hover:bg-black/[0.06] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]')}
                   >
                     <Icon size={14} className={clsx('shrink-0', TONE_TEXT[FIELD_TONE[i.fieldKind]])} aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{i.label}</span>
@@ -82,7 +81,7 @@ function Chain({ chain, selectedId, onSelect, copy }: { chain: SchemaDetailModel
               type="button"
               aria-current={on || undefined}
               onClick={() => onSelect(n.id)}
-              className={clsx('inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-prose transition-colors', on ? 'border-primary/50 bg-primary/10 font-medium text-app-text' : 'border-app-border bg-surface text-app-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}
+              className={clsx('inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-prose transition-colors', on ? 'border-primary/50 bg-primary/10 font-medium text-app-text' : 'border-app-border bg-surface text-app-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
             >
               <Icon size={13} className={TONE_TEXT[FIELD_TONE[n.fieldKind]]} aria-hidden="true" />{n.label}
             </button>
@@ -170,7 +169,7 @@ export function TypeLinks({ detail, copy, phone, onSelectType }: {
         <PanelSection>
           {detail.links.length === 0 && <p className="text-prose text-app-text-secondary">{t.noLinks}</p>}
           {detail.links.map((l) => (
-            <button key={l.id} type="button" onClick={() => onSelectType(l.id)} className={clsx('-mx-1 flex min-h-8 w-[calc(100%+8px)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}>
+            <button key={l.id} type="button" onClick={() => onSelectType(l.id)} className={clsx('-mx-1 flex min-h-8 w-[calc(100%+8px)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}>
               <FieldChip field={{ kind: l.fieldKind, name: l.label }} />
               <span className="ml-auto text-prose text-app-text">{l.how}</span>
             </button>

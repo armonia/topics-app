@@ -29,7 +29,6 @@ import { row } from './rows';
 import { today } from './view';
 import { expiringSoon, hasLateWork, inForce, isExpired, runningVariant, type SavedView } from './model';
 import { PAGE_GUTTER } from '../../../../ui/shell/layout';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import { TONE_TEXT } from '../../../../ui/tone';
 import type { Tone } from '../../../../ui/types';
 
@@ -64,7 +63,7 @@ function Tile({ value, label, tone, onOpen }: { value: ReactNode; label: string;
   );
   // flex-col: a button centres its content by default, so the clickable cell sat lower than its neighbours.
   const cls = 'flex min-w-0 flex-col justify-start px-3 py-2.5 text-left';
-  return onOpen ? <button type="button" onClick={onOpen} className={clsx(cls, 'transition-colors hover:bg-app-hover', FOCUS_RING)}>{body}</button> : <div className={cls}>{body}</div>;
+  return onOpen ? <button type="button" onClick={onOpen} className={clsx(cls, 'transition-colors hover:bg-app-hover')}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
 export function ListPlace({ ctx }: { ctx: ScreenCtx }) {

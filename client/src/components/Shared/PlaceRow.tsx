@@ -29,7 +29,7 @@ export function PlaceRow({ icon: Icon, label, current, target, onOpen, onDragOve
       onDragOver={onDragOver}
       onDrop={onDrop}
       onContextMenu={onMenu}
-      className={`flex h-7.5 items-center gap-2 rounded-md px-2 text-left text-prose text-app-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 coarse:h-11 ${target ? 'bg-primary/15' : current ? SELECTED_SURFACE : 'hover:bg-app-hover'}`}
+      className={`flex h-7.5 items-center gap-2 rounded-md px-2 text-left text-prose text-app-text transition-colors coarse:h-11 ${target ? 'bg-primary/15' : current ? SELECTED_SURFACE : 'hover:bg-app-hover'}`}
     >
       <Icon size={15} className="shrink-0 text-app-text-secondary" aria-hidden="true" />
       <span className="min-w-0 truncate">{label}</span>

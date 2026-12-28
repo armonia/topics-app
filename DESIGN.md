@@ -141,6 +141,29 @@ icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la 
 nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
 stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
 
+**La chat al lavoro.** Fra l'ultimo messaggio e il campo ci sono solo le domande e una riga. La riga
+dice che cosa succede o che cosa serve, mai un titolo; il resto (piano, agenti, attese, file) è in un
+pannello a destra se la chat è larga almeno 1.120 punti, in un foglio dal basso se è più stretta.
+Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide con un filo. Un nome
+non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
+«+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
+
+**Il contorno di ciò che ha il fuoco.** Tre casi, uno per elemento, un colore solo (`--focus`:
+`#0066ff` in chiaro, `#4d94ff` in scuro, sempre pieno: al 60% non arrivava a 3:1).
+
+- *L'unico campo della sua superficie* (⌘K, nuova tab, ricerca dentro un menu, messaggio della chat,
+  task nuovo): nessun contorno, basta il cursore. Col contrasto forzato del sistema torna la linea.
+- *Campo in un modulo o in una barra* (anche la risposta dentro un task): una linea blu sopra il suo
+  bordo, più un alone di 3 px al 22%. Uguale con mouse e tastiera, segue il raggio, non sposta niente.
+  Scelto da Attilio il 28/12/2026 sulle foto affiancate, contro «solo linea» e «nessun segno». Chi
+  taglia l'alone ha torto: si dà aria al contenitore, non si toglie l'alone.
+- *Pulsante, riga, tab*: anello di 2 px, solo da tastiera, disegnato dentro la sua forma: così segue
+  il raggio e nessun contenitore lo taglia.
+
+La regola è scritta una volta in `client/src/index.css`; nessun componente ne disegna una sua
+(`client/src/lib/focusRule.test.ts`). Se la scatola attorno al campo è ciò che si vede come campo,
+il contorno lo porta lei (`focus-box`).
+
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 
@@ -258,6 +281,8 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 24/11 «assicurati anche di non perdere comportamenti utili delle tabbar» → senza la barra in
   alto, la riga del titolo porta il foglio della tab con Disposizione e il «+»; righe di
   terminale e browser si trascinano nella griglia come le chat.
+  Superata il 28/12 nel solo «+» («dovrebbe esserci solo nella versione con la barra sopra e non a
+  lato»): con le tab di lato nessuna riga del titolo lo ha, resta quello in cima alla colonna.
 - 24/11 «rivediamo anche completamente da 0 tutto il sistema di split, conservando tutte le
   possibilità di split ma rivedendo completamente la UI UX che era rotta» → un vocabolario su
   ogni superficie e da ogni sorgente (bordo = dividi, centro = apri qui, bordo della superficie
@@ -450,6 +475,28 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 27/12 «le tab che hanno un indicatore separato per card e browser, mentre quello kanban ne è un altro ancora.. e poi le
+  cose a destra della tab non sono ben allineate verticalmente.. inoltre ora sembrano molto schiacciate sopra i testi» →
+  una riga ha una forma sola ovunque: freccia o icona, testo, i conti in pillole tonde, fine riga; tutto ciò che segue il nome
+  sta sulla mezzeria della riga, e il nome tiene sempre le sue prime sedici lettere.
+- 27/12 «quando faccio hover sui testi scorrevoli ad esempio in tab dovrebbero scorrere insieme, non solo se su uno o
+  sull'altro» → nome e seconda riga sono un testo solo: partono insieme, alla stessa velocità, da qualunque punto della riga.
+- 27/12 «visivamente io non riesco a capire la differenza fra una tab che è ferma o ha bisogno di me» → uno stato solo per
+  riga, sempre alla fine, distinto prima dalla forma che dal colore; l'ambra vuol dire soltanto «ha bisogno di te» e la
+  seconda riga dice cosa chiede. La quota del progetto sta solo nel suo menu.
+- 28/12 «mi piaceva più prima che colorava la tab, catturava di più l'attenzione comunque.. e anche i contatori con le chip
+  stondate» → la riga si colora PER INTERO: ambra chiede, blu è da leggere, rosso è andata male, con ogni testo ad almeno
+  4,5:1. Il numero dello stato è una pillola piena, gli altri conti una pillola ciascuno con la sua icona. Un progetto
+  aperto resta grigio e tiene solo il numero colorato: il colore lo portano le sue righe. Supera il velo d'ambra e il
+  pallino blu del 27/12.
+- 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
+  ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.
+- 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
+  dx» → ciò che si apre sotto la sua riga ha la freccia per prima, a sinistra (`FoldArrow`); la freccia in giù a destra è
+  solo delle tendine. Supera, nel solo posto della freccia, la decisione del progetto con la freccia a destra del nome.
+- 27/12 «mac carico potrebbe uscire sopra il tasto utente in basso della sidebar [...] e non restare sopra nascosto, e
+  spiegare bene» → gli avvisi di sistema stanno in un posto solo (`SystemNotice`), sopra il tasto utente: uno in vista, il
+  più grave, con «+2», e un tocco dice in parole semplici cosa succede, cosa è fermo e quando riparte.
 - 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
   uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.
 - 27/12 «secondo me non è ancora al top ui ux e ben impaginata, e inoltre ha il bug dell'outline, che

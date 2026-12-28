@@ -271,11 +271,11 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The chat finishes while unfocused: blue on its tab and its row.
     await runChatTurn(request, doneChat.id, "first");
     await expect(tab(page, doneChat.id)).toHaveAttribute("data-attention-fill", "done", { timeout: 10_000 });
-    await expect(chatRow(page, doneChat.name)).toHaveAttribute("data-attention-fill", "done");
+    await expect(chatRow(page, doneChat.name)).toHaveAttribute("data-row-state", "unread");
     // Focused from inside: seen after the dwell, on both surfaces.
     await clickInside(page, doneChat.id);
     await expect(tab(page, doneChat.id)).not.toHaveAttribute("data-attention-fill", /.+/, { timeout: 10_000 });
-    await expect(chatRow(page, doneChat.name)).not.toHaveAttribute("data-attention-fill", /.+/);
+    await expect(chatRow(page, doneChat.name)).not.toHaveAttribute("data-row-state", "unread");
 
     // Still in front of the person, the chat ends a NEW turn: born seen.
     await focus.reported(topicSubject(doneChat.id), true);
@@ -286,7 +286,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
       .not.toBe(turnsBefore);
     await expectLit(frames, topicSubject(doneChat.id), false, "the focused chat's new turn lit it");
     await expect(tab(page, doneChat.id), "the focused chat's tab stays blue").not.toHaveAttribute("data-attention-fill", /.+/);
-    await expect(chatRow(page, doneChat.name), "the focused chat's row stays blue").not.toHaveAttribute("data-attention-fill", /.+/);
+    await expect(chatRow(page, doneChat.name), "the focused chat's row stays blue").not.toHaveAttribute("data-row-state", "unread");
 
     // The terminal, focused from inside, finishes a turn in front of you.
     await clickInside(page, termPane);
@@ -462,7 +462,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     await expectLit(frames, subject, true, "a seen permission stopped asking");
     await expect(mainCard, "the group card dropped the permission wait").toHaveAttribute("data-attention", "needs-you", { timeout: 10_000 });
     await expect(tab(page, focusChat.id), "the focused chat's tab dropped the amber of a pending permission").toHaveAttribute("data-attention-fill", "needs-you");
-    await expect(chatRow(page, focusChat.name), "the focused chat's row dropped the amber of a pending permission").toHaveAttribute("data-attention-fill", "needs-you");
+    await expect(chatRow(page, focusChat.name), "the focused chat's row dropped the amber of a pending permission").toHaveAttribute("data-row-state", "needs-you");
 
     // The answer switches it off.
     const panel = page.locator(`[data-testid="tool-permission-${toolCallId}"]`);

@@ -209,9 +209,10 @@ test.describe("Top bar della kanban — una sola altezza", () => {
     await openProjectBoard(page);
 
     const readings: Record<string, ControlBox[]> = {};
-    for (const [etichetta, width] of [["larga", 1440], ["stretta", 390]] as const) {
+    // On a phone the bar is two controls, the search and the button of the sheet.
+    for (const [etichetta, width, count] of [["larga", 1440, 6], ["stretta", 390, 2]] as const) {
       await page.setViewportSize({ width, height: 900 });
-      readings[etichetta] = await assertOneHeight(page, etichetta, 6);
+      readings[etichetta] = await assertOneHeight(page, etichetta, count);
     }
 
     // AND THE OTHER HALF OF THE BAR. "All projects" mode swaps the archive

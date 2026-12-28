@@ -22,12 +22,12 @@ import { installFakeCli } from "./helpers/fake-claude-cli";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
+import { WORK_LINE } from "./helpers/chat-work";
 
 /** The removal of the fake CLI the running test installed. */
 let removeCli: (() => void) | null = null;
 // allow-italian: the exact aria-label shipped in i18n-chat-it.ts.
 const STOP = 'button[aria-label="Stop streaming"], button[aria-label="Ferma la risposta"]';
-const LINE = '[data-testid="background-work-line"]';
 
 /** Puts the fake CLI in front of the test server's, its switches in `dir`. */
 function installBackgroundJobCli(dir: string): void {
@@ -73,7 +73,7 @@ test.describe("background work across a new turn", () => {
       await chatPage.sendMessage("bgkeep-start");
       await expect(page.getByText("BG-LAUNCHED").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.locator(STOP)).toHaveCount(0, { timeout: 15_000 });
-      const line = page.locator(LINE);
+      const line = page.locator(WORK_LINE);
       await expect(line).toContainText("BGKEEP-JOB", { timeout: 20_000 });
 
       // From here on the page records every moment the line is missing.
@@ -84,7 +84,7 @@ test.describe("background work across a new turn", () => {
         setInterval(() => {
           if (!document.querySelector(sel)?.textContent?.includes("BGKEEP-JOB")) w.__bgkeepGaps.push(Math.round(performance.now() - start));
         }, 50);
-      }, LINE);
+      }, WORK_LINE);
       const gaps = () => page.evaluate(() => (window as unknown as { __bgkeepGaps: number[] }).__bgkeepGaps);
 
       // A message from the composer opens a turn, as the "?" of 29/09 did.

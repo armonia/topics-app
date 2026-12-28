@@ -26,6 +26,10 @@ export interface LiveBackgroundShell {
   /** `running` finché vive; poi `done`/`error` come nel pannello Processi. */
   status: 'running' | 'done' | 'error' | null;
   exitCode?: number;
+  /** When it started, as the registry says it: what a silent process can say. */
+  startedAt?: string;
+  /** The file its command writes to, when the output goes there. */
+  follows?: string;
   /** La coda del log, senza l'intestazione del registro. Può essere vuota. */
   output: string;
   /** Righe che il ring buffer del server ha buttato prima che arrivassero qui. */
@@ -89,9 +93,9 @@ export function useBackgroundShell(shellId: string | undefined, sessionKey?: str
  * shell, found by its process id. Unknown to the registry (an old chat, a
  * restart), the card stays as it was.
  */
-export function useLaunchedProcess(processId: string | undefined): LiveBackgroundShell {
+export function useLaunchedProcess(processId: string | undefined, sessionKey?: string): LiveBackgroundShell {
   const { allScripts } = useScripts();
-  const entry = useMemo(() => pickWaitedEntry(allScripts, processId), [allScripts, processId]);
+  const entry = useMemo(() => pickWaitedEntry(allScripts, processId, sessionKey), [allScripts, processId, sessionKey]);
   return useRegistryTail(entry);
 }
 
@@ -110,8 +114,10 @@ function useRegistryTail(entry: ScriptProcessInfo | undefined, shellId?: string)
   // Cursore ASSOLUTO (righe dall'inizio), non indice nel buffer: il buffer si
   // accorcia da sotto — stessa disciplina di `ProcessLogPane`.
   const offsetRef = useRef(0);
+  const [follows, setFollows] = useState<string | undefined>(undefined);
   useEffect(() => {
     offsetRef.current = 0;
+    setFollows(undefined);
     setTail({ output: '', pending: '', truncatedLines: 0 });
   }, [processId]);
 
@@ -127,6 +133,7 @@ function useRegistryTail(entry: ScriptProcessInfo | undefined, shellId?: string)
         const data = await scriptsApi.output(processId, offsetRef.current);
         if (!active) return;
         offsetRef.current = data.offset;
+        setFollows(data.follows);
         setTail(prev => {
           const pending = data.pending ?? '';
           const dropped = data.truncatedLines ?? 0;
@@ -162,6 +169,8 @@ function useRegistryTail(entry: ScriptProcessInfo | undefined, shellId?: string)
   return {
     known: true,
     status: entry.status,
+    startedAt: entry.startedAt,
+    ...(follows ? { follows } : {}),
     ...(entry.exitCode != null ? { exitCode: entry.exitCode } : {}),
     output: clean,
     truncatedLines: tail.truncatedLines,
