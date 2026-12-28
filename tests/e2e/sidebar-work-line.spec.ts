@@ -188,7 +188,9 @@ test.describe("the column with twenty pieces of work", () => {
         const box = (e: Element) => e.getBoundingClientRect();
         const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]'); const held = el.querySelector('[data-testid="card-held"]');
         // The name's letters end 7px under its middle, tails included: the marks start below them.
-        return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held) : time).left + 0.5 || (!!held && box(held).right > time.left + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
+        // A time that does not fit whole beside the name leaves the line: then nothing can lie over it.
+        const end = time.top < row.top + row.height / 2 ? time.left : row.right;
+        return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held).left : end) + 0.5 || (!!held && box(held).right > end + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
       }));
       expect(seen).toEqual(seen.map(() => ({ height: 40, nameOverTime: false, lineOut: false })));
       await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });
@@ -197,7 +199,7 @@ test.describe("the column with twenty pieces of work", () => {
     }
   });
 
-  test("work of days keeps its figure whole beside the name", async ({ page, request }) => {
+  test("work of days says its figure whole beside the name, or leaves the row to the name", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const sidebar = await open(page, request, { working: true, minutes: { 5: 12 * 1440 + 23 * 60, 6: 28 * 60, 7: 23 * 60 + 59 } });
     for (const [i, text] of [[5, "12 g 23 h"], [6, "1 g 4 h"], [7, "23 h 59"]] as const) {
@@ -208,9 +210,12 @@ test.describe("the column with twenty pieces of work", () => {
         const ink = document.createRange(); ink.selectNodeContents(time);
         const name = el.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
         const card = el.querySelector(".row-card")!.getBoundingClientRect();
-        return { afterName: ink.getBoundingClientRect().left >= name.right, inRow: ink.getBoundingClientRect().right <= card.right };
+        const t = ink.getBoundingClientRect();
+        // The name wins (LAYOUT-47): a time it leaves no room for goes out whole, never in part.
+        const out = t.top >= card.top + card.height / 2 + 9;
+        return { whole: out || (t.left >= name.right && t.right <= card.right), nameCut: !out && el.querySelector('[data-row-name="chat"]')!.scrollWidth > name.width + 1 };
       });
-      expect(fit, text).toEqual({ afterName: true, inRow: true });
+      expect(fit, text).toEqual({ whole: true, nameCut: false });
     }
     await sidebar.screenshot({ path: `${SHOTS}/column-days.png` });
   });

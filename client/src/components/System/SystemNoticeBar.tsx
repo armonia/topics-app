@@ -3,6 +3,7 @@ import { useT } from '../../hooks/useT';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { noticeActions, useNotices } from '../../state/notices';
 import { Menu } from '../Shared/Menu';
+import { RowButton } from '@/ui/primitives/Button';
 
 const { setLine, setPanel } = noticeActions;
 
@@ -24,9 +25,8 @@ export function SystemNoticeBar({ floating = false }: { /** Over a list with no 
   const more = entries.length - 1;
   return (
     <>
-      <button
+      <RowButton
         ref={anchorRef}
-        type="button"
         {...NO_DRAG_REGION}
         data-testid="system-notice"
         data-tone={entries[0]!.tone}
@@ -39,7 +39,7 @@ export function SystemNoticeBar({ floating = false }: { /** Over a list with no 
       >
         <span ref={setLine} className="contents" />
         {more > 0 && <span data-testid="system-notice-more" title={tr('notices.more', { n: more })} className="flex-none rounded-full bg-app-text/10 px-1.5 text-mini font-semibold tabular-nums">+{more}</span>}
-      </button>
+      </RowButton>
       <Menu open={open} anchorRef={anchorRef} onClose={() => noticeActions.setOpen(false)} role="dialog" width="list" testId="system-notice-panel" ariaLabel={tr('notices.title')}>
         <div ref={setPanel} className="flex flex-col" />
       </Menu>
