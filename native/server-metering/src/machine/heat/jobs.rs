@@ -108,6 +108,39 @@ pub fn tool_name(command: &str) -> String {
     name.to_string()
 }
 
+/// Percent of one core. Below it a process is waiting: it is not timed or named, and no brake stops its job.
+pub(super) const ON_CPU_PCT: f64 = 20.0;
+
+/// Whether stopping work of this weight would give this computer anything back.
+pub(super) fn loads_this_computer(local_cpu_pct: f64) -> bool {
+    local_cpu_pct >= ON_CPU_PCT
+}
+
+/// The pids of the launches to another machine and of everything they start.
+fn launched_elsewhere(rows: &[HeatRow], launcher: &str) -> HashSet<i64> {
+    let mut elsewhere = HashSet::new();
+    for row in rows {
+        if !elsewhere.contains(&row.pid) && is_remote_launch(&row.command, launcher) {
+            elsewhere.extend(tree_of(rows, row.pid));
+        }
+    }
+    elsewhere
+}
+
+/// What a tree loads THIS computer, in percent of one core.
+fn local_cpu_pct(rows: &[HeatRow], tree: &HashSet<i64>, elsewhere: &HashSet<i64>) -> f64 {
+    rows.iter().filter(|r| tree.contains(&r.pid) && !elsewhere.contains(&r.pid)).map(|r| r.cpu_pct).sum()
+}
+
+/// The one rule of who a brake may stop, asked by the budget governor as the
+/// heat ladder asks it of its jobs: a command that loads this computer. One in
+/// `stopped` stays listed, or nobody would continue it: stopped, it weighs nothing.
+pub fn weighing_commands(commands: Vec<FreezableRun>, rows: &[HeatRow], launcher: &str, stopped: &[String]) -> Vec<FreezableRun> {
+    let elsewhere = launched_elsewhere(rows, launcher);
+    let weighs = |run: &FreezableRun| loads_this_computer(local_cpu_pct(rows, &tree_of(rows, i64::from(run.pid)), &elsewhere));
+    commands.into_iter().filter(|run| stopped.contains(&run.id) || weighs(run)).collect()
+}
+
 /// The command that routes work to another machine; `offload-guard.json` may name one more.
 const LAUNCHER: &str = "offload";
 const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
@@ -289,7 +322,7 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>, else
         name: top.name.clone(),
         project: inside.iter().find_map(|p| p.root.as_deref()).map(|r| base(r).to_string()),
         session_key: top.session_key.clone(),
-        cpu_pct: inside.iter().filter(|p| !elsewhere.contains(&p.pid)).map(|p| p.cpu_pct).sum(),
+        cpu_pct: local_cpu_pct(input.rows, tree, elsewhere),
         hobby,
         run,
     })
@@ -302,12 +335,7 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>, else
 pub fn heat_targets(mut input: TargetsInput<'_>, stoppable: &mut dyn FnMut(i64) -> bool) -> Vec<PausableJob> {
     let mut out = Vec::new();
     let mut covered = HashSet::new();
-    let mut elsewhere = HashSet::new();
-    for row in input.rows {
-        if !elsewhere.contains(&row.pid) && is_remote_launch(&row.command, input.launcher) {
-            elsewhere.extend(tree_of(input.rows, row.pid));
-        }
-    }
+    let elsewhere = launched_elsewhere(input.rows, input.launcher);
     for run in std::mem::take(&mut input.commands) {
         let tree = tree_of(input.rows, i64::from(run.pid));
         out.extend(job_of(&input, run, &tree, &elsewhere));

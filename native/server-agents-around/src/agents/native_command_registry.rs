@@ -13,7 +13,7 @@ pub struct NativeCommandEntry {
     /// Stops the command's own deadline while it is frozen.
     pub on_freeze: Arc<dyn Fn() + Send + Sync>,
     /// Re-arms the deadline with the time that was left, and tells the agent.
-    pub on_thaw: Arc<dyn Fn(f64) + Send + Sync>,
+    pub on_thaw: Arc<dyn Fn(f64, &'static str) + Send + Sync>,
 }
 
 /// Keyed by pid, listed in registration order.

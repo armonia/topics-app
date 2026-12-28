@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use topics_server_core::js::now_ms;
 use topics_server_metering::api::Fleet;
-use topics_server_metering::machine::detached_lineage::read_env_origin;
+use topics_server_metering::machine::detached_lineage::{read_env_origin, read_env_session_key};
 use topics_server_system_around::processes::orphan_thaw::{read_orphan_table, sweep_orphans, OrphanRow, OrphanWorld};
 
 use super::freezer::SwapLedger;
+use crate::wire::metering::heat::see_personal_shells;
 use crate::App;
 
 const EVERY: Duration = Duration::from_secs(3 * 60);
@@ -22,6 +23,9 @@ struct World {
     app: Arc<App>,
     /// Pids the fleet saw under a chat before they were detached from it.
     detached: HashSet<i64>,
+    /// The person's own shells, and the pids the fleet saw under one of them.
+    shells: HashSet<String>,
+    detached_from_shells: HashSet<i64>,
 }
 
 impl OrphanWorld for World {
@@ -31,6 +35,10 @@ impl OrphanWorld for World {
 
     fn origin_of(&self, pid: i64) -> Option<&'static str> {
         read_env_origin(pid).or_else(|| self.detached.contains(&pid).then_some("agent"))
+    }
+
+    fn personal(&self, pid: i64) -> bool {
+        self.detached_from_shells.contains(&pid) || read_env_session_key(pid).is_some_and(|key| self.shells.contains(&key))
     }
 
     fn held(&self) -> HashSet<i64> {
@@ -53,8 +61,12 @@ impl OrphanWorld for World {
 }
 
 fn round(app: &Arc<App>) {
-    let detached = app.services.find::<Fleet>().map(|fleet| fleet.detached_pids()).unwrap_or_default().into_values().flatten().collect();
-    sweep_orphans(&World { app: app.clone(), detached }, Duration::from_secs(30), Duration::from_secs(5));
+    let by_session = app.services.find::<Fleet>().map(|fleet| fleet.detached_pids()).unwrap_or_default();
+    let shells = see_personal_shells(app);
+    let detached_from_shells = by_session.iter().filter(|(key, _)| shells.contains(*key)).flat_map(|(_, pids)| pids.iter().copied()).collect();
+    let detached = by_session.into_values().flatten().collect();
+    let world = World { app: app.clone(), detached, shells, detached_from_shells };
+    sweep_orphans(&world, Duration::from_secs(30), Duration::from_secs(5));
 }
 
 async fn run(weak: Weak<App>) {

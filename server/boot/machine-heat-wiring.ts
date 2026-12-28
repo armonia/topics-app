@@ -56,12 +56,17 @@ export function heatHistoryFile(path: string): DurationStore {
 }
 
 /** The command this user routes work elsewhere with; empty when none is set. */
-function offloadCommand(): string {
+export function offloadCommand(): string {
   try {
     return parseOffloadGuardConfig(JSON.parse(readFileSync(join(topicsHome(), "offload-guard.json"), "utf8"))).offloadCommand;
   } catch {
     return "";
   }
+}
+
+/** The fleet's table as the brakes weigh it: each process with its CPU since the previous reading. */
+export function heatRows(table: NonNullable<ReturnType<typeof lastFleetTable>>): HeatRow[] {
+  return table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, command: r.command, cpuPct: table.instantCpu?.(r) ?? 0 }));
 }
 
 /** Session key → every pid Topics knows it owns. */
@@ -79,6 +84,14 @@ function sessionPids(): Map<string, number[]> {
   return out;
 }
 
+/** The shells of the person, remembered for as long as the server runs. */
+export function machinePersonalShells(): () => ReadonlySet<string> {
+  return createPersonalShells(() => ({
+    terminals: listTerminalOwners(),
+    agents: getAgentPtyCliPids().map((p) => p.sessionId),
+  }));
+}
+
 export function wireMachineHeat(deps: {
   broadcast: (frame: OutboundMessage) => void;
   memoryPressure: () => boolean;
@@ -88,6 +101,8 @@ export function wireMachineHeat(deps: {
   commands: () => Promise<FreezableRun[]>;
   pause: (run: FreezableRun) => Promise<void>;
   resume: (run: FreezableRun) => Promise<void>;
+  /** The person's own shells, shared with the round for stopped orphans. */
+  personalShells: () => ReadonlySet<string>;
   /** The freezer's screen for a tree that is not one of its commands. */
   stoppable: (pid: number) => Promise<boolean>;
   /** Where a slowed process is written down, so a restart gives it back its speed. */
@@ -102,17 +117,13 @@ export function wireMachineHeat(deps: {
     return Array.isArray(raw?.pauseFirst) ? raw.pauseFirst.filter((p): p is string => typeof p === "string") : [];
   };
 
-  const personalShells = createPersonalShells(() => ({
-    terminals: listTerminalOwners(),
-    agents: getAgentPtyCliPids().map((p) => p.sessionId),
-  }));
+  const { personalShells } = deps;
   let rows: HeatRow[] = [];
   let processes: HeatProcess[] = [];
   function readProcesses(): HeatProcess[] {
     const table = lastFleetTable();
     if (!table) return [];
-    const cpuOf = table.instantCpu;
-    rows = table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, command: r.command, cpuPct: cpuOf?.(r) ?? 0 }));
+    rows = heatRows(table);
     processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), roots: [...roots(), ...hobbyRoots()] });
     return processes;
   }

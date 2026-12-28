@@ -14,6 +14,8 @@
  * `click({timeout: 5000})` in flight across a 10 s freeze fails on resume).
  */
 
+import type { FreezeBrake } from "../../shared/swap-freeze";
+
 export interface NativeCommandEntry {
   /** The session whose turn is running this command. */
   sessionKey: string;
@@ -24,7 +26,7 @@ export interface NativeCommandEntry {
   /** Stops the command's own deadline while it is frozen. */
   onFreeze: () => void;
   /** Re-arms the deadline with the time that was left, and tells the agent. */
-  onThaw: (frozenMs: number) => void;
+  onThaw: (frozenMs: number, brake?: FreezeBrake) => void;
 }
 
 const entries = new Map<number, NativeCommandEntry>();

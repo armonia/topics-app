@@ -84,3 +84,18 @@ export const SWAP_EPISODE_CALM_MS = 5 * 60_000;
 
 /** Why a tree was continued. The log line and the notification carry it. */
 export type ThawReason = "room" | "no effect" | "max" | "owner gone" | "shutdown" | "boot";
+
+/** Which brake stopped a process tree: the CPU budget, the heat ladder, or the memory freezer. */
+export type FreezeBrake = "cpu" | "heat" | "memory";
+
+const BRAKE_NAME: Record<FreezeBrake, string> = {
+  cpu: "freno del processore", // allow-italian: text the model reads
+  heat: "freno del calore", // allow-italian: text the model reads
+  memory: "freno della memoria", // allow-italian: text the model reads
+};
+
+/** The line a native command's own output gets when it is continued. A caller that does not say which brake leaves it out. */
+export function thawedCommandLine(frozenMs: number, brake?: FreezeBrake): string {
+  const which = brake ? ` (${BRAKE_NAME[brake]})` : "";
+  return `\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato${which}, poi e' ripreso]`; // allow-italian: text the model reads
+}

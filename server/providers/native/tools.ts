@@ -26,6 +26,7 @@ import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
+import { thawedCommandLine } from "../../../shared/swap-freeze";
 import { lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
@@ -583,8 +584,8 @@ async function runCommand(
           timer = undefined;
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
         },
-        onThaw: (frozenMs) => {
-          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
+        onThaw: (frozenMs, brake) => {
+          collected.append(thawedCommandLine(frozenMs, brake));
           arm(leftMs);
         },
       })

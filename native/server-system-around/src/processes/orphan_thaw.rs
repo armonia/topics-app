@@ -1,7 +1,8 @@
 //! `server/services/orphan-thaw.ts`: a process that is stopped, whose parent is
 //! dead and that Topics started is continued; thirty seconds later a disposable
 //! one (a test browser, a check) still there is closed. A process Topics did not
-//! start is never touched.
+//! start is never touched, and what belongs to the person's own shell is woken
+//! and never closed.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -86,6 +87,8 @@ pub trait OrphanWorld {
     fn table(&self) -> Option<Vec<OrphanRow>>;
     /// `"check"` or `"agent"`; `None` when nothing says Topics started it.
     fn origin_of(&self, pid: i64) -> Option<&'static str>;
+    /// Whether it was started from the person's own shell.
+    fn personal(&self, pid: i64) -> bool;
     /// Pids and process groups a live freeze holds stopped on purpose.
     fn held(&self) -> HashSet<i64>;
     fn signal(&self, pid: i64, signal: OrphanSignal) {
@@ -155,7 +158,7 @@ pub fn sweep_orphans(world: &dyn OrphanWorld, settle: Duration, grace: Duration)
         let shown: String = root.command.chars().take(120).collect();
         world.log(&format!("[orphan-thaw] continued {}, stopped with a dead parent: {shown}", root.pid));
         // Closing asks for more than waking: the root itself must be ours.
-        if let Some(origin) = root_origin {
+        if let Some(origin) = root_origin.filter(|_| !tree.iter().any(|r| world.personal(r.pid))) {
             if origin == "check" || tree.iter().any(|r| is_disposable(&r.command)) {
                 disposable.push(root.clone());
             }
@@ -195,6 +198,7 @@ mod tests {
         rows: Vec<OrphanRow>,
         sent: RefCell<Vec<(i64, OrphanSignal)>>,
         held: HashSet<i64>,
+        personal: HashSet<i64>,
     }
 
     impl OrphanWorld for Fake {
@@ -210,6 +214,9 @@ mod tests {
         }
         fn held(&self) -> HashSet<i64> {
             self.held.clone()
+        }
+        fn personal(&self, pid: i64) -> bool {
+            self.personal.contains(&pid)
         }
         fn signal(&self, pid: i64, signal: OrphanSignal) {
             self.sent.borrow_mut().push((pid, signal));
@@ -227,7 +234,7 @@ mod tests {
                       20     1    20 T    Mon Jan  5 10:00:00 2026 /bin/sh -c bun test\n\
                       30     1    30 T    Mon Jan  5 10:00:00 2026 /x/ms-playwright/chrome\n\
                       40    50    40 T    Mon Jan  5 10:00:00 2026 sleep 1\n";
-        Fake { rows: parse_orphan_rows(text), sent: RefCell::default(), held: held.iter().copied().collect() }
+        Fake { rows: parse_orphan_rows(text), sent: RefCell::default(), held: held.iter().copied().collect(), personal: HashSet::new() }
     }
 
     #[test]
@@ -238,6 +245,13 @@ mod tests {
         assert!(sent.contains(&(-10, OrphanSignal::Continue)) && sent.contains(&(11, OrphanSignal::Continue)));
         assert!(sent.contains(&(-20, OrphanSignal::Terminate)) && !sent.contains(&(10, OrphanSignal::Terminate)));
         assert!(sent.iter().all(|(pid, _)| ![30, 40].contains(&pid.abs())), "{sent:?}");
+    }
+
+    #[test]
+    fn what_a_person_started_from_their_shell_is_woken_and_never_closed() {
+        let world = Fake { personal: HashSet::from([20]), ..fake(&[]) };
+        assert_eq!(sweep_orphans(&world, Duration::ZERO, Duration::ZERO), OrphanSweep { woken: vec![10, 20], closed: vec![] });
+        assert!(world.sent.borrow().iter().all(|(_, signal)| *signal == OrphanSignal::Continue));
     }
 
     #[test]
@@ -259,6 +273,9 @@ mod tests {
         fn origin_of(&self, pid: i64) -> Option<&'static str> {
             let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
             env.split(|b| *b == 0).any(|e| e.starts_with(b"TOPICS_SESSION_KEY=")).then_some("agent")
+        }
+        fn personal(&self, _pid: i64) -> bool {
+            false
         }
         fn held(&self) -> HashSet<i64> {
             HashSet::new()

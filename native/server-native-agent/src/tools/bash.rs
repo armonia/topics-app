@@ -149,9 +149,19 @@ async fn pump(mut pipe: impl tokio::io::AsyncRead + Unpin, tx: mpsc::UnboundedSe
     }
 }
 
+/// Which brake stopped the command, as the line the model reads names it.
+fn brake_note(brake: &str) -> &'static str {
+    match brake {
+        "cpu" => " (freno del processore)", // allow-italian: text the model reads
+        "heat" => " (freno del calore)", // allow-italian: text the model reads
+        "memory" => " (freno della memoria)", // allow-italian: text the model reads
+        _ => "",
+    }
+}
+
 enum Freeze {
     Freeze,
-    Thaw(u64),
+    Thaw(u64, &'static str),
 }
 
 async fn sleep_until(at: Option<Instant>) {
@@ -242,8 +252,8 @@ pub(super) async fn run_command(
             on_freeze: Box::new(move || {
                 let _ = freeze_tx.send(Freeze::Freeze);
             }),
-            on_thaw: Box::new(move |frozen_ms| {
-                let _ = thaw_tx.send(Freeze::Thaw(frozen_ms));
+            on_thaw: Box::new(move |frozen_ms, brake| {
+                let _ = thaw_tx.send(Freeze::Thaw(frozen_ms, brake));
             }),
         })
     });
@@ -313,9 +323,10 @@ pub(super) async fn run_command(
                         left = at.saturating_duration_since(Instant::now());
                     }
                 }
-                Freeze::Thaw(frozen_ms) => {
+                Freeze::Thaw(frozen_ms, brake) => {
                     let seconds = (frozen_ms as f64 / 1000.0).round();
-                    collected.append(&format!("\n[fermo {seconds} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]")); // allow-italian: text the model reads
+                    let brake = brake_note(brake);
+                    collected.append(&format!("\n[fermo {seconds} s: Topics lo ha congelato{brake}, poi e' ripreso]")); // allow-italian: text the model reads
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }

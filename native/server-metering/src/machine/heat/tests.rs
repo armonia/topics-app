@@ -2,8 +2,11 @@
 //! @covers TURN-CEILING-05, TURN-CEILING-06
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 
 use super::*;
+use crate::machine::governor::{BudgetGovernor, FreezableRun, Signal};
+use crate::machine::ports::GovernorHost;
 
 const HOT: HeatSample = HeatSample { cpu_pct: Some(97.0), gpu_pct: None, thermal: None, load_per_core: Some(1.2), memory_pressure: false };
 const COOL: HeatSample =
@@ -530,4 +533,77 @@ fn the_signal_names_the_cause_and_the_time_it_knows() {
 fn a_mute_macos_tool_is_not_zero() {
     assert_eq!(parse_gpu_percent(r#""PerformanceStatistics" = {"Device Utilization %"=43,"Renderer Utilization %"=12}"#), Some(43.0));
     assert_eq!((parse_gpu_percent(""), parse_thermal_state("2\n"), parse_thermal_state(""), parse_thermal_state("4")), (None, Some(2.0), None, None));
+}
+
+/// Over budget or not, with the commands screened by the rule both brakes share.
+#[derive(Default)]
+struct Spender {
+    over: std::sync::atomic::AtomicBool,
+    at: std::sync::atomic::AtomicU64,
+    rows: Mutex<Vec<HeatRow>>,
+    /// What is stopped now, and every signal sent.
+    stopped: Mutex<Vec<String>>,
+    sent: Mutex<Vec<(i32, Signal)>>,
+}
+
+impl GovernorHost for Spender {
+    fn read(&self) -> Option<(f64, f64, Option<f64>)> {
+        let at = self.at.fetch_add(1, Ordering::SeqCst) as f64 * 60_000.0;
+        Some((if self.over.load(Ordering::SeqCst) { 0.9 } else { 0.1 }, 0.5, Some(at)))
+    }
+    fn signal_tree(&self, pid: i32, signal: Signal) -> Result<(), String> {
+        let mut stopped = lock(&self.stopped);
+        stopped.retain(|id| *id != format!("cmd:{pid}"));
+        if signal == Signal::Stop {
+            stopped.push(format!("cmd:{pid}"));
+        }
+        lock(&self.sent).push((pid, signal));
+        Ok(())
+    }
+    fn log(&self, _message: &str) {}
+    fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
+        let rows = lock(&self.rows).clone();
+        // The heavy one is the older: the newest is what the plan stops first.
+        let commands = rows.iter().map(|r| FreezableRun { id: format!("cmd:{}", r.pid), pid: r.pid as i32, started_at: r.pid as f64, ..Default::default() });
+        Some(Ok(weighing_commands(commands.collect(), &rows, "", &lock(&self.stopped).clone())))
+    }
+}
+
+fn spending(rows: Vec<HeatRow>) -> (Arc<Spender>, BudgetGovernor) {
+    let host = Arc::new(Spender { over: true.into(), rows: Mutex::new(rows), ..Default::default() });
+    (host.clone(), BudgetGovernor::new(host))
+}
+
+#[test]
+fn over_budget_the_command_that_weighs_is_stopped_and_not_the_wait_started_after_it() {
+    let (host, governor) = spending(vec![row(10, 1, "swift build", 160.0), row(20, 1, "sleep 600", 0.0), row(30, 1, "offload -- make", 80.0)]);
+    for _ in 0..8 {
+        governor.sample_once();
+    }
+    assert_eq!(*lock(&host.sent), [(10, Signal::Stop)]);
+}
+
+#[test]
+fn over_budget_with_only_light_commands_nothing_is_stopped() {
+    let (host, governor) = spending(vec![row(10, 1, "tail -2 log", 0.0), row(20, 1, "sleep 600", 0.0), row(30, 1, "ssh pc make", 3.0)]);
+    for _ in 0..8 {
+        governor.sample_once();
+    }
+    assert!(lock(&host.sent).is_empty());
+}
+
+#[test]
+fn a_stopped_command_weighs_nothing_and_is_still_continued() {
+    let (host, governor) = spending(vec![row(10, 1, "swift build", 160.0)]);
+    for _ in 0..4 {
+        governor.sample_once();
+    }
+    lock(&host.rows)[0].cpu_pct = 0.0;
+    governor.sample_once();
+    assert_eq!(governor.frozen_ids(), ["cmd:10"]);
+    host.over.store(false, Ordering::SeqCst);
+    for _ in 0..3 {
+        governor.sample_once();
+    }
+    assert_eq!(*lock(&host.sent), [(10, Signal::Stop), (10, Signal::Continue)]);
 }
