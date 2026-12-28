@@ -17,7 +17,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     asked.push(String(input instanceof Request ? input.url : input));
-    return new Response('{"projects":[]}', { headers: { 'content-type': 'application/json' } });
+    return new Response('{"projects":[],"scripts":[]}', { headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 });
 afterEach(() => {
