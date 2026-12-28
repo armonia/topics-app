@@ -608,7 +608,7 @@ function LogSection({ open, onAsked }: { open: boolean; onAsked: () => void }) {
             </button>
           </div>
           {/* A line is read whole: the project and branch at its end are what it says. */}
-          <div role="log" aria-label={tr('processes.log.source')} tabIndex={0} className="max-h-51.5 overflow-auto bg-app-inset px-2.5 pb-2 pt-1.5 font-mono text-mini leading-[1.7] tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-primary/50 @max-3xl:max-h-none" data-testid="machine-log-lines">
+          <div role="log" aria-label={tr('processes.log.source')} tabIndex={0} className="max-h-51.5 overflow-auto bg-app-inset px-2.5 pb-2 pt-1.5 font-mono text-mini leading-[1.7] tabular-nums @max-3xl:max-h-none" data-testid="machine-log-lines">
             {shown.length === 0 && <div className={FAINT}>{tr('processes.log.empty')}</div>}
             {shown.map((l, i) => (
               <div key={`${l.ts}-${i}`} className="whitespace-pre-wrap break-all text-app-text-secondary" data-tone={l.tone} data-testid="machine-log-line">

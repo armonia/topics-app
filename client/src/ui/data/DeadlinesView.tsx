@@ -9,7 +9,6 @@ import { EmptyState } from '../primitives/EmptyState';
 import { Checkbox, Select, TextField } from '../primitives/Field';
 import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
 import { Table, type TableRowModel } from '../primitives/Table';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { CalendarItemModel, DeadlineDetailModel, DeadlineRowModel } from './model';
 import { MonthCalendar } from './MonthCalendar';
@@ -81,7 +80,7 @@ export function DeadlinesView({
           aria-pressed={r.id === activeId}
           onClick={(e) => { e.stopPropagation(); onPeekRow(r.id); }}
           onKeyDown={(e) => e.stopPropagation()}
-          className={clsx('inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors', r.id === activeId ? 'bg-black/[0.07] text-app-text dark:bg-white/[0.12]' : 'text-app-text-tertiary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}
+          className={clsx('inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors', r.id === activeId ? 'bg-black/[0.07] text-app-text dark:bg-white/[0.12]' : 'text-app-text-tertiary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}
         >
           <PanelRight size={14} aria-hidden="true" />
         </button>
@@ -137,7 +136,7 @@ export function DeadlinesView({
                 <ul className="space-y-1">
                   {rows.map((r) => (
                     <li key={r.id}>
-                      <button type="button" onClick={() => onOpenRow(r.id)} className={clsx('flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-prose transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}>
+                      <button type="button" onClick={() => onOpenRow(r.id)} className={clsx('flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-prose transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}>
                         <Chip tone={r.statusTone}>{r.statusText}</Chip>
                         <span className="min-w-0 flex-1 truncate text-app-text">{r.label}</span>
                         <span className="shrink-0 text-compact text-app-text-tertiary">{r.officeLabel}</span>

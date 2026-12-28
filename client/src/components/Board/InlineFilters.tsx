@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, toolbarGlyphClass, type BoardFilters } from './constants';
+import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, toolbarGlyphClass, type BoardFilters } from './constants';
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
@@ -33,10 +33,8 @@ export function FilterReset({ filters, onFiltersChange, named = false }: Pick<Fi
       title={tr('board.filter.reset')}
       data-testid="filter-reset"
       // `h-6 w-6` and not `p-0.5`: a 12px icon with 2px of padding is a
-      // 16px target, the smallest on the row. Same inset ring as the
-      // shells: being the smallest target, it is also the one the global
-      // offset outline overflows worst.
-      className={`${named ? toolbarGlyphClass(true) : `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded`} ${filterFocusRingClass} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
+      // 16px target, the smallest on the row.
+      className={`${named ? toolbarGlyphClass(true) : `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded`} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
     >
       <X className="h-3 w-3" />{named && tr('board.filter.reset')}
     </button>

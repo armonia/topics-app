@@ -26,7 +26,6 @@ import { Dialog } from '../../../../ui/primitives/Dialog';
 import { EmptyState } from '../../../../ui/primitives/EmptyState';
 import { TextArea } from '../../../../ui/primitives/Field';
 import { BackButton } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import { SubNav } from '../../../../ui/shell/SubNav';
 import { formatDay } from '../../../../ui/fixtures/org/clock';
 import { knowledgeDocById, world } from '../../world';
@@ -311,7 +310,7 @@ export function DocScreen({ ctx, docId, partId, page = 'text' }: { ctx: ScreenCt
         </span>
         <span className="flex flex-wrap gap-1.5">
           {proc.flows.map((f) => (
-            <button key={f} type="button" onClick={() => ctx.go(SP.flow(f))} className={clsx('rounded', FOCUS_RING)}>
+            <button key={f} type="button" onClick={() => ctx.go(SP.flow(f))} className={clsx('rounded')}>
               <Chip tone="blue">{opsFlowById(f)?.name ?? f}</Chip>
             </button>
           ))}
@@ -324,7 +323,7 @@ export function DocScreen({ ctx, docId, partId, page = 'text' }: { ctx: ScreenCt
       {procBanner}
       <div className="mb-4 flex flex-wrap gap-1.5" aria-label={d.parts}>
         {doc.parts.map((p) => (
-          <button key={p.id} type="button" aria-current={p.id === focusId || undefined} onClick={() => focusPart(p.id)} className={clsx('rounded', FOCUS_RING)}>
+          <button key={p.id} type="button" aria-current={p.id === focusId || undefined} onClick={() => focusPart(p.id)} className={clsx('rounded')}>
             <Chip tone={p.id === focusId ? 'blue' : 'neutral'} strong={p.id === focusId}>{p.short}</Chip>
           </button>
         ))}

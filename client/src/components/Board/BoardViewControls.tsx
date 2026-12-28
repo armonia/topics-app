@@ -111,7 +111,7 @@ export function DensitySlider({ value, onChange }: { value: BoardDensity; onChan
       onPointerUp={() => { dragAt.current = null; }}
       onPointerCancel={() => { dragAt.current = null; }}
       // `touch-none`: a finger moving on the knob drags it instead of scrolling the toolbar.
-      className={`mx-0.5 flex ${TOOLBAR_CONTROL_H} shrink-0 cursor-pointer touch-none select-none items-center gap-1 rounded px-1 text-app-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11`}
+      className={`mx-0.5 flex ${TOOLBAR_CONTROL_H} shrink-0 cursor-pointer touch-none select-none items-center gap-1 rounded px-1 text-app-text-secondary coarse:min-h-11`}
     >
       <span aria-hidden="true" title={tr('board.density.less')} className="grid place-items-center hover:text-app-text"><Equal className="h-3.5 w-3.5" /></span>
       <span ref={track} className="relative flex h-4 w-10 items-center">

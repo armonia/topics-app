@@ -1108,17 +1108,37 @@ html:not(.dark) [data-update-kind] .text-primary {
   color: var(--primary-ink-chrome);
 }
 
-/* Global focus styles for keyboard navigation */
-@layer base {
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible,
-  [role="button"]:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-  }
+/* WHAT HAS THE FOCUS: ONE RULE, THREE CASES (DESIGN.md, `lib/focusRule.test.ts`).
+   Unlayered on purpose, so no utility can draw a form of its own beside it.
+   1. The only field of its surface (`data-sole-field`: the command field, the
+      new tab, the chat's, the new task's): nothing around it.
+   2. Any other field: a blue line exactly over its border, plus a soft halo of 3 px.
+      With the mouse as with the keyboard. When the box around the field is what
+      a person sees as the field, the box wears it (`focus-box`).
+   3. A button, a row, a tab: a ring inside its own shape, from the keyboard only,
+      so no container cuts it. */
+:root { --focus: #0066ff; }
+.dark { --focus: #4d94ff; }
+:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus { outline: none; }
+:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus:not([data-sole-field], .focus-box *, .xterm *),
+.focus-box:has(:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  /* The halo lies outside: a container that clips gives it 3 px of room, and never takes it off. */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent), var(--tw-shadow, 0 0 #0000);
+}
+:is(button, a, summary, [role='button'], [role='tab'], [tabindex='0']:not(.outline-none, input, textarea, select), input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'])):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* No room inside: words of a link, a box of 14 px, the thumb of a slider. */
+:is(a, input):focus-visible:not(.block, .flex, .inline-flex, .grid) { outline-offset: 1px; }
+/* On a filled button the blue would vanish into the fill: its own ink instead. */
+:is(.bg-primary, .bg-emerald-700, .bg-violet-600):focus-visible { outline-color: currentColor; }
+@utility focus-mark { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+  /* `:root` so that it wins over the rule above that takes every outline off. */
+  :root [data-sole-field]:focus { outline: 1px solid; outline-offset: -1px; }
 }
 
 /* Prevent pull-to-refresh on mobile (we handle it ourselves) */

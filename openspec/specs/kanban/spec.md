@@ -3155,18 +3155,16 @@ l'elevazione.
 
 ### Requirement: KANBAN-68 — Il fuoco su un filtro resta DENTRO il filtro
 
-L'app ha una sola regola di fuoco (`index.css`, `@layer base`): `outline: 2px
-solid var(--primary)` con `outline-offset: 2px`. Su un controllo alto 24px
-quell'anello viene disegnato FUORI dal rettangolo arrotondato, e attorno al
-bottone da 12px che toglie un token sborda dal campo: e' il bordo segnalato il
-29/08.
+L'app ha una sola regola di fuoco (`index.css`, «WHAT HAS THE FOCUS»). Su un
+controllo alto 24px un anello disegnato all'esterno sborda dal campo: e' il
+bordo segnalato il 29/08.
 
-Un controllo della riga dei filtri NON SHALL far disegnare a nessuno dei propri
-discendenti l'outline globale, e SHALL invece portare un anello `inset`: un
-anello e' una `box-shadow`, quindi non sposta il layout, e `inset` gli vieta di
-sporgere per costruzione.
+Il campo dei filtri SHALL portare il contorno sul proprio guscio, una linea
+disegnata sopra il suo bordo e mai fuori, con l'alone morbido dell'app. NON SHALL farne
+disegnare un secondo al testo che contiene. Il bottone che toglie un token SHALL
+avere l'anello dentro la propria forma.
 
-L'anello SHALL esserci davvero. Togliere l'outline e basta lascerebbe un
+Il contorno SHALL esserci davvero. Toglierlo e basta lascerebbe un
 controllo SENZA nessun segno di fuoco, che e' peggio del bordo: la verifica
 SHALL misurare entrambe le meta'.
 
@@ -3177,13 +3175,12 @@ prime due meta' cancellando questa.
 
 #### Scenario: il campo dei filtri a fuoco
 - **GIVEN** il campo dei filtri con un token, messo a fuoco
-- **THEN** nessun suo discendente SHALL disegnare un outline
-- **AND** il guscio SHALL portare una `box-shadow` `inset`
+- **THEN** nessun suo discendente SHALL disegnare un contorno proprio
+- **AND** il guscio SHALL portare una linea dentro il proprio bordo
 
 #### Scenario: il bottone che toglie un token
 - **GIVEN** quel bottone messo a fuoco
-- **THEN** NON SHALL disegnare un outline
-- **AND** SHALL portare il proprio anello `inset`
+- **THEN** SHALL portare il proprio anello, disegnato dentro la sua forma
 
 ### Requirement: KANBAN-69 — I filtri della board sono UN campo, e il campo non contraddice mai la board
 

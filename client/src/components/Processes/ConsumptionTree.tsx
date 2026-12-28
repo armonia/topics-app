@@ -156,7 +156,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       onFocus={(e) => { if (e.target === e.currentTarget) onFocus(n.id); }}
       // The menu is a portal inside this row, and its clicks bubble here.
       onClick={(e) => { if (open !== null && e.currentTarget.contains(e.target as globalThis.Node)) onToggle(n.id); }}
-      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
+      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text last:border-b-0 hover:bg-app-hover @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
         {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-3xl/consumption:ml-1.5 @max-3xl/consumption:w-1.5 @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}

@@ -87,7 +87,7 @@ function NoteComposer({ draftKey, onSave, onCancel }: { draftKey: string; onSave
         }}
         rows={2}
         placeholder={tr('diff.note.placeholder')}
-        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text outline-none placeholder:text-app-placeholder"
+        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text placeholder:text-app-placeholder"
       />
       <div className="mt-1 flex items-center gap-1.5">
         <button

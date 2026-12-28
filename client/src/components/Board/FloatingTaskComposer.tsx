@@ -549,7 +549,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
         // il caso normale in un layout a riquadri. Stesso schema del composer
         // della chat (ChatInput.tsx).
         className={`input-glass @container pointer-events-auto relative w-full max-w-2xl rounded-2xl border shadow-2xl shadow-black/50 transition-all duration-fast ease-out ${
-          dragOver ? '-translate-y-2 border-emerald-400/70' : expanded ? '-translate-y-2 border-app-border-light' : 'translate-y-0 border-app-border'
+          dragOver ? '-translate-y-2 border-emerald-400/70' : expanded ? '-translate-y-2 border-app-border' : 'translate-y-0 border-app-border'
         }`}
       >
         {dragOver && (
@@ -559,6 +559,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
           >{tr('board.composer.dropToAttach')}</div>
         )}
         <textarea
+          data-sole-field=""
           value={text} rows={1}
           ref={(el) => { taRef.current = el; autoGrow(el); }}
           onChange={(e) => { setText(e.target.value); autoGrow(e.currentTarget); saveCursor(); }}
@@ -574,7 +575,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             if (images.length) { e.preventDefault(); void addFiles(images); }
           }}
           placeholder={tr('board.composer.placeholder')}
-          className={`block max-h-40 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-body-lg leading-5 text-app-text outline-none transition-[min-height] duration-fast ease-out placeholder:text-app-placeholder ${
+          className={`block max-h-40 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-body-lg leading-5 text-app-text transition-[min-height] duration-fast ease-out placeholder:text-app-placeholder ${
             expanded ? 'min-h-18' : 'min-h-0'
           }`}
         />

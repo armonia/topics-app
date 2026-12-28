@@ -167,7 +167,7 @@ function HistoryRow({ row, lit, onClose }: { row: NotificationRow; lit: boolean;
         tabIndex={-1}
         disabled={!row.targetUrl}
         onClick={openRow}
-        className={`w-full flex items-center gap-2.5 text-left enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default ${isMobile ? 'min-h-11 pl-3.5 pr-3 py-2' : 'min-h-10 pl-3 pr-2.5 py-1'}`}
+        className={`w-full flex items-center gap-2.5 text-left enabled:hover:bg-app-hover focus-visible:bg-app-hover transition-colors disabled:cursor-default ${isMobile ? 'min-h-11 pl-3.5 pr-3 py-2' : 'min-h-10 pl-3 pr-2.5 py-1'}`}
         data-testid="inbox-history-row"
         data-lit={lit ? 'true' : undefined}
       >
