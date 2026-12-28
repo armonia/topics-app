@@ -436,8 +436,16 @@ test.describe("Sidebar folders", () => {
       const row = folderBox(page, "e2e-wait-in").locator(`[data-folder-entry="${chat.id}"]`);
       await expect(row).toBeVisible();
 
+      // The shape of every row (LAYOUT-47, LAYOUT-48): the arrow first, and the whole row in the colour of its state
+      // once shut; open, it stays plain and keeps the number.
+      const header = folderBox(page, "e2e-wait").locator("[data-sidebar-folder-head]").first();
+      const end = header.getByTestId("row-end");
+      await expect(end).toHaveAttribute("data-row-state", "needs-you", { timeout: 20_000 });
+      await expect(end).not.toHaveAttribute("data-fill", /./);
+      await expect(header.locator("[data-fold-arrow]")).toHaveCount(1);
       await head(page, "e2e-wait").click();
       await expect(folderBox(page, "e2e-wait").getByTestId("folder-waiting")).toHaveText("1", { timeout: 20_000 });
+      await expect(end).toHaveAttribute("data-fill", "needs-you");
       await head(page, "e2e-wait").click();
 
       await row.locator("[draggable=true]").first().dragTo(page.getByTestId("sidebar-nav-row"));
