@@ -50,7 +50,6 @@ struct Schedule {
     host: Arc<dyn ScheduleHost>,
     /// The instant a test pins the scheduler to, `NO_CLOCK` for the real one.
     test_now: Arc<AtomicI64>,
-    board: Arc<dyn Board>,
     engine: Arc<Engine>,
     jobs: Arc<JobsService>,
     agent: Arc<AgentAction>,
@@ -318,7 +317,6 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         db: SchedDb { ctx: app.ctx.clone(), connection: Mutex::new(None) },
         host,
         test_now,
-        board,
         engine,
         jobs,
         agent,

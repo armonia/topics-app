@@ -146,6 +146,7 @@
     "stdin": "null",
     "timeoutSec": "number"
    },
+   "asks": "null",
    "contentDigest": "string",
    "createdAt": "string",
    "createdBy": "string",
