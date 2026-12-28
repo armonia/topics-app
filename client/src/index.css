@@ -2665,7 +2665,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* As wide as the command that comes over it, so it never reaches the pills; two commands (a turn to stop) need two. */
 .row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 6px; height: 20px; min-width: 22px; font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: 52px; }
-/* Beside a sign the time keeps one width: the signs of a column stand under one another. */
+/* Beside a sign the time keeps one width, and the moving mark takes a pill's: the signs of a column stand under one another. */
 .state-sign ~ .row-end-time { min-width: 36px; text-align: right; }
 /* IN A NARROW COLUMN THE TIME LEAVES FIRST: before a pill, before a letter of the name. */
 @container row (width < 300px) {
@@ -2682,11 +2682,13 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .state-sign[data-state="needs-you"] { background: var(--pill, #ffa726); color: var(--pill-ink, #1b1200); }
 .state-sign[data-state="unread"] { background: var(--pill, #0864e0); color: var(--pill-ink, #fff); }
 .state-sign[data-state="error"] { background: var(--pill, #cf2a21); color: var(--pill-ink, #fff); }
-.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; }
+.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; margin-inline: 3px; }
 .state-sign[data-state="working"] > * { color: var(--text); }
 @media (width < 768px) {
   .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
   .state-sign:not([data-state="working"]) { min-width: 23px; }
+  .state-sign[data-state="working"] { margin-inline: 4.5px; }
+  .state-sign ~ .row-end-time { min-width: 41px; }
   .row-end { font-size: 13px; }
 }
 .row-card { isolation: isolate; }
