@@ -16,7 +16,7 @@
 import type { PaneType } from '../types';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import type { PageVisit } from '../state/browserSiteHistory';
-import { getProjectLabel } from './buildSidebarItems';
+import { getProjectLabel } from './projectLabel';
 import { prettyUrl } from './browserNavUrl';
 
 export type HistoryRowKind = 'tab' | 'page';

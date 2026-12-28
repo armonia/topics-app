@@ -20,10 +20,11 @@
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import { boardApi, boardIdForPath, type BoardProjectRef, type BoardFamilyLink } from './board';
-import { unregisteredProjectName } from '../../../shared/project-name';
+import { projectNameFromId as nameInId, unregisteredProjectName } from '../../../shared/project-name';
 import { formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../shared/project-family';
 import { subscribeFrames } from './wsFrameBus';
 import { projectRootOf } from '../state/projectRoots';
+import { registeredNameOfBoard, setProjectNames } from './projectLabel';
 
 let projects: BoardProjectRef[] | null = null;
 /** La cartella dove nascerà un progetto creato per nome: dedotta dal server,
@@ -90,6 +91,7 @@ function applyAnswer(res: Awaited<ReturnType<typeof boardApi.projects>>): void {
   labelOnly = keepIfSame(labelOnly, res.labelOnly ?? []);
   families = keepIfSame(families, res.families ?? []);
   orphanedMembers = keepIfSame(orphanedMembers, res.orphanedMembers ?? []);
+  setProjectNames([...(projects ?? []), ...labelOnly]);
   lastFailAt = 0;
 }
 
@@ -276,6 +278,7 @@ export function addBoardProject(p: BoardProjectRef): void {
   // The answer of a read already under way may not know this project yet.
   if (familyRefresh) addedBeforeIndex.push(p);
   projects = [...projects, p].sort(byName);
+  setProjectNames([...projects, ...labelOnly]);
   publish();
 }
 
@@ -323,7 +326,12 @@ export function useBoardProjects(enabled = true): BoardProjectRef[] | null {
  * corsia e alla tessera due intestazioni diverse. Qui si riesporta perché i
  * chiamanti della Board lo importano da questo store.
  */
-export { projectNameFromId, UNKNOWN_PROJECT_NAME } from '../../../shared/project-name';
+export { UNKNOWN_PROJECT_NAME } from '../../../shared/project-name';
+
+/** The registered name, else the one written inside the id, else null. */
+export function projectNameFromId(projectId: string): string | null {
+  return registeredNameOfBoard(projectId) ?? nameInId(projectId);
+}
 
 /**
  * Risolve una lista di `projectId` (quelli che compaiono nei task) in
@@ -335,7 +343,7 @@ export { projectNameFromId, UNKNOWN_PROJECT_NAME } from '../../../shared/project
 /** The index's own name for a board id, falling back to the id-derived guess. */
 function nameOfBoardId(id: string): string {
   const entry = projects?.find((p) => p.projectId === id) ?? labelOnly.find((p) => p.projectId === id);
-  return entry?.name ?? unregisteredProjectName(id);
+  return entry?.name ?? registeredNameOfBoard(id) ?? unregisteredProjectName(id);
 }
 
 /**
@@ -364,7 +372,7 @@ export function useProjectFamilyLabel(projectId: string, enabled = true): Projec
   const index = useBoardProjectLabels(enabled);
   const links = useBoardFamilies(enabled);
   return useMemo(() => {
-    const nameOf = (id: string) => index?.find((p) => p.projectId === id)?.name ?? unregisteredProjectName(id);
+    const nameOf = (id: string) => index?.find((p) => p.projectId === id)?.name ?? registeredNameOfBoard(id) ?? unregisteredProjectName(id);
     return projectFamilyLabel(projectId, mergedParentMap(links), nameOf);
   }, [index, links, projectId]);
 }
@@ -381,7 +389,7 @@ export function resolveProjectRefs(
       // Un progetto che l'indice non conosce resta FILTRABILE - sparire
       // dall'elenco nasconderebbe i suoi task - ma non si inventa un nome:
       // la stessa funzione del Piano, che dà «Progetto sconosciuto» a un id senza nome.
-      return { projectId: id, name: unregisteredProjectName(id), path: '' };
+      return { projectId: id, name: registeredNameOfBoard(id) ?? unregisteredProjectName(id), path: '' };
     })
     .sort(byName);
 }
