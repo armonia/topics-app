@@ -555,6 +555,7 @@ fn store_waiting(port: &impl IntakePort, session_key: &str, topic: Option<&Value
         ("cardOutcome", field("cardOutcome")),
         ("route", waiting.sender.get("route").cloned()),
         ("cards", waiting.sender.get("cards").cloned()),
+        ("byPerson", waiting.sender.get("byPerson").cloned()),
     ]));
     let content = Value::from(waiting.text.as_str());
     let stored = port.append_local_message(session_key, "user", &content, waiting.author.as_ref(), marks.as_ref(), Some(&waiting.key))?;
