@@ -2,7 +2,7 @@
  * REVIEW IN TWO PARTS, on the real server: the column reads `reviewPlace`, and the badge, the bell and the first part
  * say one number at every step of the same scene.
  *
- * @covers KANBAN-REVIEW-PARTS-01, KANBAN-REVIEW-PLACE-01
+ * @covers KANBAN-REVIEW-PARTS-01, KANBAN-REVIEW-CARD-01, KANBAN-REVIEW-PLACE-01
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -63,13 +63,29 @@ for (const size of SIZES) {
       await expect(asks.getByText(QUESTION), "the question is said once").toHaveCount(1);
       await expect(asks.getByTestId("review-answer-0"), "the mark is the fill, not a word").toHaveText("Riprova con un'altra carta");
       await expect(cardIn(page, yours, "form").getByTestId("review-ask")).toHaveText("Va bene il testo «Ti rispondiamo entro domani»?");
+      // The card is its four lines: nothing of the whole card is left on it.
+      await expect(asks.locator('[data-testid^="card-"]:not([data-testid="card-more"])')).toHaveCount(0);
+      await expect(asks.locator("input, img, video")).toHaveCount(0);
       const row = cardIn(page, moving, "export");
       await expect(row.getByTestId("review-at")).toHaveText("Controlli in corso");
       const [frame, last, heads] = [await column(page).boundingBox(), await row.boundingBox(), await yours(page).boundingBox()];
       expect(last!.x + last!.width).toBeLessThanOrEqual(frame!.x + frame!.width + 0.5);
       expect(last!.y, "what asks comes first").toBeGreaterThan(heads!.y + heads!.height - 1);
       expect(await column(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      if (size.touch) expect((await row.boundingBox())!.height, "a finger's target").toBeGreaterThanOrEqual(44);
+      if (size.touch) {
+        expect((await row.boundingBox())!.height, "a finger's target").toBeGreaterThanOrEqual(44);
+        const more = asks.getByTestId("card-more");
+        await expect(more).toHaveCSS("opacity", "1");
+        const box = (await more.boundingBox())!;
+        expect(Math.min(box.width, box.height), "the menu is always there for a finger").toBeGreaterThanOrEqual(44);
+      }
+      // Scrolled to its end, the column ends above the field that floats over it.
+      const body = column(page).getByTestId("kanban-column-body-review");
+      const composer = page.getByTestId("board-task-composer").filter({ visible: true });
+      await expect.poll(async () => {
+        await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        return (await composer.boundingBox())!.y - (await row.boundingBox())!.y - (await row.boundingBox())!.height;
+      }, { message: "the last card is whole above the field" }).toBeGreaterThanOrEqual(8);
       // A short row opens the card, like the whole one.
       await row.scrollIntoViewIfNeeded();
       await row.getByTestId("review-moving-row").click();
@@ -130,4 +146,79 @@ test("in one project, «when do you want to decide?» writes that project's own 
   await expect.poll(async () => ((await (await request.get(settings)).json()) as { dispatchAutoMerge: boolean }).dispatchAutoMerge).toBe(true);
   await yours(page).getByTestId("review-when-open").click();
   await expect(page.getByTestId("review-when-needed")).toHaveAttribute("aria-checked", "true");
+});
+
+/** The filled ones among a card's buttons: the green of a decision. */
+const filled = (card: ReturnType<Page["locator"]>) => card.locator("button.bg-emerald-700");
+
+test("one button is filled; approve and correct are in the menu when the question has its own options", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSceneBoard(page, "all");
+  const asks = cardIn(page, yours, "card");
+  await expect(filled(asks)).toHaveText(["Riprova con un'altra carta"]);
+  await expect(asks.getByTestId("task-choice-accept")).toHaveCount(0);
+  // The «…» is under the pointer and on focus, never at rest.
+  const more = asks.getByTestId("card-more");
+  await page.mouse.move(2, 2);
+  await expect(more).toHaveCSS("opacity", "0");
+  await asks.hover();
+  await expect(more).toHaveCSS("opacity", "1");
+  await more.click();
+  const menu = page.getByTestId("card-menu");
+  await expect(menu.getByTestId("task-choice-accept")).toHaveText("Approva");
+  await menu.getByTestId("review-correct").click();
+  const field = asks.getByTestId("review-reply-field");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("Prova con un bonifico");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(page.getByTestId("task-drawer-body"), "Escape closes the field, not more").toHaveCount(0);
+
+  // An open question with no options: approve, or answer it; and what was typed is kept.
+  const form = cardIn(page, yours, "form");
+  await expect(filled(form)).toHaveText(["Approva"]);
+  await expect(form.getByTestId("review-correct")).toHaveText("Rispondi");
+  await form.getByTestId("review-correct").click();
+  await page.keyboard.type("Meglio «entro oggi»");
+  await page.keyboard.press("Enter");
+  await expect(form, "the answer sends it back to work").toHaveCount(0, { timeout: 15_000 });
+  await asks.hover();
+  await more.click();
+  await menu.getByTestId("review-correct").click();
+  await expect(field).toHaveValue("Prova con un bonifico");
+});
+
+test("a finished card with no question: approve filled, correct beside it, the other exits in the menu", async ({ page, request }) => {
+  await checks(request, "export", "pass");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSceneBoard(page, "all");
+  const card = cardIn(page, yours, "export");
+  await expect(filled(card)).toHaveText(["Approva"]);
+  await expect(card.getByTestId("review-correct")).toHaveText("Correggi");
+  await card.getByTestId("card-more").focus();
+  await expect(card.getByTestId("card-more")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("card-menu")).toBeVisible();
+  await expect(page.getByTestId("card-menu").getByTestId("review-correct"), "a button on the card is not said twice").toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await card.getByTestId("task-choice-accept").click();
+  await expect(page.getByTestId("kanban-column-review").locator(`[data-task-card="${scene.ids.export}"]`)).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("a card of the CI phase with a question is up to the person, in Review, and the numbers agree", async ({ page }) => {
+  // Only an approval writes the phase, and it takes a branch and a queue: here it is on the wire, over the server's own place.
+  await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    if (!res.ok()) { await route.fulfill({ response: res }); return; }
+    const body = (await res.json()) as { tasks?: { id: string }[] } | { id: string }[];
+    for (const t of Array.isArray(body) ? body : body.tasks ?? []) if (t.id === scene.ids.form) Object.assign(t, { stage: "ci" });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSceneBoard(page, "all");
+  await expect(cardIn(page, yours, "form").getByTestId("review-ask")).toBeVisible();
+  await expect(page.getByTestId("kanban-column-ci")).toHaveCount(0);
+  await expect(yours(page).getByTestId("review-yours-count")).toHaveText("2");
+  await expect(page.locator('[role="tab"][data-pane-id="__board__"]').getByTestId("tab-board-count-review")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
+  await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
 });

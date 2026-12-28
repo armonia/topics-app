@@ -51,11 +51,11 @@ test.describe("media opens stopped and muted", () => {
     topicId = (await createTopic(request, "E2E-MediaPaused-Pane")).id;
     projectTopicId = (await createTopic(request, "E2E-MediaPaused", { projectPath: PROJECT_PATH })).id;
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-      data: { text: "Delivery with a clip", status: "review" },
+      data: { text: "Delivery with a clip", status: "backlog" },
     });
     taskId = ((await res.json()) as { id: string }).id;
     const patch = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, {
-      data: { previewImage: CLIP, status: "review" },
+      data: { previewImage: CLIP, status: "backlog" },
     });
     expect(patch.ok()).toBe(true);
   });
@@ -106,8 +106,8 @@ test.describe("media opens stopped and muted", () => {
     await shoot(page, "media-viewer", lightbox, () => page.locator('[data-testid="preview-card"] video').first().click());
     if (await lightbox.isVisible()) await page.getByTestId("lightbox-close").click();
     await page.setViewportSize({ width: 1440, height: 900 });
-    const review = page.getByTestId("kanban-column-review");
-    await shoot(page, "media-delivery-band", page.getByTestId("task-detail-drawer"), () => review.getByText("Delivery with a clip").click());
+    const backlog = page.getByTestId("kanban-column-backlog");
+    await shoot(page, "media-delivery-band", page.getByTestId("task-detail-drawer"), () => backlog.getByText("Delivery with a clip").click());
   });
 });
 

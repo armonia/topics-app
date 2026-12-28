@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
 import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
@@ -27,14 +28,15 @@ import { reflowTransform } from './sortableReflow';
 import { MorphText } from '../Shared/MorphText';
 import { PreviewMedia } from './PreviewMedia';
 import type { DraftPreview } from './draftPreview';
-import { CompactQuestion } from './CompactQuestion';
 import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
+import { useTaskChoiceRunner } from './useTaskChoiceRunner';
 import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
-import { ReviewAsk, ReviewSections, type DecideWhenControl, type ReviewAnswer } from './ReviewSections';
+import { ReviewFace } from './ReviewFace';
+import { ReviewSections, type DecideWhenControl, type ReviewAnswer } from './ReviewSections';
 import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
 import { readRecommendation } from '../Chat/questionAnswers';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
@@ -42,7 +44,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
-import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
+import { choiceForText, reviewDecisions, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
 import { showsStoppedChip } from './stoppedChip';
 import { taskActionWord } from './taskActionWords';
@@ -662,7 +664,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const [thread, setThread] = useState<CardComments | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
   const [freeText, setFreeText] = useReplyDraft(task.id);
-  const clearReply = () => { setFreeText(''); };
+  const [replying, setReplying] = useState(false);
+  const clearReply = () => { setFreeText(''); setReplying(false); };
   const [busy, setBusy] = useState(false);
   // Il commento libero è l'ULTIMA opzione, non l'unica: «Rifai così…» ci porta
   // il cursore invece di agire (è l'unica scelta che senza una riga non dice
@@ -752,7 +755,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
    */
   const swapFreeze = useSwapFreeze({ topicId: task.assignedTopicId, taskId: task.id });
   const showsQuestion = showsCardThread(task);
-  const need = cardDetailNeed(task);
+  // In review the server says whose the card is and what it asks: nothing here decides it again.
+  const place = reviewPlaceOf(task);
+  const goesOn = place?.section === 'moving';
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
+  // A card that asks draws no steps: they are in its own page, so its children are not fetched.
+  const fullNeed = cardDetailNeed(task);
+  const need = asked !== null && fullNeed === 'children' ? 'none' : fullNeed;
   useEffect(() => {
     if (need === 'none') { setThread(null); setChildren([]); return; }
     let alive = true;
@@ -823,12 +832,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     ? parseQuestionBlock(questionComment.content)
     : null;
   const questionIsLatest = !!pending && questionComment === lastComment;
-  // In review the server says whose the card is and what it asks: nothing here decides it again.
-  const place = reviewPlaceOf(task);
-  const goesOn = place?.section === 'moving';
-  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
-  // The question is said once: where the server quotes it, the thread's own copy is not drawn under it.
-  const pendingIsAsked = !!pending && stripMarkdown(pending.question) === asked;
   // A quick reply whose text IS one of the card's real choices is a trap: the
   // reply rejects the card and restarts the agent with those words, while the
   // button one row below performs the action. Same label, opposite effect.
@@ -990,11 +993,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded;
   // Three stops (`DensitySlider`): the title alone, the compact card, the whole card.
   const compact = density !== 'full';
-  const answers: ReviewAnswer[] = compact || asked === null ? [] : replyOptions.map((opt, i) => {
-    const { label, isRecommended } = readRecommendation({ label: opt });
-    // The words sent are the whole option: the server matches some of them by value.
-    return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
-  });
   const titleOnly = density === 'title';
   const showPriority = !priorityAwaitingAgent(task) && task.priority !== 2;
   // "done" that never reached main — the 19/07 loss, made visible. Il predicato
@@ -1123,6 +1121,28 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
    */
   // The send button names the action IT PERFORMS — the text's one, not the
   // first in the row: with `[0]` it promised «Landa su main» and sent back.
+  // THE ANSWERS OF A CARD THAT ASKS: the asker's own when there are some, else approve and correct. One is filled.
+  const { run: runChoice } = useTaskChoiceRunner(task, { onDone: choiceDone, onError: choiceFailed, onLanding: setLanding });
+  const decisions = asked !== null ? reviewDecisions(task, tr) : null;
+  // Words sent to an open question are its answer, the same call its options make, agent or no agent.
+  const openQuestion = place?.section === 'you' && !!place.reason.vars.question;
+  const answersOfAsker = asked !== null && replyOptions.length > 0;
+  const answers: ReviewAnswer[] = asked === null || titleOnly ? [] : answersOfAsker
+    ? replyOptions.map((opt, i) => {
+      const { label, isRecommended } = readRecommendation({ label: opt });
+      // The words sent are the whole option: the server matches some of them by value.
+      return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
+    })
+    : compact ? [] : [
+      ...(decisions?.approve ? [{
+        id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept',
+        recommended: !decisions.correctFirst, onPick: () => void runChoice(decisions.approve!),
+      }] : []),
+      {
+        id: 'correct', label: tr(openQuestion ? 'board.review.reply' : 'board.review.correct'),
+        testId: 'review-correct', recommended: decisions?.correctFirst, onPick: () => setReplying(true),
+      },
+    ];
   const primaChoice = useMemo(() => choiceForText(taskChoices(task, { t: tr })), [task, tr]);
   // THE REVIEW FACE, as Attilio decided on 01/11 and 03/11: only «Approva» on
   // the face; «Rifai così» is in neither place (the field below sends the text
@@ -1231,6 +1251,23 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           measure on top, content in the middle, chips at the bottom. The turn
           now has a FOOT of its own (state, model, git, last update), the same
           in every state, and this row is back to saying one thing. */}
+      {asked !== null ? (
+        <ReviewFace
+          project={showProject && !unassigned && (
+            <>
+              {projectPath && <ProjectFavicon path={projectPath} size={12} className="shrink-0" />}
+              <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate" />
+            </>
+          )}
+          title={<MorphText text={task.text} />} since={task.reviewAt ?? task.updatedAt} locale={locale} question={asked} answers={answers} busy={busy}
+          reply={{
+            open: replying, text: freeText, onText: setFreeText, onSend: () => void (openQuestion ? answer(freeText.trim()) : primaryChoiceWithText()), onClose: () => setReplying(false),
+            sendTitle: openQuestion ? tr('board.review.reply') : primaChoice ? tr('board.card.replySendTitle', { action: primaChoice.label }) : tr('board.card.steerSendTitle'),
+            hint: <BoardCommandHint text={freeText} onOpenSession={canOpenSession ? () => onOpenTopic!(task.assignedTopicId!) : undefined} />,
+          }}
+          menuOpen={ctxMenu !== null} onMenu={(at) => { closeSessionPeek(); setCtxMenu(at); }}
+        />
+      ) : <>
       {showTopRow && (
         <div className="mb-1 flex flex-wrap items-center justify-end gap-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1 text-compact leading-4 md:text-mini text-app-text-secondary">
@@ -1375,9 +1412,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             aggiunge un solo nodo al DOM. */}
         <MorphText text={task.text} />
       </span>
-      {/* WHAT IT ASKS, right under its name: the server's words for it, and the answers the asker offered. A card that
-          goes on by itself says where it has got to (it is a whole card in the views without a Review column). */}
-      {asked !== null && <ReviewAsk question={asked} answers={answers} busy={busy} />}
+      {/* A card that goes on by itself is a whole one in the views without a Review column: it says where it has got to. */}
       {place && goesOn && <p data-testid="review-at" className="mt-1 break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</p>}
       {/* Relational chips (blocker / parent / thread / plan / assignee): the
           row renders only when at least one is present.
@@ -1720,10 +1755,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           )}
         </div>
       )}
-      {/* COMPACT: a question with quick replies shows both (`CompactQuestion`). */}
-      {compact && !titleOnly && task.status === 'review' && pending && (
-        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
-      )}
       {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in
           the drawer). The update time closes the body — but on a REVIEW card the
@@ -1801,7 +1832,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               La domanda ```question del sistema NON passa di qui: ha il suo ramo
               (`pending`, appena sotto), quindi non prende il tag e resta
               protagonista come deve. */}
-          {!showsQuestion ? null : questionIsLatest && pending ? pendingIsAsked ? null : (
+          {!showsQuestion ? null : questionIsLatest && pending ? (
             <p className="break-words text-compact leading-snug text-app-text">{stripMarkdown(pending.question)}</p>
           ) : bodyWord ? (
             // Render the agent's last word as REAL markdown (bold/headings/lists
@@ -2045,6 +2076,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* The tool the session is running is NOT drawn again here: the progress
           line under the title already says `name · input`. Drawing it twice
           put «Bash · bun run test:unit» on the card two times. */}
+      </>}
       {/* WHAT THE FROST MEANS, in words: which command, how much it held, and
           that it comes back by itself. A texture alone would only say that
           something is wrong with this card. */}
@@ -2052,8 +2084,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* "Needs you" with no recorded reason: say in words what we DO know (the
           agent asked for a person) without inventing the question,
           which lives in the thread. The card is the button that opens it. */}
-      {task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && !task.humanAsk
-        && !(place?.section === 'you' && place.reason.vars.question) && (
+      {asked === null && task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && !task.humanAsk && (
         <p
           data-testid="card-needs-input-why"
           className="mt-1 line-clamp-3 break-words text-compact md:text-mini leading-snug text-app-text-muted"
@@ -2120,9 +2151,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* The review's EXITS: the choices, and the field that says why. They
           sit below the card's foot because they are CONTROLS, and controls
           come after everything you read in order to decide. */}
-      {!compact && task.status === 'review' && (
+      {asked === null && !compact && task.status === 'review' && (
         <div className="mt-2 space-y-1.5">
-          {pending && !questionIsLatest && !pendingIsAsked && (
+          {pending && !questionIsLatest && (
             <p data-testid="card-pending-question" className="mt-2 break-words text-compact leading-snug text-app-text">{stripMarkdown(pending.question)}</p>
           )}
           {/* Le scelte della card: ci sono SEMPRE, anche quando l'agente non ha
@@ -2246,6 +2277,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           task={task} live={live} archived={archived} sessionState={sessionState}
           menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
           onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => onError(task.id, message)}
+          review={asked === null ? undefined : { onFace: answers.length > 0 && !answersOfAsker, onCorrect: () => setReplying(true), onLanding: setLanding }}
         />
       )}
     </div>
