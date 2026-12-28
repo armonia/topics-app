@@ -20,8 +20,9 @@ export interface ProjectTabWant {
 /** Width of one number at `text-mini`, rounded up: the name must never pay for an underestimate. */
 export function projectTabWantPx(kind: ProjectTabKind, text: string): number {
   const glyphs = Array.from(text).reduce((sum, ch) => sum + (ch === '%' ? 10 : ch === '/' || ch === '.' ? 5 : 7), 0);
-  // 10px of icon and 2px from its number; the budget has no icon.
-  return glyphs + (kind === 'budget' ? 0 : 12) + 8;
+  // 10px of icon and 2px from its number (the budget has no icon), the 8px gap
+  // before it, and 2px of slack: the drawn text runs a little over the glyphs.
+  return glyphs + (kind === 'budget' ? 0 : 12) + 8 + 2;
 }
 
 /** The numbers of one tab that fit `roomPx`, by priority, stopping at the first that does not. */
