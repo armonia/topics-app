@@ -15,8 +15,8 @@ export interface WaitingMessage {
   key: string;
   text: string;
   author: unknown;
-  /** Who sent it (`route`, `cards`), as worked out when it arrived. */
-  sender: { route?: unknown; cards?: unknown };
+  /** Who sent it (`route`, `cards`, `byPerson`), as worked out when it arrived. */
+  sender: { route?: unknown; cards?: unknown; byPerson?: boolean };
   /** The fields of its request: the row's marks and the turn's options. */
   body: Record<string, unknown>;
 }

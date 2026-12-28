@@ -18,7 +18,7 @@ export function storeWaiting(
     goalNudge: b.goalNudge, hookNudge: b.hookNudge, hookAsker: b.hookAsker, toolBudgetResume: b.toolBudgetResume,
     dispatched: b.dispatched === true, commentIds: b.dispatchedFor, processExit: b.processExit,
     subagentResults: b.subagentResults, subagentResultsShown: b.subagentResultsShown, cardOutcome: b.cardOutcome,
-    route: waiting.sender.route, cards: waiting.sender.cards,
+    route: waiting.sender.route, cards: waiting.sender.cards, byPerson: waiting.sender.byPerson,
   } as never);
   let stored: ReturnType<AppContext["appendLocalMessage"]>;
   try {
