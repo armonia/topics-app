@@ -3,11 +3,12 @@
  * the card, the box with its head and foot, the thin bar with the cap mark,
  * the token figure and the row that opens on what it sums. One place, so the boxes added later keep the same look.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useInsideRow } from './insideRow';
+import { useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReadSource } from '../../lib/readState';
 import { NotRead } from '../Shared/NotRead';
-import { InsideRow } from './insideRow';
+import { tokenParts } from '../../lib/hubUsage';
 
 export const CARD = 'rounded-lg border border-app-border bg-surface';
 export const LINE = 'flex h-8.5 items-center gap-2 border-t border-app-border-subtle px-3 first:border-t-0';
@@ -23,7 +24,7 @@ const BOX_TITLE = 'flex-1 text-compact font-semibold text-app-text';
 /** `source`: what the rows are read from. Until it is `ok` the box says so in place of the rows, and never that there are none. */
 export function Box({ testId, icon, title, meta, children, foot, source }: { testId: string; icon: ReactNode; title: string; meta: string; children: ReactNode; foot?: ReactNode; source?: ReadSource }) {
   const waiting = source && source.state !== 'ok' ? source : null;
-  const bare = useContext(InsideRow);
+  const bare = useInsideRow();
   return (
     <section data-testid={testId} data-read={source?.state} className={`${bare ? '' : CARD} flex min-w-0 flex-col`}>
       {!bare && <div className={BOX_HEAD}>
@@ -44,6 +45,12 @@ export function Bar({ pct, hot = false, tone, cap }: { pct: number; hot?: boolea
       {cap != null && <u aria-hidden="true" className="absolute -top-0.75 h-3 w-0.5 rounded-[1px] bg-app-text-secondary" style={{ left: `${Math.min(100, cap)}%` }} />}
     </span>
   );
+}
+
+/** A token figure that leads its box: number and size together, the words after it small. */
+export function Tokens({ n, locale, unit }: { n: number; locale: string; unit: string }) {
+  const t = tokenParts(n, locale);
+  return <>{t.value}{t.unit} <span className="text-mini font-normal text-app-text-muted">{unit}</span></>;
 }
 
 /**

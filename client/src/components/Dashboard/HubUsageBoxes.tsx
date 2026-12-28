@@ -5,8 +5,8 @@
 import type { ReactNode } from 'react';
 import { TrendingUp } from 'lucide-react';
 import { useLocale } from '../../hooks/useT';
-import { savingCurve, tokenParts, type HubUsage, type PlanCost } from '../../lib/hubUsage';
-import { Box } from './hubUsageUi';
+import { savingCurve, type HubUsage, type PlanCost } from '../../lib/hubUsage';
+import { Box, Tokens } from './hubUsageUi';
 import { toneAt, type Tr } from './hubUsageFormat';
 
 /** The list price summed day by day against what the plans cost so far: where the plans paid for themselves. */
@@ -37,7 +37,6 @@ export function Saving({ usage, planCost, ratio, museTokens, reading = false, tr
   usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; reading?: boolean; tr: Tr;
 }) {
   const locale = useLocale();
-  const m = museTokens === null ? null : tokenParts(museTokens, locale);
   let curve: ReactNode = null;
   if (usage && planCost) curve = <SavingCurve usage={usage} planUsd={planCost.usd} tr={tr} />;
   return (
@@ -51,9 +50,9 @@ export function Saving({ usage, planCost, ratio, museTokens, reading = false, tr
         </div>
         <div>
           <div className="text-mini text-app-text-muted">{tr('hubUsage.savingMuse')}</div>
-          {m ? (
+          {museTokens !== null ? (
             <>
-              <div className="text-title font-semibold text-app-text">{m.value}{m.unit} <span className="text-mini font-normal text-app-text-muted">{tr('hubUsage.museTokens')}</span></div>
+              <div className="text-title font-semibold text-app-text"><Tokens n={museTokens} locale={locale} unit={tr('hubUsage.museTokens')} /></div>
               <div className="text-mini text-app-text-muted">{tr('hubUsage.museLine')}</div>
             </>
           ) : <div className="text-mini text-app-text-muted">{tr(reading ? 'freshness.reading' : 'hubUsage.museNone')}</div>}
