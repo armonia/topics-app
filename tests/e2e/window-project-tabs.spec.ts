@@ -237,6 +237,26 @@ test("two chats of a project back together, as their window closes, both keep th
   }
 });
 
+test("a chat dropped on a window that has not read the chats yet stays a tab of its project", async ({ context, request }) => {
+  const main = await openProject(context);
+  await tearOff(main, FILE_TAB);
+  // The new window waits for the list of chats: a drop can get there first.
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await context.route(/\/api\/topics(\?.*)?$/, async (route) => { await held; await route.fallback(); });
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(tabOf(torn, FILE_TAB)).toBeAttached({ timeout: 15_000 });
+  await torn.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:show-pane", { detail: { paneId: id, adopt: true, pane: null } })), chatId);
+  release();
+  await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
+  // Out of the project here: one live copy, not two.
+  await expect(inProject(main, `chat:${chatId}`)).toHaveCount(0);
+  await closeAsked(main, torn, spaceId);
+  await expect(inProject(main, `chat:${chatId}`)).toHaveCount(1, { timeout: 15_000 });
+  await expectProjectTookBack(request, PROJECT, [chatId]);
+  await expect(rowOf(main, "Rifinire la landing")).toHaveCount(1);
+});
+
 test("Riporta with no window to ask still puts the chat back in its project", async ({ context, request }) => {
   const main = await openProject(context);
   await tearOff(main, chatId);
