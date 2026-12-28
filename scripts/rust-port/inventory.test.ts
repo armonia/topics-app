@@ -2,7 +2,7 @@
  * @covers RUSTSRV-12
  */
 import { describe, expect, test } from "bun:test";
-import { armOf, arms, claimAccepts, collect, handlerOf, literalsOf, pathsIn, readClaim, registrations, routeProof, snakeCase, startupCalls, testModuleStart } from "./inventory";
+import { applyMatches, armOf, arms, claimAccepts, collect, handlerOf, literalsOf, pathsIn, readClaim, registrations, resolveAnchor, routeProof, snakeCase, startupCalls, testModuleStart } from "./inventory";
 
 const goal = readClaim("claim  topicsRouter server/routes/topics.ts:10 POST pattern /api/topics/:id/goal")!;
 
@@ -69,5 +69,19 @@ describe("the inventory of the Bun server", () => {
   test("a single test-only item does not end the code of a file", () => {
     expect(testModuleStart(["#[cfg(test)]", "fn only_for_tests() {}", "fn served() {}", "#[cfg(test)]", '#[path = "t.rs"]', "mod tests;"])).toBe(3);
     expect(testModuleStart(["fn served() {}"])).toBe(-1);
+  });
+
+  test("a pair read by hand is found again by its anchor, and a lost one is said", () => {
+    const rust = [{ file: "native/a.rs", lines: ["", "pub fn sweep() {}"] }];
+    const tests = [{ file: "native/a_tests.rs", lines: ["fn sweeps() {}"] }];
+    expect(resolveAnchor("native/a.rs#fn sweep", rust)).toBe("native/a.rs:2");
+    expect(resolveAnchor("native/a.rs#fn gone", rust)).toBeNull();
+    const rows = [{ item: "startSweep", bun: "server.ts:1", rust: null, proof: null }];
+    const problems = applyMatches([{ title: "startup", rows }], {
+      "startup: startSweep": { rust: "native/a.rs#fn sweep", proof: "native/a.rs#fn sweep" },
+      "startup: startOther": {},
+    }, rust, tests);
+    expect(rows[0]).toMatchObject({ rust: "native/a.rs:2", proof: null });
+    expect(problems).toEqual(['"startup: startSweep": proof anchor not found: native/a.rs#fn sweep', 'no row "startup: startOther"']);
   });
 });
