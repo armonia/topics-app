@@ -1,3 +1,4 @@
+import { ageText } from '../../../../shared/duration';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Bot, Cpu, Tag } from 'lucide-react';
@@ -109,18 +110,8 @@ function useLastChangeTime(): string {
   return time;
 }
 
-/** How long ago, in one or two characters: the chip has room for that much. */
-function formatChangeAge(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
-    if (diffMin < 1) return 'now';
-    if (diffMin < 60) return `${diffMin}m`;
-    const diffH = Math.floor(diffMin / 60);
-    if (diffH < 24) return `${diffH}h`;
-    return `${Math.floor(diffH / 24)}d`;
-  } catch { return iso; }
-}
+/** How long ago the bundle changed: the chip has room for a figure and its unit. */
+const changeAge = (iso: string): string => ageText(Date.now() - Date.parse(iso)) || iso;
 
 const importSystemStatusPanel = async () => {
   const { SystemStatusPanel: Component } = await import('./SystemStatusPanel');
@@ -338,7 +329,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               shellVersion={versioneGuscio}
               drift={drift}
               devInstall={devInstall}
-              hmrAge={isDev && lastChange ? formatChangeAge(lastChange) : undefined}
+              hmrAge={isDev && lastChange ? changeAge(lastChange) : undefined}
               desktop={isDesktop}
             />
           </span>

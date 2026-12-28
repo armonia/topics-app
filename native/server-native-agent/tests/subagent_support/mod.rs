@@ -258,6 +258,7 @@ pub struct World {
     pub orphans_stopped: Vec<String>,
     pub usage: Vec<UsageRow>,
     pub quota: Option<Vec<(Option<f64>, f64)>>,
+    pub points_per_usd: Option<f64>,
     pub live: Vec<ChildRef>,
     pub park_ok: bool,
     pub refuse_memory: Option<String>,
@@ -457,6 +458,9 @@ impl SpendHost for Fake {
     }
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>> {
         lock(&self.world).quota.clone()
+    }
+    fn points_per_usd(&self) -> Option<f64> {
+        lock(&self.world).points_per_usd
     }
 }
 

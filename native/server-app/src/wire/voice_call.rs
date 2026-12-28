@@ -114,7 +114,6 @@ impl VoiceCalls {
     /// `closeDeviceSockets` for the calls: the revoke of a device ends them at
     /// once. Each call also checks its own device every second, so a caller of
     /// this is only the shortcut.
-    #[allow(dead_code)]
     pub fn close_device(&self, device_id: &str) {
         for (device, hangup) in lock(&self.live).values() {
             if device.as_deref() == Some(device_id) {

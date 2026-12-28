@@ -704,6 +704,9 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     if to == Some("todo") {
         deps::assign_agent_in_todo(svc, task_id)?;
     }
+    if to == Some("done") && current != "done" {
+        svc.ports.card_closed(task_id);
+    }
 
     // A permanent pin says why on the thread.
     if patch.stay_local == Some(true) && patch.stay_local_until.is_none() && by != "dispatcher" {

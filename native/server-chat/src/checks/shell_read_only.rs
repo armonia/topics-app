@@ -22,7 +22,7 @@ macro_rules! patterns {
 }
 
 patterns! {
-    SECRET_NAME = r"(?i)\.env|\.key|key.*\.json$|token|secret|credential|passw|keychain|^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)|^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$";
+    SECRET_NAME = r"(?i)\.env|\.key|\.tfvars|kubeconfig|key.*\.json$|service[-_.]?account.*\.json$|token|secret|credential|passw|keychain|^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)|^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$";
     // `%G…`, also with a modifier (`%+GK`), runs the configured gpg program.
     GPG_FORMAT = r"%[-+ ]?G";
     COUNT = r"^\d+$";

@@ -209,6 +209,11 @@ impl CardPictures {
         }
     }
 
+    async fn preview_of(&self, task_id: &str) -> Got<Option<String>> {
+        let card = self.board.get(task_id, None).await?;
+        Ok(card.and_then(|c| c.task.text("previewImage").map(|p| js::trim(p).to_string())))
+    }
+
     async fn attach_or_fail(&self, task_id: &str, at: Option<(&str, &str)>, repo: Option<&str>) -> Got<()> {
         let sha = match at {
             Some((sha, _)) => Some(sha.to_string()),
@@ -216,7 +221,8 @@ impl CardPictures {
         };
         let cwd = at.map(|(_, cwd)| cwd).or(repo).filter(|c| !c.is_empty());
         let (Some(sha), Some(cwd)) = (sha.filter(|s| !s.is_empty()), cwd) else { return Ok(()) };
-        let out_dir = self.media.join("ci-evidence").join(task_id).join(js::cut(&sha, 12));
+        let card_dir = self.media.join("ci-evidence").join(task_id);
+        let out_dir = card_dir.join(js::cut(&sha, 12));
         if out_dir.exists() {
             return Ok(());
         }
@@ -226,24 +232,27 @@ impl CardPictures {
         let touches_ui = touched.iter().any(|f| f.starts_with("client/src/"));
         let short = js::cut(&sha, 8);
         let say = |words: String| self.board.add_comment(NewComment::service(task_id, words));
+        let current = self.preview_of(task_id).await?;
+        // A shot put on the card for an earlier commit: ours to replace, unlike an agent's.
+        let inside = |dir: &Path| current.as_deref().is_some_and(|c| c.starts_with(&format!("{}{}", text(dir), std::path::MAIN_SEPARATOR)));
+        let earlier = inside(&card_dir) && !inside(&out_dir);
+        let stale = format!("La CI su {short} non ha uno scatto della parte di app toccata: l'anteprima sulla card è di un commit precedente.");
         if got.files.is_empty() {
-            if touches_ui && got.run_found {
-                say(format!("Nessuno scatto e2e della CI su {short}: l'anteprima non mostra la parte di app toccata dalla card.")).await?;
+            if got.run_found && (earlier || touches_ui) {
+                say(if earlier { stale } else { format!("Nessuno scatto e2e della CI su {short}: l'anteprima non mostra la parte di app toccata dalla card.") }).await?;
             }
             return Ok(());
         }
         let shots = NewComment::service(task_id, format!("Foto e video dei test della CI su {short}."));
         self.board.add_comment(NewComment { media: got.files, ..shots }).await?;
         if let Some(preview) = got.preview {
-            let card = self.board.get(task_id, None).await?;
-            let current = card.as_ref().and_then(|c| c.task.text("previewImage"));
             // An agent's own preview is never overwritten.
-            if !self.pictures.is_durable_preview(current) {
+            if earlier || !self.pictures.is_durable_preview(current.as_deref()) {
                 let patch = TaskPatch { preview_image: Some(preview), ..TaskPatch::default() };
                 self.board.update(TaskUpdate { task_id: task_id.into(), actor: "agent".into(), by: "verifier".into(), patch, ..TaskUpdate::default() }).await?;
             }
-        } else if touches_ui {
-            say("Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio.".into()).await?;
+        } else if earlier || touches_ui {
+            say(if earlier { stale } else { "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio.".into() }).await?;
         }
         Ok(())
     }

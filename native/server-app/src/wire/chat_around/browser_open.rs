@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_agents_around::machine::upload_allowlist::is_inside_root;
-use topics_server_chat_around::browser_bridge::{announce, wait_for_attached_pane, PANE_WAIT_MS};
+use topics_server_chat::external::topic_browser_teardown::topic_sheet_url;
+use topics_server_chat_around::browser_bridge::{announce, filing_chat_of, wait_for_attached_pane, PANE_WAIT_MS};
 use topics_server_chat_around::ports::{decode_uri_component, BrowserHost, OpenPaneOutcome, OpenPaneRequest, RouteAnswer};
 use topics_server_core::{dirs, js::now_ms};
 
@@ -182,14 +183,19 @@ async fn port_warning(url: &str, project: Option<&str>) -> Option<String> {
 
 /// `maybeOpenPaneForPageOp`: whether a page op mounts the chat's pane first, and
 /// on which address.
-pub fn auto_open_url(app: &App, host: &impl BrowserHost, tool: &str, topic: &Value, context: &str, last: Option<i64>) -> Option<String> {
+///
+/// A native page at rest or asleep has no socket and looks absent, while it holds what
+/// was typed in it: it is woken and never navigated (NATDEL-07). The address is the
+/// one the chat's window last showed, before the one of the last `open_browser_pane`.
+pub async fn auto_open_url(app: &App, host: &impl BrowserHost, tool: &str, topic: &Value, context: &str, last: Option<i64>) -> Option<String> {
     let skipped = tool == "browser_status" || context.starts_with("term-") || host.is_agent_owned(topic);
-    // A pane on its way back is waited for by the call itself.
-    if skipped || host.native_pane(context) || host.pane_attached(context) {
+    if skipped || host.pane_attached(context) || pages::reclaim(app, context).await || host.native_pane(context) {
         return None;
     }
     let live = pages::live_url(app, context).filter(|url| url != "about:blank");
-    let url = live.or_else(|| topic["browserState"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned))?;
+    let window = filing_chat_of(host, topic);
+    let sheet = || tokio::task::block_in_place(|| app.ctx.db.read_blocking(|db| Ok(topic_sheet_url(db, &window, context)))).ok().flatten();
+    let url = live.or_else(sheet).or_else(|| topic["browserState"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned))?;
     last.is_none_or(|at| host.now_ms() - at >= AUTO_OPEN_RETRY_MS).then_some(url)
 }
 
