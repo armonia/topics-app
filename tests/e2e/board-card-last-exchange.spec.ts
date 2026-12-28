@@ -142,6 +142,8 @@ test.describe("L'ultimo scambio, visto dalla review", () => {
     const openCard = async (card: typeof withQuestion, word: string) => {
       await card.click();
       const drawer = page.getByTestId("task-detail-drawer");
+      // A quiet word is chronicle: it sits under «Details».
+      await drawer.locator("summary", { hasText: "Dettagli" }).first().click();
       await expect(drawer.getByText(word).filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 });
       await page.keyboard.press("Escape");
       await expect(drawer).toHaveCount(0);
