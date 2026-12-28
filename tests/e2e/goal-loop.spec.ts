@@ -7,6 +7,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -93,7 +94,7 @@ test.describe.serial("La barra dell'obiettivo mostra il ciclo", () => {
     await openTopic(page, topicName);
 
     // 1. The objective is on the bar.
-    const bar = page.getByTestId("goal-bar");
+    const bar = (await openChatWork(page)).getByTestId("goal-bar");
     await expect(bar).toBeVisible();
     await expect(bar).toContainText("portare la barra dei gate a verde");
 
@@ -133,7 +134,9 @@ test.describe.serial("La barra dell'obiettivo mostra il ciclo", () => {
     await expect(loopState).toBeVisible();
     await expect(loopState).toContainText("1");
     // ...and with it the way to stop it without giving up the objective.
-    await expect(page.getByTestId("goal-loop-stop")).toBeVisible();
+    await bar.getByRole("button", { name: IT["goal.menu.title"] }).click();
+    await expect(page.getByRole("menuitem", { name: IT["goal.loop.stop"] })).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // 4. REACHED: the goal closes and the bar disappears on its own, with
     //    nobody reloading the page.

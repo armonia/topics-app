@@ -42,9 +42,9 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const rows = visibleRows(useLiveWork(topic.id), useDismissedSubAgents());
   const agents = rows.filter((r) => r.kind === 'agent' && r.state !== 'ended').length;
   const atWork = rows.filter((r) => r.kind === 'agent' && r.state === 'working').length;
-  // A command whose end wakes the chat is work it waits for; a server it started is not (BGVIS-08).
-  const commands = rows.filter((r) => r.kind === 'command' && r.wakes).length;
-  const servers = rows.filter((r) => r.kind === 'command' && r.listen.length > 0).length;
+  // A command that runs is work of the chat (BGVIS-07); a server it started is not, unless its end wakes the chat (BGVIS-08).
+  const servers = rows.filter((r) => r.kind === 'command' && r.listen.length > 0 && !r.wakes).length;
+  const commands = rows.filter((r) => r.kind === 'command').length - servers;
   const waits = useChatWaits(topic.id, topic.sessionKey);
   const pulse = useWorkPulse(topic.id);
   return { layout, open: wide ? panel : sheet, setOpen, rows: rows.length, agents, atWork, commands, servers, waits, ...pulse };

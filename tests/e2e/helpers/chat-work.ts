@@ -1,5 +1,6 @@
 /** The doors of a chat's work and of its model, for the specs that need what is behind them. */
 import { expect, type Locator, type Page } from "@playwright/test";
+import IT from "../../../client/src/lib/i18n-it";
 
 /** The row over the composer, when it is there: with nothing to say and nothing to open its place is empty. */
 export const WORK_LINE = '[data-testid="chat-work-row"]:not([data-empty])';
@@ -37,4 +38,10 @@ export async function clickModel(page: Page): Promise<void> {
 /** Closing the model's panel gives the focus back to what stands for it: the pill when it is drawn, else the «+». */
 export async function expectModelDoorFocused(page: Page): Promise<void> {
   await expect(page.locator('[data-testid="session-profile-pill"]:focus, [data-testid="composer-add-menu"]:focus')).toHaveCount(1);
+}
+
+/** One of the rare gestures on the objective, behind its «⋯». */
+export async function pickGoalAction(goal: Locator, name: string): Promise<void> {
+  await goal.getByRole("button", { name: IT["goal.menu.title"] }).click();
+  await goal.page().getByRole("menuitem", { name, exact: true }).click();
 }
