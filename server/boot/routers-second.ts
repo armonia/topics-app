@@ -44,6 +44,7 @@ import { createE2eRouter } from "../routes/e2e";
 import { createTabsRouter } from "../routes/tabs";
 import { createViewsRouter } from "../routes/views";
 import { createProjectsRouter } from "../routes/projects";
+import { createSidebarFoldersRouter } from "../routes/sidebar-folders";
 import { createWorktreesRouter } from "../routes/worktrees";
 import { createRegistrationDoor } from "./worktree-register-wiring";
 import { createRelocateService } from "./worktree-relocate-wiring";
@@ -209,6 +210,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   claudeSessionTracker.startImportSweep();
 
   const projectsRouter = createProjectsRouter(ctx);
+  const sidebarFoldersRouter = createSidebarFoldersRouter(ctx);
 
   const worktreesRouter = createWorktreesRouter(ctx, {
     // I rami locali non su main, col task a cui appartengono. Due letture: git
@@ -296,5 +298,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, sessionPeersRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, sidebarFoldersRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, sessionPeersRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }

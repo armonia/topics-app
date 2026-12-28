@@ -246,6 +246,17 @@ const BEFORE: Record<string, (db: Database) => void> = {
       db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'user', ?, '2020-01-01', 0)", [`named-m-${i}`, `named-${i}`, content]);
     });
   },
+  "20261228120000-sidebar-folders.sql": (db) => {
+    const box = folder("container-box");
+    writeFileSync(join(box, "README.md"), "# box\n");
+    const columns = db.query("PRAGMA table_info(projects)").all() as { name: string; type: string; notnull: number; dflt_value: unknown }[];
+    const given = ["id", "name", "slug", "path", "parent_id", "updated_at", "archived"];
+    const required = columns.filter((c) => c.notnull && c.dflt_value === null && !given.includes(c.name));
+    for (const [id, path, parent] of [["box", box, null], ["box-kid", "/srv/nowhere/kid", "box"]] as const) {
+      db.run(`INSERT INTO projects (id, name, slug, path, parent_id, updated_at, archived${required.map((c) => `, ${c.name}`).join("")}) VALUES (?, ?, ?, ?, ?, '2020-01-02T00:00:00.000Z', 0${required.map((c) => (/INT/.test(c.type) ? ", 1" : `, '${c.name}'`)).join("")})`, [id, `n-${id}`, id, path, parent]);
+    }
+    db.run("INSERT OR REPLACE INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES ('sidebar-state', ?, 2, 1, '2020-01-01')", [JSON.stringify({ pinnedItems: [`project:${box}`, "keep"] })]);
+  },
 };
 
 // ── Migrations ──────────────────────────────────────────────────────────────
@@ -296,6 +307,9 @@ describe("migrations, Bun against Rust", () => {
   }, 1_800_000);
 
   test("the steps written in code did change rows", async () => {
+    const folders = await both(snapshots[FILES.indexOf("20261228120000-sidebar-folders.sql")]!);
+    expect(folders.result.rows.sidebar_folders!.length).toBe(1);
+    expect(folders.result.rows.sidebar_folder_items!.length).toBe(1);
     const before = (name: string) => snapshots[FILES.indexOf(name)]!;
     const repriced = await both(before("20261026220625-reprice-tool-costs-truncate.sql"));
     expect(repriced.result.rows.messages).not.toEqual(dump(before("20261026220625-reprice-tool-costs-truncate.sql")).rows.messages);

@@ -24,6 +24,7 @@ import { unregisteredProjectName } from '../../../shared/project-name';
 import { formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../shared/project-family';
 import { subscribeFrames } from './wsFrameBus';
 import { projectRootOf } from '../state/projectRoots';
+import { projectNamesVersion, setProjectNames } from './projectLabel';
 
 let projects: BoardProjectRef[] | null = null;
 /** La cartella dove nascerà un progetto creato per nome: dedotta dal server,
@@ -90,6 +91,7 @@ function applyAnswer(res: Awaited<ReturnType<typeof boardApi.projects>>): void {
   labelOnly = keepIfSame(labelOnly, res.labelOnly ?? []);
   families = keepIfSame(families, res.families ?? []);
   orphanedMembers = keepIfSame(orphanedMembers, res.orphanedMembers ?? []);
+  setProjectNames([...(projects ?? []), ...labelOnly]);
   lastFailAt = 0;
 }
 
@@ -276,7 +278,13 @@ export function addBoardProject(p: BoardProjectRef): void {
   // The answer of a read already under way may not know this project yet.
   if (familyRefresh) addedBeforeIndex.push(p);
   projects = [...projects, p].sort(byName);
+  setProjectNames([...(projects ?? []), ...labelOnly]);
   publish();
+}
+
+/** Re-renders when a project's name changes, and asks for the index that holds the names. */
+export function useProjectNames(): number {
+  return useSyncExternalStore(subscribeBoardProjects, projectNamesVersion, projectNamesVersion);
 }
 
 const noopSubscribe = () => () => {};

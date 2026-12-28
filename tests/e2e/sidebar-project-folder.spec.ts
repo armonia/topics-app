@@ -6,8 +6,9 @@
  *
  * @covers TOPIC-FOLDER-01
  * @covers TOPIC-FOLDER-02
+ * @covers TOPIC-FOLDER-03
  */
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -93,10 +94,11 @@ test.describe("Project folder in the sidebar", () => {
 
     await projectRow(page, exactly(name!)).dragTo(page.getByTestId("sidebar-nav-row"));
     await expect(member(page, name!)).toHaveCount(0, { timeout: 15_000 });
-    // Outside the folder the row is a first-level one: it reads as its directory.
-    await expect(projectRow(page, exactly(`${name}-dir`))).toBeVisible();
+    // Outside the folder the row is a first-level one: it keeps the name given to the project.
+    await expect(projectRow(page, exactly(name!))).toBeVisible();
+    await expect(anyRow(page, `${name}-dir`)).toHaveCount(0);
 
-    await projectRow(page, exactly(`${name}-dir`)).dragTo(projectRow(page, exactly(FOLDER)));
+    await projectRow(page, exactly(name!)).dragTo(projectRow(page, exactly(FOLDER)));
     await expect(member(page, name!)).toBeVisible({ timeout: 15_000 });
   });
 
@@ -236,5 +238,226 @@ test.describe("Project folder in the sidebar", () => {
       for (const id of chats) await deleteTopic(request, id).catch(() => {});
       for (const id of [...ids].reverse()) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
     }
+  });
+});
+
+/**
+ * The person's own folders: entities with no directory, two levels, order and
+ * open/closed on the server.
+ */
+test.describe("Sidebar folders", () => {
+  const BASE = `${ROOT}-own`;
+  const projects: Record<string, { id: string; path: string }> = {};
+
+  type Tree = {
+    folders: { id: string; name: string; parentId: string | null; open: boolean }[];
+    items: { key: string; folderId: string; position: number }[];
+  };
+  const api = `${E2E_BASE}/api/sidebar-folders`;
+
+  async function tree(request: APIRequestContext): Promise<Tree> {
+    return (await (await request.get(api)).json()) as Tree;
+  }
+
+  async function makeFolder(request: APIRequestContext, name: string, extra: { parentId?: string; items?: string[] } = {}): Promise<string> {
+    const res = await request.post(api, { data: { name, ...extra } });
+    expect(res.status(), await res.text()).toBe(201);
+    return ((await res.json()) as { folderId: string }).folderId;
+  }
+
+  async function register(request: APIRequestContext, name: string, files: Record<string, string> = {}) {
+    const path = `${BASE}/${name}`;
+    mkdirSync(path, { recursive: true });
+    for (const [file, body] of Object.entries(files)) writeFileSync(`${path}/${file}`, body);
+    const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${STAMP}`, path } });
+    expect(res.status(), await res.text()).toBe(201);
+    projects[name] = { id: ((await res.json()) as { id: string }).id, path };
+    return projects[name]!;
+  }
+
+  const key = (name: string) => `project:${projects[name]!.path}`;
+  const folderBox = (page: Page, name: string) => page.getByTestId(`sidebar-folder-${name}`);
+  const head = (page: Page, name: string) => page.getByTestId(`folder-toggle-${name}`);
+  /** A project drawn inside a folder, directly or in a folder of it. */
+  const within = (page: Page, folder: string, project: string) => folderBox(page, folder).locator(`[data-folder-member="${project}"]`);
+  const KEPT = ["e2e-own-one", "e2e-own-two", "e2e-own-three"];
+
+  async function open(page: Page) {
+    await page.goto("/");
+    const section = page.getByRole("button", { name: /sezione Progetti/ });
+    if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") await section.click();
+  }
+
+  test.beforeAll(async ({ request }) => {
+    for (const name of KEPT) await register(request, name, { "README.md": `# ${name}\n` });
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await resetPaneStore(page.request, []);
+    // Every case starts with no folder, and the three projects pinned nowhere.
+    for (const folder of (await tree(page.request)).folders) await page.request.delete(`${api}/${folder.id}`);
+    await setPins(page, []);
+    // A project with nothing open has no row of its own: one chat each gives it one.
+    for (const name of KEPT) await createTopic(page.request, `own-${name}-${STAMP}`, { projectPath: projects[name]!.path });
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const folder of (await tree(request)).folders) await request.delete(`${api}/${folder.id}`).catch(() => {});
+    for (const { id } of Object.values(projects)) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
+    removeTmpDir(BASE);
+  });
+
+  test("TOPIC-FOLDER-03: a folder is made from a project's menu, with no directory", async ({ page }) => {
+    const [one] = KEPT;
+    const count = async () => ((await (await page.request.get(`${E2E_BASE}/api/projects`)).json()) as { projects: unknown[] }).projects.length;
+    const before = await count();
+    await open(page);
+    await projectRow(page, exactly(one!)).click({ button: "right" });
+    await page.getByTestId("folder-new").click();
+    await page.getByTestId("folder-dialog-name").fill("e2e-made");
+    await page.getByTestId("folder-dialog-save").click();
+    await expect(within(page, "e2e-made", one!)).toBeVisible();
+    await expect(anyRow(page, one!)).toHaveCount(1);
+    expect(await count()).toBe(before);
+    // Every move can be undone from its notice.
+    await page.getByRole("button", { name: "Annulla" }).click();
+    await expect(folderBox(page, "e2e-made")).toHaveCount(0);
+    await expect(projectRow(page, exactly(one!))).toBeVisible();
+  });
+
+  test("TOPIC-FOLDER-03: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
+    const top = await makeFolder(page.request, "e2e-top");
+    await makeFolder(page.request, "e2e-other");
+    await open(page);
+    await head(page, "e2e-other").dragTo(head(page, "e2e-top"));
+    await expect(folderBox(page, "e2e-top").getByTestId("sidebar-folder-e2e-other")).toBeVisible();
+
+    await head(page, "e2e-other").click({ button: "right" });
+    const menu = page.getByTestId("folder-menu");
+    await expect(menu.getByTestId("folder-edit")).toBeVisible();
+    await expect(menu.getByTestId("folder-new")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    const inner = (await tree(page.request)).folders.find((f) => f.name === "e2e-other")!;
+    expect(inner.parentId).toBe(top);
+    const third = await page.request.post(api, { data: { name: "e2e-third", parentId: inner.id } });
+    expect(third.status()).toBe(409);
+    const cycle = await page.request.post(`${api}/move`, { data: { ref: { folder: top }, folderId: inner.id } });
+    expect(cycle.status()).toBe(409);
+  });
+
+  test("TOPIC-FOLDER-03: a project with an archived worktree goes into a folder", async ({ page }) => {
+    const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
+    const linked = await register(page.request, "e2e-own-tree", { ".git": `gitdir: ${repo.path}/.git/worktrees/e2e-own-tree\n` });
+    const merged = await page.request.patch(`${E2E_BASE}/api/projects/${linked.id}`, { data: { parentId: repo.id, mergeMode: "accorpa" } });
+    expect(merged.ok(), await merged.text()).toBe(true);
+    expect((await page.request.post(`${E2E_BASE}/api/projects/${linked.id}/archive`)).ok()).toBe(true);
+    await createTopic(page.request, `own-repo-${STAMP}`, { projectPath: repo.path });
+    await makeFolder(page.request, "e2e-box");
+
+    await open(page);
+    await projectRow(page, exactly("e2e-own-repo")).click({ button: "right" });
+    await page.getByTestId("folder-move").click();
+    await page.getByTestId("folder-move-choices").getByRole("menuitem", { name: "e2e-box" }).click();
+    await expect(within(page, "e2e-box", "e2e-own-repo")).toBeVisible();
+  });
+
+  test("TOPIC-FOLDER-03: order by hand and open or closed are found from a second browser", async ({ page, browser }) => {
+    const [one, two, three] = KEPT;
+    await makeFolder(page.request, "e2e-order", { items: KEPT.map(key) });
+    await makeFolder(page.request, "e2e-shut");
+    await open(page);
+    const names = (p: Page) => folderBox(p, "e2e-order").locator("[data-folder-member]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-folder-member")));
+    await expect.poll(() => names(page)).toEqual([one, two, three]);
+
+    await projectRow(page, exactly(three!)).dragTo(projectRow(page, exactly(one!)), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(() => names(page)).toEqual([three, one, two]);
+    await head(page, "e2e-shut").click();
+    await expect(head(page, "e2e-shut")).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await tree(page.request)).folders.find((f) => f.name === "e2e-shut")!.open).toBe(false);
+
+    // A second context has no local storage of the first: what it shows, the server holds.
+    const other = await browser.newContext();
+    try {
+      const second = await other.newPage();
+      await open(second);
+      await expect.poll(() => names(second)).toEqual([three, one, two]);
+      await expect(head(second, "e2e-shut")).toHaveAttribute("aria-expanded", "false");
+      await expect(head(second, "e2e-order")).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("TOPIC-FOLDER-03: a pinned project is also in its folder", async ({ page }) => {
+    const [one] = KEPT;
+    await makeFolder(page.request, "e2e-pins", { items: [key(one!)] });
+    await setPins(page, [key(one!)]);
+    try {
+      await open(page);
+      await expect(page.locator(`[data-pinned-tile="${key(one!)}"]`)).toBeVisible();
+      await expect(within(page, "e2e-pins", one!)).toBeVisible();
+    } finally {
+      await setPins(page, []);
+    }
+  });
+
+  test("TOPIC-FOLDER-03: deleting a folder leaves its projects, one level up", async ({ page }) => {
+    const [one, two] = KEPT;
+    const top = await makeFolder(page.request, "e2e-keep");
+    await makeFolder(page.request, "e2e-gone", { parentId: top, items: [key(one!), key(two!)] });
+    await open(page);
+    await head(page, "e2e-gone").click({ button: "right" });
+    await page.getByTestId("folder-delete").click();
+    await page.getByRole("button", { name: "Elimina cartella" }).click();
+    await expect(folderBox(page, "e2e-gone")).toHaveCount(0);
+    await expect(within(page, "e2e-keep", one!)).toBeVisible();
+    await expect(within(page, "e2e-keep", two!)).toBeVisible();
+    for (const name of [one!, two!]) expect((await page.request.get(`${E2E_BASE}/api/projects/${projects[name]!.id}`)).status()).toBe(200);
+  });
+
+  test("TOPIC-FOLDER-03: a chat with no project goes in, a shut folder counts it, dragging takes it out", async ({ page, request }) => {
+    const chat = await createTopic(request, `own-loose-${STAMP}`);
+    const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
+    const sessionKey = topics.topics[chat.id]!.sessionKey;
+    const questions = [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "a", description: "" }, { label: "b", description: "" }], multiSelect: false }];
+    try {
+      expect((await request.post(`${E2E_BASE}/api/test/streams/partial`, { data: { sessionKey } })).ok()).toBe(true);
+      await seedMessage(request, {
+        sessionKey,
+        role: "assistant",
+        content: "I need a choice:",
+        toolCalls: [{ id: `ask-own-${STAMP}`, name: "mcp__topics__ask_user_question", args: { questions }, status: "waiting_for_input", startedAt: Date.now() - 2_000, userInputSchema: { kind: "questions", questions } }],
+      });
+      await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(sessionKey)}/ask-user`, { data: { questions, legMs: 1000 } });
+      const top = await makeFolder(request, "e2e-wait");
+      await makeFolder(request, "e2e-wait-in", { parentId: top, items: [chat.id] });
+      await open(page);
+      const row = folderBox(page, "e2e-wait-in").locator(`[data-folder-entry="${chat.id}"]`);
+      await expect(row).toBeVisible();
+
+      await head(page, "e2e-wait").click();
+      await expect(folderBox(page, "e2e-wait").getByTestId("folder-waiting")).toHaveText("1", { timeout: 20_000 });
+      await head(page, "e2e-wait").click();
+
+      await row.locator("[draggable=true]").first().dragTo(page.getByTestId("sidebar-nav-row"));
+      await expect(row).toHaveCount(0);
+      await expect.poll(async () => (await tree(request)).items).toEqual([]);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+
+  test("TOPIC-FOLDER-03: command K finds a folder and says where a project is", async ({ page }) => {
+    const [one] = KEPT;
+    await makeFolder(page.request, "e2e-findme", { items: [key(one!)] });
+    await open(page);
+    await expect(folderBox(page, "e2e-findme")).toBeVisible();
+    await page.keyboard.press("Meta+k");
+    const field = page.getByPlaceholder("Scrivi, cerca, incolla");
+    await field.fill("e2e-findme");
+    await expect(page.getByRole("option", { name: /Mostra la cartella.*e2e-findme/ }).first()).toBeVisible();
+    await field.fill(one!);
+    await expect(page.getByRole("option", { name: new RegExp(`${one}.*In «e2e-findme»`) }).first()).toBeVisible();
   });
 });
