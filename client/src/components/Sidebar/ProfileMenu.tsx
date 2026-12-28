@@ -29,21 +29,11 @@
  * at the window edge, the dismissal contract and the occlusion of a native
  * browser pane, so this file only says what goes in each level.
  *
- * The panel reads in groups, hairline between each: what you are and what you
- * pay (account, plan), the people (friends, groups), the machines (devices,
- * nodes), what the app runs on and reaches (AI providers, tools, calendar), the
- * preferences and commands of the column, the app. Every setting lives here:
- * the forms too, in wider levels (`FormLevel`), and there is no Settings
- * window behind a last row any more (USERMENU-06).
- *
- * ── THE GROUPS, BY WHAT YOU OPEN THE MENU FOR (18/12) ──────────────────────
- * Account and plan; the people; how the window looks and what it shows; the
- * system (the System page with its problem count, performance and agents, the
- * devices and the agents' tools); then the app itself (first-run setup,
- * support, the version, last). «Sistema» was a row of its own above the card
- * and a second «Sistema» in here that opened the performance: one door now,
- * and the level beside it is named for what it holds. The phone's sheet keeps
- * its own order (`IdentityMenuItems`), from the same pieces.
+ * ── ONLY WHAT IS DAILY (USERMENU-01) ────────────────────────────────────────
+ * Eight rows at most, nine where the usage hub adds the quotas: usage,
+ * friends, groups; the settings; the terminals running and the activity; the
+ * devices, with their requests; the version. The rest is on the Settings page
+ * and found with its search. The phone's sheet stacks the same pieces.
  *
  * ── AND THE MENU DOES NOT REPEAT THE CARD ───────────────────────────────────
  * The card that opens it already says your name and what the machine is
@@ -55,8 +45,7 @@ import { useState } from 'react';
 import { PresencePopover } from './PresencePopover';
 import { TopicsMenuItems, type TopicsMenuItemsProps } from './TopicsMenuItems';
 import { SidebarSystemMenu } from './SidebarSystemMenu';
-import { AccountHeader, MachineRows, PeopleRows, PlanRows } from './IdentityMenuItems';
-import { SystemMenuItem } from './SystemMenuItem';
+import { AccountHeader, MachineRows, PeopleRows, UsageRows } from './IdentityMenuItems';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import type { WorkSignal } from './workSignals';
 import type { UserMenuLevel } from '@/lib/openUserMenu';
@@ -113,7 +102,7 @@ export function ProfileMenu({
           the whole body on a 900 px window. */}
       <div className="max-h-[min(75vh,640px)] overflow-y-auto">
         <AccountHeader data={identity} onClose={onClose} />
-        <PlanRows onClose={onClose} openLevel={openLevel} />
+        <UsageRows onClose={onClose} />
 
         <div className="border-t border-app-border" />
         <PeopleRows data={identity} onClose={onClose} />
@@ -131,13 +120,8 @@ export function ProfileMenu({
           openLevel={openLevel}
           onNavigate={onClose}
           onOpenChangelog={(version) => { onClose(); commands.onOpenChangelog(version); }}
-          leading={<SystemMenuItem onNavigate={onClose} />}
           versionHost={versionHost}
-          beforeVersion={(
-            <>
-              <MachineRows data={identity} onClose={onClose} openLevel={openLevel} />
-            </>
-          )}
+          beforeVersion={<MachineRows data={identity} openLevel={openLevel} />}
         />
       </div>
       <div ref={setVersionHost} data-testid="profile-menu-foot" className="border-t border-app-border" />

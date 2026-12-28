@@ -30,7 +30,6 @@ interface AppSidebarProps {
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
   menuPreferences: ReturnType<typeof useMenuPreferences>;
-  splitLayoutAvailable: boolean;
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
@@ -49,7 +48,7 @@ interface AppSidebarProps {
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
   topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
-  splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
@@ -249,11 +248,10 @@ export function AppSidebar({
             dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
             // user card is the only door of the chrome: archived, view,
-            // panels, history, settings and the state of the machine live in
+            // history, settings and the state of the machine live in
             // its menu, not in a dropdown hanging off the title.
             commands={{
               preferences: menuPreferences,
-              splitLayoutAvailable,
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
             }}
           />

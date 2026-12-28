@@ -31,6 +31,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     'runtime', 'checkpoints', 'keepAwake', 'commandLimit', 'relaunch', 'readable', 'mediaCleanup',
     'projectLimit', 'subagentCaps', 'consumption', 'background', 'rotation', 'reserveKeys', 'brake', 'archivedAccounts',
     'worktrees', 'diskFloor', 'copiesPerProject', 'idleBranch', ...CLEANUP_OPTIONS,
+    'plan', 'agentTools', 'system', 'diskSpace',
   ]),
 ];
 

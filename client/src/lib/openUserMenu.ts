@@ -20,7 +20,9 @@ import { openSystemPlace } from '../components/System/systemNav';
 import { openSettingsPlace, type SettingsSection } from '../components/SettingsPage/settingsNav';
 
 /** The requests that are a page of the Settings, not a level of the menu (SETPAGE-08). */
-const SETTINGS_PAGE: Partial<Record<UserMenuLevel, SettingsSection>> = { appearance: 'appearance', notifications: 'notifications', view: 'sidebar' };
+const SETTINGS_PAGE: Partial<Record<UserMenuLevel, [SettingsSection, string?]>> = {
+  plan: ['agents', 'plan'], appearance: ['appearance'], notifications: ['notifications'], view: ['sidebar'],
+};
 
 export type UserMenuLevel =
   | 'plan'
@@ -53,7 +55,7 @@ export function openUserMenu(level?: UserMenuLevel): void {
   }
   const page = level && SETTINGS_PAGE[level];
   if (page) {
-    openSettingsPlace(page);
+    openSettingsPlace(...page);
     return;
   }
   window.dispatchEvent(new CustomEvent<OpenUserMenuDetail>(OPEN_USER_MENU_EVENT, { detail: { level } }));

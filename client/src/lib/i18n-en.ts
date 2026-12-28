@@ -296,16 +296,10 @@ const EN = {
   'app.primaryHold.error.localOnly': 'This can only be done from the computer itself.',
   'app.primaryHold.error.failed': 'Could not unlock writes: try again.',
   'app.showArchived': 'Show archived',
-  'app.resetPanels': 'Reset panels',
-  'app.arrangePanels': 'Arrange panels',
-  'app.autoArrange': 'Arrange automatically',
   'app.viewGroup': 'View',
   'app.viewByStateShort': 'by state',
   'app.viewTimelineShort': 'by hand',
   'app.archivedShort': 'archived',
-  'app.panelsGroup': 'Panels',
-  'app.mergePanels': 'Merges every panel into one (tabs stay open)',
-  'app.tileAll': 'Lays every open tab side by side in a balanced grid',
   'project.chatWaits': 'A chat in this project is waiting for your answer',
   'project.chatAnswers': 'A chat in this project is answering',
   'topic.backgroundOne': 'One job in the background. The chat is free, you can write',
@@ -2691,7 +2685,6 @@ const EN = {
   'sidebar.pencilDoorTitle': 'New chat: long-press for more options',
   // The user sheet on the phone has two floors (A1): the root and the Topics
   // floor, which this row walks back from.
-  'sidebar.userMenuBack': 'Back',
   // ── Terminal: the three states in which the pane is printing nothing.
   'terminal.stale.title': 'Session expired',
   'terminal.resting.title': 'Resting',

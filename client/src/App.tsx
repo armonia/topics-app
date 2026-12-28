@@ -863,7 +863,6 @@ function App() {
         topicsError={topicsError}
         onWSMessage={onWSMessage}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
@@ -1170,7 +1169,6 @@ function App() {
         isMobile={isMobile}
         topicsMenu={topicsMenu}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />
 
