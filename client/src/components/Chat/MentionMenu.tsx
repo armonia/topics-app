@@ -11,7 +11,7 @@ import { AtSign } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTerminalSessions, useTopics } from '../../contexts/TopicsContext';
 import { useBoardTasks } from '../../lib/boardTasksStore';
-import { boardIdForPath } from '../../lib/board';
+import { boardIdForPath, isProjectlessId } from '../../lib/board';
 import { familyLabelForId, familyLabelForPath } from '../../lib/boardProjectsStore';
 import { useNewTabProjects, useProjectFiles, useProjectFilesCut } from '../../hooks/useNewTabIndex';
 import { useProjectRoots } from '../../state/projectRoots';
@@ -77,7 +77,7 @@ function useMentionCandidates(topicId: string, projectPath: string | undefined):
     });
     const cards = tasks.map((t): MentionCandidate => ({
       kind: 'task', id: t.id, name: t.text, at: Date.parse(t.updatedAt) || 0, near: t.projectId === board,
-      detail: [tr('mention.kind.task'), familyLabelForId(t.projectId)].join(' · '),
+      detail: [tr('mention.kind.task'), isProjectlessId(t.projectId) ? tr('board.filter.noProject') : familyLabelForId(t.projectId)].join(' · '),
     }));
     const places = projects.map((p): MentionCandidate => ({
       kind: 'project', id: p.path, name: p.name, at: 0, near: p.path === own, detail: tr('mention.kind.project'),
