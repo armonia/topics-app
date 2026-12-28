@@ -366,3 +366,18 @@ async fn adoption_with_nothing_held_is_refused() {
     assert!(!h.p.adopt_woken_turn("w", sink(&t), None));
     assert!(h.pp("w", |pp| pp.stream_handler.is_none()));
 }
+
+/// An adoption slower than the bound loses no whole event, only live previews.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_adoption_gets_every_whole_event() {
+    let h = H::new();
+    h.stub("w");
+    pending_answer(&h);
+    for _ in 0..250 {
+        h.feed("w", said("x"));
+        h.feed("w", json!({ "type": "stream_event", "event": { "type": "content_block_delta" } }));
+    }
+    let t = Tape::new();
+    assert!(h.p.adopt_woken_turn("w", sink(&t), None));
+    assert_eq!(t.text().len(), 250);
+}
