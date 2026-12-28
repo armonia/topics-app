@@ -1,10 +1,10 @@
 /**
  * Two questions about the files under `scripts/`, asked by `check:gates-orfani`:
  *
- *   1. does somebody name every program? A program counts as named when another
- *      file that is not its own test or documentation mentions it: package.json,
- *      a workflow, any source file, or the list of commands typed by hand
- *      (`scripts/hand-run.md`);
+ *   1. does somebody name every program? A program counts as named when its name
+ *      is in the CODE of another file (package.json, a workflow, any source
+ *      file) or in the list of commands typed by hand (`scripts/hand-run.md`).
+ *      A comment, a test and a document name a program without using it;
  *   2. does every folder stay under the size threshold?
  *
  * WHY. On 28/12 `scripts/` held 380 loose programs, and nothing told a tool in
@@ -13,6 +13,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { stripComments } from "./lib/strip-comments";
 
 export const HAND_RUN_LIST = "scripts/hand-run.md";
 export const FOLDER_LIMIT = 40;
@@ -23,16 +24,25 @@ export const FOLDER_LIMIT = 40;
  * under `FOLDER_LIMIT`. `scripts` waits for the move into folders by purpose,
  * which starts when fewer than 5 open pull requests touch it.
  */
-export const FOLDER_CEILINGS: Record<string, number> = { scripts: 561 };
+export const FOLDER_CEILINGS: Record<string, number> = { scripts: 560 };
 
 /** Programs started by a pattern, so no file spells their name out. */
 export const STARTED_BY_PATTERN: { files: RegExp; starter: string }[] = [
   { files: /^scripts\/ops\/[^/]+-test\.sh$/, starter: ".github/workflows/ops.yml" },
+  // Every file of the folder is installed as a hook, then started by git.
+  { files: /^scripts\/git-hooks\/[^./]+(-[^./]+)*$/, starter: "scripts/install-graphify-hooks.sh" },
 ];
 
 const PROGRAM = /\.(tsx?|[cm]?js|sh|bash|py)$/;
+/** A program file name spelled in a text. */
+const FILE_NAME = /[\w.-]*\.(?:tsx?|[cm]?js|sh|bash|py)(?![\w-])/g;
+const RELATIVE_IMPORT = /["'](\.{1,2}\/[^"'\s]*)["']/g;
 /** Found by name by `bun test`: nobody has to spell them out. */
 const BUN_TEST = /\.test\.(tsx?|[cm]?js)$/;
+/** A test, or anything under a test tree: it exercises a program, it does not use it. */
+const TEST_FILE = /(\.(test|spec|mutants)\.|-test\.)[a-z]+$/;
+/** Programs that exist to serve a test: a test naming them IS their use. */
+const TEST_SUPPORT = /\.fixture\.|[.-]test-lib\.|(^|\/)testdata\//;
 /** Text that talks about a script without starting it. */
 const PROSE = /\.(md|mdx|snap|lock|json)$|^(docs|openspec)\//i;
 const BINARY = /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|mp4|webm|mov|wav|mp3|zip|zst|gz|wasm|db|pdf)$/i;
@@ -45,20 +55,37 @@ export function isProgram(path: string, read: (p: string) => string): boolean {
   return !basename(path).includes(".") && read(path).startsWith("#!");
 }
 
-/** The sibling test or mutation run of a program does not count as a user of it. */
-function isOwnTest(program: string, other: string): boolean {
-  if (dirname(program) !== dirname(other)) return false;
-  const stem = escape(stemOf(program));
-  return new RegExp(`^${stem}(\\.test|-test|\\.mutants)\\.[a-z]+$`).test(basename(other));
-}
-
 /** The programs under `scripts/` that nothing names. */
 export function unnamedPrograms(files: string[], read: (p: string) => string): string[] {
   const programs = files.filter((f) => f.startsWith("scripts/") && !BUN_TEST.test(f) && isProgram(f, read));
   const sources = files.filter(
     (f) => f === "package.json" || f === HAND_RUN_LIST || (!PROSE.test(f) && !BINARY.test(f)),
   );
-  const texts = sources.map((f) => [f, read(f)] as const);
+  // Stripped only for the files that mention the name at all: most never do.
+  const stripped = new Map<string, string>();
+  const codeOf = (f: string) => {
+    let code = stripped.get(f);
+    if (code === undefined) stripped.set(f, (code = f === HAND_RUN_LIST ? read(f) : stripComments(f, read(f))));
+    return code;
+  };
+  // Which files could name which program, so each one is matched only there:
+  // by its file name, by the stem of a relative import, or, for a program with
+  // no extension, by plain search.
+  const texts = new Map<string, string>();
+  const spelledIn = new Map<string, Set<string>>();
+  const extensionless = programs.map((p) => basename(p)).filter((b) => !b.includes("."));
+  const note = (word: string, file: string) => {
+    let at = spelledIn.get(word);
+    if (!at) spelledIn.set(word, (at = new Set()));
+    at.add(file);
+  };
+  for (const file of sources) {
+    const text = read(file);
+    texts.set(file, text);
+    for (const word of text.match(FILE_NAME) ?? []) note(word, file);
+    for (const [, specifier] of text.matchAll(RELATIVE_IMPORT)) note(basename(specifier!).replace(/\.js$/, ""), file);
+    for (const word of extensionless) if (text.includes(word)) note(word, file);
+  }
   return programs.filter((program) => {
     if (STARTED_BY_PATTERN.some((p) => p.files.test(program))) return false;
     const name = new RegExp(`(?<![\\w.-])${escape(basename(program))}(?![\\w-])`);
@@ -66,10 +93,17 @@ export function unnamedPrograms(files: string[], read: (p: string) => string): s
     const imported = /\.(tsx?|[cm]?js)$/.test(program)
       ? new RegExp(`["']\\.{1,2}/(?:[^"'\\s]*/)?${escape(stemOf(program))}(?:\\.js)?["']`)
       : null;
-    return !texts.some(
-      ([file, text]) =>
-        file !== program && !isOwnTest(program, file) && (name.test(text) || imported?.test(text) === true),
-    );
+    const candidates = new Set([
+      ...(spelledIn.get(basename(program)) ?? []),
+      ...(imported ? (spelledIn.get(stemOf(program)) ?? []) : []),
+    ]);
+    return ![...candidates].some((file) => {
+      if (file === program || (!TEST_SUPPORT.test(program) && TEST_FILE.test(file))) return false;
+      const text = texts.get(file)!;
+      // Stripping costs more than matching, so it follows a match on the raw text.
+      if (!name.test(text) && imported?.test(text) !== true) return false;
+      return name.test(codeOf(file)) || imported?.test(codeOf(file)) === true;
+    });
   });
 }
 

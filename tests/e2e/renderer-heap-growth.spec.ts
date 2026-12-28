@@ -35,7 +35,7 @@ hermetic(test);
  * card measured - it misses layer backings, decoded images and the WebKit-side
  * caches - so a growth it sees is real, while a flat heap does not by itself
  * clear `footprint`. That second question is what `bun run
- * check:renderer-growth` answers on the Mac, on the real app.
+ * check renderer-growth` answers on the Mac, on the real app.
  *
  * THE GROWING LOOP: open, visit and close N topics repeatedly (the exact
  * suspect the card names - "pane vive, tab browser" - and the same walk
