@@ -145,19 +145,6 @@ function unfinishedCardsGoingDown(db: Database, rootId: string, withChildren: bo
   ).all(rootId, withChildren ? 1 : 0) as Array<{ id: string }>).map((r) => r.id);
 }
 
-/** The card and everything under it, as the board sees it. */
-export function cardTreeIds(svc: Pick<TaskService, "get">, rootId: string): string[] {
-  const seen = new Set<string>();
-  const pending = [rootId];
-  while (pending.length) {
-    const taskId = pending.pop()!;
-    if (seen.has(taskId)) continue;
-    seen.add(taskId);
-    for (const child of svc.get(taskId)?.children ?? []) pending.push(child.id);
-  }
-  return [...seen];
-}
-
 /** The `note` of an archive: in the JSON body, or `?note=` for a caller whose DELETE carries no body. */
 export async function archiveNoteOf(req: Request): Promise<string> {
   let body: { note?: unknown } | null = null;
