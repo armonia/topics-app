@@ -17,7 +17,7 @@ const ASK = "1 blue button, 2 export csv, 3 dark mode, 4 faster search, 5 remove
 function world() {
   const db = new Database(":memory:");
   db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
-  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0, assigned_topic_id TEXT)");
   db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
   db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
   db.run("INSERT INTO topics VALUES ('t1', 's')");
@@ -32,7 +32,7 @@ function world() {
 describe("the card review reads the original message", () => {
   test("a card born from a message carries it, the other cards and the newer words", () => {
     const { db, say } = world();
-    db.run("INSERT INTO tasks VALUES ('c1', 'the buttons', 'review', 'message:m1', 0), ('c2', 'dark mode', 'todo', 'message:m1', 0)");
+    db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'the buttons', 'review', 'message:m1', 0), ('c2', 'dark mode', 'todo', 'message:m1', 0)");
     say("m2", "user", "forget the banner, keep it");
     say("n1", "user", "a background task ended", [{ kind: "background-notice" }]);
     const origin = cardRequestSources(db, "c1")!;
@@ -46,7 +46,7 @@ describe("the card review reads the original message", () => {
 
   test("a card with no message source adds nothing", () => {
     const { db } = world();
-    db.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', NULL, 0)");
+    db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'x', 'review', NULL, 0)");
     expect(cardRequestSources(db, "c1")).toBeNull();
   });
 });
@@ -54,7 +54,7 @@ describe("the card review reads the original message", () => {
 describe("the cards that may cover a request", () => {
   test("born from the chat or commented by it, and no other", async () => {
     const { db } = world();
-    db.run("INSERT INTO tasks VALUES ('c1', 'the banner', 'done', 'session:s', 0), ('c2', 'search', 'todo', NULL, 0), ('c3', 'else', 'todo', 'session:x', 0)");
+    db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'the banner', 'done', 'session:s', 0), ('c2', 'search', 'todo', NULL, 0), ('c3', 'else', 'todo', 'session:x', 0)");
     db.run("INSERT INTO task_comments VALUES ('c2', 'agent:t1', 'first', 'comment'), ('c2', 'agent:t1', 'also  faster\nsearch', 'comment'), ('c3', 'agent:t9', 'another chat', 'comment'), ('c3', 'agent:t1', 'todo to review', 'status')");
     let seen = "";
     const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "" }; } });
@@ -77,7 +77,7 @@ describe("the gate of the automatic archive", () => {
     const { db } = world();
     const { held, said } = gate(db, (prompt) => {
       expect(prompt).toContain(ASK);
-      return JSON.stringify({ nonce: "n1", verdict: "reject", why: "Still open:\n\"remove the banner\". Shall I make a card?" });
+      return JSON.stringify({ nonce: "n1", verdict: "reject", missing: ["remove the banner"], why: "Still open:\n\"remove the banner\". Shall I make a card?" });
     });
     expect([...(await held(["s"]))]).toEqual(["s"]);
     expect(said).toEqual(["Still open: \"remove the banner\". Shall I make a card?"]);
@@ -117,7 +117,33 @@ describe("the gate of the automatic archive", () => {
     expect((await shown(db)).delivered).toContain("> Edit theme.css [failed]\n> Bash rm banner.tsx");
   });
 
-  test("requests and answers are cut over the same stretch of the chat", async () => {
+  const reject = (missing: string[], why = missing.join(", ")) => JSON.stringify({ nonce: "n1", verdict: "reject", missing, why });
+
+  test("only two readings that miss the same request keep the chat", async () => {
+    const run = async (answers: string[]) => {
+      const { db } = world();
+      let turn = 0;
+      const { held, said } = gate(db, () => answers[turn++]!);
+      return { held: (await held(["s"])).size, said, turn };
+    };
+    expect(await run([reject(["dark mode"]), JSON.stringify({ nonce: "n1", verdict: "ok" })])).toEqual({ held: 0, said: [], turn: 2 });
+    expect(await run([reject(["dark mode"]), reject(["faster search"])])).toEqual({ held: 0, said: [], turn: 2 });
+    // The same request in other words of the person; the line is the reading with nothing of its own.
+    expect(await run([reject(["4 faster search", "3 dark mode"], "two open"), reject(["Faster search!"], "search is open")]))
+      .toEqual({ held: 1, said: ["search is open"], turn: 2 });
+    // A reject that names nothing is no reading: the chat waits.
+    expect(await run([JSON.stringify({ nonce: "n1", verdict: "reject", why: "something" })])).toEqual({ held: 1, said: [], turn: 1 });
+  });
+
+  const readings = async (db: Database, answer: (prompt: string) => string = () => JSON.stringify({ nonce: "n1", verdict: "ok" })) => {
+    const prompts: string[] = [];
+    const { held, said } = gate(db, (p) => { prompts.push(p); return answer(p); });
+    const kept = await held(["s"]);
+    const block = (p: string, name: string) => p.split(`<<<${name}-n1\n`)[1]?.split(`\n${name}-n1>>>`)[0] ?? "";
+    return { kept, said, seen: prompts.map((p) => ({ requests: block(p, "MESSAGE"), later: block(p, "LATER"), delivered: block(p, "DELIVERED") })) };
+  };
+
+  test("a chat longer than one reading is read in stretches, newest first", async () => {
     const { db, say } = world();
     db.run("DELETE FROM messages");
     say("m1", "user", `OLD ASK ${"o".repeat(12_000)}`);
@@ -126,15 +152,40 @@ describe("the gate of the automatic archive", () => {
     say("a2", "assistant", `FIRST-LINE ${"w".repeat(40_000)} LAST-LINE`);
     say("m3", "user", "SMALL ASK");
     say("a3", "assistant", "SMALL ANSWER");
-    const { requests, delivered } = await shown(db);
-    expect(requests).not.toContain("OLD ASK");
-    expect(delivered).not.toContain("OLD ANSWER");
-    expect(requests).toContain("LAST-ITEM");
-    expect(requests).toContain("#3 SMALL ASK");
-    expect(delivered).toContain("#2\nFIRST-LINE");
-    expect(delivered).toContain("LAST-LINE");
-    expect(delivered).toContain("#3\nSMALL ANSWER");
-    expect(delivered.length).toBeLessThanOrEqual(32_000);
+    const { seen: [newest, oldest] } = await readings(db);
+    expect(newest!.requests).not.toContain("OLD ASK");
+    expect(newest!.requests).toContain("LAST-ITEM");
+    expect(newest!.requests).toContain("#3 SMALL ASK");
+    expect(newest!.delivered).toContain("#2\nFIRST-LINE");
+    expect(newest!.delivered).toContain("LAST-LINE");
+    expect(newest!.delivered).toContain("#3\nSMALL ANSWER");
+    expect(oldest!.requests).toStartWith("#1 OLD ASK");
+    expect(oldest!.later).toContain("SMALL ASK");
+    expect(oldest!.delivered).toContain("OLD ANSWER");
+    expect(oldest!.delivered).toContain("SMALL ANSWER");
+    for (const r of [newest!, oldest!]) expect(r.delivered.length).toBeLessThanOrEqual(32_000);
+  });
+
+  test("one long message is read to its end, and a request missed in any stretch keeps the chat", async () => {
+    const { db } = world();
+    const items = Array.from({ length: 2_000 }, (_, i) => `item ${i} of the long list`).join("\n");
+    db.run("UPDATE messages SET content = ? WHERE id = 'm1'", [items]);
+    const { kept, said, seen } = await readings(db, (p) =>
+      p.includes("item 1000 of the long list\n") ? reject(["item 1000 of the long list"], "item 1000 is open") : JSON.stringify({ nonce: "n1", verdict: "ok" }));
+    expect(seen.map((r) => r.requests.replace(/^#1 /gm, "")).filter((r, i, all) => all.indexOf(r) === i).reverse().join("\n")).toBe(items);
+    expect([...kept]).toEqual(["s"]);
+    expect(said).toEqual(["item 1000 is open"]);
+  });
+
+  test("a done card shows what it delivered, not only its title", async () => {
+    const { db } = world();
+    db.run("INSERT INTO tasks (id, text, status, created_source, assigned_topic_id) VALUES ('c1', 'dark mode and search', 'done', 'message:m1', 'w')");
+    db.run("INSERT INTO task_comments VALUES ('c1', 'agent:w', 'Dark mode done; search not done.', 'comment'), ('c1', 'agent:reviewer', 'Merge it.', 'comment')");
+    let prompt = "";
+    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", verdict: "ok" }); });
+    await held(["s"]);
+    expect(prompt).toContain("c1 [done] dark mode and search | outcome: Dark mode done; search not done.\nOTHER-CARDS-n1>>>");
+    expect(prompt).toContain('covers only what that outcome says was delivered');
   });
 
   test("a judge that never answers does not keep the chat for ever", async () => {
@@ -158,7 +209,7 @@ describe("what the judge needs to not stop a chat that is finished", () => {
     const { db } = world();
     db.run("UPDATE messages SET timestamp = '2026-11-29T14:02:11.000Z' WHERE id = 'm1'");
     expect(await prompt(db)).toContain(`#1 [2026-11-29 14:02] ${ASK}`);
-    db.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', 'message:m1', 0)");
+    db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'x', 'review', 'message:m1', 0)");
     expect(cardRequestSources(db, "c1")!.requests).toBe(`[2026-11-29 14:02] ${ASK}`);
   });
 

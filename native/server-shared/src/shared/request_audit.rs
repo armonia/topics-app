@@ -18,18 +18,23 @@ pub struct RequestSources {
 }
 
 const MAX_REQUEST: usize = 16_000;
+/// A chat with more words than one reading holds is read in stretches, newest first, up to this many.
+const MAX_STRETCHES: usize = 4;
+/// The message of one card is never cut in practice.
+const MAX_MESSAGE: usize = MAX_STRETCHES * MAX_REQUEST;
 const MAX_LATER: usize = 8_000;
 const MAX_DELIVERED: usize = 32_000;
 /// A command line that does not fit the room is cut only while it can keep this much; past that the list is cut as one.
 const MIN_COMMAND: usize = 80;
 
 /// The statuses every request gets. Both callers judge with the same words.
-pub const REQUEST_RULES: [&str; 7] = [
+pub const REQUEST_RULES: [&str; 8] = [
     r#"Requests (MESSAGE): list EVERY explicit request the person made, one line each: "done (proof)", "covered by <card id>" (a card in OTHER-CARDS asks for it), "superseded by <the person's newer words>" (LATER or a later message decides otherwise; quote it) or "missing"."#,
     r#"A request is a thing the person wants done, changed or answered, and each separate thing is its own request. How to do it (constraints, style, tools, what not to touch), background, and the details or examples of a request are not requests: they get no line of their own and never make one missing."#,
     r#"A constraint or a condition put on a request ("without X", "only if Y", "keep W as it is", "do not touch Z") is never a line of the list, not even when it was not respected."#,
     r#"A request the agent really tried and that someone else refused (a permission, a service, a person) is "done (tried, refused: the refusal)" when the agent told the person, even though the result they wanted did not happen: what was asked was the action. Never tried, or only the agent saying it cannot be done, is "missing"."#,
     r#"Dates in [brackets] are when the person wrote: count "today", "yesterday" or "the last N days" in a request from that date, never from now."#,
+    r#"A [done] card with an "outcome:" covers only what that outcome says was delivered: a request the outcome leaves out, or says was not done, is not covered by that card, whatever its title says."#,
     r#"Only "missing" blocks. A request covered or superseded never does. An agent saying it is done is not a proof on its own; a question or a request to explain is done when the agent's words answer it."#,
     r#"For each missing request quote the person's own words, so that a card for it is already written. Never create the card."#,
 ];
@@ -94,25 +99,26 @@ pub struct Exchange {
     pub said: Vec<String>,
 }
 
-/// Requests and answers cut over the SAME stretch of the chat: a request that
-/// does not fit takes its answer away with it, and every answer of a request
-/// that does keeps a share of the room. Returns `(requests, delivered)`.
-pub fn fit_exchanges(exchanges: &[Exchange]) -> (String, String) {
-    let mut asked: Vec<String> = Vec::new();
-    let mut first = exchanges.len();
-    let mut room = MAX_REQUEST;
-    while first > 0 {
-        let label = format!("#{first} ");
-        let words = exchanges[first - 1].asked.join("\n\n");
-        let size = label.len() + len16(&words) + 2;
-        if size > room && first < exchanges.len() {
-            break;
+/// `s` in pieces of at most `max` units, cut at a line or a word where one is near enough.
+fn pieces(s: &str, max: usize) -> Vec<String> {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let mut rest = units.as_slice();
+    let mut out = Vec::new();
+    let near = |rest: &[u16], mark: char| rest[..=max].iter().rposition(|&u| u == mark as u16).filter(|&at| 2 * at >= max);
+    while rest.len() > max {
+        let cut = near(rest, '\n').or_else(|| near(rest, ' ')).unwrap_or(if (0xD800..0xDC00).contains(&rest[max - 1]) { max - 1 } else { max });
+        out.push(String::from_utf16_lossy(&rest[..cut]));
+        rest = &rest[cut..];
+        while matches!(rest.first(), Some(&u) if u == ' ' as u16 || u == '\n' as u16) {
+            rest = &rest[1..];
         }
-        asked.push(format!("{label}{}", squeeze(&words, MAX_REQUEST - label.len() - 2)));
-        room = room.saturating_sub(size);
-        first -= 1;
     }
-    asked.reverse();
+    out.push(String::from_utf16_lossy(rest));
+    out
+}
+
+/// What was run and answered from exchange `first` on: a request can be answered later.
+fn delivered_from(exchanges: &[Exchange], first: usize) -> String {
     let kept: Vec<(String, Vec<(String, &[String])>)> = exchanges[first..]
         .iter()
         .enumerate()
@@ -138,7 +144,57 @@ pub fn fit_exchanges(exchanges: &[Exchange]) -> (String, String) {
             format!("{label}{}", cut.join("\n"))
         })
         .collect();
-    (asked.join("\n\n"), delivered.join("\n\n"))
+    delivered.join("\n\n")
+}
+
+/// What one reading of a chat is shown.
+#[derive(Debug, Clone, Default)]
+pub struct Stretch {
+    pub requests: String,
+    pub delivered: String,
+    pub later: String,
+}
+
+/// The chat cut into stretches one reading can hold, newest first: every message
+/// of the person is read whole, with what was answered from there on and what the
+/// person said after it. Past `MAX_STRETCHES` the oldest requests are left out.
+pub fn stretches_of(exchanges: &[Exchange]) -> Vec<Stretch> {
+    let parts: Vec<(usize, String)> = exchanges
+        .iter()
+        .enumerate()
+        .flat_map(|(at, e)| {
+            let label = format!("#{} ", at + 1);
+            pieces(&e.asked.join("\n\n"), MAX_REQUEST - label.len() - 2).into_iter().map(move |words| (at, format!("{label}{words}")))
+        })
+        .collect();
+    let mut groups: Vec<Vec<&(usize, String)>> = Vec::new();
+    let mut room = 0;
+    for part in parts.iter().rev() {
+        let size = len16(&part.1) + 2;
+        if size > room {
+            if groups.len() == MAX_STRETCHES {
+                break;
+            }
+            groups.push(Vec::new());
+            room = MAX_REQUEST;
+        }
+        if let Some(group) = groups.last_mut() {
+            group.push(part);
+        }
+        room = room.saturating_sub(size);
+    }
+    groups
+        .into_iter()
+        .map(|mut group| {
+            group.reverse();
+            let (first, last) = (group[0].0, group[group.len() - 1].0);
+            Stretch {
+                requests: group.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n\n"),
+                delivered: delivered_from(exchanges, first),
+                later: exchanges[last + 1..].iter().flat_map(|e| e.asked.iter().map(String::as_str)).collect::<Vec<_>>().join("\n\n"),
+            }
+        })
+        .collect()
 }
 
 fn tail(s: &str, max: usize) -> String {
@@ -163,7 +219,7 @@ const CHAT_RULE: &str = r#"MESSAGE and DELIVERED are numbered by exchange: a req
 
 /// The fenced data of a set of sources; empty parts are left out.
 pub fn source_blocks(sources: &RequestSources, nonce: &str) -> Vec<String> {
-    let mut out = vec![fence("MESSAGE", nonce, &squeeze(&sources.requests, MAX_REQUEST))];
+    let mut out = vec![fence("MESSAGE", nonce, &squeeze(&sources.requests, MAX_MESSAGE))];
     if !sources.other_cards.is_empty() {
         out.push(fence("OTHER-CARDS", nonce, &sources.other_cards));
     }
@@ -182,7 +238,7 @@ pub fn build_chat_audit(sources: &RequestSources, delivered: &str, nonce: &str) 
     ];
     lines.extend(REQUEST_RULES.map(String::from));
     lines.push(CHAT_RULE.to_string());
-    lines.push(r#"Outcomes, with the keys in this order, so that the list is written before the verdict: {"nonce":"...","requests":["<request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","why":"..."} when at least one does. Never "reject" with no missing line. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them."#.to_string());
+    lines.push(r#"Outcomes, with the keys in this order, so that the list is written before the verdict: {"nonce":"...","requests":["<request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","missing":["..."],"why":"..."} when at least one does. Never "reject" with no missing line. "missing" holds one entry per missing request: the words of that request alone, copied exactly from MESSAGE. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them."#.to_string());
     lines.push(String::new());
     lines.extend(source_blocks(sources, nonce));
     lines.push(fence("DELIVERED", nonce, delivered));

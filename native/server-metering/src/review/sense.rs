@@ -288,7 +288,11 @@ pub fn parse_sense(raw: &str, nonce: &str) -> SenseVerdict {
             let note = field("note");
             SenseVerdict::Ok { note: if note.is_empty() { "il diff fa ciò che chiede la card".to_string() } else { note } }
         }
-        Some("reject") if !field("why").is_empty() => SenseVerdict::Reject { why: field("why"), mark: None },
+        Some("reject") if !field("why").is_empty() => SenseVerdict::Reject {
+            why: field("why"),
+            mark: None,
+            missing: field("missing").split('\n').map(js::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
+        },
         Some("answer") if !field("text").is_empty() => SenseVerdict::Answer { text: field("text") },
         Some("person") => {
             let class = field("class").to_lowercase();
