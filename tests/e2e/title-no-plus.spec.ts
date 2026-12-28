@@ -10,6 +10,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
+import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 
@@ -33,6 +34,11 @@ for (const tabs of ["side", "top"] as const) {
       const browserId = `browser:no-plus-${tabs}-${Date.now()}`;
       const openedAt = Date.now();
       await page.routeWebSocket(/\/ws\/browser\//, () => {});
+      // A new chat left empty closes by itself when another tab comes in front.
+      const { topics } = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { id: string; sessionKey: string }> };
+      const sessionKey = Object.values(topics).find((t) => t.id === chat.id)?.sessionKey;
+      expect(sessionKey).toBeTruthy();
+      await seedMessage(request, { sessionKey: sessionKey!, role: "user", content: "hello" });
       await seedPaneStore(request, () => ({
         panes: {
           [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
@@ -52,12 +58,12 @@ for (const tabs of ["side", "top"] as const) {
         for (const [kind, front, name] of [["browser", browserId, "no-plus.test"], ["chat", chat.id, chat.name]] as const) {
           await door(name).click({ timeout: 20_000 });
           if (tabs === "top") {
-            await expect.soft(visible(page, BAR_PLUS)).toHaveCount(1, { timeout: 20_000 });
+            await expect(visible(page, BAR_PLUS)).toHaveCount(1, { timeout: 20_000 });
           } else {
-            await expect.soft(page.locator(TITLE)).toHaveAttribute("data-pane-id", front, { timeout: 20_000 });
-            await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+            await expect(page.locator(TITLE)).toHaveAttribute("data-pane-id", front, { timeout: 20_000 });
+            await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0, { timeout: 1500 });
           }
-          await expect.soft(visible(page, COLUMN_PLUS)).toHaveCount(1);
+          await expect(visible(page, COLUMN_PLUS)).toHaveCount(1);
           await shot(`title-${kind}-1440`);
         }
         if (tabs === "top") return;
@@ -66,26 +72,26 @@ for (const tabs of ["side", "top"] as const) {
         await door("no-plus.test").click({ button: "right" });
         await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
         await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
-        await expect.soft(page.locator("[data-cell-lit]")).toHaveCount(2, { timeout: 10_000 });
+        await expect(page.locator("[data-cell-lit]")).toHaveCount(2, { timeout: 10_000 });
         for (const width of [1440, 1024, 768]) {
           await page.setViewportSize({ width, height: 900 });
-          await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+          await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0, { timeout: 1500 });
           await shot(`split-${width}`);
         }
 
         // The column closed: none on the titles either.
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.getByTestId("sidebar-collapse").click();
-        await expect.soft(page.getByTestId("sidebar-reopen")).toBeVisible();
-        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+        await expect(page.getByTestId("sidebar-reopen")).toBeVisible();
+        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0, { timeout: 1500 });
         await shot("split-column-closed-1440");
         await page.getByTestId("sidebar-reopen").click();
 
         // The column's own opens one, and the two cells stay.
         await visible(page, COLUMN_PLUS).click();
-        await expect.soft(1).toBe(1); await expect.poll(() => page.locator(TITLE).evaluateAll((els, known) =>
+        await expect.poll(() => page.locator(TITLE).evaluateAll((els, known) =>
           els.filter((el) => !known.includes(el.getAttribute("data-pane-id") ?? "")).length, [chat.id, browserId])).toBe(1);
-        await expect.soft(page.locator("[data-cell-lit]")).toHaveCount(2);
+        await expect(page.locator("[data-cell-lit]")).toHaveCount(2);
         await shot("split-new-tab-1440");
       } finally {
         await deleteTopic(request, chat.id).catch(() => {});
@@ -97,8 +103,8 @@ for (const tabs of ["side", "top"] as const) {
       try {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(`/tab/chat/${chat.id}`);
-        await expect.soft(page.locator(".pane-chrome-bar").first()).toBeAttached({ timeout: 20_000 });
-        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0);
+        await expect(page.locator(".pane-chrome-bar").first()).toBeAttached({ timeout: 20_000 });
+        await expect.soft(page.locator(BAR_PLUS)).toHaveCount(0, { timeout: 1500 });
         await page.screenshot({ path: info.outputPath(`title-phone-390-${tabs}.png`), animations: "disabled" });
       } finally {
         await deleteTopic(request, chat.id).catch(() => {});
