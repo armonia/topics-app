@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::ports::ToolDetailDeps;
+use crate::shared::agent_action::is_command_call;
 use crate::shared::plan_file::is_plan_file;
 use crate::shared::views::{normalize_view_spec, view_id_from_result};
 use crate::shared::views_util::*;
@@ -219,7 +220,8 @@ pub fn derive_tool_detail(
         }
     }
 
-    if is(SHELL_NAMES) {
+    // Codex names a command after itself: it is a shell call all the same.
+    if is(SHELL_NAMES) || args.is_some_and(|args| is_command_call(Some(name), args)) {
         return Ok(Detail::new("shell")
             .with("command", first(a, &["command", "cmd", "input"]).unwrap_or_default())
             .opt("description", s(a, "description"))

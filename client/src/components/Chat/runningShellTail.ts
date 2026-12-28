@@ -8,6 +8,7 @@
  */
 import type { ToolCall } from '../../types';
 import { isActiveTool } from './toolGrouping';
+import { splitHeldLine, type HeldCommand } from '../../../../shared/held-command';
 
 /** How many lines of a running command the open row shows. */
 export const RUNNING_TAIL_LINES = 8;
@@ -33,6 +34,13 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
   const lines = output.split('\n').map((line) => line.split('\r').filter(Boolean).at(-1) ?? '');
   if (lines.length > 1 && lines.at(-1) === '') lines.pop();
   return { lines: lines.slice(-maxLines), hiddenAbove: lines.length > maxLines };
+}
+
+/** The call with its output alone, and what Topics said under it about a command it keeps waiting. The same object when nothing was said. */
+export function withoutHeldLine(tc: ToolCall): { toolCall: ToolCall; held?: HeldCommand } {
+  if (!isActiveTool(tc) || typeof tc.result !== 'string') return { toolCall: tc };
+  const { output, held } = splitHeldLine(tc.result);
+  return held ? { toolCall: { ...tc, result: output }, held } : { toolCall: tc };
 }
 
 /**
