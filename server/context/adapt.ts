@@ -42,6 +42,7 @@ export type SystemSlotId =
   | "browser"
   | "project-markers"
   | "topic-switch"
+  | "language"
   | "reply-shape"
   | "memory"
   | "pinned"
@@ -66,6 +67,7 @@ const SLOT_LABELS: Record<SystemSlotId, string> = {
   browser: "browser instructions",
   "project-markers": "project controls",
   "topic-switch": "topic directory",
+  "language": "output language",
   "reply-shape": "reply shape",
   memory: "memory",
   pinned: "pinned messages",
@@ -447,7 +449,7 @@ function adaptInlineSystem(
  *   3. project template aggregated (`template:project-awareness` + `template:NAME`)
  *   4. `synthetic:browser-instruction`
  *   5. `synthetic:project-markers`
- *   6. `synthetic:topic-switch-directory`, then `synthetic:reply-shape`
+ *   6. `synthetic:topic-switch-directory`, `synthetic:output-language`, `synthetic:reply-shape`
  *   7. `memory:topic`
  *   8. `pinned:messages` aggregated under "Pinned messages from this conversation"
  *   9. `synthetic:plan-mode`
@@ -530,6 +532,9 @@ export function composeSystemSlots(blocks: SystemBlock[]): SystemSlot[] {
   // ── 6. Topic switch directory ──
   const topicSwitch = enabled.find((b) => b.id === "synthetic:topic-switch-directory");
   if (topicSwitch) push("topic-switch", topicSwitch.content);
+
+  const language = enabled.find((b) => b.id === "synthetic:output-language");
+  if (language) push("language", language.content);
 
   const replyShape = enabled.find((b) => b.id === "synthetic:reply-shape");
   if (replyShape) push("reply-shape", replyShape.content);

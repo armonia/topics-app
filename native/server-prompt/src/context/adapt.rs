@@ -24,6 +24,7 @@ fn label(slot: &str) -> &str {
         "browser" => "browser instructions",
         "project-markers" => "project controls",
         "topic-switch" => "topic directory",
+        "language" => "output language",
         "reply-shape" => "reply shape",
         "memory" => "memory",
         "pinned" => "pinned messages",
@@ -113,6 +114,7 @@ pub fn compose_system_slots(blocks: &[SystemBlock]) -> Vec<SystemSlot> {
         ("synthetic:browser-instruction", "browser"),
         ("synthetic:project-markers", "project-markers"),
         ("synthetic:topic-switch-directory", "topic-switch"),
+        ("synthetic:output-language", "language"),
         ("synthetic:reply-shape", "reply-shape"),
     ] {
         if let Some(b) = find(id) {

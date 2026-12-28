@@ -1256,6 +1256,7 @@ describe("the reply shape line (CTX-REPLY-01)", () => {
       );
       const slot = composeSystemSlots(env.systemBlocks).find((s) => s.slot === "reply-shape");
       expect(slot?.content).toBe(REPLY_SHAPE_LINE);
+      expect(composeSystemSlots(env.systemBlocks).find((s) => s.slot === "language")?.content).toBe(languageDirective());
       expect(REPLY_SHAPE_LINE).not.toContain("\u2014");
       const rust = readFileSync(join(import.meta.dir, "../../native/server-prompt/src/context/assemble.rs"), "utf8");
       expect(rust).toContain(JSON.stringify(REPLY_SHAPE_LINE));
