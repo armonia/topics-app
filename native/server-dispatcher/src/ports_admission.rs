@@ -31,8 +31,8 @@ pub trait PreviewProbes {
 }
 
 pub trait AdmissionPorts: Send + Sync {
-    /// `activeFrozenCount()` of `budget-governor.ts`.
-    fn active_frozen_count(&self) -> u32;
+    /// `activeFrozenCheckCount()` of `budget-governor.ts`.
+    fn active_frozen_check_count(&self) -> u32;
     /// `capMode(cap) === "resources"`.
     fn cap_in_resources_mode(&self, cap: &Value) -> bool;
     /// `effectiveDispatchCap(cap, recommended)`.
@@ -130,7 +130,7 @@ mod fake {
     }
 
     impl AdmissionPorts for Fake {
-        fn active_frozen_count(&self) -> u32 {
+        fn active_frozen_check_count(&self) -> u32 {
             if let Some(n) = self.rule("activeFrozenCount", json!([])).and_then(|v| v.as_u64()) {
                 return n as u32;
             }
