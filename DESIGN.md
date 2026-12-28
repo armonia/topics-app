@@ -141,6 +141,9 @@ icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la 
 nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
 stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
 
+**Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
+la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).
@@ -414,6 +417,8 @@ stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dic
   sposta. Una voce che non si può usare non c'è, oppure dice il perché.
   Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
   Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
+- 24/12 l'albero dei consumi, approvato sull'immagine («2 e 3 ok») → ogni riga è la somma di ciò che
+  contiene; ciò che non si sa è scritto.
 - 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
   indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
   con «indietro» sempre visibile, Esc e freccia sinistra.
