@@ -1,4 +1,4 @@
-/** A workflow (change automazioni-pannello-unico): the shapes server and client both read. */
+/** A workflow (change one-automations-panel): the shapes server and client both read. */
 
 /** Where one step of a run stands. `asking` = stopped, waiting for the person's ok. */
 export type WorkflowStepState = 'todo' | 'asking' | 'running' | 'done' | 'failed';

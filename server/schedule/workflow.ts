@@ -1,5 +1,5 @@
 /**
- * The `workflow` action (change automazioni-pannello-unico, AUTO-02 to AUTO-04):
+ * The `workflow` action (change one-automations-panel, AUTO-02 to AUTO-04):
  * steps run one after the other, each an agent turn or a command, and a step may
  * stop for the person's ok before it starts.
  *

@@ -120,9 +120,9 @@ export function groupItems(items: AutomationItem[], by: ItemGrouping): ItemGroup
   const groups = new Map<string, AutomationItem[]>();
   for (const item of items) groups.set(groupOf(item, by), [...(groups.get(groupOf(item, by)) ?? []), item]);
   const rank = (item: AutomationItem) => (needsLook(item) ? 0 : item.running ? 1 : item.enabled ? 2 : 3);
-  const soonest = (item: AutomationItem) => (by === 'state' ? item.next ?? Number.MAX_SAFE_INTEGER : 0);
+  const nextAt = (item: AutomationItem) => (by === 'state' ? item.next ?? Number.MAX_SAFE_INTEGER : 0);
   return [...groups]
-    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || soonest(a) - soonest(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
+    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || nextAt(a) - nextAt(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
     .sort((a, b) => (by === 'state' ? STATES.indexOf(a.id) - STATES.indexOf(b.id) : 0) || Number(b.items.some(needsLook)) - Number(a.items.some(needsLook)) || LAST.indexOf(a.id) - LAST.indexOf(b.id) || (a.name ?? a.id).localeCompare(b.name ?? b.id));
 }
 

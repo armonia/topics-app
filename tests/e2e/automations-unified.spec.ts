@@ -1,8 +1,8 @@
 /**
  * One panel for everything that starts by itself (change
- * `automazioni-pannello-unico`): the three sections, a workflow that stops for
- * the person's ok and is found from the bell and from «Now», a recurring card
- * edited in the panel without losing its column, and «Nuova automazione» for an
+ * `one-automations-panel`): the three sections, a workflow that stops for
+ * the person's ok and is found from the bell and from the Now view, a recurring card
+ * edited in the panel without losing its column, and «New automation» for an
  * agent. Then the shots at 375, 768, 1440 and 3440, light and dark (attached to
  * the test; written to `PROOF_DIR` too when it is set).
  *

@@ -1,5 +1,5 @@
 /**
- * WHAT WAITS FOR THE PERSON REACHES THE BELL (change automazioni-pannello-unico,
+ * WHAT WAITS FOR THE PERSON REACHES THE BELL (change one-automations-panel,
  * AUTO-05). Read off the tables at every tick, so a restart, an approval or a
  * switch-on needs no second bookkeeping:
  *  - a workflow stopped on a step, and a job waiting to be switched on, are a

@@ -1,6 +1,6 @@
 /**
  * A workflow: steps in order, one of them waiting for the person (change
- * `automazioni-pannello-unico`).
+ * `one-automations-panel`).
  *
  * @covers AUTO-02
  * @covers AUTO-03

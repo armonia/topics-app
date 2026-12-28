@@ -12,4 +12,4 @@ Oggi un lavoro a orario ha tre azioni (`card`, `command`, `agent`). L'azione `ag
 3. **Gli script restano a parte**: l'azione `command` non cambia.
 
 ## Superato il 28/12
-Le automazioni restano a parte, in un pannello unico (change `automazioni-pannello-unico`): la conversione dei job in card è stata tolta. Restano la card da ricorrenza con prompt (SCHED-10), il resoconto che si chiude da solo (SCHED-11) e la card nell'area dell'agente (SCHED-14), per le ricorrenze che esistono.
+Le automazioni restano a parte, in un pannello unico (change `one-automations-panel`): la conversione dei job in card è stata tolta. Restano la card da ricorrenza con prompt (SCHED-10), il resoconto che si chiude da solo (SCHED-11) e la card nell'area dell'agente (SCHED-14), per le ricorrenze che esistono.

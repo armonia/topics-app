@@ -21,7 +21,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
 import { createChatJobSwitch } from "../schedule/chat-job-switch";
-import { carriesPersonSignature, isPersonByInterface, isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { carriesPersonSignature, isPersonByInterface, isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import { currentPersonKey } from "../lib/person-key-store";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { effectivePolicyForTopic, type PermissionPolicy } from "../lib/permission-policy";

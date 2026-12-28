@@ -83,7 +83,9 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   const [picking, setPicking] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   // A link of the hub (`#automations/<key>`) opens the list on that automation.
-  const [openId, setOpenId] = useState<string | null>(() => peekAutomationTarget());
+  const [asked, setOpenId] = useState<string | null>(() => peekAutomationTarget());
+  // The bell names a job; a job the hub also knows is listed under the hub's key.
+  const openId = items.find((item) => item.job && asked === `job:${item.job.id}`)?.id ?? asked;
   useEffect(() => {
     const onTarget = () => {
       const key = peekAutomationTarget();
@@ -93,19 +95,12 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
     window.addEventListener(AUTOMATION_TARGET_EVENT, onTarget);
     return () => window.removeEventListener(AUTOMATION_TARGET_EVENT, onTarget);
   }, []);
-  // The bell names a job; a job the hub also knows is listed under the hub's key.
-  useEffect(() => {
-    const merged = items.find((item) => item.job && openId === `job:${item.job.id}` && item.id !== openId);
-    if (!merged) return;
-    settleAutomationTarget(openId!);
-    setOpenId(merged.id);
-  }, [items, openId]);
   const opened = openId !== null && items.some((item) => item.id === openId);
   useEffect(() => {
-    if (!opened || peekAutomationTarget() !== openId) return;
-    settleAutomationTarget(openId!);
+    if (!opened || peekAutomationTarget() !== asked) return;
+    settleAutomationTarget(asked!);
     ref.current?.querySelector(`[data-key="${CSS.escape(openId!)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [opened, openId]);
+  }, [opened, openId, asked]);
   const close = useCallback(() => {
     const key = openId;
     setOpenId(null);
