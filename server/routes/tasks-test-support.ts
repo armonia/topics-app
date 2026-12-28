@@ -160,16 +160,13 @@ export function makeCtx(
 }
 
 /**
- * The board interface marks the calls it makes, so by default a test that
- * creates, merges or archives a card on a board route plays the person; pass `headers` (even
+ * The board interface marks the card creations it makes, so by default a test
+ * that creates a card on a board route plays the person; pass `headers` (even
  * `{}`) or use `rawCall` to play an automation.
  */
 export function call(router: RouteHandler, method: string, path: string, body?: unknown, headers?: HeadersInit) {
-  // What only the app sends: a card created on the board, the board's merge switch (a person's),
-  // a merge or an archive pressed on the board (a person's answer to the card).
-  const fromInterface = headers === undefined && (
-    (method === "POST" && /^\/api\/boards\/[^/]+\/tasks(\/[^/]+\/merge)?$/.test(path))
-    || (method === "DELETE" && /^\/api\/boards\/[^/]+\/tasks\/[^/?]+(\?|$)/.test(path))
+  // What only the app sends: a card created on the board, and the board's merge switch (a person's).
+  const fromInterface = headers === undefined && ((method === "POST" && /^\/api\/boards\/[^/]+\/tasks$/.test(path))
     || (method === "PATCH" && /^\/api\/boards\/[^/]+\/settings$/.test(path) && !!body && typeof body === "object" && "dispatchAutoMerge" in body));
   const base = fromInterface ? { "X-Topics-Action-Origin": "interface" } : headers;
   return rawCall(router, method, path, body, withOwnSessionToken(path, base));
