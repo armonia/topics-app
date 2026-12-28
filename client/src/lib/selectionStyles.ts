@@ -1274,7 +1274,7 @@ export function sidebarRowCard(
  * each tile is the phone bottom bar's shape, glyph over label, so the label
  * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
  * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
-export const NAV_ROW = 'nav-row @container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
+export const NAV_ROW = 'nav-row @container grid grid-flow-col auto-cols-fr flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
 // Glyph, figures and name on one line; three tiles in the row go back to the glyph over the name (index.css).
 export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 items-center justify-center gap-1.5 min-h-11 md:min-h-8 coarse:min-h-11 px-1 leading-none select-none';
 // The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.

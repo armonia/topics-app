@@ -4,6 +4,7 @@ import { useT } from '../../hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { cn } from '../../lib/utils';
 import { ROW_CARD, ROW_GAP, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { RowButton } from '@/ui/primitives/Button';
 
 /**
  * A card or a page under the chat it belongs to: the row every other child has,
@@ -45,10 +46,10 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onOpen(); }}
     >
       <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className="text-app-text-tertiary" /></span>
-      <button type="button" className="relative flex h-full min-w-0 flex-1 items-center text-left">
+      <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
         <span data-row-name="nested" className="truncate">{name}</span>
         {under}
-      </button>
+      </RowButton>
       {beside}
       {end}
       {menu.menu}

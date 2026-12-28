@@ -45,7 +45,7 @@ import { RowCounts } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
-import { numberBeyondQuestions } from './rowNumbers';
+import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
 import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { TopicCardRows } from './TopicCardsNest';
@@ -1577,7 +1577,8 @@ export function TopicTree({
     const folderFilled = isProjectFocused;
     // The loudest lit child, said by the folded row (`ProjectRowTail`).
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
-    const ringing = numberBeyondQuestions(item, questions);
+    // Folded, the row says the questions apart. Open, its number is how many rows under it have something for the person, questions included.
+    const ringing = isExpanded ? rowsWithSomething(item, questions) : numberBeyondQuestions(item, questions);
     const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, ringing: ringing.count };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).

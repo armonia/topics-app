@@ -14,7 +14,8 @@ LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», ro
 sul colore SHALL avere un contrasto di almeno 4,5:1, a riposo e sotto il puntatore, nei due temi. La riga davanti SHALL
 tenere il suo colore e avere un bordo dell'inchiostro della riga; il fuoco da tastiera SHALL essere un secondo bordo,
 fuori. Un progetto chiuso SHALL avere il colore dello stato più urgente di ciò che nasconde; aperto SHALL restare grigio
-e portare quel colore nel solo numero. Una tessera fissata SHALL usare gli stessi colori. Dove la colonna della freccia
+e portare quel colore nel solo numero. Quel numero SHALL essere quante righe sotto di lui
+hanno qualcosa per la persona, una ciascuna, comprese quelle con una domanda fissata. Una tessera fissata SHALL usare gli stessi colori. Dove la colonna della freccia
 è vuota, chi chiede SHALL avere la campanella e chi è in errore il triangolo: la forma accanto al colore.
 
 I conti di una riga (domande, sotto-agenti, card, pagine, server accesi; per un progetto la sua board) SHALL stare

@@ -221,7 +221,10 @@ test("the row says its questions at its end, without moving, and the answers tak
   await expectAsked(asking, 2);
   await expect(asking).toHaveAttribute("data-row-state", "needs-you");
   await expect(asking.getByTestId("row-ask")).toContainText("Ti chiede:");
-  expect(await box(asking)).toEqual(before);
+  // It takes the second line its question needs, and nothing else of it moves.
+  const { height, ...place } = await box(asking);
+  expect(place).toEqual({ top: before.top, name: before.name });
+  expect(height - before.height, "one more line of words").toBe(10);
   // What it opened is in one capsule before the sign, and the first of them says them all.
   const capsule = asking.getByTestId("row-counts");
   await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 sotto-agente/);
@@ -271,7 +274,8 @@ test("a stopped agent says what it asks, and the closed project says the sum", a
   const toggle = page.getByTestId(`project-toggle-${PROJECT}`);
   const nameAt = () => toggle.locator("[data-row-name]").evaluate((el) => el.getBoundingClientRect().left);
   const header = page.locator(".row-card", { has: toggle });
-  await expectAsked(header, 0);
+  // Open, the header says how many rows under it have something for the person: the two that ask.
+  await expectAsked(header, 2);
   const left = await nameAt();
   await page.getByTestId(`project-chevron-${PROJECT}`).click();
   // The chat in front stays in sight under the folded project, and says its own.
