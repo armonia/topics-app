@@ -9,7 +9,7 @@ use topics_server_attention::api::MailSend;
 use topics_server_attention::ports::MailSendPorts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_landing::github::approval_merge_group_gate::ApprovalCiVerdict;
-use topics_server_landing::github::approve_delivery_guard::{gh_pulls_of_branch, unrecorded_work_reason, GitProbes};
+use topics_server_landing::github::approve_delivery_guard::{approve_delivery_guard as check_delivery, gh_pulls_of_branch, unrecorded_work_reason, GitProbes};
 use topics_server_landing::github::land_gate::{self, GatePassed, Refusal};
 use topics_server_landing::ports::flow::ChecksLeg;
 use topics_server_landing::ports::{Card, GitNames};
@@ -354,63 +354,6 @@ fn land_after_person_ok(env: &Env, project_id: &str, task_id: &str, origin: &str
     Ok(json!({ "landing": ticket }))
 }
 
-/// `isPlainBranchName`.
-fn is_plain_branch(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 200
-        && !name.starts_with(['/', '-'])
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
-        && !name.contains("..")
-        && !name.ends_with('/')
-        && !name.ends_with(".lock")
-}
-
-/// Why the delivery of a card with a delivered commit does not hold; only a
-/// definite answer of git refuses.
-fn delivery_missing(repo: &str, branch: &str, commit: &str) -> Option<String> {
-    let run = |args: &[&str]| git(repo, args, 300).map(|(code, _)| code);
-    if !is_plain_branch(branch) || !(7..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let on_origin = match run(&["ls-remote", "--exit-code", "--heads", "origin", &format!("refs/heads/{branch}")]) {
-        Some(0) => Some(true),
-        Some(2) => Some(false),
-        _ => None,
-    };
-    if run(&["cat-file", "-e", &format!("{commit}^{{commit}}")]) != Some(0) {
-        let spec = format!("refs/heads/{branch}:refs/remotes/origin/{branch}");
-        let mut fetch = vec!["fetch", "--no-tags", "origin", "main"];
-        if on_origin == Some(true) {
-            fetch.push(&spec);
-        }
-        run(&fetch);
-    }
-    let contains = |refs: [String; 2]| -> Option<bool> {
-        for r in refs {
-            if run(&["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]) != Some(0) {
-                continue;
-            }
-            match run(&["merge-base", "--is-ancestor", commit, &r]) {
-                Some(0) => return Some(true),
-                Some(1) => return Some(false),
-                _ => return None,
-            }
-        }
-        None
-    };
-    let in_main = contains(["refs/remotes/origin/main".into(), "refs/heads/main".into()]);
-    if in_main == Some(true) {
-        return None;
-    }
-    if on_origin == Some(false) {
-        return Some(format!("consegna mancante: il ramo di consegna `{branch}` non esiste su origin")); // allow-italian
-    }
-    let in_branch = contains([format!("refs/remotes/origin/{branch}"), format!("refs/heads/{branch}")]);
-    (in_branch == Some(false) && in_main == Some(false)).then(|| {
-        format!("consegna mancante: il commit consegnato {} non è contenuto né nel ramo `{branch}` né in main", &commit[..commit.len().min(12)]) // allow-italian
-    })
-}
-
 struct Names;
 
 impl GitNames for Names {
@@ -422,30 +365,34 @@ impl GitNames for Names {
     }
 }
 
-/// A card with nothing recorded that holds a later branch of its own outside main.
-fn unrecorded_work(env: &Env, task: &Value) -> Answer {
-    let Some(repo) = board_repo_path(env, text(&task["projectId"]))? else { return Ok(Value::Null) };
+/// The real probes of the delivery guard, on the checkout of the card's board.
+/// With no checkout here every question answers "unknown".
+fn with_probes<T>(env: &Env, project_id: &str, ask: impl FnOnce(&GitProbes<'_>) -> T) -> Result<T, PortError> {
+    let repo = board_repo_path(env, project_id)?;
     let runner = BoundedRunner::default();
-    let repo_path = |_: &str| Some(repo.clone());
+    let repo_path = |_: &str| repo.clone();
     let pulls = |cwd: &str, slug: &str, branch: &str| gh_pulls_of_branch(&runner, cwd, slug, branch);
-    let probes = GitProbes { runner: &runner, names: &Names, repo_path: &repo_path, pulls: &pulls };
-    Ok(json!(unrecorded_work_reason(&Card(task.clone()), &probes)))
+    Ok(ask(&GitProbes { runner: &runner, names: &Names, repo_path: &repo_path, pulls: &pulls }))
 }
 
+/// A card with nothing recorded that holds a later branch of its own outside main.
+fn unrecorded_work(env: &Env, task: &Value) -> Answer {
+    let reason = with_probes(env, text(&task["projectId"]), |probes| unrecorded_work_reason(&Card(task.clone()), probes))?;
+    Ok(json!(reason))
+}
+
+/// `approveDeliveryGuard`: a card with no commit recorded is captured now, then
+/// the delivery must hold. `{task, refusal}`.
 fn approve_delivery_guard(env: &Env, task: &Value) -> Answer {
-    let commit = text(&task["deliveryCommit"]).trim();
-    if commit.is_empty() {
-        // Bun captures the commit here and then looks for earlier work of the card.
-        return missing("server-landing::history::capture_delivery (approve without a delivered commit)");
-    }
-    let branch = text(&task["deliveryBranch"]).trim();
-    let reason = match board_repo_path(env, text(&task["projectId"]))? {
-        Some(repo) if !branch.is_empty() => delivery_missing(&repo, branch, commit),
-        _ => None,
+    let (id, project_id) = (text(&task["id"]), text(&task["projectId"]));
+    // Bun reads the card again only after a capture that found a branch.
+    let capture = || {
+        if capture_delivery(env, id).map_err(|e| e.to_string())? != json!(true) {
+            return Ok(None);
+        }
+        let read = card(env, id, Some(project_id)).map_err(|e| e.to_string())?;
+        Ok(Some(Card(if read.is_null() { task.clone() } else { read })))
     };
-    let refusal = match reason {
-        Some(error) => json!({ "error": error, "code": "delivery_missing" }),
-        None => Value::Null,
-    };
-    value!(json!({ "task": task, "refusal": refusal }))
+    let (after, refusal) = with_probes(env, project_id, |probes| check_delivery(Card(task.clone()), capture, probes))?;
+    value!(json!({ "task": after.0, "refusal": refusal }))
 }

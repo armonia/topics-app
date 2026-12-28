@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::js;
+use topics_server_core::playwright::{has_playwright_browsers, PLAYWRIGHT_BROWSERS_TOOL};
 
 use super::{host, js_trim, re};
 use crate::ports::machine::{BoundedRunner, SecretNames};
@@ -131,13 +132,17 @@ pub fn on_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
     std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).any(|dir| extensions.iter().any(|ext| runnable(&dir.join(format!("{name}{ext}")))))
 }
 
-pub fn local_capabilities(platform: &str, which: &dyn Fn(&str) -> bool, secret_names: &[String], declared: Option<&str>) -> MachineCapabilities {
+/// `browsers`: Playwright's own are downloaded here (`topics_server_core::playwright`).
+pub fn local_capabilities(platform: &str, which: &dyn Fn(&str) -> bool, secret_names: &[String], declared: Option<&str>, browsers: bool) -> MachineCapabilities {
     let mut tools: Vec<String> = KNOWN_TOOLS.iter().filter(|t| which(t)).map(|t| t.to_string()).collect();
     let implicit: &[&str] = if platform == "darwin" { &["ssh"] } else { &[] };
     for tool in declared_tools(declared, which, implicit) {
         if !tools.contains(&tool) {
             tools.push(tool);
         }
+    }
+    if browsers {
+        tools.push(PLAYWRIGHT_BROWSERS_TOOL.to_string());
     }
     let mut secrets = secret_names.to_vec();
     secrets.sort();
@@ -192,7 +197,7 @@ pub struct LocalCapabilities {
 fn probe(secret_names: &[String]) -> MachineCapabilities {
     let path = std::env::var_os("PATH");
     let declared = std::env::var("TOPICS_DECLARED_TOOLS").ok();
-    local_capabilities(host::platform(), &|name| on_path(name, path.as_deref()), secret_names, declared.as_deref())
+    local_capabilities(host::platform(), &|name| on_path(name, path.as_deref()), secret_names, declared.as_deref(), has_playwright_browsers())
 }
 
 impl LocalCapabilities {

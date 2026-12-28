@@ -14,6 +14,10 @@ Una chat dichiara `wait_for_local` con uno solo fra `path` (il file esiste, cont
 - **WHEN** la scadenza arriva
 - **THEN** la chat riceve un solo messaggio che dice la scadenza e l'ultimo stato visto
 
+#### Scenario: la scadenza è scritta senza fuso orario
+- **WHEN** l'agente scrive data e ora senza fuso
+- **THEN** vale l'ora della macchina, su entrambi i server; una data senza ora è mezzanotte UTC, un fuso scritto vale com'è scritto
+
 #### Scenario: l'attesa è annullata
 - **WHEN** la persona o l'agente la annulla
 - **THEN** nessun messaggio arriva

@@ -161,6 +161,9 @@ impl CureHost for Cured<'_> {
     fn resource_floor_active(&self) -> bool {
         self.fake.args["floorActive"] != false
     }
+    fn memory_silence(&self) -> Option<String> {
+        os(&self.fake.args["silence"]).map(str::to_string)
+    }
     fn run_silent_node_cure(&self, _sample: &Sample) -> Result<Vec<CureReport>, String> {
         parse(&self.fake.args["silentReports"]).or_else(|_| Ok(Vec::new()))
     }

@@ -31,7 +31,7 @@ fn asked_in_a_chat(folder: &Folder) -> (Arc<App>, PathBuf, PathBuf) {
 }
 
 /// What the Topics app sends: the person, from this machine.
-async fn said_by_the_person(app: &Arc<App>, uri: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+pub(super) async fn said_by_the_person(app: &Arc<App>, uri: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
     let mut request = axum::http::Request::builder()
         .method("POST")
         .uri(uri)

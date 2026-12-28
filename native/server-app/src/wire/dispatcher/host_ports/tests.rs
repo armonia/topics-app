@@ -156,3 +156,5 @@ fn a_card_running_on_another_computer_stops_neither_the_dispatcher_nor_that_card
     // A turn that ends photographs the delivery through this port.
     assert!(host.capture_delivery("here-card").is_some());
 }
+
+mod auto_model;
