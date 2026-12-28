@@ -7,6 +7,7 @@
 mod auth;
 mod bash;
 mod cache;
+mod chat_procs;
 mod command_text;
 mod find_guard;
 mod git_guard;

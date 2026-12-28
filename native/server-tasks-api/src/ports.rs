@@ -190,6 +190,8 @@ ports! {
     /// `prepare_preview` of a fan-out pick are started by the port, which returns at once.
     fn stop_card_processes(card_id);
     fn stop_topic_processes(topic_id);
+    /// `stopChatProcesses`: what a chat's commands left running. Started, not awaited.
+    fn stop_session_processes(session_key);
     fn teardown_task_browser_state(task_id);
     fn teardown_preview(task_id);
     /// `opts.stepTimeoutMs`, `null` for the default.

@@ -51,6 +51,8 @@ export interface TurnSpec {
   hold?: ProviderHold | null;
   /** What the host's permission gate reads from the server (`host-guards.ts`); absent = none of these allowances or refusals. */
   guards?: HostGuards;
+  /** The chat's own processes for the signal guard: the server's pid, never the chat's, and `pid:start` of what earlier turns left running. */
+  processes?: { serverPid: number; owned: string[] };
 }
 
 export interface HostGuards {
