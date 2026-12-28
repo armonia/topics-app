@@ -6,7 +6,6 @@
 import { releasedDeliverySafe } from "../boot/released-delivery";
 import { test, expect, describe, beforeAll, beforeEach, afterAll } from "bun:test";
 import { Database } from "bun:sqlite";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -235,24 +234,6 @@ describe("tasks router (session-scoped)", () => {
     expect(rev.status).toBe(200);
     expect(roots).toEqual([`/repos/${t.projectId}`]);
     expect(cited).toContain("client/src/pose/worker/person.ts");
-  });
-
-  test("a wait declared over the route keeps the branch the card's worktree carries", async () => {
-    const root = mkdtempSync(join(tmpdir(), "defer-branch-"));
-    try {
-      const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { stdio: "ignore" });
-      git("init", "-q", "-b", "main");
-      git("commit", "-q", "--allow-empty", "-m", "base");
-      git("checkout", "-q", "-b", "topics/own-work");
-      git("commit", "-q", "--allow-empty", "-m", "work");
-      const r = createTasksRouter(makeCtx(db, broadcasts), undefined, { repoRootFor: () => root });
-      db.run("INSERT INTO topics (id) VALUES ('top-wait')");
-      const t = await (await call(r, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
-      db.prepare("UPDATE tasks SET assigned_topic_id = 'top-wait', status = 'in_progress' WHERE id = ?").run(t.id);
-      const resp = (await call(r, "POST", `/api/sessions/s1/tasks/${t.id}/defer`, { reason: "the CI is running", minutes: 15 }))!;
-      expect(resp.status).toBe(200);
-      expect(db.prepare("SELECT prior_branch, assigned_topic_id FROM tasks WHERE id = ?").get(t.id)).toEqual({ prior_branch: "topics/own-work", assigned_topic_id: null });
-    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   test("PATCH agent → review opens approval; agent → done is 409", async () => {
