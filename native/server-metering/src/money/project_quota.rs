@@ -5,7 +5,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use topics_server_core::rusqlite::{self, Connection};
@@ -378,6 +380,12 @@ pub fn with_limits(db: &Connection, workspace: &dyn Workspace, limits: &ProjectL
 }
 
 pub const PROJECT_QUOTA_TTL_MS: f64 = 5.0 * 60_000.0;
+/// A count that has not answered by now is given up, as `QUOTA_WORKER_TIMEOUT_MS`:
+/// whoever waits for it gets the last reading, and the next one counts again.
+const COUNT_TIMEOUT: Duration = Duration::from_secs(120);
+/// A given-up thread cannot be stopped and may hold a database reader: with this
+/// many still running no other count starts.
+const MAX_STUCK_COUNTS: usize = 2;
 
 /// One count, run off the caller's thread. Blocking.
 pub type QuotaRunner = Arc<dyn Fn(f64) -> Result<Counted, String> + Send + Sync>;
@@ -407,11 +415,32 @@ pub struct SharedProjectQuota {
     runner: QuotaRunner,
     limits: ApplyLimits,
     slot: Arc<(Mutex<Slot>, Condvar)>,
+    timeout: Duration,
+    /// Count threads still running.
+    counting: Arc<AtomicUsize>,
 }
 
 impl SharedProjectQuota {
     pub fn new(runner: QuotaRunner, limits: ApplyLimits) -> Self {
-        Self { runner, limits, slot: Arc::default() }
+        Self { runner, limits, slot: Arc::default(), timeout: COUNT_TIMEOUT, counting: Arc::default() }
+    }
+
+    /// The runner in a thread of its own, waited for no longer than the timeout.
+    fn count(&self, now: f64) -> Result<Counted, String> {
+        if self.counting.load(Ordering::SeqCst) >= MAX_STUCK_COUNTS {
+            return Err("earlier counts are still stuck".into());
+        }
+        self.counting.fetch_add(1, Ordering::SeqCst);
+        let (answer, answered) = mpsc::channel();
+        let (runner, counting) = (self.runner.clone(), self.counting.clone());
+        std::thread::spawn(move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runner(now)))
+                .unwrap_or_else(|_| Err("the count panicked".into()));
+            counting.fetch_sub(1, Ordering::SeqCst);
+            // Nobody listens any more after the timeout.
+            let _ = answer.send(outcome);
+        });
+        answered.recv_timeout(self.timeout).unwrap_or_else(|_| Err("the count timed out".into()))
     }
 
     fn lock(&self) -> MutexGuard<'_, Slot> {
@@ -430,7 +459,7 @@ impl SharedProjectQuota {
         let this = self.clone();
         std::thread::spawn(move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let counted = (this.runner)(now)?;
+                let counted = this.count(now)?;
                 Ok::<_, String>(Counted { data: (this.limits)(counted.data)?, ..counted })
             }))
                 .unwrap_or_else(|_| Err("the count panicked".into()));
@@ -521,6 +550,32 @@ pub fn project_id_of_folder(db: &Connection, workspace: Arc<dyn Workspace>, home
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_count_that_does_not_answer_is_given_up_and_counted_again() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let (release, held) = mpsc::channel::<()>();
+        let (counted, held) = (runs.clone(), Mutex::new(held));
+        let mut shared = SharedProjectQuota::new(
+            Arc::new(move |_| {
+                let run = counted.fetch_add(1, Ordering::SeqCst);
+                if run != 1 {
+                    let _ = held.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                }
+                Ok(Counted { data: Value::from(run), rates: None })
+            }),
+            Arc::new(Ok),
+        );
+        shared.timeout = Duration::from_millis(100);
+        // The first one hangs: no reading, and whoever waits is let go.
+        assert_eq!(shared.refresh(1_000.0), None);
+        assert_eq!(shared.refresh(2_000.0).map(|r| r.data), Some(Value::from(1)));
+        // A second one hangs: the last reading stays, and no third thread piles up.
+        assert_eq!(shared.refresh(3_000.0).map(|r| r.at), Some(2_000.0));
+        assert_eq!(shared.refresh(4_000.0).map(|r| r.at), Some(2_000.0));
+        assert_eq!(runs.load(Ordering::SeqCst), 3);
+        drop(release);
+    }
 
     #[test]
     fn a_reading_is_served_at_once_and_recounted_only_when_old() {

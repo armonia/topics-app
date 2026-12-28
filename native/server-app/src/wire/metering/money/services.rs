@@ -45,21 +45,30 @@ impl MoneyServices {
     }
 }
 
+/// Works on the cache with its lock free: a count that never ends keeps the copy
+/// it took, and the next one starts from an empty one instead of waiting for it.
+fn with_taken<T: Default, R>(cache: &Mutex<T>, work: impl FnOnce(&mut T) -> R) -> R {
+    let mut taken = std::mem::take(&mut *locked(cache));
+    let out = work(&mut taken);
+    *locked(cache) = taken;
+    out
+}
+
 /// The count of the shared quota reading: its own reads, off the caller's thread.
 fn shared_quota(db: Db, home: PathBuf, history_file: PathBuf) -> SharedProjectQuota {
     let transcripts = Arc::new(Mutex::new((TranscriptCalls::default(), OldStats::default())));
     let (counting, at_home) = (db.clone(), home.clone());
     let runner = Arc::new(move |now: f64| -> Result<Counted, String> {
-        let mut cache = locked(&transcripts);
-        let (calls, old) = &mut *cache;
-        let files = list_transcripts(&at_home.join(".claude").join("projects"), old);
-        counting
-            .read_blocking(|db| {
-                let workspace = Arc::new(MeteringWorkspace::new(db, &at_home));
-                let sources = QuotaSources { home: &at_home, history_file: &history_file, files: &files, transcripts: calls };
-                count_project_quota(db, workspace, project_limit::shared(), sources, now)
-            })
-            .map_err(|e| e.to_string())
+        with_taken(&transcripts, |(calls, old)| {
+            let files = list_transcripts(&at_home.join(".claude").join("projects"), old);
+            counting
+                .read_blocking(|db| {
+                    let workspace = Arc::new(MeteringWorkspace::new(db, &at_home));
+                    let sources = QuotaSources { home: &at_home, history_file: &history_file, files: &files, transcripts: calls };
+                    count_project_quota(db, workspace, project_limit::shared(), sources, now)
+                })
+                .map_err(|e| e.to_string())
+        })
     });
     let limits = Arc::new(move |raw: Value| -> Result<Value, String> {
         db.read_blocking(|db| with_limits(db, &MeteringWorkspace::new(db, &home), project_limit::shared(), raw))
@@ -127,4 +136,19 @@ pub fn start(app: &Arc<App>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_of_a_count_is_free_while_it_runs_and_comes_back_after() {
+        let cache = Mutex::new(vec![1]);
+        with_taken(&cache, |taken| {
+            assert!(cache.try_lock().is_ok_and(|free| free.is_empty()));
+            taken.push(2);
+        });
+        assert_eq!(*locked(&cache), vec![1, 2]);
+    }
 }
