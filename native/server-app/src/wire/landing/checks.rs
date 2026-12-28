@@ -7,9 +7,8 @@
 //!
 //! Each command waits on the memory floor of `review::brakes`.
 //!
-//! Not wired: the pictures of the CI run on the card (`attachCardEvidence`) and
-//! the paid reader of a free model's delivery (`free-gate.ts`), which is then
-//! refused.
+//! Not wired: the paid reader of a free model's delivery (`free-gate.ts`),
+//! which is then refused.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +26,7 @@ use topics_server_review::ports::ci;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_shared::shared::free_models::is_free_task_model;
 
-use super::super::review::{checks_memory_floor, ChecksGate, ReviewHost};
+use super::super::review::{card_pictures, checks_memory_floor, ChecksGate, ReviewHost};
 use super::flow::Host;
 
 /// A shape of one module as the shape of another: same field names in JSON.
@@ -299,8 +298,13 @@ impl FlowChecks for Host {
             Err(error) => Err(CiFailure::Error(error)),
         })
     }
-    /// Not wired: the pictures of the CI run are not copied on the card.
-    fn attach_card_evidence(&self, _task_id: &str, _sha: &str, _cwd: &str) {}
+    /// Best effort and behind the delivery, which does not wait for a download.
+    fn attach_card_evidence(&self, task_id: &str, sha: &str, cwd: &str) {
+        let Some(review) = self.words() else { return };
+        let pictures = card_pictures(&review);
+        let (task, sha, cwd) = (task_id.to_string(), sha.to_string(), cwd.to_string());
+        self.runtime.spawn(async move { pictures.attach(&task, Some((&sha, &cwd)), None).await });
+    }
     fn gate_free_delivery(&self, task_id: &str, _project_id: &str, _cwd: &str, runs: &mut Vec<CheckRun>) -> Option<bool> {
         let model = self.read(|db| db.query_row("SELECT model FROM tasks WHERE id = ?1", [task_id], |r| r.get::<_, Option<String>>(0)).optional());
         let free = match &model {
