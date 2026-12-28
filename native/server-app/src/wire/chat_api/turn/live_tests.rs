@@ -190,3 +190,63 @@ async fn the_cause_of_a_stop_is_written_as_it_was_said() {
     assert_eq!((said("stall"), said("user")), ("stall".into(), "user".into()));
     assert!(reaches("user") && !reaches("stall") && !reaches("send-now"));
 }
+
+/// A tool event used to rewrite the whole row, twice: a turn cost its length squared.
+/// Counted by the database, whichever connection writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
+    use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+    let (app, _fake) = with_fake("live-row-writes").await;
+    // The writer of the app refuses to change the schema: the trigger is made beside it.
+    let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
+    topics_server_core::rusqlite::Connection::open(file)
+        .and_then(|db| db.execute_batch("CREATE TABLE row_writes (n INTEGER); CREATE TRIGGER count_row_writes AFTER UPDATE ON messages BEGIN INSERT INTO row_writes VALUES (1); END;"))
+        .expect("trigger");
+    let count = |query: &'static str| app.ctx.db.read_blocking(move |db| db.query_row(query, [], |r| r.get::<_, i64>(0))).expect("count");
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    let (key, row) = ("topic:b", StreamPorts::open_partial_row(&ports, "topic:b", ""));
+    let row = row["id"].as_str().expect("row").to_string();
+    StreamPorts::register_body_flush(&ports, key);
+    let mut blocks: Vec<Value> = Vec::new();
+    let persist = |blocks: &[Value]| {
+        let body = TurnBody { session_key: key, row_id: &row, blocks, content: "said", thinking: "", tracked_tools: blocks.len(), reattach_snapshot: None };
+        StreamPorts::persist_body(&ports, body, false, blocks.iter().map(|b| b.to_string().len()).sum(), false);
+    };
+    for i in 0..60 {
+        let id = format!("t{i}");
+        let call = json!({ "id": id, "name": "Read", "status": "running", "args": { "path": "x".repeat(200) } });
+        StreamPorts::add_tool_call(&ports, key, call.clone(), &row);
+        blocks.push(json!({ "kind": "tool", "toolCall": call }));
+        persist(&blocks);
+        StreamPorts::update_tool_result(&ports, key, &id, "done", None, 5, &row);
+        blocks[i]["toolCall"]["status"] = "success".into();
+        persist(&blocks);
+    }
+    let writes = count("SELECT COUNT(*) FROM row_writes");
+    assert!(writes > 0 && writes <= 25, "{writes} writes of the row for 60 tools");
+
+    // A question is on the row at once, and so is its answer.
+    let asking = || StreamPorts::read_row_body(&ports, &row).expect("body")["blocksJson"].as_str().is_some_and(|b| b.contains("waiting_for_input"));
+    blocks[59]["toolCall"]["status"] = "waiting_for_input".into();
+    persist(&blocks);
+    assert!(asking(), "a question waits for the throttle");
+    blocks[59]["toolCall"]["status"] = "success".into();
+    persist(&blocks);
+    assert!(!asking(), "an answered question is still on the row");
+
+    // What is owed lands by itself, and whoever reads the row before gets it whole.
+    let tools = |row: &str| StreamPorts::read_row_body(&ports, row).expect("body")["blocksJson"].as_str().map_or(0, |b| b.matches("\"toolCall\"").count());
+    blocks.push(json!({ "kind": "tool", "toolCall": { "id": "late", "status": "running" } }));
+    persist(&blocks);
+    assert_eq!(tools(&row), 60, "control: this write is deferred");
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while tools(&row) < 61 && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(tools(&row), 61, "the deferred write never came");
+    blocks.push(json!({ "kind": "tool", "toolCall": { "id": "later", "status": "running" } }));
+    persist(&blocks);
+    assert!(app.services.get::<topics_server_chat::api::TurnBodyFlushers>().flush(key));
+    let body = StreamPorts::read_row_body(&ports, &row).expect("body");
+    assert_eq!((tools(&row), &body["content"]), (62, &json!("said")));
+}

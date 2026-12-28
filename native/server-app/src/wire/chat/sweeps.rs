@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::Method;
 use serde_json::json;
 use tokio::runtime::Handle;
-use topics_server_chat::api::TurnLedger;
+use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
 use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
@@ -30,6 +30,7 @@ use super::resume::open_connection;
 use super::route;
 use super::state::lock;
 use crate::wire::chat_around::close_state::{finished_phrases, Closing};
+use crate::wire::chat_around::AskPictures;
 use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
@@ -231,8 +232,15 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
     // A quiet copy shares the folders with the real server: it removes none.
     if Role.refusal().is_some() {
         Role.quiet_skip("native-chat checkout sweep");
+        Role.quiet_skip("pinning missed waits (open questions)");
         return;
     }
+    let restarted = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = pin_missed(&restarted) {
+            eprintln!("[open-questions] the missed waits were not pinned: {error}");
+        }
+    });
     std::thread::spawn(move || {
         let sweeper = NativeChatSweeper::new(NATIVE_CHAT_SWEEP_EVERY_MS);
         let gate = Arc::new(NativeChatGate(cleanup_gate(&app.ctx.db, wt::CleanupRoad::NativeChat)));
@@ -254,6 +262,17 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             std::thread::sleep(CHECKOUTS_TICK);
         }
     });
+}
+
+/// A restart cuts turn ends: the reports already saved are read again (OPENQ-14).
+fn pin_missed(app: &Arc<App>) -> Result<(), String> {
+    let text = |e: topics_server_core::rusqlite::Error| e.to_string();
+    let db = open_connection(app).map_err(|e| e.to_string())?;
+    for topic in declared_wait::pin_missed_waits(&db, &AskPictures, now_ms()).map_err(text)? {
+        let questions = open_questions::list_open_questions(&db, &AskPictures, &topic).map_err(text)?;
+        app.ctx.events.publish(json!({ "type": "open-questions:updated", "topicId": topic, "questions": questions }));
+    }
+    Ok(())
 }
 
 /// The native-chat road's gate: the mode in force, the rule and the Trash.

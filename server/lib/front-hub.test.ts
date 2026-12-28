@@ -3,6 +3,7 @@
  * the client already has its 101 there, and a revocation may land.
  *
  * @covers RUSTSRV-02
+ * @covers ORG-05
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
