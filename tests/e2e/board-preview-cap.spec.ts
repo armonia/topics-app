@@ -403,7 +403,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
     const OUT: Record<string, string> = {};
     for (const [col, size, title] of [
       ["todo", { width: 1400, height: 620 }, "colonna di lavoro (miniatura 248px)"],
-      ["review", { width: 1400, height: 820 }, "colonna review (card 474px, miniatura ferma a 380px)"],
+      ["backlog", { width: 1400, height: 820 }, "colonna review (card 474px, miniatura ferma a 380px)"],
     ] as const) {
       expect(size.height / size.width).toBeLessThanOrEqual(PREVIEW_CARD_MAX_RATIO);
       const strip = await page.context().newPage();
@@ -443,7 +443,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
           ${(["prima", "dopo"] as const).map((phase) => `
             <div style="flex:1">
               <div style="font-size:22px;font-weight:700;color:${phase === "prima" ? "#f87171" : "#34d399"};margin-bottom:8px">${phase.toUpperCase()}</div>
-              <img src="${shots[phase]["review"]["alta"]}" style="display:block;width:100%">
+              <img src="${shots[phase]["backlog"]["alta"]}" style="display:block;width:100%">
             </div>`).join("")}
         </div>
       </body>`,
