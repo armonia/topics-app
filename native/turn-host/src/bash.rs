@@ -130,8 +130,7 @@ fn signal_guard_dir() -> Option<PathBuf> {
 }
 
 /// Windows cannot tell whose a process is (no `ps -axo`, no `lsof`), so its
-/// guard lets a signal reach only the shell's own jobs. `taskkill` is not covered,
-/// on any platform.
+/// guard lets a signal reach only the shell's own jobs. `taskkill` is not covered, on any platform.
 #[cfg(windows)]
 fn signal_guard_dir() -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("topics-signal-guard-rs-{}", std::process::id()));
@@ -499,8 +498,7 @@ pub(crate) async fn run_command(
                 None => {
                     streams_open = false;
                     // Every pipe is closed: nothing more can come. A killed command still
-                    // has to be seen exiting: the pipes close before the process is gone.
-                    // `finish_at` caps the wait.
+                    // has to be seen exiting: the pipes close before the process is gone. `finish_at` caps the wait.
                     if exited {
                         break;
                     }

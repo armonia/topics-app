@@ -432,8 +432,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     if (!waitFor) {
       setUserToggled(true);
       // What is SHOWN flips, not the stored click: a sub-agent row is open
-      // by default with `open` still false, and flipping `open` made the first
-      // click on it a no-op.
+      // by default with `open` still false, and flipping `open` made the first click on it a no-op.
       setOpen(opening);
       return;
     }
@@ -441,8 +440,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     const bound = new Promise<void>((resolve) => { setTimeout(resolve, DETAIL_REVEAL_WAIT_MS); });
     void Promise.race([waitFor, bound]).then(() => {
       setRevealing(false);
-      // Held again from the moment the body really changes: the wait may have
-      // outlasted the first hold.
+      // Held again from the moment the body really changes: the wait may have outlasted the first hold.
       if (anchor.isConnected) disclose(anchor);
       setUserToggled(true);
       setOpen(true);

@@ -574,8 +574,7 @@ export const MessageBubble = memo(function MessageBubble({
                 // blu è l'accento delle azioni e del caricamento, e un
                 // messaggio non è un'azione. Stessa regola per cui la
                 // selezione è neutra. Niente `shadow-sm`: su un grigio chiaro
-                // l'ombra sporca invece di staccare — basta il gradino di
-                // tinta.
+                // l'ombra sporca invece di staccare — basta il gradino di tinta.
                 ? `px-3 py-2 user-bubble bg-app-user-bubble text-app-text ${grouped ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl'}`
                 : 'text-app-text'
             }`}

@@ -68,8 +68,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
     <div className="space-y-1">
       <HighlightedPre
         testId="tool-call-args"
-        // Same cap as the Monitor command: a long heredoc no longer pushes the
-        // output (what the row is opened for) off screen.
+        // Same cap as the Monitor command: a long heredoc no longer pushes the output (what the row is opened for) off screen.
         className="text-mini font-mono text-app-text whitespace-pre-wrap overflow-auto max-h-40 bg-app-hover/40 rounded px-2 py-1.5"
         prefix={isWriting && !command ? `$ ${tr('tool.writingInput')}` : '$ '}
         code={command}
@@ -152,8 +151,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
         </pre>
       ) : (
         // Due colonne solo quando ci sono davvero due lati: con uno solo, metà
-        // card restava bianca. `min-w-0` sulle celle o il codice lungo le
-        // allarga invece di scorrere dentro il proprio riquadro.
+        // card restava bianca. `min-w-0` sulle celle o il codice lungo le allarga invece di scorrere dentro il proprio riquadro.
         <div className={`grid gap-1.5 [&>*]:min-w-0 ${oldString && newString ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {oldString && (
             <div>
@@ -510,8 +508,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
   const tr = useT();
   // «Armato» e basta: la risposta del tool e' la ricevuta dell'armamento
   // (`Monitor started (task …)`), non l'esito dell'attesa. L'esito arriva come
-  // messaggio a se' stante, quindi finche' non c'e' altro la card dice quello
-  // che sa — sta sorvegliando.
+  // messaggio a se' stante, quindi finche' non c'e' altro la card dice quello che sa — sta sorvegliando.
   const armato = !result;
   return (
     <div className="space-y-1">
@@ -543,8 +540,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
 // c'e', quindi la card puo' essere VIVA. Mentre il processo gira il cronometro
 // va e il pallino pulsa; quando esce, il pallino si spegne e compare il codice
 // di uscita — anche se la risposta del tool, letta mezz'ora fa, diceva soltanto
-// «ancora in esecuzione». E' esattamente la domanda che uno si fa riaprendo la
-// chat: «poi com'e' finita?».
+// «ancora in esecuzione». E' esattamente la domanda che uno si fa riaprendo la chat: «poi com'e' finita?».
 
 function elapsedLabel(fromIso: string | undefined, nowMs: number): string | undefined {
   if (!fromIso) return undefined;
