@@ -22,3 +22,7 @@ comandi vanno nel pulsante.
 #### Scenario: poco posto
 - **GIVEN** la board a 834 e a 390 px
 - **THEN** un pulsante apre tutti i comandi, e niente esce dal bordo
+
+#### Scenario: un canale con poco posto
+- **GIVEN** la conversazione di un canale a 834 e a 390 px
+- **THEN** accanto all'icona del servizio c'è il nome del progetto, accorciato se è lungo

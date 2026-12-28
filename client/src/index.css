@@ -4660,6 +4660,19 @@ html.native-frost:not(.dark) .chrome-glass {
   backdrop-filter: blur(14px) saturate(150%);
 }
 
+/* BETWEEN TWO TABS NOTHING IS READ. The gap is a slit of six pixels: what goes
+ * by shows there as one digit cut out of its line, and looks like a mistake.
+ * While something is behind, each tab fills the gap beside it with the ground
+ * of the page. A shadow, because it is painted outside the tab only (a layer
+ * under it would change the tab's own glass) and takes no room. The rest of
+ * the bar, past the last tab, stays clear. */
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) {
+  --gap-veil: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+  box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-veil), calc(var(--spacing) * 1.5) 0 0 var(--gap-veil);
+}
+[data-content-under='app'] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) { --gap-veil: color-mix(in srgb, var(--bg) 96%, transparent); }
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:last-child:not(:focus-visible) { box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-veil); }
+
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
  * but it rises OUT of its parent, and every wrapper between the pane cell and

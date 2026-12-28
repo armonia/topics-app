@@ -76,6 +76,7 @@
       "768": "orchestrator-768.jpg",
       "1440": "orchestrator-1440.jpg",
       "3440": "orchestrator-3440.jpg"
-    }
+    },
+    "reference": "orchestrator-before-1440.jpg"
   }
 ]
