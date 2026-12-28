@@ -15,9 +15,11 @@ use crate::off_loop::off_the_loop;
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
-/// Page cache of one reader, in KiB. Bun holds 64 MB on its one connection; with
-/// SQLite's own 2 MB a big board is read from the file again at every request.
+/// Page cache of one reader, in KiB. A ceiling, filled by what the reader reads.
 const READER_CACHE_KIB: i64 = 16_000;
+/// The same for the pool that serves the chats: what Bun holds on its one connection.
+/// Under it a long chat does not fit, and every pass over its rows reads the file again.
+const CHAT_READER_CACHE_KIB: i64 = 64_000;
 
 #[derive(Debug)]
 pub enum DbError {
@@ -62,6 +64,7 @@ pub struct Db {
 struct Inner {
     path: Option<PathBuf>,
     owned: Arc<HashSet<String>>,
+    reader_cache_kib: i64,
     /// Idle readers and how many exist.
     readers: Mutex<(Vec<Connection>, usize)>,
     returned: Condvar,
@@ -99,9 +102,20 @@ impl Drop for Borrowed<'_> {
 impl Db {
     /// `owned`: the tables of the switched-on slices.
     pub fn new(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>) -> Self {
+        Self::with_reader_cache(path, owned, READER_CACHE_KIB)
+    }
+
+    /// The pool that serves the chats, the only one with the large cache: the server keeps
+    /// four pools of four readers open, and all of them large would add up to 1 GB.
+    pub fn for_chats(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>) -> Self {
+        Self::with_reader_cache(path, owned, CHAT_READER_CACHE_KIB)
+    }
+
+    fn with_reader_cache(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>, reader_cache_kib: i64) -> Self {
         Self {
             inner: Arc::new(Inner {
                 path,
+                reader_cache_kib,
                 owned: Arc::new(owned.into_iter().map(|t| t.to_ascii_lowercase()).collect()),
                 readers: Mutex::new((Vec::new(), 0)),
                 returned: Condvar::new(),
@@ -142,7 +156,7 @@ impl Db {
         let mut borrowed = Borrowed { inner, db: idle };
         if borrowed.db.is_none() {
             let db = topics_gate::open_read_only(path)?;
-            db.pragma_update(None, "cache_size", -READER_CACHE_KIB)?;
+            db.pragma_update(None, "cache_size", -inner.reader_cache_kib)?;
             borrowed.db = Some(db);
         }
         let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };

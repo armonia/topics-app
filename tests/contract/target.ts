@@ -94,6 +94,8 @@ function writePublic(dir: string): void {
 export interface TargetOptions {
   /** Extra environment for the server. */
   env?: Record<string, string>;
+  /** Writes what the server has to find in its home at boot. */
+  prepareHome?: (home: string) => void;
   /** TLS on, with a certificate made for this run. Needs `openssl`. */
   tls?: boolean;
 }
@@ -105,6 +107,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const publicDir = join(root, "public");
   for (const dir of [home, dataDir, join(home, ".local/bin"), join(home, ".claude"), join(home, "projects")]) mkdirSync(dir, { recursive: true });
   writePublic(publicDir);
+  options.prepareHome?.(home);
   // Every agent CLI is a stub: what the machine has installed must not show in an
   // answer, and a turn run by a real one would be a test of the model.
   const bin = join(home, ".local/bin");
