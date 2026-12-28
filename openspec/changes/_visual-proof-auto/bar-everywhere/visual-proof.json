@@ -1,0 +1,81 @@
+[
+  {
+    "component": "client/src/components/Board/BoardCommands.tsx",
+    "widths": {
+      "375": "columns-375.jpg",
+      "768": "columns-768.jpg",
+      "1440": "columns-1440.jpg",
+      "3440": "columns-3440.jpg"
+    },
+    "reference": "columns-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/VirtualizedCards.tsx",
+    "widths": {
+      "375": "columns-375.jpg",
+      "768": "columns-768.jpg",
+      "1440": "columns-1440.jpg",
+      "3440": "columns-3440.jpg"
+    },
+    "reference": "columns-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Channel/ChannelPane.tsx",
+    "widths": {
+      "375": "channel-375.jpg",
+      "768": "channel-768.jpg",
+      "1440": "channel-1440.jpg",
+      "3440": "channel-3440.jpg"
+    },
+    "reference": "channel-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/FileCommands.tsx",
+    "widths": {
+      "375": "file-375.jpg",
+      "768": "file-768.jpg",
+      "1440": "file-1440.jpg",
+      "3440": "file-3440.jpg"
+    },
+    "reference": "file-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/CellCommandsSlot.tsx",
+    "widths": {
+      "375": "file-375.jpg",
+      "768": "file-768.jpg",
+      "1440": "file-1440.jpg",
+      "3440": "file-3440.jpg"
+    },
+    "reference": "file-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneCommands.tsx",
+    "widths": {
+      "375": "columns-375.jpg",
+      "768": "columns-768.jpg",
+      "1440": "columns-1440.jpg",
+      "3440": "columns-3440.jpg"
+    },
+    "reference": "columns-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Terminal/TerminalHistory.tsx",
+    "widths": {
+      "375": "terminal-375.jpg",
+      "768": "terminal-768.jpg",
+      "1440": "terminal-1440.jpg",
+      "3440": "terminal-3440.jpg"
+    },
+    "reference": "terminal-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/OrchestratorDrawer.tsx",
+    "widths": {
+      "375": "orchestrator-375.jpg",
+      "768": "orchestrator-768.jpg",
+      "1440": "orchestrator-1440.jpg",
+      "3440": "orchestrator-3440.jpg"
+    }
+  }
+]
