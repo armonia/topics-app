@@ -9,6 +9,7 @@ import { type AnswerRelay } from "../lib/answer-relay";
 import { answerMailFromChat } from "../lib/outbound-mail-ledger";
 import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
+import { CONFIRM_EXPIRED_ERROR, isGoogleCallTool } from "../../shared/outbound-confirm";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
 import { cleanEnableJobIds, jobsInAnswer, switchNote, type JobSwitchOutcome } from "../lib/chat-job-enable";
@@ -198,6 +199,20 @@ export function createToolResponseRoutes(
           });
           return json({ ok: true, submittedAt, deliveredAs: 'register' });
         }
+      }
+      // A GOOGLE CONFIRMATION WHOSE TURN IS GONE: a late click (an old tab) must
+      // not reach the provider, which fails it with a 503. Nothing was sent.
+      const clicked = response.kind === 'questions' && toolRowId && !askStillPolled(sessionKey)
+        ? storedToolCall(recentRows, toolCallId, decodeCol) : null;
+      if (clicked && isGoogleCallTool(clicked.name) && (clicked.askerGone === true || clicked.error === CONFIRM_EXPIRED_ERROR)) {
+        if (clicked.status === 'waiting_for_input') {
+          patchToolRow({ status: 'error', error: CONFIRM_EXPIRED_ERROR });
+          broadcastToAll({
+            type: 'stream:tool_result', sessionKey, topicId: getTopicBySessionKey(sessionKey)?.id, toolCallId,
+            status: 'error', error: CONFIRM_EXPIRED_ERROR,
+          });
+        }
+        return json({ error: CONFIRM_EXPIRED_ERROR, code: 'confirm_expired' }, 409);
       }
       const answeringBridgeAsk = response.kind === 'questions' && (hasPendingAsk(sessionKey) || askRowId !== null);
       if (answeringBridgeAsk) {
