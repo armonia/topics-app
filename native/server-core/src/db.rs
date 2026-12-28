@@ -15,9 +15,10 @@ use crate::off_loop::off_the_loop;
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
-/// Page cache of one reader, in KiB. Bun holds 64 MB on its one connection; with
-/// SQLite's own 2 MB a big board is read from the file again at every request.
-const READER_CACHE_KIB: i64 = 16_000;
+/// Page cache of one reader, in KiB: what Bun holds on its one connection. It is a
+/// ceiling, filled by what the reader reads. Under it a long chat does not fit, and
+/// every pass over its rows reads the file again.
+const READER_CACHE_KIB: i64 = 64_000;
 
 #[derive(Debug)]
 pub enum DbError {

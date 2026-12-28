@@ -452,7 +452,7 @@
 
     "native/server-app/src/wire/chat_api/turn/intake.rs": 809,
 
-    "native/server-app/src/wire/chat_api/turn/stream.rs": 1130,
+    "native/server-app/src/wire/chat_api/turn/stream.rs": 1265,
 
     "native/server-app/src/wire/chat_around/wakes.rs": 822,
 
