@@ -120,8 +120,8 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
     Some(ClaimedPids(Arc::new(move || commands.tracked_script_roots())))
 }
 
-/// One write on the board's writer, for a synchronous port on any thread of the
-/// runtime. Refused while this thread holds that writer: it would wait forever.
+/// One write on the board's writer, for a synchronous port on any thread.
+/// Refused while this thread holds that writer: it would wait forever.
 pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
@@ -129,7 +129,7 @@ pub(crate) fn on_board<T: Send + 'static>(
     if Board::writing() {
         return Err("the board's writer is already held by this thread".into());
     }
-    let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+    let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
     std::thread::scope(|scope| {
         scope
             .spawn(move || {
@@ -809,7 +809,7 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod orphans;
-pub(crate) use ci_run::WorktreeRoot;
+pub(crate) use ci_run::{card_pictures, WorktreeRoot};
 mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;
@@ -1305,6 +1305,7 @@ impl ev::TaskCards for ReviewHost {
             labels: data.labels.clone(),
             summary: data.summary.clone(),
             uncommitted_files: data.uncommitted_files,
+            has_delivery_summary: data.has_delivery_summary,
         }))
     }
     fn write_sheet(&self, task_id: &str, svg: &str) -> ev::PortResult<Option<String>> {
@@ -2147,13 +2148,15 @@ mod tests {
     async fn the_peak_of_a_round_of_checks_is_kept_and_written() {
         let folder = Folder::new("peaks");
         let app = app(&folder);
+        // Asked and not assumed: the tests of one process share its environment.
+        let file = crate::wire::capacity::peaks::app_data_dir(&app).join("card-memory-peaks.json");
         let (host, peaks) = (host(&app), app.services.get::<Peaks>());
         cp::Processes::record_card_live_tree(&*host, "c1", Some(2048.0));
         assert_eq!(peaks.live_tree_gb("c1"), Some(2.0));
         cp::Processes::record_card_live_tree(&*host, "c1", None);
         cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
         assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
-        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        let written = std::fs::read_to_string(file).unwrap();
         assert!(written.contains("\"c1\""), "{written}");
     }
 

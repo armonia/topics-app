@@ -374,6 +374,7 @@ async fn a_burst_takes_no_more_seats_than_the_node_has() {
         state: children.0.clone(),
         app: w.app.clone(),
         road: NodeRoad::of(&w.app).expect("road"),
+        only: None,
         parent_session_key: PARENT.into(),
         held: Mutex::default(),
     };
@@ -577,6 +578,20 @@ async fn a_child_this_machine_cannot_start_leaves_for_a_node_unless_its_mandate_
     // Asked for this machine: never moved.
     assert_eq!(w.spawn(json!({ "cwd": cwd, "machine": "local" })).await.status, 503);
     assert_eq!(lock(&pc).runs.len(), 1);
+    // A forbidden browser holds nothing; one the mandate asks for does.
+    let ask = |prompt: &'static str| w.spawn(json!({ "cwd": cwd, "prompt": prompt }));
+    assert_eq!(ask("refactor a.txt, never open the browser").await.status, 200);
+    // Kept here, where a machine short of memory says 429 before the missing engine says 503.
+    assert_ne!(ask("look at the page in the browser pane").await.status, 200);
+    // Headless work waits for a node that says it has the browsers for it.
+    assert_ne!(ask("run a headless browser over a.txt").await.status, 200);
+    assert_eq!(lock(&pc).runs.len(), 2);
+    let road = NodeRoad::of(&w.app).expect("the machines area");
+    let caps = json!({ "os": "linux", "tools": ["git", PLAYWRIGHT_BROWSERS_TOOL], "secrets": [] });
+    let said = topics_server_fleet::machine::store::Reported { capabilities: serde_json::from_value(caps).ok(), ..Default::default() };
+    road.store().record_reported("pc-blocked", said).await.expect("reported");
+    assert_eq!(ask("run a headless browser over a.txt").await.status, 200);
+    assert_eq!(lock(&pc).runs.len(), 3);
 }
 
 /// @covers SUBAGENT-42

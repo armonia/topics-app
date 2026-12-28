@@ -183,9 +183,9 @@ impl ScheduledJobsRouter<'_> {
             || self.jobs.get(db, id)?["action"]["kind"] == "card"
             || self.jobs.sends_elsewhere(db, id, input)?;
         if !signed {
-            let changes = self.jobs.changes_approved(db, id, input)?;
             // The app signs on this refusal, so what the person starts or rewrites stays theirs.
-            if self.host.needs_key() && (switches_on || started.is_some() || changes) {
+            // The comparison is made only where Bun makes it: what it cannot read is an error of its own.
+            if self.host.needs_key() && (switches_on || started.is_some() || self.jobs.changes_approved(db, id, input)?) {
                 return Ok(person_only("starting or changing a scheduled job"));
             }
             if switches_on && reserved {
@@ -194,7 +194,7 @@ impl ScheduledJobsRouter<'_> {
             if switches_on && self.jobs.switched_off_by_person(db, id)? {
                 return Ok(person_only("switching on a job the person switched off"));
             }
-            caller.revoke = reserved && changes;
+            caller.revoke = reserved && self.jobs.changes_approved(db, id, input)?;
         }
         // A flag is the person's to answer: from an agent the job waits for them.
         if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
@@ -216,12 +216,12 @@ impl ScheduledJobsRouter<'_> {
                 "POST" => {
                     let input = req.object();
                     let caller = self.caller();
+                    self.check_model(&input)?;
                     // Only a registered key can answer the refusal: with none the job
                     // is saved all the same and waits to be switched on.
                     if !caller.signed && self.host.needs_key() && input.get("enabled") != Some(&json!(false)) {
                         return Ok(person_only("creating a scheduled job that is on"));
                     }
-                    self.check_model(&input)?;
                     if !caller.signed {
                         let started = self.jobs.start_subject(db, &input, None)?;
                         if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
@@ -290,7 +290,7 @@ impl ScheduledJobsRouter<'_> {
             }
             (2, "POST", Some("convert-to-card")) => {
                 // The destination board is a person's confirmation.
-                if !self.host.verified_person() {
+                if !self.host.strictly_verified_person() {
                     return Ok(person_only("converting a scheduled job into a card"));
                 }
                 let body = req.object();

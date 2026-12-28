@@ -338,7 +338,7 @@ pub struct RouteHost {
     pub target: String,
     pub headers: HeaderMap,
     pub body: Vec<u8>,
-    /// Judged once: a signature's nonce is usable once.
+    /// `isVerifiedPerson`, judged once: a signature's nonce is usable once.
     pub verdict: OnceLock<bool>,
     /// The models of the connected providers, read before the database is taken.
     pub models: Vec<String>,
@@ -352,8 +352,14 @@ impl ports::ScheduleRouteHost for RouteHost {
     /// `X-Topics-Action-Origin: interface` without an agent credential passes,
     /// except where the administrator has yet to install a key (PERSON-SIG-18).
     fn verified_person(&self) -> bool {
+        self.strictly_verified_person()
+            || self.app.upgrade().is_some_and(|app| tokio::task::block_in_place(|| Person::new(&app, &app.ctx).interface_alone(&self.headers)))
+    }
+    fn strictly_verified_person(&self) -> bool {
         *self.verdict.get_or_init(|| {
-            self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).for_own_setting(&self.method, &self.target, &self.headers, &self.body))
+            self.app.upgrade().is_some_and(|app| {
+                tokio::task::block_in_place(|| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
+            })
         })
     }
     fn needs_key(&self) -> bool {

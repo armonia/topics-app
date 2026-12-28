@@ -295,7 +295,7 @@ impl Round<'_> {
             _ => return Ok(()),
         }
         // Before anything is stopped or written for it: a folder in use, or not saved in full, is left as it is.
-        let folder = CleanupFolder { path: e.path.clone(), repo: e.repo.clone(), branch: e.branch.clone(), id: None };
+        let folder = CleanupFolder { path: e.path.clone(), repo: e.repo.clone(), branch: e.branch.clone(), id: None, closed_card: None };
         if self.stays(&e.path, o.gate.and_then(|gate| gate.unsaved(&folder, false))) {
             return Ok(());
         }

@@ -428,7 +428,7 @@ async fn answer(name: &str, a: &Value) -> Value {
                 "wait": capability_wait_reason(&missing, a["holder"].as_str()),
                 "column": requires_from_column(a["column"].as_str()),
                 "os": os_of_platform(a["platform"].as_str()),
-                "local": capabilities::local_capabilities(text(&a["platform"]), &which, &from::<Vec<String>>(&a["secrets"]), a["declared"].as_str()),
+                "local": capabilities::local_capabilities(text(&a["platform"]), &which, &from::<Vec<String>>(&a["secrets"]), a["declared"].as_str(), false),
                 "declared": capabilities::declared_tools(a["declared"].as_str(), &which, &["ssh"]),
             })
         }

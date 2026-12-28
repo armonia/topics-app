@@ -18,6 +18,7 @@ mod git;
 mod guards;
 mod guests;
 mod intake;
+mod local_waits;
 mod other_board;
 mod owners;
 mod patch;
