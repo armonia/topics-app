@@ -17,7 +17,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  AppWindow, Bot, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
+  AppWindow, Bot, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, FolderTree, Globe, History, MessageSquare, MessageSquarePlus, Play,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
@@ -39,9 +39,10 @@ import {
 } from '../../lib/newtabClassify';
 import '../../lib/newTabLauncher';
 import { launchNewTab, type NewTabSeat, type NewTabTarget } from '../../lib/newTabLaunch';
-import { ApiError, filesApi } from '../../lib/api';
+import { writeNewTabFile } from './newTabMakeFile';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
+import { revealSidebarFolder } from '../../lib/sidebarFoldersStore';
 import { isDesktop } from '../../lib/shell';
 import { openHome } from '../../lib/openHome';
 import { MOD, shortcut } from '../../lib/shortcutLabel';
@@ -267,26 +268,14 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     filePath: row?.filePath && projectPath ? `${projectPath}/${row.filePath}` : undefined,
   });
 
-  /** Writes a file of the project and becomes its editor. A name already taken
-   *  is opened, never overwritten; a note takes the next free one instead. */
+  /** Writes a file of the project and becomes its editor. */
   const makeFile = (name: string, content?: string) => {
     if (!projectPath || !seat) return;
     const root = projectPath;
     closeTabSheet();
     void once(async () => {
-      let path = name;
-      for (let n = 2; ; n++) {
-        try {
-          await filesApi.create(`${root}/${path}`);
-          if (content !== undefined) await filesApi.save(`${root}/${path}`, content);
-          break;
-        } catch (e) {
-          const taken = e instanceof ApiError && e.status === 409;
-          if (taken && content === undefined) break;
-          if (!taken || n > 20) { toast.error(tr('newTab.fileFailed')); return false; }
-          path = name.replace(/(\.[^.]+)$/, `-${n}$1`);
-        }
-      }
+      const path = await writeNewTabFile(root, name, content);
+      if (path === null) { toast.error(tr('newTab.fileFailed')); return false; }
       noteProjectFile(root, path);
       return launchNewTab({ kind: 'file', projectPath: root, path: `${root}/${path}` }, seat);
     });
@@ -375,7 +364,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         };
       }
       case 'project':
-        return { ...base, enter: tr('newTab.does.openProject'), icon: <Folder size={ICON} />, aside: tr('newTab.kind.project'), mark: text, text: c.name, value: c.path, run: () => openProject(c.path) };
+        return { ...base, enter: tr('newTab.does.openProject'), icon: <Folder size={ICON} />, aside: tr('newTab.kind.project'), mark: text, text: c.name, detail: c.folder ? tr('folders.in', { folder: c.folder }) : undefined, value: c.path, run: () => openProject(c.path) };
+      case 'folder':
+        return { ...base, enter: tr('folders.show'), icon: <FolderTree size={ICON} />, aside: tr('newTab.kind.folder'), mark: text, text: c.name, detail: c.inside ? tr('folders.in', { folder: c.inside }) : undefined, value: c.id, run: () => goTo(() => { void revealSidebarFolder(c.id); }) };
       case 'projects':
         return { ...base, enter: tr('newTab.does.lookProjects'), icon: <Folder size={ICON} />, keys: shortcut('P', { shift: true }), verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
       case 'create-project':

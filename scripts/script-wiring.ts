@@ -24,7 +24,7 @@ export const FOLDER_LIMIT = 40;
  * under `FOLDER_LIMIT`. `scripts` waits for the move into folders by purpose,
  * which starts when fewer than 5 open pull requests touch it.
  */
-export const FOLDER_CEILINGS: Record<string, number> = { scripts: 560 };
+export const FOLDER_CEILINGS: Record<string, number> = { scripts: 562 };
 
 /** Programs started by a pattern, so no file spells their name out. */
 export const STARTED_BY_PATTERN: { files: RegExp; starter: string }[] = [

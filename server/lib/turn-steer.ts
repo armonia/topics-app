@@ -26,6 +26,7 @@
  */
 
 import type { MessageRoute } from "../../shared/types";
+import { withMentionNote } from "../../shared/mention";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
   /** The sender's idempotency key; the row carries it. */
@@ -39,6 +40,8 @@ export interface SteerMeta {
   replay?: Record<string, unknown>;
   /** Who wrote it and to whom, worked out when it arrived; kept off `replay`, which travels as a request body. */
   route?: MessageRoute;
+  /** What the model reads: the text with what its mentions refer to, worked out when it arrived. */
+  prompt?: string;
 }
 
 export interface SteerItem {
@@ -196,7 +199,7 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
       queues.delete(sessionKey);
       settle(sessionKey, list.map(strip), "taken");
       for (const it of list) if (onPerson && wroteByPerson(it.meta)) onPerson(it.text);
-      return list.map((it) => it.text);
+      return list.map((it) => it.meta.prompt ?? withMentionNote(it.text));
     },
     close(how = {}) {
       if (targets.get(sessionKey) !== target) return;
