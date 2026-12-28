@@ -47,6 +47,7 @@ import { GoalHead } from './GoalHead';
 import { useGoalBarPrefs } from './goalBarPrefs';
 import { PlanSteps } from './PlanSteps';
 import { useChatWork } from './useChatWork';
+import { TextButton } from '../../ui/primitives/Button';
 import { useTopicChanges } from '../../hooks/useTopicChanges';
 import { useWholeInView } from '../../hooks/useWholeInView';
 import { QuestionsDeck } from './QuestionsDeck';
@@ -1145,7 +1146,7 @@ function ChatPaneComponent({
   const workSurface = !isGlobalOrchestrator && work.open && (
     <ChatWorkSurface topicId={topic.id} layout={work.layout} onClose={() => work.setOpen(false)}>
       {goal && goalPrefs.hidden ? (
-        <button type="button" data-testid="goal-bar-show" onClick={() => goalPrefs.setHidden(false)} className="px-2.5 pb-1 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">{tr('goal.menu.show')}</button>
+        <TextButton tone="quiet" data-testid="goal-bar-show" onClick={() => goalPrefs.setHidden(false)} className="px-2.5 pb-1 text-left coarse:min-h-11">{tr('goal.menu.show')}</TextButton>
       ) : goal ? (
         <GoalHead
           goal={goal}

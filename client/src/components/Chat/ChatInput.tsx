@@ -5,6 +5,7 @@ import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { RowButton } from '../../ui/primitives/Button';
 import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction } from './composerAction';
@@ -193,25 +194,25 @@ function AddMenu({
           il fuoco alla chiusura. */}
       <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
         {profile && (
-          <button type="button" data-testid="composer-model-row" onClick={() => { setOpen(false); requestAnimationFrame(profile.open); }} className={`${rowClass} text-app-text`}>
+          <RowButton data-testid="composer-model-row" onClick={() => { setOpen(false); requestAnimationFrame(profile.open); }} className={`${rowClass} text-app-text`}>
             <Cpu size={14} />
             <span className="shrink-0">{tr('chat.composer.model')}</span>
             <span data-testid="composer-model-said" className="ml-auto min-w-0 truncate pl-3 text-mini text-app-text-secondary">{profile.said}</span>
-          </button>
+          </RowButton>
         )}
         {fast && (
-          <button type="button" role="menuitemcheckbox" aria-checked={fast.on} data-testid="composer-fast-row" onClick={() => { fast.toggle(); setOpen(false); }} className={`${rowClass} ${fast.on ? 'text-amber-600 dark:text-amber-400' : 'text-app-text'}`}>
+          <RowButton role="menuitemcheckbox" aria-checked={fast.on} data-testid="composer-fast-row" onClick={() => { fast.toggle(); setOpen(false); }} className={`${rowClass} ${fast.on ? 'text-amber-600 dark:text-amber-400' : 'text-app-text'}`}>
             <Zap size={14} fill={fast.on ? 'currentColor' : 'none'} />
             {tr('chat.profile.fast')}
             {fast.on && <Check size={14} className="ml-auto" aria-hidden="true" />}
-          </button>
+          </RowButton>
         )}
         {policy && (
-          <button type="button" data-testid="composer-permission-policy" title={tr('permissionPolicy.composerReset')} onClick={() => { policy.reset(); setOpen(false); }} className={`${rowClass} text-primary`}>
+          <RowButton data-testid="composer-permission-policy" title={tr('permissionPolicy.composerReset')} onClick={() => { policy.reset(); setOpen(false); }} className={`${rowClass} text-primary`}>
             <ShieldCheck size={14} />
             <span className="min-w-0 truncate">{policy.said}</span>
             <span className="ml-auto shrink-0 pl-3 text-mini text-app-text-secondary">{tr('chat.composer.policyReset')}</span>
-          </button>
+          </RowButton>
         )}
         {(profile || fast || policy) && <div className="my-1 h-px bg-app-border" />}
         {/* Allegare è la ragione per cui questo menu si apre: prima delle azioni. */}

@@ -19,7 +19,7 @@ import { useCloseState } from '../../state/closeStates';
 import { useTopicLoading } from '../../state/signals';
 import { useSharedNow } from '../../state/useSharedNow';
 import { formatElapsedCompact, formatRunningFor } from '../../state/workLongevity';
-import { Button } from '../../ui/primitives/Button';
+import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { SheetGrabber } from '../Shared/SheetGrabber';
 import { requestArchive, waitText } from './closeWaits';
@@ -156,13 +156,13 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
       </span>
       {counts.silentMs > 0 && <span data-testid="chat-work-silent" className={`shrink-0 text-mini tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(counts.silentMs) })}</span>}
       {/* The rest of the row is the way in, apart from the words: those can hold links. */}
-      {hasContent && <button type="button" data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle}
-        className="flex h-full min-w-11 flex-1 items-center justify-end gap-3 text-app-text-secondary">
+      {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle}
+        className="flex h-full min-w-11 flex-1 items-center justify-end gap-3 rounded-md pl-2 text-app-text-secondary">
         {chips.map((c) => (
           <span key={c.id} data-testid={`chat-work-${c.id}`} className="flex shrink-0 items-center gap-1 tabular-nums"><c.icon size={12} aria-hidden="true" /><span className="text-app-text">{c.text}</span></span>
         ))}
         <span className={`flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md ${open && mode === 'panel' ? 'bg-app-hover text-app-text' : ''}`}><Toggle size={14} aria-hidden="true" /></span>
-      </button>}
+      </RowButton>}
       {!hasContent && <span className="flex-1" />}
       {standing?.kind === 'needsYou' && <Button size="compact" testId="chat-standing-answer" className={TOUCH} onClick={onAnswer}>{tr('chat.standing.answer')}</Button>}
       {standing?.kind === 'stopped' && <Button size="compact" variant="outline" icon={Play} testId="chat-standing-resume" className={TOUCH} onClick={onResume}>{tr('chat.standing.resume')}</Button>}
@@ -230,7 +230,7 @@ export function ChatWorkSurface({ topicId, layout, onClose, children }: { topicI
         className="absolute bottom-3 top-3 z-20 flex flex-col rounded-xl border border-app-border/60 bg-surface">
         <header className="flex items-center justify-between pl-2.5 pr-1 pt-1 text-mini text-app-text-secondary">
           {tr('chat.work.title')}
-          <button type="button" data-testid="chat-work-close" title={tr('chat.work.close')} aria-label={tr('chat.work.close')} onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"><X size={14} aria-hidden="true" /></button>
+          <Button variant="ghost" testId="chat-work-close" title={tr('chat.work.close')} label={tr('chat.work.close')} onClick={onClose} className={TOUCH}><X size={14} aria-hidden="true" /></Button>
         </header>
         {body}
       </aside>
@@ -243,7 +243,7 @@ export function ChatWorkSurface({ topicId, layout, onClose, children }: { topicI
       <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-label={tr('chat.work.title')} data-testid="chat-work-sheet"
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
         className="native-occlude absolute inset-x-0 bottom-0 mx-auto flex max-h-[70dvh] max-w-xl flex-col rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] pt-2 shadow-lg outline-none">
-        <button type="button" aria-label={tr('chat.work.close')} onClick={onClose} className="flex h-6 shrink-0 items-center justify-center"><SheetGrabber /></button>
+        <TextButton tone="quiet" aria-label={tr('chat.work.close')} onClick={onClose} className="flex h-6 shrink-0 items-center justify-center"><SheetGrabber /></TextButton>
         {body}
       </div>
     </div>,

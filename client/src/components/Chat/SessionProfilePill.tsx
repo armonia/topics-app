@@ -121,7 +121,7 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 /** Out of sight, still where its panel hangs from. */
 const PILL_AWAY = 'invisible w-0 overflow-hidden';
 /** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
-const PILL_NARROW = '@max-[30rem]:max-w-20 @max-[30rem]:justify-center @max-[30rem]:px-1.5';
+const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1.5';
 
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
@@ -454,7 +454,7 @@ export function SessionProfilePill({
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}
-        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${effortDeparts || fastDeparts ? '@max-[30rem]:hidden' : ''}`}>{modelName}</span>
+        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${effortDeparts || fastDeparts ? '@max-lg:hidden' : ''}`}>{modelName}</span>
         {effortDeparts && (
           <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold uppercase tracking-wide text-primary tabular-nums">
             {effortBadgeLabel(effort)}
@@ -471,7 +471,7 @@ export function SessionProfilePill({
         ) : failed ? (
           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : (
-          <ChevronDown className="h-3 w-3 shrink-0 @max-[30rem]:hidden" />
+          <ChevronDown className="h-3 w-3 shrink-0 @max-lg:hidden" />
         )}
       </button>
       <ModelSelector

@@ -3,12 +3,13 @@
  * its plan is, and one «⋯» for what is rarely done to it (change, done, hide,
  * drop). Dropping one cannot be taken back, so it asks first.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, Ellipsis, EyeOff, Pencil, Square, Target, Trash2, UserCheck } from 'lucide-react';
 import type { TopicGoal } from '../../types';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { TextArea } from '../../ui/primitives/Field';
 import { MenuButton, type MenuItemModel } from '../../ui/primitives/Menu';
 import { DraftConflict } from '../Shared/DraftConflict';
 import type { TodoSnapshot } from './selectLatestTodo';
@@ -29,6 +30,8 @@ export function GoalHead({ goal, fallback, onClose, onEdit, onStopLoop, onPromot
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (editing) editor.current?.querySelector('textarea')?.focus(); }, [editing]);
   const [draft, setDraft, clearDraft, conflict] = useTextDraft(`goal:${goal.id}`, goal.content);
   const rows: PlanRow[] = goal.steps.length ? goal.steps : fallback?.items ?? [];
   const done = rows.filter((r) => r.status === 'completed').length;
@@ -65,18 +68,15 @@ export function GoalHead({ goal, fallback, onClose, onEdit, onStopLoop, onPromot
   return (
     <section data-testid="goal-bar">
       {editing ? (
-        <div className="px-2.5 pb-1" data-testid="goal-bar-edit">
+        <div
+          ref={editor} className="px-2.5 pb-1" data-testid="goal-bar-edit"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commit(); }
+            if (e.key === 'Escape') { e.stopPropagation(); clearDraft(); setEditing(false); }
+          }}
+        >
           <DraftConflict conflict={conflict} />
-          <textarea
-            autoFocus rows={3} value={draft} disabled={saving} placeholder={tr('goal.placeholder')} aria-label={tr('goal.menu.edit')}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => { void commit(); }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commit(); }
-              if (e.key === 'Escape') { e.stopPropagation(); clearDraft(); setEditing(false); }
-            }}
-            className="w-full resize-none rounded-md border border-app-border bg-transparent px-2 py-1 text-compact text-app-text"
-          />
+          <TextArea value={draft} onChange={setDraft} disabled={saving} placeholder={tr('goal.placeholder')} onBlur={() => { void commit(); }} />
         </div>
       ) : (
         <div className="flex items-start gap-1.5 px-2.5 pb-1.5">

@@ -7,13 +7,14 @@
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Circle } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { RowButton } from '../../ui/primitives/Button';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 
 export interface PlanRow { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
 
 const NEXT = 5;
 const ROW = 'flex items-start gap-1.5 py-0.5';
-const FOLD = `${ROW} w-full rounded text-left text-app-text-secondary hover:text-app-text coarse:min-h-11 coarse:items-center`;
+const FOLD = `${ROW} rounded text-app-text-secondary hover:text-app-text coarse:min-h-11 coarse:items-center`;
 
 function Step({ row, glyph, tone, clamp = false }: { row: PlanRow; glyph: ReactNode; tone: string; clamp?: boolean }) {
   return (
@@ -28,10 +29,10 @@ function Step({ row, glyph, tone, clamp = false }: { row: PlanRow; glyph: ReactN
 
 function Fold({ open, testId, onToggle, children }: { open: boolean; testId: string; onToggle: () => void; children: ReactNode }) {
   return (
-    <button type="button" data-testid={testId} aria-expanded={open} onClick={onToggle} className={FOLD}>
+    <RowButton data-testid={testId} aria-expanded={open} onClick={onToggle} className={FOLD}>
       <ChevronRight size={12} aria-hidden="true" className={`mt-0.5 shrink-0 transition-transform coarse:mt-0 ${open ? 'rotate-90' : ''}`} />
       {children}
-    </button>
+    </RowButton>
   );
 }
 
