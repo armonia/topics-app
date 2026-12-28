@@ -1,7 +1,31 @@
 [
   {
+    "version": "2.5.179",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "two false holds that stopped the cards of the Mac and of the cloud (#6184)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
     "version": "2.5.178",
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "sections": {
       "new": [],
       "fixes": [
@@ -9,6 +33,24 @@
           "it": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
           "en": "",
           "scope": "worktrees",
+          "breaking": false
+        },
+        {
+          "it": "a goal nudge that waited is dropped when its goal no longer runs (#6103)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "the transcript never goes back while commands run (#6063)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "what the Rust server lacked on 27/12, in one tree (#6153)",
+          "en": "",
+          "scope": "server-on-rust",
           "breaking": false
         }
       ],
@@ -19,6 +61,11 @@
           "en": "",
           "scope": "server-on-rust",
           "breaking": false
+        },
+        {
+          "it": "Design group 3: the column, a project's channels, the bell and the consumption tree (#6022)",
+          "en": "",
+          "scope": null
         }
       ]
     }
