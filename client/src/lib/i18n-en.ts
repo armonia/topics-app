@@ -20,6 +20,7 @@ import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
 import DIALOGS_EN from './i18n-dialogs-en';
+import SURFACES_EN from './i18n-surfaces-en';
 import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
@@ -35,6 +36,7 @@ const EN = {
   'doing.any': 'At work', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
+  ...SURFACES_EN,
   ...FIND_EN,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'nav.back': 'Back',
@@ -794,7 +796,7 @@ const EN = {
   'chat.project.workspace': 'Projects in the workspace:',
   'chat.project.more': '…and {count} more',
   'chat.slash.resume.description': 'Resume a Claude session of this project',
-  'chat.slash.permissions.description': 'Choose how much the agent may do by itself',
+  'chat.slash.permissions.description': 'Where to change how much the agent may do by itself',
   'chat.slash.fast.description': 'Fast mode (or /fast on|off)',
   'chat.slash.usage.description': 'Claude subscription and plan usage',
   'chat.slash.mcp.description': 'The MCP tools the agent works with',
@@ -804,9 +806,9 @@ const EN = {
   'chat.slash.export.description': 'Download the conversation as .md',
   'chat.slash.opens': 'opens {what}',
   'chat.slash.opens.model': 'the selector',
+  'chat.slash.opens.permissions': 'the explanation',
   'chat.slash.opens.effort': 'the effort',
   'chat.slash.opens.context': 'the context',
-  'chat.slash.opens.autonomy': 'the autonomy',
   'chat.slash.opens.fast': 'the switch',
   'chat.slash.opens.providers': 'Providers and keys',
   'chat.slash.opens.tools': 'Tools',
