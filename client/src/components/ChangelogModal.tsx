@@ -6,6 +6,7 @@
  * public/) so the 350KB+ history never bloats the JS bundle. Renders the Italian
  * (`it`) copy — the public English rendering lives on the landing site.
  */
+import '../lib/i18n-modals-words';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openLink, isExternalLinkGesture } from '../lib/openLink';
 import { useT } from '../hooks/useT';

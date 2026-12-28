@@ -57,6 +57,19 @@ pub(crate) fn post_closed_work(app: &Arc<App>, session_key: &str, topic_id: &str
     }
 }
 
+/// Says in the chat which changes its running CLI has not taken yet
+/// (`observeConfigOwed`). Inside a runtime, off its async threads.
+pub(crate) fn post_owed_changes(app: &Arc<App>, session_key: &str, topic_id: &str, changes: &[String]) {
+    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let target = NoticeTarget { session_key: session_key.to_string(), topic_id: topic_id.to_string() };
+    if let Err(error) = notices.notice_owed_changes(&target, Some("deferred-background"), changes) {
+        eprintln!("[topics] {session_key}: the owed changes are not said: {error}");
+    }
+    if notices.next_deadline().is_some() {
+        tokio::runtime::Handle::current().spawn(write_when_due(notices));
+    }
+}
+
 /// Blocking. Never fails the request: the change is saved either way, and the
 /// next natural respawn applies it.
 pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &Value, model_before: &Value, effort_changed: bool) {
