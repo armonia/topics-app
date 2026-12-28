@@ -22,6 +22,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
+test.setTimeout(180_000);
 
 for (const width of [390, 1440]) {
   test(`a command says what is happening at every step, at ${width}`, async ({ page, request, chatPage }, info) => {

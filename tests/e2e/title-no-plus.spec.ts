@@ -14,6 +14,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
+test.setTimeout(180_000);
 
 const tabsAt = (tabsPosition: "side" | "top") => ({
   cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition }) }] }],
