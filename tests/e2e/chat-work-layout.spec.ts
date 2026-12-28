@@ -49,7 +49,9 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
 
-for (const width of [1440, 390]) {
+for (const width of [390, 834, 1024, 1440, 3440]) {
+  /** The chat has room for the panel beside its text. */
+  const wide = width >= 1440;
   test(`the work of the chat at ${width}`, async ({ page }) => {
     const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
     const agent = (id: string, name: string, preview: string, min: number, state = "working") => ({ kind: "agent", id, name, runtime: "cli", state, preview, startedAt: at(min) });
@@ -73,7 +75,11 @@ for (const width of [1440, 390]) {
     await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     const shoot = async (name: string) => {
       const dir = process.env.WORK_SHOT_DIR;
-      if (dir) await page.screenshot({ path: join(dir, `${name}-${width}-${test.info().project.name}.png`) });
+      if (!dir) return;
+      for (const scheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.screenshot({ path: join(dir, `${name}-${width}-${scheme}-${test.info().project.name}.png`) });
+      }
     };
     /** Read further up, the question is out of sight: now the row asks, and leads back to it. */
     const shootAway = async () => {
@@ -90,11 +96,20 @@ for (const width of [1440, 390]) {
     const closed = (await words.boundingBox())!;
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(44);
     await shoot("chiusa");
+    // Closed, the text keeps most of the pane: from under the bar over the chat to the row.
+    const pane = await page.getByTestId("chat-input-area").filter({ visible: true }).evaluate((el) => {
+      const box = el.parentElement!.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom };
+    });
+    const share = ((await row.boundingBox())!.y - pane.top) / (pane.bottom - pane.top);
+    test.info().annotations.push({ type: "text", description: `${width}: ${Math.round(share * 100)}%` });
+    console.log(`TESTO ${test.info().project.name} ${width} ${Math.round(share * 100)}%`);
+    expect(share, "the text has at least 60% of the pane").toBeGreaterThanOrEqual(0.6);
     await row.getByTestId("chat-work-toggle").click();
-    const surface = page.getByTestId(width === 1440 ? "chat-work-panel" : "chat-work-sheet");
-    await expect(surface.getByTestId("subagent-row")).toHaveCount(width === 1440 ? 6 : 3);
+    const surface = page.getByTestId(wide ? "chat-work-panel" : "chat-work-sheet");
+    await expect(surface.getByTestId("subagent-row")).toHaveCount(wide ? 6 : 3);
     // Open, the counts are in the panel: the row keeps only how the chat stands.
-    if (width === 1440) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
+    if (wide) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
     for (const name of await surface.getByTestId("live-work-name").all()) {
       expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "a name is never cut").toBe(true);
     }
@@ -104,8 +119,8 @@ for (const width of [1440, 390]) {
     const open = (await words.boundingBox())!;
     expect(open.width, "the text keeps its width").toBeCloseTo(closed.width, 0);
     expect(open.y, "and its height on the page").toBeCloseTo(closed.y, 0);
-    if (width === 1440) expect(open.x + open.width, "the panel is beside the text").toBeLessThan((await surface.boundingBox())!.x);
-    if (width === 1440) await shootAway();
+    if (wide) expect(open.x + open.width, "the panel is beside the text").toBeLessThan((await surface.boundingBox())!.x);
+    if (wide) await shootAway();
     const steps = surface.getByTestId("chat-work-plan").locator("p");
     await expect(steps).toHaveCount(6);
     await surface.getByTestId("chat-work-rest").click();
@@ -116,7 +131,7 @@ for (const width of [1440, 390]) {
     const before = (await words.boundingBox())!.y;
     await expect.poll(() => surface.locator(".work-flat").first().evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     expect((await words.boundingBox())!.y, "the chat does not scroll with it").toBeCloseTo(before, 0);
-    if (width === 390) expect((await words.boundingBox())!.y).toBeCloseTo(closed.y, 0);
+    if (!wide) expect((await words.boundingBox())!.y).toBeCloseTo(closed.y, 0);
   });
 }
 
