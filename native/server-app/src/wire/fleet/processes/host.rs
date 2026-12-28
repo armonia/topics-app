@@ -36,7 +36,7 @@ impl FramePort for Frames<'_> {
 
 /// Runs a future to its end from a thread that may or may not be the runtime's.
 pub(super) fn block<T: Send>(handle: &Handle, work: impl Future<Output = T> + Send) -> Option<T> {
-    std::thread::scope(|scope| scope.spawn(|| handle.block_on(work)).join().ok())
+    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| handle.block_on(work)).join().ok()))
 }
 
 pub(super) struct WireHost {

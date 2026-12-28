@@ -1,3 +1,4 @@
+import { useProjectNames } from '../../lib/projectLabel';
 import { useCallback, useState, memo, createElement } from 'react';
 import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -170,6 +171,7 @@ export const TopicItem = memo(function TopicItem({
   pages,
   nestDrop,
 }: TopicItemProps) {
+  useProjectNames();
   // Depth indent lives on the LEFT MARGIN, not padding — so a sub-tab's CARD
   // shifts right (leaving an empty gutter) instead of just indenting its text
   // inside a full-width card. Base = the card's own inset (ROW_INSET),

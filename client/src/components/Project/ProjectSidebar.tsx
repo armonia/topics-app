@@ -18,6 +18,7 @@ import { EdgeGripMark } from '../Layout/EdgeGripMark';
 import type { WSMessage } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { GitSectionSkeleton } from './GitSectionSkeleton';
 import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
@@ -91,7 +92,6 @@ interface ProjectSidebarProps {
 
 type SectionId = 'files' | 'git' | 'processes';
 
-
 /**
  * Sotto questa altezza una sezione aperta non mostra nulla: è solo chrome.
  *
@@ -110,7 +110,6 @@ const MIN_USEFUL_H: Record<'git' | 'processes', number> = { git: 160, processes:
  *  lì il contenuto non c'è per scelta, e il divisore può salire fino alla card. */
 const MIN_FILES_CONTENT = 24;
 const DEFAULT_HEIGHTS: Record<'git' | 'processes', number> = { git: 200, processes: 150 };
-
 
 /**
  * LA CARD DEL PROGETTO — una sola, per tutti e due gli stati della colonna.
@@ -523,7 +522,8 @@ export function ProjectSidebar({
   // (`touch: 'shown'`) invece di restare bersagli invisibili sull'header.
   const filesHeaderReveal = useHoverReveal('files', { touch: 'shown' });
   // Project name = the display override (task title) or the path's folder name.
-  const projectName = displayName || projectPath.split('/').filter(Boolean).pop() || tr('common.project');
+  useProjectNames();
+  const projectName = displayName || getProjectLabel(projectPath) || tr('common.project');
   // Auto-collapse on mobile
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {

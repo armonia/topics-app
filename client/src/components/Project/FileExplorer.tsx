@@ -1,3 +1,4 @@
+import { getProjectLabel } from '../../lib/projectLabel';
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
@@ -899,7 +900,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       // bugia: a selezione multipla il titolo è il conteggio, e i badge
       // spariscono perché sarebbero quelli di un file solo.
       title: quanti > 1 ? tr('files.dragMany', { n: quanti }) : node.name,
-      subtitle: quanti > 1 ? undefined : (cartella || basename(projectPath)),
+      subtitle: quanti > 1 ? undefined : (cartella || getProjectLabel(projectPath)),
       // Solo stati che il componente calcola già e che la riga mostra davvero:
       // la lettera di git è la stessa stampata accanto al nome, e «tagliato» è
       // l'opacità della riga, che dentro la scheda non si vedrebbe. Le parole

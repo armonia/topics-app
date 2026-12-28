@@ -9,6 +9,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { goToApp, openTopic } from "../helpers";
 import { createTopic, patchTopic, resetPaneStore } from "./api-fixtures";
 import { E2E_BASE } from "./test-server";
+import { ENTRANCE_WINDOW_MS } from "../../../client/src/components/Chat/messageEntrance";
 
 export async function nativeRuntime(body: { on: boolean; workspace?: string }): Promise<unknown> {
   const res = await fetch(`${E2E_BASE}/api/test/native-runtime`, {
@@ -117,6 +118,28 @@ export async function startSampler(page: Page, marker: string, settleOn: "text" 
     };
     requestAnimationFrame(tick);
   }, { marker, settleOn });
+}
+
+/**
+ * How long the sampler records the live turn before it may end. Longer than the
+ * entrance window on purpose: a bubble renamed while its own entrance still
+ * plays replays nothing visible, so a turn that ended sooner would miss the
+ * 6px slide of card 40ea050c (measured: the quick case stayed green on it).
+ */
+const LIVE_RECORD_MS = ENTRANCE_WINDOW_MS + 500;
+
+/**
+ * Resolves once the sampler has recorded `LIVE_RECORD_MS` of the settled live
+ * turn: from here the turn may end. It also returns on a sampler that gave up,
+ * so `framesOf` reports why.
+ */
+export async function recordingStarted(...pages: Page[]): Promise<void> {
+  for (const page of pages) {
+    await page.waitForFunction((ms) => {
+      const still = (window as unknown as { __still: { frames: Array<{ t: number }>; done: boolean } }).__still;
+      return still.done || (still.frames.at(-1)?.t ?? 0) >= ms;
+    }, LIVE_RECORD_MS, { timeout: 30_000 });
+  }
 }
 
 export async function framesOf(page: Page): Promise<Frame[]> {

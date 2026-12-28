@@ -12,7 +12,7 @@ import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { useChannelLabel } from '../../hooks/useChannelLabel';
 import { useT } from '../../hooks/useT';
 import { NEW_TAB_LABEL, browserTabLabel } from '../../lib/browserTabLabel';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { tabRenameKey } from '../../lib/renamePane';
 import { TITLE_LABEL } from '../../lib/selectionStyles';
 import { endInlineRename, useInlineRename } from '../../state/inlineRename';
@@ -72,6 +72,7 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
 
 /** The project before the name, as its icon alone: the row's width goes to the name. */
 export function PhoneProjectCrumb({ projectPath }: { projectPath: string }) {
+  useProjectNames();
   return (
     <span data-testid="cell-title-crumb" className="mr-1 flex flex-shrink-0 items-center">
       <BreadcrumbSegment
