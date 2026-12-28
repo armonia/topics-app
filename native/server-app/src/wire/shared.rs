@@ -31,6 +31,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Map, Value};
+use tokio::runtime::Handle;
 use topics_server_attention::api::topic_subject;
 use topics_server_attention::attention::store::AttentionStore;
 use topics_server_browser::socket::PaneHub;
@@ -50,7 +51,6 @@ use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
-use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::slash_command_source::EngineCommand;
 use topics_server_shared::server::tab_resolver::{resolve_tab_ref, BrowserContext, ResolvedTab, TabResolverDeps};
@@ -72,10 +72,15 @@ impl ports::BoardIds for SharedPorts {
     }
 }
 
-impl ProcessTree for SharedPorts {
+/// The runtime is the one of the install: a hook past its ceiling is ended from
+/// a thread that has none.
+struct HookTree(Option<Handle>);
+
+impl ProcessTree for HookTree {
     fn kill_process_tree(&self, pid: u32) {
+        let Some(runtime) = &self.0 else { return eprintln!("[lifecycle-hooks] no tokio runtime: process {pid} is left running") };
         // `killProcessTree` with its defaults: two seconds of grace, the whole group.
-        tokio::spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, Duration::from_secs(2), true));
+        runtime.spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, Duration::from_secs(2), true));
     }
 }
 
@@ -351,9 +356,7 @@ impl ArchiveHost for Archive<'_> {
         }
     }
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         match self.app.services.find::<Mutex<AttentionStore>>() {
@@ -415,7 +418,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ShutdownHooks::default()));
     let home = dirs::topics_home().to_string_lossy().into_owned();
-    app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(SharedPorts))));
+    app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(HookTree(Handle::try_current().ok())))));
     app.services.put(Arc::new(Mutex::new(ProfileStatsCache::default())));
     app.services.put(Arc::new(SharedPorts));
 }
@@ -485,5 +488,27 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM terminal_sessions"), 0);
         assert_eq!(count("SELECT COUNT(*) FROM ui_state WHERE key = 'topic-browser:t1'"), 0);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A hook past its ceiling, and the board write of a collector: both come
+    /// from threads the runtime does not know.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_outside_the_runtime_ends_a_process_and_writes_on_the_board() {
+        let app = crate::wire::nodes::test_app("bare-thread");
+        let mut child = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+        let (tree, pid) = (HookTree(Handle::try_current().ok()), child.id());
+        std::thread::spawn(move || tree.kill_process_tree(pid)).join().expect("the kill panicked");
+        for _ in 0..200 {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(child.try_wait().unwrap().is_some(), "the process of the hook is still there");
+
+        let board = app.services.find::<crate::wire::tasks::Board>().expect("board");
+        let written = std::thread::spawn(move || crate::wire::review::on_board(board, |_| Ok(7))).join().expect("the write panicked");
+        assert_eq!(written, Ok(7));
     }
 }

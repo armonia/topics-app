@@ -27,6 +27,7 @@ pub(in crate::wire) mod card;
 mod cut;
 pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
+pub(super) mod local_waits;
 mod pr_waits;
 pub(super) use pr_waits::arm as arm_pr_waits;
 
@@ -42,6 +43,7 @@ fn host_has(env: &Env, door: &str) -> bool {
         "deleteTaskWorktree" => services.find::<WorktreeManager>().is_some(),
         "mailWaits" => services.find::<topics_server_attention::api::MailWaits>().is_some(),
         "prWaits" => services.find::<topics_server_review::api::ci::PrWaits>().is_some(),
+        "localWaits" => services.find::<topics_server_attention::api::LocalWaits>().is_some(),
         _ => false,
     }
 }

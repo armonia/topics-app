@@ -685,6 +685,11 @@ impl Provider for CodexProvider {
         Some(self.0.turns.child(session_key).is_some_and(|c| c.is_alive()))
     }
 
+    /// Without it nobody vouches for the child, and a silent one is closed alive.
+    fn owns_session(&self, session_key: &str) -> Option<bool> {
+        Some(CodexProvider::owns_session(self, session_key))
+    }
+
     async fn abort(&self, session_key: &str, _run_id: Option<&str>, _reason: AbortReason) -> Result<(), ProviderError> {
         // Outside the lock: the send holding it may be the one waiting.
         self.0.turns.cancel_waiting(session_key);
