@@ -54,7 +54,9 @@ const SIZES = [
   { name: "1440-scuro", width: 1440, height: 900, dark: true, touch: false },
   { name: "390-chiaro", width: 390, height: 844, dark: false, touch: true },
   { name: "390-scuro", width: 390, height: 844, dark: true, touch: true },
-  { name: "820-chiaro", width: 820, height: 1180, dark: false, touch: true },
+  { name: "375-chiaro", width: 375, height: 812, dark: false, touch: true },
+  { name: "3440-chiaro", width: 3440, height: 1440, dark: false, touch: false },
+  { name: "768-chiaro", width: 768, height: 1024, dark: false, touch: true },
 ];
 const context = (browser: Browser, s: (typeof SIZES)[number]) => browser.newContext({
   baseURL: E2E_BASE, viewport: { width: s.width, height: s.height }, hasTouch: s.touch, isMobile: s.touch && s.width < 500, colorScheme: s.dark ? "dark" : "light", locale: "it-IT", timezoneId: "Europe/Rome",
@@ -98,6 +100,13 @@ test.describe("the usage page", () => {
         if (size.touch) {
           const small = await pane.evaluate((el) => [...el.querySelectorAll("button")].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 44 && !b.classList.contains("tap-expand-y")).map((b) => b.textContent));
           expect(small).toEqual([]);
+          // The period is words and an arrow: no box, and air before the choices under it.
+          const period = pane.getByTestId("usage-period");
+          await expect(period).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+          await expect(period).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          const words = await period.locator("span").first().boundingBox();
+          const choices = await pane.getByTestId("usage-view").boundingBox();
+          expect(choices!.y - (words!.y + words!.height)).toBeGreaterThanOrEqual(8);
           await pane.getByTestId("usage-who").scrollIntoViewIfNeeded();
           await pane.getByTestId("usage-who").evaluate((el) => el.scrollIntoView({ block: "start" }));
           await page.screenshot({ path: info.outputPath(`${size.name}-lista.png`) });

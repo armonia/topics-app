@@ -21,6 +21,9 @@ import { Facts, MeterBar, Name, OpenRow, PartRow, QUIET, WHO_GRID } from './Usag
 const VIEW_ICON: Record<QuotaUseView, LucideIcon> = { project: Folder, account: KeyRound, model: Cpu, person: UserRound };
 const PART_ICON: Record<QuotaUsePart['kind'], LucideIcon> = { hand: Hand, auto: Bot, current: KeyRound, before: KeyRound, project: Folder, request: MessageSquare, none: CircleHelp, rest: Package };
 
+/** On a phone or a tablet the period is words and an arrow; the 44 px the finger needs are there, unseen. */
+const PLAIN_PERIOD = '@max-2xl:border-transparent! @max-2xl:bg-transparent! @max-2xl:px-0! @max-2xl:text-compact! @max-2xl:text-app-text-secondary coarse:border-transparent! coarse:bg-transparent! coarse:px-1! coarse:text-compact! coarse:text-app-text-secondary';
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export function UsageWho({ use, source, days, onDays, projects, activeAccount, knownAccounts, usage }: {
@@ -76,11 +79,11 @@ export function UsageWho({ use, source, days, onDays, projects, activeAccount, k
   }
   return (
     <section data-testid="usage-who" data-view={view} data-read={source.state} className={`${CARD} min-w-0 overflow-hidden`}>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 @max-2xl:pb-2.5">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 @max-2xl:pb-2.5 coarse:py-1">
         <h2 className="m-0 flex-1 text-prose font-semibold text-app-text-heading @max-2xl:leading-11">{tr('quotaUse.who.title')}</h2>
         <Segmented value={view} ariaLabel={tr('quotaUse.who.by')} testId="usage-view" className="@max-2xl:order-last @max-2xl:w-full"
           options={QUOTA_USE_VIEWS.map((v) => ({ value: v, label: tr(`quotaUse.view.${v}`) }))} onChange={(v) => { setView(v); setOpen(null); setFolded(true); }} />
-        <Select value={String(days)} ariaLabel={tr('quotaUse.who.period')} testId="usage-period" align="right" className="flex-none"
+        <Select value={String(days)} ariaLabel={tr('quotaUse.who.period')} testId="usage-period" align="right" className={`flex-none ${PLAIN_PERIOD}`}
           options={QUOTA_USE_DAYS.map((d) => ({ value: String(d), label: tr(`quotaUse.period.${d}`) }))} onChange={(v) => onDays(Number(v) as QuotaUseDays)} />
       </div>
       {body}
@@ -113,14 +116,14 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
   const [chats, setChats] = useState(false);
   const own = view === 'project' && r.kind === 'item' ? project : null;
   const over = own?.over ?? false;
+  const number = (n: number) => n.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US');
   const removed = view === 'account' && knownAccounts !== null && !knownAccounts.some((a) => same(a, r.name));
-  const note = over ? tr('quotaUse.note.paused') : removed ? tr('quotaUse.note.removed') : view === 'account' && activeAccount !== null && same(activeAccount, r.name) ? tr('quotaUse.account.inUse') : '';
+  const note = own && over ? tr('quotaUse.note.paused', { pct: `${number(own.budgetPct ?? 0)}%` }) : removed ? tr('quotaUse.note.removed') : view === 'account' && activeAccount !== null && same(activeAccount, r.name) ? tr('quotaUse.account.inUse') : '';
   const Icon = r.kind === 'unseen' ? EyeOff : r.kind === 'none' ? CircleHelp : view === 'project' && open ? FolderOpen : VIEW_ICON[view];
   const parts = percentsOf(r.parts, pct);
   const carried = view === 'account' ? usage?.accounts.filter((a) => same(a.key, r.name)) : view === 'model' && r.key ? usage?.models.filter((m) => m.key.toLowerCase().includes(r.key!)) : undefined;
   const tokens = carried?.reduce((s, c) => s + c.tokens, 0) ?? 0;
   const requests = view === 'account' ? carried?.reduce((s, c) => s + c.requests, 0) ?? 0 : r.calls ?? 0;
-  const number = (n: number) => n.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US');
   return (
     <>
       <OpenRow grid={WHO_GRID} open={open} onToggle={onToggle} testId="usage-row" dataKey={r.key ?? r.kind}>
@@ -134,6 +137,7 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
         <>
           {r.parts.map((p, i) => <PartRow key={`${p.kind}:${p.key ?? i}`} icon={PART_ICON[p.kind]} name={partName(p, view, days, tr)} pct={share(parts[i]!)} width={(100 * p.points) / top} />)}
           <Facts>
+            {own?.what && <span className="basis-full">{own.what}</span>}
             {r.kind === 'unseen' && <span>{tr('quotaUse.unseenWhy')}</span>}
             {r.lastAtMs !== null && <span>{tr('quotaUse.fact.last', { when: whenText(r.lastAtMs, locale) })}</span>}
             {own && <span>{own.budgetPct === null ? tr('quotaUse.fact.noCap') : tr(over ? 'quotaUse.fact.capReached' : 'quotaUse.fact.cap', { pct: `${number(own.budgetPct)}%` })}</span>}

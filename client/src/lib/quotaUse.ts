@@ -5,6 +5,7 @@
  */
 import { againstUsual, wholeShares, USUAL_MIN_WEEKS, type QuotaUse, type QuotaUseDay, type QuotaUsePace, type QuotaUseRow } from '../../../shared/quota-use';
 import type { ClaudeAccount } from './accountQuotas';
+import type { QuotaReadingRow } from './hubUsage';
 
 export type { QuotaUse, QuotaUseDay, QuotaUseRow } from '../../../shared/quota-use';
 
@@ -62,6 +63,22 @@ export function forecastQuota(tanks: readonly QuotaTank[], pointsPerHour: number
     if (!renewed[i] || tanks[i]!.resetsAtMs === null) endsAt.set(tanks[i]!.label, at);
   }
   return { endsAt, dryAtMs: null, backAtMs: null };
+}
+
+/**
+ * The accounts with their week. The history's percent wins over the proxy's
+ * for the same window, as in «Accounts and quotas»; an account at rest has not
+ * begun its week. A reading a day old says nothing about today.
+ */
+export function withWeek(accounts: ClaudeAccount[], readings: QuotaReadingRow[] | null, now: number): ClaudeAccount[] {
+  return accounts.map((a) => {
+    const read = readings?.find((r) => r.provider === 'claude' && r.account.toLowerCase() === a.label.toLowerCase())?.week;
+    const fresh = read && now - read.t * 1000 < 24 * 3_600_000 ? read : null;
+    if (a.week) return fresh ? { ...a, week: { ...a.week, pct: Math.round(fresh.pct) } } : a;
+    if (a.dormant) return { ...a, week: { pct: 0, resetsAtMs: null } };
+    const resetsAtMs = fresh?.resetsAtMs ?? null;
+    return fresh && (resetsAtMs === null || resetsAtMs > now) ? { ...a, week: { pct: Math.round(fresh.pct), resetsAtMs } } : a;
+  });
 }
 
 /** The accounts work can go to, the one in use first, then as the proxy ranks them. */
