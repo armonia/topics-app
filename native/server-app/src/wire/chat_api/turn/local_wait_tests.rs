@@ -72,7 +72,7 @@ async fn twenty_waits_leave_a_busy_chat_alone_and_then_wake_it_once_each() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use topics_server_attention::api::LocalWaits;
     const WAITS: usize = 20;
-    let app = server("local-wait-busy").await;
+    let (app, _provider) = super::live::with_fake("local-wait-busy").await;
     let posts = Arc::new(AtomicUsize::new(0));
     crate::wire::chat_wakes::count_posts(&app, posts.clone());
     let prompt = app.services.get::<topics_server_prompt::service::PromptService>();
@@ -112,6 +112,10 @@ async fn twenty_waits_leave_a_busy_chat_alone_and_then_wake_it_once_each() {
             break;
         }
         round().await;
+        // The provider never says a word: the turn of each wake is ended here.
+        if prompt.streams().is_streaming("topic:b").is_some() {
+            ask(&app, "POST", "/api/chat/abort", &[], json!({ "sessionKey": "topic:b" })).await;
+        }
     }
     assert_eq!(owed(), 0, "wakes never delivered");
     assert_eq!(posts.load(Ordering::SeqCst), WAITS, "a wake was posted more than once");

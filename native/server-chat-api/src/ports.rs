@@ -1261,6 +1261,8 @@ pub trait AbortPorts: SessionStore {
     fn abort_provider_connected(&self, session_key: &str, coordinator: bool) -> Result<bool, String>;
     fn stops_subagents(&self, headers: &HeaderMap, cause: &Value) -> bool;
     fn stop_cause(&self, headers: &HeaderMap, cause: &Value) -> String;
+    /// `isInternalRequest`: built by the server itself, never a client.
+    fn is_internal_request(&self, headers: &HeaderMap) -> bool;
     fn is_machine_stop(&self, cause: &str) -> bool;
     fn machine_stop_tool_error(&self, cause: &str) -> String;
     fn write_queued_wakes_as_rows(&self, session_key: &str);
