@@ -486,6 +486,11 @@ Il tool dichiara `{ ...MODIFICA, destructiveHint: true, openWorldHint: true }`
 nega come ogni tool non di sola lettura, e il test «ogni tool dichiara se è di
 sola lettura» lo copre senza modifiche.
 
+A `pre-tool` hook on `run_command` SHALL receive in `tool_input` both `command`
+and `description`, the name the caller gave the command, and `description` SHALL
+be the empty string when none was given, so that a hook can require a name. The
+Bun route and the Rust route SHALL send the same payload.
+
 #### Scenario: il comando parte e diventa una riga
 - **GIVEN** una topic legata a un progetto
 - **WHEN** l'agente chiama `run_command` con `zsh -c 'echo tick 1; sleep 1; echo tick 2'`
@@ -521,6 +526,12 @@ sola lettura» lo copre senza modifiche.
 - **GIVEN** la sessione del coordinatore globale della board
 - **WHEN** chiama `run_command`
 - **THEN** la route risponde 403 `orchestrator_topic_invariant`, come per gli script
+
+#### Scenario: the pre-tool hook sees the name of the command
+- **GIVEN** a `pre-tool` hook on `run_command`
+- **WHEN** the agent calls `run_command` with a `description`, and then without one
+- **THEN** the hook reads that text in `tool_input.description` the first time
+- **AND** an empty string the second time
 
 ### Requirement: CMDRUN-02 — Il pannello Processi mostra il comando con log dal vivo, stato, Stop ed esito
 

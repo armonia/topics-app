@@ -14,6 +14,8 @@ import { useGitStatus } from '../../hooks/useGitStatus';
 import { isRecentFailure } from '../../lib/processFailure';
 import { hasGitStateToShow } from '../../lib/gitVisibility';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
+import { holdsEdge, takeEdge } from '../../lib/edgeGrip';
+import { EdgeGripMark } from '../Layout/EdgeGripMark';
 import type { WSMessage } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
@@ -46,6 +48,8 @@ interface ProjectSidebarProps {
    *  basename is an opaque `<id8>`). Falls back to the path's folder name. */
   displayName?: string;
   collapsed: boolean;
+  /** The window is too narrow for this column beside the work: open, it lies over it. */
+  over?: boolean;
   onToggleCollapse: () => void;
   onOpenFile?: (path: string) => void;
   onWSMessage?: (handler: (msg: WSMessage) => void) => () => void;
@@ -505,6 +509,7 @@ export function ProjectSidebar({
   projectPath,
   displayName,
   collapsed,
+  over = false,
   onToggleCollapse,
   onOpenFile,
   onWSMessage,
@@ -796,7 +801,8 @@ export function ProjectSidebar({
       dragOverlay.current = ov;
       window.dispatchEvent(new Event('topics:pane-resize-start'));
     };
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
+      if (!holdsEdge(e)) return;
       const w = widthDragRef.current;
       if (w) {
         if ((e.buttons & 1) === 0) { onUp(); return; }
@@ -841,19 +847,21 @@ export function ProjectSidebar({
         ? { ...prev, [r.below]: r.startBelow - d, [r.above]: r.startAbove! + d }
         : { ...prev, [r.below]: r.startBelow - d });
     };
-    const onUp = () => {
-      if (!dragRef.current && !widthDragRef.current) return;
+    const onUp = (e?: PointerEvent) => {
+      if ((!dragRef.current && !widthDragRef.current) || (e && !holdsEdge(e))) return;
       dragRef.current = null;
       widthDragRef.current = null;
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       dropChrome();
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       // Unmount mid-drag: balance the pane-resize-start already dispatched.
       dragRef.current = null;
       widthDragRef.current = null;
@@ -861,8 +869,7 @@ export function ProjectSidebar({
     };
   }, []);
 
-  const startWidthResize = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
+  const startWidthResize = useCallback((e: React.PointerEvent) => {
     widthDragRef.current = { startX: e.clientX, startWidth: sidebarWidth };
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
@@ -897,8 +904,7 @@ export function ProjectSidebar({
     });
   }, []);
 
-  const startBottomResize = useCallback((below: 'git' | 'processes', above?: 'git' | 'processes') => (e: React.MouseEvent) => {
-    e.preventDefault();
+  const startBottomResize = useCallback((below: 'git' | 'processes', above?: 'git' | 'processes') => (e: React.PointerEvent) => {
     // Quanto Files può ancora cedere: la sua scatola meno ciò che deve restare
     // visibile. Aperta lascia almeno una riga d'albero, chiusa basta la card —
     // è lo stesso principio del minimo di Git e Processi, che non si stringono
@@ -1257,9 +1263,11 @@ export function ProjectSidebar({
         a deliberate gesture; now that closing its last island closes it too,
         it would throw away the island the person just closed. Never opened,
         it is never mounted (KeptSection). */}
+    {over && !effectiveCollapsed && <div data-testid="project-sidebar-scrim" className="absolute inset-0 z-30 bg-black/50 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />}
     <KeptSection open={!effectiveCollapsed}>
     <div
       data-testid="project-sidebar"
+      data-over={over ? 'true' : undefined}
       // `bg-app-chrome`, non `bg-elevated`. Misurato in tema chiaro sul web:
       // questa colonna usciva #fafafa mentre la sidebar principale — l'altro
       // chrome della stessa finestra — usciva #eaecf0, e la pagina sotto è
@@ -1283,8 +1291,8 @@ export function ProjectSidebar({
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
       // (SECTION_ISLAND) on the window's ground.
-      className="flex-shrink-0 flex flex-col overflow-hidden relative"
-      style={{ width: sidebarWidth }}
+      className={`flex-shrink-0 flex flex-col overflow-hidden ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
+      style={{ width: over ? `min(${sidebarWidth}px, 80%)` : sidebarWidth }}
     >
       {/* Maniglia sul bordo destro: invisibile, si annuncia col cursore.
           Colorarla al passaggio dava al bordo della barra un aspetto diverso da
@@ -1295,11 +1303,11 @@ export function ProjectSidebar({
           meta, resta visibile e non prende il mouse. */}
       <div
         data-testid="project-sidebar-resizer"
-        onMouseDown={startWidthResize}
+        data-edge-grip="x" onPointerDown={(e) => takeEdge(e, startWidthResize)} onMouseDown={(e) => e.preventDefault()}
         onDoubleClick={resetWidth}
         title={tr('project.sidebar.resize')}
         className="absolute top-10 md:top-8.5 bottom-0 right-0 w-2 z-20 cursor-col-resize"
-      />
+      ><EdgeGripMark axis="x" /></div>
       {/* Header — height matches the pane tab bar (h-10) */}
       {/* LA STESSA CARD DELLA BARRA CHIUSA — vedi ProjectCard. E la STESSA RIGA
           della barra delle tab che le sta accanto, quindi ne segue la geometria
@@ -1371,12 +1379,12 @@ export function ProjectSidebar({
               data-testid="project-sidebar-split-files"
               data-resize-active={active ? 'true' : 'false'}
               className={`h-0.25 flex-shrink-0 relative z-10 ${active ? 'cursor-row-resize' : ''}`}
-              onMouseDown={active ? startBottomResize(firstBottom!) : undefined}
+              data-edge-grip={active ? 'y' : undefined} onPointerDown={active ? (e) => takeEdge(e, startBottomResize(firstBottom!)) : undefined} onMouseDown={active ? (e) => e.preventDefault() : undefined}
               // Doppio clic: la sezione torna ad adattarsi al contenuto.
               onDoubleClick={active ? resetBottomAuto(firstBottom!) : undefined}
               title={active ? tr('project.sidebar.resizeFit') : undefined}
             >
-              {active && <div className="absolute inset-x-0 -top-0.75 -bottom-0.75" />}
+              {active && <><div className="absolute inset-x-0 -top-0.75 -bottom-0.75" /><EdgeGripMark axis="y" /></>}
             </div>
           );
         })()}
@@ -1429,11 +1437,11 @@ export function ProjectSidebar({
               className={`h-0.25 flex-shrink-0 relative z-10 ${active ? 'cursor-row-resize' : ''}`}
               // SOTTO il divisore ci sono i Processi: sono loro a crescere
               // quando lo si alza. Qui c'era `('git','processes')`.
-              onMouseDown={active ? startBottomResize('processes', 'git') : undefined}
+              data-edge-grip={active ? 'y' : undefined} onPointerDown={active ? (e) => takeEdge(e, startBottomResize('processes', 'git')) : undefined} onMouseDown={active ? (e) => e.preventDefault() : undefined}
               onDoubleClick={active ? resetBottomAuto('processes', 'git') : undefined}
               title={active ? tr('project.sidebar.resizeFit') : undefined}
             >
-              {active && <div className="absolute inset-x-0 -top-0.75 -bottom-0.75" />}
+              {active && <><div className="absolute inset-x-0 -top-0.75 -bottom-0.75" /><EdgeGripMark axis="y" /></>}
             </div>
           );
         })()}

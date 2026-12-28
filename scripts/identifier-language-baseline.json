@@ -1047,9 +1047,6 @@
       "rapida",
       "velocitaFinale"
     ],
-    "client/src/hooks/useSidebarAndLayout.ts": [
-      "sidebarResizing"
-    ],
     "client/src/hooks/useSidebarFitCoalesce.ts": [
       "endRaf"
     ],

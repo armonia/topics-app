@@ -1,5 +1,6 @@
 //! See `api::commands`. This file is `routes/processes-commands.ts`.
 
+pub(crate) mod askpass;
 pub(crate) mod detection;
 pub(crate) mod groups;
 pub(crate) mod hooks;
@@ -70,6 +71,10 @@ pub struct StartCommand {
     pub wake: bool,
     /// `Some("person")` for a run a person started from the chat.
     pub origin: Option<String>,
+    /// Added to the run's environment (the password channel, CHAT-RUN-06).
+    pub extra_env: Vec<(String, String)>,
+    /// What the run reads, when something feeds it; nothing otherwise.
+    pub stdin: Option<Arc<std::io::PipeReader>>,
 }
 
 /// The input of a scheduled command (R11).
@@ -620,6 +625,7 @@ impl Commands {
         let colors: &[(&str, &str)] = if person { &[("FORCE_COLOR", "1"), ("CLICOLOR_FORCE", "1")] } else { &[("FORCE_COLOR", "0"), ("NO_COLOR", "1")] };
         let mut extra: Vec<(String, String)> = colors.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         extra.push(("TOPICS_SESSION_KEY".into(), o.session_key.clone()));
+        extra.extend(o.extra_env.iter().cloned());
         let mut env = self.host.command_env(extra);
         if person {
             env.remove("NO_COLOR");
@@ -630,7 +636,11 @@ impl Commands {
         let log_path = self.log_path(&process_id);
         let log = append_to(&log_path)?;
         let errors = log.try_clone().map_err(|e| StartError::Spawn(e.to_string()))?;
-        let mut child = spawn_detached(&argv, &o.cwd, &env, Stdio::null(), log, errors)?;
+        let stdin = match &o.stdin {
+            Some(pipe) => pipe.try_clone().map_err(|e| StartError::Spawn(e.to_string()))?.into(),
+            None => Stdio::null(),
+        };
+        let mut child = spawn_detached(&argv, &o.cwd, &env, stdin, log, errors)?;
         let pid = i64::from(child.id());
         let started_at = js::iso_time(js::now_ms());
         let card_id = lifecycle::card_id_for_topic(db, o.topic_id.as_deref());

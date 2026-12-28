@@ -6,7 +6,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, MoveRight, Pencil, Plus, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -18,7 +18,8 @@ import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
-import { goalCounts, goalKey, goalState, groupCounts, personQuestion, type Goal, type GoalForecast, type GoalGroup } from './goals';
+import { cardWaitLine } from '../../lib/card-chain';
+import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
@@ -35,7 +36,7 @@ const PRIMARY = 'coarse:min-h-11';
 const QUIET = 'coarse:min-h-11';
 const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
 
-function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
+export function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!hidden) ref.current?.focus(); }, [hidden]);
   return (
@@ -164,8 +165,10 @@ function Trend({ label, values, format: word }: { label: string; values: (number
   );
 }
 
-export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry }: {
+export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry }: {
   goal: Goal; forecast: GoalForecast | null | undefined; tree: PlanTree | null; actions: GoalActions; hidden?: boolean;
+  /** Every version of the board: a card moves to another open one of its project. */
+  versions: readonly Goal[];
   onClose: () => void; onOpenTask: OpenTask; onRenamed: (key: string) => void; onRetry: () => void;
 }) {
   const tr = useT();
@@ -184,6 +187,8 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
   const areas = goal.groups.filter((g) => g.milestoneId !== null);
   const groupName = (g: GoalGroup) => (g.milestoneId === null ? tr('board.goal.noArea') : g.areaName);
   const trends = forecast?.trends;
+  const elsewhere = versions.filter((v) => !v.closed && v.projectId === goal.projectId && v.key !== goal.key);
+  const whyStill = (t: Goal['technical'][number]) => (t.waitsOn ? cardWaitLine(t.waitsOn, tr, locale) : t.waitOnPerson?.detail ?? '');
 
   const run = async (write: Promise<unknown>) => {
     setFailed(false);
@@ -215,6 +220,13 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               label={tr('board.goal.moveTo')} icon={<MoveRight className="h-3.5 w-3.5" aria-hidden="true" />}
               items={areas.filter((g) => g !== group)} itemLabel={(g) => g.areaName}
               onPick={(g) => void run(actions.link(card.id, g.milestoneId!))}
+            />
+          )}
+          {elsewhere.length > 0 && (
+            <PickMenu
+              label={tr('board.goal.moveToVersion')} icon={<Target className="h-3.5 w-3.5" aria-hidden="true" />}
+              items={elsewhere} itemLabel={(v) => v.title}
+              onPick={(v) => void run(actions.moveToGoal(card.id, group.areaName || tr('board.goal.defaultGroup'), v))}
             />
           )}
           <Button variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeCard')} title={tr('board.goal.removeCard')} onClick={() => void run(actions.unlink(card.id))}>
@@ -253,6 +265,27 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
             <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-retry" className={`${QUIET} mt-1`} onClick={onRetry}>{tr('board.goal.retry')}</Button>
           )}
           {failed && <p role="alert" className="mt-2 text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div data-testid="goal-date" className="w-44">
+              <TextField
+                type="date" label={tr('board.goal.date')} value={goal.targetDate ?? ''} lang={locale.startsWith('it') ? 'it' : 'en'}
+                onChange={(v) => { if (v !== (goal.targetDate ?? '')) void run(actions.setDate(goal, v || null)); }}
+              />
+            </div>
+            {goal.closed ? (
+              <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-reopen" className={QUIET} onClick={() => void run(actions.setClosed(goal, false))}>{tr('board.goal.reopen')}</Button>
+            ) : (
+              <Button
+                variant="outline" size="compact" icon={CircleCheck} testId="goal-close-version" className={QUIET}
+                onClick={async () => {
+                  const open = goal.total - goal.done;
+                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion') })) return;
+                  await run(actions.setClosed(goal, true));
+                }}
+              >{tr('board.goal.closeVersion')}</Button>
+            )}
+          </div>
+          {goal.closed && <p data-testid="goal-closed" className="mt-2 text-compact text-app-text-secondary">{tr('board.goal.closed')}</p>}
         </div>
 
         {goal.waiting.length > 0 && (
@@ -269,6 +302,20 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                 {tr('board.goal.showAllWaiting', { count: goal.waiting.length })}
               </Button>
             )}
+          </section>
+        )}
+
+        {goal.technical.length > 0 && (
+          <section aria-label={tr('board.goal.technicalTitle')} data-testid="goal-technical-list">
+            <h3 className="flex items-center gap-1 text-compact font-semibold text-app-text">
+              <Wrench className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technicalTitle')} · {goal.technical.length}
+            </h3>
+            <ul className="mt-1">
+              {goal.technical.filter(waitsOnMachine).map((t) => cardRow({
+                id: t.id, text: t.text, status: t.status, stage: null, dispatchState: null, projectId: t.projectId,
+                assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
+              }, null, whyStill(t)))}
+            </ul>
           </section>
         )}
 

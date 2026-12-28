@@ -47,6 +47,7 @@ import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
+import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
 export interface ToolSpec {
   name: string;
@@ -473,6 +474,9 @@ async function runCommand(
   const heavyLease = owner?.command && isHeavyCommand(owner.command)
     ? await sayingItIsQueued(acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal }), onOutput)
     : null;
+  // A chat's command is marked, so what it leaves running is recorded as the chat's.
+  const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
+  const marks = chat ? chatEnv(chat.mark, await ownedProcesses(chat.key)) : null;
   if (signal?.aborted) { heavyLease?.release(); return { out: MOTIVO_ANNULLATO, code: null, annullato: true }; }
   return new Promise((res) => {
     // An agent's command runs at agent priority (nice 15, `utility` QoS, see
@@ -482,8 +486,11 @@ async function runCommand(
     // TOPICS_SESSION_KEY: the chat that runs the command, so a tool it starts
     // (`delegate`, a script) can hand work back to THIS chat on the engine
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
-    const env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
-    const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
+    let env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
+    if (marks) env = { ...env, ...marks };
+    // A chat's command leads its own group: what it leaves behind stays in it.
+    const detached = !!chat && process.platform !== "win32";
+    const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());
@@ -559,7 +566,13 @@ async function runCommand(
       // The result travels on `onToolResult`: a tail still queued would land after it.
       if (tailTimer) clearTimeout(tailTimer);
       signal?.removeEventListener("abort", suAbort);
-      res({ ...r, ...(annullato ? { annullato: true } : {}) });
+      const answer = () => res({ ...r, ...(annullato ? { annullato: true } : {}) });
+      if (!chat) return answer();
+      // Recorded before the answer: the next command must already find them.
+      void leftBehind(chat.mark, child.pid, !!owner?.command?.includes(`${KEEP_ENV}=1`))
+        .then((left) => recordProcesses(chat.key, left))
+        .catch((error) => console.error("[chat-processes] record failed", error))
+        .finally(answer);
     };
     // The answer goes out after the grace EVEN IF no event arrives: killing is a
     // request, not a guarantee. The leader may already be gone (its children

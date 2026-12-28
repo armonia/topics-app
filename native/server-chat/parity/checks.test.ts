@@ -700,6 +700,25 @@ describe("cures", () => {
     }
     expect([...outcomes].sort()).toEqual(["capped", "cured", "investigated", "off", "skipped"]);
   }, 60_000);
+
+  test("a delivery waiting for CI is left alone by both", async () => {
+    const fill = (d: Database) => insert(d, "tasks", { id: "ci", project_id: "p", text: "t", status: "in_progress", review_wait_key: "entry", review_wait_until: iso(NOW + H) });
+    const bun = database(fill); const other = database(fill);
+    const task = { id: "ci", projectId: "p", status: "in_progress" };
+    const calls: unknown[] = [];
+    const svc = { get: () => ({ task }), release: (input: unknown) => { calls.push(["release", input]); return task; }, addComment: (input: unknown) => { calls.push(["comment", input]); } };
+    const sample = { at: NOW, todo: 0, machines: [], moves: [], stuck: [{ id: "ci", status: "in_progress" as const, hours: 3, cause: "unknown" as const }] };
+    const settings = check.parseSettings(null);
+    const reports = createCures({ db: bun.db, svc: svc as never, now: () => NOW, reassign: () => true, emit: () => {} }).run(sample, settings.thresholds, settings.investigation);
+    const got = await rust("cures", {
+      ...answers(other.db), db: other.path, now: NOW, setting: null, samples: [sample], tasks: { ci: task }, openBreakers: [], floorActive: false,
+      wakeFailThreshold: WAKE_FAIL_THRESHOLD, workingStates: [], parkedStopped: PARKED_STOPPED,
+    });
+    expect(reports).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(got.rounds).toEqual([[]]);
+    expect(got.calls.filter((c: unknown[]) => c[0] === "release")).toEqual([]);
+  });
 });
 
 describe("daily reading", () => {
