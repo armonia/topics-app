@@ -57,7 +57,7 @@ const SURVIVING: Record<string, string> = {
  * names its parent, so it goes with it, but the chat born of it lives on, and its
  * working folder may be written nowhere else.
  */
-const OUTLIVING: ReadonlyArray<{ name: string; columns: string; where: string }> = [
+const KEPT_COLUMNS: ReadonlyArray<{ name: string; columns: string; where: string }> = [
   { name: "subagents", columns: "cwd", where: "parent_session_key IS $key AND session_key IS NOT NULL AND session_key IS NOT $key" },
 ];
 
@@ -88,7 +88,7 @@ export function survivingTables(db: Database): SurvivingTable[] {
     ];
     return [
       select("t.*", where.join(" AND ") || "1"),
-      ...OUTLIVING.filter((o) => o.name === name).map((o) => select(o.columns, o.where)),
+      ...KEPT_COLUMNS.filter((o) => o.name === name).map((o) => select(o.columns, o.where)),
     ];
   });
 }

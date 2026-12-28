@@ -14,7 +14,7 @@ import { Database } from "bun:sqlite";
 
 type Result = { changes: number };
 type Write = (this: Database, ...args: unknown[]) => Result;
-type Statement = { run: (...args: unknown[]) => Result };
+type Statement = { run: (...args: unknown[]) => Result; get: (...args: unknown[]) => unknown };
 
 const COUNTED = Symbol.for("topics.sqlite.directChanges");
 const proto = Database.prototype as unknown as Record<string, unknown> & { [COUNTED]?: true };
