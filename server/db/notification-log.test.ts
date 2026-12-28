@@ -148,6 +148,17 @@ describe("the seen of one subject (the seen door's writer)", () => {
   });
 });
 
+/** @covers NOTIF-HIST-01 */
+describe("two rows of the same millisecond", () => {
+  test("the one written later comes first, on every page", () => {
+    wipe();
+    const now = Date.now();
+    for (const title of ["b", "c", "a"]) recordNotification({ kind: "other", title, dedupeKey: `tie-${title}`, source: "banner" }, now);
+    expect(listNotifications({ limit: 2 }).map((r) => r.title)).toEqual(["a", "c"]);
+    expect(listNotifications({ limit: 2, before: new Date(now + 1).toISOString() }).map((r) => r.title)).toEqual(["a", "c"]);
+  });
+});
+
 describe("tetto e scadenza", () => {
   test("oltre il tetto restano le più recenti", () => {
     wipe();

@@ -3,7 +3,7 @@
 //! the recheck that lets a plan hold end on its own (`boot/hold-recheck.ts`).
 //!
 //! Not here: the nudge of the resume sweep when a hold is lifted (the chat
-//! wiring has no door for it) and the two Codex watches of the recheck.
+//! wiring has no door for it).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -124,8 +124,14 @@ async fn release_if_engine_free(app: &Arc<App>) {
     }
 }
 
-/// The account engine first, then the usage endpoint with the current credential.
+/// The two walls apart: neither may keep the other from being read.
 async fn recheck(app: &Arc<App>) {
+    recheck_claude(app).await;
+    super::plan_limits::recheck_codex(app);
+}
+
+/// The account engine first, then the usage endpoint with the current credential.
+async fn recheck_claude(app: &Arc<App>) {
     release_if_engine_free(app).await;
     let Some(access) = app.services.find::<Access>() else { return };
     if !held(app) {
