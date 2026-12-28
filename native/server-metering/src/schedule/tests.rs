@@ -488,3 +488,69 @@ fn the_gates_of_a_job_answer_in_buns_order() {
     let created = ask("POST", "/api/scheduled-jobs", new);
     assert_eq!(created.0, 400, "{}", created.1);
 }
+
+struct Held(Mutex<Connection>);
+
+impl crate::schedule::agent::Store for Held {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        work(&self.0.lock().unwrap())
+    }
+}
+
+struct Silent;
+
+impl crate::schedule::ports::Bell for Silent {
+    fn notice(&self, _: &Connection, _: &str, _: &str, _: &str, _: &str) {}
+    fn job_subject(&self, job_id: &str) -> String {
+        format!("job:{job_id}")
+    }
+}
+
+impl crate::schedule::deliver::adapter::AdapterRunner for Silent {
+    fn run(&self, _: &crate::schedule::deliver::adapter::AdapterCall) -> Result<crate::schedule::deliver::adapter::AdapterResult, String> {
+        Err("nothing is sent in this test".into())
+    }
+}
+
+/// 28/12: every fifteen seconds the sweep read a week of runs, 79,947 rows, of jobs
+/// that deliver nothing. Counted in steps of the database, whatever the query.
+#[test]
+fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
+    use crate::schedule::deliver::{owner_alert::OwnerAlert, run_delivery::RunDelivery, send::Sender};
+    let (path, mut db) = database("deliver-cost");
+    for id in ["quiet", "loud"] {
+        add_job(&db, id, json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" }), "2026-01-03T00:00:00.000Z");
+    }
+    db.execute_batch(
+        r#"UPDATE scheduled_jobs SET deliver_json = '{"to":"owner"}' WHERE id = 'loud';
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+        INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at)
+          SELECT 'q' || i, 'quiet', i, 'x', 'ok', 'x', strftime('%Y-%m-%dT%H:%M:%fZ', '2026-01-01T12:00:00Z', '+' || i || ' seconds') FROM n;
+        INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at)
+          VALUES ('owed', 'loud', 'k', 'x', 'cancelled', 'x', '2026-01-01T13:00:00.000Z');"#,
+    )
+    .unwrap();
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counted = steps.clone();
+    let _ = db.progress_handler(
+        100,
+        Some(move || {
+            counted.fetch_add(100, Ordering::SeqCst);
+            false
+        }),
+    );
+    let clock = Clock::at("2026-01-01T20:00:00.000Z", "UTC");
+    let sender = Arc::new(Sender { host: clock, runner: Arc::new(Silent), env: Default::default(), wait: Box::new(|_| {}) });
+    let store = Held(Mutex::new(db));
+    RunDelivery::new(OwnerAlert { sender, bell: Arc::new(Silent) }).sweep(&store).unwrap();
+    let spent = steps.load(Ordering::SeqCst);
+    let judged: Vec<String> = {
+        let db = store.0.lock().unwrap();
+        let mut query = db.prepare("SELECT key FROM deliveries").unwrap();
+        let keys = query.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        keys
+    };
+    assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
+    assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
+    drop(path);
+}

@@ -117,6 +117,21 @@ test("the page takes the field over where it was: text, selection, picture, and 
   await expect(field).toHaveValue("hello new world");
 });
 
+test("the line of the keys keeps its place while the page is on its way, and reads no code name", async ({ page }) => {
+  const { field, release } = await openHeld(page, [PAGE], "a");
+  // Empty again: with words in it the results open between the field and this line.
+  await page.keyboard.press("Backspace");
+  await expect(field).toHaveValue("");
+  const keys = page.getByTestId("new-tab-keys");
+  await expect(keys).toBeVisible();
+  expect(await keys.textContent()).not.toContain("newTab.");
+  const before = await keys.boundingBox();
+  release();
+  await arrived(page);
+  await expect(keys).toContainText("Tab");
+  expect(await keys.boundingBox()).toEqual(before);
+});
+
 test("a word being composed is not cut", async ({ page }) => {
   const { field, release } = await openHeld(page, [PAGE], "a");
   await field.dispatchEvent("compositionstart");

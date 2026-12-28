@@ -155,6 +155,10 @@ export interface CreateTopicRequest {
   worktreeId?: string | null;
   /** Phase C · TOPIC-IM-01. Optional one-shot initial message. */
   initialMessage?: string;
+  /** Who answers it, from its first turn. Absent = the project's profile, then the app's. */
+  provider?: string;
+  model?: string;
+  effort?: string;
 }
 
 export interface UpdateTopicRequest {

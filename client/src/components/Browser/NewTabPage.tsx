@@ -15,15 +15,20 @@
  * The focus is taken in the layout phase of the mount, before the first paint,
  * or the keys typed right after opening the tab would go nowhere.
  */
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
+  AppWindow, Bot, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
-import { KeyHint, NewTabForget, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
+import { NewTabKeys } from './NewTabKeys';
+import { NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
 import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
+import { NewTabWho } from './NewTabWho';
+import { useWhoAnswers } from '../../hooks/useWhoAnswers';
+import { picksOf, type WhoAnswers } from '../../lib/composerMemory';
+import { openPopoverCount } from '../../lib/popoverRegistry';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
@@ -38,8 +43,6 @@ import { ApiError, filesApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
 import { isDesktop } from '../../lib/shell';
-import { resolveEffectiveProvider } from '../../lib/effortTiers';
-import { catalogModelLabel } from '../../lib/modelLabel';
 import { openHome } from '../../lib/openHome';
 import { MOD, shortcut } from '../../lib/shortcutLabel';
 import { useClosedTabs } from '../../state/pane/adapters';
@@ -72,23 +75,26 @@ import { HistoryFilters, type HistoryFiltersValue } from '../Shared/HistoryFilte
 import { EmptyState } from '../Shared/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useFieldHeight } from '../../hooks/useFieldHeight';
-import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useT } from '../../hooks/useT';
 
 addCatalogue('it', NEW_TAB_IT);
 addCatalogue('en', NEW_TAB_EN);
 
 const ICON = 16;
-/** The sites are one line: as many as the pane has room for, a readable name each. */
-const SITES_MAX = 6;
-/** A box holds the whole name of most sites on one line; a longer one takes two. */
-const SITE_MIN_PX = 160;
+const SITES_MAX = 3;
+/** Choices of one or two words, side by side. */
+const WORDS = 'grid grid-cols-2 gap-x-1.5 @xl/newtab:grid-cols-3';
+/** The same three columns, but a name that does not fit takes the room it needs, or a line of
+ *  its own: cut short it is another site. Narrow, one a line. */
+const NAMES = 'flex flex-wrap gap-x-1.5 *:basis-full @xl/newtab:*:min-w-max @xl/newtab:*:basis-[calc(33.333%-0.25rem)]';
 const RESUME_MAX = 4;
 const SCRIPTS_MAX = 3;
 /** One box for all of them: five side by side weigh more than the field. */
 const TERMINAL_AGENTS: ReadonlySet<string> = new Set(TERMINAL_AGENT_TYPES.filter((a) => a !== 'shell'));
 /** The scripts a person starts by hand, when a project declares fifty. */
 const USUAL_SCRIPTS = ['dev', 'start', 'test', 'build'];
+/** Of what can be opened, what makes something new; the rest are pages already there. */
+const CREATES: ReadonlySet<string> = new Set(['new-chat', 'shell', 'browser']);
 /** Esc empties a text this short, and undo brings it back; a longer one stays. */
 const ESCAPE_CLEARS_MAX = 120;
 
@@ -104,6 +110,8 @@ const WIDE_TITLE: Record<WideGroupId, string> = {
   chats: 'newTab.wide.chats', projects: 'palette.projects', actions: 'newTab.wide.actions', files: 'newTab.wide.files', history: 'palette.history',
 };
 const NO_ROOTS: readonly string[] = [];
+/** Short: at the end of a row the name beside it needs the room. */
+const ago = (at: number) => timeAgo(at, undefined, undefined, 'short');
 
 interface NewTabPageProps {
   onNavigate: (url: string) => void;
@@ -158,10 +166,14 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // The count kept on the device until the board has answered.
   const waitingCards = useBoardWorkCounts(projectPath, lit).find((c) => c.kind === 'needsYou')?.n ?? 0;
   const sites = useSyncExternalStore(subscribeSites, sitesSnapshot, sitesSnapshot);
-  const [siteRoom, setSiteRoom] = useState(SITES_MAX);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentBox = useRef<HTMLDivElement>(null);
-  const { snapshot } = useProvidersSnapshot();
+  /** Who answers the chat born from here, and how hard: for that chat alone, never the usual one. */
+  const [who, setWho] = useState<WhoAnswers>({});
+  const answers = useWhoAnswers(who, projectPath);
+  const openWho = useRef<(() => void) | null>(null);
+  const openPicker = useRef<(() => void) | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const projectName = projectPath ? familyLabelForPath(projectPath) : undefined;
   const newProjectDir = useNewProjectDir(asked === 'projects');
 
@@ -185,16 +197,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const grow = useFieldHeight(inputRef, rootRef, `${asked ?? ''}\n${text}`);
   // A new text starts from its first row, the chosen one. A chat updated meanwhile must not move what a finger scrolled.
   const isOver = !!over;
-  useLayoutEffect(() => { if (isOver && rootRef.current) rootRef.current.scrollTop = 0; }, [isOver, text, asked, historyFilter]);
+  useLayoutEffect(() => { if (isOver && listRef.current) listRef.current.scrollTop = 0; }, [isOver, text, asked, historyFilter]);
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const fit = () => {
-      grow();
-      setSiteRoom(Math.max(2, Math.min(SITES_MAX, Math.floor(Math.min(el.clientWidth, 712) / SITE_MIN_PX))));
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
+    grow();
+    const watch = new ResizeObserver(grow);
     watch.observe(el);
     return () => watch.disconnect();
   }, [grow]);
@@ -246,7 +254,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const launch = (target: NewTabTarget) => {
     if (!seat) return;
     closeTabSheet();
-    void once(() => launchNewTab(target, seat));
+    // The one place every chat leaves from: what was chosen beside the field goes with it.
+    void once(() => launchNewTab(target.kind === 'chat' ? { ...target, picks: picksOf(who, projectPath) } : target, seat));
   };
   const navigate = (url: string) => { closeTabSheet(); setText(''); dropDraft(seatId); onNavigate(url); };
   const emit = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -337,13 +346,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
 
   // ── Wording the choices ───────────────────────────────────────────────────
 
-  const model = useMemo(() => {
-    const now = resolveEffectiveProvider(snapshot?.providers ?? [], null, undefined);
-    return now ? catalogModelLabel(snapshot, now.provider, now.model) : undefined;
-  }, [snapshot]);
-  const where = projectName && model ? tr('newTab.ask.in', { project: projectName, model })
-    : projectName ? tr('newTab.ask.inOnly', { project: projectName })
-      : model ? tr('newTab.ask.with', { model }) : undefined;
+  const where = projectName ? tr('newTab.ask.inOnly', { project: projectName }) : undefined;
+  /** The project of a thing, when it is not the one already written on the field. */
+  const elsewhereIn = (path: string | undefined) => (path && path !== projectPath ? familyLabelForPath(path) : undefined);
 
   const wording = (c: NewTabCandidate): NewTabRow => {
     const base = { key: c.key, kind: c.kind };
@@ -351,7 +356,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       case 'ask': {
         const alone = candidates.length === 1 || c.text.length > 40;
         return {
-          ...base, chat: true, icon: <MessageSquarePlus size={ICON} />, verb: tr('newTab.ask.verb'), value: c.text,
+          ...base, chat: true, enter: tr('newTab.does.ask'), icon: <MessageSquarePlus size={ICON} />, verb: tr('newTab.ask.verb'), value: c.text,
           text: c.about === 'page' ? tr('newTab.ask.page') : c.about === 'file' ? tr('newTab.ask.file') : c.about === 'command' ? tr('newTab.ask.command')
             : c.about === 'images' || alone ? tr('newTab.ask.text') : tr('newTab.ask.word', { text: c.text }),
           detail: c.about === 'file' ? tr('newTab.ask.fileAttached') : c.about === 'images' ? tr('newTab.ask.imageAttached') : where,
@@ -359,79 +364,76 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         };
       }
       case 'slash':
-        return { ...base, icon: <MessageSquarePlus size={ICON} />, verb: tr('newTab.slash.verb'), text: tr('newTab.slash.text', { cmd: c.command }), detail: where, value: c.command, run: () => launch({ kind: 'chat', projectPath, draft: c.command }) };
+        return { ...base, chat: true, enter: tr('newTab.does.slash'), icon: <MessageSquarePlus size={ICON} />, verb: tr('newTab.slash.verb'), text: tr('newTab.slash.text', { cmd: c.command }), detail: where, value: c.command, run: () => launch({ kind: 'chat', projectPath, draft: c.command }) };
       case 'chat': {
-        const when = timeAgo(c.at);
+        const when = ago(c.at);
         return {
-          ...base, icon: <MessageSquare size={ICON} />, verb: tr('newTab.chat.verb'), text: c.name, value: c.topicId,
-          detail: c.projectPath ? tr('newTab.chat.in', { when, project: familyLabelForPath(c.projectPath) }) : tr('newTab.chat.when', { when }),
-          ...(topics[c.topicId]?.archived ? { detail: tr('newTab.chat.closed', { when }) } : {}),
+          ...base, enter: tr('newTab.does.openChat'), icon: <MessageSquare size={ICON} />, text: c.name, value: c.topicId, mark: text,
+          detail: elsewhereIn(c.projectPath), aside: topics[c.topicId]?.archived ? tr('newTab.history.closed', { when }) : when,
           run: () => openChatAt(c.topicId),
           warm: () => { const t = topics[c.topicId]; if (t) prefetchTopicTail(t); },
         };
       }
       case 'project':
-        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projectOpen.verb'), text: c.name, value: c.path, run: () => openProject(c.path) };
+        return { ...base, enter: tr('newTab.does.openProject'), icon: <Folder size={ICON} />, aside: tr('newTab.kind.project'), mark: text, text: c.name, value: c.path, run: () => openProject(c.path) };
       case 'projects':
-        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
+        return { ...base, enter: tr('newTab.does.lookProjects'), icon: <Folder size={ICON} />, keys: shortcut('P', { shift: true }), verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
       case 'create-project':
-        return { ...base, icon: <FolderPlus size={ICON} />, verb: tr('newTab.createProject.verb'), text: c.name, detail: newProjectDir ? tr('newTab.createProject.in', { dir: newProjectDir }) : undefined, value: c.name, run: () => makeProject(c.name) };
+        return { ...base, enter: tr('newTab.does.create'), icon: <FolderPlus size={ICON} />, verb: tr('newTab.createProject.verb'), text: c.name, detail: newProjectDir ? tr('newTab.createProject.in', { dir: newProjectDir }) : undefined, value: c.name, run: () => makeProject(c.name) };
       case 'history-all':
-        return { ...base, icon: <History size={ICON} />, verb: tr('newTab.history.all.verb'), text: tr('newTab.history.all.text'), value: c.query, run: () => askFor('history', c.query) };
+        return { ...base, enter: tr('newTab.does.open'), icon: <History size={ICON} />, verb: tr('newTab.history.all.verb'), text: tr('newTab.history.all.text'), value: c.query, run: () => askFor('history', c.query) };
       case 'tab':
-        return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.tab.verb'), text: c.name, value: c.url, run: () => goTo(() => usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: c.paneId } })) };
+        return { ...base, enter: tr('newTab.does.goto'), icon: <AppWindow size={ICON} />, aside: tr('newTab.kind.tab'), mark: text, text: c.name, value: c.url, run: () => goTo(() => usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: c.paneId } })) };
       case 'url':
         return {
           ...base, forget: c.at ? () => forget(c.url) : undefined, value: c.url, text: c.name, run: () => navigate(c.url),
           icon: c.favicon ? <BrowserFavicon url={c.url} faviconUrl={c.favicon} size={ICON} /> : c.at ? <History size={ICON} /> : <Globe size={ICON} />,
-          verb: tr(c.at ? 'newTab.seen.verb' : 'newTab.url.verb'), detail: c.at ? tr('newTab.seen.when', { when: timeAgo(c.at) }) : undefined,
+          enter: tr('newTab.does.openPage'), mark: text, detail: c.name.includes(siteKeyOf(c.url)) ? undefined : siteKeyOf(c.url), aside: c.at ? ago(c.at) : tr('newTab.kind.page'),
         };
       case 'web':
-        return { ...base, icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(webSearchUrl(c.query)) };
+        return { ...base, enter: tr('newTab.does.web'), icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(webSearchUrl(c.query)) };
       case 'file': {
         const folder = c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : '';
         const root = c.root ?? projectPath;
-        const project = root ? familyLabelForPath(root) : '';
         return {
-          ...base, icon: <FileText size={ICON} />, verb: tr('newTab.file.verb'), text: c.path.slice(c.path.lastIndexOf('/') + 1), value: c.path,
-          detail: folder ? tr('newTab.file.in', { project, folder }) : tr('newTab.file.root', { project }),
+          ...base, enter: tr('newTab.does.openFile'), icon: <FileText size={ICON} />, text: c.path.slice(c.path.lastIndexOf('/') + 1), value: c.path, mark: text,
+          detail: folder || tr('newTab.file.root'), aside: elsewhereIn(root) ?? tr('newTab.kind.file'),
           run: () => { if (root) launch({ kind: 'file', projectPath: root, path: `${root}/${c.path}` }); },
         };
       }
       case 'create-file':
-        return { ...base, icon: <FilePlus size={ICON} />, verb: tr('newTab.createFile.verb'), text: c.path, detail: tr('newTab.createFile.in', { project: projectName ?? '' }), value: c.path, run: () => makeFile(c.path) };
+        return { ...base, enter: tr('newTab.does.create'), icon: <FilePlus size={ICON} />, verb: tr('newTab.createFile.verb'), text: c.path, detail: tr('newTab.createFile.in', { project: projectName ?? '' }), value: c.path, run: () => makeFile(c.path) };
       case 'search-text':
-        return { ...base, icon: <TextSearch size={ICON} />, verb: tr('newTab.searchText.verb'), text: tr('newTab.searchText.text', { text: c.query }), detail: tr('newTab.createFile.in', { project: projectName ?? '' }), value: c.query, run: () => emit('topics:search-files', { projectPath, query: c.query }) };
+        return { ...base, enter: tr('newTab.does.searchText'), icon: <TextSearch size={ICON} />, verb: tr('newTab.searchText.verb'), text: tr('newTab.searchText.text', { text: c.query }), detail: tr('newTab.createFile.in', { project: projectName ?? '' }), value: c.query, run: () => emit('topics:search-files', { projectPath, query: c.query }) };
       case 'run':
         return {
-          ...base, icon: <SquareTerminal size={ICON} />, verb: tr('newTab.run.verb'), text: tr('newTab.run.text'), value: c.command,
+          ...base, enter: tr('newTab.does.run'), icon: <SquareTerminal size={ICON} />, verb: tr('newTab.run.verb'), text: tr('newTab.run.text'), value: c.command,
           detail: !projectName ? tr('newTab.run.home') : tr(c.script ? 'newTab.run.script' : 'newTab.run.in', { project: projectName }),
           run: () => launch({ kind: 'terminal', projectPath, agent: 'shell', command: c.command, title: c.script }),
         };
       case 'action': {
         const action = actions.find((a) => a.id === c.id);
-        return { ...base, icon: action?.icon, text: action?.label ?? '', detail: action?.hint, value: c.id, run: () => { if (action) act(action.run); } };
+        return { ...base, enter: tr('newTab.does.do'), icon: action?.icon, aside: tr('newTab.kind.action'), mark: text, text: action?.label ?? '', detail: action?.hint, value: c.id, run: () => { if (action) act(action.run); } };
       }
       case 'agent':
-        return { ...base, icon: <SquareTerminal size={ICON} />, verb: tr('newTab.agent.verb'), text: TERMINAL_AGENT_LABELS[normalizeTerminalAgent(c.agent)], detail: projectName ? tr('newTab.run.in', { project: projectName }) : tr('newTab.run.home'), value: c.agent, run: () => startAgent(normalizeTerminalAgent(c.agent)) };
+        return { ...base, enter: tr('newTab.does.run'), icon: <SquareTerminal size={ICON} />, verb: tr('newTab.agent.verb'), text: TERMINAL_AGENT_LABELS[normalizeTerminalAgent(c.agent)], detail: projectName ? tr('newTab.run.in', { project: projectName }) : tr('newTab.run.home'), value: c.agent, run: () => startAgent(normalizeTerminalAgent(c.agent)) };
       case 'place':
-        return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.place.verb'), text: tr(NEW_TAB_PLACES[c.id as NewTabPlaceId].label), value: c.id, run: () => openPlace(c.id as NewTabPlaceId) };
+        return { ...base, enter: tr('newTab.does.open'), icon: <AppWindow size={ICON} />, aside: tr('newTab.kind.place'), mark: text, text: tr(NEW_TAB_PLACES[c.id as NewTabPlaceId].label), value: c.id, run: () => openPlace(c.id as NewTabPlaceId) };
       case 'history': {
         const { row } = c;
-        const when = timeAgo(row.at);
+        const when = ago(row.at);
         return {
-          ...base, value: row.id, text: row.label, verb: tr(row.record ? 'newTab.history.reopen' : 'newTab.seen.verb'),
+          ...base, value: row.id, text: row.label, mark: text, enter: tr(row.record ? 'newTab.does.reopen' : 'newTab.does.open'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
-          detail: [tr(row.record ? 'newTab.history.closed' : 'newTab.seen.when', { when }), row.detail].filter(Boolean).join(' · '),
+          detail: row.detail, aside: row.record ? tr('newTab.history.closed', { when }) : when,
           keys: row.record && row.record.id === lastClosed?.id && row.record.closedAt === lastClosed.closedAt ? shortcut('T', { shift: true }) : undefined,
-          mark: asked === 'history' ? text : undefined,
           forget: row.url && !row.record ? () => forget(row.url!) : undefined,
           run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) navigate(row.url); },
         };
       }
       case 'note': {
         const name = `${slugNewTabNoteName(text.trim())}.md`;
-        return { ...base, icon: <FilePlus size={ICON} />, verb: tr('newTab.note.verb'), text: '', detail: tr('newTab.note.in', { name, project: projectName ?? '' }), value: name, run: () => makeFile(name, text.trim()) };
+        return { ...base, enter: tr('newTab.does.create'), icon: <FilePlus size={ICON} />, verb: tr('newTab.note.verb'), text: '', detail: tr('newTab.note.in', { name, project: projectName ?? '' }), value: name, run: () => makeFile(name, text.trim()) };
       }
     }
   };
@@ -443,11 +445,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const recent: { key: string; at: number; draw: () => NewTabRow }[] = !empty ? [] : [
     ...(canConvert ? index.sources.chats : [])
       .filter((c) => !projectPath || c.projectPath === projectPath)
-      .map((c) => ({ key: `chat:${c.id}`, at: c.at, draw: () => ({ key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow) })),
+      .map((c) => ({ key: `chat:${c.id}`, at: c.at, draw: () => ({ key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, enter: tr('newTab.does.openChat'), detail: elsewhereIn(c.projectPath), aside: ago(c.at), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow) })),
     ...index.sources.history
       // A page seen belongs to no project: inside one only its own tabs count.
       .filter((h) => (canConvert || !h.record) && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
-      .map((h) => ({ key: `history:${h.id}`, at: h.at, draw: () => ({ ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined }) })),
+      .map((h) => ({ key: `history:${h.id}`, at: h.at, draw: () => ({ ...wording({ key: `history:${h.id}`, kind: 'history', row: h }) }) })),
   ].sort((a, b) => b.at - a.at);
 
   // WHAT ARRIVES LATE MOVES NOTHING ALREADY DRAWN. The places are given when the
@@ -467,10 +469,14 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   /** `null` holds a place: its row is not known yet, or is gone. */
   const resume: { key: string; row: NewTabRow | null }[] = !empty || !given ? [] : [
     ...given.recent.map((key) => ({ key, row: recent.find((r) => r.key === key)?.draw() ?? null })),
-    ...(given.board ? [{ key: 'board-waiting', row: waitingCards > 0 ? { key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), run: openBoard } : null }] : []),
-    ...(given.file ? [{ key: 'latest-file', row: latest && projectPath ? { key: 'latest-file', kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: tr('newTab.resume.file', { when: timeAgo(latest.at) }), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) } : null }] : []),
+    ...(given.board ? [{ key: 'board-waiting', row: waitingCards > 0 ? { key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), aside: tr('newTab.place.board'), enter: tr('newTab.does.board'), run: openBoard } : null }] : []),
+    ...(given.file ? [{ key: 'latest-file', row: latest && projectPath ? { key: 'latest-file', kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: latest.path.includes('/') ? latest.path.slice(0, latest.path.lastIndexOf('/')) : undefined, aside: tr('newTab.resume.file', { when: ago(latest.at) }), enter: tr('newTab.does.openFile'), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) } : null }] : []),
   ];
-  const topSites = !empty || !scriptsKnown ? [] : rankSites(sites, siteRoom).map((site) => ({ key: `site:${site.host}`, site, run: () => navigate(site.url) }));
+  const topSites: NewTabRow[] = !empty || !scriptsKnown ? [] : rankSites(sites, SITES_MAX).map((site) => ({
+    key: `site:${site.host}`, testId: 'new-tab-site', kind: 'site', value: site.url, text: site.host, enter: tr('newTab.does.openPage'),
+    icon: <BrowserFavicon url={site.url} faviconUrl={site.favicon} size={ICON} />,
+    forget: () => forget(site.url), run: () => navigate(site.url),
+  }));
 
   const addable = !empty || !canConvert ? [] : buildAddMenuItems({
     scope: projectPath ? 'project' : 'standalone',
@@ -485,38 +491,39 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   /** Only what this machine can start, the last one used first. */
   const agentItems = (agents ?? []).flatMap((id) => addable.filter((item) => item.id === id));
   const named: Record<string, string> = { browser: tr('newTab.create.web'), files: tr('newTab.create.files') };
-  const boxOf = (item: AddMenuItem) => ({
-    key: `create:${item.id}`, id: item.id as string, label: named[item.id] ?? item.label, run: item.run,
-    // In ink, not in the menu's colours: coloured glyphs in a grid compete with the field.
-    icon: <AddMenuIcon item={item.icon.kind === 'lucide' ? { ...item, icon: { ...item.icon, color: undefined } } : item} size={15} />,
+  const rowOf = (item: AddMenuItem): NewTabRow => ({
+    key: `create:${item.id}`, testId: `new-tab-create-${item.id}`, kind: 'create', value: item.id, text: named[item.id] ?? item.label, run: item.run,
+    enter: tr(!CREATES.has(item.id) && !TERMINAL_AGENTS.has(item.id) ? 'newTab.does.open' : item.id === 'new-chat' ? 'newTab.does.chat' : item.id === 'browser' ? 'newTab.does.address' : 'newTab.does.create'),
+    chat: item.id === 'new-chat',
+    // In ink, not in the menu's colours: coloured glyphs in a column compete with the names.
+    icon: <AddMenuIcon item={item.icon.kind === 'lucide' ? { ...item, icon: { ...item.icon, color: undefined } } : item} size={ICON} />,
   });
-  const create = [
-    ...addable.filter((item) => !TERMINAL_AGENTS.has(item.id)).flatMap((item) => (item.id === 'browser' && projectPath
-      ? [boxOf(item), { key: 'create:file', id: 'file', label: tr('newTab.create.file'), icon: <FilePlus size={15} />, run: () => askFor('file') }]
-      : [boxOf(item)])),
+  const single = addable.filter((item) => !TERMINAL_AGENTS.has(item.id));
+  const agentRow = (run: () => void): NewTabRow => ({ key: 'create:agent', testId: 'new-tab-create-agent', kind: 'create', value: 'agent', text: tr('newTab.create.agent'), icon: <Bot size={ICON} />, menu: true, enter: tr('newTab.does.agents'), run });
+  const create: NewTabRow[] = [
+    ...single.filter((item) => CREATES.has(item.id)).map(rowOf),
+    ...(addable.length > 0 && projectPath ? [{ key: 'create:file', testId: 'new-tab-create-file', kind: 'create', value: 'file', text: tr('newTab.create.file'), icon: <FilePlus size={ICON} />, enter: tr('newTab.does.name'), run: () => askFor('file') }] : []),
     // One agent needs no menu, unless it is Claude Code, whose row says how it starts.
-    ...(agentItems.length === 1 && agentItems[0].id !== 'claude-code' ? agentItems.map(boxOf)
-      : agentItems.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }]
-        // This machine has not answered yet: the box waits in its place, inert.
-        : agents === null && addable.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => {} }] : []),
-    ...(addable.length > 0 ? [{ key: 'create:project', id: 'project', label: tr('newTab.create.project'), icon: <FolderPlus size={15} />, run: () => askFor('projects') }] : []),
+    ...(agentItems.length === 1 && agentItems[0].id !== 'claude-code' ? agentItems.map(rowOf)
+      : agentItems.length > 0 ? [agentRow(() => setAgentsOpen(true))]
+        // This machine has not answered yet: the row waits in its place, inert.
+        : agents === null && addable.length > 0 ? [agentRow(() => {})] : []),
+    ...(addable.length > 0 ? [{ key: 'create:project', testId: 'new-tab-create-project', kind: 'create', value: 'project', text: tr('newTab.create.project'), icon: <FolderPlus size={ICON} />, keys: shortcut('P', { shift: true }), enter: tr('newTab.does.lookProjects'), run: () => askFor('projects') }] : []),
   ];
-  // Full rows at every width: five, four or three a row by how many there are;
-  // where one is still left alone it takes the space of two.
-  const across = create.length % 4 === 0 ? 4 : create.length % 5 === 0 ? 5 : create.length % 3 === 0 ? 3 : 4;
-  const wideEnd = create.length % across === across - 1 ? '@xl/newtab:last:col-span-2' : '@xl/newtab:last:col-span-1';
+  /** What is already there and only opens: it creates nothing. */
+  const toOpen = single.filter((item) => !CREATES.has(item.id)).map(rowOf);
 
   const scripts: NewTabRow[] = !empty || !canConvert ? [] : [...index.sources.scripts]
     .map((s, i) => ({ s, rank: USUAL_SCRIPTS.includes(s.name) ? USUAL_SCRIPTS.indexOf(s.name) : USUAL_SCRIPTS.length + i }))
     .sort((a, b) => a.rank - b.rank).slice(0, SCRIPTS_MAX)
-    .map(({ s }) => ({ key: `script:${s.name}`, kind: 'run', value: scriptCommand(s), icon: <Play size={ICON} />, text: s.name, mono: true, run: () => launch({ kind: 'terminal', projectPath, agent: 'shell', command: scriptCommand(s), title: s.name }) }));
+    .map(({ s }) => ({ key: `script:${s.name}`, kind: 'run', value: scriptCommand(s), icon: <Play size={ICON} />, text: s.name, detail: USUAL_SCRIPTS.includes(s.name) ? tr(`newTab.script.${s.name}`) : s.detail, aside: scriptCommand(s), command: true, enter: tr('newTab.does.run'), run: () => launch({ kind: 'terminal', projectPath, agent: 'shell', command: scriptCommand(s), title: s.name }) }));
 
   // ── The keyboard ──────────────────────────────────────────────────────────
 
   const rows = candidates.map(wording);
   // The Mac's own folder panel, where the app has one: any folder is a project.
   if (asked === 'projects' && isDesktop) {
-    rows.push({ key: 'project-folder', kind: 'project-folder', value: '', icon: <FolderOpen size={ICON} />, verb: tr('newTab.projectFolder.verb'), text: tr('newTab.projectFolder.text'), run: () => goTo(() => emit('topics:open-project-picker', {})) });
+    rows.push({ key: 'project-folder', kind: 'project-folder', value: '', enter: tr('newTab.does.folder'), icon: <FolderOpen size={ICON} />, verb: tr('newTab.projectFolder.verb'), text: tr('newTab.projectFolder.text'), run: () => goTo(() => emit('topics:open-project-picker', {})) });
   }
   const inShort = new Set(candidates.map((c) => c.key));
   const wide = over && !asked && !hasImages ? wideResults(text, index, inShort).map((g) => ({ id: g.id, rows: keepOrder(g.rows.map((c) => ({ id: c.key, c })), wideRank.on === sameText ? wideRank.rank : null).map(({ c }) => ({ ...wording(c), mark: text })) })) : [];
@@ -525,11 +532,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   if (wideRank.on !== sameText && over) setWideRank({ on: sameText, rank: rankOf(wide.flatMap((g) => g.rows.map((r) => ({ id: r.key })))) });
   const said: NewTabRow[] = messages.hits.map((hit, i) => ({
     key: `message:${hit.sessionKey}:${hit.messageId ?? i}`, kind: 'message', value: hit.topicId!, icon: <MessageSquare size={ICON} />,
-    text: readableAnswers(hit.content).slice(0, 160).replace(/\s+/g, ' '), mark: text, verb: tr(hit.role === 'user' ? 'newTab.said.you' : 'newTab.said.agent'), detail: hit.topicName,
+    text: readableAnswers(hit.content).slice(0, 160).replace(/\s+/g, ' '), mark: text, aside: hit.topicName ?? undefined, enter: tr('newTab.does.message'), verb: `${tr(hit.role === 'user' ? 'newTab.said.you' : 'newTab.said.agent')}:`,
     run: () => openChatAt(hit.topicId!, hit.messageId ?? undefined),
   }));
   /** Everything the arrows walk, top to bottom as it is drawn. */
-  const choices: { key: string; run: () => void; warm?: () => void }[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...scripts, ...topSites] : [...rows, ...wide.flatMap((g) => g.rows), ...said];
+  const choices: NewTabRow[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...toOpen, ...scripts, ...topSites] : [...rows, ...wide.flatMap((g) => g.rows), ...said];
   const chosen = picked?.on === sameText ? choices.findIndex((c) => c.key === picked.key) : -1;
   // With a text the first row is already chosen; on the empty page nothing is,
   // and Enter there opens an empty chat.
@@ -573,6 +580,21 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     else submit();
   });
 
+  const boxOf = (i: number) => document.getElementById(optionId(choices[i].key))?.getBoundingClientRect();
+  /** The choice above or below, as they are drawn: short ones share a line, and
+   *  up and down keep their column. Past the last line it starts again. */
+  const lineAway = (step: 1 | -1): number => {
+    const from = boxOf(activeAt);
+    let i = (activeAt + step + choices.length) % choices.length;
+    while (i !== activeAt && boxOf(i)?.top === from?.top) i = (i + step + choices.length) % choices.length;
+    const line = boxOf(i)?.top;
+    let best = i;
+    for (let j = i; choices[j] && boxOf(j)?.top === line; j += step) {
+      if (Math.abs((boxOf(j)?.left ?? 0) - (from?.left ?? 0)) < Math.abs((boxOf(best)?.left ?? 0) - (from?.left ?? 0))) best = j;
+    }
+    return best;
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isComposingKey(e)) return;
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !text) {
@@ -591,13 +613,24 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && choices.length > 0 && (!text.includes('\n') || chosen >= 0)) {
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      const next = choices[activeAt < 0 ? (step > 0 ? 0 : choices.length - 1) : (activeAt + step + choices.length) % choices.length];
+      const next = choices[activeAt < 0 ? (step > 0 ? 0 : choices.length - 1) : lineAway(step)];
       pick(next.key);
       document.getElementById(optionId(next.key))?.scrollIntoView({ block: 'nearest' });
+    } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && empty && !text && activeAt >= 0) {
+      const beside = activeAt + (e.key === 'ArrowRight' ? 1 : -1);
+      if (!choices[beside] || boxOf(beside)?.top !== boxOf(activeAt)?.top) return;
+      e.preventDefault();
+      pick(choices[beside].key);
+    } else if (e.key === 'Tab' && !e.shiftKey && canConvert) {
+      // One key for the choice beside the row: who answers a chat, else the project.
+      e.preventDefault();
+      if (choices[activeAt]?.chat) openWho.current?.(); else openPicker.current?.();
     } else if (e.key === 'Backspace' && !text && asked) {
       e.preventDefault();
       setAsked(null);
     } else if (e.key === 'Escape') {
+      // On a phone the caret stays here while the models are open: this Escape is theirs.
+      if (over && openPopoverCount() > 0) return;
       // The capture wrapper above this pane keeps the keys from the document,
       // so the sheet's own Esc is forwarded by hand.
       e.preventDefault();
@@ -621,10 +654,16 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const placeholder = tr(asked ? PLACEHOLDER[asked] : 'newTab.placeholder');
   const filtered = historyFilter.kind !== undefined || historyFilter.range !== 'all';
   const looksLikeCommand = candidates[0]?.kind === 'run';
+  /** One pill at a time: on the chosen row, or on the only one that starts a chat. */
+  const whoOn = choices[activeAt]?.chat ? activeKey : choices.find((c) => c.chat)?.key;
   const option = (row: NewTabRow) => (
-    <NewTabOption key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} enterLabel={tr('newTab.enter')} modLabel={MOD} forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)} />
+    <NewTabOption
+      key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} tall={isMobile} optionRef={row.key === 'create:agent' ? agentBox : undefined}
+      forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)}
+      who={canConvert && row.key === whoOn && <NewTabWho value={who} answers={answers} onChange={setWho} openRef={openWho} fieldRef={inputRef} tall={isMobile} />}
+    />
   );
-  const heading = 'pb-1.5 text-compact font-semibold text-app-text-secondary';
+  const heading = 'flex h-7 items-end px-2 pb-1 text-mini font-semibold text-app-text-muted';
   /** Over the page the rows scroll under the field; in a tab they are its card. */
   const listed = !empty && rows.length > 0 && (
     <div role={over ? 'group' : 'listbox'} id={over ? undefined : listId} aria-label={tr('newTab.results')} className={over ? '' : 'border-t border-app-border p-1.5'} data-testid="new-tab-rows">
@@ -632,17 +671,37 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     </div>
   );
   const group = (id: string, title: string, list: NewTabRow[]) => list.length > 0 && (
-    <div key={id} role="group" aria-label={title} className="mt-3" data-testid={`new-tab-wide-${id}`}>
-      <p className={`${heading} px-2.5`}>{title}</p>
+    <div key={id} role="group" aria-label={title} className="mt-1" data-testid={`new-tab-wide-${id}`}>
+      <p className={heading}>{title}</p>
       {list.map(option)}
     </div>
   );
+  /** A group of the empty page; short choices stand side by side, on the same row as any other. */
+  const part = (id: string, title: string, list: ReactNode, side?: string) => (
+    <div role="group" aria-label={title} data-testid={`new-tab-${id}`}>
+      <p className={heading}>{title}</p>
+      {side ? <div className={side}>{list}</div> : list}
+    </div>
+  );
+  /** The line of keys: what Enter does on the row chosen, and the two other keys. */
+  const chosenRow = choices[activeAt];
+  const keys = canConvert || chosenRow ? (
+    <NewTabKeys
+      enter={chosenRow?.enter ?? (empty && canConvert ? tr('newTab.does.chat') : undefined)}
+      more={!canConvert ? [] : [
+        ...(!empty && !chosenRow?.chat ? [{ key: `${MOD} ${tr('newTab.enter')}`, does: tr('newTab.does.askInstead') }] : []),
+        { key: 'Tab', does: tr(chosenRow?.chat ? 'newTab.does.who' : 'newTab.does.project') },
+      ]}
+    />
+  ) : undefined;
   const nothing = !empty && asked !== 'file' && asked !== 'files' && choices.length === 0
     || (asked === 'files' && fileRoots.length > 0 && !!text.trim() && rows.length === 0 && fileRoots.every((r) => r.known));
 
   return (
     <NewTabFrame
       rootRef={rootRef}
+      listRef={listRef}
+      keys={keys}
       testId="browser-new-tab"
       busy={busy}
       over={!!over}
@@ -656,11 +715,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         onKeyDown,
         placeholder,
         'aria-label': placeholder,
+        ...(canConvert && { 'data-own-tab': '' }),
         'aria-expanded': choices.length > 0,
         'aria-controls': listId,
         'aria-activedescendant': activeKey ? optionId(activeKey) : undefined,
       }}
-      project={canConvert && <NewTabProject tall={isMobile} projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} />}
+      project={canConvert && <NewTabProject tall={isMobile} projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} openRef={openPicker} />}
       box={
         <>
           {hasImages && (
@@ -683,13 +743,6 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           )}
           {asked === 'history' && <HistoryFilters {...historyFilter} isMobile={isMobile} onChange={(next) => { setHistoryFilter(next); if (!isMobile) focusField(); }} />}
           {!over && listed}
-          {!over && !empty && rows.length > 2 && canConvert && (
-            <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted @max-xl/newtab:hidden" aria-hidden="true">
-              <span className="flex items-center gap-1.5"><KeyHint>↑</KeyHint><KeyHint>↓</KeyHint>{tr('newTab.hint.move')}</span>
-              <span className="flex items-center gap-1.5"><KeyHint>{MOD}</KeyHint><KeyHint>{tr('newTab.enter')}</KeyHint>{tr('newTab.hint.chat')}</span>
-              <span className="flex items-center gap-1.5"><KeyHint>{tr('newTab.escape')}</KeyHint>{tr('newTab.hint.back')}</span>
-            </div>
-          )}
         </>
       }
     >
@@ -699,10 +752,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
 
         {over && !empty && (
           <div id={listId} role="listbox" aria-label={tr('newTab.results')} className="px-1.5 pt-1.5">
-            {asked === 'history' && <p className={`${heading} px-2.5 pt-1`}>{tr('palette.history')} <span data-testid="palette-history-count" className="font-normal">{rows.length}</span></p>}
+            {asked === 'history' && <p className={`${heading} gap-1`}>{tr('palette.history')} <span data-testid="palette-history-count" className="font-normal">{rows.length}</span></p>}
             {listed}
             {wide.map((g) => group(g.id, tr(WIDE_TITLE[g.id]), g.rows))}
             {group('messages', tr('palette.section.messages'), said)}
+            {!asked && !hasImages && wide.length === 0 && said.length === 0 && !messages.loading && !messages.failed && rows.every((row) => row.verb) && (
+              <p className="px-2 pt-3 text-compact text-app-text-muted" data-testid="new-tab-no-match">{tr('newTab.noMatch')}</p>
+            )}
           </div>
         )}
         {asked === 'files' && over?.roots.length === 0 && (
@@ -725,73 +781,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         )}
 
         {empty && (
-          <div id={listId} role="listbox" aria-label={tr('newTab.results')} className={`flex flex-col gap-4 ${over ? 'px-4 pt-4' : 'mt-5'}`} data-testid="new-tab-empty">
-            {resume.length > 0 && (
-              <div role="group" aria-label={tr('newTab.resume')} data-testid="new-tab-resume">
-                <p className={heading}>{projectName ? tr('newTab.resumeIn', { project: projectName }) : tr('newTab.resume')}</p>
-                {resume.map(({ key, row }) => (row ? option(row) : <NewTabSpace key={key} lines={key === 'board-waiting' ? 1 : 2} />))}
-              </div>
-            )}
-            {create.length > 0 && (
-              <div role="group" aria-label={tr('newTab.create')} data-testid="new-tab-create">
-                <p className={heading}>{tr('newTab.create')}</p>
-                <div className={`grid grid-cols-2 gap-1.5 ${across === 5 ? '@xl/newtab:grid-cols-5' : across === 3 ? '@xl/newtab:grid-cols-3' : '@xl/newtab:grid-cols-4'}`}>
-                  {create.map((item) => (
-                    <div
-                      key={item.key}
-                      ref={item.id === 'agent' ? agentBox : undefined}
-                      id={optionId(item.key)}
-                      role="option"
-                      aria-haspopup={item.id === 'agent' ? 'menu' : undefined}
-                      aria-selected={item.key === activeKey}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={item.run}
-                      data-testid={`new-tab-create-${item.id}`}
-                      className={`flex h-11 cursor-default items-center gap-2 rounded border px-3 text-compact text-app-text transition-colors hover:bg-app-hover ${create.length % 2 ? 'last:col-span-2' : ''} ${wideEnd} ${item.key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}
-                    >
-                      <span className="flex w-4 flex-shrink-0 justify-center text-app-text-secondary">{item.icon}</span>
-                      <span className="line-clamp-2 min-w-0 flex-1 leading-tight">{item.label}</span>
-                      {item.id === 'agent' && <ChevronDown size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />}
-                    </div>
-                  ))}
-                </div>
-                {agentsOpen && <NewTabAgentMenu anchorRef={agentBox} items={agentItems} label={tr('newTab.create.agent')} onClose={() => { setAgentsOpen(false); focusField(); }} />}
-              </div>
-            )}
-            {scripts.length > 0 && (
-              <div role="group" aria-label={tr('newTab.run')} data-testid="new-tab-scripts">
-                <p className={heading}>{tr('newTab.run')}</p>
-                {scripts.map(option)}
-              </div>
-            )}
-            {topSites.length > 0 && (
-              <div role="group" aria-label={tr('newTab.sites')} data-testid="new-tab-sites">
-                <p className={heading}>{tr('newTab.sites')}</p>
-                <div className="flex gap-1.5">
-                  {topSites.map(({ key, site, run }) => (
-                    <div key={key} role="presentation" className={`group relative flex h-11 min-w-0 max-w-60 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
-                      <div
-                        id={optionId(key)}
-                        role="option"
-                        aria-selected={key === activeKey}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={run}
-                        title={site.title || site.url}
-                        data-testid="new-tab-site"
-                        data-kind="site"
-                        data-value={site.url}
-                        className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-2.5 text-compact text-app-text"
-                      >
-                        <span className="flex w-4 flex-shrink-0 justify-center"><BrowserFavicon url={site.url} faviconUrl={site.favicon} size={15} /></span>
-                        {/* Whole, on two lines when it has to: a name cut short is another site. */}
-                        <span className="min-w-0 flex-1 leading-tight [overflow-wrap:anywhere]">{site.host.split('.').map((part, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{part}</Fragment>)}</span>
-                      </div>
-                      <NewTabForget label={tr('newTab.forget', { host: site.host })} url={site.url} over onForget={() => forget(site.url)} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+          <div id={listId} role="listbox" aria-label={tr('newTab.results')} className={`flex flex-col gap-1 px-1.5 ${over ? '' : 'mt-2'}`} data-testid="new-tab-empty">
+            {resume.length > 0 && part('resume', tr('newTab.resume'), resume.map(({ key, row }) => (row ? option(row) : <NewTabSpace key={key} tall={isMobile} />)))}
+            {create.length > 0 && part('create', tr('newTab.create'), create.map(option), WORDS)}
+            {agentsOpen && <NewTabAgentMenu anchorRef={agentBox} items={agentItems} label={tr('newTab.create.agent')} onClose={() => { setAgentsOpen(false); focusField(); }} />}
+            {toOpen.length > 0 && part('goto', tr('newTab.goto'), toOpen.map(option), WORDS)}
+            {scripts.length > 0 && part('scripts', tr('newTab.run'), scripts.map(option))}
+            {topSites.length > 0 && part('sites', tr('newTab.sites'), topSites.map(option), NAMES)}
           </div>
         )}
     </NewTabFrame>

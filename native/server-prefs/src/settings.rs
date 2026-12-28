@@ -75,6 +75,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("finishedSeenAfterHours", "finished_seen_after_hours", false),
     ("finishedSessionPhrases", "finished_session_phrases", false),
     ("relayedTurnOpenings", "relayed_turn_openings", false),
+    ("decisionMarkers", "decision_markers", false),
     ("machineHealth", "machine_health_json", false),
     ("processReaper", "process_reaper_json", false),
     ("agentDeletableFolders", "agent_deletable_folders", false),
@@ -86,7 +87,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("memGateSwapGrowthMin", "mem_gate_swap_growth_min", false),
 ];
 
-const NEWER_COLUMNS: [&str; 4] = ["worktree_gc_mode", "default_permission_policy", "heat_control_enabled", "relayed_turn_openings"];
+const NEWER_COLUMNS: [&str; 5] = ["worktree_gc_mode", "default_permission_policy", "heat_control_enabled", "relayed_turn_openings", "decision_markers"];
 
 /// `readAppSettings`: the single row, all null when it is not there. A read that
 /// fails is an error, never a row of nulls: null means "never touched".

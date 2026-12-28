@@ -100,15 +100,15 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
         let host = Host::new(&app, ctx);
         let (method, path) = (head.method.as_str(), head.uri.path());
         let target = head.uri.path_and_query().map_or(path, |p| p.as_str());
-        let ports = ports::Ports { host: &host, method, target, body: &body, reply: Default::default() };
+        let ports = ports::Ports { host: &host, method, target, body: &body, reply: Default::default(), provider: Default::default() };
         let answered = if let Some(answer) = edit::edit(&ports, method, path, &head.headers, &body) {
             Some(answer.into_response())
         } else {
             let query = head.uri.query().map(url_pairs).unwrap_or_default();
             let json = if head.method == Method::GET { Value::Null } else { read_json(&body) };
             let history = || {
-                let db = host.open_reader()?;
-                history::history(&ports, &db, method, path, &query, &json).or_else(|| history::tool_detail(&ports, &db, method, path))
+                history::history(&ports, method, path, &query, &json)
+                    .or_else(|| history::tool_detail(&ports, &host.open_reader()?, method, path))
             };
             history()
                 .or_else(|| history::history_find(&ports, method, path, &json))
