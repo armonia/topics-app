@@ -13,15 +13,19 @@ use serde_json::Value;
 
 use super::gh;
 use super::text::{encode_component, filled, head, trim};
+use crate::history::carried::{commit_outside_main, OutsideMain};
 use crate::ports::{timeouts, Card, Command, GitNames, Output, Runner};
 
 /// `None` = nobody could tell.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliveryFacts {
     pub branch_on_origin: Option<bool>,
     pub commit_in_branch: Option<bool>,
     pub commit_in_main: Option<bool>,
+    /// With the commit on main: another commit of the branch that is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside_main: Option<String>,
 }
 
 pub const DELIVERY_MISSING_CODE: &str = "delivery_missing";
@@ -89,7 +93,8 @@ pub fn delivery_missing_reason(card: &Card, probes: &dyn DeliveryProbes) -> Opti
         }
     };
     if facts.commit_in_main == Some(true) {
-        return None;
+        let outside = facts.outside_main.as_deref()?;
+        return Some(format!("{PREFIX}: sul ramo `{branch}` c'è anche il commit {}, che non è su main", head(outside, 12))); // allow-italian: refusal shown on the board
     }
     if facts.branch_on_origin == Some(false) {
         return Some(format!("{PREFIX}: il ramo di consegna `{branch}` non esiste su origin")); // allow-italian: refusal shown on the board
@@ -287,7 +292,20 @@ impl DeliveryProbes for GitProbes<'_> {
         }
         let commit_in_main = repo.first_contains(commit, refs_of("main"));
         let commit_in_branch = repo.first_contains(commit, refs_of(branch));
-        Ok(DeliveryFacts { branch_on_origin, commit_in_branch, commit_in_main })
+        let mut facts = DeliveryFacts { branch_on_origin, commit_in_branch, commit_in_main, outside_main: None };
+        if commit_in_main != Some(true) {
+            return Ok(facts);
+        }
+        // A stale main would call a later merge of the branch "outside".
+        repo.git(&["fetch", "--no-tags", "origin", "main"]);
+        let main = if repo.resolves("refs/remotes/origin/main") { "refs/remotes/origin/main" } else { "refs/heads/main" };
+        let call = |argv: &[&str], cwd: &str| {
+            self.runner.run(&Command { argv, cwd: Some(cwd), env: &[("GIT_TERMINAL_PROMPT", "0")], timeout: timeouts::COMMIT, ..Command::default() })
+        };
+        if let OutsideMain::Commit(found) = commit_outside_main(&call, &path, branch, Some(commit), main, None) {
+            facts.outside_main = Some(found);
+        }
+        Ok(facts)
     }
 
     fn prior_work(&self, project_id: &str, card: &PriorWorkQuery) -> Result<Option<String>, String> {
@@ -387,7 +405,7 @@ mod tests {
     }
 
     fn facts(branch: Option<bool>, in_branch: Option<bool>, in_main: Option<bool>) -> Probes {
-        Probes(Ok(DeliveryFacts { branch_on_origin: branch, commit_in_branch: in_branch, commit_in_main: in_main }), Ok(None))
+        Probes(Ok(DeliveryFacts { branch_on_origin: branch, commit_in_branch: in_branch, commit_in_main: in_main, outside_main: None }), Ok(None))
     }
 
     fn refused(card: Value, probes: &Probes) -> Option<&'static str> {
