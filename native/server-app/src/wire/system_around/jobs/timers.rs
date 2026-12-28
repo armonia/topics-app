@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{dirs, js, Ctx, DbError};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_metering::schedule::power::{next_due_instant, normalize_pre_job_awake_minutes, should_hold_for_job};
 use topics_server_providers::core::procs::list_session_cli_pids;
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe, BundleReload, PROBE_EVERY_MS, RELOAD_DEBOUNCE_MS};
-use topics_server_system_around::housekeeping::database::{load1, load_per_core, run_incremental_vacuum, VacuumLimits, VACUUM_EVERY};
+use topics_server_system_around::housekeeping::database::{load1, load_per_core, released_line, run_incremental_vacuum, VacuumLimits, VacuumOutcome, VACUUM_EVERY};
 use topics_server_system_around::housekeeping::keep_awake::{helper_command, spawn_helper, KeepAwake};
 use topics_server_system_around::housekeeping::loop_health::{LagSample, LagSampler, THRESHOLD_MS, TICK_MS};
 use topics_server_system_around::housekeeping::media_cleanup::{self, MediaCleanupPaths};
@@ -86,20 +86,41 @@ fn incremental_vacuum(app: &Arc<App>) {
     let app = app.clone();
     let runtime = tokio::runtime::Handle::current();
     every(VACUUM_EVERY, VACUUM_EVERY, move || {
-        let busy_app = app.clone();
-        let started = std::time::Instant::now();
-        let round = app.ctx.db.write(move |db| {
-            let busy = || match census(&busy_app) {
-                Ok(w) if !w.working_busy => None,
-                Ok(_) => Some("work in flight".to_string()),
-                Err(unknown) => Some(unknown),
-            };
-            run_incremental_vacuum(db, &VacuumLimits::default(), load_per_core(), busy, || started.elapsed().as_secs_f64() * 1000.0, |line| println!("{line}"))
-        });
-        if let Err(error) = runtime.block_on(round) {
+        if let Err(error) = vacuum_round(&app, &runtime, load_per_core()) {
             eprintln!("[incremental-vacuum] round skipped: {error}");
         }
     });
+}
+
+/// One step per write. The census waits for the dispatcher, and the dispatcher may
+/// be waiting for the writer: asked with the writer in hand, neither ever ends.
+pub(super) fn vacuum_round(app: &App, runtime: &tokio::runtime::Handle, load: f64) -> Result<(), DbError> {
+    let started = std::time::Instant::now();
+    let limits = VacuumLimits::default();
+    let (mut released, mut free, mut stopped_by) = (0, 0, None);
+    while released < limits.max_pages {
+        stopped_by = match census(app) {
+            Ok(w) if !w.working_busy => None,
+            Ok(_) => Some("work in flight".to_string()),
+            Err(unknown) => Some(unknown),
+        };
+        if stopped_by.is_some() {
+            break;
+        }
+        let step = VacuumLimits { max_pages: limits.step_pages.min(limits.max_pages - released), ..VacuumLimits::default() };
+        let clock = move || started.elapsed().as_secs_f64() * 1000.0;
+        let outcome = runtime.block_on(app.ctx.db.write(move |db| run_incremental_vacuum(db, &step, load, || None, clock, |_| ())))?;
+        let VacuumOutcome::Vacuumed { pages, remaining, stopped_by: slow } = outcome else { break };
+        released += pages;
+        (free, stopped_by) = (remaining, slow);
+        if pages == 0 || free == 0 || stopped_by.is_some() {
+            break;
+        }
+    }
+    if released > 0 {
+        println!("{}", released_line(released, free, stopped_by.as_deref()));
+    }
+    Ok(())
 }
 
 /// `loop-lag-sampler.ts` with `load-top.ts`: what a stalled server leaves in its

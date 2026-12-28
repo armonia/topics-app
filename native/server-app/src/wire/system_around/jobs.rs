@@ -29,6 +29,8 @@ mod placement;
 mod terminals;
 mod timers;
 mod translation;
+#[cfg(test)]
+mod vacuum_tests;
 
 #[cfg(test)]
 pub(crate) use freezer::Probes;

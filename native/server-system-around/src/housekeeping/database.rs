@@ -60,6 +60,12 @@ fn pragma(db: &Connection, name: &str) -> rusqlite::Result<i64> {
     db.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))
 }
 
+/// The log line of a round that gave pages back.
+pub fn released_line(released: i64, free: i64, stopped_by: Option<&str>) -> String {
+    let stopped = stopped_by.map_or(String::new(), |s| format!(" (stopped: {s})"));
+    format!("[incremental-vacuum] released {released} pages, {free} still free{stopped}")
+}
+
 /// One round: free pages go back to the disk in steps, while nobody works.
 /// `db` is a connection allowed to write; no table is touched.
 pub fn run_incremental_vacuum(
@@ -113,8 +119,7 @@ pub fn run_incremental_vacuum(
         }
     }
     if released > 0 {
-        let stopped = stopped_by.as_ref().map_or(String::new(), |s| format!(" (stopped: {s})"));
-        log(&format!("[incremental-vacuum] released {released} pages, {free} still free{stopped}"));
+        log(&released_line(released, free, stopped_by.as_deref()));
     }
     Ok(VacuumOutcome::Vacuumed { pages: released, remaining: free, stopped_by })
 }
