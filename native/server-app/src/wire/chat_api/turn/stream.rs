@@ -351,7 +351,8 @@ impl StreamPorts for Ports {
 
     fn update_message(&self, session_key: &str, patch: Value, row_id: Option<&str>) -> Option<Value> {
         let mut patch = map(patch);
-        if patch.shift_remove("clearsPartial").is_some() {
+        let closes = patch.shift_remove("clearsPartial").is_some();
+        if closes {
             patch.insert("partial".into(), Value::Bool(false));
             patch.insert("streamedAt".into(), Value::Null);
         }
@@ -359,7 +360,17 @@ impl StreamPorts for Ports {
             // The timeline of this write is newer than the one a timer still holds.
             self.body.dispose();
         }
-        self.thread("update row", |t| t.update_last_message(session_key, &patch, row_id))?.map(Value::Object)
+        match self.thread_result(|t| t.update_last_message(session_key, &patch, row_id)) {
+            Ok(row) => row.map(Value::Object),
+            Err(error) => {
+                eprintln!("[chat] update row: {error}");
+                // The last write of a turn has nobody after it to say it again.
+                if closes && (error.contains("locked") || error.contains("busy")) {
+                    self.write_when_free(session_key.to_string(), patch, row_id.map(str::to_string));
+                }
+                None
+            }
+        }
     }
 
     fn close_row_as_error(&self, row_id: &str) {
