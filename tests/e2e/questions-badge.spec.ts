@@ -309,6 +309,8 @@ test("a question of a chat with no row stays in sight on the open project", asyn
 
 test("the tab, the Agents page and the board card draw the same chip", async ({ page, request }) => {
   await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await pin(request, AGENT, QUESTIONS[1]!);
@@ -341,6 +343,8 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
 
 test("a press on the board's card opens its chat, not the one the project was left on", async ({ page, request }) => {
   await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await seedTabs(request, [QUIET, STOPPED]);
