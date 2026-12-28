@@ -126,8 +126,8 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
       <OpenRow grid={WHO_GRID} open={open} onToggle={onToggle} testId="usage-row" dataKey={r.key ?? r.kind}>
         <Name icon={Icon} open={open} quiet={r.kind !== 'item'} note={note} warn={over}>{rowName(r, view, tr)}</Name>
         <span className={`truncate text-right @max-lg:hidden ${over ? WARNING_TEXT : QUIET}`}>{note}</span>
-        {/* The cap is on a week: on another window it would mark nothing. */}
-        <MeterBar pct={(100 * r.points) / top} tone={over ? 'hot' : 'use'} mark={own?.budgetPct != null && days === 7 && own.budgetPct <= top ? (100 * own.budgetPct) / top : null} />
+        {/* No cap mark here: the hub counts a cap on the week of all the accounts together, this bar on the week of one. */}
+        <MeterBar pct={(100 * r.points) / top} tone={over ? 'hot' : 'use'} />
         <b className={`text-right font-semibold ${over ? WARNING_TEXT : ''}`}>{share(pct)}</b>
       </OpenRow>
       {open && (
@@ -136,7 +136,7 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
           <Facts>
             {r.kind === 'unseen' && <span>{tr('quotaUse.unseenWhy')}</span>}
             {r.lastAtMs !== null && <span>{tr('quotaUse.fact.last', { when: whenText(r.lastAtMs, locale) })}</span>}
-            {own && <span>{own.budgetPct === null ? tr('quotaUse.fact.noCap') : tr('quotaUse.fact.cap', { pct: `${number(own.budgetPct)}%` })}</span>}
+            {own && <span>{own.budgetPct === null ? tr('quotaUse.fact.noCap') : tr(over ? 'quotaUse.fact.capReached' : 'quotaUse.fact.cap', { pct: `${number(own.budgetPct)}%` })}</span>}
             {own && own.codex > 0 && <span>{tr('quotaUse.fact.codex', { pct: `${number(Math.round(own.codex * 10) / 10)}%` })}</span>}
             {tokens > 0 && <span>{tr('quotaUse.fact.tokens', { n: tokensShort(tokens, locale) })}</span>}
             {requests > 0 && <span>{tr('quotaUse.fact.requests', { n: number(requests) })}</span>}

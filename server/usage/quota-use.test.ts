@@ -156,13 +156,12 @@ describe("closed days", () => {
   test("after an install the older days are said to be pending, never counted as nothing", () => {
     const { db, file } = world();
     const store = dayStoreAt(join(scratch, "slow"));
-    const first = count(db, file, { store, maxDays: 7 });
+    const first = count(db, file, { store, firstDays: 7 });
     expect([first[1].pendingDays, first[7].pendingDays, first[30].pendingDays]).toEqual([0, 0, 22]);
     expect(first[30].total).toBe(29);
     sameTotals(first);
-    let book = first;
-    for (let i = 0; i < 4; i++) book = count(db, file, { store, maxDays: 7 });
-    expect(book).toEqual(count(db, file));
+    // The next run takes every other day at once.
+    expect(count(db, file, { store, firstDays: 7 })).toEqual(count(db, file));
   });
   test("yesterday stays open for an hour after midnight", () => {
     const { db, file } = world();

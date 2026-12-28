@@ -33,8 +33,8 @@ export interface QuotaUseOptions {
   timeZone?: string;
   /** Where closed days are kept; without one every day is counted again. */
   store?: DayStore | null;
-  /** Closed days counted in one run, the newest first; the rest stays pending. */
-  maxDays?: number;
+  /** Closed days the very first run counts, the newest first; the next run takes all the others at once. */
+  firstDays?: number;
 }
 
 const TOP_PARTS = 3;
@@ -42,8 +42,8 @@ const TOP_CHATS = 5;
 const DAY_MS = 24 * HOUR_MS;
 /** A day closes an hour after its end: the last lines of a transcript are written by then. */
 const CLOSE_AFTER_MS = HOUR_MS;
-/** One run after an install covers the week the page opens on. */
-export const DAYS_PER_RUN = 7;
+/** The first run after an install covers the week the page opens on: 98 s on a busy Mac, 2026-12-28. */
+export const FIRST_DAYS = 7;
 const hourOf = (ms: number) => Math.floor(ms / HOUR_MS);
 
 /** One name per model: no context mark, no date, no vendor in front. Null for no model. */
@@ -269,7 +269,9 @@ export function quotaUse(db: Database, o: QuotaUseOptions = {}): QuotaUseBook {
   const rises = quotaRises(history, startOfDayMs(now, 34, zone), now);
   const books: Array<QuotaUseDayBook | null> = days.map((d, i) => (i === 0 ? null : kept(store, d, rises)));
   // Today and the newest days not kept yet, counted together: their calls are read in one pass.
-  const missing = days.map((_, i) => i).filter((i) => !books[i]).slice(0, 1 + (o.maxDays ?? days.length));
+  // The rest goes in a single pass: every pass reads again the transcripts still being written.
+  const fresh = books.every((b) => b === null);
+  const missing = days.map((_, i) => i).filter((i) => !books[i]).slice(0, 1 + (fresh && o.firstDays !== undefined ? o.firstDays : days.length));
   const oldest = days[missing[missing.length - 1]!]!;
   const sinceMs = hourOf(oldest.startMs) * HOUR_MS - 1;
   const perHour = new Map<number, number>();

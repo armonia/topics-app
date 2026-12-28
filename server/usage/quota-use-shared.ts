@@ -1,12 +1,12 @@
 /**
  * The last count of the Usage page, ready: a reader gets it at once and a run
  * older than the TTL is replaced behind it (as `sharedProjectQuota`). After an
- * install the older days follow by themselves, a week per run.
+ * install the older days follow by themselves, in the next run.
  */
 import type { Database } from "bun:sqlite";
 import { quotaUse, type QuotaUseBook } from "./quota-use";
 
-export const QUOTA_USE_TTL_MS = 2 * 60_000;
+export const QUOTA_USE_TTL_MS = 5 * 60_000;
 const TIMEOUT_MS = 10 * 60_000;
 
 export type QuotaUseRunner = (db: Database, now: number) => Promise<QuotaUseBook>;
