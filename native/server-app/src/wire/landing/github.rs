@@ -33,7 +33,7 @@ pub(super) struct Github {
 impl Github {
     /// Waits from any thread, one of the runtime's included.
     fn wait<T: Send>(&self, work: impl Future<Output = T> + Send) -> Result<T, String> {
-        std::thread::scope(|scope| scope.spawn(|| self.runtime.block_on(work)).join()).map_err(|_| "the call to GitHub stopped".to_string())
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| self.runtime.block_on(work)).join())).map_err(|_| "the call to GitHub stopped".to_string())
     }
 
     fn ask<T: Send>(&self, work: impl Future<Output = Result<T, String>> + Send) -> Result<T, String> {

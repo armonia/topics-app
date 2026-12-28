@@ -58,7 +58,7 @@ const PERF_IT: Dict = {
   'perf.q1': 'Va veloce?',
   'perf.q2': 'Quanto costa?',
   'perf.refreshRate': 'Fluidità',
-  'perf.refreshRate.hint': "Automatica: massima con l'alimentatore, 60 a batteria. Scendere a 60 vale dalla prossima apertura di Topics.",
+  'perf.refreshRate.hint': "Automatica: massima con l'alimentatore, 60 a batteria. Scendere a 60 vale dalla prossima apertura di Topics. Con Riduci movimento resta 60.",
   'perf.refreshRate.auto': 'Automatica',
   'perf.refreshRate.sixty': '60',
   'perf.refreshRate.max': 'Massima',

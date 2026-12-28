@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use topics_server_claude_code::provider::usage_limit::parse_claude_usage_limit;
+use topics_server_core::worktree_birth;
 use topics_server_landing::history::TempDir;
 use topics_server_metering::review::api::{delivery_diff, link_dir, new_sense_nonce, parse_screens_log, At, Checkout, ProbeRun, ReviewerDoors, ScreensReading};
 use topics_server_metering::review::ports::{ProcessRequest, ProcessResult, ReviewSystem};
@@ -65,7 +66,13 @@ impl Trees {
 
     fn open(&self, at: At, reference: &str) -> Result<(), String> {
         let dir = self.dir(at);
-        self.git(&["worktree", "add", "--detach", &dir.to_string_lossy(), reference]).map_err(|why| format!("worktree add: {why}"))?;
+        let target = dir.to_string_lossy();
+        match worktree_birth::by_turn_host(&self.repo, &dir, &["--detach", &target, reference]) {
+            Some(born) if born.code != 0 => Err(born.stderr.trim().chars().take(200).collect()),
+            Some(_) => Ok(()),
+            None => self.git(&["worktree", "add", "--detach", &target, reference]),
+        }
+        .map_err(|why: String| format!("worktree add: {why}"))?;
         // The client has packages of its own: without them a sound client test is red.
         for packages in ["node_modules", "client/node_modules"] {
             let (source, target) = (self.repo.join(packages), dir.join(packages));

@@ -1,7 +1,7 @@
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Search, X, ArrowLeft } from 'lucide-react';
 import { filesApi } from '../../lib/api';
-import { basename } from '../../lib/path-utils';
 import {
   MODAL_PANEL, MODAL_OVERLAY,
   MODAL_PAGE_CONTAINER, MODAL_PAGE_PANEL, MODAL_PAGE_INSET,
@@ -42,6 +42,7 @@ interface FileSearchProps {
 }
 
 export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '' }: FileSearchProps) {
+  useProjectNames();
   const tr = useT();
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -206,7 +207,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
 
   const scopeLabel = multi
     ? `${projects.length} progetti`
-    : basename(projects[0] ?? '') || 'files';
+    : getProjectLabel(projects[0] ?? '') || 'files';
 
   const { isMobile } = useMobile();
 
@@ -333,7 +334,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
               nothing to show and a project that never answered look the same. */}
           {failedRoots.length > 0 && !loading && !regexError && !failed && (
             <div data-testid="file-search-partial" className="px-3 py-2 text-mini text-amber-400 border-b border-app-border">
-              {tr('fileSearch.partialFailure', { projects: failedRoots.map((r) => basename(r)).join(', ') })}
+              {tr('fileSearch.partialFailure', { projects: failedRoots.map((r) => getProjectLabel(r)).join(', ') })}
             </div>
           )}
           {/* No project to search in: said here, where the person looked,
@@ -351,7 +352,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
                 <div className="px-3 py-1 text-mini font-medium text-app-text-secondary bg-app-inset sticky top-0 flex items-center gap-1.5">
                   <span className="truncate">{g.file}</span>
                   {multi && (
-                    <span className="text-app-text-muted flex-shrink-0">· {basename(g.project)}</span>
+                    <span className="text-app-text-muted flex-shrink-0">· {getProjectLabel(g.project)}</span>
                   )}
                 </div>
                 {g.rows.map((r, i) => {
