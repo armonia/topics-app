@@ -18,13 +18,13 @@ import { CARD } from './hubUsageUi';
 import { dayClock, soonText, whenText, type Tr } from './hubUsageFormat';
 import { Facts, MeterBar, Name, OpenRow, QUIET } from './UsageRows';
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_minmax(0,150px)_72px_122px] @max-4xl:gap-x-3 @max-xl:grid-cols-[minmax(0,1fr)_92px]';
+const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_150px_72px_122px] @max-4xl:gap-x-3 @max-xl:grid-cols-[minmax(0,1fr)_92px]';
 const WIDE = '@max-4xl:hidden';
 const NOT_PHONE = '@max-xl:hidden';
 
 /** The mark on the bars: how much of the week has gone by. */
 function Tick() {
-  return <span aria-hidden="true" className="mx-1 inline-block h-2.5 w-0.5 rounded-[1px] bg-app-text align-[-1px]" />;
+  return <span aria-hidden="true" className="mx-1 inline-block h-2.5 w-0.5 rounded-full bg-app-text align-middle" />;
 }
 
 function said(answer: QuotaAnswer, pace: QuotaUsePace | null, switches: boolean, others: string[], now: number, locale: string, tr: Tr): { sign: 'ok' | 'warn' | 'none'; title: string; body: string } {

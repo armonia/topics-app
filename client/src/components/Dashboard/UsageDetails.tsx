@@ -15,8 +15,8 @@ import {
 } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FOCUS_RING } from '../../ui/shell/pressable';
 import { NotRead } from '../Shared/NotRead';
+import { RowButton } from '../Shared/RowButton';
 import { Saving } from './HubUsageBoxes';
 import { ByRepo, MuseByFolder, ProxyAttributionBox, SplitStrip, UsageFilters } from './HubUsageMore';
 import { Box, CARD } from './hubUsageUi';
@@ -36,13 +36,12 @@ export function UsageDetails({ usage, reads, filter, onFilter, days, kpis, slots
   const [open, setOpen] = useState(false);
   return (
     <section data-testid="usage-details" className={`${CARD} overflow-hidden`}>
-      <button type="button" data-testid="usage-details-toggle" aria-expanded={open} onClick={() => setOpen(!open)}
-        className={`flex h-8.5 w-full items-center gap-1.75 pl-2 pr-3 text-left text-compact hover:bg-app-hover coarse:h-11 @max-lg:h-11 ${FOCUS_RING}`}>
+      <RowButton testId="usage-details-toggle" expanded={open} onClick={() => setOpen(!open)} className="flex h-8.5 items-center gap-1.75 pl-2 pr-3 text-compact coarse:h-11 @max-lg:h-11">
         <Chevron open={open} />
         <Wrench size={13} aria-hidden="true" className="flex-none text-app-text-muted" />
         <span className={open ? 'font-semibold' : ''}>{tr('quotaUse.details')}</span>
         {!open && <span className="truncate text-mini text-app-text-muted @max-lg:hidden">{tr('quotaUse.detailsHint')}</span>}
-      </button>
+      </RowButton>
       {open && <Inside usage={usage} reads={reads} filter={filter} onFilter={onFilter} days={days} kpis={kpis} slots={slots} tr={tr} />}
     </section>
   );
@@ -88,13 +87,13 @@ function Detail({ id, icon: Icon, title, meta = '', children }: { id: string; ic
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" data-testid={`usage-detail-${id}`} aria-expanded={open} onClick={() => setOpen(!open)}
-        className={`flex min-h-7.5 w-full items-center gap-1.75 border-t border-app-border-subtle pl-2 pr-3 text-left text-compact tabular-nums hover:bg-app-hover coarse:min-h-11 @max-lg:min-h-11 ${open ? 'bg-app-hover/60' : ''} ${FOCUS_RING}`}>
+      <RowButton testId={`usage-detail-${id}`} expanded={open} onClick={() => setOpen(!open)}
+        className={`flex min-h-7.5 items-center gap-1.75 border-t border-app-border-subtle pl-2 pr-3 text-compact tabular-nums @max-lg:min-h-11 ${open ? 'bg-app-hover/60' : ''}`}>
         <Chevron open={open} />
         <Icon size={13} aria-hidden="true" className="flex-none text-app-text-muted" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <span className={`flex-none ${QUIET}`}>{meta}</span>
-      </button>
+      </RowButton>
       {open && <div className="border-t border-app-border-subtle"><InsideRow.Provider value>{children}</InsideRow.Provider></div>}
     </>
   );
@@ -182,7 +181,7 @@ function ModelChart({ usage, source, locale, tr }: { source: ReadSource; usage: 
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-mini text-app-text-muted">
         {paths.map((p) => (
-          <span key={p.key} className="inline-flex items-center gap-1.25"><i className={`inline-block h-2 w-2 rounded-[2px] ${p.tone.bg}`} />{modelName(p.key, tr)}</span>
+          <span key={p.key} className="inline-flex items-center gap-1.25"><i className={`inline-block h-2 w-2 rounded-xs ${p.tone.bg}`} />{modelName(p.key, tr)}</span>
         ))}
       </div>
     </div>

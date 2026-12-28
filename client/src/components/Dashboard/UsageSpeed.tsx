@@ -38,7 +38,7 @@ export function UsageSpeed({ use, source }: { use: QuotaUse | null; source: Read
                     <span className="text-app-text">{used}</span>
                     <span className="relative w-full max-w-8.5 flex-1">
                       <span className="absolute inset-x-0 bottom-0 rounded-t-xs bg-primary" style={{ height: `${(100 * d.used) / top}%` }} />
-                      {d.usual !== null && <span className="absolute -inset-x-1 h-0.5 translate-y-1/2 rounded-[1px] bg-app-text ring-1 ring-surface" style={{ bottom: `${(100 * d.usual) / top}%` }} />}
+                      {d.usual !== null && <span className="absolute -inset-x-1 h-0.5 translate-y-1/2 rounded-full bg-app-text ring-1 ring-surface" style={{ bottom: `${(100 * d.usual) / top}%` }} />}
                     </span>
                     <span>{day}</span>
                   </div>
@@ -46,7 +46,7 @@ export function UsageSpeed({ use, source }: { use: QuotaUse | null; source: Read
               })}
             </div>
             <div className="flex flex-wrap gap-x-3.5 gap-y-1 border-t border-app-border-subtle px-3 py-1.75 text-mini text-app-text-muted">
-              <span className="inline-flex items-center gap-1.25"><i className="h-2 w-2 rounded-[2px] bg-primary" />{tr('quotaUse.speed.legendUsed')}</span>
+              <span className="inline-flex items-center gap-1.25"><i className="h-2 w-2 rounded-xs bg-primary" />{tr('quotaUse.speed.legendUsed')}</span>
               <span className="inline-flex items-center gap-1.25"><i className="h-0.5 w-3 bg-app-text" />{tr('quotaUse.speed.legendUsual')}</span>
             </div>
           </>
