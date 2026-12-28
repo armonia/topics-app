@@ -2,10 +2,16 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { scriptsApi } from '../lib/api';
 import type { ScriptProcessInfo } from '../lib/api';
 import type { WSMessage } from '../types';
+import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { DEFAULT_VISIBLE_INTERVAL_ENV, startVisibleInterval, type VisibleIntervalEnv } from '../state/documentVisibility';
 
 const POLL_VISIBLE = 3000;
 const POLL_BACKGROUND = 15000;
+/**
+ * With the WS channel held and no ports drawn, `scripts:updated` brings every change: this round only repairs a
+ * missed frame. Ports are not on the frame, so a consumer that draws them keeps the 15 s poll.
+ */
+const POLL_SAFETY = 5 * 60_000;
 
 // ── Shared singleton store ──────────────────────────────────────────────────
 // All consumers share the same poll interval and data, preventing duplicate fetches.
@@ -32,6 +38,8 @@ let visibleCount = 0; // number of visible subscribers
  * dropped from 15 s to 3 s for the rest of the session.
  */
 let wsSubscribers = 0;
+/** Leaves the socket's lifecycle; set while anyone is subscribed. */
+let offSocket: (() => void) | null = null;
 /** The serialized list last published: an identical answer publishes nothing. */
 let scriptsKey = JSON.stringify(scripts);
 
@@ -80,9 +88,9 @@ function updateInterval() {
     endPoll();
     return;
   }
-  const desired = visibleCount > 0
-    ? (wsSubscribers > 0 ? POLL_BACKGROUND : POLL_VISIBLE)
-    : POLL_BACKGROUND;
+  const desired = wsSubscribers > 0
+    ? (portsConsumers > 0 ? POLL_BACKGROUND : POLL_SAFETY)
+    : (visibleCount > 0 ? POLL_VISIBLE : POLL_BACKGROUND);
   if (desired === currentInterval && stopPoll) return;
   currentInterval = desired;
   startPoll();
@@ -108,11 +116,17 @@ function subscribe(listener: () => void) {
     // of the leak above.
     fetchScripts();
     startPoll();
+    // The frames sent while the socket was down are lost: read once it is back.
+    offSocket = subscribeLifecycle((e) => { if (e === 'open') void fetchScripts(); });
   }
   return () => {
     listeners.delete(listener);
     subscriberCount--;
-    if (subscriberCount === 0) endPoll();
+    if (subscriberCount === 0) {
+      endPoll();
+      offSocket?.();
+      offSocket = null;
+    }
   };
 }
 
@@ -136,6 +150,8 @@ function markPorts(drawn: boolean) {
   portsConsumers = drawn ? portsConsumers + 1 : Math.max(0, portsConsumers - 1);
   // The panel that opens gets its ports now, not at the next poll.
   if (before === 0 && portsConsumers > 0) fetchScripts();
+  // Only a running poll is retimed: with nobody subscribed there is none to start.
+  if (stopPoll) updateInterval();
 }
 
 // Called when a consumer attaches (true) or detaches (false) the WS channel.

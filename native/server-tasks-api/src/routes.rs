@@ -187,9 +187,7 @@ fn feed_query(call: &mut Call) -> Routed {
         ]);
         let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
-        let mut answer = reply(&json!({ "tasks": tasks }), 200);
-        revalidate(call, &mut answer);
-        Ok(Some(answer))
+        Ok(Some(revalidate(call, reply(&json!({ "tasks": tasks }), 200))))
     })
 }
 

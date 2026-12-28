@@ -1465,6 +1465,48 @@ times its idle figure, so a time bar in CI would fail at random. The latency is
 measured end to end, from the client to a remote primary, by F0.2 of the
 `nodo-principale-a-mano` change.
 
+### Requirement: FEEDCOST-03 — An answer that did not change has no body
+
+The project board list and a chat's messages SHALL carry a validator, and a
+reader that sends it back SHALL get `304` with no body while the answer is the
+same. The channel bridge SHALL remember what it read and send the validator, so
+an unchanged thread crosses the socket once.
+
+#### Scenario: the same thread is asked twice
+- **GIVEN** a server that answers a thread with an `ETag`, then `304`
+- **WHEN** the channel bridge reads the thread twice
+- **THEN** the second request SHALL carry `If-None-Match` and the bridge SHALL get the same body both times
+
+### Requirement: FEEDCOST-04 — An idle window runs no clock where a frame exists
+
+The client SHALL NOT read the streaming snapshot on a fixed interval: it reads at
+the start, on the frames that can change it, and twice after the socket comes
+back; a follow-up round stays armed only while something is at work. The scripts
+list, with the socket held and no ports on screen, SHALL be read on a frame, with
+a round of five minutes left to repair a missed one. The scheduled jobs have no
+frame for a run, so their list is read every 15 s, and only while on screen.
+
+#### Scenario: nothing is at work
+- **GIVEN** a window whose chats are all at rest
+- **WHEN** time passes with no frame
+- **THEN** no timer SHALL be armed for the streaming snapshot
+
+### Requirement: FEEDCOST-05 — One read for every screen that shows the same waits
+
+Every screen that shows the waits for a mail SHALL share one read of the whole
+list and keep its own rows; a card's frame SHALL cause a read only when that card
+owns a wait. A chat's live work SHALL be read again only for a frame that can
+concern that chat.
+
+#### Scenario: twenty screens show waits
+- **WHEN** twenty screens join the waits for a mail
+- **THEN** the server SHALL be asked once
+
+#### Scenario: another chat moves
+- **GIVEN** a chat with no row for another chat's work
+- **WHEN** that other chat starts or ends a turn, or one of its processes changes
+- **THEN** this chat SHALL NOT read its live work again
+
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
 Every statement the server runs through `query`, `prepare` or `run` SHALL be
