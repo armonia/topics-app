@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createScheduleEngine, type ActionExecutor } from "./engine";
+import { createScheduleEngine } from "./engine";
 import { createCardAction } from "./card-action";
 import { reportClosesItself } from "./recurring-report";
 import { createTaskService } from "../services/tasks";
