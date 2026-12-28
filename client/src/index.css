@@ -2687,7 +2687,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 /* On a phone the moving mark beside the pills is enough. */
 .row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
-.row-end-word { font-weight: 600; }
+.row-end-word { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
 .row-end:has(> .row-end-word) { flex-shrink: 0; }
 
 /* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
