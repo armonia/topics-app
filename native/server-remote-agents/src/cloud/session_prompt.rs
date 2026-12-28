@@ -30,6 +30,9 @@ pub struct CreateRunBody {
     /// Origin's commit identity.
     #[serde(default)]
     pub git_identity: Option<GitIdentity>,
+    /// The card's last delivery or send-back: a session started before it is not resumed.
+    #[serde(default)]
+    pub round_at: Option<String>,
 }
 
 fn quoted(s: Option<&str>) -> String {

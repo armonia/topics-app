@@ -129,8 +129,9 @@ pub struct CreatedWait {
     pub matched: bool,
 }
 
+/// An agent writes a deadline with no zone in the time of this machine.
 fn parse(date: &str) -> Option<i64> {
-    js::date_parse(date, 0)
+    crate::inbox::js::date_parse(date)
 }
 
 fn to_wait(r: &Row) -> rusqlite::Result<MailWait> {

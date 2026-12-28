@@ -137,6 +137,24 @@ pub(crate) fn engine_background(app: &App, session_key: &str) -> Option<&'static
     })
 }
 
+/// `prWait` of `goal-continuation.ts`: `wait_for_pr` and `wait_for_local` are
+/// database rows, not work of a process.
+pub(crate) fn server_waits(app: &App, session_key: &str) -> &'static str {
+    let key = session_key.to_string();
+    let states = read(app, "waits of a chat", move |db| {
+        let of = |table: &str| topics_server_attention::api::wait_state(db, table, &key, now_ms());
+        Ok([of("pr_waits")?, of("local_waits")?])
+    });
+    let has = |state: &str| states.as_ref().is_some_and(|s| s.contains(&state));
+    if has("running") {
+        "running"
+    } else if has("wake-queued") {
+        "wake-queued"
+    } else {
+        "none"
+    }
+}
+
 /// `sessionAwaitsCardOutcome`. Bun keeps the cards in memory, noted by the
 /// card-outcome wake, and forgets them at a restart. Here the board is read: a
 /// card this chat opened, without an outcome, touched within a day, or one still
@@ -511,6 +529,7 @@ impl GoalHost for GoalWorld {
             || command_wake(&app, session_key) != CommandWakeState::None
             || subagent_wake_state(&app, session_key) != "none"
             || awaits_card(&app, session_key)
+            || server_waits(&app, session_key) != "none"
     }
 
     fn wake_queued(&self, session_key: &str) -> bool {
@@ -518,6 +537,7 @@ impl GoalHost for GoalWorld {
         engine_background(&app, session_key) == Some("wake-queued")
             || command_wake(&app, session_key) == CommandWakeState::WakeQueued
             || subagent_wake_state(&app, session_key) == "wake-queued"
+            || server_waits(&app, session_key) == "wake-queued"
     }
 
     fn gate_allows(&self, topic_id: &str) -> bool {
@@ -798,6 +818,21 @@ mod tests {
         sql(&app, "UPDATE tasks SET status = 'done'; UPDATE messages SET partial = 1 WHERE id = 'm';").await;
         assert!(!awaits_card(&app, "topic:t"));
         assert!(busy(&app, "topic:t"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_goal_waits_with_the_chat_for_a_pull_request_or_a_local_fact() {
+        let at = scratch("server-waits");
+        let app = built(&at);
+        assert_eq!(server_waits(&app, "topic:t"), "none");
+        sql(&app, "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'now', 'now');
+            INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('w', 'topic:t', 'pid', '42', '2999-01-01T00:00:00.000Z', 'now');").await;
+        assert_eq!(server_waits(&app, "topic:t"), "running");
+        sql(&app, "UPDATE local_waits SET state = 'matched', wake_state = 'pending';").await;
+        assert_eq!(server_waits(&app, "topic:t"), "wake-queued");
+        // The message is in the chat already: only the mark of its delivery is missing.
+        sql(&app, "INSERT INTO messages (id, session_key, role, content, timestamp, client_message_id) VALUES ('m', 'topic:t', 'user', 'x', 'now', 'mail-wait:w');").await;
+        assert_eq!(server_waits(&app, "topic:t"), "none");
     }
 
     #[tokio::test(flavor = "multi_thread")]
