@@ -366,11 +366,14 @@ impl PaneHub {
         }
         hub.run_cast(&socket, cast_rx);
         hub.run_jobs(&socket, job_rx);
-        self.watch_standing(&socket);
         let mut state = lock(&self.state);
         // Arrival order decides the viewport until somebody uses the page.
         state.arbiter.note_connect(&context, &claimant_of(&socket.viewport_socket()));
         lock(&self.clients).entry(context.clone()).or_default().push(socket.clone());
+        if !self.watch_standing(&socket) {
+            drop(state);
+            return Some(socket);
+        }
         // The newcomer is never in its own number: a native pane would flip to
         // shared on its own reflection.
         socket.send(&json!({ "type": "viewers", "count": self.viewer_count_except(&context, Some(socket.n)) }));

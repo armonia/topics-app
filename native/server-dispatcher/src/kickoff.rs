@@ -36,6 +36,8 @@ pub struct KickoffFacts {
     pub clock_line: String,
     pub language_directive: String,
     pub lessons: Vec<String>,
+    /// `cardEvidenceDir(task.id)`.
+    pub evidence_dir: String,
 }
 
 const PORTS_RULE: &str = "- PORTS ARE SHARED: before starting a dev server, call list_processes: it lists the ports in use and the project holding each. Pick a free one (--port or PORT) and say which in your delivery.";
@@ -53,6 +55,11 @@ fn board<'a>(facts: &'a KickoffFacts, key: &str) -> &'a str {
 
 fn language_line(facts: &KickoffFacts) -> String {
     if facts.language_directive.is_empty() { NO_DIRECTIVE_LINE.into() } else { facts.language_directive.clone() }
+}
+
+/// Where the agent's throwaway files go, so closing the card knows what is its own.
+fn evidence_folder_line(facts: &KickoffFacts) -> String {
+    format!("- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in {} (create it). Closing the card removes it; attached files are kept.", facts.evidence_dir)
 }
 
 /// The task's text framed as DATA, shared by both kickoffs: the guard against
@@ -157,6 +164,7 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
     say("  · LOGIN WALL \u{2014} a password, passkey or 2FA you never type: call request_login({url}) instead of asking in a comment; on `waiting` call it again with the returned resume, on `needs_input` move the card to needs_input with the tab open.");
     say("  · DELIVERED FILES \u{2014} PDFs, reports, screenshots, clips: attach with comment_task media[] (they become the task's download list). Only files under ~/.topics/media/ or the workspace are accepted: copy first.");
     say("  · PREVIEW \u{2014} the only DURABLE evidence (see below): a live tab dies with the server that serves it, a screenshot or a video does not.");
+    say(&evidence_folder_line(facts));
     say("- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.");
     say(PREVIEW_KICKOFF_LINE);
     say(&format!("- {}", board(facts, "commentAudienceRule")));
@@ -225,6 +233,7 @@ pub fn render_fanout_kickoff(task: &Task, facts: &KickoffFacts, idx: u32, total:
     let mut say = |line: &str| rules.push(line.to_string());
     say("Rules for THIS round (different from usual \u{2014} read them):");
     say("- Work only this task, in this working directory: it is YOUR worktree, the other attempts cannot reach it.");
+    say(&evidence_folder_line(facts));
     say("- Do NOT move the task's status (no update_task(status=...)): the human decides which attempt to keep, and the server refuses the change anyway while the fan-out is open.");
     say(&format!("- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the {total} attempts \u{2014} you would get {total} copies of everything."));
     say("- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.");
@@ -277,7 +286,7 @@ impl Engine {
     fn kickoff_facts(self: &Rc<Self>, task: &Task) -> KickoffFacts {
         let ports = &self.ports;
         let host: &dyn SupportHost = &**ports;
-        let mut facts = KickoffFacts { board: ports.board_text(), ..Default::default() };
+        let mut facts = KickoffFacts { board: ports.board_text(), evidence_dir: ports.card_evidence_dir(task.id()), ..Default::default() };
         if let Ok(Some(found)) = ports.get(task.id(), None) {
             let list = |key: &str| found.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
             facts.children = list("children");
@@ -344,6 +353,9 @@ mod tests {
             let attempt = engine.build_fanout_kickoff(&fake.card("c1"), 2, 3);
             assert!(attempt.starts_with("You are ATTEMPT 2 of 3 on task `c1`"));
             assert!(attempt.contains("Do NOT move the task's status"));
+            for said in [&text, &attempt] {
+                assert!(said.contains("\n- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in /data/media/card-evidence/c1 (create it)."));
+            }
         });
     }
 }
