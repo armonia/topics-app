@@ -7,6 +7,7 @@ pub mod connections;
 pub mod identities;
 pub mod js;
 pub mod license;
+pub mod external_proxy;
 pub mod model_proxy;
 pub mod outbound_cli;
 pub mod outbound_config;
