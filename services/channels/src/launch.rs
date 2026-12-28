@@ -117,12 +117,11 @@ impl HttpProbe {
             let token = self.token();
             req = req.header("authorization", &format!("Bearer {token}")).header("x-agent-token", &token);
         }
-        let mut r = req.call().map_err(|e| format!("Topics non risponde: {e}"))?;
-        let code = r.status().as_u16();
+        let (code, body) = crate::revalidate::get(req, &url).map_err(|e| format!("Topics non risponde: {e}"))?;
         if code != 200 {
             return Err(format!("Topics: HTTP {code} su {path}"));
         }
-        r.body_mut().read_json::<Value>().map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
+        body.map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
     }
 }
 
