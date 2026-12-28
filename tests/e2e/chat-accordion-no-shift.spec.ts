@@ -9,6 +9,7 @@ import { canonicalTmpRoot } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { faults, frameCount, installProbe, measure, sampleFor, startProbe, stopProbe, waitStill, type Frame, type Measure, type Probe } from "./helpers/fold-probe";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -75,10 +76,7 @@ type Kind = {
 
 const LINES = (n: number, what: string) => Array.from({ length: n }, (_, i) => `${what} line ${i + 1}`).join("\n");
 const now = Date.now();
-const WORK_DIR = join(canonicalTmpRoot(), "e2e-accordion-no-shift");
 const SLASH_COMMAND = "accfold";
-const LONG_GOAL = "Bring every gate to green and keep the transcript still while the folds open, a long objective that wraps on several lines once it is open";
-const todoItems = (tag: string) => Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" }));
 
 const KINDS: Kind[] = [
   {
@@ -283,51 +281,6 @@ const KINDS: Kind[] = [
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${SLASH_COMMAND}.md`), LINES(12, "Fold the command body"));
     },
-  },
-  {
-    name: "goal-bar",
-    docked: true,
-    // No steps of its own: the plan shown is the last TodoWrite of the chat.
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: [{ id: `${tag}-goaltodo`, name: "TodoWrite", status: "success", args: { todos: todoItems(tag) }, detail: { type: "todo", items: todoItems(tag) } }],
-    }],
-    click: () => '[data-testid="goal-bar-toggle"]',
-    fold: () => '[data-testid="goal-bar"]',
-    opened: (page) => page.getByTestId("goal-bar-full-text"),
-    setup: async (request, topicId) => {
-      const res = await request.put(`${E2E_BASE}/api/topics/${topicId}/goal`, { data: { content: LONG_GOAL } });
-      expect(res.ok(), "the goal is set").toBe(true);
-    },
-  },
-  {
-    name: "todo-strip",
-    docked: true,
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: [{
-        id: `${tag}-todo`, name: "TodoWrite", status: "success",
-        args: { todos: Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" })) },
-        detail: { type: "todo", items: Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" })) },
-      }],
-    }],
-    click: () => '[data-testid="todo-strip"] > button',
-    fold: () => '[data-testid="todo-strip"]',
-    opened: (page, tag) => page.getByText(`Step 6 ${tag}`),
-  },
-  {
-    name: "changed-files",
-    docked: true,
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: Array.from({ length: 5 }, (_, i) => ({ id: `${tag}-wr${i}`, name: "Write", args: { file_path: `${WORK_DIR}/${tag}-${i}.ts` }, status: "success" as const })),
-    }],
-    click: () => '[data-testid="chat-changes-chip"]',
-    fold: () => '[data-testid="chat-changes-strip"]',
-    opened: (page) => page.getByTestId("chat-changes-list"),
   },
 ];
 
@@ -686,9 +639,7 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
       const sc = pane?.querySelector<HTMLElement>("[data-virtuoso-scroller]");
       const rows = [...(pane?.querySelectorAll('[data-testid="chat-message"]') ?? [])];
       const dock = pane?.querySelector('[data-testid="chat-input-area"]')?.getBoundingClientRect();
-      // The transcript ends with the close row when the chat has one (CHAT-CLOSE-02), else with the last message.
-      const closeRow = [...(pane?.querySelectorAll('[data-testid="close-chat-undeclared"], [data-testid="close-chat-button"], [data-testid="close-chat-waiting"]') ?? [])].pop();
-      const last = (closeRow ?? rows[rows.length - 1])?.getBoundingClientRect();
+      const last = rows[rows.length - 1]?.getBoundingClientRect();
       return {
         room: parseFloat(sc ? getComputedStyle(sc).getPropertyValue("--chat-anchor-slack") || "0" : "0") || 0,
         blank: dock && last ? Math.round(dock.top - last.bottom) : null,
@@ -715,11 +666,10 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
     const ws = await interceptWebSocket(page);
     await installProbe(page);
     await openChat(page, request, chat.topicId);
-    const strip = page.locator('[data-testid="todo-strip"] > button').first();
-    await expect(strip).toBeVisible({ timeout: 30_000 });
-    await waitAtBottom(page, '[data-testid="todo-strip"] > button', '[data-testid="todo-strip"]');
-    await strip.click();
-    await expect(page.getByText(`Step 8 ${tag}`)).toBeVisible();
+    // The list is in the panel of the chat's work: beside the text when there is room, and it must not lie over it.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const work = await openChatWork(page);
+    await expect(work.getByText(`Step 8 ${tag}`)).toBeVisible({ timeout: 30_000 });
     const messageId = `msg_${tag}`;
     ws.send({ type: "stream:start", sessionKey: chat.sessionKey, topicId: chat.topicId, messageId });
     // One chunk at a time, each sent once the one before is on screen.
@@ -745,7 +695,7 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
       if (!box) return "not laid out";
       const hit = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
       if (!hit) return "nothing painted";
-      if (hit.closest('[data-testid="todo-strip"]')) return "under the open list";
+      if (hit.closest('[data-testid="chat-work-panel"], [data-testid="chat-work-sheet"]')) return "under the open list";
       return hit.closest('[data-testid="chat-message"]') ? "in sight" : `under ${hit.tagName.toLowerCase()}`;
     }), { message: "the newest streamed word" }).toBe("in sight");
     ws.send({ type: "stream:end", sessionKey: chat.sessionKey, topicId: chat.topicId, messageId });

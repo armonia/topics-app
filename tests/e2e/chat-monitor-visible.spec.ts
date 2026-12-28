@@ -100,7 +100,7 @@ test.describe("a Monitor in the chat", () => {
       const banner = page.locator('[data-testid="session-message"][data-what="notice"]');
       await expect(banner).toHaveCount(1, { timeout: 15_000 });
       await expect(banner).toContainText("MONWATCH-JOB");
-      await expect(banner).toContainText("EVT-WORK_LINE-42 build step 3 ok");
+      await expect(banner).toContainText("EVT-LINE-42 build step 3 ok");
       await expect(monitor).toContainText("MONWATCH-JOB");
 
       // The Monitor's stream ends: the answer says that Monitor ended, how, with its last event; the line goes.

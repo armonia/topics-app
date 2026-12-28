@@ -96,6 +96,7 @@ test.describe("I file che questa conversazione ha toccato", () => {
 
     await openChat(page, topic.id, name);
 
+    await openChatWork(page);
     const chip = page.getByTestId("chat-changes-chip");
     await expect(chip).toBeVisible({ timeout: 15_000 });
     await expect(chip).toContainText("2");

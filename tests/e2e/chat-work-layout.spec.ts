@@ -129,7 +129,7 @@ test("a question and an answer: no row, nothing to open", async ({ page, request
     await resetPaneStore(request, [quiet]);
     await page.setViewportSize({ width: 1440, height: 860 });
     await page.goto(`/?topic=${quiet}`);
-    await expect(page.getByText("Le 9 di mattina.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("chat-scroll-container").getByText("Le 9 di mattina.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("chat-work-row")).toHaveAttribute("data-empty", "");
     await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
   } finally { await deleteTopic(request, quiet); }
