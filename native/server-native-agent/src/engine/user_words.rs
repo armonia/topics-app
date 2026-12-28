@@ -20,6 +20,9 @@ pub struct PersonWord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
     pub text: String,
+    /// The files named in the replies this message answers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 /// Characters all the quoted words may take together; the oldest give way first.
@@ -31,6 +34,13 @@ const PERSON_WORD_MIN: usize = 80;
 
 /// The line the loop writes to continue a reply cut by the output cap: a `user` message nobody typed.
 pub const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+
+/// Files one message keeps next to its words.
+const FILES_PER_WORD: usize = 3;
+/// A path of something one looks at or listens to: in backticks or a link (spaces allowed), or bare.
+static FILE_MENTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?i)`([^`\n]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))`|\]\(<?([^)\n>]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))>?\)|([^\s`"'()<>\[\]*|]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mov|webm|mp3|m4a|wav|pdf|html))(?-u:\b)"#).ok()
+});
 
 /// How the notice of a cut opens, and the count it gives.
 static NOTICE: LazyLock<Option<Regex>> =
@@ -75,13 +85,27 @@ pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
     if words.is_empty() {
         return base;
     }
+    // The files take a quarter of the budget at most, the newest first.
+    let mut files: Vec<String> = words
+        .iter()
+        .map(|w| if w.files.is_empty() { String::new() } else { format!(" [files in the reply before: {}]", w.files.join(", ")) })
+        .collect();
+    let mut spent = 0;
+    for suffix in files.iter_mut().rev() {
+        if spent + len16(suffix) > budget / 4 {
+            suffix.clear();
+        } else {
+            spent += len16(suffix);
+        }
+    }
     let quoted = words
         .iter()
-        .zip(fitted(words, budget))
+        .zip(fitted(words, budget.saturating_sub(spent)))
+        .zip(files)
         .enumerate()
-        .map(|(i, (w, text))| match w.at.as_deref().filter(|a| !a.is_empty()) {
-            Some(at) => format!("{}. [{}] {text}", i + 1, stamp(at)),
-            None => format!("{}. {text}", i + 1),
+        .map(|(i, ((w, text), files))| match w.at.as_deref().filter(|a| !a.is_empty()) {
+            Some(at) => format!("{}. [{}] {text}{files}", i + 1, stamp(at)),
+            None => format!("{}. {text}{files}", i + 1),
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -112,7 +136,7 @@ pub fn words_in_history(removed: &[AgentMessage]) -> Vec<PersonWord> {
         .iter()
         .flat_map(user_texts)
         .filter(|t| *t != MAX_TOKENS_RESUME_PROMPT && !MACHINE_TEXT_PREFIXES.iter().any(|p| t.starts_with(p)))
-        .map(|text| PersonWord { at: None, text: text.to_string() })
+        .map(|text| PersonWord { at: None, text: text.to_string(), files: Vec::new() })
         .collect()
 }
 
@@ -177,18 +201,34 @@ pub fn notice_chars(head: &AgentMessage) -> usize {
 /// hook's words are rows of the machine and take no place here. A row is
 /// `{ role, content, blocks, timestamp }`.
 pub fn person_words_of_rows<'a>(rows: impl IntoIterator<Item = (&'a str, &'a str, Option<&'a Value>, Option<&'a str>)>) -> Vec<PersonWord> {
-    rows.into_iter()
-        .filter_map(|(role, content, blocks, at)| {
-            let text = trim(content);
-            let row = json!({ "role": role, "content": text, "blocks": blocks });
-            if text.is_empty() || !is_person_prompt(&row, None).unwrap_or(false) {
-                return None;
+    let mut out = Vec::new();
+    // Named by the assistant since the person last wrote, latest mention last.
+    let mut named: Vec<String> = Vec::new();
+    for (role, content, blocks, at) in rows {
+        let text = trim(content);
+        if role == "assistant" {
+            for found in FILE_MENTION.iter().flat_map(|r| r.captures_iter(text)) {
+                let Some(path) = found.get(1).or_else(|| found.get(2)).or_else(|| found.get(3)) else { continue };
+                named.retain(|n| n != path.as_str());
+                named.push(path.as_str().to_string());
             }
-            // The one resume after our tool budget continues a turn: not typed either.
-            let resume = blocks.and_then(Value::as_array).is_some_and(|all| {
-                all.iter().any(|b| b["kind"] == "tool-budget-resume" && b["byPerson"] != true)
-            });
-            (!resume).then(|| PersonWord { at: at.filter(|a| !a.is_empty()).map(str::to_owned), text: text.to_string() })
-        })
-        .collect()
+            continue;
+        }
+        let marked = |test: &dyn Fn(&Value) -> bool| blocks.and_then(Value::as_array).is_some_and(|all| all.iter().any(test));
+        // A channel relays a person's message as a dispatch, and a guest's steered one
+        // carries its route: `byPerson` on the envelope says somebody typed it.
+        let relayed = role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && b["byPerson"] == true);
+        let row = json!({ "role": role, "content": text, "blocks": blocks });
+        if text.is_empty() || (!relayed && !is_person_prompt(&row, None).unwrap_or(false)) {
+            continue;
+        }
+        // The one resume after our tool budget continues a turn: not typed either.
+        if marked(&|b| b["kind"] == "tool-budget-resume" && b["byPerson"] != true) {
+            continue;
+        }
+        let files = named.split_off(named.len().saturating_sub(FILES_PER_WORD));
+        named.clear();
+        out.push(PersonWord { at: at.filter(|a| !a.is_empty()).map(str::to_owned), text: text.to_string(), files });
+    }
+    out
 }

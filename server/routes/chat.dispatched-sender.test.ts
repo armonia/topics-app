@@ -6,6 +6,7 @@
  * the answers the relay still owes to the model, and clear goal check-ins. The
  * observable is the answer relay: a person's turn takes what is owed, an agent's
  * does not. Drives the real route with a spy relay. @covers SUBAGENT-19
+ * @covers CHAT-COMPACT-08
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -15,6 +16,8 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir 
 import { createChatRouter } from "./chat";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
+import { nativePersonRows } from "../providers/native/history-source";
+import { personWordsOfThread } from "../providers/native/compaction-user-words";
 
 const ROOT = testTmpDir("chat-dispatched-sender");
 const PROJECT = join(ROOT, "project");
@@ -86,6 +89,16 @@ describe("dispatched turns from the channels service", () => {
 
   test("a cron dispatch (no sender) does not", async () => {
     expect(await takeOwedCallsFor(topic("d-cron"), channelBody)).toBe(0);
+  });
+
+  test("after a cut the person's channel message counts as theirs, a cron's does not", async () => {
+    const written = async (key: string, extra: Record<string, unknown>) => {
+      await takeOwedCallsFor(key, extra);
+      return personWordsOfThread(nativePersonRows(ctx, key)).map((w) => w.text);
+    };
+    expect(await written(topic("w-person"), { dispatched: true, sender: person })).toEqual(["hello"]);
+    expect(await written(topic("w-owner"), { dispatched: true, sender: { ...person, owner: true } })).toEqual(["hello"]);
+    expect(await written(topic("w-cron"), { dispatched: true })).toEqual([]);
   });
 
   test("a sender without kind stays a machine turn", async () => {

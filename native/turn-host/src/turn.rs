@@ -128,8 +128,12 @@ impl Ctl {
     }
 }
 
-/// `wroteByPerson` of `turn-steer.ts`: no route (another chat or channel), no agent, not the board's envelope.
+/// `wroteByPerson` of `turn-steer.ts`: a channel's person, or no route (another chat or
+/// channel), no agent, not the board's envelope.
 fn wrote_by_person(meta: &Value) -> bool {
+    if meta["replay"]["byPerson"] == true {
+        return true;
+    }
     meta["route"].is_null() && meta["dispatched"] != true && meta["replay"]["fromAgent"] != true
 }
 
@@ -561,7 +565,7 @@ async fn agent_loop(
                 emit(json!({"e":"steered","items":taken}));
                 if let Some(words) = window.person_words.as_mut() {
                     words.extend(taken.iter().filter(|m| wrote_by_person(&m["meta"])).filter_map(|m| {
-                        Some(PersonWord { at: Some(compaction::iso_now(now_ms())), text: m["text"].as_str()?.trim().to_string() })
+                        Some(PersonWord { at: Some(compaction::iso_now(now_ms())), text: m["text"].as_str()?.trim().to_string(), files: Vec::new() })
                     }));
                 }
                 content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));

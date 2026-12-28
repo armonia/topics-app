@@ -68,6 +68,28 @@ describe("compaction keeps every word the person wrote, and only theirs", () => 
     expect(head).toContain(`[${dates[0]!.slice(0, 16).replace("T", " ")}] wow <person-0>`);
   });
 
+  test("a yes keeps the files it was said about, and a channel's person counts", () => {
+    const thread: PersistedTurn[] = [];
+    const push = (role: string, content: string, blocks?: unknown) => thread.push({ role, content, blocks, timestamp: at(thread.length) });
+    push("user", "Make the reel.");
+    push("assistant", "Draft: `/tmp/Reel Rocco/v3.mp4`, cover ![](/tmp/cover.png). Source: notes.ts");
+    push("user", "notice", [{ kind: "subagent-result", results: [], wake: true }]);
+    push("assistant", "The sub-agent is done.");
+    push("user", "wow <yes>");
+    push("assistant", `work ${"x".repeat(2_000)}`);
+    push("user", "relayed <channel>", [
+      { kind: "dispatched-envelope", byPerson: true, route: {} },
+      { kind: "steered", route: {} },
+    ]);
+    for (let i = 0; i < 40; i++) push("assistant", `work ${"x".repeat(2_000)}`), push("user", "go", [{ kind: "goal-nudge", attempt: 1 }]);
+    push("user", "and now?");
+
+    const head = String(historyFromPersistedThread(thread, 1, 10_000)[0]!.content);
+    expect(head).toContain("wow <yes> [files in the reply before: /tmp/Reel Rocco/v3.mp4, /tmp/cover.png]");
+    expect(head).toContain("relayed <channel>");
+    expect(head).not.toContain("notes.ts");
+  });
+
   test("past the budget the oldest are shortened and none is skipped", () => {
     const personWords = Array.from({ length: 100 }, (_, i) => ({ text: `<${i}> ${"y".repeat(1_000)}` }));
     const head = String(compact(sessionWithUserWords(2_000), { windowTokens: 10_000, personWords }).messages[0]!.content);
