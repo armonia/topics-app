@@ -349,8 +349,6 @@ export const MessageBubble = memo(function MessageBubble({
   const backgroundNotice = backgroundNoticeOf(msg.blocks);
   if (backgroundNotice) return <BackgroundNoticeLine notice={backgroundNotice} />;
 
-  // The chat's request became a card: one line with the link, under the
-  // report of the turn that opened it.
   const cardBorn = cardBornOf(msg.blocks);
   if (cardBorn) return <CardBornLine card={cardBorn} />;
 
