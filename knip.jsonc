@@ -57,6 +57,7 @@
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
         "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
+        "scripts/rust-port/inventory.ts!", // run by hand or by the port's gate: bun run scripts/rust-port/inventory.ts [--check]
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
         "scripts/rust-port/strip-trailers.ts!", // run by hand before proposing the port: bun run scripts/rust-port/strip-trailers.ts <base> <head>
         "scripts/rust-port/gate-diff.ts!", // run by hand: bun run scripts/rust-port/gate-diff.ts [requests] [seed]
