@@ -2,9 +2,7 @@ import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirS
 import { latestFile } from "../lib/latest-file";
 import { listFlatFiles } from "../lib/flat-files";
 import { isOwnGitRoot } from "../lib/git-own-root";
-import type * as fs from "fs";
-import { readdir as readdirAsync } from "fs/promises";
-import { join, resolve, relative } from "path";
+import { join, resolve } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { watchGitDir } from "../git-watcher";
 import { watchProjectFiles } from "../file-watcher";
@@ -23,7 +21,7 @@ import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
 import { conditionalJson } from "../lib/conditional-json";
-import { isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
+import { protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
 // il watcher doveva importare una ROUTE — chiudendo il ciclo
