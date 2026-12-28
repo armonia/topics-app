@@ -311,7 +311,7 @@ test.describe("@sidebar-tab-states tabs in the column: open, closed, archived", 
     // is the way out.
     await openTabSheet(page, page.locator('[data-testid="cell-title-tab"] [role="tab"]'));
     expect(await findRowInTabSheet(page, "Chiudi")).toBeNull();
-    expect(await findRowInTabSheet(page, "Stacca")).not.toBeNull();
+    expect(await findRowInTabSheet(page, "Togli pin")).not.toBeNull();
     expect(await isOpen(request, p.id)).toBe(true);
   });
 

@@ -97,6 +97,7 @@ const SURFACE_EN: Dict = {
   'chat.edit.appliedCount': '{n} applied',
   'chat.edit.failedCount': '({n} failed)',
   'pin.pin': 'Pin',
+  'pin.unpinArchive': 'Unpin and archive',
   'push.prompt.enable': 'Notify me',
   'share.guest.badge': 'guest · {device}',
   'chat.newMessagesBelow': 'New messages ↓',
@@ -127,6 +128,11 @@ const SURFACE_EN: Dict = {
   'browser.forget.cache.detail': 'Temporary files. They download again on their own.',
   'chat.command.modelSetNow': 'Model set to: {model}',
   'chat.command.effortSetNow': 'Effort set to: {level}',
+  'toolgroup.actions': '{n} actions',
+  'toolgroup.actionsLive': '{done}/{total} actions',
+  'toolgroup.failed.one': '{n} failed',
+  'toolgroup.failed.many': '{n} failed',
+  'chat.composer.typing': 'Typing…',
 };
 
 export default SURFACE_EN;

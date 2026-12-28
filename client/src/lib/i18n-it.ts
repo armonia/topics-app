@@ -930,7 +930,7 @@ const IT: Dict = {
   'tab.menu.openUp': 'Apri in alto',
   'tab.menu.layout': 'Disposizione',
   'tab.menu.pin': 'Fissa',
-  'tab.menu.unpin': 'Stacca',
+  'tab.menu.unpin': 'Togli pin',
   'tab.menu.close': 'Chiudi',
   'tab.menu.pinProject': 'Fissa il progetto',
   'tab.menu.unpinProject': 'Togli il progetto dai Fissati',

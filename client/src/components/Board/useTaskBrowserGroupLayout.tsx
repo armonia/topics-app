@@ -33,7 +33,6 @@ import {
   paneIdToContextId,
   canAutoActivateTaskPane,
 } from '../../state/taskBrowserLayout';
-import '../../lib/i18n-surface-words';
 
 const BROWSER_ONLY: PaneType[] = ['browser'];
 
@@ -162,8 +161,8 @@ export function useTaskBrowserGroupLayout(taskId: string, input: TaskDrawerLayou
     ? { id: planPaneId(taskId), type: 'plan', title: tr('board.plan.paneTitle'), stableKey: planPaneId(taskId) }
     : null), [taskId, planActive, tr]);
   const mediaPanes = useMemo<Pane[]>(() => mediaPaths.map((p) => ({
-    id: mediaPaneId(p), type: 'file', title: p.split('/').pop() || tr('board.media.attachment'), stableKey: mediaPaneId(p),
-  })), [mediaPaths, tr]);
+    id: mediaPaneId(p), type: 'file', title: p.split('/').pop() || 'Allegato', stableKey: mediaPaneId(p),
+  })), [mediaPaths]);
 
   // Composed pane list: Thread, then live browsers, then Piano, then media.
   const panes = useMemo<Pane[]>(() => [

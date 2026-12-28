@@ -83,7 +83,7 @@ test.describe("Split inside a project: it survives the return", () => {
 
     // A project with no OPEN chat draws its empty state and no tree at all, so
     // the window gets one the way a person would: the button it offers.
-    const newChat = projectWindow.getByRole("button", { name: "New Chat" }).first();
+    const newChat = projectWindow.getByRole("button", { name: /^(Nuova chat|New Chat)$/ }).first();
     await newChat.waitFor({ state: "visible", timeout: 15000 });
     await newChat.click();
     await expect

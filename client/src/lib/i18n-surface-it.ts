@@ -100,6 +100,7 @@ const SURFACE_IT: Dict = {
   'chat.edit.appliedCount': '{n} applicate',
   'chat.edit.failedCount': '({n} non riuscite)',
   'pin.pin': 'Fissa',
+  'pin.unpinArchive': 'Togli e archivia',
   'push.prompt.enable': 'Avvisami',
   'share.guest.badge': 'ospite · {device}',
   'chat.newMessagesBelow': 'Nuovi messaggi ↓',
@@ -110,7 +111,7 @@ const SURFACE_IT: Dict = {
   'pin.here': 'Fissa qui',
   'systemStatus.archived': 'Archiviati',
   'systemStatus.refreshing': 'Aggiorno…',
-  'pin.unpin': 'Stacca',
+  'pin.unpin': 'Togli pin',
   'mute.on': 'Muta notifiche',
   'mute.off': 'Riattiva notifiche',
   'terminal.sessionId': 'id {id}',
@@ -130,6 +131,11 @@ const SURFACE_IT: Dict = {
   'browser.forget.cache.detail': 'File temporanei. Si riscaricano da soli.',
   'chat.command.modelSetNow': 'Modello impostato: {model}',
   'chat.command.effortSetNow': 'Effort impostato: {level}',
+  'toolgroup.actions': '{n} azioni',
+  'toolgroup.actionsLive': '{done}/{total} azioni',
+  'toolgroup.failed.one': '{n} fallita',
+  'toolgroup.failed.many': '{n} fallite',
+  'chat.composer.typing': 'Sta scrivendo…',
 };
 
 export default SURFACE_IT;

@@ -177,6 +177,11 @@
       "file": "client/src/components/Board/IntakePlanPanel.tsx",
       "text": "Proposal: nothing is created until you confirm",
       "why": "The English half of the panel's own dictionary, which travels with its chunk."
+    },
+    {
+      "file": "client/src/components/Board/useTaskBrowserGroupLayout.tsx",
+      "text": "Allegato",
+      "why": "Italian, and a fallback no path reaches: a media path always ends in a name."
     }
   ]
 }

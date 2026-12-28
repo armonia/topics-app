@@ -1440,7 +1440,7 @@ export function ChatInput({
           className={`mx-2 absolute bottom-0 left-0 right-0 mb-1 px-3 flex items-center gap-2 pointer-events-none`}
         >
           <SparkLoader size={12} activity="write" className="flex-shrink-0" />
-          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || 'typing...'}</div>
+          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || tr('chat.composer.typing')}</div>
         </div>
       )}
       </div>

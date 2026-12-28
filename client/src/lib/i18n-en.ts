@@ -4136,6 +4136,8 @@ const EN = {
   'pane.project': 'Project',
   'pane.process': 'Process',
   'git.changes.diffFailed': 'Failed to load the diff: {error}',
+  'git.hunks.unstaged': 'not staged',
+  'git.hunks.staged': 'staged',
 } satisfies Dict;
 
 export default EN;

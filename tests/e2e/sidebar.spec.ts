@@ -201,7 +201,7 @@ test.describe("Sidebar — Unified Timeline", () => {
       (r) => r.url().endsWith("/api/topics") && r.request().method() === "POST",
     );
     await emptyProject
-      .locator("xpath=following-sibling::button[normalize-space()='New Chat']")
+      .locator("xpath=following-sibling::button[normalize-space()='Nuova chat']")
       .click();
     const openedId = ((await (await created1).json()) as { id: string }).id;
     created.topics.push(openedId);
@@ -547,7 +547,7 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     await closedTile.click({ button: "right" });
     const menuUnpin = page.getByRole("menu");
     await menuUnpin.waitFor({ state: "visible" });
-    await menuUnpin.getByRole("menuitem", { name: "Stacca" }).click();
+    await menuUnpin.getByRole("menuitem", { name: "Togli pin" }).click();
     await expectServerPin(request, t.id, false);
     await expect(pinnedSection.getByRole("treeitem", { name: new RegExp(name) })).toHaveCount(0, { timeout: 10000 });
   });

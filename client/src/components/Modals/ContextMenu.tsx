@@ -143,7 +143,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
         <MenuItem
           icon={isPinned ? PinOff : Pin}
           label={isPinned
-            ? (unpinAlsoArchives ? 'Rimuovi dai Fissati e archivia' : 'Rimuovi dai Fissati')
+            ? (unpinAlsoArchives ? tr('pin.unpinArchive') : tr('pin.unpin'))
             : tr('pin.pin')}
           onClick={() => { onTogglePin(); onClose(); }}
         />

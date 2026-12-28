@@ -144,6 +144,8 @@ const CODE_IT: Dict = {
   'git.changes.changes': 'Modifiche ({n})',
   'scripts.exit': 'uscita {code}',
   'git.changes.diffFailed': 'Diff non caricato: {error}',
+  'git.hunks.unstaged': 'fuori dall’indice',
+  'git.hunks.staged': 'nell’indice',
 };
 
 export default CODE_IT;

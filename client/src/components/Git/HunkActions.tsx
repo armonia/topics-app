@@ -151,7 +151,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
           {tr('git.hunks.count', { n: hunks.length })}
         </span>
         <span className="text-mini text-app-text-muted">
-          {side === 'unstaged' ? 'fuori dall’indice' : 'nell’indice'}
+          {side === 'unstaged' ? tr('git.hunks.unstaged') : tr('git.hunks.staged')}
         </span>
         {inCorso !== null && <Spinner size="xs" />}
       </div>

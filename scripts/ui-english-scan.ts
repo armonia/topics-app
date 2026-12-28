@@ -91,8 +91,10 @@ export function scanEnglish(file: string, src: string, allowed: Set<string>, isI
     if (ts.isJsxText(node)) {
       const text = node.text.replace(/&\w+;/g, " ");
       if (/\p{L}{2,}/u.test(text)) report(node, text, "text");
-    } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
-      read(node.expression, "text", true);
+    } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
+      && !(ts.isJsxElement(node.parent) && node.parent.openingElement.tagName.getText() === "style")) {
+      // What stands between two tags is read by a person, whatever its case.
+      read(node.expression, "text", false);
     } else if (ts.isJsxAttribute(node) && node.initializer && READABLE_ATTRIBUTE.test(node.name.getText())) {
       const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
       if (value) read(value, node.name.getText(), true);

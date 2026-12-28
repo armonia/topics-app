@@ -26,6 +26,7 @@ import {
   partitionToolGroup,
   summarizeToolGroup,
 } from './toolGrouping';
+import '../../lib/i18n-surface-words';
 
 /**
  * One collapsed summary row for a run of ≥GROUP_MIN consecutive tool calls
@@ -152,8 +153,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             className={`flex-shrink-0 font-medium ${live ? 'text-primary' : whollyFailed ? 'text-red-500' : 'text-app-text'}`}
           >
             {live
-              ? `${settledCount}/${summary.total} azioni`
-              : `${summary.total} azioni`}
+              ? tr('toolgroup.actionsLive', { done: settledCount, total: summary.total })
+              : tr('toolgroup.actions', { n: summary.total })}
           </span>
           {/* 12px slot always reserved, AFTER the title like the Thinking row (no empty
               column on the left); the chevron appears on hover and focus of the
@@ -186,7 +187,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               }}
               className="flex-shrink-0 inline-flex items-center gap-0.5 text-mini tabular-nums text-red-500 rounded px-0.5 -mx-0.5 hover:bg-red-500/10 hover:underline"
             >
-              <X size={11} /> {summary.errors} {summary.errors === 1 ? 'fallita' : 'fallite'}
+              <X size={11} /> {tr(summary.errors === 1 ? 'toolgroup.failed.one' : 'toolgroup.failed.many', { n: summary.errors })}
             </button>
           )}
           <span className="min-w-0 flex-1 text-mini text-app-text-muted truncate">
