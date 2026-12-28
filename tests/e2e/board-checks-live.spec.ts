@@ -87,7 +87,9 @@ test.describe("Board · the checks while they run", () => {
       const now = Date.now();
       let steps: Step[] = [{ name: "typecheck", state: "running", since: now - 12_000 }, { name: "lint", state: "waiting" }, { name: "e2e", state: "waiting" }];
       let verdict: Record<string, unknown> | null = null;
-      const measured = (task: Record<string, unknown>) => Object.assign(task, verdict ?? { checksState: "running", checksProgress: progress(steps) }, verdict ? { checksProgress: undefined } : {});
+      // Every write of the server moves it, and the open drawer reads the card again on that.
+      let updatedAt = new Date(now).toISOString();
+      const measured = (task: Record<string, unknown>) => Object.assign(task, { updatedAt }, verdict ?? { checksState: "running", checksProgress: progress(steps) }, verdict ? { checksProgress: undefined } : {});
       await page.route((url) => url.pathname.startsWith(`/api/boards/${PROJECT_ID}/tasks`), async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const res = await route.fetch();
@@ -97,6 +99,7 @@ test.describe("Board · the checks while they run", () => {
       });
       const ws = await interceptWebSocket(page);
       const say = async () => {
+        updatedAt = new Date().toISOString();
         const { task } = (await (await page.request.get(`${API}/boards/${PROJECT_ID}/tasks/${taskId}`)).json()) as { task: Record<string, unknown> };
         ws.send({ type: "task:updated", projectId: PROJECT_ID, task: measured(task) });
       };
