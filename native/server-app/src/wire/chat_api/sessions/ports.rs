@@ -7,7 +7,6 @@ use crate::wire::chat_api::topics::refresh_and_say_change;
 use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -276,17 +275,7 @@ impl HistoryPorts for Ports<'_> {
         message_quota_pct(&self.host.app, row, known.as_ref().and_then(|(_, provider)| provider.as_deref()))
     }
     fn lean_row(&self, row: Value) -> Value {
-        // A step that is already lean is moved, not copied: a row can weigh megabytes.
-        let owned = match lean_tool_call::lean_message_for_wire(&row) {
-            Cow::Owned(lean) => Some(lean),
-            Cow::Borrowed(_) => None,
-        };
-        let wire = owned.unwrap_or(row);
-        let lean = match lean_tool_call::lean_messages_for_history(std::slice::from_ref(&wire)) {
-            Cow::Owned(mut rows) => rows.pop(),
-            Cow::Borrowed(_) => None,
-        };
-        lean.unwrap_or(wire)
+        lean_tool_call::lean_row_for_history(row)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
         match self.host.app.services.find::<ChatMedia>() {
