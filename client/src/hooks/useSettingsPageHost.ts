@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { SettingsPageState } from '../components/SettingsPage/settingsPageContext';
-import type { MenuPreferences } from '../components/Sidebar/AppearanceLevel';
+import type { MenuPreferences } from '../components/Sidebar/menuPreferences';
 import type { useSidebarState } from './useSidebarState';
 
 /** What `App` hands to the Settings tab: the same preferences and the same column the user menu changes. */

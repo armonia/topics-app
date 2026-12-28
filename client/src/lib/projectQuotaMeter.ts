@@ -5,6 +5,8 @@
  */
 
 /** Where the meter turns amber: the share of the limit already spent. */
+import { getProjectLabel } from './projectLabel';
+
 export const QUOTA_WARN_SHARE = 0.8;
 
 export type QuotaTone = 'ok' | 'warn' | 'over';
@@ -25,5 +27,5 @@ export function formatPoints(points: number): string {
 /** The folder's last segment: what a person calls the project; null for the use outside any project. */
 export function quotaProjectName(row: { projectId: string | null; projectPath: string | null }): string | null {
   if (row.projectId === null) return null;
-  return (row.projectPath ?? row.projectId).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || row.projectId;
+  return getProjectLabel(row.projectPath ?? row.projectId) || row.projectId;
 }
