@@ -56,7 +56,7 @@ export function soonText(ms: number, now: number, locale: string, tr: Tr): strin
   return tr('quotaUse.around', { day, hour });
 }
 
-/** «circa una settimana e mezza di un account»: the total, in words. */
+/** The total in words, «about a week and a half of one account». */
 export function weeksText(total: number, tr: Tr): string {
   const { whole, half } = weeksOf(total);
   if (whole === 0) return tr(half ? 'quotaUse.weeks.half' : 'quotaUse.weeks.less');

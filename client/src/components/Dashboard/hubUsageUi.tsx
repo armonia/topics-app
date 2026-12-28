@@ -3,11 +3,12 @@
  * the card, the box with its head and foot, the thin bar with the cap mark,
  * the token figure and the row that opens on what it sums. One place, so the boxes added later keep the same look.
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReadSource } from '../../lib/readState';
 import { NotRead } from '../Shared/NotRead';
 import { tokenParts } from '../../lib/hubUsage';
+import { InsideRow } from './insideRow';
 
 export const CARD = 'rounded-lg border border-app-border bg-surface';
 export const LINE = 'flex h-8.5 items-center gap-2 border-t border-app-border-subtle px-3 first:border-t-0';
@@ -19,9 +20,6 @@ export const FIGURE_COL = 'w-21.5 flex-none text-right text-mini text-app-text-m
 
 const BOX_HEAD = 'flex items-center gap-1.75 border-b border-app-border-subtle px-3 py-2.25';
 const BOX_TITLE = 'flex-1 text-compact font-semibold text-app-text';
-
-/** Inside a detail's own row the box is only its content: the row already has the frame and the name. */
-export const InsideRow = createContext(false);
 
 /** `source`: what the rows are read from. Until it is `ok` the box says so in place of the rows, and never that there are none. */
 export function Box({ testId, icon, title, meta, children, foot, source }: { testId: string; icon: ReactNode; title: string; meta: string; children: ReactNode; foot?: ReactNode; source?: ReadSource }) {

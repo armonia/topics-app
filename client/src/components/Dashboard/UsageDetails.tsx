@@ -20,7 +20,8 @@ import { FOCUS_RING } from '../../ui/shell/pressable';
 import { NotRead } from '../Shared/NotRead';
 import { Saving } from './HubUsageBoxes';
 import { ByRepo, MuseByFolder, ProxyAttributionBox, SplitStrip, UsageFilters } from './HubUsageMore';
-import { Box, CARD, InsideRow } from './hubUsageUi';
+import { Box, CARD } from './hubUsageUi';
+import { InsideRow } from './insideRow';
 import { TONES, modelName, niceMax, tokensShort, type Tr } from './hubUsageFormat';
 import { Chevron, QUIET } from './UsageRows';
 
