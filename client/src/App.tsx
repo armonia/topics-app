@@ -1163,7 +1163,7 @@ function App() {
         </div>{/* /content-flip-layer */}
         {/* The notices with the column folded: a row under the panes, in the flow, so it covers neither the composer's
             send button nor its voice one (measured 29/09, 1280x800: a floating card covered both). */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden has-[>div:only-child:empty]:hidden"
           style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: 'max(calc(var(--spacing) * 1.5), var(--sab))' }}>
           {!isMobile && sidebarCollapsed && <div className="w-full max-w-sm empty:hidden"><SystemNoticeBar /></div>}
         </div>

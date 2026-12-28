@@ -20,6 +20,14 @@ const DEFAULT_MAX_WAIT_MS: u64 = 10 * 60_000;
 /// The route holds a "waiting" answer up to 15 s.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(25);
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+/// A wait in the heavy line shorter than this is not shown.
+pub(crate) const QUEUE_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// The last line of a running tail while Topics holds the command (`heldLine`,
+/// `shared/held-command.ts`): the row turns it into words (CHAT-TOOL-16).
+pub(crate) fn held_line(state: &str, since: u64) -> String {
+    format!("[topics: {state} since {since}]")
+}
 
 /// The patterns of `HEAVY`, with JavaScript's ASCII `\w` spelled out.
 fn patterns() -> &'static RegexSet {

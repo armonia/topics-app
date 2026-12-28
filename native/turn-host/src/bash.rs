@@ -263,15 +263,6 @@ impl LiveTail {
     }
 }
 
-/// A wait in the heavy line shorter than this is not shown.
-const QUEUE_SHOWN_AFTER: Duration = Duration::from_secs(1);
-
-/// The last line of a running tail while Topics holds the command (`heldLine`,
-/// `shared/held-command.ts`): the row turns it into words (CHAT-TOOL-16).
-fn held_line(state: &str, since: u64) -> String {
-    format!("[topics: {state} since {since}]")
-}
-
 /// Number of UTF-16 units, what JavaScript calls a string's length.
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
@@ -414,8 +405,8 @@ pub(crate) async fn run_command(
             tokio::select! {
                 got = &mut place => got,
                 // The row reads «running» already: it says the command stands in line, until it starts.
-                () = tokio::time::sleep(QUEUE_SHOWN_AFTER), if live.is_some() => {
-                    emit(json!({"e":"tool_update","id":live,"r":held_line("queued", asked_at)}));
+                () = tokio::time::sleep(crate::heavy::QUEUE_SHOWN_AFTER), if live.is_some() => {
+                    emit(json!({"e":"tool_update","id":live,"r":crate::heavy::held_line("queued", asked_at)}));
                     let got = place.await;
                     emit(json!({"e":"tool_update","id":live,"r":""}));
                     got
@@ -536,7 +527,7 @@ pub(crate) async fn run_command(
             }
             Some(c) = ctl.recv() => match c {
                 CmdControl::Freeze(p) if p as u32 == pid => {
-                    held = Some(held_line("frozen", crate::turn::now_ms()));
+                    held = Some(crate::heavy::held_line("frozen", crate::turn::now_ms()));
                     tail.due = Some(Instant::now());
                     if let Some(d) = deadline.take() {
                         left = d.saturating_duration_since(Instant::now());
