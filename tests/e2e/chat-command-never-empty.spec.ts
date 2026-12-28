@@ -23,9 +23,9 @@ import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 
-for (const width of [390, 1440]) {
+for (const width of [375, 768, 1440, 3440]) {
   test(`a command says what is happening at every step, at ${width}`, async ({ page, request, chatPage }, info) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
     const name = `never-empty-${width}-${Date.now()}`;
     const topicId = (await createTopic(request, name)).id;
     await resetPaneStore(request, [topicId]);

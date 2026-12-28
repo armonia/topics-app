@@ -631,3 +631,17 @@ fn a_round_opens_with_a_move_across_review_or_a_send_back() {
     ];
     assert_eq!(last_round_at(&Words, &none), None);
 }
+
+/// @covers OUTBOUND-06
+#[test]
+fn a_dead_child_expires_the_google_confirmation_and_leaves_the_mail() {
+    let mut google = json!({ "name": "mcp__topics__google_call", "status": "waiting_for_input" });
+    assert!(finalize_orphan_tool(&mut google, false, 100));
+    assert_eq!((google["status"].as_str(), google["endedAt"].as_i64()), (Some("error"), Some(100)));
+    assert_eq!(google["error"], "Scaduta, non è partito niente"); // allow-italian: the stored value
+    let mut mail = json!({ "name": "mcp__topics__send_mail", "status": "waiting_for_input" });
+    finalize_orphan_tool(&mut mail, false, 100);
+    assert_eq!((mail["status"].as_str(), mail["askerGone"].as_bool()), (Some("waiting_for_input"), Some(true)));
+    let mut alive = json!({ "name": "google_call", "status": "waiting_for_input" });
+    assert!(!finalize_orphan_tool(&mut alive, true, 100));
+}

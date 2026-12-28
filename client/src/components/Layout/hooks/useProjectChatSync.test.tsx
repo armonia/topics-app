@@ -12,6 +12,7 @@
  *
  * @covers LAYOUT-01
  * @covers TOPIC-BROWSER-01
+ * @covers TOPIC-LISTED-02
  */
 import { describe, test, expect } from 'bun:test';
 import { createElement, useEffect } from 'react';
@@ -195,6 +196,75 @@ describe('useProjectChatSync, sub-agent tabs the saved layout seeded', () => {
     } finally {
       h.unmount();
     }
+  });
+});
+
+// 23/12: a sub-agent's chat with no parent row to sit under lost its tab at
+// every load, and with it its place in the sidebar. TOPIC-LISTED-02
+describe('useProjectChatSync, sub-agent chats and the row of their parent', () => {
+  const sub = (over: Partial<Topic> = {}): Topic => ({ ...topic('S', 1), subagentOf: 'topic:P', ...over } as Topic);
+  const parent = (over: Partial<Topic> = {}): Topic => ({ ...topic('P', 0), sessionKey: 'topic:P', ...over } as Topic);
+  const grandparent = topic('G', 2);
+  const AGENT_HOME = '/Users/a/.topics/agents/jarvis';
+  /** Name, topics, the tabs open beside S, does S keep its tab. */
+  const CASES: Array<[string, Record<string, Topic>, string[], boolean]> = [
+    ['holds the project row', { P: parent(), S: sub({ listed: true }) }, ['P'], true],
+    ['its parent is archived', { P: parent({ archived: true }), S: sub() }, [], true],
+    ['its parent is gone from the list', { S: sub() }, [], true],
+    ['its parent is alive with its tab closed', { P: parent(), S: sub() }, [], true],
+    ['its parent is a terminal with no tab', { S: sub({ subagentOf: 'term-1' }) }, [], true],
+    ['its parent is itself a sub-agent with no row above', { G: grandparent, P: parent({ subagentOf: 'G' }), S: sub() }, [], true],
+    ['its parent and it name each other', { P: parent({ subagentOf: 'topic:S' }), S: sub({ sessionKey: 'topic:S' }) }, [], true],
+    ['its parent has a tab', { P: parent(), S: sub() }, ['P'], false],
+    ['its parent is a listed chat of a project', { P: parent({ listed: true }), S: sub() }, [], false],
+    ['its parent is an agent session', { P: parent({ projectPath: AGENT_HOME }), S: sub() }, [], false],
+    ['its parent sits under a chat with a tab', { G: grandparent, P: parent({ subagentOf: 'G' }), S: sub() }, ['G'], false],
+  ];
+  /** Mount with these panes, then hand over a server snapshot that lists S as open. */
+  const load = (topics: Record<string, Topic>, open: string[], panes: Pane[]) => {
+    const applied: ChatReconciliation[] = [];
+    const box: { hydrate: ((fresh: { nonChatPanes: Pane[]; openChatTopicIds?: string[] }) => void) | null } = { hydrate: null };
+    function Probe() {
+      const sync = useProjectChatSync({
+        projectPath: PROJECT,
+        topics,
+        initial: { nonChatPanes: [], openChatTopicIds: [...open, 'S'], activeChatTopicId: undefined },
+        panes,
+        groups: [],
+        focusedGroupId: null,
+        applyChatReconciliation: (r) => { applied.push(r); },
+        reopenChatPane: () => {},
+        gateRefs: { initialChatsSyncedRef: { current: false } },
+        markChatSyncDone: () => {},
+      });
+      useEffect(() => { box.hydrate = sync.onServerHydrate; });
+      return null;
+    }
+    const h = mount(createElement(Probe));
+    try {
+      if (!box.hydrate) throw new Error('useProjectChatSync did not mount');
+      const atLoad = applied.splice(0);
+      box.hydrate({ nonChatPanes: [], openChatTopicIds: [...open, 'S'] });
+      return { atLoad, hydrated: applied };
+    } finally {
+      h.unmount();
+    }
+  };
+  const added = (rs: ChatReconciliation[]) => rs.some(r => r.add.some(p => p.topicId === 'S'));
+  const pane: Pane = { id: 'chat:S', type: 'chat', topicId: 'S', title: 'S', preview: false };
+
+  for (const [name, topics, open, keeps] of CASES) {
+    test(`${name}: the tab ${keeps ? 'stays and is restored' : 'is closed and not restored'}`, () => {
+      expect(load(topics, open, [pane]).atLoad.some(r => r.remove.includes('chat:S'))).toBe(!keeps);
+      const bare = load(topics, open, []);
+      expect(added(bare.atLoad)).toBe(keeps);
+      expect(added(bare.hydrated)).toBe(keeps);
+    });
+  }
+
+  test('its parent is a terminal with a tab: the tab is closed', () => {
+    const terminal = { id: 'terminal:term-1', type: 'terminal', title: 'claude', preview: false } as Pane;
+    expect(load({ S: sub({ subagentOf: 'term-1' }) }, [], [terminal, pane]).atLoad.some(r => r.remove.includes('chat:S'))).toBe(true);
   });
 });
 

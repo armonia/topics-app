@@ -32,6 +32,7 @@ export interface StoredQuestionCall {
   startedAt?: number;
   userInputSchema?: unknown;
   userResponse?: unknown;
+  error?: unknown;
   askerGone?: unknown;
   answerRelay?: unknown;
 }

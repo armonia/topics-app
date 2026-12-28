@@ -292,6 +292,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
         role="treeitem"
         tabIndex={-1}
         data-path={node.path}
+        aria-selected={isSelected || isMultiSelected}
       >
         {isDir ? (
           <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 text-app-text-tertiary">

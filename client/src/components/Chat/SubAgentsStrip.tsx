@@ -153,7 +153,7 @@ function CommandRow({ row, phone, open, ended, onToggle, onStop }: {
     </>
   );
   return (
-    <div data-testid="live-command-row" data-process-id={row.id} data-open={open ? 'true' : 'false'} className={open ? OPEN_ROW : undefined}>
+    <div data-testid="live-command-row" data-process-id={row.id} data-open={open ? 'true' : 'false'} className={`col-span-full ${open ? OPEN_ROW : ''}`}>
       <div className="flex min-w-0 items-center" title={row.command}>
         <button type="button" aria-expanded={open} aria-controls={open ? logId : undefined} aria-label={title} aria-describedby={phone ? undefined : wakesId} onClick={(e) => { e.stopPropagation(); onToggle(e.currentTarget); }} className={LIVE_ROW}>
           {first
@@ -207,6 +207,9 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   if (rows.length === 0) return null;
   // One row over the limit is shown: «one more» would take its place.
   const shown = all || rows.length <= max + 1 ? rows : rows.slice(0, max);
+  // Two on a line where a finger needs tall rows and the strip is wide; one left over has the line to itself.
+  const agents = shown.filter((row) => row.kind === 'agent').length;
+  const inPairs = agents - (agents % 2);
 
   const toggle = (row: LiveCommandRow, anchor: HTMLElement) => {
     const wasOpen = open?.id === row.id;
@@ -217,9 +220,10 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   };
 
   return (
-    <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} overflow-hidden`}>
-      {shown.map((row) => (row.kind === 'agent'
-        ? <SubAgentRow key={row.id} row={row} stacked phone={phone} />
+    <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} @container overflow-hidden`}>
+      <div className="pointer-coarse:@lg:grid pointer-coarse:@lg:grid-cols-2">
+      {shown.map((row, at) => (row.kind === 'agent'
+        ? <SubAgentRow key={row.id} row={row} stacked phone={phone} paired={at < inPairs} />
         : (
           <CommandRow
             key={row.id}
@@ -231,6 +235,7 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
             onStop={() => { if (open?.id === row.id) setOpen(null); }}
           />
         )))}
+      </div>
       {shown.length < rows.length && (
         <button type="button" data-testid="subagents-more" onClick={() => setAll(true)} className="w-full py-1 pl-7.5 pr-2.5 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">
           {tr('chat.work.moreAgents', { n: String(rows.length - shown.length) })}

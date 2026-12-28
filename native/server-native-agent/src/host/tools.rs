@@ -12,6 +12,8 @@ use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_core::Db;
 
 use super::facts;
+use crate::chat_procs::ChatProcess;
+use crate::host::chat_processes;
 use crate::api::{AbortSignal, ToolSpec};
 use crate::ports::{
     ChatCheckouts, CommandRegistry, HeavyLease, HeavySlots, LiveCheckout, NativeCommand, ProcessTree, ProtectedRoots, ServerAddress, TopicsHandlers,
@@ -172,9 +174,10 @@ impl HeavySlots for Heavy {
     }
 }
 
-/// The commands running now, for the swap freezer.
+/// The commands running now, for the swap freezer, and the database where what
+/// they leave running is recorded.
 #[derive(Default)]
-pub struct Commands(pub Arc<Mutex<NativeCommands>>);
+pub struct Commands(pub Arc<Mutex<NativeCommands>>, pub Option<Db>);
 
 impl CommandRegistry for Commands {
     fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send> {
@@ -190,6 +193,16 @@ impl CommandRegistry for Commands {
         });
         let registry = Arc::clone(&self.0);
         Box::new(move || crate::lock(&registry).deregister(pid))
+    }
+
+    fn owned_processes(&self, session_key: &str) -> Vec<String> {
+        self.1.as_ref().map_or_else(Vec::new, |db| chat_processes::owned(db, session_key))
+    }
+
+    fn record_processes(&self, session_key: &str, list: &[ChatProcess]) {
+        if let Some(db) = &self.1 {
+            chat_processes::record(db, session_key, list);
+        }
     }
 }
 
