@@ -16,7 +16,7 @@
  *   each tick is O(file). This reader keeps a per-path byte offset and parses
  *   only appended bytes (transcripts are append-only).
  */
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { apiCallCostUsd } from "../usage/pricing";
 
