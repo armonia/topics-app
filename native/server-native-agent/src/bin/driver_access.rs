@@ -170,7 +170,7 @@ async fn run(world: &mut World, op: &str, a: &Value) -> Value {
         "call" => match world.connections.get(text("name")) {
             Some(conn) => {
                 let empty = Map::new();
-                match conn.call_tool(text("tool"), a["args"].as_object().unwrap_or(&empty)).await {
+                match conn.call_tool(text("tool"), a["args"].as_object().unwrap_or(&empty), None).await {
                     Ok(r) => images(r.images, json!({ "content": r.content, "isError": r.is_error })),
                     Err(e) => json!({ "error": e.to_string() }),
                 }
