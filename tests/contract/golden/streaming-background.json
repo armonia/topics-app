@@ -1,0 +1,44 @@
+{
+ "the three chats": {
+  "sessions": [
+   {
+    "topicId": "<open>",
+    "sessionKey": "<open>",
+    "state": "streaming",
+    "background": {
+     "tasks": [
+      {
+       "type": "command",
+       "description": "Watch the open chat",
+       "processId": "string",
+       "wakes": true,
+       "startedAt": "number"
+      }
+     ],
+     "lastSignalAt": 0
+    }
+   },
+   {
+    "topicId": "<closed>",
+    "sessionKey": "<closed>",
+    "state": "background",
+    "tasks": [
+     {
+      "type": "command",
+      "description": "Watch the closed chat",
+      "processId": "string",
+      "wakes": true,
+      "startedAt": "number"
+     }
+    ],
+    "lastSignalAt": 0
+   }
+  ],
+  "services": []
+ },
+ "stop of the closed chat": {
+  "ok": false,
+  "reason": "no_active_stream",
+  "cleared": false
+ }
+}

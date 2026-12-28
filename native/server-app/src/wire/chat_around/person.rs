@@ -132,9 +132,11 @@ impl Person {
     /// `isPersonForOwnSetting`: a verified person, or the interface itself while
     /// no key of the person is enrolled and no signature is required.
     pub fn own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-        if self.verified(method, target, headers, body) {
-            return true;
-        }
+        self.verified(method, target, headers, body) || self.interface_alone(headers)
+    }
+
+    /// What `isPersonForOwnSetting` grants without a verified person. Blocking.
+    pub fn interface_alone(&self, headers: &HeaderMap) -> bool {
         if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
             return false;
         }
@@ -151,11 +153,12 @@ impl Person {
         })
     }
 
+    /// The refusal of an action only the person takes. A person away from this machine
+    /// is sent to the installation's door on the relay, when there is one: read at every
+    /// refusal, since the licence can end and the link goes with it.
     pub fn only_body(what: &str) -> Value {
-        // `leggiRelayUrl`: an http(s) address without query, or nothing.
-        let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());
-        let relay = relay.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-        person_signature::person_only_body(what, relay.as_deref())
+        let link = crate::wire::relay::phone_link();
+        person_signature::person_only_body(what, link.as_deref())
     }
 }
 
