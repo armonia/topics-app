@@ -6,7 +6,7 @@
 import { againstUsual, wholeShares, USUAL_MIN_WEEKS, type QuotaUse, type QuotaUseDay, type QuotaUsePace, type QuotaUseRow } from '../../../shared/quota-use';
 import type { ClaudeAccount } from './accountQuotas';
 
-export type { QuotaUse, QuotaUseDay, QuotaUsePart, QuotaUseRow, QuotaUseView } from '../../../shared/quota-use';
+export type { QuotaUse, QuotaUseDay, QuotaUseRow } from '../../../shared/quota-use';
 
 export function readQuotaUse(raw: unknown): QuotaUse | null {
   const r = raw as Partial<QuotaUse> | null;

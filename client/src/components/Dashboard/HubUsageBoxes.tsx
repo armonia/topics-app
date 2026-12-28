@@ -1,48 +1,24 @@
 /**
- * The breakdown boxes of «Consumi» (hub-smistamento, HUBBR-12): per model and
- * per account with tokens and list price, per project with the cap you set
+ * The breakdown boxes of «Consumi» (hub-smistamento, HUBBR-12): per
+ * account with tokens, per project with the cap you set
  * and, opened, who made its week, and the saving against the list price with
  * the curve of the plans paying for themselves.
  */
 import { useState, type ReactNode } from 'react';
-import { Cpu, FolderOpen, PauseCircle, TrendingUp, UserRound } from 'lucide-react';
+import { FolderOpen, PauseCircle, TrendingUp, UserRound } from 'lucide-react';
 import { useLocale } from '../../hooks/useT';
 import { meteredProviders, type QuotaWindow } from '../../lib/accountQuotas';
 import {
-  accountShares, headAndRest, projectShares, savingCurve, sharePct, tokenParts,
+  accountShares, headAndRest, projectShares, savingCurve, tokenParts,
   type HubUsage, type PlanCost, type ProjectDetail, type ProjectShare, type QuotaReadingRow,
 } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
 import { ACTIVE_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { PartialRead } from '../Shared/NotRead';
 import { Bar, Box, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
-import { HOT_AT, modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
+import { HOT_AT, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
 type QuotaOf = (usd: number) => string;
-
-const SHARE_COL = 'w-14 flex-none text-right text-mini text-app-text-muted';
-
-export function ByModel({ usage, quotaOf, tr, source }: { source?: ReadSource; usage: HubUsage | null; quotaOf: QuotaOf; tr: Tr }) {
-  const locale = useLocale();
-  // Every model, as the hub listed them: the ones past the fourth share the chart's last tone.
-  const rows = usage ? usage.models : [];
-  return (
-    <Box testId="hub-usage-models" icon={<Cpu size={13} />} title={tr('hubUsage.byModel')} meta={tr('hubUsage.byModelMeta')} source={source}>
-      {usage && rows.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noData')}</p>}
-      {rows.map((m, i) => (
-        <div key={m.key} data-testid="hub-usage-model-row" data-model={m.key} className={`${LINE} tabular-nums`}>
-          <span className={`${NAME_COL} flex items-center gap-1.5 text-app-text`}>
-            <i className={`h-2 w-2 flex-none rounded-[2px] ${toneAt(i).bg}`} />
-            <span className="truncate">{modelName(m.key, tr)}</span>
-          </span>
-          <Bar pct={usage ? sharePct(m, usage) : 0} tone={toneAt(i).bg} />
-          <span className={FIGURE_COL}><b className="font-semibold text-app-text">{usage ? sharePct(m, usage) : 0}%</b> · {tokensShort(m.tokens, locale)}</span>
-          <span className={SHARE_COL} data-testid="hub-usage-model-share" title={tr('hubUsage.listTitle')}>{quotaOf(m.listUsd)}</span>
-        </div>
-      ))}
-    </Box>
-  );
-}
 
 function QuotaRow({ label, pct }: { label: string; pct: number | null }) {
   if (pct === null) return null;
