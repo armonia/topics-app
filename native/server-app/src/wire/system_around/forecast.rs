@@ -14,6 +14,7 @@ use topics_server_shared::server::boot_timer_delay::boot_timer_delay;
 use topics_server_system_around::product::forecast::{read_stored, Forecaster};
 
 use super::{not_found, search_param, Rules};
+use crate::wire::tasks::Board;
 use crate::App;
 
 const EVERY: Duration = Duration::from_secs(10 * 60);
@@ -23,7 +24,7 @@ fn tell(events: &Events, forecast: &Value) {
     events.publish(json!({ "type": "plan:forecast", "projectId": forecast["projectId"], "title": forecast["title"], "forecast": forecast }));
 }
 
-pub(super) async fn route(ctx: Ctx, method: Method, uri: Uri) -> Response {
+pub(super) async fn route(board: Option<Arc<Board>>, ctx: Ctx, method: Method, uri: Uri) -> Response {
     if method != Method::GET {
         return not_found();
     }
@@ -37,7 +38,7 @@ pub(super) async fn route(ctx: Ctx, method: Method, uri: Uri) -> Response {
             return Ok::<_, DbError>(Some(stored));
         }
         // Never seen: computed on the spot, on the writer that stores it.
-        let found = ctx.db.write(move |db| Forecaster::compute_one(db, &Rules(db), now_ms(), &project, &title)).await?;
+        let found = ctx.db.write(move |db| Forecaster::compute_one(db, &Rules::new(db, board), now_ms(), &project, &title)).await?;
         Ok(found.map(|(forecast, news)| {
             if news {
                 tell(&ctx.events, &forecast);
@@ -60,7 +61,8 @@ async fn pass(app: &App, forecaster: &Arc<Forecaster>) -> Result<(), DbError> {
         return Ok(());
     }
     let round = forecaster.clone();
-    let changed = app.ctx.db.write(move |db| Ok(round.pass(db, &Rules(db), now))).await?;
+    let board = app.services.find::<Board>();
+    let changed = app.ctx.db.write(move |db| Ok(round.pass(db, &Rules::new(db, board), now))).await?;
     // Told after the commit: a screen that reads on the push finds the new row.
     changed.iter().for_each(|forecast| tell(&app.ctx.events, forecast));
     Ok(())

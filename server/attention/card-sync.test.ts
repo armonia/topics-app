@@ -62,6 +62,25 @@ describe("what the attention store announces for a card", () => {
     expect(stateOf(id).state).toBe("needs-you");
   });
 
+  it("announces a review the moment a comment turns it into a question", () => {
+    reviewerOn();
+    const { id, svc } = card("review", { review_at: new Date().toISOString() });
+    expect(stateOf(id).state).not.toBe("needs-you");
+    svc.addComment({ taskId: id, author: "agent:abcdef12", content: "Which colour?", questionOptions: ["Red", "Blue"] });
+    expect(stateOf(id).state).toBe("needs-you");
+  });
+
+  it("writing a comment never loads the thread", () => {
+    const { id, svc } = card("review", { review_at: new Date().toISOString() });
+    for (let i = 0; i < 50; i++) svc.addComment({ taskId: id, author: "agent:abcdef12", content: `step ${i}` });
+    let whole = 0;
+    const get = svc.get;
+    svc.get = (...args) => { whole++; return get(...args); };
+    svc.addComment({ taskId: id, author: "agent:abcdef12", content: "one more step" });
+    expect(whole).toBe(0);
+    expect(stateOf(id).state).toBe("needs-you");
+  });
+
   it("does not announce a card parked for a machine or setup cause", () => {
     const failed = card("backlog", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
     const blocked = card("backlog", { dispatch_state: "blocked", dispatch_error: "no worktree" });

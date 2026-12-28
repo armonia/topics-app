@@ -137,8 +137,9 @@ pub(super) fn wait_on_person(input: &Value, comments: &Value, owners: &[String],
         return said("question", None);
     }
     if let Some(ask) = text("human_ask").map(str::trim).filter(|a| !a.is_empty()) {
-        let classed = text("human_ask_class").is_some_and(|c| ASK_CLASSES.contains(&c.trim().to_lowercase().as_str()));
-        if classed || !(reviewer_on && status == "review") {
+        let class = text("human_ask_class").map(|c| c.trim().to_lowercase()).unwrap_or_default();
+        // The system settles a technical question: it waits for no person.
+        if class != "technical" && (ASK_CLASSES.contains(&class.as_str()) || !(reviewer_on && status == "review")) {
             return said("human_ask", Some(ask));
         }
     }

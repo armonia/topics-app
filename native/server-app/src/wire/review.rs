@@ -88,6 +88,12 @@ const REMEASURE_COLUMNS: RetryColumns =
     RetryColumns { commit: checks_api::REMEASURE_COLUMNS[0], tries: checks_api::REMEASURE_COLUMNS[1], at: checks_api::REMEASURE_COLUMNS[2] };
 const RERUN_COLUMNS: RetryColumns = RetryColumns { commit: "ci_rerun_commit", tries: "ci_rerun_tries", at: "ci_rerun_at" };
 
+/// The measures the review sweep already took of the card's delivery.
+pub(crate) fn remeasure_of(db: &Connection, task_id: &str) -> topics_server_core::rusqlite::Result<Option<cp::RemeasureRecord>> {
+    let found = retry_ceiling::get(db, &REMEASURE_COLUMNS, task_id)?;
+    Ok(found.map(|r| cp::RemeasureRecord { commit: r.commit, at: r.at, tries: r.tries }))
+}
+
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
 }
@@ -771,8 +777,7 @@ impl cp::ReviewDesk for ReviewHost {
         red_bounce::no_outcome_message(commit, usize::try_from(tries).unwrap_or(0))
     }
     fn remeasure(&self, task_id: &str) -> Result<Option<cp::RemeasureRecord>, String> {
-        let found = self.read_now(|db| retry_ceiling::get(db, &REMEASURE_COLUMNS, task_id))?;
-        Ok(found.map(|r| cp::RemeasureRecord { commit: r.commit, at: r.at, tries: r.tries }))
+        self.read_now(|db| remeasure_of(db, task_id))
     }
     fn set_remeasure(&self, task_id: &str, record: &cp::RemeasureRecord) -> Result<(), String> {
         let (id, record) = (task_id.to_string(), RetryRecord { commit: record.commit.clone(), at: record.at, tries: record.tries });

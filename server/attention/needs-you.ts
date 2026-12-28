@@ -7,12 +7,14 @@
 import { mergeNeedsYou, type NeedsYouReason, type NeedsYouRow } from "../../shared/needs-you";
 import type { AttentionSnapshot } from "../../shared/attention";
 import { TASK_SUBJECT_PREFIX, TERMINAL_SUBJECT_PREFIX, TOPIC_SUBJECT_PREFIX } from "../../shared/attention";
+import { cardWaitsOnPerson, type CardReviewPlace } from "../../shared/review-place-field";
 import type { WaitingEntry } from "./waiting-items";
 
 export interface NeedsYouCard {
   id: string;
   text: string;
   waitOnPerson?: { reason: string } | null;
+  reviewPlace?: CardReviewPlace;
   humanAskClass?: string | null;
   /** ISO date the card entered review or was last touched. */
   since?: string | null;
@@ -38,7 +40,7 @@ export function collectNeedsYou(src: {
   const rows: NeedsYouRow[] = [];
   for (const c of src.cards) {
     const reason = c.waitOnPerson?.reason;
-    if (!reason || !CARD_REASONS.includes(reason)) continue;
+    if (!cardWaitsOnPerson(c) || !reason || !CARD_REASONS.includes(reason)) continue;
     rows.push({
       key: `${TASK_SUBJECT_PREFIX}${c.id}`, source: "card", title: c.text, reason: reason as NeedsYouReason,
       class: c.humanAskClass ?? null, due: null, since: ms(c.since), link: `#task=${c.id}`, taskId: c.id,
