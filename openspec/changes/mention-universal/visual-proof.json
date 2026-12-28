@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/MentionMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "Before: the composer `@` menu offered only the project's files, and a picked one stayed plain text in the message."
+  },
+  {
+    "component": "client/src/components/Shared/MentionChip.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "Before: the composer `@` menu offered only the project's files, and a picked one stayed plain text in the message."
+  },
+  {
+    "component": "client/src/components/Shared/TokenPill.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "Before: the composer `@` menu offered only the project's files, and a picked one stayed plain text in the message."
+  }
+]

@@ -45,7 +45,7 @@ pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: Person
 }
 
 /// A database error is Bun's 500.
-fn answered(request: &Request, answer: rusqlite::Result<Outcome>) -> Outcome {
+pub(crate) fn answered(request: &Request, answer: rusqlite::Result<Outcome>) -> Outcome {
     answer.unwrap_or_else(|error| {
         eprintln!("[projects] {} {}: {error}", request.method, request.path);
         Reply::error(500, "Internal Server Error").into()
@@ -230,7 +230,7 @@ fn device_path_refused(env: &Env, db: &Connection, request: &Request, path: &str
 }
 
 /// `installationOrgId`.
-fn installation_org(db: &Connection) -> Option<String> {
+pub(crate) fn installation_org(db: &Connection) -> Option<String> {
     let first = |sql: &str| db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).optional();
     let pointed = first("SELECT i.org_id FROM installation i JOIN orgs o ON o.id = i.org_id WHERE i.singleton = 1 AND o.revoked_at IS NULL");
     match pointed {
@@ -247,7 +247,7 @@ fn installation_org(db: &Connection) -> Option<String> {
 }
 
 /// `actingPersonId`.
-fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
+pub(crate) fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
     let first = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         db.query_row(sql, values, |r| r.get::<_, Option<String>>(0)).optional().map(Option::flatten)
     };
@@ -552,6 +552,8 @@ fn delete(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rus
     }
     // The children become top-level again; a database from before families has none.
     let _ = db.execute("UPDATE projects SET parent_id = NULL WHERE parent_id = ?", [id]);
+    // Its place in the sidebar folders goes with the row (the folder stays).
+    let _ = db.execute("DELETE FROM sidebar_folder_items WHERE item_key = 'project:' || (SELECT path FROM projects WHERE id = ?)", [id]);
     if db.execute("DELETE FROM projects WHERE id = ?", [id])? == 0 {
         return refuse(404, NOT_FOUND);
     }

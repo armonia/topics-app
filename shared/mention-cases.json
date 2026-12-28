@@ -1,0 +1,117 @@
+[
+  {
+    "name": "nothing cited",
+    "text": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",
+    "plain": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",
+    "note": null
+  },
+  {
+    "name": "one chat inside a sentence",
+    "text": "dello spazio se ne occupa già [@pulizia dello spazio](/tab/chat/0b9c-42), chiedi a lui",
+    "plain": "dello spazio se ne occupa già @pulizia dello spazio, chiedi a lui",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n</mentions>"
+  },
+  {
+    "name": "every kind",
+    "text": "[@pulizia dello spazio](/tab/chat/0b9c-42) [@Menzioni universali](/tab/task/15b3a669-d036) [@topics-app](/mention/project/Users/a/topics-app) [@però (1).ts](/mention/file/Users/a/my%20app/src/per%C3%B2%20%281%29.ts?in=%2FUsers%2Fa%2Fmy%20app) [@src](/mention/folder/Users/a/my%20app/src?in=%2FUsers%2Fa%2Fmy%20app) [@Attilio](/mention/agent/attilio) [@generale](/mention/channel/discord%3A123)",
+    "plain": "@pulizia dello spazio @Menzioni universali @topics-app @però (1).ts @src @Attilio @generale",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- card \"Menzioni universali\" (task_id: 15b3a669-d036): read it with get_task; a card of another project shows in list_tasks with scope \"all\".\n- project \"topics-app\" (path: /Users/a/topics-app)\n- file \"però (1).ts\" (path: /Users/a/my app/src/però (1).ts): read it with your file tools.\n- folder \"src\" (path: /Users/a/my app/src): look inside it with your file tools.\n- agent \"Attilio\" (agent_id: attilio): a configured channel agent, not one of your sub-agents, so send_to_agent and read_agent do not take this id and no tool writes to it. GET /api/agent-config on this server lists it under this id, with its workspace folder, chats and jobs.\n- channel \"generale\" (chat: discord:123): the id of a chat on a messaging platform, not a Topics topic_id, so read_chat_messages and send_chat_message do not take it and no tool posts there. Use the id to name that chat to the person or in the channel settings.\n</mentions>"
+  },
+  {
+    "name": "the same twice is told once",
+    "text": "[@pulizia dello spazio](/tab/chat/0b9c-42) e ancora [@pulizia dello spazio](/tab/chat/0b9c-42)",
+    "plain": "@pulizia dello spazio e ancora @pulizia dello spazio",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n</mentions>"
+  },
+  {
+    "name": "a command gets no note",
+    "text": "/review [@pulizia dello spazio](/tab/chat/0b9c-42)",
+    "plain": "/review @pulizia dello spazio",
+    "note": null
+  },
+  {
+    "name": "a wrong door is not a mention",
+    "text": "[@x](/mention/chat/abc) [@y](/tab/file/abc)",
+    "plain": "[@x](/mention/chat/abc) [@y](/tab/file/abc)",
+    "note": null
+  },
+  {
+    "name": "a terminal session",
+    "text": "[@build](/tab/terminal/t-9)",
+    "plain": "@build",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- terminal session \"build\" (session_id: t-9): resolve_tab with \"/tab/terminal/t-9\" says how to read it.\n</mentions>"
+  },
+  {
+    "name": "a card of another project carries its content",
+    "text": "vedi [@Spazio su disco (mac)](/tab/task/t1)",
+    "plain": "vedi @Spazio su disco (mac)",
+    "facts": {
+      "task:t1": {
+        "card": {
+          "title": "Spazio su disco [mac]",
+          "status": "todo",
+          "description": "Prima riga\nseconda riga"
+        }
+      }
+    },
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- card \"Spazio su disco [mac]\" (task_id: t1): it is on another project's board, so get_task cannot read it. Its status is todo. Its description:\n    Prima riga\n    seconda riga\n</mentions>"
+  },
+  {
+    "name": "a card of another project with no description",
+    "text": "vedi [@Spazio su disco (mac)](/tab/task/t1)",
+    "plain": "vedi @Spazio su disco (mac)",
+    "facts": {
+      "task:t1": {
+        "card": {
+          "title": "Spazio su disco [mac]",
+          "status": "todo",
+          "description": "  "
+        }
+      }
+    },
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- card \"Spazio su disco [mac]\" (task_id: t1): it is on another project's board, so get_task cannot read it. Its status is todo. It has no description.\n</mentions>"
+  },
+  {
+    "name": "a long description is cut at 1500 characters",
+    "text": "vedi [@Spazio su disco (mac)](/tab/task/t1)",
+    "plain": "vedi @Spazio su disco (mac)",
+    "facts": {
+      "task:t1": {
+        "card": {
+          "title": "Spazio su disco [mac]",
+          "status": "todo",
+          "description": "èèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèè🙂zzzzzzzzzzzzzzzzzzzz"
+        }
+      }
+    },
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- card \"Spazio su disco [mac]\" (task_id: t1): it is on another project's board, so get_task cannot read it. Its status is todo. Its description, cut at 1500 characters:\n    èèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèè🙂\n</mentions>"
+  },
+  {
+    "name": "what the writer may not see is not told",
+    "text": "[@segreta](/tab/chat/s1) e [@mia](/tab/chat/m1)",
+    "plain": "@segreta e @mia",
+    "facts": {
+      "chat:s1": {
+        "hidden": true
+      }
+    },
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"mia\" (topic_id: m1): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n</mentions>"
+  },
+  {
+    "name": "nothing the writer may see gets no note",
+    "text": "[@segreta](/tab/chat/s1)",
+    "plain": "@segreta",
+    "facts": {
+      "chat:s1": {
+        "hidden": true
+      }
+    },
+    "note": null
+  },
+  {
+    "name": "past thirty the rest is counted",
+    "text": "[@c0](/tab/chat/0) [@c1](/tab/chat/1) [@c2](/tab/chat/2) [@c3](/tab/chat/3) [@c4](/tab/chat/4) [@c5](/tab/chat/5) [@c6](/tab/chat/6) [@c7](/tab/chat/7) [@c8](/tab/chat/8) [@c9](/tab/chat/9) [@c10](/tab/chat/10) [@c11](/tab/chat/11) [@c12](/tab/chat/12) [@c13](/tab/chat/13) [@c14](/tab/chat/14) [@c15](/tab/chat/15) [@c16](/tab/chat/16) [@c17](/tab/chat/17) [@c18](/tab/chat/18) [@c19](/tab/chat/19) [@c20](/tab/chat/20) [@c21](/tab/chat/21) [@c22](/tab/chat/22) [@c23](/tab/chat/23) [@c24](/tab/chat/24) [@c25](/tab/chat/25) [@c26](/tab/chat/26) [@c27](/tab/chat/27) [@c28](/tab/chat/28) [@c29](/tab/chat/29) [@c30](/tab/chat/30) [@c31](/tab/chat/31)",
+    "plain": "@c0 @c1 @c2 @c3 @c4 @c5 @c6 @c7 @c8 @c9 @c10 @c11 @c12 @c13 @c14 @c15 @c16 @c17 @c18 @c19 @c20 @c21 @c22 @c23 @c24 @c25 @c26 @c27 @c28 @c29 @c30 @c31",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"c0\" (topic_id: 0): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c1\" (topic_id: 1): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c2\" (topic_id: 2): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c3\" (topic_id: 3): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c4\" (topic_id: 4): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c5\" (topic_id: 5): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c6\" (topic_id: 6): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c7\" (topic_id: 7): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c8\" (topic_id: 8): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c9\" (topic_id: 9): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c10\" (topic_id: 10): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c11\" (topic_id: 11): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c12\" (topic_id: 12): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c13\" (topic_id: 13): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c14\" (topic_id: 14): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c15\" (topic_id: 15): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c16\" (topic_id: 16): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c17\" (topic_id: 17): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c18\" (topic_id: 18): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c19\" (topic_id: 19): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c20\" (topic_id: 20): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c21\" (topic_id: 21): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c22\" (topic_id: 22): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c23\" (topic_id: 23): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c24\" (topic_id: 24): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c25\" (topic_id: 25): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c26\" (topic_id: 26): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c27\" (topic_id: 27): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c28\" (topic_id: 28): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- chat \"c29\" (topic_id: 29): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n(2 more cited, not listed: a message tells 30 at most.)\n</mentions>"
+  }
+]
