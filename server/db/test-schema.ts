@@ -401,6 +401,21 @@ export const TASK_LABELS_DDL = `CREATE TABLE IF NOT EXISTS task_labels (
 )`;
 
 /**
+ * `people` and `installation_owners` (migration 084). Every archive reads the
+ * owner's name and words (`owner-request.ts`): a harness that archives without
+ * these two tables fails the archive instead of testing it.
+ */
+export const OWNERS_DDL = `CREATE TABLE IF NOT EXISTS people (
+  id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS installation_owners (
+  person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE RESTRICT,
+  added_at INTEGER NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1))
+);`;
+
+/**
  * `resend_counts`: the resume sweep reads and writes it for every chat it
  * judges (`lib/resend-count.ts`), so every harness that runs the sweep on a
  * `messages` table of its own needs it as well. Read from the migration file

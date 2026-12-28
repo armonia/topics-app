@@ -106,7 +106,6 @@ function build(): Built {
   // The collaborator identities the list resolves (`withSubtaskCounts`): without
   // them its guest-writer read fails and is skipped, and its plan goes unseen.
   db.run("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT, person_id TEXT)");
-  db.run("CREATE TABLE people (id TEXT PRIMARY KEY, display_name TEXT)");
   const addProject = db.prepare("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, ?, 't', 't')");
   addProject.run("row-big", "big-app", "big-app", BIG_PATH);
   addProject.run("row-child", "big-app-modules", "big-app-modules", CHILD_PATH);
