@@ -22,6 +22,7 @@ pub mod reconciler_mode;
 pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
+pub mod worktree_birth;
 
 use std::convert::Infallible;
 use std::path::PathBuf;
