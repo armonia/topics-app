@@ -18,9 +18,9 @@ import { CARD } from './hubUsageUi';
 import { dayClock, soonText, whenText, type Tr } from './hubUsageFormat';
 import { Facts, MeterBar, Name, OpenRow, QUIET } from './UsageRows';
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_minmax(0,150px)_72px_122px] @max-2xl:grid-cols-[minmax(0,1fr)_96px_72px_122px] @max-4xl:gap-x-3 @max-lg:grid-cols-[minmax(0,1fr)_92px]';
+const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_230px_76px_74px_128px_100px] items-center gap-x-3.5 pl-2 pr-3 @max-4xl:grid-cols-[minmax(0,1fr)_minmax(0,150px)_72px_122px] @max-4xl:gap-x-3 @max-xl:grid-cols-[minmax(0,1fr)_92px]';
 const WIDE = '@max-4xl:hidden';
-const NOT_PHONE = '@max-lg:hidden';
+const NOT_PHONE = '@max-xl:hidden';
 
 /** The mark on the bars: how much of the week has gone by. */
 function Tick() {
@@ -64,7 +64,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
   const toggle = (key: string) => setOpen((prev) => { const next = new Set(prev); if (!next.delete(key)) next.add(key); return next; });
   if (source.state !== 'ok' || !accounts || !answer) {
     return (
-      <section data-testid="usage-left" data-read={source.state} className={`${CARD} min-h-41`}>
+      <section data-testid="usage-left" data-read={source.state} className={`${CARD} min-h-47.5 @max-xl:min-h-60`}>
         <NotRead source={source} lines={4} title={tr('quotaUse.left.failed')} />
       </section>
     );
@@ -147,7 +147,7 @@ function AccountRow({ line: l, open, onToggle, now, locale, tr }: { line: Line; 
         <span className={`text-right ${QUIET} ${WIDE}`}>{l.fiveH === null ? '' : `${Math.max(0, 100 - l.fiveH)}%`}</span>
         <span className={`truncate ${hot ? warn : QUIET} ${NOT_PHONE}`}>{ends}</span>
         <span className={`truncate ${QUIET} ${WIDE}`}>{l.resetsAtMs === null ? '' : dayClock(l.resetsAtMs, locale)}</span>
-        <span className="hidden text-right @max-lg:block">
+        <span className="hidden text-right @max-xl:block">
           {left !== null && <b className={`mb-1.25 block font-semibold ${warn}`}>{tr('quotaUse.leftShort', { pct: left })}</b>}
           {bar}
         </span>

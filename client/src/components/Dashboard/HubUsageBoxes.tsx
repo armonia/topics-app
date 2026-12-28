@@ -9,8 +9,6 @@ import { savingCurve, tokenParts, type HubUsage, type PlanCost } from '../../lib
 import { Box } from './hubUsageUi';
 import { toneAt, type Tr } from './hubUsageFormat';
 
-type QuotaOf = (usd: number) => string;
-
 /** The list price summed day by day against what the plans cost so far: where the plans paid for themselves. */
 function SavingCurve({ usage, planUsd, tr }: { usage: HubUsage; planUsd: number; tr: Tr }) {
   const curve = savingCurve(usage, planUsd);
@@ -35,8 +33,8 @@ function SavingCurve({ usage, planUsd, tr }: { usage: HubUsage; planUsd: number;
   );
 }
 
-export function Saving({ usage, planCost, ratio, museTokens, reading = false, quotaOf, tr }: {
-  usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; reading?: boolean; quotaOf: QuotaOf; tr: Tr;
+export function Saving({ usage, planCost, ratio, museTokens, reading = false, tr }: {
+  usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; reading?: boolean; tr: Tr;
 }) {
   const locale = useLocale();
   const m = museTokens === null ? null : tokenParts(museTokens, locale);
@@ -48,7 +46,7 @@ export function Saving({ usage, planCost, ratio, museTokens, reading = false, qu
         <div>
           <div className="text-mini text-app-text-muted">{tr('hubUsage.savingClaude')}</div>
           <div className="text-title font-semibold text-app-text">{ratio ?? '-'} <span className="text-mini font-normal text-app-text-muted">{tr('hubUsage.saved')}</span></div>
-          {usage && planCost && <div className="text-mini text-app-text-muted">{tr('hubUsage.savingLine', { share: quotaOf(usage.totals.listUsd), n: planCost.plans })}</div>}
+          {usage && planCost && <div className="text-mini text-app-text-muted">{tr('hubUsage.savingLine', { n: planCost.plans })}</div>}
           {planCost && planCost.unpriced > 0 && <div className="text-mini text-app-text-muted">{tr('hubUsage.unpriced', { n: planCost.unpriced })}</div>}
         </div>
         <div>

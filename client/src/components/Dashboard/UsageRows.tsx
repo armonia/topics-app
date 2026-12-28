@@ -8,8 +8,8 @@ import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { FOCUS_RING } from '../../ui/shell/pressable';
 
-/** Name, note, bar, figure. On a narrow pane the note goes under the name. */
-export const WHO_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_132px_44px] items-center gap-x-3 pl-2 pr-3 @max-lg:grid-cols-[minmax(0,1fr)_64px_42px] @max-lg:gap-x-2.5';
+/** Name, note, bar, figure, inside `@container/who`. Where the list is narrow the note goes under the name. */
+export const WHO_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_132px_44px] items-center gap-x-3 pl-2 pr-3 @max-2xl/who:grid-cols-[minmax(0,1fr)_132px_44px] @max-md/who:grid-cols-[minmax(0,1fr)_64px_42px] @max-md/who:gap-x-2.5';
 const ROW = 'min-h-7.5 w-full border-t border-app-border-subtle text-left text-compact tabular-nums @max-lg:min-h-11 coarse:min-h-11';
 export const QUIET = 'text-app-text-secondary';
 
@@ -45,7 +45,7 @@ export function PartRow({ icon: Icon, name, pct, width, onOpen }: { icon: Lucide
         <Icon size={13} aria-hidden="true" className="flex-none text-app-text-muted" />
         <span className={`truncate ${onOpen ? 'group-hover/part:underline' : ''}`} data-cut-hint>{name}</span>
       </span>
-      <span className="@max-lg:hidden" />
+      <span className="@max-2xl/who:hidden" />
       <MeterBar pct={width} tone="part" />
       <span className={`text-right ${QUIET}`}>{pct}</span>
     </>
@@ -71,14 +71,14 @@ export function Facts({ children }: { children: ReactNode }) {
   );
 }
 
-export function Name({ children, icon: Icon, open, quiet = false, note, warn = false }: { children: ReactNode; icon?: LucideIcon; open: boolean | null; quiet?: boolean; note?: string | null; warn?: boolean }) {
+export function Name({ children, icon: Icon, open, quiet = false, note, noteAt, warn = false }: { children: ReactNode; icon?: LucideIcon; open: boolean | null; quiet?: boolean; note?: string | null; noteAt?: 'accounts' | 'who'; warn?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-1.75">
       <Chevron open={open} />
       {Icon && <Icon size={13} aria-hidden="true" className="flex-none text-app-text-muted" />}
-      <span className="min-w-0">
+      <span className={`min-w-0 ${note ? 'py-1' : ''}`}>
         <span className={`block truncate ${quiet ? QUIET : ''}`} data-cut-hint>{children}</span>
-        {note && <span className={`hidden text-mini @max-lg:block ${warn ? `py-0.5 ${WARNING_TEXT}` : `truncate ${QUIET}`}`}>{note}</span>}
+        {note && <span className={`hidden text-mini ${noteAt === 'who' ? '@max-2xl/who:block' : '@max-xl:block'} ${warn ? WARNING_TEXT : `truncate ${QUIET}`}`}>{note}</span>}
       </span>
     </span>
   );

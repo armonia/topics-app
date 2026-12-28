@@ -56,7 +56,7 @@ export function UsageWho({ use, source, days, onDays, projects, activeAccount, k
     );
   } else {
     body = (
-      <div data-testid="usage-who-rows">
+      <div data-testid="usage-who-rows" className="@container/who">
         <p className="m-0 border-t border-app-border-subtle py-1.25 pl-7 pr-3 text-mini text-app-text-muted">{tr('quotaUse.who.unit')}</p>
         {use.readFromMs !== null && use.readFromMs > use.sinceMs && <p data-testid="usage-who-cut" className={`m-0 border-t border-app-border-subtle py-1.25 pl-7 pr-3 text-mini ${QUIET}`}>{tr('quotaUse.who.cut', { when: whenText(use.readFromMs, locale) })}</p>}
         {use.pendingDays > 0 && <p data-testid="usage-who-pending" role="status" className={`m-0 border-t border-app-border-subtle py-1.25 pl-7 pr-3 text-mini ${QUIET}`}>{tr('quotaUse.who.pending', { n: use.pendingDays })}</p>}
@@ -67,7 +67,7 @@ export function UsageWho({ use, source, days, onDays, projects, activeAccount, k
         {more.length > 0 && (
           <OpenRow grid={WHO_GRID} open={!folded} onToggle={() => setFolded(!folded)} testId="usage-who-more" dataKey="more">
             <Name icon={Package} open={!folded} quiet>{tr(`quotaUse.more.${view}`, { n: more.length })}</Name>
-            <span className="@max-lg:hidden" />
+            <span className="@max-2xl/who:hidden" />
             <MeterBar pct={(100 * more.reduce((s, r) => s + r.points, 0)) / top} />
             <b className="text-right font-semibold">{share(more.reduce((s, r) => s + (percents.get(r) ?? 0), 0))}</b>
           </OpenRow>
@@ -127,8 +127,8 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
   return (
     <>
       <OpenRow grid={WHO_GRID} open={open} onToggle={onToggle} testId="usage-row" dataKey={r.key ?? r.kind}>
-        <Name icon={Icon} open={open} quiet={r.kind !== 'item'} note={note} warn={over}>{rowName(r, view, tr)}</Name>
-        <span className={`truncate text-right @max-lg:hidden ${over ? WARNING_TEXT : QUIET}`}>{note}</span>
+        <Name icon={Icon} open={open} quiet={r.kind !== 'item'} note={note} noteAt="who" warn={over}>{rowName(r, view, tr)}</Name>
+        <span className={`whitespace-nowrap text-right @max-2xl/who:hidden ${over ? WARNING_TEXT : QUIET}`}>{note}</span>
         {/* No cap mark here: the hub counts a cap on the week of all the accounts together, this bar on the week of one. */}
         <MeterBar pct={(100 * r.points) / top} tone={over ? 'hot' : 'use'} />
         <b className={`text-right font-semibold ${over ? WARNING_TEXT : ''}`}>{share(pct)}</b>

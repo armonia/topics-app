@@ -15,7 +15,6 @@ import {
 } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { useQuotaShare } from '../../state/quotaRate';
 import { FOCUS_RING } from '../../ui/shell/pressable';
 import { NotRead } from '../Shared/NotRead';
 import { Saving } from './HubUsageBoxes';
@@ -51,7 +50,6 @@ export function UsageDetails({ usage, reads, filter, onFilter, days, kpis, slots
 
 function Inside({ usage, reads, filter, onFilter, days, kpis, slots, tr }: Parameters<typeof UsageDetails>[0] & { tr: Tr }) {
   const locale = useLocale();
-  const quotaOf = useQuotaShare();
   const source = reads.sourceOf(usage);
   const inHub = reads.sourceOf(reads.projects);
   const planCost = planCostForWindow(reads.profiles, days, filter.account);
@@ -79,7 +77,7 @@ function Inside({ usage, reads, filter, onFilter, days, kpis, slots, tr }: Param
       <Detail id="projects" icon={Package} title={tr('quotaUse.detail.projects')}>{slots.projects}</Detail>
       <Detail id="people" icon={UserRound} title={tr('quotaUse.detail.people')}>{slots.people}</Detail>
       <Detail id="yield" icon={TrendingUp} title={tr('hubUsage.saving')} meta={ratioText ?? ''}>
-        <Saving usage={usage} planCost={planCost} ratio={ratioText} museTokens={museWeekTokens(reads.projects)} reading={reads.reading} quotaOf={quotaOf} tr={tr} />
+        <Saving usage={usage} planCost={planCost} ratio={ratioText} museTokens={museWeekTokens(reads.projects)} reading={reads.reading} tr={tr} />
       </Detail>
       <Detail id="board" icon={MessageSquare} title={tr('hubUsage.board')} meta={tr('hubUsage.boardMeta')}><BoardWork kpis={kpis} locale={locale} tr={tr} />{slots.chart}</Detail>
     </>
