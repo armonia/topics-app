@@ -120,7 +120,7 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
   health: () => readChannelHealth(registryHome()),
   agentName: (id) => readAgents(registryHome()).find((agent) => agent.id === id)?.name ?? id,
 }): RouteHandler {
-  let cache: { at: number; titles: Record<string, string> } | null = null;
+  let cache: { at: number; signature: string; titles: Record<string, string> } | null = null;
   let activityCache: { at: number; rows: AgentActivityRow[]; turns: AgentTurn[] } | null = null;
   let placesCache: { at: number; places: ReturnType<typeof readChannelPlacesById> } | null = null;
   // Every window asks at the same moment, when a channel moves: one reading answers them all.
@@ -131,7 +131,18 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
     if (!signature || factsCache?.key !== key) factsCache = { key, facts: readChannelFacts(path(), chats) };
     return factsCache.facts;
   };
-  const titlesNow = () => (cache && Date.now() - cache.at <= CACHE_MS ? cache : (cache = { at: Date.now(), titles: readChannelTitles(path()) })).titles;
+  /**
+   * The names of the last minute. `drawn`: the channels about to be shown. One with no name in hand is read again as
+   * soon as the service's file has moved: linked a moment ago, it would say «unnamed» for the rest of the minute.
+   */
+  const titlesNow = (drawn: string[] = []): Record<string, string> => {
+    if (cache && Date.now() - cache.at <= CACHE_MS) {
+      const { titles, signature } = cache;
+      if (drawn.every((chat) => titles[chat]) || feedSignature(path()) === signature) return titles;
+    }
+    cache = { at: Date.now(), signature: feedSignature(path()), titles: readChannelTitles(path()) };
+    return cache.titles;
+  };
   const placesNow = () => (placesCache && Date.now() - placesCache.at <= CACHE_MS ? placesCache : (placesCache = { at: Date.now(), places: readChannelPlacesById(path()) })).places;
   /** The linked channels, each marked with whether the asker may see its project. */
   const linked = (req: Request): { projectPath: string; chat: string; seen: boolean }[] => {
@@ -146,7 +157,7 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
       if (mine.length === 0) return ctx.json({ rows: [] } satisfies ChannelColumn);
       const facts = factsNow(mine.map((link) => link.chat));
       const health = await sources.health();
-      const titles = titlesNow();
+      const titles = titlesNow(mine.map((link) => link.chat));
       const rows = mine.map(({ projectPath, chat }): ChannelColumnRow => {
         const fact = facts?.get(chat);
         const service = fact?.service ?? "";
