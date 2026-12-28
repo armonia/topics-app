@@ -330,15 +330,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn slim_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
-        let Some(runner) = self.app.services.find::<worktrees::GcRunner>() else {
-            not_wired("server-worktrees::GcRunner");
-            return None;
-        };
-        let task = task_id.to_string();
-        Some(on_thread(move || {
-            runner.slim_worktree_of_task(&task);
-            Ok(())
-        }))
+        self.slim_delivered_worktree(task_id)
     }
 
     // Delivery.
@@ -469,8 +461,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn memory_consumers(&self) -> Option<Value> {
-        let owners = self.app.services.find::<crate::wire::capacity::Owners>()?;
-        serde_json::to_value(owners.latest(&self.app)).ok()
+        self.memory_owners()
     }
 
     fn live_local_subagents(&self) -> Option<u32> {
@@ -478,13 +469,8 @@ impl HostPorts for DispatcherHost {
         read.ok().map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX))
     }
 
-    /// Children admitted a moment ago: the memory reading has not seen them yet.
     fn recent_subagents(&self) -> Option<u32> {
-        let Some(subagents) = self.app.services.find::<topics_server_subagents::Subagents>() else {
-            not_wired("server-subagents::Subagents");
-            return None;
-        };
-        u32::try_from(subagents.count_child_births()).ok()
+        self.children_just_born()
     }
 
     fn is_cli_runtime(&self) -> bool {
