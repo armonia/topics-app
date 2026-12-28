@@ -118,3 +118,9 @@ chiamata in più (la parte privata): tempi e memoria del Mac vanno misurati lì.
   comuni sono contati in ognuno.
 - In un giro che riusa i riassunti, un clone creato altrove cambia quanto di un vecchio file
   è solo suo senza nessun avviso su quel file: lo corregge il giro completo.
+
+## Il server Rust
+
+La mappa, le sue rotte e `disk_usage` ci sono anche nel server Rust
+(`native/server-fleet/src/nodes/disk_map/`). Scrive gli stessi file di Bun in cartella
+dati; il giro è lo stesso eseguibile con `--disk-round`.

@@ -44,6 +44,7 @@ import {
   windowFor, clipToolResult, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS,
   estimateChars, DEFAULT_CHARS_PER_TOKEN, enforceImageHistoryBudget,
 } from "./compaction";
+import { MAX_TOKENS_RESUME_PROMPT, type PersonWord } from "./compaction-user-words";
 import {
   compactIfNeeded, recoverFromFullContext, recoverFromImageFailure, calibrateFrom, overheadCharsFor, type Calibration,
 } from "./context-window";
@@ -97,9 +98,6 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  */
 /** Resumes after a round cut by the output cap, per turn. */
 export const MAX_TOKENS_RETRIES = 3;
-const MAX_TOKENS_RESUME_PROMPT =
-  "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
-  + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
 export const MAX_ITERATIONS = Number(process.env.TOPICS_MAX_TOOL_ROUNDS) || 300;
 
 export interface Block {
@@ -242,6 +240,8 @@ export interface AgentTurnOptions {
    * user message as the results. Absent = nobody can steer this turn.
    */
   takeSteer?: () => string[];
+  /** What the person wrote in this chat (`personWordsOfThread`): a compaction quotes it. */
+  personWords?: PersonWord[];
   /**
    * The session's delegation counter (`lib/delegation-policy.ts`), owned by
    * the CALLER like `calibration` so it spans turns. Fed the tool names and
@@ -1182,6 +1182,7 @@ export async function runAgentTurn(
     compactedThisRound = compactIfNeeded({
       history: opts.history, windowTokens, overheadChars, calibration,
       capTokens: i === 0 ? opts.compactAtTokens : undefined,
+      personWords: opts.personWords,
       sessionId: opts.sessionId, handler,
     }) || compactedThisRound;
 
@@ -1219,6 +1220,7 @@ export async function runAgentTurn(
         // returns, or rethrows what it cannot resolve. See `context-window.ts`.
         recoverFromFullContext(err, {
           history: opts.history, windowTokens, overheadChars, sentChars, calibration, sessionId: opts.sessionId,
+          personWords: opts.personWords,
           state: recovery, aborted: opts.signal?.aborted === true, handler,
         });
         recoveredByCompaction = true;

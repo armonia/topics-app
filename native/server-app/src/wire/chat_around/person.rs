@@ -38,6 +38,16 @@ pub(crate) fn system_keys(home: std::path::PathBuf) -> PersonKeys {
     PersonKeys::system(home, platform)
 }
 
+/// The stand-in of the root owned folder of macOS.
+#[cfg(all(unix, debug_assertions))]
+fn bench_keys(folder: std::path::PathBuf) -> PersonKeys {
+    use std::os::unix::fs::MetadataExt;
+    let owner = std::fs::metadata(&folder).map_or(0, |m| m.uid());
+    let mut keys = PersonKeys::new(folder.clone(), Some(folder.join("person-key.pub")), None);
+    keys.trusted_owner = owner;
+    keys
+}
+
 pub(crate) struct Person {
     pub app: Arc<App>,
     /// The device of the request's cookie, resolved before any read that needs it:
@@ -76,7 +86,12 @@ impl Person {
     }
 
     /// The installed store, or a reader of the same files: reading keeps no state.
+    /// A debug build also takes the root owned files of the tests (CHAT-RUN-06).
     pub fn keys(&self) -> Arc<PersonKeys> {
+        #[cfg(all(unix, debug_assertions))]
+        if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS") {
+            return Arc::new(bench_keys(folder.into()));
+        }
         self.app.services.find::<PersonKeys>().unwrap_or_else(|| Arc::new(system_keys(dirs::topics_home())))
     }
 
@@ -111,6 +126,20 @@ impl Person {
         let verdict = self.app.ctx.db.read_blocking(|db| {
             let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: required.as_deref() };
             Ok(handle.block_on(person_signature::is_verified_person(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
+    /// A real signature of the person over this very request (`is_signed_by_person`):
+    /// no missing key and no protection switched off stands in. Blocking, as `verified`.
+    pub fn signed(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(handle.block_on(person_signature::is_signed_by_person(&request, &context, self)))
         });
         verdict.unwrap_or(false)
     }

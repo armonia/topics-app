@@ -193,7 +193,7 @@ test.describe("Goal card", () => {
     await expect(goal).toContainText("Ship version one");
 
     await panel.getByTestId("goal-dissolve").click();
-    await page.getByRole("dialog").getByRole("button", { name: /Elimina obiettivo|Delete goal/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Elimina versione|Delete version/ }).click();
     await expect(board.getByTestId("goal-card")).toHaveCount(0);
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toBeVisible();
   });

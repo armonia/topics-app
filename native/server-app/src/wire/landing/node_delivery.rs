@@ -143,6 +143,11 @@ impl CiFirst for NodeCi {
 }
 
 impl LandingDesk {
+    /// Is the CI of `commit` green now, judged as the delivery judges it.
+    pub(crate) fn commit_ci_green(&self, repo: &str, commit: &str) -> bool {
+        self.nodes.ci.ask(self.runner().as_ref(), repo, commit, true, Duration::ZERO) == CommitCi::Green
+    }
+
     fn node_card(&self, task_id: &str) -> Result<Option<Task>, String> {
         let board = self.host.board().map_err(|e| e.0)?;
         let found = board.read(|svc| svc.get(task_id, None)).map_err(|e| e.to_string())?;

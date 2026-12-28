@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/CommandPasswordPrompt.tsx",
+    "widths": {
+      "375": "password-375-dark.jpg",
+      "768": "password-768-dark.jpg",
+      "1440": "password-1440-dark.jpg",
+      "3440": "password-3440-dark.jpg"
+    },
+    "reference": "password-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/CommandRunBlock.tsx",
+    "widths": {
+      "375": "password-375-dark.jpg",
+      "768": "password-768-dark.jpg",
+      "1440": "password-1440-dark.jpg",
+      "3440": "password-3440-dark.jpg"
+    },
+    "reference": "password-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Field.tsx",
+    "widths": {
+      "375": "password-375-dark.jpg",
+      "768": "password-768-dark.jpg",
+      "1440": "password-1440-dark.jpg",
+      "3440": "password-3440-dark.jpg"
+    },
+    "reference": "password-1440-dark.jpg"
+  }
+]

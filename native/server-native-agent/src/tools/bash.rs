@@ -5,6 +5,7 @@
 //! a grace even if no event arrives. It waits for the leader's exit, not for the
 //! pipes to close: what the command leaves in the background holds them.
 
+use crate::chat_procs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::process::Stdio;
@@ -233,6 +234,13 @@ pub(super) async fn run_command(
     if let Some(session) = session {
         env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
     }
+    // A chat's command is marked, so what it leaves running is recorded as the chat's.
+    let chat = session.filter(|_| owner.command.is_some()).map(|session| (session.to_string(), chat_procs::new_mark()));
+    if let Some((session, mark)) = &chat {
+        env.push((chat_procs::MARK_ENV.into(), mark.clone()));
+        env.push(("TOPICS_SIGNAL_GUARD_OWNED".into(), deps.commands.owned_processes(session).join(" ")));
+        env.push(("TOPICS_SIGNAL_GUARD_PROTECT".into(), std::process::id().to_string()));
+    }
     let mut command = tokio::process::Command::new(program);
     command.args(args).current_dir(cwd).env_clear().envs(env);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -242,6 +250,8 @@ pub(super) async fn run_command(
         Err(e) => return Ran::without_running(e.to_string(), false),
     };
     let tree = proc::Tree::of(&child);
+    // Read now: the tree is given away before what stayed in its group is asked.
+    let shell = tree.pid();
 
     // Both pipes feed one channel, so the output keeps its arrival order.
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -372,6 +382,14 @@ pub(super) async fn run_command(
         Some(note) => format!("{note}\n{}", collected.text()),
         None => collected.text(),
     };
+    if let Some((session, mark)) = chat {
+        let server = std::process::id();
+        let declared = owner.command.is_some_and(|command| command.contains("TOPICS_KEEP=1"));
+        let left = tokio::task::spawn_blocking(move || chat_procs::left_behind(&mark, server, shell, declared)).await.unwrap_or_default();
+        if !left.is_empty() {
+            deps.commands.record_processes(&session, &left);
+        }
+    }
     Ran { out, code, cancelled }
 }
 

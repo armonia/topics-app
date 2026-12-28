@@ -123,8 +123,9 @@ describe("classify: what each kind of change reaches", () => {
     expect(shape(["desktop-tauri/src-tauri/src/lib.rs"])).toEqual({ e2e: false, tauri: true, processGroups: false, systems: 3 });
   });
 
-  it("what a worktree birth is made of runs the macOS leg of process-groups", () => {
-    for (const file of ["native/turn-host/src/worktree_add.rs", "server/services/worktree-add.ts", "server/services/worktree-add.test.ts", "scripts/claude-hooks/worktree-hook.sh"]) {
+  it("what a worktree birth or a chat's leftover processes are made of runs the macOS leg of process-groups", () => {
+    for (const file of ["native/turn-host/src/worktree_add.rs", "server/services/worktree-add.ts", "server/services/worktree-add.test.ts", "scripts/claude-hooks/worktree-hook.sh",
+      "server/lib/chat-processes.ts", "native/turn-host/src/chat_procs.rs", "native/turn-host/src/shell/guard.sh"]) {
       const verdict = classify([file], OS_CLOSURE);
       expect([file, verdict.run.processGroups, verdict.macos]).toEqual([file, true, true]);
     }
