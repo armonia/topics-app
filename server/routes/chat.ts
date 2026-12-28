@@ -19,7 +19,7 @@ import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
-import { assembleTurnContext } from "./chat-context";
+import { assembleTurnContext, groundLeanTurn } from "./chat-context";
 import { automaticTurnModel, resolveTurnProvider } from "./chat-provider";
 import { createFailureHandlers } from "./chat-failure";
 import { setupTurnStream } from "./chat-stream-setup";
@@ -941,6 +941,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
       const earlyProvider = resolveTurnProvider(turn);
       if (earlyProvider) return earlyProvider;
+      groundLeanTurn(turn);
 
       // Per-message override wins; otherwise the topic's persisted model is
       // used (set by the picker via PUT /api/topics/:id and broadcast as
