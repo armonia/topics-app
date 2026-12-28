@@ -3,7 +3,7 @@ import { isComposingKey } from '../../lib/isComposingKey';
 import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, UserRound } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
 import { boardApi, subtaskWorkChip, type TaskLabel, type BoardTask, STATUS_GLYPH_PX, STATUS_LABEL, subtaskQueueChip, subtaskOpenable, priorityAwaitingAgent, CLOSER_LABELS, KIND_LABELS } from '../../lib/board';
 import { fmtMs, fmtTok, fmtUpdatedAt } from './format';
@@ -19,6 +19,7 @@ import { PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './constants';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 import type { Machine } from '../../types';
 import type { SubtaskWork } from '../../lib/board';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * One node of the subtask tree. Direct children arrive with the parent task;
@@ -61,8 +62,8 @@ export function SubtaskNode({ projectId, node, depth, onOpenTask }: {
     <div>
       <div className="flex items-center gap-1 rounded px-1 py-1 hover:bg-black/5 dark:hover:bg-white/5" style={{ paddingLeft: depth * 10 }}>
         {hasKids ? (
-          <button onClick={toggle} className="shrink-0 text-app-text-muted hover:text-app-text-heading" title={open ? tr('common.collapse') : tr('common.expand')}>
-            <ChevronRight className={`h-2.5 w-2.5 transition-transform ${open ? 'rotate-90' : ''}`} />
+          <button onClick={toggle} aria-expanded={open} className="shrink-0 text-app-text-muted hover:text-app-text-heading" title={open ? tr('common.collapse') : tr('common.expand')}>
+            <FoldArrow open={open} />
           </button>
         ) : null}
         <span title={STATUS_LABEL[node.status]} className="flex shrink-0">

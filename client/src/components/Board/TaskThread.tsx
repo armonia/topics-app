@@ -11,7 +11,7 @@ import { type TaskSessionState, canOpenTaskSession } from '../../lib/taskSession
 import { isThreadSpeech, parseQuestionBlock, type BoardTask, type TaskComment } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
-import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
+import { X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
 import { COMPACT_MD_CLS, mediaPaneIdFor } from './constants';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
@@ -53,6 +53,7 @@ import { BackgroundNoticeLine } from '../Chat/BackgroundNoticeLine';
 import type { Topic } from '../../types';
 import { StatusTrail, CommentBubble } from './TaskComments';
 import { TaskSessionUserRow } from './TaskSessionUserRow';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * ONE STEP OF THE AGENT, drawn exactly as the topic chat draws it.
@@ -421,7 +422,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text">
-              <ChevronRight className="h-3 w-3 shrink-0 group-open:rotate-90" />
+              <FoldArrow />
               <span className="shrink-0">{tr('board.task.deliveryNote')}</span>
               <span data-testid="task-delivery-note-preview" className="truncate text-app-text-secondary">{stripMarkdown(item.comment.content)}</span>
             </summary>

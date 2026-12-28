@@ -28,7 +28,7 @@ import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -51,7 +51,7 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { bellSum, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
-import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
+import { openSubject } from '../../lib/openSubject';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
@@ -65,6 +65,7 @@ import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -99,13 +100,6 @@ const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
   quota: { icon: Gauge, label: 'bell.chip.quota' },
   system: { icon: Stethoscope, label: 'system.row' },
 };
-
-function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
-  if (item.url) { openDeepLinkInApp(item.url); return; }
-  if (item.kind === 'terminal') {
-    window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: item.id, name: item.title } }));
-  }
-}
 
 export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = null }: {
   model: InboxModel;
@@ -380,10 +374,10 @@ function Fold({ group, children }: { group: BellGroup; children: () => ReactNode
   return (
     <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
       <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-fold">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <Icon size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="min-w-0 flex-1">{tr(label)}</span>
         <span className="tabular-nums text-app-text-muted">{group.entries.length}</span>
-        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
       </button>
       {open && children()}
     </div>
@@ -398,10 +392,10 @@ function OtherSection({ count, children }: { count: string; children: ReactNode 
   return (
     <section className="mt-1 border-t border-app-border/60" data-testid="bell-other">
       <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-other-toggle">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <Ellipsis size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="min-w-0 flex-1">{tr('bell.other')}</span>
         <span className="tabular-nums text-app-text-muted">{count}</span>
-        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
       </button>
       {open && <div className="pl-3">{children}</div>}
     </section>
@@ -691,10 +685,10 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         aria-expanded={busy ? open : undefined}
         className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
       >
+        {busy && <FoldArrow up open={open} className="text-app-text-muted" />}
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>
         {hubDown && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-footer-hub">{hubDownLabel(downSince, now, tr)}</span>}
-        {busy && <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
       </button>
     </div>
   );

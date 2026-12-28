@@ -6,6 +6,7 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 // The app's service worker has a fetch handler. Once it controls the page (from
@@ -106,8 +107,10 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     await expect.poll(menuRequests).toBeGreaterThan(0);
     const prompt = page.getByTestId("bundle-stale-toast");
     await expect(prompt).toBeInViewport({ ratio: 1 });
-    await expect(prompt).toContainText(/reload|ricarica/i);
+    await expect(prompt).toContainText("Una parte dell\u2019app manca");
+    await expect(await openNotices(page)).toContainText(/reload|ricarica/i);
     await expect(page.getByTestId("bundle-stale-reload")).toBeVisible();
+    await page.keyboard.press("Escape");
     // The chip says the click failed instead of looking dead. Soft, so a red
     // run still reports what the next click does.
     await expect.soft(chip).toHaveAttribute("data-load-state", "failed");

@@ -1,4 +1,5 @@
-import { ChevronDown, CircleCheck, CircleDashed, MessageSquare, Send } from 'lucide-react';
+import { CircleCheck, CircleDashed, MessageSquare, Send } from 'lucide-react';
+import { FoldArrow } from '../primitives/FoldArrow';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useState, type ReactNode } from 'react';
 import type { UiCopy } from '../copy/types';
@@ -76,7 +77,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
         onClick={() => setChecklistOpen((v) => !v)}
         className={clsx('-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-left', FOCUS_RING)}
       >
-        <ChevronDown size={13} className={clsx('shrink-0 text-app-text-tertiary transition-transform', !checklistOpen && '-rotate-90')} aria-hidden="true" />
+        <FoldArrow open={checklistOpen} className="text-app-text-tertiary" />
         <SectionLabel>{assistant.checklistLabel}</SectionLabel>
         {assistant.checklistProgress && <span className="ml-auto text-mini tabular-nums text-app-text-tertiary">{assistant.checklistProgress}</span>}
       </button>

@@ -1,4 +1,5 @@
 import '../../lib/i18n-first-run-words';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ExternalLink, FolderTree, Globe2, KeyRound, Monitor, UserRound, WandSparkles } from 'lucide-react';
 import { useT } from '@/hooks/useT';
@@ -204,7 +205,7 @@ export function FirstRunHost() {
             }} /></> : providerView.ready ? <p className="text-mini text-app-text-muted">{t('firstRun.keyPresent')}</p> : null}
           </article>
           <details className="rounded-xl border border-app-border p-4">
-            <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><ExternalLink size={18} />{t('firstRun.remote')}</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><FoldArrow /><ExternalLink size={18} />{t('firstRun.remote')}</summary>
             <p className="mt-3 text-mini text-app-text-muted">{t('firstRun.remoteHint')}</p>
             <button type="button" onClick={() => { void close().then(() => openUserMenu()); }} className="mt-3 text-compact font-medium text-primary">{t('firstRun.account')}</button>
           </details>

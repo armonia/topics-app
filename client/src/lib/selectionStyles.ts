@@ -10,9 +10,9 @@
  * Tabs are rounded pills and add their own `rounded-md`; sidebar rows apply
  * these classes full-width. The shared part is the fill + ring + shadow + text.
  */
+import { attentionSurface } from './attentionSurfaces';
 import type { CSSProperties } from 'react';
 import type { AttentionTier } from '../types';
-import { attentionSurface } from './attentionSurfaces';
 // A clean FILL only — no ring/shadow. On full-width sidebar rows a ring+shadow
 // bled onto neighbours (focused folder + its active child read as "overlapping"
 // rows), and made merely-open rows look selected. A single solid fill is
@@ -577,6 +577,13 @@ export const TAB_GAP_CLASS = 'gap-1.5';
  */
 /** `coarse:h-11` keeps a 768px touch screen (an iPad in portrait is at `md:`) on a 44px row. */
 export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
+/**
+ * THE HEIGHTS OF THE COLUMN'S OWN ROWS (index.css, `.row-one`): one line of
+ * words, two for the states that have something to say, a project's header.
+ */
+export const ROW_ONE = 'row-one';
+export const ROW_TWO = 'row-two';
+export const ROW_HEAD = 'row-head';
 /** L'altra famiglia — vedi {@link ROW_H}. Uguale a {@link ROW_ACTION_BOX} in
  *  altezza, e l'uguaglianza la blocca `selectionStyles.test.ts`. */
 export const CARD_H = 'h-9 md:h-7';
@@ -871,6 +878,16 @@ export const ROW_CHEVRON_SLOT_BARE = 'w-3 self-stretch shrink-0 flex items-cente
  * side only would push that centre off by 2px.
  */
 export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
+/** The column of the arrow, for a row's icon: arrow or icon, the name after it starts at one x. */
+export const ROW_LEAD_SLOT = `${ROW_CHEVRON_SLOT} [&>svg]:shrink-0`;
+/**
+ * The same slot as a button: a box of 24 with a mouse (WCAG target size) and of
+ * 44 under a finger, while the flow keeps the 8px the slot takes and the arrow
+ * keeps its x: under a finger the box starts at the row's own edge, past which
+ * it would be cut, and the arrow stays where it was inside it. Above the name,
+ * whose edge the box overlaps.
+ */
+export const ROW_CHEVRON_HIT = 'relative z-10 pointer-fine:w-6 pointer-fine:-ml-1.5 pointer-fine:-mr-2.5 pointer-coarse:w-11 pointer-coarse:pr-4 pointer-coarse:-ml-2 pointer-coarse:-mr-7';
 
 /**
  * IL BOX DI UN COMANDO IN CODA A UNA RIGA — uno solo, per tutte le righe.
@@ -1102,12 +1119,8 @@ export const ROW_CARD = 'row-card';
  */
 export const ROW_WIDTH_SCOPE = '@container/row';
 export const WIDE_ROW_ONLY = 'hidden @min-[300px]/row:contents';
-export const NARROW_ROW_ONLY = 'contents @min-[300px]/row:hidden';
-/** What a grid tile of the pinned shows only once it has room for it beside its icon, and what stands in for it before. */
+/** What a grid tile of the pinned shows only once it has room for it beside its icon. */
 export const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
-export const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
-/** The chips of such a row as one group: narrow, half the row's step between them and around them, and those 12px are two letters of the name. */
-export const ROW_CHIPS_BESIDE_QUESTIONS = 'flex flex-shrink-0 items-center gap-1 -mx-1 @min-[300px]/row:mx-0 @min-[300px]/row:gap-2';
 export const ROW_TRAIL = 'row-trail';
 export const ROW_ACTIONS = 'row-actions';
 
@@ -1225,19 +1238,8 @@ export function sidebarRowCard(
   // says "open": a closed tab has none on the phone too, and a Board row with
   // one read as an open tab beside closed ones. The pinned tiles keep theirs.
   const base = `${inline ? '' : 'mx-1.5 my-[3px] '}rounded-lg overflow-hidden transition-colors duration-instant relative`;
-  // L'ATTENZIONE PRECEDE la selezione, e non è un cambio di priorità: è che
-  // FOCUS WINS non si decide più qui.
-  //
-  // Prima questa funzione lo implementava da sé (`if (focused) → neutro`), e la
-  // stessa regola era ricopiata in altri tre punti con tre definizioni diverse di
-  // "focussato". Il risultato era che "l'ho visto" voleva dire "l'ho selezionato",
-  // anche per un istante: un clic di passaggio spegneva il fill di una chat mai
-  // letta. Ora la regola sta in `attentionFillFor` (state/signals.ts), che pretende
-  // uno sguardo di SEEN_DWELL_MS con la finestra sveglia, e il chiamante passa qui
-  // un `attention` GIÀ risolto — null quando la riga è stata vista.
-  //
-  // Quindi: se arriva un tier, va dipinto (il chiamante ha già stabilito che
-  // l'utente non l'ha guardata); altrimenti valgono selezione e hover come prima.
+  // `attention` is for the kit's shell (`ui/shell`) alone. The rows of the column pass none: what a row wants is said
+  // by its end (`RowEnd`), a sign and, for «needs you», a breath of amber. Their ground says open and selected only.
   // `edge-lit` SOLO quando la card ha un fondo. Il bordo riflesso (index.css)
   // disegna la forma della superficie: su una riga a riposo — che è
   // trasparente — disegnerebbe un rettangolo attorno a ogni riga dell'albero,
@@ -1272,16 +1274,15 @@ export function sidebarRowCard(
  * each tile is the phone bottom bar's shape, glyph over label, so the label
  * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
  * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
-export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-// Glyph over name and nothing else, centred: a third line under one name left the other tiles half empty (card 76c69af7).
-export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
+export const NAV_ROW = 'nav-row @container grid grid-flow-col auto-cols-fr flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
+// Glyph, figures and name on one line; three tiles in the row go back to the glyph over the name (index.css).
+export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 items-center justify-center gap-1.5 min-h-11 md:min-h-8 coarse:min-h-11 px-1 leading-none select-none';
 // The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
 export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
 // A tile's figures sit on the glyph's line, one pill shape, beside it and never over it. They follow the glyph in one
 // group, what asks for you first, then what runs (a figure on each side did not read as one thing), at every width.
-// Two figures shift the glyph (`--tile-shift`, index.css).
-export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex';
-export const NAV_TILE_FIGURES = 'absolute left-full -top-px ml-0.5 flex gap-0.5';
+export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex items-center gap-1';
+export const NAV_TILE_FIGURES = 'nav-tile-figures flex gap-0.5 empty:hidden';
 export const NAV_TILE_BADGE = 'nav-tile-badge';
 export const NAV_TILE_SIDE = 'nav-tile-side order-1';
 export const NAV_TILE_COUNT = 'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-mini font-semibold leading-4 tabular-nums';

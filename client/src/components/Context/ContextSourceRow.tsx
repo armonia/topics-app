@@ -8,6 +8,7 @@ import { useTokenText } from '../../hooks/useTokenText';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useToast } from '../Shared/Toast';
 import { LAYER_COLOR, LAYER_ICON, sourceName } from './contextSourceView';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
 
@@ -101,7 +102,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
           aria-label={`${expanded ? tr('objectMenu.collapse') : tr('objectMenu.expand')}: ${name}`}
           className="w-4 h-4 flex items-center justify-center text-app-text-tertiary flex-shrink-0"
         >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <FoldArrow open={expanded} />
         </button>
         <Icon size={13} aria-hidden="true" className="flex-shrink-0" style={{ color: LAYER_COLOR[source.layer] }} />
         <span className="text-compact text-app-text truncate flex-1 min-w-0" title={name}>{name}</span>

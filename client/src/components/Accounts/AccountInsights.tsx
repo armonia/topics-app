@@ -14,7 +14,7 @@
  * - in the header, the proxy's probes of the week and its queue now.
  */
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Radar, Rows3 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Radar, Rows3 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
@@ -23,6 +23,7 @@ import {
 } from '../../lib/accountInsights';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const HOUR_MS = 3_600_000;
 const SPAN_MS = { fiveH: 24 * HOUR_MS, week: 7 * 24 * HOUR_MS } as const;
@@ -248,7 +249,6 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
   const tr = useT();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const Icon = open ? ChevronDown : ChevronRight;
   const reason = hubProse(b.reason, locale);
   const lines = b.access ? [b.access.say, b.access.fiveH, b.access.week].map((t) => hubProse(t, locale)).filter((t): t is string => !!t) : [];
   const broken = loginBroken(b);
@@ -256,7 +256,7 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
     <div className="mt-2 border-t border-app-border-subtle pt-1.5">
       <button type="button" data-testid="account-more-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-1 text-left text-mini font-semibold text-app-text-secondary hover:text-app-text">
-        <Icon size={12} aria-hidden="true" />{tr('accounts.access.toggle')}
+        <FoldArrow open={open} />{tr('accounts.access.toggle')}
         {broken && <AlertTriangle size={11} className={`ml-0.5 ${DANGER_TEXT}`} aria-hidden="true" />}
       </button>
       {open && (

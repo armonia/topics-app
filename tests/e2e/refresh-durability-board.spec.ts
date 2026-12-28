@@ -264,7 +264,7 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
 
     const manSub = drawer.getByRole("button", { name: /^Sottotask/ });
     // Sections inside the optional details retain their own collapse state.
-    await expect(manSub.locator("svg.lucide-chevron-down")).toHaveCount(1);
+    await expect(manSub).toHaveAttribute("aria-expanded", "true");
 
     await manSub.click();
 
@@ -281,7 +281,7 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(drawer.getByTestId("task-drawer-body")).toHaveCount(0);
     await drawer.getByTestId("task-details-toggle").click();
 
-    await expect(drawer.getByRole("button", { name: /^Sottotask/ }).locator("svg.lucide-chevron-right")).toHaveCount(1);
+    await expect(drawer.getByRole("button", { name: /^Sottotask/ })).toHaveAttribute("aria-expanded", "false");
     await expect(drawer.getByTestId("task-brief-scroll").getByTestId("media-image")).toHaveCount(0);
   });
 

@@ -1,9 +1,9 @@
 /**
- * The chevron of a tool row is a hover/focus cue, not a permanent glyph.
+ * The arrow of a tool row leads it, in the place of its icon (`FoldIcon`).
  *
- * It is hidden until the row is hovered or focused, touch (`coarse:`) shows it
- * always, and its 12px column is reserved in every state so the label never
- * moves when it appears. Rendered with `renderToStaticMarkup` (no DOM in this
+ * With a mouse the icon turns into it while the row is hovered or focused, so
+ * the row has no column for it and the label never moves; a finger sees the two
+ * side by side. Rendered with `renderToStaticMarkup` (no DOM in this
  * repo): the class contract is checked here, the measured no-shift is in the
  * e2e spec.
  *
@@ -27,19 +27,16 @@ const failedBash: ToolCall = {
 };
 
 describe('ToolCallRow chevron', () => {
-  test('a row with a body keeps its 12px slot AFTER the text and hides the chevron until hover/focus', () => {
+  test('a row with a body has it before the name, hidden until hover or focus with a mouse only', () => {
     const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: failedBash }));
-    expect(html).toContain('w-3 flex-shrink-0');
-    expect(html).toContain('opacity-0');
-    expect(html).toContain('group-hover/tool:opacity-100');
-    expect(html).toContain('group-focus-within/tool:opacity-100');
-    // No empty column on the left: the icon comes first, the chevron after the name.
-    expect(html.indexOf('w-3 flex-shrink-0')).toBeGreaterThan(html.indexOf('data-testid="tool-call-name"'));
-  });
-
-  test('touch shows the chevron always', () => {
-    const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: failedBash }));
-    expect(html).toContain('coarse:opacity-100');
+    const arrow = html.indexOf('data-fold-arrow');
+    expect(arrow).toBeGreaterThan(-1);
+    expect(arrow).toBeLessThan(html.indexOf('data-testid="tool-call-name"'));
+    const tag = html.slice(html.lastIndexOf('<span', arrow), html.indexOf('>', arrow));
+    expect(tag).toContain('pointer-fine:opacity-0');
+    expect(tag).toContain('pointer-fine:group-hover/fold:opacity-100');
+    expect(tag).toContain('pointer-fine:group-focus-within/fold:opacity-100');
+    expect(tag, 'a finger always sees it').not.toMatch(/(?<![\w:-])opacity-0/);
   });
 
   test('a sub-agent row is on the same grid: the chevron cue, a name and its line, no parentheses', () => {
@@ -55,7 +52,7 @@ describe('ToolCallRow chevron', () => {
     expect(html).toContain('data-testid="tool-call-name"');
     expect(html).toContain('>Sotto-agente<');
     expect(html).toContain('data-work-kind="subagent"');
-    expect(html).toContain('group-hover/tool:opacity-100');
+    expect(html).toContain('data-fold-arrow');
     expect(html).not.toContain('>(<');
     expect(html).toContain('title="Sotto-agente · Explore');
   });

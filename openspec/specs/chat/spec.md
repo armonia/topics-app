@@ -6107,12 +6107,8 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
   rosso «il processo è finito con N compiti in volo».
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
-- La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
-  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
-  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
-  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
-  glifo). Con un turno aperto non c'è.
+- La riga della sidebar SHALL dirlo nel nome e nel suggerimento del suo segno di lavoro («Al lavoro · 1 sottoagente al
+  lavoro»): una riga senza niente da chiedere e senza novità ha una riga di testo sola (LAYOUT-47).
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
