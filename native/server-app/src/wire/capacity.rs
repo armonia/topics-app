@@ -113,11 +113,22 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     heavy::router(app.services.get::<HeavySlots>())
 }
 
+/// `memory:pressure`, as Bun sends it to a window that connects and on every change.
+pub(super) fn pressure_frame(sustained: bool) -> serde_json::Value {
+    serde_json::json!({ "type": "memory:pressure", "pressure": sustained })
+}
+
+/// The frame to announce, only when the reading moved since `told`.
+fn pressure_change(told: &mut bool, sustained: bool) -> Option<serde_json::Value> {
+    (std::mem::replace(told, sustained) != sustained).then(|| pressure_frame(sustained))
+}
+
 pub fn start(app: &Arc<App>) {
     let host = Arc::new(Host::new(app.clone()));
     tokio::spawn(async move {
         let mut beat = tokio::time::interval(MEMORY_BEAT);
         beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut told = host.app.services.find::<MemSignal>().is_some_and(|signal| signal.swap().sustained);
         loop {
             beat.tick().await;
             match host.app.services.find::<MemSignal>() {
@@ -125,6 +136,9 @@ pub fn start(app: &Arc<App>) {
                     let machine = host.clone();
                     signal.sample(|| async move { probe_vm(machine, &Rules).await.map(sample) }).await;
                     record_history(&host.app, &signal).await;
+                    if let Some(frame) = pressure_change(&mut told, signal.swap().sustained) {
+                        host.app.ctx.events.publish(frame);
+                    }
                 }
                 None => not_wired_once("server-fleet::nodes::mem_signal::MemSignal (no memory window)"),
             }
@@ -135,6 +149,15 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_pressure_is_announced_only_when_it_changes() {
+        let mut told = false;
+        assert_eq!(pressure_change(&mut told, false), None);
+        assert_eq!(pressure_change(&mut told, true), Some(pressure_frame(true)));
+        assert_eq!(pressure_change(&mut told, true), None);
+        assert_eq!(pressure_change(&mut told, false), Some(pressure_frame(false)));
+    }
 
     #[test]
     fn a_probe_becomes_a_sample_of_the_window() {
