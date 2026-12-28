@@ -15,7 +15,7 @@ use crate::core::Delegation;
 use crate::delegated::{run_with_delegated_deadline, DelegatedPolicy};
 use crate::engine::Engine;
 use crate::overflow::OverflowRound;
-use crate::ports::{PortError, PortResult, Ports};
+use crate::ports::{LiveWorktree, PortError, PortResult, Ports};
 use crate::ports_helpers::{BoxFut, DelegatedHost};
 use crate::resume_rules::*;
 use crate::state::{HeldWrite, SlotWait};
@@ -33,8 +33,19 @@ pub struct ResumeState {
     person_wrote: RefCell<HashSet<String>>,
     /// When each resume was first seen held by memory, pressure or the local cap.
     held_since: RefCell<HashMap<String, i64>>,
+    /// The last reading of each held card's worktree.
+    probed: RefCell<HashMap<String, Probed>>,
     /// `dispose()`: the project-resumed subscription is gone.
     disposed: Cell<bool>,
+}
+
+/// A held resume asks again every few seconds, and reading its worktree is four
+/// `git` processes: with thirty held cards, eighteen of them a second.
+struct Probed {
+    at: i64,
+    topic: Option<String>,
+    /// `None`: the card has no worktree here.
+    live: Option<LiveWorktree>,
 }
 
 /// A call that nobody awaits (`void promise`): it runs up to its first await
@@ -312,7 +323,7 @@ impl Engine {
         // window: a free seat elsewhere, from the pushed branch.
         let movable = !ramp_wait && if blocked { matches!(kind, Some("resources" | "pressure")) } else { cap_full };
         if !movable {
-            self.resume.held_since.borrow_mut().remove(task_id);
+            self.forget_hold(task_id);
         } else {
             let now = self.clock();
             let since = *self.resume.held_since.borrow_mut().entry(task_id.to_string()).or_insert(now);
@@ -320,7 +331,7 @@ impl Engine {
                 match self.move_held_resume(&t).await {
                     Ok(None) => return Ok(()),
                     Ok(Some(true)) => {
-                        self.resume.held_since.borrow_mut().remove(task_id);
+                        self.forget_hold(task_id);
                         self.clear_slot_wait(task_id, false);
                         forget_person();
                         self.ports.set_held_resume_block(task_id, None);
@@ -405,27 +416,61 @@ impl Engine {
     ///
     /// BUN DEFECT, reproduced: with dirty work those checks are skipped, so the
     /// hold can be written on a card another resume has just started.
+    ///
+    /// Within [`HELD_RESUME_REFRESH_MS`] the last reading of the worktree answers
+    /// "it stays here". It never answers "it leaves": a seat found with it has the
+    /// worktree read again before the card moves.
     async fn move_held_resume(self: &Rc<Self>, t: &Task) -> PortResult<Option<bool>> {
         let task_id = t.id();
+        let mut round = None;
+        if let Some(live) = self.recent_worktree(t) {
+            if live.as_ref().is_some_and(|w| w.dirty != Some(false)) {
+                return Ok(Some(false));
+            }
+            match self.seat_for_held(t, live, &mut round, false)? {
+                Some(true) => {}
+                stays => return Ok(stays),
+            }
+        }
         // The worktree stays here: dirty (or unreadable) work keeps the card here.
         let live = match self.ports.live_worktree(task_id) {
             Some(probe) => probe.await?,
             None => None,
         };
+        let topic = t.assigned_topic_id().map(str::to_string);
+        self.resume.probed.borrow_mut().insert(task_id.to_string(), Probed { at: self.clock(), topic, live: live.clone() });
         if live.as_ref().is_some_and(|w| w.dirty != Some(false)) {
             return Ok(Some(false));
         }
+        self.seat_for_held(t, live, &mut round, true)
+    }
+
+    /// `None`: the card is no longer the one that was held.
+    fn seat_for_held(self: &Rc<Self>, t: &Task, live: Option<LiveWorktree>, round: &mut Option<OverflowRound>, take: bool) -> PortResult<Option<bool>> {
         let settings = self.ports.get_board_settings(t.project_id())?;
-        let fresh = self.card_of(task_id)?;
-        if self.core.in_flight.borrow().contains_key(task_id) {
+        let fresh = self.card_of(t.id())?;
+        if self.core.in_flight.borrow().contains_key(t.id()) {
             return Ok(None);
         }
         let Some(fresh) = fresh.filter(|f| f.status() == "in_progress" && f.assigned_topic_id().is_some() && f.assigned_topic_id() == t.assigned_topic_id()) else {
             return Ok(None);
         };
-        let mut round = OverflowRound { no: self.begin_overflow_round(t.project_id()), moved: 0, by_machine: Default::default() };
+        let round = round.get_or_insert_with(|| OverflowRound { no: self.begin_overflow_round(t.project_id()), moved: 0, by_machine: Default::default() });
         let branch = live.and_then(|w| w.branch);
-        Ok(Some(self.overflow_card_to_free_seat(&fresh, &settings, &mut round, branch.as_deref())))
+        Ok(Some(self.seat_elsewhere(&fresh, &settings, round, branch.as_deref(), take)))
+    }
+
+    fn recent_worktree(self: &Rc<Self>, t: &Task) -> Option<Option<LiveWorktree>> {
+        let probed = self.resume.probed.borrow();
+        let last = probed.get(t.id())?;
+        let recent = self.clock() - last.at < HELD_RESUME_REFRESH_MS && last.topic.as_deref() == t.assigned_topic_id();
+        recent.then(|| last.live.clone())
+    }
+
+    /// The wait is over, or it is another wait: nothing read during it is kept.
+    fn forget_hold(&self, task_id: &str) {
+        self.resume.held_since.borrow_mut().remove(task_id);
+        self.resume.probed.borrow_mut().remove(task_id);
     }
 
     /// Minutes of the turn timeout and of the idle wait, as `runTurn` takes them.
@@ -484,7 +529,7 @@ impl Engine {
     async fn run_resume_turn(self: &Rc<Self>, t: &Task, topic_id: &str, policy: Delegation, human_message: &str, opts: ResumeOpts) -> PortResult<()> {
         let task_id = t.id().to_string();
         self.clear_slot_wait(&task_id, true);
-        self.resume.held_since.borrow_mut().remove(&task_id);
+        self.forget_hold(&task_id);
         self.resume.person_wrote.borrow_mut().remove(&task_id);
         let session_key = topic_session_key(topic_id);
         let mut deadline_at = None;
@@ -674,5 +719,104 @@ impl Engine {
     pub fn dispose_resume(self: &Rc<Self>) {
         self.resume.disposed.set(true);
         self.resume.person_wrote.borrow_mut().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::fake::{with_engine, Fake};
+    use crate::ports_overflow::FakeOverflow;
+    use crate::ports_remote::Bridge;
+    use crate::ports_tick::FakeMachine;
+
+    /// A card whose resume memory holds, and one node with or without a free seat.
+    fn held(dirty: Value, node_online: bool) -> Arc<Fake> {
+        let fake = Fake::new();
+        let machine = fake.other::<FakeMachine>();
+        let mut readings = machine.readings();
+        readings.floor = Some(json!({ "reason": "Memoria quasi finita", "kind": "memory", "memoryFirstCardExempt": false })); // allow-italian: fixture
+        readings.node = Some(Arc::new(Bridge::new(|name, _| match name {
+            "local_machine_id" => json!({ "ok": "mac" }),
+            "base_url_of" => json!({ "ok": "http://node" }),
+            "origin_url_of" => json!({ "ok": "git@github.com:o/r.git" }),
+            "ensure_branch_on_origin" => json!({ "ok": { "ok": true } }),
+            _ => json!({ "ok": Value::Null }),
+        })));
+        readings.machines = Some(vec![json!({ "id": "pc", "name": "PC", "kind": "node", "online": node_online, "slots": 1 })]);
+        drop(readings);
+        fake.other::<FakeOverflow>().knobs().eligible = true;
+        fake.state().script = json!({ "liveWorktree": { "a": { "dirty": dirty, "branch": "topics/a" } } });
+        fake.add_card("a", "p", json!({ "status": "in_progress", "assignedTopicId": "topic-a" }));
+        fake
+    }
+
+    /// Every reading of the worktree is four `git` processes in the real host.
+    fn readings_of_the_worktree(fake: &Fake) -> usize {
+        fake.state().calls.iter().filter(|c| c[0] == "liveWorktree").count()
+    }
+
+    /// The card's own retry, every five seconds, for `seconds` of its clock.
+    async fn retry_for(engine: &Rc<Engine>, fake: &Fake, seconds: i64) {
+        for _ in 0..seconds * 1000 / RESUME_SLOT_RETRY_MS {
+            engine.resume("a", "", ResumeOpts { continuation: true, ..Default::default() }).await;
+            // The origin and the branch are looked up in tasks of their own.
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            fake.advance(RESUME_SLOT_RETRY_MS);
+        }
+    }
+
+    /// Past the release window, where a held resume starts to look elsewhere.
+    async fn wait_for_the_release(engine: &Rc<Engine>, fake: &Fake) {
+        retry_for(engine, fake, 5).await;
+        assert_eq!(readings_of_the_worktree(fake), 0, "inside the window nothing is read");
+        fake.advance(10 * 60_000);
+    }
+
+    #[test]
+    fn a_held_card_with_unsaved_work_reads_its_worktree_once_a_minute() {
+        for dirty in [json!(true), Value::Null] {
+            with_engine(held(dirty, true), |engine, fake| async move {
+                wait_for_the_release(&engine, &fake).await;
+                retry_for(&engine, &fake, 60).await;
+                assert_eq!(readings_of_the_worktree(&fake), 1, "twelve retries in one minute");
+                retry_for(&engine, &fake, 60).await;
+                assert_eq!(readings_of_the_worktree(&fake), 2);
+                assert!(fake.card("a")["machineId"].is_null());
+            });
+        }
+    }
+
+    #[test]
+    fn a_clean_card_with_no_seat_elsewhere_reads_its_worktree_once_a_minute() {
+        with_engine(held(json!(false), false), |engine, fake| async move {
+            wait_for_the_release(&engine, &fake).await;
+            retry_for(&engine, &fake, 60).await;
+            assert_eq!(readings_of_the_worktree(&fake), 1, "twelve retries in one minute");
+            assert!(fake.card("a")["machineId"].is_null());
+        });
+    }
+
+    #[test]
+    fn a_seat_that_frees_is_taken_at_the_next_retry_after_a_new_reading() {
+        with_engine(held(json!(false), false), |engine, fake| async move {
+            wait_for_the_release(&engine, &fake).await;
+            retry_for(&engine, &fake, 15).await;
+            assert_eq!(readings_of_the_worktree(&fake), 1);
+            // Somebody writes in the folder, then the seat frees: the old reading must not send the card away.
+            fake.state().script["liveWorktree"]["a"]["dirty"] = json!(true);
+            fake.other::<FakeMachine>().readings().machines = Some(vec![json!({ "id": "pc", "name": "PC", "kind": "node", "online": true, "slots": 1 })]);
+            retry_for(&engine, &fake, 5).await;
+            assert_eq!(readings_of_the_worktree(&fake), 2);
+            assert!(fake.card("a")["machineId"].is_null(), "dirty work keeps it here");
+
+            fake.state().script["liveWorktree"]["a"]["dirty"] = json!(false);
+            fake.advance(HELD_RESUME_REFRESH_MS);
+            // The branch is looked for on origin again first.
+            retry_for(&engine, &fake, 10).await;
+            assert_eq!(fake.card("a")["machineId"], "pc");
+        });
     }
 }
