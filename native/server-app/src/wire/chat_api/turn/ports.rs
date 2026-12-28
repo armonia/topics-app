@@ -15,7 +15,7 @@ use topics_server_chat_around::utils::topics::{topic_by_id, topic_by_session_key
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
-use topics_server_prompt::{Thread, ThreadError};
+use topics_server_prompt::{Rollback, Thread, ThreadError};
 use topics_server_providers::registry::Registry;
 use topics_server_providers::{Handler, HttpStream, Provider};
 
@@ -106,6 +106,8 @@ pub(super) struct Live {
     pub goal: Option<JoinHandle<String>>,
     pub wait: HumanWaitLedger,
     pub flush: Option<Registration>,
+    /// Takes back the context marked as sent, for a send that never reached the engine.
+    pub inline_mark: Option<Rollback>,
 }
 
 pub(super) struct Ports {
