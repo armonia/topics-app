@@ -12,7 +12,7 @@ import ts from "typescript";
 
 export type Catalogue = Map<string, string>;
 export type WordRule = "length" | "synonym" | "dots" | "capitals";
-export interface WordFinding { rule: WordRule; lang: string; key: string; text: string; why: string }
+export interface WordFinding { rule: WordRule; language: string; key: string; text: string; why: string }
 
 /** The literal `'key': 'text'` entries of a catalogue module; a text built at run time is left out. */
 export function parseCatalogue(source: string): Catalogue {
@@ -64,56 +64,56 @@ const LIGHT: Record<string, Set<string>> = {
   en: new Set("the a an of to in on with for from at by and or it as".split(" ")),
 };
 
-export function weightyWords(text: string, lang: string): string[] {
-  return text.replace(/\{[^}]*\}/g, " ").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !LIGHT[lang]?.has(w.toLowerCase()));
+export function weightyWords(text: string, language: string): string[] {
+  return text.replace(/\{[^}]*\}/g, " ").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !LIGHT[language]?.has(w.toLowerCase()));
 }
 
 /** The same word under another ending or article is the same word. */
-function stem(text: string, lang: string): string {
-  const words = weightyWords(text, lang).map((w) => (lang === "it" ? w.toLowerCase().replace(/[aeiou]+$/, "") : w.toLowerCase()));
+function stem(text: string, language: string): string {
+  const words = weightyWords(text, language).map((w) => (language === "it" ? w.toLowerCase().replace(/[aeiou]+$/, "") : w.toLowerCase()));
   return words.join(" ") + (text.endsWith("…") ? "…" : "");
 }
 
-const startsLowercase = (text: string): boolean => /^[^\p{L}{]*\p{Ll}/u.test(text);
+const startsSmall = (text: string): boolean => /^[^\p{L}{]*\p{Ll}/u.test(text);
 
-function labelRules(text: string, lang: string, maxWords: number): [WordRule, string][] {
+function labelRules(text: string, language: string, maxWords: number): [WordRule, string][] {
   const out: [WordRule, string][] = [];
-  const words = weightyWords(text, lang).length;
+  const words = weightyWords(text, language).length;
   if (words > maxWords) out.push(["length", `${words} words on a button, ${maxWords} at most`]);
-  if (startsLowercase(text)) out.push(["capitals", "starts in lowercase"]);
+  if (startsSmall(text)) out.push(["capitals", "starts in lowercase"]);
   else if (/\p{L}{4,}/u.test(text) && text === text.toUpperCase()) out.push(["capitals", "all caps"]);
   return out;
 }
 
 export function judgeWords(texts: Record<string, Catalogue>, buttons: Set<string>, maxWords: number): WordFinding[] {
   const out: WordFinding[] = [];
-  const langs = Object.keys(texts);
+  const languages = Object.keys(texts);
   // A status one can press («late») is lowercase in every language: not a button's label.
-  const actions = [...buttons].filter((key) => !langs.every((l) => startsLowercase(texts[l]!.get(key) ?? "a")));
+  const actions = [...buttons].filter((key) => !languages.every((l) => startsSmall(texts[l]!.get(key) ?? "a")));
   const isAction = new Set(actions);
-  for (const lang of langs) {
-    for (const [key, text] of texts[lang]!) {
-      if (/(?<![./])\.{3}(?![./])/.test(text)) out.push({ rule: "dots", lang, key, text, why: "three dots instead of «…»" });
+  for (const language of languages) {
+    for (const [key, text] of texts[language]!) {
+      if (/(?<![./])\.{3}(?![./])/.test(text)) out.push({ rule: "dots", language, key, text, why: "three dots instead of «…»" });
       if (!isAction.has(key)) continue;
-      for (const [rule, why] of labelRules(text, lang, maxWords)) out.push({ rule, lang, key, text, why });
+      for (const [rule, why] of labelRules(text, language, maxWords)) out.push({ rule, language, key, text, why });
     }
   }
-  for (const lang of langs) for (const other of langs.filter((l) => l !== lang)) {
+  for (const language of languages) for (const other of languages.filter((l) => l !== language)) {
     // What the other language says as one text, grouped by the words this one uses for it.
     const groups = new Map<string, Map<string, string[]>>();
     for (const key of actions) {
-      const here = texts[lang]!.get(key);
+      const here = texts[language]!.get(key);
       const there = texts[other]!.get(key);
       if (!here || !there) continue;
       const same = there.toLowerCase().trim();
       const group = groups.get(same) ?? new Map<string, string[]>();
-      groups.set(same, group.set(stem(here, lang), [...(group.get(stem(here, lang)) ?? []), key]));
+      groups.set(same, group.set(stem(here, language), [...(group.get(stem(here, language)) ?? []), key]));
     }
     for (const [there, words] of groups) {
       // The most used word is the one kept.
       const [kept, ...rest] = [...words.values()].sort((a, b) => b.length - a.length);
       for (const key of rest.flat()) {
-        out.push({ rule: "synonym", lang, key, text: texts[lang]!.get(key)!, why: `always «${there}» in ${other}, elsewhere «${texts[lang]!.get(kept![0]!)}» here` });
+        out.push({ rule: "synonym", language, key, text: texts[language]!.get(key)!, why: `always «${there}» in ${other}, elsewhere «${texts[language]!.get(kept![0]!)}» here` });
       }
     }
   }

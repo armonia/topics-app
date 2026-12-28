@@ -37,7 +37,7 @@ describe("the standard of the words", () => {
   const judge = (it: string, en: string, more = "") => judgeWords(
     { it: parseCatalogue(`export default { 'x': '${it}'${more} };`), en: parseCatalogue(`export default { 'x': '${en}' };`) },
     new Set(["x"]), 2,
-  ).map((f) => `${f.rule} ${f.lang}`);
+  ).map((f) => `${f.rule} ${f.language}`);
 
   test("a button of three words, three dots and all caps are findings", () => {
     expect(judge("Elimina il branch ora", "Delete")).toEqual(["length it"]);

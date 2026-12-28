@@ -51,9 +51,9 @@ export function measure(root: string) {
   const config = (JSON.parse(readFileSync(file, "utf-8")) as { words?: WordsConfig }).words;
   if (!config?.catalogues) blind("`words.catalogues` is not declared");
   const texts: Record<string, Catalogue> = {};
-  for (const [lang, patterns] of Object.entries(config.catalogues)) {
-    texts[lang] = new Map(patterns.flatMap((p) => matching(root, p)).flatMap((f) => [...parseCatalogue(readFileSync(f, "utf-8"))]));
-    if (!texts[lang].size) blind(`no text read for «${lang}»`);
+  for (const [language, patterns] of Object.entries(config.catalogues)) {
+    texts[language] = new Map(patterns.flatMap((p) => matching(root, p)).flatMap((f) => [...parseCatalogue(readFileSync(f, "utf-8"))]));
+    if (!texts[language].size) blind(`no text read for «${language}»`);
   }
   const buttons = new Set(config.uiRoots.flatMap((r) => views(join(root, r)))
     .flatMap((f) => [...buttonKeys(readFileSync(f, "utf-8"), config.buttons, config.calls)]));
@@ -65,6 +65,6 @@ if (import.meta.main) {
   const { texts, buttons, findings } = measure(resolve(process.argv[2] ?? join(import.meta.dir, "..")));
   const sizes = Object.entries(texts).map(([l, c]) => `${c.size} ${l} texts`).join(", ");
   console.log(`check-words: ${sizes}, ${buttons.size} on buttons, ${findings.length} breaking the standard`);
-  for (const f of findings) console.error(`  ${f.rule}  ${f.lang}  ${f.key}: «${f.text}», ${f.why}`);
+  for (const f of findings) console.error(`  ${f.rule}  ${f.language}  ${f.key}: «${f.text}», ${f.why}`);
   if (findings.length) process.exit(1);
 }
