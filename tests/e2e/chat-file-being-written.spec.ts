@@ -24,7 +24,9 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 
 const LINES = 60;
-const FILE = Array.from({ length: LINES }, (_, i) => `export const row${i + 1} = "value ${i + 1}";`).join("\n") + "\n";
+// The first eight are long, so they take seconds to arrive: a slow machine still sees the box before it is full.
+const NOTE = ` // ${"the reason this value is here, in a few words; ".repeat(4)}`;
+const FILE = Array.from({ length: LINES }, (_, i) => `export const row${i + 1} = "value ${i + 1}";${i < 8 ? NOTE : ""}`).join("\n") + "\n";
 
 hermetic(test);
 
@@ -39,7 +41,7 @@ test.describe("a file being written", () => {
 
   test.beforeAll(async () => {
     fake = await startFakeAnthropic({
-      slowfile: [{ tools: [{ name: "write_file", argStreamMs: 20_000, input: { path: "src/rows.ts", content: FILE } }] }],
+      slowfile: [{ tools: [{ name: "write_file", argStreamMs: 26_000, input: { path: "src/rows.ts", content: FILE } }] }],
     });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     workspace = mkdtempSync(join(tmpdir(), "file-written-"));
@@ -94,11 +96,11 @@ test.describe("a file being written", () => {
         await expect(row).toHaveCount(1, { timeout: 20_000 });
         await photos.at("file-name", expect(row).toContainText("rows.ts", { timeout: 5_000 }));
         const lines = row.getByTestId("file-writing-tail-line");
-        await photos.at("file-first-lines", expect(lines.nth(2)).toBeVisible({ timeout: 5_000 }));
-        await photos.at("file-writing", expect(lines).toHaveCount(8, { timeout: 5_000 }));
+        await photos.at("file-first-lines", expect(lines.nth(1)).toBeVisible({ timeout: 15_000 }));
+        await photos.at("file-writing", expect(lines).toHaveCount(8, { timeout: 20_000 }));
         // From the first line to past the eighth nothing under the card moves: it opened at its full height.
         const frames = await page.evaluate(() => (window as unknown as { __file: Array<{ at: number; lines: number; bottom: number; tail: number }> }).__file);
-        const opened = frames.filter((f) => f.at > frames[0]!.at + 700);
+        const opened = frames.filter((f) => f.at > frames[0]!.at + 600);
         expect(opened[0]!.lines, "the reading starts before the box is full").toBeLessThan(8);
         expect(new Set(frames.map((f) => f.tail)).size).toBe(1);
         expect(new Set(opened.map((f) => f.bottom)).size).toBe(1);

@@ -36,7 +36,7 @@ test.describe("a call at work", () => {
   })).json();
 
   test.beforeAll(async () => {
-    // Silent for two seconds, then 10 KB a second.
+    // Silent for five seconds, then 10 KB a second.
     site = createServer((_req, res) => {
       let left = 8;
       const next = () => {
@@ -44,7 +44,7 @@ test.describe("a call at work", () => {
         res.write("word ".repeat(2_048));
         setTimeout(next, 1_000);
       };
-      setTimeout(() => { res.writeHead(200, { "content-type": "text/plain" }); next(); }, 2_500);
+      setTimeout(() => { res.writeHead(200, { "content-type": "text/plain" }); next(); }, 5_000);
     });
     await new Promise<void>((resolve) => site!.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/guide`;
@@ -77,7 +77,7 @@ test.describe("a call at work", () => {
         await chatPage.sendMessage("SCEN:slowpage go");
         const fetchRow = page.locator('[data-testid^="tool-call-row-"]').first();
         const going = fetchRow.getByTestId("call-running-status");
-        await photos.at("page-silent", expect(going).toHaveText("Non ha ancora risposto", { timeout: 2_000 }));
+        await photos.at("page-silent", expect(going).toHaveText("Non ha ancora risposto", { timeout: 4_500 }));
         await expect(fetchRow.getByTestId("tool-elapsed")).toHaveText(/^\d s$/, { timeout: 2_000 });
         await expect(going).toHaveText(/^Ricevuti \d+ KB$/, { timeout: 10_000 });
         // The address once, as the link; one clock.
