@@ -1,0 +1,177 @@
+<title>Ricorrenti in Topics</title>
+<meta name="claude:search" content="Two clickable design mockups of where recurring work lives in the Topics app. A puts recurring tasks in the board as a column; B keeps one panel for automations and recurring work. Light and dark, Italian and English, desktop and phone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: app shell (rail + work area); phone = one column with tabs. Tokens copied from client/src/index.css */
+:root{--bg:hsl(220 5.6% 96%);--surface:#fff;--chrome:hsl(220 5.6% 93%);--inset:hsl(220 4.9% 97.4%);--hover:hsl(220 4.9% 94%);--border:hsl(220 4.9% 90%);--border2:hsl(220 4.9% 88.5%);--text:hsl(220 3.5% 10.6%);--text2:hsl(220 2.8% 36.4%);--muted:hsl(220 2.8% 42.5%);--primary:#1447e6;--on:#fff;--tint:rgba(0,102,255,.09);--ok:#047857;--warn:#92400e;--warnbg:rgba(245,158,11,.14);--bad:#b91c1c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:hsl(222 5.6% 8.5%);--surface:hsl(222 4.9% 11%);--chrome:hsl(224 26% 4.5%);--inset:hsl(222 5.2% 10%);--hover:hsl(220 4.2% 17%);--border:hsl(220 3.8% 18%);--border2:hsl(220 3.5% 24%);--text:#e6e8ec;--text2:#aab0ba;--muted:#8d939b;--primary:#4d94ff;--on:#06122e;--tint:rgba(77,148,255,.15);--ok:#34d399;--warn:#fbbf24;--warnbg:rgba(245,158,11,.14);--bad:#f87171;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:hsl(222 5.6% 8.5%);--surface:hsl(222 4.9% 11%);--chrome:hsl(224 26% 4.5%);--inset:hsl(222 5.2% 10%);--hover:hsl(220 4.2% 17%);--border:hsl(220 3.8% 18%);--border2:hsl(220 3.5% 24%);--text:#e6e8ec;--text2:#aab0ba;--muted:#8d939b;--primary:#4d94ff;--on:#06122e;--tint:rgba(77,148,255,.15);--ok:#34d399;--warn:#fbbf24;--warnbg:rgba(245,158,11,.14);--bad:#f87171;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font:12px/1.4 system-ui,-apple-system,"Segoe UI",Inter,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));background:var(--chrome);border-bottom:1px solid var(--border)}
+.top .sp{flex:1}
+.seg{display:inline-flex;background:var(--hover);border-radius:6px;padding:2px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:none;border-radius:4px;padding:4px 10px;min-height:28px;color:var(--text2)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600}
+.why{padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--border);background:var(--surface)}
+.why ol{margin:4px 0 0;padding-left:18px;color:var(--text2);max-width:80ch}
+.why summary{cursor:pointer;font-weight:600}
+.app{display:grid;grid-template-columns:184px minmax(0,1fr);min-height:max(860px,calc(100vh - 0px))}
+.rail{background:var(--chrome);border-right:1px solid var(--border);padding:10px 8px;display:flex;flex-direction:column;gap:2px}
+.rail b{font-size:13px;padding:4px 8px 10px}
+.nav{display:flex;align-items:center;gap:8px;height:34px;border:0;background:none;border-radius:8px;padding:0 8px;text-align:left;color:var(--text2)}
+.nav.on{background:var(--surface);color:var(--text);font-weight:600}
+.nav i{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums;color:var(--muted)}
+.rail small{color:var(--muted);font-size:11px;padding:14px 8px 4px}
+svg{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+main{padding:14px 16px;min-width:0;container-type:inline-size}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:600;margin:0;flex:1;line-height:1.25}
+h2{font-size:13px;margin:0;display:flex;gap:6px;align-items:center}
+h2 i{font-style:normal;font-weight:400;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border2);background:var(--surface);border-radius:6px;padding:0 10px;min-height:28px;white-space:nowrap}
+.btn.p{background:var(--primary);border-color:var(--primary);color:var(--on);font-weight:600}
+.board{display:grid;gap:10px;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
+.board.open{grid-template-columns:repeat(4,minmax(0,1fr)) 340px}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.col>h2{height:28px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;text-align:left;width:100%}
+button.card:hover{border-color:var(--border2);background:var(--inset)}
+.card.sel{border-color:var(--primary)}
+.card.off{opacity:.65}
+.t{font-weight:600;font-size:12px;overflow-wrap:anywhere}
+.m{color:var(--muted);font-size:11px;display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:4px;background:var(--hover);color:var(--text2);padding:1px 6px;font-size:11px;white-space:nowrap}
+.chip.w{background:var(--warnbg);color:var(--warn)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.q{color:var(--text2);font-size:12px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.sub{font-size:11px;color:var(--muted);margin-top:4px}
+.rows{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.row{display:grid;grid-template-columns:16px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.3fr) auto;gap:10px;align-items:center;padding:8px 12px;border:0;border-top:1px solid var(--border);background:none;width:100%;text-align:left;min-height:44px}
+.row:first-child{border-top:0}
+.row:hover{background:var(--inset)}
+.row.sel{background:var(--tint)}
+.row .m{display:block}
+.group{margin-top:16px}.group>h2{margin-bottom:6px}
+.split{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.split.open{grid-template-columns:minmax(0,1fr) 340px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}
+.facts dt{color:var(--muted)}.facts dd{margin:0}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.steps li{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;background:var(--inset)}
+.steps li.now{background:var(--warnbg)}
+.steps .n{width:18px;height:18px;border-radius:99px;border:1px solid var(--border2);display:grid;place-items:center;font-size:11px;flex:none}
+.runs{margin:0;padding:0;list-style:none}
+.runs li{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--border)}
+label{display:flex;flex-direction:column;gap:4px;color:var(--text2)}
+input,select,textarea{background:var(--inset);border:1px solid var(--border2);border-radius:6px;min-height:30px;padding:4px 8px;width:100%}
+.coltabs,.bottom{display:none}
+.x{margin-left:auto;border:0;background:none;color:var(--muted);padding:2px 6px}
+@container (max-width:900px){.row{grid-template-columns:16px minmax(0,1fr) auto}.row .hide{display:none}}
+@media (max-width:1100px){.board.open{grid-template-columns:repeat(2,minmax(0,1fr))}.split.open{grid-template-columns:minmax(0,1fr)}.split.open .panel{order:-1}.board.open .panel{grid-column:1/-1;order:-1}.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:2200px){.app{min-height:1200px}body{font-size:13px}}
+@media (max-width:700px){
+.app{grid-template-columns:minmax(0,1fr);min-height:740px;align-content:start}
+.rail{display:none}
+main{padding:12px 16px 72px}
+.board,.board.open{grid-template-columns:minmax(0,1fr)}
+.board .col{display:none}.board .col.cur{display:flex}
+.board .col>h2{display:none}
+.coltabs{display:flex;gap:4px;margin:0 0 10px;flex-wrap:wrap}
+.coltabs button{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:0 8px;min-height:34px;color:var(--text2);white-space:nowrap}
+.coltabs button[aria-pressed="true"]{border-color:var(--primary);color:var(--text);font-weight:600}
+.btn{min-height:44px}
+.row{grid-template-columns:16px minmax(0,1fr);min-height:52px}
+.row>.chip,.row>.end{grid-column:2;justify-self:start}
+.seg button{min-height:34px}
+}
+</style>
+<div class="top" id="top"></div>
+<div class="why" id="why"></div>
+<div id="app"></div>
+<script>
+const S={p:'a',lang:'it',open:null,form:false,col:'ric',done:{},off:{}};
+const L=(it,en)=>S.lang==='it'?it:en;
+const I={clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',bot:'<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 13v1M15 13v1"/>',script:'<path d="m5 8 4 4-4 4M12 17h7"/>',flow:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.500h7.500V14"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',board:'<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/>',users:'<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.500 3 5.500"/>',pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',plus:'<path d="M12 5v14M5 12h14"/>',chat:'<path d="M4 5h16v11H9l-5 4z"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const R=()=>[
+{id:'mail',k:'bot',n:L('Smista la posta dei clienti','Sort client mail'),when:L('Ogni giorno 08:30','Daily 08:30'),next:L('domani 08:30','tomorrow 08:30'),proj:L('Studio Rossi','Studio Rossi'),last:L('oggi 08:34, riuscito','today 08:34, ok'),st:'ok'},
+{id:'dep',k:'bot',n:L('Controlla le librerie da aggiornare','Check libraries to update'),when:L('Ogni lunedì 09:00','Mondays 09:00'),next:L('lun 4 gen 09:00','Mon 4 Jan 09:00'),proj:'Topics',last:L('oggi 09:06, serve te','today 09:06, needs you'),st:'you'},
+{id:'rel',k:'flow',n:L('Rilascio della settimana','Weekly release'),when:L('Ogni venerdì 16:00','Fridays 16:00'),next:L('ven 1 gen 16:00','Fri 1 Jan 16:00'),proj:'Topics',last:L('fermo al passo 3, serve il tuo ok','stopped at step 3, needs your ok'),st:'you'},
+{id:'bak',k:'script',n:L('Copia di sicurezza del database','Database backup'),when:L('Ogni notte 03:00','Nightly 03:00'),next:L('stanotte 03:00','tonight 03:00'),proj:'Topics',last:L('oggi 03:01, riuscito','today 03:01, ok'),st:'ok'},
+{id:'rep',k:'bot',n:L('Riepilogo consumi del mese','Monthly usage summary'),when:L('Il primo del mese 10:00','1st of month 10:00'),next:L('ven 1 gen 10:00','Fri 1 Jan 10:00'),proj:L('Senza progetto','No project'),last:L('1 dic, riuscito','1 Dec, ok'),st:'ok'},
+{id:'tmp',k:'script',n:L('Pulisci le copie di lavoro vecchie','Clean old work copies'),when:L('Ogni 6 ore','Every 6 hours'),next:L('oggi 18:00','today 18:00'),proj:'Topics',last:L('oggi 12:00, riuscito','today 12:00, ok'),st:'ok'}];
+const X=()=>[
+{id:'gh',k:'lock',n:L('Test lenti della notte','Nightly slow tests'),sys:'GitHub',when:L('Ogni notte 02:00','Nightly 02:00'),last:L('oggi 02:41, riuscito','today 02:41, ok'),st:'ok'},
+{id:'mac',k:'lock',n:L('Sincronizza le foto','Sync photos'),sys:'Mac',when:L('Ogni ora','Hourly'),last:L('oggi 14:00, riuscito','today 14:00, ok'),st:'ok'},
+{id:'pc',k:'lock',n:L('Indicizza l’archivio video','Index the video archive'),sys:'PC',when:L('Ogni notte 01:00','Nightly 01:00'),last:L('il PC dorme da ieri','PC asleep since yesterday'),st:'off'}];
+const isOff=r=>!!S.off[r.id];
+const kind=k=>({bot:L('Agente','Agent'),script:'Script',flow:'Workflow'}[k]);
+const waits=()=>['dep','rel'].filter(i=>!S.done[i]);
+const stText=r=>isOff(r)?L('Spenta','Off'):S.done[r.id]?L('oggi, chiusa con il tuo ok','today, closed with your ok'):r.last;
+const stCls=r=>isOff(r)?'':(r.st==='you'&&!S.done[r.id])?'warn':r.st==='ok'?'ok':'';
+function ruleCard(r){return `<button class="card ${S.open===r.id?'sel':''} ${isOff(r)?'off':''}" data-open="${r.id}"><span class="t">${r.n}</span><span class="m"><span class="chip">${ic(r.k)}${kind(r.k)}</span><span>${r.when}</span></span><span class="m"><span class="${stCls(r)}">${stText(r)}</span></span><span class="m">${isOff(r)?L('non parte','will not run'):L('Prossimo','Next')+': '+r.next}</span></button>`}
+function ask(id){
+ if(id==='dep')return `<article class="card"><span class="t">${L('Librerie da aggiornare: giro di lunedì','Libraries to update: Monday run')}</span><span class="q">${L('Due salti di versione grande. Li aggiorno adesso?','Two major version jumps. Update them now?')}</span><div class="acts"><button class="btn p" data-ok="dep">${L('Aggiorna','Update')}</button><button class="btn" data-ok="dep">${L('Non ora','Not now')}</button></div><span class="m"><span class="chip">${ic('clock')}${L('Ricorrente','Recurring')}</span><span>09:06</span></span></article>`;
+ return `<article class="card"><span class="t">${L('Rilascio della settimana: passo 3 di 4','Weekly release: step 3 of 4')}</span><span class="q">${L('Build e prove passate. Pubblico la versione 2.6?','Build and tests passed. Publish version 2.6?')}</span><div class="acts"><button class="btn p" data-ok="rel">${L('Pubblica','Publish')}</button><button class="btn" data-open="rel">${L('Vedi i passi','See steps')}</button></div><span class="m"><span class="chip">${ic('flow')}Workflow</span><span>${L('da ieri 16:12','since yesterday 16:12')}</span></span></article>`}
+const plain=(t,p,x)=>`<article class="card"><span class="t">${t}</span><span class="m"><span class="chip">${p}</span><span>${x}</span></span></article>`;
+function detail(){
+ const r=R().find(r=>r.id===S.open),e=X().find(r=>r.id===S.open);
+ if(S.form)return `<aside class="panel"><h2>${S.p==='a'?L('Nuova ricorrente','New recurring task'):L('Nuova automazione','New automation')}<button class="x" data-close>${L('Chiudi','Close')}</button></h2>
+ <label for="f1">${L('Cosa deve succedere','What should happen')}<input id="f1" value="${L('Manda il preventivo di rinnovo a chi scade','Send renewal quotes to whoever expires')}"></label>
+ <label for="f2">${L('Quando','When')}<select id="f2"><option>${L('Ogni lunedì alle 09:00','Mondays at 09:00')}</option><option>${L('Ogni giorno','Daily')}</option><option>${L('Una volta','Once')}</option></select></label>
+ <label for="f3">${L('Chi lo fa','Who does it')}<select id="f3"><option>${L('Un agente','An agent')}</option><option>Script</option><option>${L('Un workflow (lavoro a passi)','A workflow (work in steps)')}</option></select></label>
+ <label for="f4">${L('Se va bene','When it goes well')}<select id="f4"><option>${L('Chiudi da sola','Close by itself')}</option><option>${L('Fammela sempre vedere','Always show it to me')}</option></select></label>
+ <span class="m">${L('Prossimi giri: 4, 11 e 18 gennaio.','Next runs: 4, 11 and 18 January.')}</span><div class="acts"><button class="btn p" data-close>${L('Crea','Create')}</button></div></aside>`;
+ if(e)return `<aside class="panel"><h2>${e.n}<button class="x" data-close>${L('Chiudi','Close')}</button></h2><dl class="facts"><dt>${L('Dove gira','Runs on')}</dt><dd>${e.sys}</dd><dt>${L('Quando','When')}</dt><dd>${e.when}</dd><dt>${L('Ultimo giro','Last run')}</dt><dd>${e.last}</dd></dl><span class="m">${L('Sola lettura: si cambia dal suo file.','Read only: change it in its own file.')}</span></aside>`;
+ if(!r)return '';
+ const steps=r.k==='flow'?`<ol class="steps">${[[L('Prepara le note','Write the notes'),L('fatto','done')],[L('Build e prove','Build and test'),L('fatto','done')],[L('Pubblica','Publish'),S.done.rel?L('fatto','done'):L('serve il tuo ok','needs your ok')],[L('Avvisa i clienti','Tell clients'),S.done.rel?L('in corso','running'):L('dopo','later')]].map((s,i)=>`<li class="${i===2&&!S.done.rel?'now':''}"><span class="n">${i+1}</span><span>${s[0]}</span><span class="m" style="margin-left:auto">${s[1]}</span></li>`).join('')}</ol>${S.done.rel?'':`<div class="acts"><button class="btn p" data-ok="rel">${L('Pubblica','Publish')}</button></div>`}`:'';
+ return `<aside class="panel"><h2>${r.n}<button class="x" data-close>${L('Chiudi','Close')}</button></h2><dl class="facts"><dt>${L('Quando','When')}</dt><dd>${r.when}</dd><dt>${L('Chi','Who')}</dt><dd>${kind(r.k)}</dd><dt>${L('Progetto','Project')}</dt><dd>${r.proj}</dd><dt>${L('Prossimo','Next')}</dt><dd>${isOff(r)?L('spenta','off'):r.next}</dd></dl>${steps}<div class="acts"><button class="btn" data-run>${L('Esegui ora','Run now')}</button><button class="btn" data-new>${L('Modifica','Edit')}</button><button class="btn" data-toggle="${r.id}">${isOff(r)?L('Accendi','Turn on'):L('Spegni','Turn off')}</button></div><ul class="runs"><li><span>${L('Ultimo','Latest')}</span><span class="${stCls(r)}">${stText(r)}</span></li><li><span>${L('Il giro prima','The one before')}</span><span class="ok">${L('riuscito','ok')}</span></li><li><span>${L('Due giri fa','Two runs ago')}</span><span class="ok">${L('riuscito','ok')}</span></li></ul></aside>`}
+function viewA(){
+ const w=waits(),open=S.form||S.open;
+ const extern=`<span class="sub">${L('Fuori da Topics, sola lettura','Outside Topics, read only')}</span><div class="rows">${X().map(e=>`<button class="row" style="grid-template-columns:16px minmax(0,1fr)" data-open="${e.id}">${ic('lock')}<span><span class="t">${e.n}</span><span class="m">${e.sys}, ${e.last}</span></span></button>`).join('')}</div>`;
+ const cols=[['ric',L('Ricorrenti','Recurring'),R().length,R().map(ruleCard).join('')+extern],
+ ['todo','Todo',2,plain(L('Esporta le fatture in PDF','Export invoices to PDF'),'Studio Rossi',L('in coda','queued'))+plain(L('Traduci la pagina prezzi','Translate the pricing page'),'Topics',L('in coda','queued'))],
+ ['prog','In Progress',2,plain(L('Smista la posta: giro delle 08:30','Sort mail: 08:30 run'),`${ic('clock')}${L('Ricorrente','Recurring')}`,L('sta lavorando, 3 min','working, 3 min'))+plain(L('Sistema il login da telefono','Fix login on phones'),'Topics',L('sta lavorando, 18 min','working, 18 min'))],
+ ['rev','Review',w.length+1,w.map(ask).join('')+plain(L('Nuovo modulo contatti','New contact form'),'Studio Rossi',L('da guardare','to review'))],
+ ['done','Done',3+2-w.length,plain(L('Copia del database: giro delle 03:00','Database backup: 03:00 run'),`${ic('clock')}${L('Ricorrente','Recurring')}`,`<span class="ok">${L('chiusa da sola','closed by itself')}</span>`)+plain(L('Pulizia copie: giro delle 12:00','Cleanup: 12:00 run'),`${ic('clock')}${L('Ricorrente','Recurring')}`,`<span class="ok">${L('chiusa da sola','closed by itself')}</span>`)+plain(L('Icone nuove nella barra','New toolbar icons'),'Topics',L('ieri','yesterday'))]];
+ const vis=open?cols.filter(c=>c[0]!=='done'&&c[0]!=='todo').concat([cols[1],cols[4]]):cols;
+ return `<div class="head"><h1>Board</h1><button class="btn p" data-new>${ic('plus')}${L('Nuova ricorrente','New recurring')}</button></div>
+ <div class="coltabs">${cols.map(c=>`<button aria-pressed="${S.col===c[0]}" data-col="${c[0]}">${c[1]} ${c[2]}</button>`).join('')}</div>
+ <div class="board ${open?'open':''}">${(open?[cols[0],cols[1],cols[2],cols[3]]:cols).map(c=>`<section class="col ${S.col===c[0]?'cur':''}"><h2>${c[0]==='ric'?ic('clock'):''}${c[1]}<i>${c[2]}</i></h2>${c[3]}</section>`).join('')}${detail()}</div>`}
+function viewB(){
+ const all=R(),look=all.filter(r=>waits().includes(r.id)),off=X().filter(e=>e.st==='off');
+ const row=r=>`<button class="row ${S.open===r.id?'sel':''}" data-open="${r.id}">${ic(r.k)}<span><span class="t">${r.n}</span><span class="m">${r.proj||r.sys}, ${r.when.toLowerCase()}</span></span><span class="hide m">${r.next?L('Prossimo','Next')+': '+r.next:L('Sola lettura','Read only')}</span><span class="hide ${stCls(r)}">${stText(r)}</span>${waits().includes(r.id)?`<span class="chip w">${L('Serve te','Needs you')}</span>`:`<span class="chip">${r.sys||kind(r.k)}</span>`}</button>`;
+ const g=(t,l)=>l.length?`<section class="group"><h2>${t}<i>${l.length}</i></h2><div class="rows">${l.map(row).join('')}</div></section>`:'';
+ return `<div class="head"><h1>${L('Automazioni','Automations')}</h1><button class="btn p" data-new>${ic('plus')}${L('Nuova automazione','New automation')}</button></div>
+ <div class="split ${S.form||S.open?'open':''}"><div>${g(L('Da guardare','Needs a look'),look)}${g(L('Prossime','Coming up'),all.filter(r=>!look.includes(r)&&!isOff(r)).concat(X().filter(e=>e.st!=='off')))}${g(L('Spente o ferme','Off or asleep'),all.filter(r=>!look.includes(r)&&isOff(r)).concat(off))}</div>${detail()}</div>`}
+const WHY={a:()=>[L('Cambia: le ricorrenti sono una colonna della board e ogni giro è una card.','Changes: recurring tasks are a board column and every run is a card.'),L('Se va bene si chiude da sola; se serve te va in Review.','If it goes well it closes itself; if it needs you it goes to Review.'),L('Si toglie: il pannello Automazioni, le «Card a calendario» e la conversione in card.','Removed: the Automations panel, scheduled cards and the convert-to-card step.'),L('Workflow (lavoro a passi): può fare il lavoro al posto di un agente; il tuo ok è sulla card.','Workflow (work in steps): can do the job instead of an agent; your ok is on the card.'),L('Prezzo: una colonna in più; GitHub, Mac e PC restano in sola lettura sotto la colonna.','Cost: one more column; GitHub, Mac and PC stay read only under the column.')],
+ b:()=>[L('Cambia: un elenco solo di ciò che parte da sé: da guardare, prossime, spente.','Changes: one list of everything that starts by itself: needs a look, coming up, off.'),L('Un solo «Nuova automazione»: quando, e agente, script o workflow.','One New automation button: when, and agent, script or workflow.'),L('Si toglie: le «Card a calendario» e la conversione in card.','Removed: scheduled cards and the convert-to-card step.'),L('Workflow: uno dei tipi, coi passi e il tuo ok nel dettaglio.','Workflow: one of the types, with its steps and your ok in the detail.'),L('Prezzo: restano due posti, pannello e board, e ciò che aspetta te va cercato anche qui.','Cost: two places remain, panel and board, and you have to check here too for what waits on you.')]};
+function render(){
+ document.documentElement.lang=S.lang;
+ const sg=(k,o)=>`<div class="seg" role="group">${o.map(([v,t])=>`<button aria-pressed="${S[k]===v}" data-set="${k}:${v}">${t}</button>`).join('')}</div>`;
+ const th=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+ top_.innerHTML=sg('p',[['a',L('A · nella board (consigliata)','A · in the board (recommended)')],['b',L('B · pannello unico','B · one panel')]])+`<span class="sp"></span>`+sg('lang',[['it','IT'],['en','EN']])+`<button class="btn" data-theme-t>${th==='dark'?L('Chiaro','Light'):L('Scuro','Dark')}</button>`;
+ why_.innerHTML=`<details open><summary>${L('Cosa cambia con ','What changes with ')}${S.p.toUpperCase()}</summary><ol>${WHY[S.p]().map(t=>`<li>${t}</li>`).join('')}</ol></details>`;
+ const nav=(i,t,on,n)=>`<span class="nav ${on?'on':''}">${ic(i)}${t}${n?`<i>${n}</i>`:''}</span>`;
+ app_.innerHTML=`<div class="app"><nav class="rail"><b>Topics</b>${nav('board','Board',S.p==='a',waits().length+1)}${S.p==='b'?nav('clock',L('Automazioni','Automations'),true,waits().length):''}${nav('users',L('Agenti','Agents'))}${nav('pulse',L('Sistema','System'))}<small>${L('Progetti','Projects')}</small>${nav('chat','Studio Rossi')}${nav('chat','Topics app')}</nav><main>${S.p==='a'?viewA():viewB()}</main></div>`;
+}
+const top_=document.getElementById('top'),why_=document.getElementById('why'),app_=document.getElementById('app');
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.set){const[k,v]=d.set.split(':');S[k]=v;if(k==='p'){S.open=null;S.form=false}}
+ else if(d.open){S.open=d.open;S.form=false;scrollTo(0,0)}
+ else if('new'in d){S.form=true;S.open=null}
+ else if('close'in d){S.open=null;S.form=false}
+ else if(d.ok)S.done[d.ok]=true;
+ else if(d.toggle)S.off[d.toggle]=!S.off[d.toggle];
+ else if(d.col){S.col=d.col;S.open=null;S.form=false}
+ else if('run'in d){b.textContent=L('Partito','Started');return}
+ else if('themeT'in d){const h=document.documentElement,c=h.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');h.dataset.theme=c==='dark'?'light':'dark'}
+ else return;render()});
+render();
+</script>
