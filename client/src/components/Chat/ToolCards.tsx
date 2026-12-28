@@ -44,19 +44,22 @@ import { friendlyModelLabel } from '../../lib/modelLabel';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
-export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult }: {
+export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult, preview }: {
   command: string; cwd?: string; output?: string; exitCode?: number | null; isError?: boolean;
   /** `run_in_background`: il risultato è l'id della shell, non il suo output. */
   background?: boolean; sessionKey?: string;
   /** The partial output of the command still running (`runningShellOutput`): its tail stands in for `output` until the final one. */
   liveResult?: string;
+  /** Opened by itself: the end of the command keeps the tail it was showing, instead of the whole output for the second and a half before the body closes. */
+  preview?: boolean;
 }) {
   const tr = useT();
   // L'id sta solo dentro il testo del risultato («Command running in background
   // with ID: bash_1»): il `detail` porta il comando, non l'id.
   const liveShellId = background && !isError ? parseShellIdFromStartResult(output) : undefined;
   const live = useBackgroundShell(liveShellId, sessionKey);
-  const running = liveResult ? liveShellTail(liveResult) : null;
+  const tail = liveResult || (preview && !background ? output : '');
+  const running = tail ? liveShellTail(tail) : null;
   return (
     <div className="space-y-1">
       <HighlightedPre
@@ -703,19 +706,21 @@ export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
   );
 }
 
-function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, summaryCut }: {
+function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, preview, summaryCut }: {
   detail: ToolCallDetail; isError?: boolean; error?: string; isRunning?: boolean;
   /** Serve alle sole card delle shell in background: è la metà della chiave
    *  con cui la shell sta nel registro dei processi. */
   sessionKey?: string;
   /** A running shell's partial output (CHAT-TOOL-08); every other card ignores it. */
   liveResult?: string;
+  /** The body opened by itself and will close by itself (CHAT-TOOL-03): a shell keeps showing its tail. */
+  preview?: boolean;
   /** The row's one-line summary is really clipped on screen (measured in ToolCallRow). */
   summaryCut?: boolean;
 }) {
   switch (detail.type) {
     case 'shell':
-      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} />;
+      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} preview={preview} />;
     case 'read':
       return <ReadCard filePath={detail.filePath} content={detail.content} offset={detail.offset} limit={detail.limit} />;
     case 'edit':

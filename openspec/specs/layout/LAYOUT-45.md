@@ -53,3 +53,12 @@ inchiostro del nome, in chiaro e in scuro.
 - **GIVEN** una chat con un figlio, tutti e due in attesa dell'utente
 - **WHEN** la riga del genitore prende il fondo dell'attesa
 - **THEN** la sua freccia ha il colore del nome, non quello del fondo
+
+Al passaggio del mouse i comandi di una riga NON SHALL coprire i suoi conteggi a pastiglia. Una riga di chat
+con un turno aperto ha due comandi (ferma e chiudi): la sua fine SHALL tenere il loro posto per tutto il
+turno, non solo al passaggio, così un conteggio non si sposta sotto il puntatore che va a premerlo.
+
+#### Scenario: ferma e chiudi accanto al conto dei sottoagenti
+- **GIVEN** una chat con un turno aperto e un sottoagente
+- **WHEN** il mouse passa sulla sua riga
+- **THEN** il quadrato di ferma e il cerchio di chiusura non toccano il conto

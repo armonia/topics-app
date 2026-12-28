@@ -252,6 +252,20 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
   }, [topic.sessionKey, topic.id, topic.provider, topic.model, onUpdateTopic]);
 
   const isDraftTopic = isDraftTopicId(topic.id);
+  // An empty draft already on screen, reused for a chat asked from the new-tab
+  // field with a model of its own: read again what was written for it.
+  useEffect(() => {
+    if (!isDraftTopicId(topic.id)) return;
+    const onPicks = (e: Event) => {
+      if ((e as CustomEvent<{ topicId?: string }>).detail?.topicId !== topic.id) return;
+      const store = safeStore();
+      setProviderOverride(seedProviderOverride({ topicId: topic.id, store }));
+      setProviderOnly(seedProviderOnly({ topicId: topic.id, store }));
+      setEffort(seedEffort({ topicId: topic.id, store }));
+    };
+    window.addEventListener('topics:draft-picks', onPicks);
+    return () => window.removeEventListener('topics:draft-picks', onPicks);
+  }, [topic.id]);
   const handleProviderOverrideChange = useCallback((next: { provider: string; model: string } | null) => {
     setProviderOverride(next);
     setProviderOnly(null);

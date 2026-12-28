@@ -45,10 +45,11 @@ const MIN_TARGET = 44;
 type Door = "search" | "waiting";
 const DOORS: Door[] = ["search", "waiting"];
 
-/** Waiting must be measured FULL: an empty queue has no rows and no chips,
- *  and a 32px chip would pass unseen. The fake hub fills it with items of
- *  several kinds (waits, broken services, quotas, machines), the scene with chats. */
-const MIN_WAITING_ROWS = 5;
+/** Waiting must be measured FULL: an empty queue has no rows and no commands,
+ *  and a 32px one would pass unseen. The fake hub fills it with items of
+ *  several kinds (waits, broken services, quotas, machines), the scene with chats.
+ *  Four rows are on top; the rest is folded in groups of one line (NOTIF-ONE-02). */
+const MIN_WAITING_ROWS = 4;
 
 let topicId: string | null = null;
 let hub: FakeHub | null = null;
@@ -102,9 +103,9 @@ async function openDoor(page: Page, door: Door): Promise<string> {
   }
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-inbox")));
   const panel = page.locator('[data-testid="inbox-panel"]');
-  // Loaded, not the skeleton: rows and chips on screen.
+  // Loaded, not the skeleton: rows and their commands on screen.
   await expect.poll(() => panel.locator('[data-testid="bell-row"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
-  await expect(panel.locator('[data-testid="bell-chip"]').first()).toBeVisible();
+  await expect(panel.locator('[data-testid="bell-row"] button').first()).toBeVisible();
   return '[data-testid="inbox-panel"]';
 }
 
@@ -124,13 +125,17 @@ async function measure(page: Page, selector: string) {
     const grab = el.querySelector("[data-sheet-grabber]")?.getBoundingClientRect();
     const head = el.querySelector("[data-door-sheet-header]")?.getBoundingClientRect();
     const small: string[] = [];
-    for (const t of el.querySelectorAll<HTMLElement>('button, a[href], [role="tab"], input, [role="menuitem"], [data-testid="bell-chip"]')) {
+    for (const t of el.querySelectorAll<HTMLElement>('button, a[href], [role="tab"], input, [role="menuitem"]')) {
       const b = t.getBoundingClientRect();
       if (b.width === 0 || b.height === 0) continue;
       // Only what is on screen inside the sheet: a row scrolled away is not a target now.
       if (b.bottom <= r.top || b.top >= r.bottom) continue;
-      if (Math.round(b.height) < 44 || Math.round(b.width) < 44) {
-        small.push(`${t.dataset.testid ?? t.getAttribute("aria-label") ?? (t.textContent || "").trim().slice(0, 24)} ${Math.round(b.width)}x${Math.round(b.height)}`);
+      // What answers the finger can be larger than what is drawn (`.tap-expand`).
+      const area = getComputedStyle(t, "::after");
+      const grown = area.content !== "none" && area.position === "absolute";
+      const [w, h] = [Math.max(b.width, grown ? px(area.width) : 0), Math.max(b.height, grown ? px(area.height) : 0)].map(Math.round);
+      if (h < 44 || w < 44) {
+        small.push(`${t.dataset.testid ?? t.getAttribute("aria-label") ?? (t.textContent || "").trim().slice(0, 24)} ${w}x${h}`);
       }
     }
     return {
@@ -142,7 +147,7 @@ async function measure(page: Page, selector: string) {
       header: head ? { h: Math.round(head.height), top: Math.round(head.top - r.top) } : null,
       small,
       rows: el.querySelectorAll('[data-testid="bell-row"]').length,
-      chips: el.querySelectorAll('[data-testid="bell-chip"]').length,
+      commands: el.querySelectorAll('[data-testid="bell-row"] button').length,
     };
   }, selector);
 }
@@ -185,9 +190,9 @@ for (const size of SIZES) {
     // Concentric with the glass; square glass falls back to the top radius.
     expect(s.radii[2]).toBe(Math.max(12, size.displayRadius - INSET));
     expect(s.radii[3]).toBe(s.radii[2]);
-    // The full queue was measured: its rows and chips are among the targets checked.
+    // The full queue was measured: its rows and commands are among the targets checked.
     expect(seen.waiting.rows, "waiting rows measured").toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
-    expect(seen.waiting.chips, "waiting chips measured").toBeGreaterThan(0);
+    expect(seen.waiting.commands, "waiting commands measured").toBeGreaterThan(0);
     expect(s.header?.h).toBeGreaterThanOrEqual(MIN_TARGET);
     for (const door of DOORS) {
       expect(seen[door].small, `${door}: targets under ${MIN_TARGET}px`).toEqual([]);

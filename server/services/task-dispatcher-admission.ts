@@ -6,7 +6,7 @@
  * reads. One verdict function per question so the tick, the resume path and the
  * UI cannot disagree.
  */
-import { activeFrozenCount } from "./budget-governor";
+import { activeFrozenCheckCount } from "./budget-governor";
 import { type Task } from "./tasks";
 import { ADMISSION_SPACING_MS, admissionVerdict, budgetShare, capMode, estimatedAgentCost, machineBudget, reservedCost, type AdmissionVerdict, type DispatchAdmission, type GlobalDispatchCap, type MachineBudgetSample } from "../../shared/board";
 import { NATIVE_CHILD_FLOOR_GB, NATIVE_CHILD_PRICE_GB, effectiveDispatchCap, type ResourceFloorKind, type ResourceFloorVerdict } from "./dispatch-capacity";
@@ -315,7 +315,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     try { gcap = deps.svc.getGlobalCap(); } catch { return { needed: false, allowed: true }; }
     if (capMode(gcap) !== "resources") return { needed: false, allowed: true };
     // Frozen checks restart before any new card: the no-check exemption does not skip that line.
-    if (activeFrozenCount() > 0) return { needed: false, allowed: false };
+    if (activeFrozenCheckCount() > 0) return { needed: false, allowed: false };
     const sample = deps.budgetSample?.() ?? null;
     const normal = budgetVerdict(gcap, undefined, sample);
     const candidate = budgetVerdict(gcap, reservationGB, sample);
@@ -333,7 +333,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   function admissionPreview(projectId?: string | null): DispatchAdmission | null {
     return buildDispatchAdmissionPreview({
       drainBlock: ctx.runs.drainBlock,
-      frozenCount: activeFrozenCount,
+      frozenCount: activeFrozenCheckCount,
       floorVerdict: () => floorVerdict(true, projectId),
       globalCap: () => deps.svc.getGlobalCap(),
       projectPaused: () => !!projectId && deps.svc.projectPaused(projectId),
@@ -358,7 +358,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     let needGB: number | undefined;
     const floorGB = cli ? undefined : NATIVE_CHILD_FLOOR_GB;
     const preview = buildDispatchAdmissionPreview({
-      frozenCount: activeFrozenCount,
+      frozenCount: activeFrozenCheckCount,
       drainBlock: ctx.runs.drainBlock,
       floorVerdict: () => {
         const ask = (childrenHere: boolean) => {
@@ -406,7 +406,7 @@ export function createAdmission(ctx: DispatcherCtx) {
       const gcap = deps.svc.getGlobalCap();
       if (capMode(gcap) !== "resources") return true;
       // Frozen checks restart before any new card, a light one included.
-      if (activeFrozenCount() > 0) return false;
+      if (activeFrozenCheckCount() > 0) return false;
       return budgetVerdict(gcap, undefined, undefined, projectId)?.verdict.admit ?? true;
     } catch { return false; }
   }
@@ -420,7 +420,7 @@ export function createAdmission(ctx: DispatcherCtx) {
       const { verdict, sample, share, mem } = computed;
       shared.budgetGate = verdict.state;
       // Frozen checks come back first: the room the freeze made is theirs, not a new agent's.
-      const frozenHold = verdict.admit && activeFrozenCount() > 0;
+      const frozenHold = verdict.admit && activeFrozenCheckCount() > 0;
       if (verdict.firstAgentExempt && !frozenHold) {
         // Not a block, but not a free machine either: the log says why the
         // first one went through, once, or the next "why did that start on a

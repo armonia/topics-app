@@ -9,21 +9,28 @@ use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::slash_command_source::is_known_slash_command;
 use topics_server_shared::server::subagent_store;
 use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
 use topics_server_chat_api::api::{next_of, TurnMessage};
+use topics_server_chat_api::intake::TurnScope;
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
 use topics_server_chat_around::crashed_turn_notice::{self, CrashedTurnRow};
 use topics_server_chat_around::channel_recall::{ChannelRecall, RecallTarget};
 use topics_server_chat_around::control_tools;
 use topics_server_chat_around::user_row_marks;
 use topics_server_core::js::now_ms;
+use topics_server_db::auto_model;
+use topics_server_native_agent::access::{newest_claude_id, Access};
+use topics_server_native_agent::host::facts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
-use topics_server_prompt::{adapt_envelope, AdaptOptions, CeilingOutcome, ContextEnvelope};
+use topics_server_prompt::{adapt_envelope, inline_scope, AdaptOptions, CeilingOutcome, ContextEnvelope, InlineSlot};
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, ResolveError as RouteError, TopicChoice};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, ContextStrategy, Provider};
-use topics_server_shared::server::{quiet_mode, resend_count};
+use topics_server_metering::machine::session_token::{claimed_session_key, session_proof, SessionProof, SESSION_KEY_HEADER, SESSION_TOKEN_HEADER};
+use topics_server_shared::server::{message_route, quiet_mode, resend_count};
+use topics_server_system_around::security::identities;
 use topics_server_system_around::security::ports::Orgs;
 
 use super::{around, background};
@@ -37,9 +44,7 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
         connected: provider.connected(),
         streaming: provider.capabilities().contains(&Capability::Streaming),
         can_reattach: provider.reattaches(),
-        // `Provider` carries no adoption of a woken turn (`adopt_woken_turn` of
-        // the CLI engine has no observer either): a wake is refused as gone.
-        can_adopt_woken: false,
+        can_adopt_woken: provider.adopts_woken_turns(),
         default_model: provider.default_model(),
         // `streamHTTP` exists on these two adapters alone, as in Bun.
         has_stream_http: passthrough(provider.name()),
@@ -49,6 +54,25 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
 /// `isPassthroughProvider`: the SDK adapters, which run no tools of their own.
 pub(super) fn passthrough(provider: &str) -> bool {
     matches!(provider, "claude" | "openai")
+}
+
+/// `provenSessionKey`: the session whose token the request carries.
+pub(crate) fn proven_session(header: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let key = claimed_session_key(header(SESSION_KEY_HEADER).as_deref())?;
+    let proof = session_proof(header(SESSION_TOKEN_HEADER).as_deref(), &topics_server_core::dirs::topics_home(), &key);
+    matches!(proof, Ok(SessionProof::Valid)).then_some(key)
+}
+
+impl Ports {
+    /// Is the shared context of this conversation still in its system prompt? Not
+    /// after a restart, nor once the engine has let an idle session go.
+    pub(super) fn holds_shared_context(&self, provider: &str, key: &str) -> bool {
+        if self.inline_dedup_off() {
+            return false;
+        }
+        let scope = self.inline_scope(self.claude_session_id(key).as_deref(), self.compaction_count(key), self.context_epoch(provider, key));
+        self.prompt.inline_sent.pinned(key, &scope).is_some()
+    }
 }
 
 struct ActingPerson(Option<String>);
@@ -66,6 +90,47 @@ fn object(value: Value) -> serde_json::Map<String, Value> {
     }
 }
 
+impl Ports {
+    /// `automaticTurnModel` of `chat-provider.ts` (MSEL-15): nobody named a model
+    /// for this turn and the native engine serves it, so the engine picks one.
+    pub(super) fn automatic_turn_model(&self, scope: &mut TurnScope) {
+        if scope.override_model.is_some() || scope.topic_provider.name != "topics" {
+            return;
+        }
+        let Some(mut topic) = scope.matched_topic.clone() else { return };
+        let Some(id) = topic["id"].as_str().map(str::to_string) else { return };
+        if facts::settings(&self.app.ctx.db).model().is_some() {
+            // A default chosen by hand replaces what Automatic had decided.
+            if topic.as_object_mut().and_then(|t| t.shift_remove("autoModel")).is_some() {
+                self.db("forget automatic model", |db| Ok(auto_model::keep_model(db, &id, None).map_err(|e| eprintln!("[chat] forget automatic model: {e}"))));
+                self.broadcast_all(json!({ "type": "topic:updated", "topic": topic }));
+                scope.matched_topic = Some(topic);
+            }
+            return;
+        }
+        let settings = std::fs::read_to_string(topics_server_core::dirs::app_data_dir().join("agent-engine.json"));
+        let limits = auto_model::parse_thresholds(&settings.ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or(Value::Null));
+        let (key, may_climb) = (scope.session_key.clone(), !scope.adotta_turno_vivo);
+        // The engine's own catalog; the process-wide one is not installed on every boot path.
+        let access = self.app.services.find::<Access>();
+        let newest = |family: &str| access.as_ref().map_or_else(|| newest_claude_id(family), |a| a.catalog.newest_claude_id(family));
+        let chosen = self.db("automatic model", |db| Ok(auto_model::automatic_model(db, (&id, &key), may_climb, limits, newest)));
+        let (model, climbed) = match chosen {
+            Some(Ok(chosen)) => chosen,
+            Some(Err(error)) => return eprintln!("[chat] automatic model: {error}"),
+            None => return,
+        };
+        if climbed {
+            topic["autoModel"] = Value::from(model.as_str());
+            self.broadcast_all(json!({ "type": "topic:updated", "topic": topic }));
+            println!("[Chat] {key}: Automatic moved this chat up to {model}");
+            scope.matched_topic = Some(topic);
+        }
+        scope.spawned_model = Some(model.clone());
+        scope.override_model = Some(model);
+    }
+}
+
 impl IntakePort for Ports {
     fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
         self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
@@ -79,13 +144,27 @@ impl IntakePort for Ports {
         self.host().agent_auth_ok(|name| self.header(name))
     }
 
+    fn proven_session_key(&self) -> Option<String> {
+        proven_session(|name| self.header(name))
+    }
+
+    fn sender_of_request(&self, to_session: &str, declared: Option<&Value>, sent_by_agent: bool, channel: Option<&Value>) -> Value {
+        let proven = self.proven_session_key();
+        let channel = channel.and_then(identities::parse_sender).map(|s| {
+            message_route::channel_party(&s.channel, &identities::normalize_external_id(&s.channel, &s.id), &s.name)
+        });
+        let asked = message_route::Asked { declared, proven: proven.as_deref(), sent_by_agent, channel };
+        let turn_of = |key: &str| self.prompt.streams().is_streaming(key).map(|s| s.message_id.clone());
+        self.db("who sent the message", |db| message_route::sender_of_request(db, &turn_of, asked, to_session)).unwrap_or_else(|| json!({}))
+    }
+
     fn request_identity(&self) -> Value {
         // The access gate already judged the request: nothing narrows it here.
         Value::Null
     }
 
     fn parse_sender(&self, raw: &Value) -> Option<Value> {
-        topics_server_system_around::security::identities::parse_sender(raw).map(|_| raw.clone())
+        identities::parse_sender(raw).map(|_| raw.clone())
     }
 
     /// `senderAllowed`: only the owner declares who a channel message is from.
@@ -95,11 +174,11 @@ impl IntakePort for Ports {
 
     /// `authorForSender`: the channel's person, created on the first message.
     fn author_for_sender(&self, sender: &Value) -> Result<Value, String> {
-        let sender = topics_server_system_around::security::identities::parse_sender(sender).ok_or("not a sender")?;
+        let sender = identities::parse_sender(sender).ok_or("not a sender")?;
         let device = self.device.as_deref();
         let person = self.db("acting person", |db| Ok(topics_server_shared::server::orgs::acting_person_id(db, device))).flatten();
         self.db("channel sender", |db| {
-            Ok(topics_server_system_around::security::identities::author_for_sender(db, &ActingPerson(person), &sender, now_ms()).map_err(|e| e.to_string()))
+            Ok(identities::author_for_sender(db, &ActingPerson(person), &sender, now_ms()).map_err(|e| e.to_string()))
         })
         .ok_or("the sender was not resolved")?
     }
@@ -448,17 +527,17 @@ impl IntakePort for Ports {
         around::gate_allows(self, origin, project_id)
     }
 
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String) {
-        around::hold(&self.app, project_id, hold_key, session_key, payload);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
+        around::hold(&self.app, project_id, hold_key, session_key, payload, sender);
     }
 
     fn machine_has_room(&self, session_key: &str) -> bool {
         crate::wire::turn_ceiling::has_place(&self.app, session_key)
     }
 
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
         crate::wire::turn_ceiling::door(&self.app)
-            .is_some_and(|door| door.hold(session_key, key, payload, crate::wire::turn_ceiling::held_sender(&self.app)))
+            .is_some_and(|door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
     }
 
     fn gated_turn_opens(&self, session_key: &str) {
@@ -545,11 +624,22 @@ impl IntakePort for Ports {
     }
 
     fn steered_mark(&self, meta: &Value) -> Value {
-        chat_turn_origin::steered_mark(meta["into"].as_str(), meta.get("replay"))
+        chat_turn_origin::steered_mark(meta["into"].as_str(), meta.get("replay"), meta.get("route"))
     }
 
-    fn attended_by_steer(&self, _key: &str, _meta: &Value) {
-        // A woken, unattended turn cannot be opened here: no provider adopts one yet.
+    fn attended_by_steer(&self, key: &str, meta: &Value) {
+        if meta["replay"]["fromAgent"] == true {
+            return;
+        }
+        let into = meta["into"].as_str().filter(|row| !row.is_empty());
+        let mut streams = self.prompt.streams();
+        let mut next = streams.entry_mut(key);
+        while let Some(stream) = next {
+            if into.is_none_or(|row| row == stream.message_id) {
+                stream.unattended = false;
+            }
+            next = stream.shadowed.as_deref_mut();
+        }
     }
 
     async fn turn_ended(&self, key: &str) {
@@ -747,8 +837,7 @@ impl IntakePort for Ports {
     }
 
     fn inline_dedup_off(&self) -> bool {
-        // The whole context goes every time: nothing is ever missing from it.
-        true
+        std::env::var("TOPICS_INLINE_CONTEXT_DEDUP").is_ok_and(|v| v == "0")
     }
 
     fn claude_session_id(&self, key: &str) -> Option<String> {
@@ -760,20 +849,29 @@ impl IntakePort for Ports {
     }
 
     fn inline_scope(&self, claude_session_id: Option<&str>, compactions: i64, epoch: Option<i64>) -> String {
-        format!("{}#{compactions}#{}", claude_session_id.unwrap_or("(none)"), epoch.unwrap_or(0))
+        inline_scope(claude_session_id, compactions, epoch)
     }
 
-    fn adapt_envelope(&self, envelope: &Value, _dedup: Option<&str>, _slash_cwd: Option<&str>, _cli_session_key: Option<&str>) -> Value {
+    fn adapt_envelope(&self, envelope: &Value, dedup: Option<&str>, slash_cwd: Option<&str>, cli_session_key: Option<&str>) -> Value {
         let content = envelope["userMessage"]["content"].clone();
         match serde_json::from_str::<ContextEnvelope>(&envelope.to_string()) {
             Ok(envelope) => {
-                let payload = adapt_envelope(&envelope, &AdaptOptions::default());
+                let home = self.app.ctx.home.to_string_lossy();
+                let known = |name: &str| is_known_slash_command(name, &home, slash_cwd, cli_session_key);
+                let held = &self.prompt.inline_sent;
+                let sent = dedup.map(|scope| held.sent(&envelope.session_key, scope));
+                let pinned = dedup.and_then(|scope| held.pinned(&envelope.session_key, scope));
+                let options = AdaptOptions { already_sent: sent.as_deref(), is_slash_command: Some(&known), pinned_context: pinned.as_deref() };
+                let payload = adapt_envelope(&envelope, &options);
                 let mut out = json!({ "userContent": payload.user_content });
                 if let Some(value) = payload.slash_context {
                     out["slashContext"] = value.into();
                 }
                 if let Some(value) = payload.stable_context {
                     out["stableContext"] = value.into();
+                }
+                if let Some(slots) = payload.inline_slots {
+                    out["inlineSlots"] = slots.iter().map(|s| json!({ "slot": s.slot, "hash": s.hash })).collect();
                 }
                 if let Some(history) = payload.history {
                     out["history"] = history.iter().map(|m| json!({ "role": m.role, "content": m.content })).collect();
@@ -787,11 +885,17 @@ impl IntakePort for Ports {
         }
     }
 
-    fn mark_inline_sent(&self, _key: &str, _scope: &str, _payload: &Value) -> bool {
-        false
+    fn mark_inline_sent(&self, key: &str, scope: &str, payload: &Value) -> bool {
+        let slot = |s: &Value| Some(InlineSlot { slot: s["slot"].as_str()?.into(), hash: s["hash"].as_str()?.into() });
+        let slots: Vec<InlineSlot> = payload["inlineSlots"].as_array().into_iter().flatten().filter_map(slot).collect();
+        let rollback = self.prompt.inline_sent.mark(key, scope, &slots, payload["stableContext"].as_str());
+        lock(&self.live).inline_mark = Some(rollback);
+        true
     }
 
-    fn rekey_inline_sent(&self, _key: &str, _from: &str, _to: &str) {}
+    fn rekey_inline_sent(&self, key: &str, from: &str, to: &str) {
+        self.prompt.inline_sent.rekey(key, from, to);
+    }
 
     fn is_passthrough_provider(&self, provider: &str) -> bool {
         passthrough(provider)

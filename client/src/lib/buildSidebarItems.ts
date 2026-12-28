@@ -1,3 +1,4 @@
+import { channelName, channelsWithNews, type SidebarChannel } from './channelColumn';
 import type { Topic, TerminalSessionInfo, PaneType } from '../types';
 import { isProjectPaneId, getProjectPathFromPaneId, projectPanesLocalKey, createPaneId, type BrowserOrigin } from '../state/pane/adapters';
 import { isUtilityPanelId, parseUtilityPanelType, utilityPanelName } from '../state/pane/adapters/utilityPanelId';
@@ -15,7 +16,7 @@ import { NO_PROJECT_ROOTS, resolveProjectFolder, resolveProjectRoot, worktreeFol
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-export type SidebarItemType = 'project' | 'chat' | 'terminal' | 'browser' | 'utility';
+export type SidebarItemType = 'project' | 'chat' | 'channel' | 'terminal' | 'browser' | 'utility';
 
 export interface BrowserContextInfo {
   id: string;
@@ -85,6 +86,7 @@ export interface SidebarItem {
   topic?: Topic;
   terminal?: TerminalSessionInfo;
   browser?: BrowserContextInfo;
+  channel?: SidebarChannel;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -257,6 +259,8 @@ interface BuildSidebarItemsOpts {
    *  `closedRowRecords` (lib/closedRows.ts): already filtered and deduped.
    *  Each one is an `||` escape at the gate of its kind, like a pin. */
   closedRecords?: readonly ClosedTabRecord[];
+  /** The chat channels linked to each project, by its path: rows among its chats. */
+  channels?: ReadonlyMap<string, readonly SidebarChannel[]>;
   /** Chats closed inside a project window, kept under their project as
    *  closed rows (`closedProjectChatIds` in lib/closedRows.ts). */
   closedProjectChatIds?: ReadonlySet<string>;
@@ -265,6 +269,8 @@ interface BuildSidebarItemsOpts {
    *  `projectPath` is a key here is grouped under the value instead of seeding
    *  a duplicate project row. Default empty: paths are taken as they are. */
   worktreeRoots?: Readonly<Record<string, string>>;
+  /** Folders of archived `projects` rows (`state/archivedProjects.ts`). */
+  archivedProjects?: ReadonlySet<string>;
   /** Everything known about worktrees (`state/projectRoots.ts`): a folder of any
    *  source resolves to its project. Wins over `worktreeRoots`. */
   projectRoots?: ProjectRootContext;
@@ -383,7 +389,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const worktreeFolder = worktreeFolderName(ts.cwd, roots);
     return worktreeFolder ? { worktreeFolder } : {};
   };
-  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
+  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
@@ -473,6 +479,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   };
   for (const pp of workspaceProjects) addProject(pp);
   for (const pp of topicIndex.projectPaths) projectPaths.add(pp);
+  for (const pp of opts.channels?.keys() ?? []) addProject(pp);
   const openProjects = new Set<string>();
   for (const id of openPanels) {
     if (isProjectPaneId(id)) {
@@ -512,6 +519,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       addProject(origin.projectPath);
     }
   }
+
+  // An archived project with no chat of its own is listed with the archived rows, to be restored.
+  if (showArchived) for (const pp of archivedProjects) addProject(pp);
 
   // Group topics by project path
   const topicsByProject = new Map<string, Topic[]>();
@@ -843,14 +853,35 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       children.push({ ...buildBrowserItem(paneId, pp, false), ...(worktreeFolder ? { worktreeFolder } : {}) });
     }
 
+    // Its chat channels are rows like its chats, always there: a channel has no tab to close.
+    const channels = opts.channels?.get(pp) ?? [];
+    for (const channel of channels) {
+      children.push({
+        id: `channel:${channel.chat}`,
+        type: 'channel',
+        name: channel.name ? channelName(channel.name) : '',
+        icon: channel.service,
+        lastActivity: channel.last,
+        notificationCount: channel.unread,
+        ...(channel.unread > 0 ? { litSince: channel.since } : {}),
+        archived: false,
+        projectPath: pp,
+        channel,
+      });
+    }
+
     // Project shows if: has project tab, or has visible children — or is
     // pinned (Fissati escape; pin keys use the raw-path item id form).
     // A closed project tab keeps its row until archived (the closed state).
     const projectClosed = !hasProjectTab && closedProjects.has(pp);
     const projectPinned = pinnedProjects.has(pp);
-    if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed) continue;
+    // Archived is the row's flag while no chat is live: a chat written after it brings the project back.
+    const shelved = archivedProjects.has(pp) && projectTopics.every((t) => t.archived);
+    if (shelved && !showArchived && !hasProjectTab && !projectPinned && !children.some((c) => c.type === 'terminal' || c.notificationCount > 0)) continue;
+    if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed && !(shelved && showArchived)) continue;
 
-    children.sort(byAttentionThenActivity);
+    // The channels stand together, before the rest: an order of their own inside the same rule.
+    children.sort((a, b) => Number(b.type === 'channel') - Number(a.type === 'channel') || byAttentionThenActivity(a, b));
 
     const projectActivity = children.length > 0
       ? Math.max(...children.map(c => c.lastActivity))
@@ -860,8 +891,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // of the project (by topic.projectPath / terminal cwd), not just the rows
     // we chose to render.
     const litChildren = projectAttentionChildren(attention, pp, liveTopics, mappedTerminals);
-    const projectNotifications = litChildren.length;
-    const projectLitSince = litChildren.reduce((m, c) => Math.max(m, c.attention.since), 0);
+    // A channel with news counts one, like a lit chat (`channelsWithNews`, read by the project's tab too).
+    const news = channelsWithNews(channels);
+    const projectNotifications = litChildren.length + news.length;
+    const projectLitSince = Math.max(0, ...litChildren.map((c) => c.attention.since), ...news.map((c) => c.since));
 
     items.push({
       id: `project:${pp}`,
@@ -883,7 +916,8 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // Un progetto è archiviato quando lo sono TUTTI i suoi topic — la stessa
       // definizione che usa `allArchived` a valle per decidere cosa fa il
       // bottone. Un progetto senza topic non è "archiviato": è vuoto.
-      archived: projectTopics.length > 0 && projectTopics.every((t) => t.archived),
+      // An empty one is archived only when its row says so (`shelved`).
+      archived: shelved || (projectTopics.length > 0 && projectTopics.every((t) => t.archived)),
       projectPath: pp,
       children,
       ...(projectPinned ? { pinned: true } : {}),
@@ -1050,7 +1084,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     if (utilType === 'board') continue;
     // Automations have their own row above the Board too (HUBBR-14), selected
     // while the tab is open: a generic row would list them twice.
-    if (utilType === 'automations' || utilType === 'agents' || utilType === 'system-page') continue;
+    if (utilType === 'automations' || utilType === 'agents' || utilType === 'channel' || utilType === 'system-page') continue;
     // The feature map is at hand, not in sight (HUBBR-18): System and the
     // palette open it, the tab bar holds it, the sidebar never lists it.
     if (utilType === 'features') continue;

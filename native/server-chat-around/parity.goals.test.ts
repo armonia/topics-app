@@ -21,6 +21,7 @@ import { MAX_ITERATIONS } from "../../server/providers/native/agent-loop";
 import { continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "../../server/services/hook-continuation";
 import { createSavingHold, type SavingHold } from "../../server/services/saving-hold";
 import * as wakes from "../../server/services/subagent-wake";
+import { subagentWakeText } from "../../server/lib/subagent-wake-text";
 import { formatSubAgentExitBody } from "../../server/routes/subagent-exit";
 import { releaseHeld } from "../../server/services/turn-gate";
 import { resetBudgetsCacheForTests } from "../../server/lib/saving-phase";
@@ -203,6 +204,7 @@ describe("questions waiting on the row", () => {
 test("userRowMarks", async () => {
   const card = { agentId: "a", name: "n", turn: 1, status: "completed", text: "t", extra: 1 };
   const repeats = [{ kind: "goal-nudge", attempt: 2 }, { kind: "process-exit", processId: "p", wake: true }, { kind: "dispatched-envelope", commentIds: ["c"], wake: true }, { kind: "tool-budget-resume" }];
+  const route = { from: { kind: "chat", id: "a", name: "A", topicId: "a" }, to: { kind: "chat", id: "b", name: "B", topicId: "b" } };
   const origins = [
     {}, { goalNudge: 2.7 }, { goalNudge: 0 }, { goalNudge: "2" }, { hookNudge: 1, toolBudgetResume: 3 },
     { hookNudge: 1, hookAsker: { hook: "look-back.sh", endOfWork: true } }, { hookNudge: 1, hookAsker: { hook: "", endOfWork: "yes" } }, { hookAsker: { hook: "x" } },
@@ -210,7 +212,9 @@ test("userRowMarks", async () => {
     { processExit: { processId: "p1", exitCode: 0, label: "build" } }, { processExit: { processId: "p1", exitCode: "1" } }, { processExit: { processId: "" } },
     { scheduledJob: { jobId: "j", runId: "r" } }, { scheduledJob: { jobId: "j" } },
     { subagentResults: [card, { ...card, status: "weird" }, null] }, { subagentResults: [card], subagentResultsShown: true },
-    { repeats }, { repeats, resumed: true }, { goalNudge: 1, repeats }, { fromAgent: true }, { fromAgent: true, goalNudge: 1 }, { repeats: [] },
+    { repeats }, { repeats, resumed: true }, { goalNudge: 1, repeats }, { repeats: [] },
+    ...[{}, { goalNudge: 1 }, { repeats }, { dispatched: true }, { dispatched: true, commentIds: ["a"] }, { scheduledJob: { jobId: "j", runId: "r" } }].map((o) => ({ ...o, route })),
+    { cardOutcome: true, cards: [route.from] }, { cardOutcome: true, cards: [] }, { dispatched: true, cards: [route.from] }, { repeats: [{ kind: "agent-message", route }] },
   ];
   for (const origin of origins) expect(await rust("marks", origin)).toEqual(json(userRowMarks(origin as never) ?? null));
 });
@@ -287,12 +291,12 @@ test("the turn-end hook under its brakes", async () => {
 // --- goal loop ---------------------------------------------------------------
 
 test("the body of a continuation is the one the route gets from Bun", async () => {
-  for (const mark of [undefined, "goal-nudge", "ripresa", "hook-nudge"] as const) {
+  for (const [mark, goalId] of [[undefined, "g1"], ["goal-nudge", "g1"], ["ripresa", undefined], ["hook-nudge", undefined]] as const) {
     let sent: unknown;
     const loop = goalContinuationForChatRoute({ ctx: { db: new Database(":memory:") } as never, resolveProvider: () => ({}) as never });
     loop.useRoute(async (req) => { sent = await req.json(); return new Response(null); });
-    await loop.resend({ sessionKey: "s", text: "go on", attempt: 2, mark });
-    expect(await rust("body", "s", "go on", 2, mark ?? null)).toEqual(sent);
+    await loop.resend({ sessionKey: "s", text: "go on", attempt: 2, mark, goalId });
+    expect(await rust("body", "s", "go on", 2, mark ?? null, null, goalId ?? null)).toEqual(sent);
   }
 });
 
@@ -617,7 +621,7 @@ test("urgency, no news, envelope and card", async () => {
   }
   for (const set of [[RESULTS[0]!], RESULTS]) {
     const bodies = set.map((r) => formatSubAgentExitBody({ outcome: r as never, childId: r.agentId }, "en"));
-    expect(await rust("wakeText", set, bodies)).toBe(wakes.subagentWakeText(set as never));
+    expect(await rust("wakeText", set, bodies)).toBe(subagentWakeText(set as never));
   }
 });
 

@@ -9,7 +9,7 @@
  * on `PORT`, over IPv4 on every interface.
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
@@ -94,6 +94,8 @@ function writePublic(dir: string): void {
 export interface TargetOptions {
   /** Extra environment for the server. */
   env?: Record<string, string>;
+  /** Writes what the server has to find in its home at boot. */
+  prepareHome?: (home: string) => void;
   /** TLS on, with a certificate made for this run. Needs `openssl`. */
   tls?: boolean;
 }
@@ -105,6 +107,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const publicDir = join(root, "public");
   for (const dir of [home, dataDir, join(home, ".local/bin"), join(home, ".claude"), join(home, "projects")]) mkdirSync(dir, { recursive: true });
   writePublic(publicDir);
+  options.prepareHome?.(home);
   // Every agent CLI is a stub: what the machine has installed must not show in an
   // answer, and a turn run by a real one would be a test of the model.
   const bin = join(home, ".local/bin");
@@ -193,12 +196,17 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== "win32") throw err; }
   };
 
+  const stateFile = join(root, "topics-home/daemon-state.json");
   const deadline = Date.now() + 90_000;
   for (;;) {
     try {
       const answer = await fetch(`${base}/api/topics`, anyCertificate);
       // 501: the Rust server without Bun is up, and this route is not wired yet. Its cases must run all the same.
-      if (answer.ok || answer.status === 501) break;
+      if (answer.ok || answer.status === 501) {
+        // The state file follows the open port by some milliseconds: a first case that wants the token found nothing (27/12, a merge group).
+        for (const until = Date.now() + 5_000; !existsSync(stateFile) && Date.now() < until;) await Bun.sleep(20);
+        break;
+      }
     } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
@@ -216,7 +224,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     home,
     dataDir,
     appDataDir: join(root, "app-data"),
-    daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
+    daemonToken: () => (JSON.parse(readFileSync(stateFile, "utf8")) as { token: string }).token,
     stop,
     log: () => log,
     pid: child.pid!,

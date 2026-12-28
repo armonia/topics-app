@@ -8,16 +8,21 @@
 mod abort;
 mod around;
 mod background;
+#[cfg(test)]
+mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
+#[cfg(test)]
+mod sender_tests;
 mod stream;
 
+pub(crate) use intake::proven_session;
 pub(crate) use stream::Columns;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -29,11 +34,11 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use topics_server_chat::api::TurnSteer;
+use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
-use topics_server_chat_api::intake::finish_scope;
+use topics_server_chat_api::intake::{finish_scope, SteerMeta};
 use topics_server_chat_api::ports::StreamPorts;
 use topics_server_core::{Caller, Ctx, Reply, Role};
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
@@ -50,6 +55,19 @@ use ports::{lock, Ports};
 /// client sends turns into one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ServerBuilt;
+
+/// A request server code sends to the chat route: the marks of its own wakes are
+/// true, and it says who is writing (`declareSender` of Bun, the JSON of
+/// `server-shared`'s `message_route`). An extension too: no client can set it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct OwnWords(pub(crate) Option<Value>);
+
+/// The routes for code of the server that wakes a chat by itself (a mail, a pull
+/// request, the checks of a card): whatever goes through them carries the
+/// server's words, so its row is never signed by the person.
+pub(crate) fn own_routes(app: &Arc<App>) -> Router<Ctx> {
+    app.router().layer(axum::Extension(OwnWords::default()))
+}
 
 /// What the routes keep between requests.
 #[derive(Default)]
@@ -97,9 +115,46 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/chat/steer", get(move |RawQuery(query): RawQuery| steer_route(steer.clone(), query)))
 }
 
-/// Nothing to arm: what a live turn has not written is a writer in
-/// `TurnBodyFlushers`, which `wire/chat.rs` flushes while the runtime stops.
-pub(super) fn start(_app: &Arc<App>) {}
+/// What a live turn has not written is a writer in `TurnBodyFlushers`, which
+/// `wire/chat.rs` flushes while the runtime stops: only the steered messages need
+/// a hand of their own.
+pub(super) fn start(app: &Arc<App>) {
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        steer.set_sink(Some(Arc::new(SteeredRows(Arc::downgrade(app)))));
+    }
+}
+
+/// `setSteerSink`: the row of a message the running turn read, and the turn of
+/// its own of one it did not.
+struct SteeredRows(Weak<App>);
+
+impl SteeredRows {
+    fn ports(&self) -> Result<Ports, String> {
+        let app = self.0.upgrade().ok_or("the server is stopping")?;
+        Ports::new(app, HeaderMap::new(), None, false, false)
+    }
+}
+
+impl SteerSink for SteeredRows {
+    fn taken(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let ports = self.ports()?;
+        let state = router_state(&ports.app);
+        api::steered_taken(&ports, &state.intake, session_key, &steer_item(item));
+        Ok(())
+    }
+
+    fn returned(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let ports = self.ports()?;
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+        let _inside = runtime.enter();
+        replay(ports.app.clone(), ports, session_key.to_string(), steer_item(item));
+        Ok(())
+    }
+}
+
+fn steer_item(item: &QueuedSteer) -> api::SteerItem {
+    api::SteerItem { id: item.id.clone(), text: item.text.clone(), meta: SteerMeta::from_json(&item.meta) }
+}
 
 fn sse_response(body: Body) -> Response {
     let mut response = Response::new(body);
@@ -137,8 +192,9 @@ async fn chat_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let device = caller.unwrap_or(&ctx.caller).device.clone();
     let guest = caller.unwrap_or(&ctx.caller).role == Some(Role::Guest);
     let internal = head.extensions.get::<ServerBuilt>().is_some();
+    let own = head.extensions.get::<OwnWords>().cloned();
     let idempotency_header = head.headers.get("x-idempotency-key").and_then(|v| v.to_str().ok()).map(str::to_string);
-    let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, ..ChatRequest::default() };
+    let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, server_built: internal || own.is_some(), declared_sender: own.and_then(|o| o.0), ..ChatRequest::default() };
     run_chat(app, request, Asked { headers: head.headers, device, guest, internal }).await
 }
 
@@ -176,7 +232,7 @@ fn replay(app: Arc<App>, ports: Ports, session_key: String, item: api::SteerItem
     });
 }
 
-fn context_input(scope: &TurnScope) -> ContextInput {
+fn context_input(scope: &TurnScope, lean: bool) -> ContextInput {
     let messages = scope.messages.as_array().into_iter().flatten();
     ContextInput {
         session_key: scope.session_key.clone(),
@@ -187,11 +243,17 @@ fn context_input(scope: &TurnScope) -> ContextInput {
         carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).collect(),
         plan_mode: scope.plan_mode,
         body_fast_mode: scope.body["fastMode"] == true,
-        body_lean: scope.body["contextMode"] == "lean",
+        body_lean: lean,
         messages: messages
             .filter_map(|m| Some(ProviderChatMessage { role: m["role"].as_str()?.to_string(), content: m["content"].as_str()?.to_string() }))
             .collect(),
     }
+}
+
+/// The envelope of the turn and the messages of the HTTP fallback.
+fn assemble(ports: &Ports, scope: &TurnScope, lean: bool) -> Option<(Value, Vec<ProviderChatMessage>)> {
+    let (envelope, messages) = ports.db("assemble the context", |db| assemble_turn_context(db, ports.prompt.context_ports(), &context_input(scope, lean)))?;
+    Some((serde_json::to_value(&envelope).unwrap_or(Value::Null), messages))
 }
 
 async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendPlan, session_key: String, row_id: String) -> DriveEnd {
@@ -201,10 +263,17 @@ async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendP
             Ok(_) => DriveEnd::Done { run_id: None, not_sent: false },
             Err(error) => DriveEnd::Failed(error.to_string()),
         },
-        SendMode::Woken => DriveEnd::Failed("WOKEN_TURN_GONE".into()),
+        // The engine already holds the events: they reach the handler before this returns.
+        SendMode::Woken => match provider.adopt_woken_turn(&session_key, handler, Some(&row_id)) {
+            true => DriveEnd::Done { run_id: Some("woken".into()), not_sent: false },
+            false => DriveEnd::Failed("WOKEN_TURN_GONE".into()),
+        },
         SendMode::Send => {
             let text = plan.user_content.as_str().unwrap_or_default().to_string();
-            let options: SendOptions = serde_json::from_str(&plan.options.to_string()).unwrap_or_default();
+            let options: SendOptions = serde_json::from_str(&plan.options.to_string()).unwrap_or_else(|error| {
+                eprintln!("[chat] {session_key}: the options of the send do not read back, the message goes alone: {error}");
+                SendOptions::default()
+            });
             match provider.send_chat(&session_key, &text, handler, options).await {
                 Ok(sent) => DriveEnd::Done { run_id: sent.run_id, not_sent: sent.not_sent == Some(true) },
                 Err(error) => DriveEnd::Failed(error.to_string()),
@@ -248,13 +317,20 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         Outcome::Proceed(scope) => *scope,
     };
     api::take_turn_checkpoint(&ports, &scope).await;
-    let context = ports.db("assemble the context", |db| assemble_turn_context(db, ports.prompt.context_ports(), &context_input(&scope)));
-    let Some((envelope, messages)) = context else { return drop(answer.send(Reply::error(500, "Internal Server Error"))) };
-    let envelope = serde_json::to_value(&envelope).unwrap_or(Value::Null);
+    let context = assemble(&ports, &scope, scope.body["contextMode"] == "lean");
+    let Some((mut envelope, mut messages)) = context else { return drop(answer.send(Reply::error(500, "Internal Server Error"))) };
     if let Some(reply) = api::resolve_turn_provider(&ports, &mut scope) {
         return drop(answer.send(respond(reply)));
     }
+    // A lean turn brings no rules, skills, memory or project files. The native engine
+    // lives without them only while its conversation still holds the copy it started with.
+    if envelope["lean"] == true && scope.topic_provider.name == "topics" && !ports.holds_shared_context("topics", &scope.session_key) {
+        if let Some(whole) = assemble(&ports, &scope, false) {
+            (envelope, messages) = whole;
+        }
+    }
     finish_scope(&mut scope);
+    ports.automatic_turn_model(&mut scope);
     let Some(provider) = ports.provider() else {
         api::end_request(&ports, &scope);
         return drop(answer.send(respond(api::Answer::Thrown("not wired: server-providers::Registry".into()))));

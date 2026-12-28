@@ -5,7 +5,6 @@
  */
 import { lastPageOf } from '../state/browserSiteHistory';
 import { focusBrowserContextLive } from './focusBrowserContext';
-import { timeAgo } from './timeAgo';
 
 export async function openSeenPage(
   page: { url: string; agent?: string },
@@ -18,9 +17,4 @@ export async function openSeenPage(
     if (found !== 'none') { go.there(); return; }
   }
   go.here(url);
-}
-
-/** When a page was seen, and by whom when it was not the person. */
-export function seenWhen(tr: (key: string, vars?: Record<string, string | number>) => string, at: number, agent?: string): string {
-  return tr(agent ? 'newTab.seen.byAgent' : 'newTab.seen.when', { when: timeAgo(at) });
 }

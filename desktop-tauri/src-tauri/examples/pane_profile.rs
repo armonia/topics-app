@@ -9,6 +9,8 @@
 //!   - a tab that had its own store keeps it, and its sign-in is brought over with
 //!     the old file untouched;
 //!   - "keep this tab separate" starts it empty;
+//!   - on all three kinds of store a site is asked as Safari asks it, so it sends its
+//!     current page (browser_identity.rs);
 //!   - all of it is still so after a restart.
 //! Never takes the focus. Exit 0 = all of it.
 #[cfg(target_os = "macos")]
@@ -25,10 +27,13 @@ fn main() {
     let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let server = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
     let port = server.local_addr().unwrap().port();
+    // Path of every request not signed like Safari.
+    let unsigned: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = seen.clone();
+    let bare = unsigned.clone();
     std::thread::spawn(move || {
         for mut stream in server.incoming().flatten() {
-            let log = log.clone();
+            let (log, bare) = (log.clone(), bare.clone());
             std::thread::spawn(move || {
                 let mut buf = vec![0u8; 16384];
                 let n = stream.read(&mut buf).unwrap_or(0);
@@ -39,6 +44,13 @@ fn main() {
                     .unwrap_or_default();
                 let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
                 let set = path.strip_prefix("/login/").map(|who| format!("set-cookie: who={who}; Path=/; Max-Age=86400; HttpOnly\r\n")).unwrap_or_default();
+                let signed = head.lines().any(|l| {
+                    let l = l.to_ascii_lowercase();
+                    l.starts_with("user-agent: ") && l.contains(" version/") && l.contains(" safari/")
+                });
+                if !signed {
+                    bare.lock().unwrap().push(path.clone());
+                }
                 log.lock().unwrap().push((path, cookie));
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncache-control: no-store\r\n{set}content-length: 4\r\nconnection: close\r\n\r\npage");
             });
@@ -88,6 +100,7 @@ fn main() {
                     check("after a restart the person is still in", sends("new-c", "localhost", ""), "who=ann");
                     check("an agent's page still has its own", sends("chat-1", "localhost", ""), "who=bot");
                     check("a separate tab is still apart", sends("new-b", "localhost", ""), "who=ben");
+                    check("every store asks as Safari", unsigned.lock().unwrap().join(" "), "");
                     println!("{}", if ok { "all good" } else { "something is red" });
                     std::process::exit(i32::from(!ok));
                 }
@@ -157,6 +170,9 @@ fn main() {
                 sends("new-b", "localhost", "/login/ben");
                 pause(500);
                 check("and leaves the others theirs", sends("new-c", "localhost", ""), "who=ann");
+
+                // The person's store, the agents' and the two of their own have all asked by now.
+                check("every store asks as Safari", unsigned.lock().unwrap().join(" "), "");
 
                 // Time for the network process to write, then the app is started again. The
                 // sites are told apart by host, so the new port does not matter.
