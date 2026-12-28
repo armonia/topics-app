@@ -16,9 +16,7 @@
  * Claude, and a Codex or Muse figure would be a guess written as a number.
  * Pure on purpose: the wire shapes are the part that can be wrong in silence.
  */
-import type { ProjectQuotaRow } from '../../../shared/usage-shapes';
 import { HUB_USAGE_DAYS, type HubUsage, type HubUsageDays, type HubUsageFilter, type HubUsageSlice } from '../../../shared/hub-usage';
-import { readProxyAccounts, type QuotaWindow } from './accountQuotas';
 
 export { HUB_USAGE_DAYS };
 export type { HubUsage, HubUsageDays, HubUsageFilter };
@@ -133,8 +131,6 @@ export interface ProjectShare {
    * null when there is none.
    */
   budgetPct: number | null;
-  /** The figure the bar draws against the cap: the Claude share where a cap is set, the whole week otherwise. */
-  shown: number;
   /** At or past the cap, the moment the hub's brake holds the project. */
   over: boolean;
 }
@@ -159,17 +155,10 @@ export function projectShares(live: unknown): ProjectShare[] {
       codex: num(p.codex) ?? 0,
       muse: num(p.muse) ?? 0,
       budgetPct,
-      shown: budgetPct !== null ? claude : total,
       over: budgetPct !== null && claude >= budgetPct,
     });
   }
   return out.sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
-}
-
-/** The first rows as they are and the rest summed into one row that opens on the rows themselves. */
-export function headAndRest(rows: ProjectShare[], keep = 4): { head: ProjectShare[]; rest: { count: number; total: number; rows: ProjectShare[] } | null } {
-  const tail = rows.slice(keep);
-  return { head: rows.slice(0, keep), rest: tail.length ? { count: tail.length, total: tail.reduce((s, r) => s + r.total, 0), rows: tail } : null };
 }
 
 /**
@@ -209,100 +198,8 @@ export interface QuotaReadingRow {
   fiveH: { pct: number; t: number } | null;
 }
 
-/** The history's number wins over the proxy's where the window is still running: same % as `usage-hub pace`. */
-function withReading(w: QuotaWindow | null, r: { pct: number } | null | undefined): QuotaWindow | null {
-  return w && r ? { ...w, pct: Math.round(r.pct) } : w;
-}
-
 export function readQuotaReadings(raw: unknown): QuotaReadingRow[] | null {
   return isObject(raw) && Array.isArray(raw.readings) ? (raw.readings as QuotaReadingRow[]) : null;
-}
-
-export interface AccountShare {
-  label: string;
-  inUse: boolean;
-  disabled: boolean;
-  /** Carried tokens in the window but no longer among the proxy's accounts. */
-  removed: boolean;
-  /** What it carried in the window; zero when nothing. */
-  tokens: number;
-  listUsd: number;
-  requests: number;
-  fiveH: QuotaWindow | null;
-  week: QuotaWindow | null;
-  /** Share of the window's Claude tokens through this account, in %; null when it carried none. */
-  share: number | null;
-}
-
-/**
- * The proxy's Claude accounts with their windows and what they carried in the
- * window, switched-off ones included; then every account the window's rows
- * name that the proxy no longer has, so the shares still add up to the whole.
- */
-export function accountShares(profiles: unknown, usage: HubUsage | null, readings: QuotaReadingRow[] | null = null, now = Date.now()): AccountShare[] {
-  const proxy = readProxyAccounts(profiles, now);
-  const used = new Set<HubUsageSlice>();
-  const carried = (slice: HubUsageSlice | undefined) => ({
-    tokens: slice?.tokens ?? 0, listUsd: slice?.listUsd ?? 0, requests: slice?.requests ?? 0,
-    share: slice && usage ? sharePct(slice, usage) : null,
-  });
-  const known = (proxy?.accounts ?? []).map((a): AccountShare => {
-    const slice = usage?.accounts.find((s) => s.key === a.label || s.key === a.name);
-    if (slice) used.add(slice);
-    const read = readings?.find((r) => r.provider === 'claude' && (r.account === a.label || r.account === a.name));
-    return { label: a.label, inUse: a.active, disabled: a.disabled, removed: false, fiveH: withReading(a.fiveH, read?.fiveH), week: withReading(a.week, read?.week), ...carried(slice) };
-  });
-  const gone = (usage?.accounts ?? []).filter((s) => !used.has(s) && s.tokens > 0)
-    .map((s): AccountShare => ({ label: s.key, inUse: false, disabled: false, removed: true, fiveH: null, week: null, ...carried(s) }));
-  return [...known, ...gone];
-}
-
-/** A project's Claude week by family, read from the server's own quota split. */
-export interface FamilyShare { pct: number }
-
-export interface ProjectDetail {
-  requests: number;
-  tokens: number;
-  lastAt: number | null;
-  /** Of the project's Claude week: the part driven by hand (personal harness) and the part Topics runs on its own. */
-  personal: FamilyShare | null;
-  topics: FamilyShare | null;
-}
-
-const folderName = (path: string | null) => (path ? path.replace(/\/+$/, '').split('/').pop()!.toLowerCase() : '');
-
-/** The two families of every project, keyed by the project's folder name (the name the hub's weekly report uses). */
-export function familiesByProject(rows: ReadonlyArray<ProjectQuotaRow> | undefined): Map<string, { personal: FamilyShare | null; topics: FamilyShare | null }> {
-  const out = new Map<string, { personal: FamilyShare | null; topics: FamilyShare | null }>();
-  for (const r of rows ?? []) {
-    const name = folderName(r.projectPath);
-    if (!name || !r.families) continue;
-    const of = (f: 'personal' | 'topics') => (r.families![f].points7d === null ? null : { pct: r.families![f].points7d! });
-    out.set(name, { personal: of('personal'), topics: of('topics') });
-  }
-  return out;
-}
-
-/** Per project of the hub's weekly report, by name: requests, tokens, last activity; the family split comes from the server. */
-export function projectDetails(projects: unknown, families: ReturnType<typeof familiesByProject> = new Map()): Map<string, ProjectDetail> {
-  const rows = isObject(projects) && Array.isArray(projects.projects) ? projects.projects.filter(isObject) : [];
-  const out = new Map<string, ProjectDetail>();
-  for (const p of rows) {
-    const name = str(p.name);
-    if (!name) continue;
-    const f = families.get(name.toLowerCase());
-    // jcode is the person's own harness on the same Claude pool: the hub counts it, the server's transcripts never see it.
-    const jcode = num(p.jcodeWeekPct) ?? 0;
-    const personal = f?.personal || jcode > 0 ? { pct: Math.round(((f?.personal?.pct ?? 0) + jcode) * 10) / 10 } : null;
-    out.set(name, {
-      requests: num(p.requests) ?? 0,
-      tokens: num(p.tokens) ?? 0,
-      lastAt: num(p.lastAt),
-      personal,
-      topics: f?.topics ?? null,
-    });
-  }
-  return out;
 }
 
 export interface MuseFolder {

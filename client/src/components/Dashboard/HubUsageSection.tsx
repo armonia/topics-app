@@ -22,9 +22,9 @@ import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useSharedNow } from '../../state/useSharedNow';
-import { HOLD_HOURS, backgroundHold, commandRequest, meteredProviders, readProxyAccounts, readProxySettings, type ClaudeAccount } from '../../lib/accountQuotas';
+import { HOLD_HOURS, backgroundHold, commandRequest, meteredProviders, readProxyAccounts, readProxySettings } from '../../lib/accountQuotas';
 import { overCaps, projectShares, readHubUsage, readQuotaReadings, type HubUsage, type HubUsageDays, type HubUsageFilter, type QuotaReadingRow } from '../../lib/hubUsage';
-import { quotaAnswer, readQuotaUse, type QuotaUse } from '../../lib/quotaUse';
+import { quotaAnswer, readQuotaUse, withWeek, type QuotaUse } from '../../lib/quotaUse';
 import { NO_USAGE_FILTER, usageFilterQuery } from '../../../../shared/hub-usage';
 import type { DashboardKPIs } from '../../lib/api';
 import type { ReadSource } from '../../lib/readState';
@@ -98,22 +98,6 @@ function useReads(days: HubUsageDays, filter: HubUsageFilter): { reads: Reads | 
     return () => { alive.current = false; stop(); };
   }, [read]);
   return { reads, reread: read };
-}
-
-/**
- * The accounts with their week. The history's percent wins over the proxy's
- * for the same window, as in «Accounts and quotas»; an account at rest has not
- * begun its week. A reading a day old says nothing about today.
- */
-function withWeek(accounts: ClaudeAccount[], readings: QuotaReadingRow[] | null, now: number): ClaudeAccount[] {
-  return accounts.map((a) => {
-    const read = readings?.find((r) => r.provider === 'claude' && r.account.toLowerCase() === a.label.toLowerCase())?.week;
-    const fresh = read && now - read.t * 1000 < 24 * 3_600_000 ? read : null;
-    if (a.week) return fresh ? { ...a, week: { ...a.week, pct: Math.round(fresh.pct) } } : a;
-    if (a.dormant) return { ...a, week: { pct: 0, resetsAtMs: null } };
-    const resetsAtMs = fresh?.resetsAtMs ?? null;
-    return fresh && (resetsAtMs === null || resetsAtMs > now) ? { ...a, week: { pct: Math.round(fresh.pct), resetsAtMs } } : a;
-  });
 }
 
 export function HubUsageSection({ kpis, slots }: { kpis: DashboardKPIs | null; slots: DetailSlots }) {

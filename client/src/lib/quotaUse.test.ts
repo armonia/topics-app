@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { ClaudeAccount } from './accountQuotas';
-import { foldRows, forecastQuota, percentsOf, quotaAnswer, readQuotaUse, speedOf, weeksOf, type QuotaUseDay, type QuotaUseRow } from './quotaUse';
+import { foldRows, forecastQuota, percentsOf, quotaAnswer, readQuotaUse, speedOf, weeksOf, withWeek, type QuotaUseDay, type QuotaUseRow } from './quotaUse';
 
 const H = 3_600_000;
 const NOW = Date.parse('2026-12-24T12:40:00Z');
@@ -49,6 +49,23 @@ describe('does it last until it renews?', () => {
   });
   test('nothing used in the last day: it lasts', () => {
     expect(forecastQuota([{ label: 'a', left: 5, resetsAtMs: NOW + H }], 0, NOW)).toMatchObject({ dryAtMs: null });
+  });
+});
+
+describe('the week of an account', () => {
+  const reading = (label: string, pct: number, hoursAgo = 0, resetsAtMs?: number) => ({ provider: 'claude', account: label, week: { pct, t: (NOW - hoursAgo * H) / 1000, resetsAtMs }, fiveH: null });
+  test('the history wins over the proxy for the same window', () => {
+    expect(withWeek([account('a', 84, 24)], [reading('A', 86.2)], NOW)[0]!.week).toEqual({ pct: 86, resetsAtMs: NOW + 24 * H });
+    // A day old, it says nothing about today.
+    expect(withWeek([account('a', 84, 24)], [reading('a', 12, 30)], NOW)[0]!.week!.pct).toBe(84);
+  });
+  test('what the proxy does not say comes from the history, unless its week is over', () => {
+    expect(withWeek([account('a', null, null)], [reading('a', 40, 1, NOW + H)], NOW)[0]!.week).toEqual({ pct: 40, resetsAtMs: NOW + H });
+    expect(withWeek([account('a', null, null)], [reading('a', 40, 1, NOW - H)], NOW)[0]!.week).toBeNull();
+    expect(withWeek([account('a', null, null)], null, NOW)[0]!.week).toBeNull();
+  });
+  test('an account at rest has its whole week, and no renewal to promise', () => {
+    expect(withWeek([account('a', null, null, { dormant: true })], [], NOW)[0]!.week).toEqual({ pct: 0, resetsAtMs: null });
   });
 });
 

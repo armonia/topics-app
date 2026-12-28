@@ -11,9 +11,6 @@ import { weeksOf } from '../../lib/quotaUse';
 
 export type Tr = ReturnType<typeof useT>;
 
-/** A quota from here up is drawn amber, as everywhere else in Topics. */
-export const HOT_AT = 80;
-
 /** The five model tones of the mockup, light and dark, for the chart, the legend and the bars. */
 export const TONES = [
   { fill: 'fill-[#0066ff] dark:fill-[#4d94ff]', bg: 'bg-[#0066ff] dark:bg-[#4d94ff]', stroke: 'stroke-[#0066ff] dark:stroke-[#4d94ff]' },
