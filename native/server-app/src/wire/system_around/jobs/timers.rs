@@ -9,7 +9,7 @@ use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_metering::schedule::power::{next_due_instant, normalize_pre_job_awake_minutes, should_hold_for_job};
 use topics_server_providers::core::procs::list_session_cli_pids;
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe, BundleReload, PROBE_EVERY_MS, RELOAD_DEBOUNCE_MS};
-use topics_server_system_around::housekeeping::database::{load1, load_per_core, run_incremental_vacuum, VacuumLimits, VACUUM_EVERY};
+use topics_server_system_around::housekeeping::database::{load1, load_per_core, run_incremental_vacuum, vacuum_step, VacuumLimits, VACUUM_EVERY};
 use topics_server_system_around::housekeeping::keep_awake::{helper_command, spawn_helper, KeepAwake};
 use topics_server_system_around::housekeeping::loop_health::{LagSample, LagSampler, THRESHOLD_MS, TICK_MS};
 use topics_server_system_around::housekeeping::media_cleanup::{self, MediaCleanupPaths};
@@ -84,22 +84,23 @@ fn keep_awake(app: &Arc<App>) {
 /// Free database pages go back to the disk while nothing computes.
 fn incremental_vacuum(app: &Arc<App>) {
     let app = app.clone();
-    let runtime = tokio::runtime::Handle::current();
-    every(VACUUM_EVERY, VACUUM_EVERY, move || {
-        let busy_app = app.clone();
-        let started = std::time::Instant::now();
-        let round = app.ctx.db.write(move |db| {
-            let busy = || match census(&busy_app) {
-                Ok(w) if !w.working_busy => None,
-                Ok(_) => Some("work in flight".to_string()),
-                Err(unknown) => Some(unknown),
-            };
-            run_incremental_vacuum(db, &VacuumLimits::default(), load_per_core(), busy, || started.elapsed().as_secs_f64() * 1000.0, |line| println!("{line}"))
-        });
-        if let Err(error) = runtime.block_on(round) {
-            eprintln!("[incremental-vacuum] round skipped: {error}");
-        }
-    });
+    every(VACUUM_EVERY, VACUUM_EVERY, move || vacuum_round(&app, &VacuumLimits::default()));
+}
+
+/// The writer is taken for one step at a time and never while somebody is asked:
+/// the count of who works waits for the dispatcher, and the dispatcher writes.
+fn vacuum_round(app: &Arc<App>, limits: &VacuumLimits) {
+    let started = std::time::Instant::now();
+    let ask = |step| app.ctx.db.write_blocking(|db| vacuum_step(db, step));
+    let busy = || match census(app) {
+        Ok(w) if !w.working_busy => None,
+        Ok(_) => Some("work in flight".to_string()),
+        Err(unknown) => Some(unknown),
+    };
+    let round = run_incremental_vacuum(ask, limits, load_per_core(), busy, || started.elapsed().as_secs_f64() * 1000.0, |line| println!("{line}"));
+    if let Err(error) = round {
+        eprintln!("[incremental-vacuum] round skipped: {error}");
+    }
 }
 
 /// `loop-lag-sampler.ts` with `load-top.ts`: what a stalled server leaves in its
@@ -207,5 +208,76 @@ pub(super) fn start(app: &Arc<App>) {
     if !e2e() {
         media_cleanup_job(app);
         temp_hygiene_job(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use topics_server_dispatcher::engine::Handle;
+    use topics_server_system_around::processes::census::WorkCensus;
+
+    use super::*;
+    use crate::wire::dispatcher::DispatcherHost;
+
+    /// The real census, which also says that it is being asked.
+    struct Heard(Arc<dyn WorkCensus>, mpsc::Sender<()>);
+
+    impl WorkCensus for Heard {
+        fn still_working(&self) -> Result<Working, String> {
+            let _ = self.1.send(());
+            self.0.still_working()
+        }
+    }
+
+    /// The two stops of 28/12. The vacuum held the writer and asked the dispatcher who
+    /// works; the dispatcher was in the middle of a card, and its next step was a write.
+    ///
+    /// @covers RUSTSRV-10
+    #[test]
+    fn the_vacuum_does_not_hold_the_writer_while_it_asks_who_works() {
+        const SOON: Duration = Duration::from_secs(20);
+        // Never dropped: on a red run its threads wait for each other for ever.
+        let runtime: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+        let _inside = runtime.enter();
+        let app = crate::wire::nodes::test_app("vacuum-census");
+        let pages = "INSERT INTO ui_state (key, value, updated_at) VALUES ('ballast', hex(randomblob(2000000)), 'x'); DELETE FROM ui_state WHERE key = 'ballast';";
+        app.ctx.db.write_blocking(|db| db.execute_batch(pages)).unwrap();
+        let free = || app.ctx.db.read_blocking(|db| db.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0))).unwrap();
+        assert!(free() > 0);
+        let dispatcher = Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })).unwrap();
+        app.services.put(Arc::new(dispatcher.clone()));
+        let (asked, asks) = mpsc::channel();
+        let census = app.services.get::<Census>().0.clone();
+        app.services.swap(Arc::new(Census(Arc::new(Heard(census, asked)))));
+
+        let (told, done) = mpsc::channel();
+        let (go_on, wait) = mpsc::channel::<()>();
+        let (begun, began) = mpsc::channel();
+        let noted = told.clone();
+        std::thread::spawn(move || {
+            dispatcher.call(move |engine| {
+                begun.send(()).unwrap();
+                wait.recv().unwrap();
+                // Notes this machine as seen, as it does for every card of every round.
+                engine.ports.delegated_policy_for_task("no-such-card");
+                noted.send("the dispatcher wrote").unwrap();
+            })
+        });
+        began.recv_timeout(SOON).unwrap();
+        let vacuumed = app.clone();
+        std::thread::spawn(move || {
+            vacuum_round(&vacuumed, &VacuumLimits { max_load: f64::INFINITY, slow_step_ms: f64::INFINITY, ..VacuumLimits::default() });
+            told.send("the vacuum ended").unwrap();
+        });
+        asks.recv_timeout(SOON).unwrap();
+        go_on.send(()).unwrap();
+
+        for end in ["the dispatcher wrote", "the vacuum ended"] {
+            let heard = done.recv_timeout(Duration::from_secs(8));
+            assert_eq!(heard, Ok(end), "the writer and the dispatcher wait for each other: {:?}", topics_server_core::open_paths());
+        }
+        assert_eq!(free(), 0, "the free pages went back to the disk");
     }
 }
