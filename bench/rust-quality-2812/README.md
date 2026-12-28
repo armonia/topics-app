@@ -61,6 +61,8 @@ I due `unwrap` su comandi scritti dall'agente (`turn-host/src/rm_guard.rs:534,53
 `panic!`/`unreachable!`: 25 (11 in `server-app`). `unsafe`: 515, metà nel guscio (FFI macOS). Non misurati i tagli di stringa per byte.
 
 ## 8. Compilare — `locks.py`, `cargo build --timings`, `gh api …/actions/runs/{id}/jobs`
+Build: `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --locked --manifest-path server-rs/Cargo.toml --timings`, poi `measure/tim.py`.
+Mac: `gh api repos/armonia/topics-app/actions/runs/{id}/jobs` sulle corse in `raw/8-mac-build.tsv` (tempi: non ripetibili al secondo).
 52 `Cargo.lock` (46 in server+native), nessun workspace committato (la CI se lo genera: `scripts/rust-port/one-workspace.py`).
 Versioni doppie: 42 nomi nel solo `server-rs`; 142 fra i 46 lock. 27 crate di `native/` hanno un `[profile]` proprio, ignorato quando li compila `server-rs`.
 Mac (`build (macos arm64)`, 12 corse riuscite): passo Build **1024–2931 s** (run 52194474591: 49 min). Qui, 4 core, LTO off e 16 cgu: 10m49;
