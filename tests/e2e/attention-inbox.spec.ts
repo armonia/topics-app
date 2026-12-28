@@ -103,7 +103,8 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
     let scene: Scene | null = null;
     try {
       scene = await buildScene(request, page, Date.now());
-      const total = FINISHED.length + 1;
+      // The number is the question alone: the finished turns are in «Cronologia».
+      const total = 1;
       await expect(count(page)).toHaveAttribute("data-notification-count", String(total));
       await expect(page.getByTestId("inbox-button")).toHaveAttribute("data-waiting", "true");
       // The person is back at the window: from here on, nothing but keys.
@@ -116,7 +117,7 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       const finished = panel(page).getByTestId("inbox-finished").getByTestId("inbox-row");
       await expect(waiting).toHaveCount(1);
       await expect(waiting.first()).toHaveAttribute("data-subject", terminalSubject(scene.question.id));
-      await expect(finished).toHaveCount(FINISHED.length);
+      await expect(finished).toHaveCount(0);
       // The terminal waiting on its job is at work: one count, no row of its own.
       await expect(panel(page).getByTestId("inbox-quiet")).toHaveAttribute("data-working", "1");
       // The focus is on the first row: the oldest wait.
@@ -134,17 +135,17 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       await expect(count(page)).toHaveAttribute("data-notification-count", String(total));
       await page.keyboard.press("Meta+Shift+I");
       await expect(panel(page)).toBeVisible();
-      await expect(finished).toHaveCount(FINISHED.length);
       await expect.poll(() => focusedSubject(page), { message: "the reopened panel did not take the focus" }).toBe(terminalSubject(scene.question.id));
 
-      // ↓ to the first «Finite» row (the most recent), Enter: it opens and is seen.
-      await page.keyboard.press("ArrowDown");
+      // → to «Cronologia», on its first finished row (the most recent), Enter: it opens and is seen.
+      await page.keyboard.press("ArrowRight");
+      await expect(finished).toHaveCount(FINISHED.length);
+      await expect.poll(() => focusedSubject(page)).toBe(await finished.first().getAttribute("data-subject"));
       const opened = await focusedSubject(page);
-      expect(opened, "the arrow did not land on a finished row").toBe(await finished.first().getAttribute("data-subject"));
       await page.keyboard.press("Enter");
       await expect(panel(page)).toBeHidden();
       await expect(page.locator(`[role="tab"][data-pane-id="${opened}"]`), "Enter did not open the terminal").toHaveAttribute("data-active", "true", { timeout: 15_000 });
-      await expect(count(page)).toHaveAttribute("data-notification-count", String(total - 1), { timeout: 10_000 });
+      await expect(count(page)).toHaveAttribute("data-notification-count", String(total));
 
       // E marks the row in focus, and the focus stays in the list. (The
       // terminal that opened holds the keyboard; the chord reaches the app
@@ -157,19 +158,19 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       await page.getByTestId("inbox-button").focus();
       await page.keyboard.press("Meta+Shift+I");
       await expect(panel(page)).toBeVisible();
-      await expect(finished).toHaveCount(FINISHED.length - 1);
       await expect.poll(() => focusedSubject(page), { message: "the reopened panel did not take the focus" }).toBe(terminalSubject(scene.question.id));
-      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowRight");
+      await expect(finished).toHaveCount(FINISHED.length - 1);
+      await expect.poll(() => focusedSubject(page)).toBe(await finished.first().getAttribute("data-subject"));
       const marked = await focusedSubject(page);
-      expect(marked, "the arrow did not land on a finished row").not.toBe(terminalSubject(scene.question.id));
       await page.keyboard.press("e");
       await expect(panel(page).locator(`[data-testid="inbox-row"][data-subject="${marked}"]`)).toHaveCount(0, { timeout: 10_000 });
-      await expect(count(page)).toHaveAttribute("data-notification-count", String(total - 2), { timeout: 10_000 });
       await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute("data-inbox-row") ?? false), { message: "E took the focus out of the list" }).toBe(true);
 
-      // ⇧E marks every «Finite» row; the question stays, amber, and counts.
+      // ⇧E marks every finished row; the question stays, amber, and counts.
       await page.keyboard.press("Shift+E");
       await expect(finished).toHaveCount(0, { timeout: 10_000 });
+      await page.keyboard.press("ArrowLeft");
       await expect(waiting).toHaveCount(1);
       await expect(waiting.first()).toHaveAttribute("data-tier", "needs-you");
       await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
@@ -195,7 +196,7 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       scene = await buildScene(request, page, Date.now());
       // The phone's bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
       const tools = await openPhoneHomeTools(page);
-      await expect(count(page)).toHaveAttribute("data-notification-count", String(FINISHED.length + 1));
+      await expect(count(page)).toHaveAttribute("data-notification-count", "1");
       await tools.getByTestId("inbox-button").tap();
       const sheet = panel(page);
       await expect(sheet).toBeVisible();
@@ -214,12 +215,14 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       await page.emulateMedia({ colorScheme: "light" });
 
       // More rows than the sheet holds: the list scrolls to its last line.
-      const list = sheet.getByTestId("inbox-panel-now");
+      await sheet.getByTestId("inbox-tab-history").tap();
+      const list = sheet.getByTestId("inbox-panel-history");
+      await expect(sheet.getByTestId("inbox-finished").getByTestId("inbox-row")).toHaveCount(FINISHED.length);
+      await expect(sheet.getByTestId("inbox-mark-all")).toBeInViewport();
       const overflow = await list.evaluate((el) => el.scrollHeight - el.clientHeight);
       expect(overflow, "the rows fit: nothing to scroll, the case is not measured").toBeGreaterThan(0);
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
       await expect(sheet.getByTestId("inbox-quiet")).toBeInViewport();
-      await expect(sheet.getByTestId("inbox-mark-all")).toBeInViewport();
       // «Segna visto» is always there under the finger, on every «Finite» row.
       await expect(sheet.getByTestId("inbox-finished").getByTestId("inbox-mark-seen").first()).toHaveCSS("opacity", "1");
       await page.screenshot({ path: test.info().outputPath("inbox-phone-scrolled.png") });

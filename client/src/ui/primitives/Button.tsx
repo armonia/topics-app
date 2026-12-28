@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -61,6 +61,10 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   className?: string;
   /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
+  /** For a list with one stop in the tab order (a treegrid): -1 takes the button out of it. */
+  tabIndex?: number;
+  /** For the safe answer of an inline question: it takes the focus as the question appears. */
+  autoFocus?: boolean;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -84,6 +88,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-pressed={pressed}
       data-testid={testId}
       data-tip={title}
+      tabIndex={tabIndex}
+      autoFocus={autoFocus}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors',
         SIZE[size],
