@@ -123,8 +123,6 @@ export async function closeProfileMenu(page: Page): Promise<void> {
  */
 export async function openColumnViewMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
-  const entry = page.getByTestId("user-menu-topics-entry");
-  if ((await entry.count()) > 0) await entry.click();
   await page.getByTestId("topics-menu-settings-sidebar").click();
   await expect(page.getByTestId("settings-section-sidebar")).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(0, 0);

@@ -75,7 +75,7 @@ test.describe("the page", () => {
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
         "projectLimit", "subagentCaps", "consumption", "rotation",
         "worktrees", "diskFloor", "copiesPerProject", "idleBranch", "copiesFolder", "quarantineDays", "otherCopies",
-        "rustBuild", "deletableFolders", "finishedPhrases",
+        "rustBuild", "deletableFolders", "finishedPhrases", "plan", "agentTools", "system", "diskSpace",
       ],
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
@@ -85,7 +85,7 @@ test.describe("the page", () => {
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {
       await openProfileMenu(page); // first press: the user card
-      await page.getByTestId(`topics-menu-settings-${section}`).click(); // second press
+      await page.getByTestId(`topics-menu-settings-${section}`).click(); // second press: the row, or one of its marks
       await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", section);
       for (const id of ids) await expect(setting(page, id).first(), `${section}/${id}`).toBeVisible();
     }

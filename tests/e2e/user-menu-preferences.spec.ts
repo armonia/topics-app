@@ -292,10 +292,9 @@ test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () =
     // No Settings window and no row that opens one: one home per setting.
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
-    // The plan under the account; the machines inside Devices; the forms that
-    // are not the account live where they are used (SETHOME-01).
-    await expect(menu.getByTestId("topics-menu-plan")).toBeVisible();
-    for (const row of ["nodes", "providers", "tools", "calendar"]) {
+    // The machines inside Devices; the plan on its Settings page; the forms
+    // live where they are used (SETHOME-01).
+    for (const row of ["plan", "nodes", "providers", "tools", "calendar"]) {
       await expect(menu.getByTestId(`topics-menu-${row}`)).toHaveCount(0);
     }
     await page.keyboard.press("Escape");

@@ -235,25 +235,25 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];
-      const history = document.querySelector('[data-testid="topics-menu-settings-sidebar"]')!.getBoundingClientRect();
+      const history = document.querySelector('[data-testid="topics-menu-settings-row"]')!.getBoundingClientRect();
       return ids.map((id) => {
         const el = document.querySelector(`[data-testid="${id}"]`);
         if (!el) return { id, missing: true as const };
         const r = el.getBoundingClientRect();
         return { id, missing: false as const, left: Math.round(r.left), width: Math.round(r.width), top: Math.round(r.top) };
-      }).concat([{ id: "topics-menu-settings-sidebar", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
+      }).concat([{ id: "topics-menu-settings-row", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
     });
 
     const missing = rows.filter((r) => r.missing).map((r) => r.id);
     expect(missing, `rows missing from the menu: ${missing.join(", ")}`).toHaveLength(0);
     const present = rows as Array<{ id: string; left: number; width: number; top: number }>;
-    const history = present.find((r) => r.id === "topics-menu-settings-sidebar")!;
+    const history = present.find((r) => r.id === "topics-menu-settings-row")!;
     for (const row of present) {
       expect(row.left, `${row.id} starts at ${row.left}, history at ${history.left}`).toBe(history.left);
       expect(row.width, `${row.id} is ${row.width}px wide, history is ${history.width}px`).toBe(history.width);
     }
     // STACKED, not side by side: every row on its own line, in this order.
-    const stats = present.filter((r) => r.id !== "topics-menu-settings-sidebar");
+    const stats = present.filter((r) => r.id !== "topics-menu-settings-row");
     for (let i = 1; i < stats.length; i++) {
       expect(stats[i].top, `${stats[i].id} at ${stats[i].top} vs ${stats[i - 1].id} at ${stats[i - 1].top}`)
         .toBeGreaterThan(stats[i - 1].top);

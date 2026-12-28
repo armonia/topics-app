@@ -112,9 +112,6 @@ test.describe.serial("Terminali vivi", () => {
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();
       await tools.getByTestId("sidebar-topics-menu").tap();
-      // On the phone the Topics items sit one floor down the sheet (A1).
-      const floor = page.getByTestId("user-menu-topics-entry");
-      if ((await floor.count()) > 0) await floor.tap();
       await page.getByTestId("live-terminals").tap();
       await expect(page.getByTestId("live-terminals-list").getByTestId(`live-terminals-row-tmux:${paneId}`)).toBeVisible({ timeout: 10_000 });
     } finally {

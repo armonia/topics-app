@@ -586,12 +586,6 @@ function groups(vp: Viewport) {
     ] as const) {
       await recorder.step(surface, async () => {
         await openProfileMenu(page);
-        // On the phone the topics rows live on the Topics floor (A1): walk
-        // down from the root before looking at them. Status and devices stay
-        // at the root and need nothing.
-        if (isPhone(vp) && row.startsWith("topics-menu-")) {
-          await page.getByTestId("user-menu-topics-entry").click();
-        }
         const trigger = page.getByTestId(row);
         await expect(trigger).toBeVisible({ timeout: 10_000 });
         await trigger.click();

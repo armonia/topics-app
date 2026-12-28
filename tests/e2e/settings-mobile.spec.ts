@@ -28,7 +28,6 @@ import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { seedPaneStore } from "./helpers/api-fixtures";
-import { openProfileMenu } from "./helpers/open-perf-panel";
 import { openSettingsFromMenu } from "./helpers/user-menu";
 import { beat, didascalia } from "./helpers/evidence";
 
@@ -179,35 +178,29 @@ test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna d
 
 test("i comandi sui pannelli non compaiono dove non ci sono pannelli", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
-  const menu = page.getByTestId("sidebar-topics-menu");
+  // The two commands are rows of the field, not of the menu.
+  const palette = page.getByTestId("command-palette");
+  const rows = palette.locator('[data-testid="new-tab-row"][data-value="reset-panels"], [data-testid="new-tab-row"][data-value="auto-tile-panels"]');
+  const ask = async () => {
+    await expect(async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(palette).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await palette.getByTestId("browser-new-tab-input").fill("pannelli");
+  };
 
-  // A 390px: assenti. Non grigi — ASSENTI: la condizione che li sbloccherebbe
-  // è lo schermo, e non c'è niente da sbloccare.
-  await menu.click();
-  // Sul foglio a due piani (A1) le pagine stanno al piano Topics: ci si scende.
-  await page.getByTestId("user-menu-topics-entry").click();
-  const openMenu = page.getByTestId("topics-menu-settings-sidebar");
-  await expect(openMenu).toBeVisible();
-  // The whole GROUP is absent, which is the same fact one level up: the two
-  // commands live in the «Pannelli» level (STATUSLINE-05), and where panels do
-  // not exist there is no level to open.
-  await expect(page.getByTestId("topics-menu-panels")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Reimposta pannelli|Reset panels/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Disponi automaticamente|Arrange automatically/ })).toHaveCount(0);
+  // At 390px: absent. Not greyed: what would enable them is the screen.
+  await ask();
+  await expect(rows).toHaveCount(0);
   await didascalia(page, "390px: niente comandi sui pannelli");
   await beat(page);
   await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
 
-  // A 1280px: tornano, perché lì i pannelli esistono davvero. Senza questo la
-  // spec proverebbe solo che qualcosa è sparito, che è metà del fatto.
+  // At 1280px they are back, because panels exist there.
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Not the title any more: at desktop width the door is the user card at
-  // the foot of the column (SIDEBAR-STATUS-01), and the helper picks the
-  // trigger from the viewport.
-  await openProfileMenu(page);
-  await page.getByTestId("topics-menu-panels").click();
-  await expect(page.getByRole("button", { name: /Reimposta pannelli|Reset panels/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Disponi automaticamente|Arrange automatically/ })).toBeVisible();
+  await ask();
+  await expect(rows).toHaveCount(2);
   await didascalia(page, "1280px: ci sono, perché lì hanno effetto");
   await beat(page);
 });
@@ -230,5 +223,5 @@ test("sul telefono la porta Profilo porta davanti il pannello che il cassetto co
   await expect(drawer).toHaveAttribute("data-drawer", "open");
   await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").tap();
   await expect(drawer).toHaveAttribute("data-drawer", "closed");
-  await expect(page.getByTestId("user-menu-topics-entry")).toBeVisible();
+  await expect(page.getByTestId("topics-menu-settings-appearance")).toBeVisible();
 });
