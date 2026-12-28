@@ -4,6 +4,7 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork, pickGoalAction } from "./helpers/chat-work";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state the previous specs left behind. See fixtures/hermetic.ts.
@@ -87,7 +88,7 @@ test.describe("Errori silenziosi nelle azioni della chat", () => {
     await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Obiettivo di partenza" } });
 
     await openChat(page, chatPage);
-    const bar = page.getByTestId("goal-bar");
+    const bar = (await openChatWork(page)).getByTestId("goal-bar");
     await expect(bar).toContainText("Obiettivo di partenza", { timeout: 15_000 });
 
     // The WRITE only: the goal GET has to keep answering, otherwise the bar
@@ -97,7 +98,7 @@ test.describe("Errori silenziosi nelle azioni della chat", () => {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
     });
 
-    await bar.getByTestId("goal-edit").click();
+    await pickGoalAction(bar, IT["goal.menu.edit"]);
     const field = page.getByTestId("goal-bar-edit").getByRole("textbox");
     await expect(field).toBeVisible();
     await field.fill("Obiettivo riscritto");

@@ -29,6 +29,7 @@ import { E2E_BASE, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { videoAt } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ viewport: { width: 1440, height: 900 }, video: videoAt("on", { width: 1440, height: 900 }) });
@@ -103,6 +104,7 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     const childKey = await sessionKeyOfChild(request, childId);
     const grandchildId = await spawnNative(request, childKey, GRANDCHILD_NAME);
     stops.push([childKey, grandchildId]);
+    await openChatWork(page);
     const childRow = strip.locator(`[data-testid="subagent-row"][data-subagent-id="${childId}"]`);
     await expect(childRow).toHaveAttribute("data-state", "working", { timeout: 30_000 });
     await expect(tab.getByTestId("pane-tab-agents"), "the tab does not say two agents work").toHaveAttribute("data-agents", "2", { timeout: 30_000 });

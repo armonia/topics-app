@@ -31,6 +31,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_DATA_DIR, daemonAuthHeaders } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -151,6 +152,7 @@ test("only what works now: the working sub-agent and the commands, the one that 
   const tick = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', "tick every second");
   const build = await runCommand(request, "sleep 600", `E2E build ${STAMP}`, true);
   await openChat(page, request);
+  await openChatWork(page);
 
   // Three rows, the sub-agent and the two commands; none of the three ended hours ago.
   const agentRow = strip(page).locator(`[data-testid="subagent-row"][data-subagent-id="${agentId}"]`);
@@ -195,6 +197,7 @@ test("the output a command redirects to a file shows in its log", async ({ page,
   const file = `/tmp/topics-e2e-${STAMP}.log`;
   const id = await runCommand(request, `for i in $(seq 1 30); do echo "tick $i"; sleep 1; done > ${file}`, "ticks to a file");
   await openChat(page, request);
+  await openChatWork(page);
 
   const row = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
   await expect(row.getByTestId("live-work-preview")).toHaveText(/tick \d+/, { timeout: 15_000 });
@@ -233,6 +236,7 @@ test("a local server shows its port, Open goes to its address, and Stop ends it 
     }, { capture: true });
   });
   await openChat(page, request);
+  await openChatWork(page);
 
   const row = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
   await expect(row.getByTestId("live-work-address")).toHaveText(`127.0.0.1:${port}`, { timeout: 20_000 });
