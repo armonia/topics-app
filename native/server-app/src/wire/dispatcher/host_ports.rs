@@ -656,8 +656,10 @@ impl HostPorts for DispatcherHost {
         self.topic_archived(topic_id).map(|row| row.is_some())
     }
 
-    fn archive_topic(&self, _topic_id: &str) -> PortResult<()> {
-        Err(PortError::new(not_wired("server-chat::archive_topic_fully")))
+    fn archive_topic(&self, topic_id: &str) -> PortResult<()> {
+        let (app, id) = (self.app.clone(), topic_id.to_string());
+        let done = wait(self.app.ctx.db.write(move |db| Ok(crate::wire::shared::archive_topic(&app, db, &id, "task-release"))));
+        done.map_err(refused)?.map_err(|e| PortError::new(e.to_string()))?.map_err(refused)
     }
 
     fn awaits_command_wake(&self, session_key: &str) -> bool {
