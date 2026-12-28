@@ -5,6 +5,7 @@ import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType,
 import { LazyPane, MissingChat } from './LazyPane';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
+import { ChatOpening } from './ChatOpening';
 import { loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
@@ -518,7 +519,7 @@ export function ProjectWindowPane({
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
         return (
           <div className="contents" onPointerDownCapture={pinOnInteract} onKeyDownCapture={pinOnInteract} data-preview-tab={pane.preview ? 'true' : undefined}>
-          <Suspense fallback={<div className="flex-1 min-h-0" aria-busy="true" />}>
+          <Suspense fallback={<ChatOpening topicId={topic.id} sessionKey={topic.sessionKey} isMobile={window.innerWidth < 768} />}>
             <ChatPane
               topic={topic}
               // No `ChatPanel` above this one: the topic's browser window is

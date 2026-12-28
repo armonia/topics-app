@@ -1,3 +1,4 @@
+import '../../lib/i18n-share-words';
 import { Select } from '../Shared/Select';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { componiLink } from '../../../../shared/relay-crypto';

@@ -4,6 +4,7 @@
  * is edited here: name, groups, cards (drag, or the «Move» menu from the
  * keyboard). Same slot and same sheet as the task drawer.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, MoveRight, Pencil, Plus, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';

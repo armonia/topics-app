@@ -86,6 +86,12 @@ The system SHALL load within acceptable time thresholds and SHALL NOT block the 
 - **WHEN** user clicks the topic
 - **THEN** the chat content is visible within 500ms
 
+#### Scenario: A long chat opens within the same budget as any other gesture
+- **GIVEN** a chat of 1,300 messages and 3 MB of steps that this device never opened
+- **WHEN** the person clicks its tab
+- **THEN** its last message is painted within 100 ms at the median and 250 ms at the most
+- **AND** on the server the first page of its history costs no more than twice the ratio measured against the same reads made by hand on one connection
+
 #### Scenario: No render-blocking resources after initial load
 - **GIVEN** the app is loaded
 - **WHEN** user interacts

@@ -22,7 +22,8 @@ function load(key: string): Promise<void> {
   const pending = inflight.get(key);
   if (pending) return pending;
   const req = sessionDefaultsApi.get(key || null)
-    .then((view) => { cache.set(key, view); emit(); })
+    // An answer with no profile in it (the demo's generic one) is unknown too.
+    .then((view) => { if (view?.defaults) { cache.set(key, view); emit(); } })
     .catch(() => { /* unknown stays empty: the provider's own defaults apply */ })
     .finally(() => { inflight.delete(key); });
   inflight.set(key, req);
