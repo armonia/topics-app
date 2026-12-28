@@ -119,6 +119,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     m: {
       key: string | null; slot: string | null; dispatched: boolean;
       dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean; route?: MessageRoute; byPerson?: boolean;
+      /** The text with what its mentions refer to, for this writer. */
+      told: (words: string) => string;
     },
   ): Response | null {
     const messages = body.messages as Array<{ role?: unknown; content?: unknown }> | undefined;
@@ -134,6 +136,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       into: m.liveMessageId ?? null,
       replay: replayFieldsOf(body, m.sentByAgent, false, m.byPerson),
       route: m.route,
+      prompt: m.told(text),
     });
     if (!offered) return null;
     if (m.slot) pendingSteerBySlot.set(m.slot, offered.id);

@@ -43,6 +43,7 @@ pub mod live_terminals;
 pub mod live_work;
 pub mod media_kind;
 pub mod media_sizes;
+pub mod mention;
 pub mod migration_numbers;
 pub mod model_maker;
 pub mod model_merge_key;
