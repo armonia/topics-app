@@ -394,8 +394,9 @@ fn with_apply_a_duplicate_the_owner_asked_for_is_still_only_proposed() {
         { "id": "twin", "duplicateOf": card("seed") },
         { "id": "asked", "duplicateOf": card("seed") },
     ]));
-    let states: Vec<&str> = made.iter().filter(|d| d.kind == "duplicate").map(|d| d.state.as_str()).collect();
-    assert_eq!(states, ["applied", "proposed"]);
+    // By card and not by position: two cards queued in the same millisecond go by id.
+    let state = |id: &str| made.iter().find(|d| d.kind == "duplicate" && d.task_id.as_deref() == Some(id)).map(|d| d.state.as_str());
+    assert_eq!((state("twin"), state("asked")), (Some("applied"), Some("proposed")));
     assert_eq!(column(&db, "twin", "archived").as_deref(), Some("1"));
     assert_eq!(column(&db, "asked", "archived").as_deref(), Some("0"));
 }
