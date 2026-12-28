@@ -4,13 +4,11 @@
  * opens, a panel on the right of a wide chat or a sheet over a narrow one. It
  * opens by hand only: work that starts or ends never moves the text.
  */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Activity, Archive, Bot, ChevronDown, ChevronUp, FileDiff, Hourglass, PanelRight, Play, Server, Target, X, type LucideIcon } from 'lucide-react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Activity, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, PanelRight, Play, Server, Target, X, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
 import { STATUS_ICON, STATUS_INK, type StatusTone } from '../../lib/statusVisual';
-import { Z_POPOVER } from '../../lib/popoverStyles';
 import { CHAT_ROW_RISE_PROPERTY } from '../../lib/selectionStyles';
 import { WORK_PANEL_WIDTH, type WorkLayout } from '../../lib/chatWorkLayout';
 import type { ChatWait } from '../../state/chatWaits';
@@ -19,9 +17,9 @@ import { useCloseState } from '../../state/closeStates';
 import { useTopicLoading } from '../../state/signals';
 import { useSharedNow } from '../../state/useSharedNow';
 import { formatElapsedCompact, formatRunningFor } from '../../state/workLongevity';
-import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
+import { Button, RowButton } from '../../ui/primitives/Button';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { SheetGrabber } from '../Shared/SheetGrabber';
+import { Dialog } from '../Shared/Dialog';
 import { requestArchive, waitText } from './closeWaits';
 
 const LOOK: Record<StandingKind, { tone?: StatusTone; ground: string }> = {
@@ -128,7 +126,7 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
   // Open, the counts are in the panel beside: the row says only how the chat stands.
   const chips: { id: string; icon: LucideIcon; text: string; name: string }[] = open ? [] : [
     ...(counts.agents && !agentsSaid ? [{ id: 'agents', icon: Bot, text: String(counts.agents), name: tr(counts.agents === 1 ? 'chat.work.agent' : 'chat.work.agents') }] : []),
-    ...(counts.waits.length && !waitsSaid ? [{ id: 'waits', icon: Hourglass, text: String(counts.waits.length), name: tr(counts.waits.length === 1 ? 'chat.work.wait' : 'chat.work.waits') }] : []),
+    ...(counts.waits.length && !waitsSaid ? [{ id: 'waits', icon: Clock, text: String(counts.waits.length), name: tr(counts.waits.length === 1 ? 'chat.work.wait' : 'chat.work.waits') }] : []),
     ...(counts.servers ? [{ id: 'servers', icon: Server, text: String(counts.servers), name: tr('chat.work.servers') }] : []),
     ...(counts.steps ? [{ id: 'plan', icon: Target, text: tr('chat.work.of', { done: String(counts.done), total: String(counts.steps) }), name: tr('chat.work.steps') }] : []),
     ...(counts.files ? [{ id: 'files', icon: FileDiff, text: String(counts.files), name: tr('chat.work.files') }] : []),
@@ -195,7 +193,7 @@ export function WaitRows({ waits, silentMs }: { waits: readonly ChatWait[]; sile
   return (
     <section data-testid="chat-work-waits">
       <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary">
-        <Hourglass size={12} aria-hidden="true" />{tr('chat.work.background')} <span className="text-app-text">{rows.length}</span>
+        <Clock size={12} aria-hidden="true" />{tr('chat.work.background')} <span className="text-app-text">{rows.length}</span>
         {silentMs > 0 && <span data-testid="chat-work-stale" className={`ml-auto tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(silentMs) })}</span>}
       </h3>
       {rows.map((w) => (
@@ -215,16 +213,9 @@ export function WaitRows({ waits, silentMs }: { waits: readonly ChatWait[]; sile
 /** The panel of a wide chat, or the sheet of a narrow one: same content. */
 export function ChatWorkSurface({ topicId, layout, onClose, children }: { topicId: string; layout: WorkLayout; onClose: () => void; children: ReactNode }) {
   const tr = useT();
-  const ref = useRef<HTMLDivElement>(null);
-  const sheet = layout.mode === 'sheet';
-  useEffect(() => {
-    if (!sheet) return;
-    const from = document.activeElement;
-    ref.current?.focus();
-    return () => { if (from instanceof HTMLElement) from.focus({ preventScroll: true }); };
-  }, [sheet]);
-  const body = <div className="work-flat min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">{children}</div>;
-  if (!sheet) {
+  // What is opened from the sheet still belongs to this chat (`lib/openLink`).
+  const body = <div data-chat-topic-id={topicId} className="work-flat min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">{children}</div>;
+  if (layout.mode === 'panel') {
     return (
       <aside data-testid="chat-work-panel" aria-label={tr('chat.work.title')} style={{ width: WORK_PANEL_WIDTH, right: layout.right }}
         className="absolute bottom-3 top-3 z-20 flex flex-col rounded-xl border border-app-border/60 bg-surface">
@@ -236,17 +227,5 @@ export function ChatWorkSurface({ topicId, layout, onClose, children }: { topicI
       </aside>
     );
   }
-  return createPortal(
-    // The sheet hangs from the page: what is opened from it still belongs to this chat (`lib/openLink`).
-    <div data-chat-topic-id={topicId} className="fixed inset-0" style={{ zIndex: Z_POPOVER }}>
-      <div data-testid="chat-work-scrim" className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-label={tr('chat.work.title')} data-testid="chat-work-sheet"
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
-        className="native-occlude absolute inset-x-0 bottom-0 mx-auto flex max-h-[70dvh] max-w-xl flex-col rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] pt-2 shadow-lg outline-none">
-        <TextButton tone="quiet" aria-label={tr('chat.work.close')} onClick={onClose} className="flex h-6 shrink-0 items-center justify-center"><SheetGrabber /></TextButton>
-        {body}
-      </div>
-    </div>,
-    document.body,
-  );
+  return <Dialog sheet title={tr('chat.work.title')} onClose={onClose} testId="chat-work-sheet">{body}</Dialog>;
 }
