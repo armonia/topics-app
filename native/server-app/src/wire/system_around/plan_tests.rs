@@ -8,7 +8,7 @@ use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use super::*;
 
 async fn get(ctx: &Ctx, uri: &str) -> (StatusCode, Value) {
-    let response = plan_route(ctx.clone(), Method::GET, uri.parse().unwrap(), Bytes::new()).await;
+    let response = plan_route(None, ctx.clone(), Method::GET, uri.parse().unwrap(), Bytes::new()).await;
     let status = response.status();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (status, serde_json::from_slice(&body).unwrap_or_default())
