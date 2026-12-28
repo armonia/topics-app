@@ -146,6 +146,7 @@ impl<C: TaskCards, M: MediaPaths> SharedPreviews<C, M> {
             subtasks_done: steps.iter().filter(|status| *status == "done").count(),
             labels: strings(db, "SELECT label FROM task_labels WHERE task_id = ? ORDER BY label", task_id)?,
             summary: self.cards.last_word_of_thread(db, task_id),
+            has_delivery_summary: self.cards.has_delivery_this_turn(db, task_id),
         };
         let svg = self.cards.render_sheet(&data)?;
         match self.cards.write_sheet(task_id, &svg)?.filter(|path| !path.is_empty()) {

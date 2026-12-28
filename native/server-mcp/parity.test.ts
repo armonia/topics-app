@@ -152,6 +152,14 @@ single("move_session_to_project", "project_path", { paneId: "pane", projectPath:
 single("resolve_tab", "ref", { kind: "chat", state: "open", n: 1.5, list: [], nested: { a: {} } });
 single("stop_agent", "agent_id", { branch: "topics/y" });
 single("cancel_mail_wait", "wait_id", { cancelled: true });
+single("cancel_local_wait", "wait_id", { cancelled: true });
+add("wait_for_local", [
+  { args: { path: "/tmp/x" } },
+  { args: { path: "/tmp/x", contains: "done", expires_in_minutes: 5 }, replies: [ok({ waitId: "w", status: "open", happened: null, expiresAt: "2030-01-01T00:00:00.000Z" })] },
+  { args: { pid: 42, expires_at: "2030-01-01" }, replies: [ok({ waitId: "w", status: "matched", happened: "the process has finished" })] },
+  { args: { launchd_label: "a", expires_at: "2030-01-01" }, replies: [refuse(400, { error: "launchd has no job", code: "wait_refused" })] },
+  { args: { path: "/tmp/x", expires_at: "2030-01-01" }, replies: [ok({})] },
+]);
 single("withdraw_open_question", "id", {});
 
 add("open_browser_pane", [
