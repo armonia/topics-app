@@ -622,7 +622,8 @@ pub trait StreamPorts: Send + Sync {
 
     // Provider of this turn and the provider registry.
     fn provider_has_capability(&self, capability: &str) -> bool;
-    fn provider_process_alive(&self) -> bool;
+    /// A provider that cannot tell counts as not alive.
+    fn provider_process_alive(&self, session_key: &str) -> bool;
     fn provider_resync(&self, session_key: &str);
     fn provider_unregister_handler(&self, session_key: &str);
     fn provider_abort(&self, session_key: &str, reason: &str);

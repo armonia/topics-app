@@ -466,6 +466,7 @@ describe("the store, Rust against Bun", () => {
         { op: "externalFrame", message: { type: "task:updated", task: { ...card, note: 1 } } },
         { op: "externalFrame", message: { type: "task:usage-live", task: card } },
         { op: "externalFrame", message: { type: "mail-wait:changed" } },
+        { op: "externalFrame", message: { type: "local-wait:changed" } },
         { op: "externalFrame", message: { type: "task:deleted", task: card } },
         { op: "externalFrame", message: { type: "chat:x" } },
       ],
@@ -476,6 +477,9 @@ describe("the store, Rust against Bun", () => {
       insert(db, "tasks", { id: "k3", project_id: "p", status: "review", land_intent: "x", stage: "ci", updated_at: "u3", archived: 0, topic_id: "t2" });
       insert(db, "mail_waits", { id: "w1", owner_kind: "chat", owner_id: "sa", from_match: "a@example.com", status: "open", created_at: "c", expires_at: "2030-01-01T00:00:00.000Z" });
       insert(db, "mail_waits", { id: "w2", owner_kind: "card", owner_id: "k1", from_match: "b@example.com", status: "open", created_at: "c", expires_at: "2030-01-01T00:00:00.000Z" });
+      for (const [id, kind, target] of [["f1", "file", "/tmp/results/out.json"], ["f2", "file", "/"], ["f3", "pid", "42"], ["f4", "launchd", "com.example.job"]]) {
+        insert(db, "local_waits", { id: id!, session_key: "sb", kind: kind!, target: target!, state: "open", created_at: "c", expires_at: "2030-01-01T00:00:00.000Z" });
+      }
       insert(db, "pr_waits", { id: "p1", session_key: "sb", pr_number: 7, state: "open", created_at: "c", expires_at: "2030-01-01T00:00:00.000Z" });
       for (const [id, schedule] of [["j1", '{"kind":"cron"}'], ["j2", "{bad"], ["j3", '{"kind":"at"}']]) {
         insert(db, "scheduled_jobs", { id: id!, name: id!, enabled: 1, awaiting_owner: 0, next_run_at: "2030-01-01T00:00:00.000Z", schedule_json: schedule!, action_json: '{"kind":"agent","chatMode":"keep"}', created_at: "c", deleted_at: null, shadow: 0 });

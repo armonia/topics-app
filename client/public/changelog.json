@@ -1,9 +1,40 @@
 [
   {
-    "version": "2.5.177",
+    "version": "2.5.178",
     "date": "2026-12-27",
     "sections": {
       "new": [],
+      "fixes": [
+        {
+          "it": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
+          "en": "",
+          "scope": "worktrees",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "a pull request builds the Rust server on Linux only (#6108)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.177",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "an answer between chats stays after a reload, and the server says who wrote it (#6086)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ],
       "fixes": [
         {
           "it": "the owner's choice to do without the key holds, as with Bun (#6075)",
@@ -15,6 +46,12 @@
           "it": "the letter after ⌘T is in the new field, always (#6067)",
           "en": "",
           "scope": "newtab",
+          "breaking": false
+        },
+        {
+          "it": "a folder created elsewhere shows up without a reload (#6084)",
+          "en": "",
+          "scope": "sidebar",
           "breaking": false
         }
       ],
@@ -29,6 +66,18 @@
           "it": "the test of a server that hangs fits its limit on a loaded node (#6091)",
           "en": "",
           "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73778a5b-51b8-z8j7s6 (card 73778a5b) (#6078)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a job closed without a wake is still followed when its agent comes back (#6030)",
+          "en": "",
+          "scope": null,
           "breaking": false
         }
       ]
