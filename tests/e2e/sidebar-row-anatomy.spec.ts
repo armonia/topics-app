@@ -116,6 +116,27 @@ for (const view of [
   });
 }
 
+/** What one look at a phone holds: a coloured row may take two lines, and the quiet ones pay for it. */
+test("a phone shows sixteen whole rows of the scene above its bar", async ({ browser, request }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await openRowScene(page, request, scene);
+    const arrow = page.getByRole("treeitem", { name: ROWS.family, exact: true }).getByTestId("subagents-accordion");
+    if ((await arrow.getAttribute("aria-expanded")) !== "true") await arrow.click();
+    const count = async () => {
+      const seen = await page.evaluate(() => {
+        const bar = Math.min(...[...document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')].map((b) => b.getBoundingClientRect().top));
+        const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar] .row-card:not(.nav-tile)")].map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0);
+        return { whole: rows.filter((r) => r.top >= 0 && r.bottom <= bar).length, bar, bottoms: rows.map((r) => Math.round(r.bottom)), first: Math.round(rows[0]?.top ?? -1) };
+      });
+      console.info(JSON.stringify(seen));
+      return seen.whole;
+    };
+    await expect.poll(count, { timeout: 20_000 }).toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); }
+});
+
 test("the two lines of a row slide together from any point of it", async ({ browser, request }) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "no-preference" });
   const page = await context.newPage();
