@@ -443,6 +443,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
     }
+    // Under the words, what a `@` mention refers to and how to reach it: read, never stored.
     let turn_user_content = if carried.is_empty() {
         match &last["content"] {
             Value::Null => Value::from(""),
@@ -452,6 +453,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         let mut parts: Vec<String> = carried.iter().map(|c| c.1.clone()).collect();
         parts.push(js::display(&last["content"]));
         Value::from(parts.join("\n\n"))
+    };
+    let turn_user_content = match turn_user_content {
+        Value::String(text) => Value::from(topics_server_shared::shared::mention::with_mention_note(&text)),
+        other => other,
     };
     let mut scope = TurnScope {
         body, session_key, matched_topic, messages, last_user_msg: last, turn_user_content,

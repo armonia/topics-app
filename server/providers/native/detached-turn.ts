@@ -27,6 +27,7 @@ import { applyTurnEffects, type HostControl } from "./turn-effects";
 import type { TurnSpec } from "./turn-spec";
 import { BROKER_OFF_MESSAGE, hostSpawnFailedMessage, requireTurnHost, TurnHostStartError } from "./turn-host-binary";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
+import { withMentionNote } from "../../../shared/mention";
 
 const PREFIX = "native:";
 
@@ -298,7 +299,8 @@ export async function runDetachedTurn(
 
 /** A steered message to the turn's process; one that cannot be sent stays queued and is handed back at the end. */
 export function steerDetachedTurn(sessionKey: string, item: SteerItem): void {
-  void sendControl(brokerIdFor(sessionKey), { t: "steer", item });
+  // `prompt` is what the model reads; the row is still written from `text`.
+  void sendControl(brokerIdFor(sessionKey), { t: "steer", item: { ...item, prompt: withMentionNote(item.text) } });
 }
 
 /**

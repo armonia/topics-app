@@ -60,6 +60,7 @@ import { type ControlDispatchDeps } from "../control-tools";
 import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
 import { basename as pathBasename } from "node:path";
 import { resolveTabRef } from "../lib/tab-resolver";
+import { withMentionNote } from "../../shared/mention";
 import { tabResolverDeps } from "../lib/tab-resolver-deps";
 // `stripSlowAnnotation` resta: non lo appende piu' nessuno, ma `fullContent` puo'
 // essere seminato da un messaggio parziale RILETTO dal DB (reattach, hot-reload
@@ -928,9 +929,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
       // What the model reads for this turn: the carried answers first.
-      const turnUserContent: string = carried.length > 0
+      // Under them, what a `@` mention refers to and how to reach it: read, never stored.
+      const turnUserContent: string = withMentionNote(carried.length > 0
         ? [...carried.map((c) => c.content), lastUserMsg.content].join("\n\n")
-        : lastUserMsg?.content ?? "";
+        : lastUserMsg?.content ?? "");
       turn.turnUserContent = turnUserContent;
       const earlyPersist = prepareTurnMessages(turn);
       if (earlyPersist) return earlyPersist;

@@ -26,6 +26,7 @@
  */
 
 import type { MessageRoute } from "../../shared/types";
+import { withMentionNote } from "../../shared/mention";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
   /** The sender's idempotency key; the row carries it. */
@@ -195,7 +196,7 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
       const list = queues.get(sessionKey) ?? [];
       queues.delete(sessionKey);
       settle(sessionKey, list.map(strip), "taken");
-      return list.map((it) => it.text);
+      return list.map((it) => withMentionNote(it.text));
     },
     close(how = {}) {
       if (targets.get(sessionKey) !== target) return;

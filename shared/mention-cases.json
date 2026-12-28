@@ -1,0 +1,44 @@
+[
+  {
+    "name": "nothing cited",
+    "text": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",
+    "plain": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",
+    "note": null
+  },
+  {
+    "name": "one chat inside a sentence",
+    "text": "dello spazio se ne occupa già [@pulizia dello spazio](/tab/chat/0b9c-42), chiedi a lui",
+    "plain": "dello spazio se ne occupa già @pulizia dello spazio, chiedi a lui",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n</mentions>"
+  },
+  {
+    "name": "every kind",
+    "text": "[@pulizia dello spazio](/tab/chat/0b9c-42) [@Menzioni universali](/tab/task/15b3a669-d036) [@topics-app](/mention/project/Users/a/topics-app) [@però (1).ts](/mention/file/Users/a/my%20app/src/per%C3%B2%20%281%29.ts?in=%2FUsers%2Fa%2Fmy%20app) [@src](/mention/folder/Users/a/my%20app/src?in=%2FUsers%2Fa%2Fmy%20app) [@Attilio](/mention/agent/attilio) [@generale](/mention/channel/discord%3A123)",
+    "plain": "@pulizia dello spazio @Menzioni universali @topics-app @però (1).ts @src @Attilio @generale",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n- card \"Menzioni universali\" (task_id: 15b3a669-d036): read it with get_task; a card of another project shows in list_tasks with scope \"all\".\n- project \"topics-app\" (path: /Users/a/topics-app)\n- file \"però (1).ts\" (path: /Users/a/my app/src/però (1).ts): read it with your file tools.\n- folder \"src\" (path: /Users/a/my app/src): look inside it with your file tools.\n- agent \"Attilio\" (agent_id: attilio)\n- channel \"generale\" (chat: discord:123)\n</mentions>"
+  },
+  {
+    "name": "the same twice is told once",
+    "text": "[@pulizia dello spazio](/tab/chat/0b9c-42) e ancora [@pulizia dello spazio](/tab/chat/0b9c-42)",
+    "plain": "@pulizia dello spazio e ancora @pulizia dello spazio",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- chat \"pulizia dello spazio\" (topic_id: 0b9c-42): read it with read_chat_messages; write to it with send_chat_message, only if asked to.\n</mentions>"
+  },
+  {
+    "name": "a command gets no note",
+    "text": "/review [@pulizia dello spazio](/tab/chat/0b9c-42)",
+    "plain": "/review @pulizia dello spazio",
+    "note": null
+  },
+  {
+    "name": "a wrong door is not a mention",
+    "text": "[@x](/mention/chat/abc) [@y](/tab/file/abc)",
+    "plain": "[@x](/mention/chat/abc) [@y](/tab/file/abc)",
+    "note": null
+  },
+  {
+    "name": "a terminal session",
+    "text": "[@build](/tab/terminal/t-9)",
+    "plain": "@build",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- terminal session \"build\" (session_id: t-9): resolve_tab with \"/tab/terminal/t-9\" says how to read it.\n</mentions>"
+  }
+]
