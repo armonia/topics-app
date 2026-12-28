@@ -210,7 +210,7 @@ describe("no-local-check exception lifecycle", () => {
   for (const [label, availableMemGB, reading] of [["quota minimum", 1.25, 4.8], ["memory floor", 4.8, 4.8]] as const) {
     it(`card 10469e3e: frozen checks hold the no-check exemption at the ${label}`, async () => {
       const frozen = 1;
-      setActiveBudgetGovernor({ frozenCount: () => frozen } as unknown as BudgetGovernor);
+      setActiveBudgetGovernor({ frozenCheckCount: () => frozen } as unknown as BudgetGovernor);
       try {
         const w = sharedWindowHarness("resources", { checksRunning: () => 1 }, 0, 0.8);
         await w.beats(repeatMemoryReading(20, 14));

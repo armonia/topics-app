@@ -480,7 +480,12 @@ fn the_weekly_budget_refuses_spawns_only_and_a_pass_buys_one() {
     let db = Connection::open_in_memory().unwrap();
     let brake = Spent(Mutex::new(true));
     let ask = |source: &str| turn_gate(&db, &brake, &TurnOrigin::Automation(source.into()), None, 0, &GateScope::default());
-    assert!(ask("boot-resume").allowed);
+    // A chat, a card and the wakes go on over the budget, as in `turn-gate.ts`, and spend no pass.
+    for source in [
+        "goal-nudge", "boot-resume", "process-exit-wake", "subagent-wake", "card-outcome-wake", "agent-chat", "hook-nudge", "channel-turn", "scheduled-job", "node-run",
+    ] {
+        assert!(ask(source).allowed, "{source}");
+    }
     assert!(ask("child-send").allowed, "the pass");
     let refused = ask("agent-spawn");
     assert_eq!((refused.allowed, refused.reason, refused.message.as_deref()), (false, Some("project-over-budget"), Some("budget spent")));

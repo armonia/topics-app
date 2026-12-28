@@ -87,6 +87,10 @@ impl AbortPorts for Ports {
         abort_cause::stop_cause_of(self.internal, cause)
     }
 
+    fn is_internal_request(&self, _headers: &HeaderMap) -> bool {
+        self.internal
+    }
+
     fn is_machine_stop(&self, cause: &str) -> bool {
         abort_cause::machine_stop_tool_error(cause).is_some()
     }
