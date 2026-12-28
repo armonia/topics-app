@@ -1752,10 +1752,6 @@
     "scripts/bench/ai-latency-shape.ts": [
       "summarise"
     ],
-    "scripts/bench/cache-first-paint.ts": [
-      "med",
-      "mss"
-    ],
     "scripts/bench/concurrency.ts": [
       "finiti",
       "tls"

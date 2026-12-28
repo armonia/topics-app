@@ -5,10 +5,13 @@
  * imports it from here: one definition, no copy. The `undeclared` / `expired` /
  * `brokenPaths` strings stay identical to the test's old output (the text is
  * part of the value), and so do the REASONS reason texts — translate nothing
- * inside them. Exit 1 when any of those three lists is non-empty, else 0.
+ * inside them. It also judges the files under `scripts/` (`script-wiring.ts`):
+ * programs nobody names and folders over the limit. Exit 1 when any of those
+ * three lists or those findings is non-empty, else 0.
  */
 import { existsSync, readdirSync, readFileSync } from "fs";
 import { join, resolve } from "path";
+import { scriptWiringProblems } from "./script-wiring";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
 export const WORKFLOW_DIR = join(REPO_ROOT, ".github/workflows");
@@ -236,5 +239,8 @@ if (import.meta.main) {
   } else {
     console.log(`check:gates-orfani: ROSSO, ${problems.length} senza motivo o con motivo scaduto`);
   }
-  process.exit(problems.length === 0 ? 0 : 1);
+  const wiring = scriptWiringProblems(REPO_ROOT);
+  for (const line of wiring) console.log(line);
+  if (wiring.length > 0) console.log(`check:gates-orfani: RED, ${wiring.length} finding(s) under scripts/`);
+  process.exit(problems.length + wiring.length === 0 ? 0 : 1);
 }
