@@ -6,6 +6,7 @@ import '../../../lib/i18n-disk-words';
 import '../../../lib/i18n-settings-words';
 import { HardDrive, Wrench } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
+import { ConfirmInsidePopoverContext } from '../../../hooks/confirmInsidePopover';
 import { openHome } from '../../../lib/openHome';
 import { SettingGroup } from '../../../ui/settings/SettingList';
 import { MenuRowButton } from '../../Shared/MenuRowButton';
@@ -18,7 +19,10 @@ export function AccountAndComputer() {
   const tr = useT();
   return (
     <SettingGroup title={tr('settingsPage.agents.computer')}>
-      <SettingSpot id="plan"><PlanLevel /></SettingSpot>
+      {/* The plan's form asks before it removes a licence: its level stays behind the question. */}
+      <SettingSpot id="plan">
+        <ConfirmInsidePopoverContext.Provider value={true}><PlanLevel /></ConfirmInsidePopoverContext.Provider>
+      </SettingSpot>
       <SettingSpot id="agentTools">
         <MenuRowButton testId="topics-menu-agent-tools" onClick={() => openSystemPlace('tools')}>
           <Wrench size={14} className="flex-shrink-0" aria-hidden="true" />
