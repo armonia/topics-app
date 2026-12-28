@@ -691,7 +691,7 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
                 out.push(match s(0).as_str() {
                     "ask" => {
                         let class = topics_server_shared::shared::ask_class::parse_person_ask_class(&step[5]);
-                        let body = o::QuestionBody { class, images: strings(&step[3]), options: step[4].clone() };
+                        let body = o::QuestionBody { class, images: strings(&step[3]), options: step[4].clone(), ..Default::default() };
                         o::ask_open_question(&db, &Pictures, &s(1), &s(2), &body).map_err(said)?
                     }
                     "list" => Value::Array(o::list_open_questions(&db, &Pictures, &s(1)).map_err(said)?),
