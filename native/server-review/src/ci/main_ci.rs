@@ -15,7 +15,7 @@ use super::etag::conditional_api;
 use super::evidence::CI_CONFIG_PATH;
 use super::github::GithubPort;
 use super::js;
-use super::quarantine::{quarantine_alarms, quarantine_entries, queue_reds, QueueRed, DAY_MS, MAX_AGE_DAYS, RELEASE_AFTER_GREENS};
+use super::quarantine::{quarantine_alarms, quarantine_entries, queue_alarms, queue_reds, QueueRed, DAY_MS, MAX_AGE_DAYS, MAX_HOLD_HOURS, RELEASE_AFTER_GREENS};
 use super::spawn::{argv, Spawn, CALL_TIMEOUT_MS};
 use super::temp::TempDir;
 use crate::ports::ci::{Git, GitOutput, Got};
@@ -276,8 +276,18 @@ pub fn quarantine_cards(project_id: &str, state: Option<&str>, now: i64) -> Got<
             fingerprint: None,
         });
     }
-    for q in queue_reds(state) {
-        cards.push(queue_red_card(project_id, &q)?);
+    let reds = queue_reds(state);
+    for q in &reds {
+        cards.push(queue_red_card(project_id, q)?);
+    }
+    for (q, text) in queue_alarms(&reds, now) {
+        cards.push(QuarantineCard {
+            key: format!("ci-queue-red-stuck:{project_id}:{}:{}", q.id, q.since),
+            title: format!("Merge queue ferma da oltre {MAX_HOLD_HOURS} ore: {}", q.id.rsplit('/').next().unwrap_or_default()),
+            description: format!("{text}. Le PR che hanno aspettato {MAX_HOLD_HOURS} ore tornano giudicate come le altre. Guarda perché la cura non avanza: la sua card, la sua PR, il suo gruppo di merge."),
+            bar: format!("La cura di `{}` è su main, o una persona ha deciso cosa fare del rosso.", q.id),
+            fingerprint: None,
+        });
     }
     let alarms = quarantine_alarms(&entries, now);
     if !alarms.is_empty() {
@@ -395,10 +405,11 @@ impl MainCiPort for RealMainCi {
     }
 
     async fn quarantine(&self) -> Got<Option<String>> {
-        if self.git(&["fetch", "--quiet", "origin", "ci-state"]).await.code != 0 {
+        // By its own ref, never `FETCH_HEAD`: another fetch of the checkout in between rewrites that one.
+        if self.git(&["fetch", "--quiet", "origin", "+refs/heads/ci-state:refs/remotes/origin/ci-state"]).await.code != 0 {
             return Ok(None);
         }
-        let r = self.git(&["show", "FETCH_HEAD:quarantine.json"]).await;
+        let r = self.git(&["show", "origin/ci-state:quarantine.json"]).await;
         Ok((r.code == 0).then_some(r.stdout))
     }
 }

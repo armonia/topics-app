@@ -345,7 +345,21 @@ const redMain = (more: Partial<MainScript> = {}): Script => ({ ...BASE, main: { 
 const watched = (name: string, seed: Seed, script: Script, steps: Step[] = [on("watchMain")]): Scenario => [`watch: ${name}`, seed, script, steps];
 const GREEN_MAIN = { verdicts: { [M1]: { state: "pass" } } };
 const FORGET_KEYS = change("UPDATE tasks SET claude_task_id = 'older' WHERE claude_task_id IS NOT NULL");
+/** One red of the merge queue, seen again by two independent groups half an hour ago. */
+const HOURS_AGO = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+const queueState = (since: number) => {
+  const group = (id: string, pr: number) => ({ id, pr, at: HOURS_AGO(0.5), members: [pr], commits: [`c${pr}`], reds: [{ test: "t/a.test.ts" }], reached: [], own: [] });
+  return JSON.stringify({ entries: [], queue: [{ id: "t/a.test.ts", since: HOURS_AGO(since), url: "u", log: "L", prs: [1, 2], runners: ["r"], onlyOn: null }], queueRuns: [group("1", 1), group("2", 2)] });
+};
+const closeRepair = (hoursAgo: number) => change(`UPDATE tasks SET status = 'done', completed_at = '${HOURS_AGO(hoursAgo)}' WHERE claude_task_id LIKE 'ci-queue-red:%'`);
+const repairs = (...statuses: string[]): Step => (side: Side) => {
+  const found = side.db.query("SELECT status FROM tasks WHERE claude_task_id LIKE 'ci-queue-red%' ORDER BY rowid").all() as Array<{ status: string }>;
+  expect(found.map((t) => (t.status === "done" ? "done" : "open"))).toEqual(statuses);
+};
 const WATCH: Scenario[] = [
+  watched("queue red: a closed repair stays closed, and reopens once when the red comes back", { rules: AFTER, cards: [card()] }, redMain({ ...GREEN_MAIN, quarantine: queueState(3) }),
+    [on("watchMain"), repairs("open"), closeRepair(0.1), on("watchMain"), on("watchMain"), repairs("done"), closeRepair(2), on("watchMain"), repairs("open"), on("watchMain"), repairs("open")]),
+  watched("queue red: past the cap one card says so", { rules: AFTER, cards: [card()] }, redMain({ ...GREEN_MAIN, quarantine: queueState(7) }), [on("watchMain"), on("watchMain"), repairs("open", "open")]),
   watched("a red nobody owns opens one card", { rules: AFTER, cards: [card()] }, redMain(), [on("watchMain"), on("watchMain"), change("UPDATE tasks SET archived = 1 WHERE created_by = 'cron:main-ci'"), on("watchMain")]),
   watched("another red with the card still open is a comment", { rules: AFTER, cards: [card()] }, redMain(), [on("watchMain"), FORGET_KEYS, on("watchMain")]),
   watched("without a dispatcher", { rules: AFTER, cards: [card()] }, { ...redMain(), dispatcher: false }),

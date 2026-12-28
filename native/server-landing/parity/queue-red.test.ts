@@ -40,12 +40,12 @@ const source = (runs: GroupRun[]): QueueSource => ({
 });
 
 /** Both judges on one state; the Rust one reads it as text, as it does from the `ci-state` branch. */
-async function both(state: State, runId: number, ejectedAt: string | null, repaired: string | null, now: number) {
+async function both(state: State, runId: number, ejectedAt: string | null, repaired: string | null, now: number, repair = false) {
   const text = JSON.stringify(state);
   const asked: Json[] = [];
-  const bun = judgeQueueRed(parseState(text), runId, ejectedAt, (test, since) => { asked.push([test, since]); return repaired; }, new Date(now));
-  const rust = await driver.ask({ op: "queueRed", state: text, runId, ejectedAt, repaired, now });
-  expect({ text, runId, ejectedAt, repaired, now, ...rust }).toEqual({ text, runId, ejectedAt, repaired, now, verdict: plain(bun), asked });
+  const bun = judgeQueueRed(parseState(text), runId, ejectedAt, (test, since) => { asked.push([test, since]); return repaired; }, new Date(now), repair);
+  const rust = await driver.ask({ op: "queueRed", state: text, runId, ejectedAt, repaired, now, repair });
+  expect({ text, runId, ejectedAt, repaired, now, repair, ...rust }).toEqual({ text, runId, ejectedAt, repaired, now, repair, verdict: plain(bun), asked });
   return bun;
 }
 
@@ -84,8 +84,8 @@ test("the 11 merge groups of 26/12: same verdict, and no approved card goes back
     if (rust.decision.code === "merge-queue-ejected-red") sentBack.push(pr);
   }
   expect(seen).toContain("hold");
-  // Only 5756 goes back: its diff reaches the red test.
-  expect([...new Set(sentBack)]).toEqual([5756]);
+  // 5756 edits the red test. 5699, at 10:54, also carries a red `growth` job that names no test.
+  expect([...new Set(sentBack)]).toEqual([5756, 5699]);
 });
 
 test("generated states: every verdict, with the same questions to the board", async () => {
@@ -97,12 +97,30 @@ test("generated states: every verdict, with the same questions to the board", as
     const state = {
       entries: [],
       queue: d.many(2, () => ({ id: d.one(TESTS), ...(d.chance(0.9) ? { since: d.one(AT) } : {}) })),
-      queueRuns: d.many(3, () => ({ id: String(d.below(4)), members: [], ...(d.chance(0.9) ? { reds: d.many(3, () => ({ test: d.one(TESTS) })) } : {}), own: d.chance(0.2) ? [d.one(TESTS)] : [] })),
+      queueRuns: d.many(3, () => ({ id: String(d.below(4)), members: [], ...(d.chance(0.9) ? { reds: d.many(3, () => ({ test: d.one(TESTS) })) } : {}), own: d.chance(0.2) ? [d.one(TESTS)] : [], ...(d.chance(0.2) ? { unnamed: ["gates"] } : {}) })),
       queueCured: d.many(2, () => ({ id: d.one(TESTS), ...(d.chance(0.9) ? { at: d.one(AT) } : {}) })),
     } as unknown as State;
     const ejectedAt = d.one([null, ...AT]);
-    const verdict = await both(state, d.below(5), ejectedAt, d.one([null, ...AT]), Date.parse(AT[1]!) + d.one([0, 29, 30, 600]) * 60_000);
+    const verdict = await both(state, d.below(5), ejectedAt, d.one([null, ...AT]), Date.parse(AT[1]!) + d.one([0, 29, 30, 359, 360, 600]) * 60_000, d.chance(0.2));
     seen.add(verdict.kind);
   }
-  expect([...seen].sort()).toEqual(["cured", "hold", "none", "unread"]);
+  expect([...seen].sort()).toEqual(["cured", "expired", "hold", "none", "unread"]);
+});
+
+test("an expired wait: judged as any other on both servers, and the card is told why", async () => {
+  const run = RUNS.find((r) => r.id === 51931184516)!;
+  const known = { kind: "expired" as const, tests: [WEBVIEW] };
+  const evidence: EjectionEvidence = { run: { id: run.id, html_url: run.html_url }, jobs: JOBS[run.id] as never, log: async () => "", pullRequest: async () => ({ ok: true, value: { touched: [], green: true } }) };
+  const bun = await decideEjection({ ok: true, value: evidence }, 7, "head", "o/r", { earlierRed: true, enqueue: async () => ({ ok: true, value: "" }) }, async () => known);
+  const script = {
+    "gh api repos/o/r/actions/runs?event=merge_group&per_page=100&page=1": { code: 0, out: JSON.stringify({ workflow_runs: [{ id: run.id, html_url: run.html_url, head_branch: `gh-readonly-queue/main/pr-7-${"a1".repeat(20)}`, created_at: run.created_at }] }), err: "" },
+    [`gh api repos/o/r/actions/runs/${run.id}/jobs?per_page=100`]: { code: 0, out: JSON.stringify({ jobs: JOBS[run.id] }), err: "" },
+    ...Object.fromEntries(JOBS[run.id]!.map((j) => [`gh run view --job ${j.id} --log-failed -R o/r`, { code: 0, out: "", err: "" }])),
+  };
+  const rust = await driver.ask({ op: "ejection", script, head: "head", ejectedAt: null, earlierRed: true, later: false, known });
+  expect(bun.code).toBe("merge-queue-ejected-red");
+  expect(rust.decision.code).toBe(bun.code);
+  const late = /^La PR #7 ha aspettato oltre 6 ore la cura di [^,]+, che non è su main: l'attesa è scaduta\. /;
+  expect(bun.reason).toMatch(late);
+  expect(rust.decision.reason.match(late)?.[0]).toBe(bun.reason.match(late)![0]);
 });

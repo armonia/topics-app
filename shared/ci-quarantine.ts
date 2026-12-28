@@ -5,6 +5,8 @@
 export const RELEASE_AFTER_GREENS = 5;
 export const MAX_ENTRIES = 10;
 export const MAX_AGE_DAYS = 14;
+/** How long a queue red may hold a pull request, or stand without its repair, before somebody is told. */
+export const MAX_HOLD_HOURS = 6;
 
 /**
  * Only proven instability on main enters (never a PR's red):
@@ -54,6 +56,18 @@ export interface QueueRun {
   reached: string[];
   /** Red tests the diff of this pull request reaches: its red blocks it, as always. */
   own: string[];
+  /** Jobs that failed at a step of the code and name no test (a typecheck, a budget): no known red explains them. */
+  unnamed?: string[];
+}
+
+/** Two groups are independent evidence when they share no pull request and no commit. */
+export const independent = (a: QueueRun, b: QueueRun): boolean =>
+  !a.members.some((pr) => b.members.includes(pr)) && !a.commits.some((c) => b.commits.includes(c));
+
+/** The red came back after `after` (the close of its repair card): two independent clean groups showed it again. */
+export function queueRedReturned(state: State, test: string, after: string): boolean {
+  const clean = (state.queueRuns ?? []).filter((r) => Date.parse(r.at) > Date.parse(after) && !r.reached?.includes(test) && r.reds.some((x) => x.test === test));
+  return clean.some((r, i) => clean.slice(0, i).some((o) => independent(o, r)));
 }
 
 /**
@@ -116,4 +130,16 @@ export function alarms(state: State, now: Date): string[] {
     if (days > MAX_AGE_DAYS) out.push(`${e.id} è in quarantena da ${days} giorni (tetto ${MAX_AGE_DAYS}): va riparato o tolto`); // allow-italian: alarm text of a board card, read by the owner, not app UI
   }
   return out;
+}
+
+/**
+ * The queue reds standing longer than the hold cap. NOT part of `alarms`: that one turns the main gate red,
+ * and a red main would stop the very repair. The board opens a card for each.
+ */
+export function queueAlarms(state: State, now: Date): Array<{ id: string; since: string; text: string }> {
+  return (state.queue ?? []).flatMap((q) => {
+    const hours = Math.floor((now.getTime() - Date.parse(q.since)) / 3_600_000);
+    if (!(hours >= MAX_HOLD_HOURS)) return [];
+    return [{ id: q.id, since: q.since, text: `${q.id} è rosso nella merge queue da ${hours} ore (tetto ${MAX_HOLD_HOURS}) e la cura non è su main` }]; // allow-italian: alarm text of a board card, read by the owner, not app UI
+  });
 }

@@ -8,10 +8,10 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fixture from "./ci-quarantine-queue.fixture.json";
-import { emptyState, parseState, RELEASE_AFTER_GREENS, type QueueRun, type State } from "../shared/ci-quarantine.ts";
+import { alarms, emptyState, MAX_HOLD_HOURS, parseState, queueAlarms, queueRedReturned, RELEASE_AFTER_GREENS, type QueueRun, type State } from "../shared/ci-quarantine.ts";
 import { applyEvents, type Event } from "./ci-quarantine-rules.ts";
 import { collect, reachedBy, type GroupJob, type GroupRun, type QueueSource, type Tree } from "./ci-quarantine-queue.ts";
-import { judgeQueueRed, repairClosedAt } from "../server/services/ci-queue-red-hold.ts";
+import { isRepairBranch, judgeQueueRed, repairClosedAt } from "../server/services/ci-queue-red-hold.ts";
 import { decideEjection, type EjectionDecision, type EjectionEvidence } from "../server/services/merge-queue-ejection.ts";
 import { quarantineCards } from "../server/services/main-ci-watch.ts";
 
@@ -78,8 +78,10 @@ describe("the 11 merge groups of 26/12", () => {
     // nothing with it. The groups in between are stacked on 5745 or hold 5756, which edits the test.
     expect(born).toEqual([51931184516]);
     expect([...cardKeys]).toEqual([`ci-queue-red:p:${WEBVIEW}`]);
-    // 5756 edits the test: its red blocks it as before, both times it fell.
-    expect([...new Set(sentBack)]).toEqual([5756]);
+    // 5756 edits the test: its red blocks it as before, both times it fell. 5699 goes back at 10:54 only:
+    // that group also carries a red `growth` job, which names no test and which no known red explains.
+    expect([...new Set(sentBack)]).toEqual([5756, 5699]);
+    expect(state.queueRuns!.filter((r) => r.unnamed).map((r) => [r.pr, r.at.slice(11, 16), r.unnamed])).toEqual([[5699, "09:18", ["e2e (0)"]], [5699, "10:54", ["growth"]]]);
 
     const [card] = quarantineCards("p", JSON.stringify(state), NOW);
     expect(card!.description).toContain("Cade solo su un tipo di runner");
@@ -178,9 +180,58 @@ describe("what counts as independent", () => {
 
 test("the repair card is found by the test it names, whatever date its key keeps", () => {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE tasks (claude_task_id TEXT, status TEXT, completed_at TEXT)");
-  db.run("INSERT INTO tasks VALUES ('ci-queue-red:p:scripts/a_b.test.ts:2026-12-01T00:00:00Z', 'done', '2026-12-26T12:00:00Z')");
+  db.run("CREATE TABLE tasks (claude_task_id TEXT, status TEXT, completed_at TEXT, archived INTEGER DEFAULT 0)");
+  db.run("INSERT INTO tasks (claude_task_id, status, completed_at) VALUES ('ci-queue-red:p:scripts/a_b.test.ts:2026-12-01T00:00:00Z', 'done', '2026-12-26T12:00:00Z')");
   expect(repairClosedAt(db, "scripts/a_b.test.ts", "2026-12-26T09:00:00Z")).toBe("2026-12-26T12:00:00Z");
   expect(repairClosedAt(db, "scripts/a_b.test.ts", "2026-12-27T00:00:00Z")).toBeNull();
   expect(repairClosedAt(db, "scripts/axb.test.ts", "2026-12-26T09:00:00Z")).toBeNull();
+});
+
+describe("a known red never covers the pull request's own, and the wait ends", () => {
+  const job = (id: number, name: string, step: string) => ({ id, name, conclusion: "failure", status: "completed", steps: [{ name: step, status: "completed", conclusion: "failure" }] });
+  const known = { entries: [], released: [], suspects: [], queue: [{ id: "t/a.test.ts", since: "2026-12-26T09:00:00.000Z", url: "u", log: "L", prs: [1, 2], runners: ["r"], onlyOn: null }] };
+  const groupWith = async (jobs: GroupJob[]) => {
+    const run: GroupRun = { id: 9, html_url: "u", head_sha: "h", head_branch: "gh-readonly-queue/main/pr-7-79acace", created_at: "2026-12-26T09:10:00Z", conclusion: "failure" };
+    return learn({ ...known }, [run], { jobs: async () => jobs, log: async (id) => (id === 1 ? " \u2717 t/a.test.ts \u203A slow" : "error TS2322"), pull: async () => ({ files: ["x.ts"], commits: ["c"] }) });
+  };
+  const LEFT = "2026-12-26T09:20:00Z";
+  const judge = (state: State, hours: number, repair = false) => judgeQueueRed(state, 9, LEFT, () => null, new Date(Date.parse(LEFT) + hours * 3_600_000), repair);
+
+  test("a typecheck red in the group of a known red is judged as before", async () => {
+    const red = await groupWith([job(1, "unit (1)", "Unit + integration tests"), job(2, "gates", "Typecheck (client + server ratchet + e2e)")]);
+    expect(red.queueRuns![0]!.unnamed).toEqual(["gates"]);
+    expect(judge(red, 0)).toEqual({ kind: "none" });
+  });
+
+  test("a job that fell while setting up, or lost its runner, is nobody's red: the known one still holds", async () => {
+    const fell = await groupWith([job(1, "unit (1)", "Unit + integration tests"), job(2, "gates", "Setup Bun"), { id: 3, name: "e2e (1)", conclusion: "failure", steps: [] }]);
+    expect(fell.queueRuns![0]!.unnamed).toBeUndefined();
+    expect(judge(fell, 0)).toEqual({ kind: "hold", tests: ["t/a.test.ts"] });
+  });
+
+  test("past the cap the wait ends, and a repair card is never held", async () => {
+    const state = await groupWith([job(1, "unit (1)", "Unit + integration tests")]);
+    expect(judge(state, MAX_HOLD_HOURS - 0.1).kind).toBe("hold");
+    expect(judge(state, MAX_HOLD_HOURS)).toEqual({ kind: "expired", tests: ["t/a.test.ts"] });
+    expect(judge(state, 0, true)).toEqual({ kind: "none" });
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE tasks (claude_task_id TEXT, delivery_branch TEXT)");
+    db.run("INSERT INTO tasks VALUES ('ci-queue-red:p:t/a.test.ts:2026', 'topics/cure'), ('other', 'topics/card')");
+    expect([isRepairBranch(db, "topics/cure"), isRepairBranch(db, "topics/card")]).toEqual([true, false]);
+  });
+
+  test("past the cap somebody is told, without turning the main gate red", () => {
+    const later = (hours: number) => new Date(Date.parse(known.queue[0]!.since) + hours * 3_600_000);
+    expect(queueAlarms(known, later(MAX_HOLD_HOURS - 0.1))).toEqual([]);
+    expect(queueAlarms(known, later(MAX_HOLD_HOURS))).toHaveLength(1);
+    expect(alarms(known, later(1000))).toEqual([]);
+    expect(quarantineCards("p", JSON.stringify(known), later(MAX_HOLD_HOURS)).map((c) => c.key.split(":")[0])).toEqual(["ci-queue-red", "ci-queue-red-stuck"]);
+  });
+
+  test("a red that came back after the close of its repair: two independent groups, not one", () => {
+    const group = (id: string, pr: number, at: string): QueueRun => ({ id, pr, at, url: "u", green: false, members: [pr], commits: [`c${pr}`], reds: [{ test: "t/a.test.ts", job: "j", runner: "r", runnerKind: "pc", log: "" }], reached: [], own: [] });
+    const state = { ...known, queueRuns: [group("1", 1, "2026-12-26T10:00:00Z"), group("2", 2, "2026-12-26T13:00:00Z")] };
+    expect(queueRedReturned(state, "t/a.test.ts", "2026-12-26T12:00:00Z")).toBe(false);
+    expect(queueRedReturned(state, "t/a.test.ts", "2026-12-26T09:00:00Z")).toBe(true);
+  });
 });

@@ -453,6 +453,7 @@ fn answer(input: &Value) -> Value {
                     Some("unread") => QueueRedVerdict::Unread,
                     Some("hold") => QueueRedVerdict::Hold { tests: tests() },
                     Some("cured") => QueueRedVerdict::Cured { tests: tests() },
+                    Some("expired") => QueueRedVerdict::Expired { tests: tests() },
                     _ => QueueRedVerdict::None,
                 }
             });
@@ -468,7 +469,7 @@ fn answer(input: &Value) -> Value {
                 repaired.clone()
             };
             let ejected_at = maybe("ejectedAt");
-            let verdict = judge_queue_red(&text("state"), read(input, "runId"), ejected_at.as_deref(), &repaired_at, read(input, "now"));
+            let verdict = judge_queue_red(&text("state"), read(input, "runId"), ejected_at.as_deref(), &repaired_at, read(input, "now"), read::<Option<bool>>(input, "repair") == Some(true));
             json!({ "verdict": verdict, "asked": *asked.lock().unwrap() })
         }
         "approval" => {

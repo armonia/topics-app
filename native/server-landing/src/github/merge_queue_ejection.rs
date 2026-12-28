@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::gh::{exited, said, spawn};
 use super::merge_queue_graphql::{group_commit, parse, Jobs};
-use super::queue_red_hold::QueueRedVerdict;
+use super::queue_red_hold::{QueueRedVerdict, MAX_HOLD_HOURS};
 use super::text::{head as cut, last_lines, nullable, pattern, trim, trim_end};
 use crate::ports::{GithubJob, Got, Runner};
 
@@ -352,7 +352,28 @@ pub fn decide_ejection(
     };
     // A red the queue saw on other pull requests too (`queue_red_hold.rs`) comes before the card's turns.
     let known = queue_red.zip(evidence.run_id).map_or(QueueRedVerdict::None, |(gate, run)| gate(run));
-    match &known {
+    let decision = decide_with(&known, evidence, reads, pr, head, repo, retry);
+    let QueueRedVerdict::Expired { tests } = &known else { return decision };
+    // The wait is over and the card is judged like any other: whoever reads it is told why.
+    let late = format!("La PR #{pr} ha aspettato oltre {MAX_HOLD_HOURS} ore la cura di {}, che non è su main: l'attesa è scaduta. ", tests.join(", ")); // allow-italian: reason shown on the card
+    match decision {
+        EjectionDecision::MergeQueueEjectedRed { reason } => EjectionDecision::MergeQueueEjectedRed { reason: late + &reason },
+        EjectionDecision::PullRequestWaitingCi { reason, note } => {
+            EjectionDecision::PullRequestWaitingCi { reason: format!("{late}{reason}"), note: note.map(|n| format!("{late}{n}")) }
+        }
+    }
+}
+
+fn decide_with(
+    known: &QueueRedVerdict,
+    evidence: &EjectionEvidence,
+    reads: &dyn EjectionReads,
+    pr: u64,
+    head: &str,
+    repo: &str,
+    retry: Option<&EjectionRetry<'_>>,
+) -> EjectionDecision {
+    match known {
         QueueRedVerdict::Hold { tests } => {
             // allow-italian: reason shown on the card
             return waiting(format!("PR #{pr} ferma: il gruppo di merge è caduto su un rosso già visto su altre PR ({}), che ha la sua card di cura. La card resta approvata e la PR rientra quando la cura è su main", tests.join(", ")));
@@ -374,7 +395,7 @@ pub fn decide_ejection(
                 }
             }
         }
-        QueueRedVerdict::None | QueueRedVerdict::Unread => {}
+        QueueRedVerdict::None | QueueRedVerdict::Unread | QueueRedVerdict::Expired { .. } => {}
     }
     let retry = retry.filter(|r| !r.earlier_red);
     let facts = retry.and_then(|_| flake_facts(evidence, reads, head));
@@ -414,7 +435,7 @@ pub fn decide_ejection(
         }
         EjectionVerdict::Own { job, step } => (job, step),
     };
-    if known == QueueRedVerdict::Unread {
+    if *known == QueueRedVerdict::Unread {
         // allow-italian: reason shown on the card
         return waiting(format!("PR #{pr} uscita dalla merge queue: la CI non ha ancora letto il gruppo per dire se il rosso è anche di altre PR, si riprova al giro successivo"));
     }

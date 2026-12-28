@@ -494,17 +494,26 @@ async fn a_known_red_of_the_queue_holds_until_its_repair_card_is_closed() {
     let repo = folder.0.join("repo");
     git(&folder.0, &["clone", "-q", &origin.to_string_lossy(), &repo.to_string_lossy()]);
     let desk = app.services.get::<LandingDesk>();
+    // Ejected a minute ago, so the hold cap is not the subject here; the repair closes after it.
+    let now = topics_server_core::js::now_ms();
+    let (left, closed) = (topics_server_core::js::iso_time(now - 60_000), topics_server_core::js::iso_time(now));
     let asked = || {
         let (desk, dir) = (desk.clone(), repo.to_string_lossy().into_owned());
-        tokio::task::spawn_blocking(move || desk.host.queue_red(&dir, 7, Some("2026-12-26T09:20:00Z")))
+        let left = left.clone();
+        tokio::task::spawn_blocking(move || desk.host.queue_red(&dir, 7, Some(&left), "topics/cure"))
     };
     let tests = vec!["tests/a.test.ts".to_string()];
     assert_eq!(asked().await.unwrap(), QueueRedVerdict::Hold { tests: tests.clone() });
+    // The repair card itself is never held: it would wait for another repair that may be waiting for it.
     sql(
         &app,
-        "INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, claude_task_id, completed_at)
-           VALUES ('cure','p','x','x','x','done','ci-queue-red:p:tests/a.test.ts:2026-12-26T09:00:00.000Z','2026-12-26T12:00:00.000Z');"
+        "INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, claude_task_id, delivery_branch)
+           VALUES ('cure','p','x','x','x','review','ci-queue-red:p:tests/a.test.ts:2026-12-26T09:00:00.000Z','topics/cure');"
             .to_string(),
     );
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::None);
+    sql(&app, "UPDATE tasks SET delivery_branch = 'topics/other' WHERE id = 'cure';".to_string());
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Hold { tests: tests.clone() });
+    sql(&app, format!("UPDATE tasks SET status = 'done', completed_at = '{closed}' WHERE id = 'cure';"));
     assert_eq!(asked().await.unwrap(), QueueRedVerdict::Cured { tests });
 }

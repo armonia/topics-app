@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
 import { runGit } from "../lib/run-git";
-import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS, type QueueRed, type RunnerKind } from "../../shared/ci-quarantine";
+import { CI_STATE_FETCH } from "./ci-queue-red-hold";
+import { alarms, MAX_AGE_DAYS, MAX_HOLD_HOURS, parseState, queueAlarms, RELEASE_AFTER_GREENS, type QueueRed, type RunnerKind } from "../../shared/ci-quarantine";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
 export type MainCiState = "pass" | "fail" | "pending" | "none";
@@ -224,6 +225,12 @@ export function quarantineCards(projectId: string, stateText: string | null, now
     bar: `\`${e.id}\` verde in modo stabile: la causa del rosso è rimossa e il file esce dalla quarantena.`,
   }));
   cards.push(...(state.queue ?? []).map((q) => queueRedCard(projectId, q)));
+  cards.push(...queueAlarms(state, now).map((a) => ({
+    key: `ci-queue-red-stuck:${projectId}:${a.id}:${a.since}`,
+    title: `Merge queue ferma da oltre ${MAX_HOLD_HOURS} ore: ${a.id.split("/").pop()}`,
+    description: `${a.text}. Le PR che hanno aspettato ${MAX_HOLD_HOURS} ore tornano giudicate come le altre. Guarda perché la cura non avanza: la sua card, la sua PR, il suo gruppo di merge.`,
+    bar: `La cura di \`${a.id}\` è su main, o una persona ha deciso cosa fare del rosso.`,
+  })));
   const list = alarms(state, now);
   if (list.length) {
     cards.push({
@@ -281,9 +288,9 @@ export function realMainCiPort(repoPath: string): MainCiPort {
       return { state: "fail", failed, url, ...(failedTests && failedTests.length ? { failedTests } : {}) };
     },
     async quarantine() {
-      const fetched = await git(["fetch", "--quiet", "origin", "ci-state"]);
+      const fetched = await git(["fetch", "--quiet", "origin", CI_STATE_FETCH]);
       if (fetched.code !== 0) return null;
-      const r = await git(["show", "FETCH_HEAD:quarantine.json"]);
+      const r = await git(["show", "origin/ci-state:quarantine.json"]);
       return r.code === 0 ? r.stdout : null;
     },
     async entersAt(commit, sha) {
