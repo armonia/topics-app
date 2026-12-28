@@ -641,8 +641,7 @@ export interface TaskDispatcher {
    * tick re-dispatches once the window elapses. Returns the updated task.
    * `source: "machine"` is a wait no agent declared (a silent node): its retry
    * opens no turn, so it keeps the wide streak cap, while an agent's wait parks
-   * only after its window ladder is spent and repeated (`AGENT_WAIT_STREAK_CAP`).
-   * `keepBranch`: what `svc.branchToKeep` answered just before.
+   * only after its ladder is spent and repeated. `keepBranch`: the answer of `svc.branchToKeep`.
    */
   deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string, keepBranch?: string | null): Task;
   /**
