@@ -36,11 +36,14 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
   return { lines: lines.slice(-maxLines), hiddenAbove: lines.length > maxLines };
 }
 
-/** The call with its output alone, and what Topics said under it about a command it keeps waiting. The same object when nothing was said. */
-export function withoutHeldLine(tc: ToolCall): { toolCall: ToolCall; held?: HeldCommand } {
-  if (!isActiveTool(tc) || typeof tc.result !== 'string') return { toolCall: tc };
-  const { output, held } = splitHeldLine(tc.result);
-  return held ? { toolCall: { ...tc, result: output }, held } : { toolCall: tc };
+/** What Topics says about a command it keeps waiting, on the last line of its running tail (CHAT-TOOL-16). */
+export function heldCommandOf(tc: ToolCall): HeldCommand | undefined {
+  return isActiveTool(tc) && typeof tc.result === 'string' ? splitHeldLine(tc.result).held : undefined;
+}
+
+/** The call with its output alone: that line is words for the row, never output. */
+export function withoutHeldLine(tc: ToolCall): ToolCall {
+  return heldCommandOf(tc) ? { ...tc, result: splitHeldLine(tc.result!).output } : tc;
 }
 
 /**
@@ -56,5 +59,5 @@ export function withoutHeldLine(tc: ToolCall): { toolCall: ToolCall; held?: Held
 export function runningShellOutput(tc: ToolCall): string | undefined {
   if (!isActiveTool(tc) || typeof tc.result !== 'string' || tc.result === '') return undefined;
   if (tc.detail?.type === 'shell' && tc.detail.output) return undefined;
-  return tc.result;
+  return splitHeldLine(tc.result).output || undefined;
 }
