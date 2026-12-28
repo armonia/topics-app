@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom';
 import { formatElementContext, type ElementDescription } from '../../../../shared/element-describe';
 import { apiFetch } from '../../lib/shell/net';
 import { toFixed } from '../../lib/fixedFrame';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 export interface SelectElementOverlayProps {
   contextId: string;
@@ -56,6 +58,7 @@ export function SelectElementOverlay({
   onPick,
   onCancel,
 }: SelectElementOverlayProps) {
+  const tr = useT();
   const [hoverBox, setHoverBox] = useState<{ left: number; top: number; w: number; h: number } | null>(null);
   const lastFetchRef = useRef<number>(0);
 
@@ -198,7 +201,7 @@ export function SelectElementOverlay({
         document.body,
       )}
       <div className="absolute top-2 left-2 z-50 px-3 py-1.5 bg-primary text-white text-mini rounded-md shadow-md pointer-events-none">
-        Select Element · Esc to cancel
+        {tr('browser.selectElement.hint')}
       </div>
     </>
   );

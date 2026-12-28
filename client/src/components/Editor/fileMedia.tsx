@@ -3,6 +3,7 @@ import { Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { getPreviewUrl } from '../../lib/api';
 import { useT } from '../../hooks/useT';
 import { withFirstFrame } from '../../../../shared/media-kind';
+import '../../lib/i18n-code-words';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif']);
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv']);
@@ -62,7 +63,7 @@ export function MediaViewer({ filePath, mediaType, filename, url }: { filePath: 
         {/* Image */}
         <div className="flex-1 overflow-auto flex items-center justify-center bg-[repeating-conic-gradient(#80808015_0%_25%,transparent_0%_50%)] bg-[length:16px_16px]">
           {imageError ? (
-            <p className="text-prose text-app-text-muted">Unable to load image</p>
+            <p className="text-prose text-app-text-muted">{tr('editor.imageFailed')}</p>
           ) : (
             <img
               src={mediaUrl}

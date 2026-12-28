@@ -147,8 +147,12 @@ test.describe("Versions", () => {
     const box = async (testId: string, within: typeof card) => (await within.getByTestId(testId).boundingBox())!;
     const [waiting, technical] = [await box("goal-waiting", card), await box("goal-technical", card)];
     expect([technical.y, technical.height]).toEqual([waiting.y, waiting.height]);
+    // On a phone the filters, this chip among them, are in the sheet.
+    await page.getByTestId("board-filters-open").click();
     const chip = (await page.getByTestId("board-proposals").boundingBox())!;
     expect(chip.x + chip.width).toBeLessThanOrEqual(375);
+    await page.getByTestId("board-proposals").click();
+    await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
   });
 
   test("«no version» counts the loose card and filters on it", async ({ page }) => {

@@ -53,7 +53,7 @@ const HUB_CONTEXT_IT: Dict = {
   'hubContext.age.title': 'ultima modifica',
   'hubContext.onDemand': 'Letti su richiesta',
   'hubContext.onDemand.hint': 'non pesano finché nessuno li apre',
-  'hubContext.more': 'altri {n}',
+  'hubContext.more': 'Altri {n}',
   'hubContext.less': 'mostra meno',
   'hubContext.duplicates': 'Doppioni',
   'hubContext.duplicates.hint': 'la stessa riga in più file',

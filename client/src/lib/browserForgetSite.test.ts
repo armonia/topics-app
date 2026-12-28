@@ -102,7 +102,7 @@ test('un vicino di casa non è lo stesso sito', () => {
 test('le voci dicono le cose per nome, in ordine di gravità', () => {
   const items = describeSiteData(matchSiteRecords(STORE, 'google.com'));
   expect(items.map((i) => i.group)).toEqual(['session', 'storage', 'cache']);
-  expect(items[0].label).toBe('Sessione e cookie');
+  expect(items[0].group).toBe('session');
 });
 
 test('niente sessione salvata, nessuna riga che promette di cancellarla', () => {

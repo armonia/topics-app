@@ -14,6 +14,17 @@
       "ece", "kimi", "ripresa", "turno", "troncato", "verdetto", "interrotto", "pragma", "jsdate", "spki", "riprende", "licenza", "motivi", "identita", "revisione", "ada"
     ]
   },
+  "words": {
+    "_note": "D26, the words on screen: no baseline, `bun run check:words` holds it at zero.",
+    "catalogues": {
+      "it": ["client/src/lib/i18n-*it.ts"],
+      "en": ["client/src/lib/i18n-*en.ts"]
+    },
+    "uiRoots": ["client/src"],
+    "buttons": ["Button", "button"],
+    "calls": ["t", "tr"],
+    "maxButtonWords": 2
+  },
   "perf": {
     "_note": "D12, blocking. Click to ink budget. The measuring helper stays local (tests/e2e/helpers/ink.ts): it is the same probe as @armonia-io/spec-flow/perf plus the stall lever and the stream-work probe that STREAMB-04 and the falsification runs need, so switching would drop them.",
     "budgetFile": "tests/e2e/ink-budget.json",

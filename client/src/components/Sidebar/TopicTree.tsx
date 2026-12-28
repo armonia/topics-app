@@ -131,6 +131,7 @@ import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
 import { WorktreeChip } from './WorktreeChip';
+import '../../lib/i18n-surface-words';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
@@ -2674,7 +2675,7 @@ export function TopicTree({
               className={POPOVER_ITEM}
             >
               {projectContextMenu.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-              <span>{projectContextMenu.pinned ? 'Rimuovi dai Fissati' : 'Fissa'}</span>
+              <span>{projectContextMenu.pinned ? tr('pin.unpin') : tr('pin.pin')}</span>
             </button>
           )}
           {/* Mute an entire project: toggles its path in AppSettings.mutedProjects
@@ -2692,7 +2693,7 @@ export function TopicTree({
             className={POPOVER_ITEM}
           >
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
-            <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
+            <span>{projectContextMenu.muted ? tr('mute.off') : tr('mute.on')}</span>
           </button>
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
@@ -2939,7 +2940,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             {onTogglePin && (
               <RowMenuItem
                 icon={pinned ? PinOff : Pin}
-                label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
+                label={pinned ? tr('pin.unpin') : tr('pin.pin')}
                 onClick={() => { onTogglePin(); setCtxMenu(null); }}
               />
             )}
@@ -3339,7 +3340,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
           {onTogglePin && (
             <RowMenuItem
               icon={pinned ? PinOff : Pin}
-              label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
+              label={pinned ? tr('pin.unpin') : tr('pin.pin')}
               onClick={() => { onTogglePin(); setCtxMenu(null); }}
             />
           )}
