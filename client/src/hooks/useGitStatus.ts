@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { gitApi } from '../lib/api';
 import type { GitStatus, WSMessage } from '../types';
 import { startVisibleInterval } from '../state/documentVisibility';
-import { subscribeReconnect } from '../lib/wsFrameBus';
+import { subscribeFrames, subscribeReconnect } from '../lib/wsFrameBus';
 
 const POLL_VISIBLE = 15000;
 const POLL_BACKGROUND = 60000;
@@ -311,6 +311,34 @@ function applyWSMessage(msg: WSMessage) {
   store.pushSeq++;
   publish(path, store, msg.status as GitStatus);
   retime(path, store);
+}
+
+let peekArmed = false;
+/** The watcher's frames reach the stores even with no panel of the project mounted. */
+function armPeek(): void {
+  if (peekArmed) return;
+  peekArmed = true;
+  subscribeFrames((frame) => {
+    const msg = frame as WSMessage;
+    // A mounted panel with the channel already applies it.
+    if (msg.type === 'git:status' && !stores.get(msg.projectPath as string)?.wsChannels) applyWSMessage(msg);
+  }, { types: ['git:status'] });
+}
+
+/**
+ * What is ALREADY known of a project's repository, for a surface that must cost
+ * nothing however many times it is drawn (a project's tab, LAYOUT-TABS-02):
+ * no read, no poll and no `git fetch` start here.
+ */
+export function useGitStatusPeek(projectPath: string): Pick<Snapshot, 'gitStatus' | 'notGit'> {
+  const subscribe = useCallback((listener: () => void) => {
+    armPeek();
+    const store = getStore(projectPath);
+    store.listeners.add(listener);
+    return () => { store.listeners.delete(listener); };
+  }, [projectPath]);
+  const getSnapshot = useCallback(() => getStore(projectPath).snapshot, [projectPath]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 interface UseGitStatusOptions {

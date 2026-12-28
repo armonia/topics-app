@@ -3,7 +3,7 @@ export type TabDensityMode = 'full' | 'compact' | 'square' | 'scroll';
 export interface TabDensityTab {
   naturalPx: number;
   active: boolean;
-  /** Share of the squeeze in compact mode: the less recently used, the larger. */
+  /** Recency rank, 1 for the most recently used: it decides who keeps more of a long name. */
   weight?: number;
 }
 
@@ -15,8 +15,12 @@ export interface TabDensityResult {
 const COMPACT_INACTIVE_MIN_PX = 76;
 const COMPACT_ACTIVE_MIN_PX = 120;
 const SQUARE_ACTIVE_MIN_PX = 96;
-/** `steady`: every squeezed tab keeps this much, so changing tab moves nothing. */
+/** `byName`: every squeezed tab keeps this much, so changing tab moves nothing. */
 const STEADY_MIN_PX = 96;
+
+/** Px a long name keeps over the common cut, per rank it is more recent than the fifth. */
+const RECENCY_STEP_PX = 8;
+const RECENCY_RANKS = 4;
 
 /** Choose stable tab widths from the strip's available space. */
 export function tabDensity(
@@ -24,7 +28,7 @@ export function tabDensity(
   gapPx: number,
   tabHeightPx: number,
   tabs: readonly TabDensityTab[],
-  steady = false,
+  byName = false,
 ): TabDensityResult {
   if (tabs.length === 0) return { mode: 'full', widths: [] };
 
@@ -50,24 +54,24 @@ export function tabDensity(
     return { mode, widths: [width] };
   }
 
-  const allSteady = steady && tabs.length * STEADY_MIN_PX + gapsTotal <= available;
+  const allSteady = byName && tabs.length * STEADY_MIN_PX + gapsTotal <= available;
   const floors = tabs.map(({ active }) => allSteady ? STEADY_MIN_PX : active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
   const compactMinimum = floors.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (compactMinimum <= available) {
     const widths = natural.map((width, index) => Math.max(width, floors[index]!));
+    if (byName) return { mode: 'compact', widths: cutLongestFirst(widths, floors, tabs, available - gapsTotal) };
     let remainingShrink = widths.reduce((sum, width) => sum + width, 0) - (available - gapsTotal);
     let shrinkable = widths
       .map((_, index) => index)
       .filter((index) => widths[index]! > floors[index]!);
 
     while (remainingShrink > 0.001 && shrinkable.length > 0) {
-      const weights = shrinkable.reduce((sum, index) => sum + (tabs[index]!.weight ?? 1), 0);
-      const perWeight = remainingShrink / weights;
+      const equalShare = remainingShrink / shrinkable.length;
       let applied = 0;
       const next: number[] = [];
       for (const index of shrinkable) {
-        const reduction = Math.min(perWeight * (tabs[index]!.weight ?? 1), widths[index]! - floors[index]!);
+        const reduction = Math.min(equalShare, widths[index]! - floors[index]!);
         widths[index] = roundWidth(widths[index]! - reduction);
         applied += reduction;
         if (widths[index]! > floors[index]! + 0.001) next.push(index);
@@ -97,6 +101,29 @@ export function tabDensity(
     squareWidths[activeIndex] = activeWidth;
   }
   return { mode: 'square', widths: squareWidths };
+}
+
+/**
+ * One common cut taken from the longest names first, so a short name stays
+ * whole while a longer one can still give. Among the tabs that are cut, the
+ * more recently used keeps a few px more.
+ */
+function cutLongestFirst(
+  widths: readonly number[],
+  floors: readonly number[],
+  tabs: readonly TabDensityTab[],
+  roomPx: number,
+): number[] {
+  const bonus = tabs.map(({ weight }) => weight === undefined ? 0 : Math.max(0, RECENCY_RANKS - (weight - 1)) * RECENCY_STEP_PX);
+  const cutAt = (level: number) => widths.map((width, i) => Math.min(width, Math.max(floors[i]!, level + bonus[i]!)));
+  let low = 0;
+  let high = Math.max(...widths);
+  for (let step = 0; step < 32; step += 1) {
+    const level = (low + high) / 2;
+    if (cutAt(level).reduce((sum, width) => sum + width, 0) > roomPx) high = level;
+    else low = level;
+  }
+  return cutAt(low).map(roundWidth);
 }
 
 function roundWidth(width: number): number {

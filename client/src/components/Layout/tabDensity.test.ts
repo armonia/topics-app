@@ -97,7 +97,15 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     [200, 200, 200].map((naturalPx, index) => ({ naturalPx, active: index === active, weight: weights[index] }));
 
   it('takes most from the least recently used', () => {
-    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [175, 150, 125] });
+    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [158, 150, 142] });
+  });
+
+  it('cuts the long names first and leaves a short one whole, however old', () => {
+    const mixed = [320, 280, 160].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: index + 1 }));
+    const [first, second, short] = tabDensity(600, 0, 28, mixed, true).widths;
+    expect(short).toBe(160);
+    expect(first! + second!).toBeCloseTo(440, 0);
+    expect(first).toBeGreaterThan(second!);
   });
 
   it('gives the same widths whichever tab is in front', () => {
