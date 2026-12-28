@@ -93,6 +93,7 @@ DELETE|PATCH pattern /api/boards/:projectId/scheduled-cards/:scheduleId
 DELETE|PATCH pattern /api/cron/jobs/:jobId
 DELETE|PATCH pattern /api/plan/areas/:id
 DELETE|PATCH pattern /api/plan/milestones/:id
+DELETE|PATCH pattern /api/sidebar-folders/:id
 DELETE|PATCH pattern /api/terminal/sessions/:id
 DELETE|PATCH prefix /api/auth/devices/
 DELETE|POST exact /api/app-settings/profile-token
@@ -319,6 +320,7 @@ GET|POST exact /api/project-links
 GET|POST exact /api/projects
 GET|POST exact /api/projects/quota-limit
 GET|POST exact /api/providers/endpoints
+GET|POST exact /api/sidebar-folders
 GET|POST exact /api/terminal/sessions
 GET|POST exact /api/tool-grants
 GET|POST exact /api/topics
@@ -441,6 +443,7 @@ POST exact /api/readable-view
 POST exact /api/reasoning/translate
 POST exact /api/scripts/run
 POST exact /api/search
+POST exact /api/sidebar-folders/move
 POST exact /api/skills/load
 POST exact /api/stt
 POST exact /api/stt/realtime-token

@@ -1,3 +1,4 @@
+import { plainMentions } from "./mention";
 import type { Topic } from "./types";
 
 /** The placeholder of a chat nobody has named yet, the person or the machine. */
@@ -8,7 +9,7 @@ export const SECOND_LOOK_AT = 6;
 
 /** What the person wrote in a message, without what the composer wraps around it: attachments, context files, the quote of a reply. */
 export function ownWords(content: string): string {
-  return content
+  return plainMentions(content)
     .replace(/\[Context files\][\s\S]*?\[\/Context files\]/g, "")
     .replace(/^\[Attached file: .*\]$/gm, "")
     .trim()

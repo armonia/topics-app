@@ -40,6 +40,7 @@ import type { QueuedTurn } from '../../state/chatQueue';
 import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MessageWithAnswers } from './QuestionAnswer';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { encodeMentions, mentionsIn, plainMentions } from '../../../../shared/mention';
 import { DraftConflict } from '../Shared/DraftConflict';
 
 export interface QueuedTurnsProps {
@@ -154,8 +155,9 @@ function QueuedBubble({
     if (content !== turn.content) onUpdate?.(turn.id, content);
   };
 
+  // A waiting line reads and edits as words; what it cites is written back on saving.
   const editable = (text: string, index: number) => (editing === index ? (
-    <QueuedField draftKey={`queued:${turn.id}:${index}`} initial={text} onCommit={(next) => commit(index, next)} onCancel={() => setEditing(null)} />
+    <QueuedField draftKey={`queued:${turn.id}:${index}`} initial={plainMentions(text)} onCommit={(next) => commit(index, encodeMentions(next, mentionsIn(text)))} onCancel={() => setEditing(null)} />
   ) : (
     <button
       type="button"
@@ -164,7 +166,7 @@ function QueuedBubble({
       className={`block w-full text-left ${onUpdate ? 'cursor-text' : 'cursor-default'}`}
       title={onUpdate ? t('chat.queue.editTitle') : undefined}
     >
-      <span className="block whitespace-pre-wrap break-words">{text}</span>
+      <span className="block whitespace-pre-wrap break-words">{plainMentions(text)}</span>
     </button>
   ));
 

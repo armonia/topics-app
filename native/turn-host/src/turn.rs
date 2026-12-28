@@ -568,7 +568,8 @@ async fn agent_loop(
                         Some(PersonWord { at: Some(compaction::iso_now(now_ms())), text: m["text"].as_str()?.trim().to_string(), files: Vec::new() })
                     }));
                 }
-                content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));
+                // `prompt`, when sent, is the text with what its mentions refer to.
+                content.extend(taken.iter().map(|m| json!({"type":"text","text":m.get("prompt").unwrap_or(&m["text"])})));
             }
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {

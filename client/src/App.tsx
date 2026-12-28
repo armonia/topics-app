@@ -1,3 +1,4 @@
+import { SHOW_COLUMN_EVENT } from './lib/sidebarFoldersStore';
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { SystemNoticeBar } from './components/System/SystemNoticeBar';
 import { subscribeBoardProjects } from './lib/boardProjectsStore';
@@ -198,6 +199,12 @@ function App() {
     setAppSettings,
   } = layout.handlers;
   useShellGlobals(toggleSidebar);
+  // Something asked to be seen in the column (a folder found with ⌘K).
+  useEffect(() => {
+    const show = () => setSidebarCollapsed(false);
+    window.addEventListener(SHOW_COLUMN_EVENT, show);
+    return () => window.removeEventListener(SHOW_COLUMN_EVENT, show);
+  }, [setSidebarCollapsed]);
 
   // Native per-region vibrancy (macOS desktop only, Electron + Tauri). Streams
   // panel rects to the transparent window so floating-splits gaps show the clear

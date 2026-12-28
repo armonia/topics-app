@@ -14,7 +14,7 @@ mod store;
 pub use http::{pathname_of, Headers};
 pub use origin::{is_origin_gated_path, parse_allowed_origins};
 pub use rusqlite;
-pub use store::{open_read_only, Delegated, Principal, SubjectKind};
+pub use store::{has_grant, open_read_only, project_id_for_path, Delegated, Principal, SubjectKind};
 
 use rusqlite::Connection;
 
