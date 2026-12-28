@@ -32,7 +32,7 @@ import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
 import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
-import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
 import { PALLINO_ATTESA } from './chromeSignals';
 import { ProjectHubAgents } from './ProjectHubAgents';
@@ -100,7 +100,7 @@ function weekWords(p: HubProject, tr: Tr): string {
 }
 
 /** The row's signals and its hover hint; direct children of the row, so the row's CSS can trade them on hover. */
-export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath: string; expanded: boolean; onFill: boolean }) {
+export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; onFill: boolean }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
@@ -112,9 +112,8 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
   const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
   const tone = onFill ? 'opacity-80' : '';
+  if (!over && !hold && outside <= 0 && !priority) return null;
   return (
-    <>
-      {(over || hold || outside > 0 || priority) && (
         <span
           data-testid="project-hub-mark"
           data-hold={p.hold && hold ? p.hold : undefined}
@@ -150,7 +149,18 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
             </span>
           )}
         </span>
-      )}
+  );
+}
+
+/** The project's share of the week, shown on hover: a direct child of the row (index.css). */
+export function ProjectHubHint({ projectPath, expanded }: { projectPath: string; expanded: boolean }) {
+  const tr = useT();
+  const locale = useLocale();
+  const p = useHubProject(projectPath);
+  if (!p) return null;
+  const busy = working(p);
+  const hold = busy > 0 ? null : holdWords(p, tr, locale);
+  return (
       <span
         data-testid="project-hub-week"
         className="project-hub-hint text-mini tabular-nums text-app-text-tertiary whitespace-nowrap"
@@ -161,7 +171,6 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
         <span className="flex-shrink-0">{weekShare(shownShare(p))}%</span>
         <span className="project-hub-hint-words">{'\u00a0'}{tr(p.budgetPct !== null ? 'projectHub.weekTailClaude' : 'projectHub.weekTail')}</span>
       </span>
-    </>
   );
 }
 
@@ -208,8 +217,7 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
 
   const budgets = budgetChoices(p.budgetPct);
   return (
-    <div data-testid="project-hub-menu" data-project-hub={p.name} className="w-67 max-w-full coarse:w-full">
-      <div className={POPOVER_DIVIDER} />
+    <div data-testid="project-hub-menu" data-project-hub={p.name}>
       <div className="flex flex-col gap-1 px-3 py-1.5 text-mini leading-snug text-app-text-secondary">
         {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary">{p.what}</div>}
         <div data-testid="project-hub-menu-week" className={`tabular-nums ${over ? WARNING_TEXT : ''}`}>{weekWords(p, tr)}</div>

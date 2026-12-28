@@ -825,12 +825,17 @@ describe("pictures of a card", () => {
       "no card": { task: null }, "no commit": { task: {} }, "no repository": { repo: null }, "an empty repository": { repo: "" }, "a repository door that fails": { repo: "throw" }, "at a commit of its own": { gh: { diff: ui, screens: shot }, at: { sha: OTHER, cwd: "/at" }, task: null },
       "brought already": { gh: { diff: ui, screens: shot }, there: true }, "a comment that fails": { gh: { diff: ui, screens: shot }, fails: "addComment" }, "an update that fails": { gh: { diff: ui, screens: shot }, fails: "update" }, "a read that fails": { gh: { diff: ui, screens: shot }, fails: "get" },
       "the real sample": { gh: { diff: { code: 0, out: lines("touched-files.txt").join("\n") }, screens: real }, repo: checkout() },
+      // `<home>` is each side's own: a shot this function put on the card for an earlier commit.
+      "over an earlier commit's shot": { gh: { diff: ui, screens: shot }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
+      "no picture over an earlier commit's shot": { gh: { diff: { code: 0, out: "server/x.ts\n" } }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
+      "no matching shot over an earlier one": { gh: { diff: ui, screens: { "e2e-screens/other.png": "x" } }, task: { deliveryCommit: COMMIT, previewImage: "<home>/media/ci-evidence/card-1/000000000000/a.png" } },
     };
     for (const [name, c] of Object.entries(cases)) {
       const seenBy = async (side: "ts" | "rust") => {
         const home = scratch(`home-${side}`);
         const seen: unknown[] = [];
-        const task = c.task === undefined ? { deliveryCommit: COMMIT } : c.task;
+        const given = c.task === undefined ? { deliveryCommit: COMMIT } : c.task;
+        const task = given && typeof given.previewImage === "string" ? { ...given, previewImage: given.previewImage.replace("<home>", home) } : given;
         const told = (what: string, value: unknown) => { seen.push([what, value]); if (c.fails === what) throw new Error(`${what} failed`); };
         const svc = { get: () => { if (c.fails === "get") throw new Error("get failed"); return task ? { task, comments: [] } : undefined; }, addComment: (x: any) => told("addComment", x), update: (x: any) => { told("update", x); return {}; } };
         const sha = c.at?.sha ?? COMMIT;
@@ -1067,6 +1072,7 @@ describe("waits for a pull request", () => {
     await play(tally, "cancelled", [create(), { op: "cancel", now: T0, wait: 0 }, { op: "cancel", now: T0, wait: 0 }, { op: "cancel", now: T0 }, sweep(merged), see(), see(9)]);
     await play(tally, "a busy chat", [create(), sweep(merged, { wake: "retry" }), see(), sweep(merged, { wake: "throw" }), sweep(merged), sweep(merged), see()]);
     await play(tally, "a chat that is gone", [create(), sweep(merged, { wake: "gone" }), see(), sweep(merged)]);
+    await play(tally, "asked again", [create(), create({ repo: "O/R", now: T0 + 60_000, expiresAt: "2026-12-21T15:00:00Z" }), create({ until: "dequeued" }), create({ expiresAt: "2026-12-21T11:00:00Z" }), see(), see(1), sweep(merged), see()]);
     await play(tally, "a chat that closed", [create(), create({ sessionKey: "chat-2" }), sweep(look(), { closed: ["chat-1"] }), see(), see(1)]);
     const r = seeded(32);
     for (let i = 0; i < 200; i++) {

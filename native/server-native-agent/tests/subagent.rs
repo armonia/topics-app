@@ -94,17 +94,18 @@ async fn ceilings_and_units() {
     let verdict = |key: &str, caps| r.spend.verdict(key, caps).unwrap();
     assert!(!verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).over);
     add_message(&r, "topic:cap-c1", 600.0, 0);
-    assert!(verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).detail.contains("$5"));
+    assert!(verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).detail.contains("ceiling"));
     add_child(&r, "g1", "topic:cap-g1", "topic:cap-c1", "running");
     add_message(&r, "topic:cap-g1", 5000.0, 0);
     assert!(verdict("topic:cap-g1", caps_of(None, 0.0, 20.0, 0.0)).detail.contains("chain"));
     add_child(&r, "u", "topic:cur", "topic:u-mother", "running");
-    add_message(&r, "topic:cur", 1000.0, 0);
+    read_quota(&r);
+    add_turn(&r, "topic:cur", 1000.0, 2_500.0);
     let pct = verdict("topic:cur", caps_of(Some(CapUnit::Pct), 2.0, 0.0, 0.0)).detail;
     assert!(pct.contains("2.5% of the week") && pct.contains("ceiling 2%") && !pct.contains('$'));
     assert!(!verdict("topic:cur", caps_of(Some(CapUnit::Pct), 3.0, 0.0, 0.0)).over);
     add_child(&r, "par", "topic:par", "topic:u-par", "running");
-    add_message(&r, "topic:par", 2000.0, 0);
+    add_turn(&r, "topic:par", 2000.0, 5_000.0);
     let parent = caps_of(Some(CapUnit::Pct), 0.0, 0.0, 4.0);
     assert!(verdict("topic:par", parent).detail.contains("per parent chat in 24 hours"));
     assert_eq!(r.spend.raise("topic:u-par").await.unwrap(), 1);
@@ -174,7 +175,7 @@ async fn the_spend_watch_stops_a_child_past_its_ceiling() {
     let n = notices(&r);
     assert_eq!(n.len(), 1);
     assert_eq!(n[0]["outcome"]["status"], "failed");
-    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("spend cap"));
+    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("sub-agent ceiling per sub-agent"));
     assert!(n[0].get("stoppedByParent").is_none());
 }
 
@@ -397,4 +398,88 @@ async fn the_task_of_a_child_is_on_its_row_only_until_the_route_answers() {
     assert_eq!(r.fake.store.queued_prompt("lost").as_deref(), Some("work"));
     settle(500).await;
     assert_eq!(r.fake.store.queued_prompt("lost"), None);
+}
+
+/// What a fresh server reads of a week: 1 point every 1000 of weight.
+fn read_quota(r: &Rig) {
+    lock(&r.fake.world).quota = Some(vec![(Some(10.0), 10_000.0)]);
+}
+
+/// A turn of `tokens` fresh input tokens: their weight is the same figure.
+fn add_turn(r: &Rig, key: &str, cents: f64, tokens: f64) {
+    add_message(r, key, cents, 0);
+    r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = ? WHERE session_key = ? AND cost_cents = ?", &[&tokens, &key, &cents]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_no_quota_reading_there_is_no_verdict() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "c", "topic:cold", "topic:mother", "running");
+    // The figures of 27/12: 265 USD, read as 66% of a week at a made-up 4 USD per point.
+    add_turn(&r, "topic:cold", 26_552.0, 1000.0);
+    add_child(&r, "far", "topic:far", "topic:mother", "running");
+    r.fake.store.exec("UPDATE subagents SET session_key = NULL WHERE id = 'far'", &[]);
+    r.fake.store.exec("INSERT INTO subagent_remote_spend VALUES ('far', 9000000000000, 90000, 200000, 1000000)", &[]);
+    for unit in [CapUnit::Pct, CapUnit::Points] {
+        assert_eq!(r.spend.verdict("topic:cold", caps_of(Some(unit), 1.0, 1.0, 1.0)).unwrap(), CapVerdict::default());
+    }
+    assert_eq!(r.spend.spawn_verdict("topic:mother").unwrap(), CapVerdict::default());
+    // A reading that cannot tell (no rise in the week) is no reading either.
+    lock(&r.fake.world).quota = Some(vec![(None, 10_000.0), (Some(0.0), 5.0)]);
+    assert_eq!(r.spend.spawn_verdict("topic:mother").unwrap(), CapVerdict::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_good_ratio_is_kept_and_read_again_after_a_restart() {
+    let (_d, path) = database();
+    let start = || rig(&path, Timings::default(), Arc::new(TokioClock::default()));
+    let r = start();
+    add_child(&r, "c", "topic:kept", "topic:mother", "running");
+    add_turn(&r, "topic:kept", 1.0, 20_000.0);
+    let caps = caps_of(Some(CapUnit::Pct), 19.0, 0.0, 0.0);
+    read_quota(&r);
+    let measured = r.spend.verdict("topic:kept", caps).unwrap();
+    assert!(measured.over && measured.detail.contains("20% of the week (ceiling 19%)"), "{}", measured.detail);
+    assert!(!r.spend.verdict("topic:kept", caps_of(Some(CapUnit::Pct), 20.0, 0.0, 0.0)).unwrap().over);
+    for blind in [None, Some(vec![(None, 10_000.0)])] {
+        lock(&r.fake.world).quota = blind;
+        assert_eq!(r.spend.verdict("topic:kept", caps).unwrap(), measured);
+        // The copy the routes hold is the same memory.
+        assert_eq!(r.spend.clone().verdict("topic:kept", caps).unwrap(), measured);
+    }
+    // A restarted server knows nothing until its first reading of the history.
+    let restarted = start();
+    assert!(!restarted.spend.verdict("topic:kept", caps).unwrap().over);
+    read_quota(&restarted);
+    assert_eq!(restarted.spend.verdict("topic:kept", caps).unwrap(), measured);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_spend_watch_stops_nobody_before_the_first_reading() {
+    let (_d, r) = setup(Timings { spend_watch_ms: Some(20), ..Timings::default() });
+    lock(&r.fake.world).route.cents = 26_552.0;
+    spawn(&r, "cold-kid", "/w");
+    settle(2000).await;
+    assert!(notices(&r).is_empty(), "{:?}", notices(&r));
+}
+
+/// `capDetail`: a ceiling saved in currency is said in quota, or in tokens while
+/// no rate can turn it into quota. Never in money.
+#[tokio::test(start_paused = true)]
+async fn the_sentence_of_a_currency_ceiling_never_speaks_of_money() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "c", "topic:money", "topic:mother", "running");
+    add_turn(&r, "topic:money", 1000.0, 1_000_000.0);
+    let said = || r.spend.verdict("topic:money", caps_of(Some(CapUnit::Currency), 5.0, 0.0, 0.0)).unwrap().detail;
+    let head = "sub-agent ceiling per sub-agent, grandchildren included reached";
+    let tail = ". To go on, the parent chat can raise it: send_to_agent with raise_cap:true";
+    assert_eq!(said(), format!("{head}: 1 M tokens (ceiling ≈500 k tokens){tail}"));
+    lock(&r.fake.world).points_per_usd = Some(0.5);
+    assert_eq!(said(), format!("{head}: ≈5.0% wk (ceiling ≈2.5% wk){tail}"));
+    lock(&r.fake.world).points_per_usd = Some(0.000_5);
+    assert_eq!(said(), format!("{head}: <0.01% wk (ceiling <0.01% wk){tail}"));
+    // Nothing that can be told: the sentence carries no figure.
+    lock(&r.fake.world).points_per_usd = None;
+    r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = 0", &[]);
+    assert_eq!(said(), format!("{head}{tail}"));
 }

@@ -21,6 +21,7 @@ import { MAX_ITERATIONS } from "../../server/providers/native/agent-loop";
 import { continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "../../server/services/hook-continuation";
 import { createSavingHold, type SavingHold } from "../../server/services/saving-hold";
 import * as wakes from "../../server/services/subagent-wake";
+import { subagentWakeText } from "../../server/lib/subagent-wake-text";
 import { formatSubAgentExitBody } from "../../server/routes/subagent-exit";
 import { releaseHeld } from "../../server/services/turn-gate";
 import { resetBudgetsCacheForTests } from "../../server/lib/saving-phase";
@@ -290,12 +291,12 @@ test("the turn-end hook under its brakes", async () => {
 // --- goal loop ---------------------------------------------------------------
 
 test("the body of a continuation is the one the route gets from Bun", async () => {
-  for (const mark of [undefined, "goal-nudge", "ripresa", "hook-nudge"] as const) {
+  for (const [mark, goalId] of [[undefined, "g1"], ["goal-nudge", "g1"], ["ripresa", undefined], ["hook-nudge", undefined]] as const) {
     let sent: unknown;
     const loop = goalContinuationForChatRoute({ ctx: { db: new Database(":memory:") } as never, resolveProvider: () => ({}) as never });
     loop.useRoute(async (req) => { sent = await req.json(); return new Response(null); });
-    await loop.resend({ sessionKey: "s", text: "go on", attempt: 2, mark });
-    expect(await rust("body", "s", "go on", 2, mark ?? null)).toEqual(sent);
+    await loop.resend({ sessionKey: "s", text: "go on", attempt: 2, mark, goalId });
+    expect(await rust("body", "s", "go on", 2, mark ?? null, null, goalId ?? null)).toEqual(sent);
   }
 });
 
@@ -620,7 +621,7 @@ test("urgency, no news, envelope and card", async () => {
   }
   for (const set of [[RESULTS[0]!], RESULTS]) {
     const bodies = set.map((r) => formatSubAgentExitBody({ outcome: r as never, childId: r.agentId }, "en"));
-    expect(await rust("wakeText", set, bodies)).toBe(wakes.subagentWakeText(set as never));
+    expect(await rust("wakeText", set, bodies)).toBe(subagentWakeText(set as never));
   }
 });
 
