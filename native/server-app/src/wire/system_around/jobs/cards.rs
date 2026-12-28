@@ -119,6 +119,13 @@ impl Triage for Cards {
         let id = task_id.to_string();
         board_of(&self.app)?.write(move |s| s.archive(&id, None, &[])).map(drop).map_err(|e| e.to_string())
     }
+    fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
+        let id = task_id.to_string();
+        let words = self.app.ctx.db.read_blocking(|db| Ok(topics_server_tasks::owner_words_of(db, &id)))
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        Ok(!words.is_empty())
+    }
 }
 
 /// `path.resolve` of an absolute path.

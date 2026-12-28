@@ -108,7 +108,7 @@ fn owner_messages(db: &Connection, topic_id: &str, before: &str) -> Result<Vec<S
 }
 
 /// Every sentence of the owner this card descends from. Empty = nobody asked for it.
-pub(crate) fn owner_words_of(db: &Connection, task_id: &str) -> Result<Vec<String>> {
+pub fn owner_words_of(db: &Connection, task_id: &str) -> Result<Vec<String>> {
     let mut words: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<String> = VecDeque::from([task_id.to_string()]);

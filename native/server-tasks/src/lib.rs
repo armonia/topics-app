@@ -18,4 +18,5 @@ pub mod side;
 pub mod step_log;
 
 pub use api::*;
+pub use service::owner_request::owner_words_of;
 pub use topics_server_core::rusqlite;
