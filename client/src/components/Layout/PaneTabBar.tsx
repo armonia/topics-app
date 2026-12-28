@@ -558,7 +558,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [renamesTitle]);
   // The phone keeps its fixed widths, the title tab its own rule.
   const byName = !isMobile && !asTitle;
-  const nameWidth = useTabNameWidths(scrollContainerRef, byName);
+  const { widthOf: nameWidth, isCut: nameIsCut } = useTabNameWidths(scrollContainerRef, byName);
   const naturalTabs = useMemo(() => panes.map((pane) => {
     const fallback = pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
@@ -592,9 +592,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       return next;
     });
   }, []);
+  // A name cut even at the widest tab takes no numbers: they come after it.
   const orderedWants = useMemo(
-    () => new Map(panes.flatMap((pane) => (wants.has(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
-    [panes, wants],
+    () => new Map(panes.flatMap((pane) => (wants.has(pane.id) && !nameIsCut(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
+    [panes, wants, nameIsCut],
   );
   const wantsRef = useRef(orderedWants);
   useLayoutEffect(() => { wantsRef.current = orderedWants; }, [orderedWants]);
