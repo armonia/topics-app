@@ -246,3 +246,24 @@ async fn at_the_ceiling_only_a_page_nobody_would_miss_is_closed() {
     open.sort();
     assert_eq!(open, ["third", "typed"]);
 }
+
+/// The twin of Bun's cleanup timer: nobody calls the sweep, the engine does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_idle_timer_closes_what_nobody_uses_without_being_asked() {
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("timer") else { return };
+    let engine = t.engine(|c| {
+        c.cleanup_interval = Duration::from_millis(100);
+        c.inactivity_timeout = Duration::from_millis(100);
+        c.browser_idle_timeout = Duration::from_millis(100);
+    });
+    engine.ensure_context("forgotten").await.unwrap();
+    for _ in 0..100 {
+        if !engine.is_launched() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(engine.list_contexts().is_empty() && !engine.is_launched());
+    engine.close().await;
+}
