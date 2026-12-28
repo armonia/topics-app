@@ -40,7 +40,9 @@ export async function haloFaults(page: Page, scope = "body"): Promise<{ read: nu
         if (wearer.contains(other) || other.contains(wearer)) continue;
         const o = other.getBoundingClientRect();
         // What lies under an open panel is near on paper only.
-        const top = document.elementFromPoint(o.left + o.width / 2, o.top + o.height / 2);
+        // Asked at its nearest point: a button may stick out of the panel elsewhere.
+        const near = (at: number, from: number, to: number) => Math.min(Math.max(at, from + 1), to - 1);
+        const top = document.elementFromPoint(near(r.left + r.width / 2, o.left, o.right), near(r.top + r.height / 2, o.top, o.bottom));
         if (top && !other.contains(top) && !top.contains(other)) continue;
         const dx = Math.max(o.left - r.right, r.left - o.right), dy = Math.max(o.top - r.bottom, r.top - o.bottom);
         const gap = Math.max(dx, dy);

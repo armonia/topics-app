@@ -69,5 +69,9 @@ test("with forced colours every field keeps a line, the only one of its surface 
   await page.getByTestId(`pane-tab-${chat}`).click({ button: "right" });
   await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
   // The system takes the halo away with every shadow: the line is what stays.
-  expect(await markOf(page.getByRole("dialog").getByRole("textbox").first())).toEqual(["0: solid 1px -1px"]);
+  // (The system may tint the border too, in its own colour.)
+  const [mark, ...around] = await markOf(page.getByRole("dialog").getByRole("textbox").first());
+  expect(mark).toMatch(/^0: solid 1px -1px/);
+  expect(mark).not.toContain("shadow");
+  expect(around).toEqual([]);
 });
