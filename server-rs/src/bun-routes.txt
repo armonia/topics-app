@@ -148,6 +148,8 @@ GET exact /api/dashboard/kpis
 GET exact /api/dashboard/timeseries
 GET exact /api/digest/preview
 GET exact /api/disk-space
+GET exact /api/disk-space/machines
+GET exact /api/disk-space/map
 GET exact /api/external-sessions
 GET exact /api/files
 GET exact /api/files/content
@@ -368,6 +370,8 @@ POST exact /api/context-upload
 POST exact /api/cron/runs/sync
 POST exact /api/digest/reply
 POST exact /api/digest/send
+POST exact /api/disk-space/map/measure
+POST exact /api/disk-space/map/stop
 POST exact /api/disk-space/measure
 POST exact /api/files/apply-edit
 POST exact /api/files/copy
