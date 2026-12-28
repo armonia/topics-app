@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_prompt::service::PromptService;
 use topics_server_system_around::api::ServiceWatch;
 
 use super::{loops, Installed};
@@ -50,4 +51,37 @@ async fn a_server_a_chat_started_is_listed_with_its_address_and_how_it_ended() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!((&ended["stopped"], &ended["exitCode"]), (&json!(true), &Value::Null), "{ended}");
+}
+
+/// A command whose end the agent reads from inside its turn is not told again by
+/// the wake; read with no turn running, the wake stays owed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_read_inside_the_turn_settles_the_wake() {
+    let (_at, app) = built("output-wake").await;
+    let (status, started) = ask(&app, "POST", "/api/sessions/topic:t/commands/run", json!({ "command": "true", "wake": true }), false).await;
+    assert_eq!(status, 200, "{started}");
+    let id = started["processId"].as_str().unwrap().to_string();
+    let output = format!("/api/sessions/topic:t/scripts/{id}/output");
+    let fleet = app.services.get::<Installed>().0.clone();
+    let owed = || fleet.commands.listed_rows(None).1.iter().chain(&fleet.commands.listed_rows(None).0).find(|r| r.process_id == id).and_then(|r| r.cmd.as_ref().map(|c| c.wake));
+    let mut read = Value::Null;
+    for _ in 0..100 {
+        let (status, body) = ask(&app, "GET", &output, json!({}), false).await;
+        assert_eq!(status, 200, "{body}");
+        read = body;
+        if read["done"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!((&read["done"], &read["status"]), (&json!(true), &json!("done")), "{read}");
+    assert_eq!(owed(), Some(true), "no turn is running: the wake is still owed");
+
+    let prompt = app.services.get::<PromptService>();
+    {
+        let db = app.ctx.db.clone();
+        tokio::task::block_in_place(|| db.read_blocking(|c| { prompt.streams().start_stream(&prompt.thread(c), "topic:t", "m", None, false, false); Ok(()) })).unwrap();
+    }
+    ask(&app, "GET", &output, json!({}), false).await;
+    assert_eq!(owed(), Some(false));
 }

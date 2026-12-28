@@ -157,7 +157,7 @@ pub fn uuid() -> String {
 
 /// `String.prototype.trim`.
 pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `String.prototype.slice(0, units)`: counted in UTF-16 units, never splitting a character.

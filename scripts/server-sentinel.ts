@@ -1,5 +1,5 @@
 /**
- * The thresholds that bring Bun back while the Rust server runs
+ * The thresholds that replace the Rust server while it runs: the previous Rust program, or Bun
  * (openspec/changes/server-on-rust/switch-on.md, "Cosa fa tornare indietro"). allow-italian: the section's title
  *
  * This file only measures and decides; `server-engine.ts` acts. It runs in a

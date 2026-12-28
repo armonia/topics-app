@@ -3,9 +3,7 @@
 use serde_json::Value;
 
 /// `\s` of a JavaScript regular expression.
-pub fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_core::js::is_space as is_space;
 
 /// `String.prototype.trim`.
 pub fn trim(s: &str) -> &str {

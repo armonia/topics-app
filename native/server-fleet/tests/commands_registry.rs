@@ -134,6 +134,56 @@ fn two_instances_keep_their_own_group_registry() {
     assert_eq!(a.commands.process_groups().list().len(), usize::from(cfg!(unix)));
 }
 
+/// What a boot finds on disk is in the lists before anybody asks, and a torn
+/// file is an empty registry.
+#[test]
+fn a_restart_loads_the_registry_the_previous_server_wrote() {
+    let f = fixture("boot");
+    f.commands.insert_running(row("a", None));
+    f.commands.save_state();
+    f.commands.flush_state();
+    let after = Commands::new(Arc::new(FakeHost::default()), f.dir.clone());
+    after.settle_loaded_runs();
+    assert!(after.row("a").is_some(), "the row of the previous server");
+    std::fs::write(f.commands.persist_path(), "{\"processId\"").unwrap();
+    let torn = Commands::new(Arc::new(FakeHost::default()), f.dir.clone());
+    torn.settle_loaded_runs();
+    assert!(torn.row("a").is_none());
+}
+
+struct Machine(Vec<Listener>);
+
+impl DetectionProbes for Machine {
+    fn listening(&self) -> Vec<Listener> {
+        self.0.clone()
+    }
+    fn cwds(&self, pids: &[u32]) -> std::collections::HashMap<u32, String> {
+        pids.iter().map(|p| (*p, "/work/app/web".to_string())).collect()
+    }
+    fn descendants(&self, pid: u32) -> std::collections::HashSet<u32> {
+        [pid].into()
+    }
+    fn command_of(&self, _: u32) -> String {
+        "vite --port 5173".into()
+    }
+}
+
+/// One pass of the port detector: a server started under a terminal is listed
+/// while it listens and leaves the list with it.
+#[test]
+fn a_server_started_in_a_terminal_is_listed_while_it_listens() {
+    let f = fixture("detect");
+    let sessions = [DetectionSession { session_id: "s".into(), pty_pid: 10, cwd: "/work/app".into() }];
+    let home = std::path::Path::new("/home/someone");
+    let up = Machine(vec![Listener { port: 5173, pid: 4242, command: "node".into() }, Listener { port: 3333, pid: 7, command: "topics".into() }]);
+    assert!(!f.commands.detect_servers(&sessions, home, 3333, false, &up), "nobody looks: no probe");
+    assert!(f.commands.detect_servers(&sessions, home, 3333, true, &up));
+    assert_eq!(f.commands.row("detected:4242").map(|r| r.command), Some("vite --port 5173".to_string()));
+    assert!(f.commands.row("detected:7").is_none(), "the server's own port");
+    assert!(f.commands.detect_servers(&sessions, home, 3333, true, &Machine(Vec::new())));
+    assert!(f.commands.row("detected:4242").is_none_or(|r| r.status != Status::Running));
+}
+
 #[cfg(unix)]
 mod processes {
     use super::*;

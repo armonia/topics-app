@@ -4,6 +4,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+/// What JavaScript calls white space (`trim`, `\s`): Rust's `White_Space`
+/// without U+0085 NEXT LINE, plus U+FEFF. The one copy of the server.
+pub fn is_space(c: char) -> bool {
+    c != '\u{85}' && (c.is_whitespace() || c == '\u{feff}')
+}
+
+/// `String.prototype.trim`.
+pub fn trim(text: &str) -> &str {
+    text.trim_matches(is_space)
+}
+
 /// `Date.now()`.
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -119,6 +130,13 @@ fn write(value: &Value, out: &mut Vec<u8>) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn white_space_is_that_of_javascript() {
+        assert_eq!(trim("\u{feff}\u{a0} x \u{2028}\t"), "x");
+        // U+0085 is white space for Rust and not for JavaScript.
+        assert_eq!(trim(" \u{85}x\u{85} "), "\u{85}x\u{85}");
+    }
 
     #[test]
     fn times_are_written_as_javascript_writes_them() {

@@ -174,8 +174,11 @@ export function armOf(claim: Claim, found: Arm[], crateSpells: (file: string, li
 export function testModuleStart(lines: string[]): number {
   return lines.findIndex((line, i) => {
     if (!line.startsWith("#[cfg(test)]")) return false;
-    const next = lines.slice(i + 1, i + 4).find((l) => !l.startsWith("#["));
-    return /^(pub(\([^)]*\))? )?mod \w+/.test(next ?? "");
+    const at = lines.findIndex((l, n) => n > i && !l.startsWith("#["));
+    const next = at < 0 || at > i + 3 ? "" : lines[at]!;
+    if (!/^(pub(\([^)]*\))? )?mod \w+/.test(next)) return false;
+    // `mod tests;` near the top keeps its code in another file: the items below it are served.
+    return !next.trimEnd().endsWith(";") || !lines.slice(at + 1).some((l) => /^(pub(\([^)]*\))? )?(async |unsafe )*(fn|struct|enum|impl|trait|const|static)\b/.test(l));
   });
 }
 

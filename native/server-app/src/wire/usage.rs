@@ -589,4 +589,16 @@ mod tests {
         assert_eq!(why(json!({ "ts": 1, "model": "m", "purpose": "p" })), Some("sender required"));
         assert_eq!(why(json!({ "ts": "1970-01-01T00:00:01Z", "model": "m", "purpose": "p", "sender": { "owner": true } })), None);
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_consumption_tree_answers_the_whole_machine_or_one_branch() {
+        use crate::wire::switch_on_tests::{ask, built};
+        let (_at, app) = built("consumption-tree").await;
+        let (status, whole) = ask(&app, "GET", "/api/usage/consumption/tree", json!({}), false).await;
+        assert_eq!(status, 200, "{whole}");
+        assert!(whole["at"].is_i64() && whole["root"].is_object(), "{whole}");
+        let (status, none) = ask(&app, "GET", "/api/usage/consumption/tree?session=topic:nobody", json!({}), false).await;
+        assert_eq!(status, 200, "{none}");
+        assert_eq!(none["root"], Value::Null, "a session nothing runs for has no branch: {none}");
+    }
 }

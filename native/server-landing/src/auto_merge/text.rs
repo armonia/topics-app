@@ -2,9 +2,7 @@
 
 use crate::ports::Output;
 
-pub(super) fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub(super) use topics_server_core::js::is_space as is_space;
 
 /// `s.trim()`.
 pub(super) fn trim(s: &str) -> &str {

@@ -109,8 +109,8 @@ girato e una card è andata dal lancio al merge.
 
 ## Cosa fa tornare indietro
 
-Ne basta uno. Il ritorno è la variabile del supervisore e un riavvio; il
-database resta quello. La copia si ripristina solo se l'integrità non è `ok`,
+Ne basta uno. Il ritorno automatico è al Rust precedente (sotto); quello a mano
+a Bun è la variabile del supervisore e un riavvio. Il database resta quello. La copia si ripristina solo se l'integrità non è `ok`,
 perché butta il lavoro fatto nel frattempo. Chi legge e agisce è la sentinella
 (riga 7); le prime due righe le vede una persona o l'agente che guarda.
 
@@ -147,6 +147,31 @@ l'avvio (corretta); i due documenti si contraddicevano sui lavori non firmati
 `kill -9` e le migrazioni di un binario più nuovo della release di Bun. Il suo
 giudizio sulla strada: per chat, board e dispatcher «tutto insieme» è
 ragionevole, con porta, cancello e fette accese prima.
+
+## Si torna al Rust precedente (RUSTSRV-13)
+
+Un server Rust guasto (controllo all'avvio o sentinella) lascia il posto al
+**programma Rust precedente** che aveva passato il controllo, sulla sua release,
+con lo stesso stato e lo stesso database. Bun resta l'ultima spiaggia, solo
+quando nessun programma Rust precedente è lanciabile: la prima accensione, o un
+checkout senza release in cui le migrazioni sono andate avanti. Resta finché Bun
+c'è (la regia lo tiene fino a 7 giorni di Rust acceso); poi quel ramo va tolto.
+
+- Il programma è in `~/.topics/server-rs/<chiave>/`, il registro in
+  `~/.topics/server-rs/versions.json` (scrittura atomica); `release.sh` non pota
+  le release a cui si può tornare.
+- Tempi misurati su Linux, su una copia, con programmi finti
+  (`scripts/server-previous.test.ts`): 4,5 s se il programma nuovo esce subito,
+  45 s se resta appeso. Non misurato sul Mac. Un server guasto dopo il primo
+  minuto lo vede la sentinella, con i suoi tempi (tre controlli a 10 s).
+- La finestra d'avvio è 35 s quando c'è dove tornare: una migrazione che dura di
+  più fa giudicare guasto un programma sano (`TOPICS_ENGINE_BOOT_S` la allunga,
+  `bun run server:rust` riprova).
+- **Il database con migrazioni nuove**: il programma vecchio lo apre, non applica
+  e non toglie niente, ma lo schema nuovo non lo conosce. Regge con tabelle e
+  colonne aggiunte; una migrazione che rinomina, toglie o aggiunge `NOT NULL`
+  senza default romperebbe il ritorno. La copia `before-rust.db` non si
+  ripristina da sola.
 
 ## Cosa resta del codice
 

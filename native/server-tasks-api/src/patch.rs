@@ -259,7 +259,7 @@ impl Reader<'_> {
 
 /// `String.prototype.trim`: white space and line terminators, BOM included.
 pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// Keys as `Object.entries` walks them: array indexes first, in order.

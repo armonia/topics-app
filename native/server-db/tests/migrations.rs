@@ -226,3 +226,22 @@ fn only_a_migration_the_binary_does_not_carry_is_unknown() {
     assert_eq!(unknown_migrations(&dir).unwrap(), ["99990101000000-a.sql", "99990101000000-b.sql"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a previous program finds after it takes over from a failed one (RUSTSRV-13).
+#[test]
+fn a_database_ahead_of_the_binary_is_opened_and_left_as_it_is() {
+    let folder = Folder::new();
+    let db = Connection::open(folder.0.join("topics.db")).unwrap();
+    run_migrations(&db, &MigrationSource::Embedded, &Quiet).unwrap();
+    let later = "99990101000000-from-a-later-program.sql";
+    db.execute_batch(&format!(
+        "CREATE TABLE later (id TEXT); ALTER TABLE topics ADD COLUMN later_column TEXT;
+         INSERT INTO schema_migrations (version, name, applied_at) VALUES (99990101000000, '{later}', 'now');"
+    ))
+    .unwrap();
+    let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    let applied = count("SELECT COUNT(*) FROM schema_migrations");
+    run_migrations(&db, &MigrationSource::Embedded, &Quiet).unwrap();
+    assert_eq!(count("SELECT COUNT(*) FROM schema_migrations"), applied);
+    assert_eq!(count("SELECT COUNT(*) FROM later"), 0);
+}

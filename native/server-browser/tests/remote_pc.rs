@@ -149,3 +149,44 @@ async fn an_unreachable_pc_falls_back_here_with_a_line_in_the_log() {
     assert!(log.contains("LOCALE(browser agenti: PC irraggiungibile, pw-remote uscito 75)"), "{log}");
     engine.close().await;
 }
+
+/// The bridge `pw-remote` holds open looks every second for the server that
+/// started it, and ends with it: nothing on the PC outlives the Mac.
+#[test]
+fn the_bridge_on_the_pc_ends_once_its_server_is_gone() {
+    if std::process::Command::new("bun").arg("--version").output().is_err() {
+        eprintln!("skipped: no bun");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("pc-owner-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A PC that never answers: only the watch on the owner can end the bridge.
+    let core = dir.join("core.js");
+    std::fs::write(&core, "exports.chromium = { connect: () => new Promise(() => {}) };").unwrap();
+    let bridge = Path::new(env!("CARGO_MANIFEST_DIR")).join("bridge/pc-bridge.js");
+    let start = |owner: u32| {
+        std::process::Command::new("bun").arg(&bridge).arg(dir.join("out.json")).arg(owner.to_string()).env("TOPICS_PC_PLAYWRIGHT", &core).spawn().unwrap()
+    };
+    let ended_within = |child: &mut std::process::Child, wait: Duration| {
+        let until = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < until {
+            if let Some(status) = child.try_wait().unwrap() {
+                return Some(status.success());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    };
+    let mut alive = start(std::process::id());
+    assert_eq!(ended_within(&mut alive, Duration::from_millis(2500)), None, "its server is running");
+    let _ = alive.kill();
+    let _ = alive.wait();
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let dead = gone.id();
+    gone.wait().unwrap();
+    let mut orphan = start(dead);
+    let ended = ended_within(&mut orphan, Duration::from_secs(10));
+    let _ = orphan.kill();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(ended, Some(true));
+}

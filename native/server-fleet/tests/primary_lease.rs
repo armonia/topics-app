@@ -274,3 +274,30 @@ fn the_boot_reads_the_fence_from_the_marker() {
     assert!(fence.retired_refusal("/api/tasks", "POST").is_some());
     assert_eq!(lines.list(), ["[primary] this server handed the primary over to m at epoch 2 (sent): client writes are refused"]);
 }
+
+/// The wait on the paired nodes: nothing is written until the node names this
+/// machine at this epoch.
+#[test]
+fn a_boot_with_paired_nodes_holds_its_writes_until_they_answer() {
+    use topics_server_fleet::api::primary::PrimaryHoldNode;
+    use topics_server_fleet::primary::boot_hold::{node_state_headers, HoldDeps};
+
+    let role = role_in(&folder("nodes-wait"));
+    role.follow_lease(1, "me");
+    let hold = BootHold::new(role.clone());
+    let node = || PrimaryHoldNode { id: "n1".into(), name: "n1".into() };
+    hold.start(HoldDeps {
+        paired_nodes: Box::new(move || vec![node()]),
+        node_for: Box::new(move |_| Some(node())),
+        on_change: Box::new(|_| {}),
+        log: Box::new(|_| {}),
+        on_released_by_hand: None,
+    });
+    assert!(role.is_boot_hold_active());
+    let stale: std::collections::HashMap<String, String> = [("x-topics-epoch".to_string(), "0".to_string())].into();
+    hold.note_node_answer("http://node/api/nodes/x", &stale);
+    assert!(role.is_boot_hold_active(), "an answer of an older epoch confirms nothing");
+    let ours: std::collections::HashMap<String, String> = node_state_headers(Some(&role)).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    hold.note_node_answer("http://node/api/nodes/x", &ours);
+    assert!(!role.is_boot_hold_active());
+}

@@ -12,9 +12,7 @@ pub fn trim_end(text: &str) -> &str {
     text.trim_end_matches(is_space)
 }
 
-fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as is_space;
 
 /// `text.slice(0, n)`: `n` counts UTF-16 units.
 pub fn cut(text: &str, n: usize) -> String {

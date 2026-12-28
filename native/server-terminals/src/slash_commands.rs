@@ -46,9 +46,7 @@ fn names(dir: &str) -> Option<Vec<String>> {
 }
 
 /// `\s` of JavaScript.
-fn space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_core::js::is_space as space;
 
 fn line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')

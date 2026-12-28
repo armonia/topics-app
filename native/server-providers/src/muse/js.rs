@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 /// `String.prototype.trim`: Unicode white space plus the BOM, minus NEL.
 pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    s.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `value || ""` of an environment variable.

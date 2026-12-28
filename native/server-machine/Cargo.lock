@@ -3373,6 +3373,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "topics-server-agents",
+ "topics-server-core",
  "topics-server-prompt",
  "topics-server-shared",
  "ureq",

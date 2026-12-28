@@ -31,9 +31,7 @@ pub fn head16(s: &str, n: usize) -> String {
 }
 
 /// What `\s` and `trim()` treat as white space.
-pub fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 pub fn trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

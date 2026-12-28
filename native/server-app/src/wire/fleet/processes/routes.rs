@@ -211,6 +211,11 @@ impl State {
         running.iter().map(|r| shown(r, true)).chain(recent.iter().map(|r| shown(r, false))).collect()
     }
 
+    /// `activeStreams.has`: a turn of this chat is running.
+    fn turn_is_live(&self, session_key: &str) -> bool {
+        self.app.services.find::<topics_server_prompt::service::PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some())
+    }
+
     fn settle_if_owed(&self, row: &ScriptProcess, session_key: &str) {
         self.commands().settle_wake_read_in_turn(&row.process_id, session_key);
     }
@@ -765,8 +770,11 @@ async fn session_output(state: State, session: String, id: String, query: Option
         };
         state.commands().load_registry();
         let Some(row) = mine(state.commands().row(&id), &project) else { return failed(404, "Process not found in this project") };
-        // Bun settles the wake here when a turn of the session is live; which
-        // turns are live is the chat's knowledge, so the wake stays owed.
+        // Only the agent's bridge reads this, from inside its turn: an end read
+        // there is not told again by the wake.
+        if row.status != Status::Running && state.turn_is_live(&session) {
+            state.settle_if_owed(&row, &session);
+        }
         Reply::json(output_payload(&row, offset))
     })
     .await

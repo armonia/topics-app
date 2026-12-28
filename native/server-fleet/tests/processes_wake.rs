@@ -259,3 +259,88 @@ fn the_second_sighting_parks() {
     assert_eq!(*roster.park.lock().unwrap(), ["a"]);
     assert_eq!(roster.log.lock().unwrap().last().unwrap(), "plan");
 }
+
+/// One pass of the leftover reaper on a scripted table: the orphan whose folder
+/// is gone is ended, a tracked one is not.
+#[tokio::test]
+async fn a_reaper_pass_ends_an_orphan_and_spares_what_the_server_tracks() {
+    use topics_server_fleet::processes::reaper::{Deps, Reaper};
+    use topics_server_fleet::processes::reaper_rules::{parse_settings, Settings};
+
+    #[derive(Default)]
+    struct Table(Mutex<Vec<u32>>);
+    impl Deps for Table {
+        fn settings(&self) -> Settings {
+            parse_settings(Some(r#"{"enabled":true}"#))
+        }
+        async fn snapshot(&self) -> Option<String> {
+            Some("500 1 1000 05:00:00 0.0 100 sleep 1\n600 1 1000 05:00:00 0.0 100 sleep 2\n".into())
+        }
+        fn own_pid(&self) -> u32 {
+            42
+        }
+        fn own_uid(&self) -> u32 {
+            1000
+        }
+        fn tracked_pids(&self) -> Vec<u32> {
+            vec![600]
+        }
+        fn protected_ports(&self) -> Vec<u16> {
+            Vec::new()
+        }
+        async fn listeners(&self) -> Vec<(u32, u16)> {
+            Vec::new()
+        }
+        async fn cwd_exists(&self, pids: &[u32]) -> std::collections::HashMap<u32, bool> {
+            pids.iter().map(|p| (*p, false)).collect()
+        }
+        async fn established_tcp(&self, _: &[u32]) -> std::collections::HashMap<u32, u64> {
+            Default::default()
+        }
+        async fn swap_percent(&self) -> Option<f64> {
+            None
+        }
+        fn kill(&self, pid: u32, _: api::Signal) -> bool {
+            self.0.lock().unwrap().push(pid);
+            true
+        }
+        async fn still_same(&self, _: u32, _: &str) -> bool {
+            false
+        }
+        async fn sleep(&self, _: Duration) {}
+        fn grace(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn log(&self, _: &str) {}
+    }
+
+    let mut reaper = Reaper::new(Table::default());
+    let pass = reaper.pass().await;
+    assert_eq!((pass.status, pass.terminated), ("done", vec![500]));
+    assert_eq!(*reaper.deps.0.lock().unwrap(), [500]);
+}
+
+/// The sweep that keeps agents behind the person's own work.
+#[tokio::test]
+async fn the_nice_sweep_demotes_an_agent_tree_that_runs_at_normal_priority() {
+    struct Ps;
+    impl Capture for Ps {
+        fn capture<'a>(&'a self, _: &'a [&'a str], _: Duration, _: &'a [(&'a str, &'a str)]) -> BoxFuture<'a, Option<String>> {
+            Box::pin(async { Some("100 1 0\n101 100 0\n102 100 15\n200 1 0\n".to_string()) })
+        }
+    }
+    #[derive(Default)]
+    struct Lowered(Mutex<Vec<u32>>);
+    impl Priority for Lowered {
+        fn agent_nice(&self) -> i64 {
+            15
+        }
+        fn lower_priority(&self, pid: u32) {
+            self.0.lock().unwrap().push(pid);
+        }
+    }
+    let lowered = Lowered::default();
+    // The CLI itself is left alone; what it started below it is not.
+    assert_eq!(api::sweep_fleet_nice(&[100], &Ps, &lowered).await, 1);
+    assert_eq!(*lowered.0.lock().unwrap(), [101]);
+}

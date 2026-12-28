@@ -598,3 +598,55 @@ fn is_store_name(name: &str) -> bool {
     }
     name.rsplit_once(".ndjson.dying-").is_some_and(|(_, pid)| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
 }
+
+#[cfg(test)]
+mod housekeeping_tests {
+    use super::*;
+
+    fn core(store_dir: PathBuf) -> Core {
+        let (events, _inbox) = tokio::sync::mpsc::unbounded_channel();
+        Core {
+            config: Config { store_dir, replay_slice: 1024, pool_idle: Duration::from_secs(60) },
+            events,
+            sessions: HashMap::new(),
+            by_id: Vec::new(),
+            clients: HashMap::new(),
+            hosts: Vec::new(),
+            tag_seq: 0,
+            seq: 0,
+        }
+    }
+
+    #[test]
+    fn the_sweep_removes_old_stores_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("aib-sweep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = std::time::SystemTime::now() - RETENTION - Duration::from_secs(60);
+        for (name, aged) in [("gone.ndjson", true), ("fresh.ndjson", false), ("notes.txt", true)] {
+            let file = File::create(dir.join(name)).unwrap();
+            if aged {
+                file.set_modified(old).unwrap();
+            }
+        }
+        core(dir.clone()).sweep();
+        assert!(!dir.join("gone.ndjson").exists(), "a store past its retention goes");
+        assert!(dir.join("fresh.ndjson").exists() && dir.join("notes.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_orphan_waits_the_grace_and_adopts_a_server_that_stayed() {
+        let dead = i64::from(i32::MAX - 1);
+        let mut core = core(std::env::temp_dir());
+        let mut orphan = startup::Orphan { guardian: Some(dead), deadline: None, extended: false, grace: 0, real_client: 0 };
+        assert!(!orphan.tick(&core), "the first look only starts the grace");
+        assert!(orphan.tick(&core), "nobody came back: the daemon leaves");
+
+        // A server attached long enough, saying its pid, is the one to outlive now.
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        core.clients.insert(1, Client { tx, connected_at: 0, server_pid: Some(i64::from(std::process::id())) });
+        let mut orphan = startup::Orphan { guardian: Some(dead), deadline: Some(0), extended: false, grace: 0, real_client: 0 };
+        assert!(!orphan.tick(&core));
+        assert_eq!((orphan.guardian, orphan.deadline), (Some(i64::from(std::process::id())), None));
+    }
+}

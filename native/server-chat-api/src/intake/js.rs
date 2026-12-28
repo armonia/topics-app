@@ -17,9 +17,7 @@ pub fn trimmed(v: &Value) -> Option<String> {
     v.as_str().map(trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-pub fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_core::js::is_space as is_space;
 
 /// `String.prototype.trim`.
 pub fn trim(s: &str) -> &str {

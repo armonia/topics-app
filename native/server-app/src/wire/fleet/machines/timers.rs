@@ -117,3 +117,37 @@ pub fn start(m: &Arc<Machines>) {
         drop(m.disk_map.clone().start());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_beat_writes_this_machine_online_and_drops_a_silent_one() {
+        let (_at, app) = crate::wire::switch_on_tests::built("heartbeat").await;
+        let m = app.services.find::<Machines>().expect("the machines area");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute(
+                    "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES ('far', 'far', 'far-host', 'a', 'p', 'v', 'online', '2020-01-01T00:00:00.000Z', 'x', 'x', 'x')",
+                    [],
+                )
+                .map(drop)
+            })
+            .await
+            .unwrap();
+        heartbeat(&m, false).await;
+        let (silent, online) = app
+            .ctx
+            .db
+            .read_blocking(|db| {
+                Ok((
+                    db.query_row("SELECT status FROM machines WHERE id = 'far'", [], |r| r.get::<_, String>(0))?,
+                    db.query_row("SELECT COUNT(*) FROM machines WHERE status = 'online' AND last_heartbeat_at > '2021'", [], |r| r.get::<_, i64>(0))?,
+                ))
+            })
+            .unwrap();
+        assert_eq!((silent.as_str(), online), ("offline", 1));
+    }
+}

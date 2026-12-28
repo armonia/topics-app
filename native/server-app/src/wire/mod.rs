@@ -58,6 +58,9 @@ mod usage;
 mod voice_call;
 mod worktrees;
 
+pub(crate) use claude_code::daemon_entry as ai_bridge_daemon_entry;
+pub(crate) use mcp::bridge_entry as mcp_bridge_entry;
+
 pub fn install(app: &Arc<App>) {
     project_reads::install(app);
     agents::install(app);

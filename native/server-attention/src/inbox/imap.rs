@@ -77,7 +77,7 @@ fn decode_q(text: &str) -> Vec<u8> {
 
 /// One `=?charset?b|q?data?=` at the start of `text`: `(length, charset, kind, data)`.
 fn word_at(text: &str) -> Option<(usize, &str, char, &str)> {
-    let is_space = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+    let is_space = topics_server_core::js::is_space;
     let rest = text.strip_prefix("=?")?;
     let charset_end = rest.find(|c| c == '?' || is_space(c))?;
     let (charset, after) = rest.split_at(charset_end);
@@ -106,7 +106,7 @@ fn decode_word_strict(charset: &str, kind: char, data: &str) -> Option<String> {
 
 /// RFC 2047 encoded words to text; a word it cannot decode stays as written.
 pub fn decode_words(value: &str) -> String {
-    let is_space = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+    let is_space = topics_server_core::js::is_space;
     // Whitespace between two adjacent encoded words is not part of the text.
     let mut joined = String::with_capacity(value.len());
     let mut rest = value;

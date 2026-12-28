@@ -101,7 +101,7 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/terminals-ws.ts` | orphaned unread rows (`wire/shared.rs`) | live terminals: `wire/terminals.rs`; external sessions: `wire/chat.rs`; app socket heartbeat: `wire/hub.rs`; browser socket reaping: `wire/browser.rs` |
 | `server/boot/timers-shutdown.ts` | the shutdown (`boot.rs`, `ShutdownHooks`) | idle GC and heap census are the JavaScript runtime's own; incremental vacuum, keep-awake, loop lag: `wire/system_around.rs`; tool output backfill: `wire/chat_around.rs`; turns, providers, check trees and frozen processes to stop: their crates, through `ShutdownHooks` |
 | `server/boot/tracker.ts` | | `wire/claude_code.rs`; usage store: `wire/metering.rs` |
-| `server/sidecar-entry.ts` | the binary is its own entry | the `--ai-bridge-daemon` and MCP bridge arguments are not read: `wire/mcp.rs` if its bridge is to be this binary |
+| `server/sidecar-entry.ts` | the binary is its own entry | `--topics-mcp-bridge` (`wire/mcp.rs`): the MCP server of an agent session is this program; `--ai-bridge-daemon` (`wire/claude_code.rs`) |
 
 ## Switching production on, and back
 
@@ -114,11 +114,11 @@ Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwis
 | `bun run server:engine` | what is selected, what is running, the last verdict |
 
 The health check is run by the supervisor beside every Rust server it starts
-(`scripts/server-engine.ts`): healthy within 120 s and for 60 s more, or Bun is
-selected again. The same process then stays as the sentinel
+(`scripts/server-engine.ts`): healthy within 120 s (35 s when there is a previous
+program to go back to) and for 60 s more, or it is replaced. The same process then stays as the sentinel
 (`scripts/server-sentinel.ts`, RUSTSRV-10): `healthz` three times not 200, three
 routes not ported in the first hour, 956 MB or 37% of a core for 30 minutes, a
-failed `integrity_check`, or two unasked exits in an hour bring Bun back. The database is copied to `~/.topics/backups/before-rust.db`
+failed `integrity_check`, or two unasked exits in an hour replace it. The database is copied to `~/.topics/backups/before-rust.db`
 before the first Rust start of each switch. Going back does not restore it: what was written on
 Rust stays.
 
@@ -128,9 +128,16 @@ RUSTSRV-11). The key is one hash over the git trees `native/`, `server-rs/` and
 and `topics-server-rs --program` says it. While Rust is on, `release.sh` takes the
 program from the green «Rust server» run of the same key and keeps it in
 `~/.topics/server-rs/<key>/`; until there is one the release waits (exit 5, the
-reason in `release.log`). The supervisor starts no program of another key: it goes
-back to Bun. `healthz` says the release (`commit`) and what was compiled
+reason in `release.log`). The supervisor starts no program of another key. `healthz` says the release (`commit`) and what was compiled
 (`programCommit`): same key, not always the same commit.
+
+A server that is replaced goes back to the previous Rust program that passed its
+health check, on the release it passed on (RUSTSRV-13, `server-rs/versions.json`
+under `~/.topics`). That program opens a database the failed one already
+migrated: it applies and removes nothing, but it does not know the new schema, so
+a migration must stay readable by the version before (added tables and columns
+with a default). Bun is the last resort, only with no previous program to launch:
+the first switch, or a checkout without releases whose migrations moved on.
 
 Once, before the first switch: restart the supervisor, so that the running bash
 is the one that reads the switch (`launchctl kickstart -k

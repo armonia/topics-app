@@ -24,9 +24,7 @@ pub mod stale_streams;
 use topics_server_core::rusqlite::types::Value as SqlValue;
 
 /// `String.prototype.trim`: the white space of JavaScript.
-pub(crate) fn js_space(c: char) -> bool {
-    c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
-}
+pub(crate) use topics_server_core::js::is_space as js_space;
 
 pub(crate) fn js_trim(text: &str) -> &str {
     text.trim_matches(js_space)

@@ -28,7 +28,7 @@ pub(crate) fn string_of(v: &Value) -> String {
 
 /// `String.prototype.trim`.
 pub(crate) fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    s.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `s.slice(0, units)`, in UTF-16 units; a pair cut in half is dropped.

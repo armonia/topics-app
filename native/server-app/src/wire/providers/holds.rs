@@ -172,4 +172,54 @@ mod tests {
         assert!(shared.provider_hold(now as f64, None).is_none());
         assert_eq!(native.last_api_answer(), now);
     }
+
+    /// One round of the recheck: a plan hold ends as soon as the account engine
+    /// says an account can serve, with no turn to discover it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_recheck_lifts_a_plan_hold_the_engine_can_serve() {
+        use std::io::{Read, Write};
+        use topics_server_native_agent::access::{AccessPorts, Env as AccessEnv};
+        use topics_server_native_agent::host::access as ports;
+
+        let engine = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", engine.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in engine.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut head = [0; 2048];
+                let _ = stream.read(&mut head);
+                let body = r#"{"profiles":[{"limited":false}]}"#;
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("holds-recheck-{}", std::process::id()));
+        let bun = Bun::new(0, "");
+        let ctx = Ctx { db: Db::new(None, []), home: dir.clone(), data_dir: dir.clone(), caller: Caller::unknown(), events: Events::new(bun.clone()), bun };
+        let app = Arc::new(App { ctx, root: dir.clone(), port: 0, services: Default::default() });
+        install(&app);
+        let shared = app.services.get::<ProviderHolds>();
+        let lookup = shared.clone();
+        let home = dir.to_string_lossy().into_owned();
+        let env = AccessEnv::new(
+            move |name| match name {
+                "HOME" => Some(home.clone()),
+                "ANTHROPIC_BASE_URL" | "TOPICS_SWITCHBOARD_URL" => Some(url.clone()),
+                _ => None,
+            },
+            false,
+        );
+        let access = AccessPorts {
+            files: Arc::new(ports::Files),
+            security: Arc::new(ports::Security),
+            holds: Arc::new(ports::Holds::over(Box::new(move || Some(lookup.clone())))),
+            models: Arc::new(ports::Models),
+        };
+        app.services.put(Arc::new(Access::new(env, access)));
+
+        let now = topics_server_core::js::now_ms();
+        shared.set_provider_hold(HoldRequest { until_ms: (now + 3_600_000) as f64, window: "five_hour", reason: "spent", provider: None }, now as f64);
+        assert!(held(&app));
+        recheck(&app).await;
+        assert!(!held(&app), "the engine has a free account");
+    }
 }

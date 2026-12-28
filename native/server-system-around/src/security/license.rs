@@ -357,6 +357,21 @@ impl LicenseSwitch {
 mod tests {
     use super::*;
 
+    /// The beat of the relay client: it acts when the licence changes, not at
+    /// every look.
+    #[test]
+    fn the_switch_starts_and_stops_only_when_the_licence_changes() {
+        let licence = |remote_access| Entitlement { team: false, seats: 1.0, remote_access, expires_at: None, reason: Reason::Valid, installation_id: "i".into() };
+        let mut switch = LicenseSwitch::default();
+        let mut calls = Vec::new();
+        for (available, remote) in [(true, false), (true, true), (true, true), (true, false), (false, true)] {
+            let (mut started, mut stopped) = (false, false);
+            switch.reconcile(available, || licence(remote), Request::RemoteAccess, || started = true, || stopped = true);
+            calls.push((started, stopped));
+        }
+        assert_eq!(calls, [(false, false), (true, false), (false, false), (false, true), (false, false)]);
+    }
+
     #[test]
     fn a_broken_token_leaves_the_machine_free_and_usable() {
         let e = verify_token("junk", &load_keys(&HashMap::new(), &BUILT_IN_KEYS), "i", 0.0);

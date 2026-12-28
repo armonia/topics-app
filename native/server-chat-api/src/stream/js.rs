@@ -33,9 +33,7 @@ pub fn head(text: &str, units: usize) -> &str {
     text
 }
 
-fn space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as space;
 
 pub fn trim(text: &str) -> &str {
     text.trim_matches(space)

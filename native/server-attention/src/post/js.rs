@@ -1,9 +1,7 @@
 //! The few string and date behaviours of JavaScript this area depends on.
 
 /// `\s` and what `String.prototype.trim` removes.
-pub fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 pub fn trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

@@ -344,3 +344,24 @@ pub(crate) fn sources<H: Host>(usage: &ToolUsage, host: &H) -> std::io::Result<R
     response.insert("settingsInvalid".into(), (!settings.parsed.as_ref().is_some_and(Value::is_object)).into());
     Ok(ok(response.into()))
 }
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    #[test]
+    fn a_round_reads_the_new_transcripts_and_forgets_the_gone_ones() {
+        let home = std::env::temp_dir().join(format!("tool-scan-{}", std::process::id()));
+        let folder = home.join("projects/-repo");
+        std::fs::create_dir_all(&folder).unwrap();
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}"#;
+        std::fs::write(folder.join("s1.jsonl"), format!("{line}\n")).unwrap();
+        let usage = ToolUsage::default();
+        usage.scan_round(&home);
+        assert_eq!(lock(&usage.index).files.values().map(|f| f.names.clone()).collect::<Vec<_>>(), [vec!["Bash".to_string()]]);
+        std::fs::remove_file(folder.join("s1.jsonl")).unwrap();
+        usage.scan_round(&home);
+        assert!(lock(&usage.index).files.is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

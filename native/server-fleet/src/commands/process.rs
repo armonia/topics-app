@@ -135,7 +135,7 @@ pub fn command_group_argv(argv: &[String], stop_path: &str, platform: Platform) 
 }
 
 fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `readExitCode`: `None` is «unknown», never success.

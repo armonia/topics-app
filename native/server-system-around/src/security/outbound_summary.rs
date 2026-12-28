@@ -18,7 +18,7 @@ const SENDING_CALLS: [&str; 4] = ["users messages send", "users drafts send", "m
 const SENDING_HELPERS: [&str; 4] = ["+send", "+reply", "+reply-all", "+forward"];
 
 fn flatten(value: &str) -> String {
-    value.to_lowercase().split(|c: char| c.is_whitespace() || c == '\u{feff}').filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
+    value.to_lowercase().split(topics_server_core::js::is_space).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// Does this Google call send a message?
@@ -85,7 +85,7 @@ pub fn decode_raw_mail(body: &Value) -> Option<DecodedMail> {
     };
     let mut values: std::collections::HashMap<String, String> = Default::default();
     for line in head.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)) {
-        if line.starts_with(|c: char| c.is_whitespace() || c == '\u{feff}') && !current.is_empty() {
+        if line.starts_with(topics_server_core::js::is_space) && !current.is_empty() {
             let joined = format!("{} {}", values.get(&current).map(String::as_str).unwrap_or(""), js::trim(line));
             values.insert(current.clone(), joined.clone());
             put(&current, joined);

@@ -28,7 +28,7 @@ pub fn to_string(value: &Value) -> String {
 
 /// `String.prototype.trim`.
 pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `text.length`.

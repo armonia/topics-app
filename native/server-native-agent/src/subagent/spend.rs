@@ -66,9 +66,7 @@ pub fn process_env() -> Env {
     Arc::new(|name| std::env::var(name).ok())
 }
 
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub(crate) fn js_trim(s: &str) -> &str {

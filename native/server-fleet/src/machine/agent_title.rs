@@ -11,9 +11,7 @@ const TITLE_MAX: usize = 64;
 /// The white space of JavaScript (`\s`, `trim`): Unicode's without U+0085, with U+FEFF.
 const JS_SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
 
-fn js_space(c: char) -> bool {
-    c != '\u{85}' && (c.is_whitespace() || c == '\u{feff}')
-}
+use topics_server_core::js::is_space as js_space;
 
 /// `None` only for a pattern that does not compile, which the tests rule out.
 fn pattern(source: &str) -> Option<Regex> {

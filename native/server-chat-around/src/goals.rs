@@ -38,7 +38,7 @@ impl From<topics_server_core::rusqlite::Error> for GoalError {
 /// `String.prototype.trim`: Unicode white space and line ends, the byte order mark
 /// included and U+0085 excluded.
 pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// A column as `String(value)` writes it.

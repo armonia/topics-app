@@ -136,6 +136,23 @@ fn a_finished_branch_leaves_origin_only_with_its_tip_under_a_tag() {
     assert_eq!(sh(&w.work, &["rev-parse", "refs/tags/archive/topics-done"]), tip);
 }
 
+/// The boot and periodic pass over several repositories: each one is swept.
+#[test]
+fn the_pass_over_the_repositories_reaches_each_of_them() {
+    let (first, second) = (world(), world());
+    for w in [&first, &second] {
+        w.branch("topics/done");
+    }
+    let read = || Ok(BranchLives::new(vec![finished("topics/done")]));
+    let mut told = Vec::new();
+    let repos = [first.work.clone(), second.work.clone()];
+    sweep_finished_branches_across(&Fake::default(), &repos, &read, std::time::Duration::ZERO, &mut |repo, done| {
+        told.push((repo.to_path_buf(), done.is_ok()));
+    });
+    assert!(repos.iter().all(|r| told.iter().any(|(t, ok)| t == r && *ok)), "{told:?}");
+    assert_eq!((first.on_origin("topics/done"), second.on_origin("topics/done")), (None, None));
+}
+
 #[test]
 fn open_unknown_and_reused_branches_stay_on_origin() {
     let w = world();

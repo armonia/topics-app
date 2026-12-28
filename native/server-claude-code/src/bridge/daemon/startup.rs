@@ -281,17 +281,17 @@ fn on_signals(events: UnboundedSender<Event>) {
 
 /// The server this daemon outlives: the one that spawned it, then the one that
 /// came back. Only a client attached for a while is a server, not a probe.
-struct Orphan {
-    guardian: Option<i64>,
-    deadline: Option<i64>,
-    extended: bool,
-    grace: i64,
-    real_client: i64,
+pub(super) struct Orphan {
+    pub(super) guardian: Option<i64>,
+    pub(super) deadline: Option<i64>,
+    pub(super) extended: bool,
+    pub(super) grace: i64,
+    pub(super) real_client: i64,
 }
 
 impl Orphan {
     /// One tick; true when the daemon must shut down.
-    fn tick(&mut self, core: &Core) -> bool {
+    pub(super) fn tick(&mut self, core: &Core) -> bool {
         let Some(guardian) = self.guardian.filter(|&g| !pid_alive(g)) else {
             self.deadline = None;
             self.extended = false;

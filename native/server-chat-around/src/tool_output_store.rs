@@ -22,9 +22,7 @@ pub(crate) mod text {
     use serde_json::Value;
     use topics_server_core::rusqlite::{types::Value as SqlValue, Connection};
 
-    pub(crate) fn is_js_space(c: char) -> bool {
-        matches!(c, '\t'..='\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
-    }
+    pub(crate) use topics_server_core::js::is_space as is_js_space;
 
     /// `String.prototype.trim`.
     pub(crate) fn js_trim(text: &str) -> &str {

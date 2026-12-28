@@ -51,6 +51,20 @@ impl App {
     }
 }
 
+/// For the server's `main`, before anything else: `Some(exit code)` when this
+/// process was started as the ai-bridge daemon. Calling it also lets the server
+/// start that daemon as its own program.
+pub fn ai_bridge_daemon_entry() -> Option<i32> {
+    wire::ai_bridge_daemon_entry(std::env::args().skip(1))
+}
+
+/// For the server's `main`, before anything else: `Some(exit code)` when this process
+/// was started as the Topics MCP server of an agent session. Calling it also lets the
+/// server start that bridge as its own program.
+pub fn mcp_bridge_entry() -> Option<i32> {
+    wire::mcp_bridge_entry(std::env::args().skip(1))
+}
+
 /// Says a route or a piece this server has not ported, in the log and in the file
 /// the sentinel counts (`scripts/server-sentinel.ts`).
 pub fn say_not_ported(what: &str) {

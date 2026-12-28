@@ -127,7 +127,8 @@ past the expiry of the artifact. The release log SHALL name the job that is
 missing. It SHALL never be compiled by the
 release. While it is missing the release in service SHALL stay, the release log
 SHALL say what is awaited, and the next round SHALL try again. The supervisor
-SHALL start no program that says another key. The health answer SHALL give the
+SHALL start no program that says another key: it takes the previous one that
+worked (RUSTSRV-13), or Bun. The health answer SHALL give the
 commit of the release and the commit the program was compiled from. With the Rust
 server off a release SHALL behave as it did before.
 
@@ -145,7 +146,7 @@ server off a release SHALL behave as it did before.
 
 #### Scenario: a program of another key is in the place of the right one
 - **WHEN** the supervisor launches the server
-- **THEN** it SHALL refuse the program, say both keys and start Bun
+- **THEN** it SHALL refuse the program, say both keys and start the previous one that worked, or Bun with none
 
 #### Scenario: the Rust server is off
 - **WHEN** a release with a new key is switched to

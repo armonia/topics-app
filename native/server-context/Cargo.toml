@@ -10,6 +10,7 @@ license = "MIT"
 # `Reply`, or lets Bun answer on `None`.
 
 [dependencies]
+topics-server-core = { path = "../server-core" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = "1"

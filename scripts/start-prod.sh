@@ -486,9 +486,21 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Rust server without Bun, only while the switch says so (off by default).
   ENGINE=bun
   if [ "$(cat "$ENGINE_HOME/server-engine" 2>/dev/null)" = rust ]; then
-    # The program of THIS tree, by key (server-program.ts): any other one is refused.
-    if _program=$("$BUN" "$CODE_DIR/scripts/server-program.ts" path "$RUN_DIR"); then
+    # The program of THIS tree, by key (server-program.ts), or the previous one that passed
+    # its health check, on the tree it passed on. Bun only when there is neither.
+    if _program=$("$BUN" "$CODE_DIR/scripts/server-program.ts" pick "$RUN_DIR"); then
       ENGINE=rust
+      _root="${_program#*$'\n'}"
+      _program="${_program%%$'\n'*}"
+      if [ "$_root" != "$RUN_DIR" ]; then
+        RUN_DIR="$_root"
+        # The state stays in APP_DIR whatever folder the previous program runs on.
+        RUN_ENV=()
+        [ "$RUN_DIR" = "${APP_DIR:-}" ] || RUN_ENV=(TOPICS_STATE_ROOT="${APP_DIR:-}" TOPICS_PUBLIC_DIR="$RUN_DIR/public"
+          TOPICS_LIVE_CHECKOUT="${APP_DIR:-}" TOPICS_ALLOW_WORKTREE_PROD=1 TOPICS_RELEASE_CMD="$RUN_DIR/scripts/release.sh")
+        # No boot check: the release in `current` is not the one about to run.
+        RUN_RELEASE=""
+      fi
     else
       env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "${_program:-no Rust program to run}"
     fi

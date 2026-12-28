@@ -13,6 +13,14 @@ fn main() {
         println!("{}", topics_server_rs::program::identity());
         return;
     }
+    // The detached daemon that owns the CLI children: this program under its flag.
+    if let Some(code) = topics_server_app::ai_bridge_daemon_entry() {
+        std::process::exit(code);
+    }
+    // The MCP server an agent CLI starts for its session: this program under its flag.
+    if let Some(code) = topics_server_app::mcp_bridge_entry() {
+        std::process::exit(code);
+    }
     // The process of one round of the disk map: nothing of the server starts.
     if std::env::args().nth(1).as_deref() == Some(topics_server_fleet::nodes::disk_map::round::ROUND_FLAG) {
         if let Err(error) = topics_server_fleet::nodes::disk_map::round::run_child() {

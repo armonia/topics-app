@@ -301,7 +301,7 @@ async fn account_route(around: &Around, ctx: &Ctx, ask: Ask) -> Response {
             Err(code) => refusal(code, 409),
         };
     }
-    let Some(code) = text("code").map(|c| c.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')).filter(|c| !c.is_empty()) else {
+    let Some(code) = text("code").map(|c| c.trim_matches(topics_server_core::js::is_space)).filter(|c| !c.is_empty()) else {
         return refusal("bad_code", 400);
     };
     let identity = match account::verify_code(client, base.as_deref(), &installation, &address, code).await {

@@ -385,3 +385,27 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
     assert_eq!(told, ["one:done"]);
 }
+
+/// The guard before the verbs: the global coordinator, and a chat with a
+/// limited list of tools (CHAT-FORK-06), get a 403 on every agent route.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_coordinator_and_a_limited_chat_cannot_read_wait_or_send() {
+    let w = world("subagents-guard");
+    let open = rusqlite::Connection::open(&w.db).expect("database");
+    open.execute_batch(
+        "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('coord', 'c', 'coord', 'topic:coord', 'x', 'x'), ('limited', 'l', 'limited', 'topic:limited', 'x', 'x');
+         INSERT INTO global_orchestrator_sessions VALUES ('global', 'coord', 'x', 'x');
+         INSERT INTO chat_tool_limits (session_key, tools, created_at) VALUES ('topic:limited', '[]', 'x');",
+    )
+    .expect("rows");
+    let refusals = [
+        ("topic:coord", "global coordinator sessions cannot spawn, send to, read, or stop sub-agents"),
+        ("topic:limited", "a chat with a limited list of tools cannot use sub-agents"),
+    ];
+    for (parent, why) in refusals {
+        for verb in [Verb::Send, Verb::Read, Verb::Wait] {
+            let answer = w.ask(verb, parent, "child", json!({ "input": "x" })).await;
+            assert_eq!((answer.status, answer.body["error"].as_str()), (403, Some(why)), "{parent} {verb:?}");
+        }
+    }
+}
