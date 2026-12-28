@@ -1075,13 +1075,15 @@
  },
  "POST bulk archive of no project": {
   "request": "POST /api/topics/bulk-archive",
-  "status": 404,
+  "status": 200,
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store"
   },
   "body": {
-   "error": "no topics found for projectPath"
+   "ok": true,
+   "count": 0,
+   "topics": []
   }
  },
  "GET project id of a chat": {

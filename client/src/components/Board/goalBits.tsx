@@ -1,4 +1,5 @@
 /** The two lines a goal card and its panel share: how much is done, and when it ends. */
+import '../../lib/i18n-board-words';
 import { useT } from '../../hooks/useT';
 import type { GoalState } from './goals';
 

@@ -1445,6 +1445,8 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
+  /** The model Automatic moved this chat up to (MSEL-15), set by the server only. */
+  autoModel?: string;
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine

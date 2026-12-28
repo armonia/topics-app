@@ -15,21 +15,37 @@ use crate::ports::{BoxFuture, ChatReply, ChatWakePorts};
 
 const MAX_REFUSAL: usize = 64 * 1024;
 
+/// A question about a session key.
+pub type Ask = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What the server knows of a chat. No default: a door that does not know who is
+/// busy posts to a busy chat on every round.
+#[derive(Clone)]
+pub struct ChatState {
+    pub open: Ask,
+    /// A turn in flight: the chat route would answer 409.
+    pub busy: Ask,
+    pub provider_held: Ask,
+}
+
 struct Door<S> {
     router: Router<S>,
     state: S,
     caller: topics_server_core::Caller,
-    chat_open: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    chat: ChatState,
 }
 
 impl<S: Clone + Send + Sync + 'static> ChatWakePorts for Door<S> {
     fn chat_open(&self, session_key: &str) -> bool {
-        (self.chat_open)(session_key)
+        (self.chat.open)(session_key)
     }
 
-    // Turns in flight are not known here: the route's 409 `stream_in_flight` is the guard.
-    fn is_busy(&self, _session_key: &str) -> bool {
-        false
+    fn is_busy(&self, session_key: &str) -> bool {
+        (self.chat.busy)(session_key)
+    }
+
+    fn provider_held(&self, session_key: &str) -> bool {
+        (self.chat.provider_held)(session_key)
     }
 
     fn post_chat<'a>(&'a self, key: String, body: Value) -> BoxFuture<'a, Option<ChatReply>> {
@@ -69,13 +85,11 @@ pub async fn wake_through_router<S: Clone + Send + Sync + 'static>(
     router: Router<S>,
     state: S,
     caller: topics_server_core::Caller,
-    chat_open: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    chat: ChatState,
     target: &ChatWakeTarget,
 ) -> Wake {
-    let door = Door { router, state, caller, chat_open };
-    // Without a way to see the turn end, only the end of the stream ends the read.
-    let timing = ChatWakeTiming { end_grace_ms: u64::MAX, ..ChatWakeTiming::default() };
-    chat_wake(&door, &timing, target).await
+    let door = Door { router, state, caller, chat };
+    chat_wake(&door, &ChatWakeTiming::default(), target).await
 }
 
 #[cfg(test)]
@@ -85,6 +99,10 @@ mod tests {
     use axum::routing::post;
 
     async fn wake(answer: (StatusCode, &'static str), open: bool) -> Wake {
+        wake_of(answer, open, false, false).await
+    }
+
+    async fn wake_of(answer: (StatusCode, &'static str), open: bool, busy: bool, held: bool) -> Wake {
         let router: Router<()> = Router::new().route(
             "/api/chat",
             post(move |headers: HeaderMap| async move {
@@ -93,7 +111,8 @@ mod tests {
             }),
         );
         let target = ChatWakeTarget { id: "w1".into(), owner_id: "topic:a".into(), wake_text: Some("text".into()) };
-        wake_through_router(router, (), topics_server_core::Caller::unknown(), Arc::new(move |_: &str| open), &target).await
+        let chat = ChatState { open: Arc::new(move |_: &str| open), busy: Arc::new(move |_: &str| busy), provider_held: Arc::new(move |_: &str| held) };
+        wake_through_router(router, (), topics_server_core::Caller::unknown(), chat, &target).await
     }
 
     #[tokio::test]
@@ -104,5 +123,12 @@ mod tests {
         // A route nobody serves yet leaves the wake owed.
         assert_eq!(wake((StatusCode::NOT_IMPLEMENTED, ""), true).await, Wake::Retry);
         assert_eq!(wake((StatusCode::OK, ""), false).await, Wake::Gone);
+    }
+
+    /// The route here would answer `Done`: `Retry` says it was not asked.
+    #[tokio::test]
+    async fn a_busy_chat_or_a_held_provider_is_not_posted_to() {
+        assert_eq!(wake_of((StatusCode::OK, "data"), true, true, false).await, Wake::Retry);
+        assert_eq!(wake_of((StatusCode::OK, "data"), true, false, true).await, Wake::Retry);
     }
 }

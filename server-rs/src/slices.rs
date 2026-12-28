@@ -94,7 +94,7 @@ pub fn switch_on(available: Vec<Box<dyn Slice>>, config: &Config, info: Option<&
     eprintln!("[front] slices on: {}", slices.iter().map(|s| s.id()).collect::<Vec<_>>().join(", "));
     let bun = Bun::new(port, secret);
     let ctx = Ctx {
-        db: Db::new(database, owners.keys().map(|t| t.to_string())),
+        db: Db::for_chats(database, owners.keys().map(|t| t.to_string())),
         home: dirs::home(),
         data_dir: dirs::data_dir(&config.root),
         caller: Asker::unknown(),
@@ -117,7 +117,7 @@ mod hub;
 pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, secret: &str, fenced: bool) -> Ctx {
     let bun = Bun::new(port, secret);
     Ctx {
-        db: Db::new(Some(database), (!fenced).then(|| topics_server_core::SOLE_WRITER.to_string())),
+        db: Db::for_chats(Some(database), (!fenced).then(|| topics_server_core::SOLE_WRITER.to_string())),
         home: dirs::home(),
         data_dir: dirs::data_dir(&config.root),
         caller: Asker::unknown(),

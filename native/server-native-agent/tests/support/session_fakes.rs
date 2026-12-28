@@ -606,7 +606,8 @@ impl World {
         self.build(KeepAlive::default(), None)
     }
 
-    pub fn provider_with_rows(&self, rows: Vec<Value>) -> NativeProvider {
+    /// A provider that finds these rows when it rebuilds a conversation.
+    pub fn provider_over(&self, rows: Vec<Value>) -> NativeProvider {
         self.build(KeepAlive::default(), Some(Arc::new(Rows(rows))))
     }
 
@@ -629,6 +630,14 @@ impl World {
             keep_alive,
         };
         NativeProvider::new(ProviderConfig::default(), deps)
+    }
+}
+
+struct Rows(Vec<Value>);
+
+impl ThreadStore for Rows {
+    fn load_active_thread(&self, _: &str) -> Result<Vec<Value>, String> {
+        Ok(self.0.clone())
     }
 }
 
