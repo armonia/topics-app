@@ -5,7 +5,7 @@
  */
 import { useMemo, type ReactNode } from 'react';
 import {
-  BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
+  BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, HardDrive, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
   Palette, Plug, RotateCcw, ScrollText, Server, ShieldCheck, Sun, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { describeTabTarget } from '../../../shared/tab-link';
@@ -23,6 +23,7 @@ import { useT } from './useT';
 import { addCatalogue } from '../lib/i18n';
 import MAIL_RULES_IT from '../lib/i18n-mail-rules-it';
 import MAIL_RULES_EN from '../lib/i18n-mail-rules-en';
+import '../lib/i18n-disk-words';
 
 // The panel brings its own words: without them its row would show a bare key, and no name would find it.
 addCatalogue('it', MAIL_RULES_IT);
@@ -44,6 +45,7 @@ const HOMES: readonly [SettingHome, string, LucideIcon][] = [
   ['calendar', 'home.calendar', CalendarDays],
   ['mailRules', 'home.mailRules', Mail],
   ['worktrees', 'home.worktrees', GitBranch],
+  ['disk', 'home.disk', HardDrive],
   ['connections', 'home.connections', ShieldCheck],
   ['quota', 'home.quota', Gauge],
   ['plan', 'settings.section.plan', CreditCard],

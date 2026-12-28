@@ -72,6 +72,7 @@ pub struct AppSettings {
     pub finished_seen_after_hours: Option<f64>,
     pub finished_session_phrases: Option<String>,
     pub relayed_turn_openings: Option<String>,
+    pub decision_markers: Option<String>,
     pub default_permission_policy: Option<String>,
     pub agent_deletable_folders: Option<String>,
     pub machine_health: Option<String>,
