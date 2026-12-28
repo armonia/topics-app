@@ -10,7 +10,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
-import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 
@@ -33,11 +32,6 @@ for (const tabs of ["side", "top"] as const) {
       const browserId = `browser:no-plus-${tabs}-${Date.now()}`;
       const openedAt = Date.now();
       await page.routeWebSocket(/\/ws\/browser\//, () => {});
-      // A new chat left empty closes by itself when another tab comes in front.
-      const { topics } = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { id: string; sessionKey: string }> };
-      const sessionKey = Object.values(topics).find((t) => t.id === chat.id)?.sessionKey;
-      expect(sessionKey).toBeTruthy();
-      await seedMessage(request, { sessionKey: sessionKey!, role: "user", content: "hello" });
       await seedPaneStore(request, () => ({
         panes: {
           [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
@@ -46,16 +40,18 @@ for (const tabs of ["side", "top"] as const) {
         groups: { "group:default": { id: "group:default", paneIds: [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: chat.id } },
         projects: {},
       }));
-      /** The column's row of one of the two: with the tabs on top it is in the strip. */
-      const door = (name: string) => tabs === "side"
-        ? page.locator('[role="treeitem"]').filter({ hasText: name }).first()
-        : page.locator('.pane-chrome-bar [role="tab"]').filter({ hasText: name }).first();
+      /** The row of one of the two in the column; with the tabs on top, its tab in the strip. */
+      const door = (kind: "browser" | "chat") => tabs === "top"
+        ? page.locator(`.pane-chrome-bar [role="tab"][data-pane-id="${kind === "chat" ? chat.id : browserId}"]`).first()
+        : kind === "chat"
+          ? page.locator(`[role="treeitem"][aria-label="${chat.name}"]`).first()
+          : page.locator('[data-row-name="browser"]').filter({ hasText: "no-plus.test" }).first();
       const shot = (step: string) => page.screenshot({ path: info.outputPath(`${step}-${tabs}.png`), animations: "disabled" });
       try {
         await page.setViewportSize({ width: 1440, height: 900 });
         await goToApp(page);
-        for (const [kind, front, name] of [["browser", browserId, "no-plus.test"], ["chat", chat.id, chat.name]] as const) {
-          await door(name).click({ timeout: 20_000 });
+        for (const [kind, front] of [["browser", browserId], ["chat", chat.id]] as const) {
+          await door(kind).click({ timeout: 20_000 });
           if (tabs === "top") {
             await expect(visible(page, BAR_PLUS)).toHaveCount(1, { timeout: 20_000 });
           } else {
@@ -67,31 +63,35 @@ for (const tabs of ["side", "top"] as const) {
         }
         if (tabs === "top") return;
 
-        // Two cells, the browser on the right.
-        await door("no-plus.test").click({ button: "right" });
+        // Two cells, the chat on the right.
+        await door("chat").click({ button: "right" });
         await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
         await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
-        await expect(page.locator("[data-cell-lit]")).toHaveCount(2, { timeout: 10_000 });
-        for (const width of [1440, 1024, 768]) {
+        await expect(page.locator("[data-split-card]")).toHaveCount(2, { timeout: 10_000 });
+        await expect(page.locator(TITLE)).toHaveCount(2);
+        await expect(page.locator(BAR_PLUS)).toHaveCount(0);
+        await shot("split-1440");
+
+        // The column closed: none on the titles either.
+        await page.getByTestId("sidebar-collapse").click();
+        await expect(visible(page, '[data-testid="sidebar-reopen"]').first()).toBeVisible();
+        await expect(page.locator(BAR_PLUS)).toHaveCount(0);
+        await shot("split-column-closed-1440");
+        await visible(page, '[data-testid="sidebar-reopen"]').first().click();
+
+        // The column's own opens a tab, and the two cells stay.
+        await visible(page, COLUMN_PLUS).click();
+        await expect.poll(() => page.locator(TITLE).evaluateAll((els, known) =>
+          els.filter((el) => !known.includes(el.getAttribute("data-pane-id") ?? "")).length, [chat.id, browserId])).toBe(1);
+        await expect(page.locator("[data-split-card]")).toHaveCount(2);
+        await shot("split-new-tab-1440");
+
+        // A tablet, upright and on its side.
+        for (const width of [1024, 768]) {
           await page.setViewportSize({ width, height: 900 });
           await expect(page.locator(BAR_PLUS)).toHaveCount(0);
           await shot(`split-${width}`);
         }
-
-        // The column closed: none on the titles either.
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await page.getByTestId("sidebar-collapse").click();
-        await expect(page.getByTestId("sidebar-reopen")).toBeVisible();
-        await expect(page.locator(BAR_PLUS)).toHaveCount(0);
-        await shot("split-column-closed-1440");
-        await page.getByTestId("sidebar-reopen").click();
-
-        // The column's own opens one, and the two cells stay.
-        await visible(page, COLUMN_PLUS).click();
-        await expect.poll(() => page.locator(TITLE).evaluateAll((els, known) =>
-          els.filter((el) => !known.includes(el.getAttribute("data-pane-id") ?? "")).length, [chat.id, browserId])).toBe(1);
-        await expect(page.locator("[data-cell-lit]")).toHaveCount(2);
-        await shot("split-new-tab-1440");
       } finally {
         await deleteTopic(request, chat.id).catch(() => {});
       }
