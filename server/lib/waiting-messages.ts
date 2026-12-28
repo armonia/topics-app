@@ -5,8 +5,15 @@
  * held under the machine ceiling) is listed here. The next turn that opens on
  * the chat takes the whole list: one row each, in order of arrival, and one
  * request to the model. Each keeps sending itself by its own key, and finds its
- * row already stored. The Rust twin is `server-chat-api/src/intake/waiting.rs`.
+ * row already stored.
+ *
+ * The list is written to `waiting_messages`: a message answered with 202
+ * survives a restart. A turn that takes one binds it to its row and keeps it
+ * listed until the model speaks (`holdBatch`); a turn that never gets there
+ * gives it back, and the next one carries it again without writing a second row.
+ * The Rust twin is `server-chat-api/src/intake/waiting.rs`.
  */
+import type { Database } from "bun:sqlite";
 
 export interface WaitingMessage {
   /** The id the sender asks `GET /api/chat/steer` about. */
@@ -19,30 +26,99 @@ export interface WaitingMessage {
   sender: { route?: unknown; cards?: unknown; byPerson?: boolean };
   /** The fields of its request: the row's marks and the turn's options. */
   body: Record<string, unknown>;
+  /** Its row, once a turn has written it. */
+  row?: string;
+  /** A turn has it and the model has not spoken yet. */
+  taken?: boolean;
+  /** Not written to the store: nobody was told it is taken, or another store keeps it. It is written once a turn binds it. */
+  volatile?: boolean;
 }
 
 const lines = new Map<string, WaitingMessage[]>();
+let db: Database | null = null;
+
+/** Where the line is written; `null` keeps it in memory. */
+export function attachWaitingStore(store: Database | null): void {
+  db = store;
+}
+
+/** A busy or closing database must not fail the request: the line still holds in memory. */
+function write(sql: string, params: Array<string | null>): void {
+  try {
+    db?.prepare(sql).run(...params);
+  } catch (err) {
+    console.warn(`[chat] waiting line not written: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function save(sessionKey: string, w: WaitingMessage): void {
+  write(
+    `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id`,
+    [sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null],
+  );
+}
+
+/** Every message the store holds, by chat, in the order their rows stand, the ones without a row last and in order of arrival. */
+export function storedLine(): Array<{ sessionKey: string; waiting: WaitingMessage }> {
+  if (!db) return [];
+  const rows = db.query(
+    `SELECT w.session_key, w.message_key, w.id, w.text, w.author, w.sender, w.body, w.row_id FROM waiting_messages w
+       LEFT JOIN messages m ON m.id = w.row_id ORDER BY w.session_key, m.sort_order IS NULL, m.sort_order, w.rowid`,
+  ).all() as Array<Record<string, string | null>>;
+  return rows.map((r) => ({
+    sessionKey: r.session_key!,
+    waiting: {
+      id: r.id!, key: r.message_key!, text: r.text!,
+      author: r.author ? JSON.parse(r.author) : null,
+      sender: JSON.parse(r.sender!), body: JSON.parse(r.body!),
+      ...(r.row_id ? { row: r.row_id } : {}),
+    },
+  }));
+}
 
 /** Who sent it, for a sender that resends without a key. */
 const from = (author: unknown, sender: WaitingMessage["sender"]) => JSON.stringify([author ?? null, sender.route ?? null]);
 
-/** The same message already in line: the same key, or the same sender and text. */
+/**
+ * The same message already in line: the same key, or the same sender and text.
+ * One a turn already took is not in line: the same words again are a new message.
+ */
 export function findWaiting(sessionKey: string, key: string | null, text: string, author: unknown, sender: WaitingMessage["sender"]): WaitingMessage | undefined {
-  return lines.get(sessionKey)?.find((w) => (key !== null ? w.key === key : w.text === text && from(w.author, w.sender) === from(author, sender)));
+  return lines.get(sessionKey)?.find((w) => !w.taken && (key !== null ? w.key === key : w.text === text && from(w.author, w.sender) === from(author, sender)));
 }
 
-export function isWaiting(sessionKey: string, key: string): boolean {
-  return lines.get(sessionKey)?.some((w) => w.key === key) === true;
+export function getWaiting(sessionKey: string, key: string): WaitingMessage | undefined {
+  return lines.get(sessionKey)?.find((w) => w.key === key);
 }
 
 /** At the back of the line. A key already there keeps its place. */
 export function joinLine(sessionKey: string, waiting: WaitingMessage): void {
-  if (!isWaiting(sessionKey, waiting.key)) lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
+  if (getWaiting(sessionKey, waiting.key)) return;
+  if (!waiting.volatile) save(sessionKey, waiting);
+  lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
+}
+
+/** Back in line as the store held it: nothing to write. */
+export function restoreLine(sessionKey: string, waiting: WaitingMessage): void {
+  if (!getWaiting(sessionKey, waiting.key)) lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
 }
 
 export function leaveLine(sessionKey: string, key: string): void {
-  const left = (lines.get(sessionKey) ?? []).filter((w) => w.key !== key);
+  if (!getWaiting(sessionKey, key)) return;
+  const left = lines.get(sessionKey)!.filter((w) => w.key !== key);
   if (left.length > 0) lines.set(sessionKey, left); else lines.delete(sessionKey);
+  write(`DELETE FROM waiting_messages WHERE session_key = ? AND message_key = ?`, [sessionKey, key]);
+}
+
+/** Its sender is done with it. A message with a row stays until a turn hears the model. */
+export function settleLine(sessionKey: string, key: string): void {
+  if (!getWaiting(sessionKey, key)?.row) leaveLine(sessionKey, key);
+}
+
+/** What a turn holds leaves the line: the person stopped it. */
+export function dropTakenLine(sessionKey: string): void {
+  for (const waiting of [...(lines.get(sessionKey) ?? [])]) if (waiting.taken) leaveLine(sessionKey, waiting.key);
 }
 
 /** May the turn that `body` asks for carry this message too? */
@@ -53,19 +129,69 @@ function ridesWith(waiting: WaitingMessage, body: Record<string, unknown>): bool
   });
 }
 
-/** Takes out of the line what the turn of `body` carries: those that arrived before `own` (its sender's key) and after. */
-export function takeLine(sessionKey: string, own: string | null, body: Record<string, unknown>): { before: WaitingMessage[]; after: WaitingMessage[] } {
+/**
+ * Takes what the turn of `body` carries: those that arrived before its own
+ * message (`ownKey`, or the row `ownRow` it sends again), those that arrived
+ * after, and its own when it was in line. They stay listed as taken.
+ */
+export function takeLine(sessionKey: string, ownKey: string | null, ownRow: string | null, body: Record<string, unknown>): { before: WaitingMessage[]; after: WaitingMessage[]; own?: WaitingMessage } {
   const before: WaitingMessage[] = [];
   const after: WaitingMessage[] = [];
-  const left: WaitingMessage[] = [];
-  let passedOwn = false;
+  let own: WaitingMessage | undefined;
   for (const waiting of lines.get(sessionKey) ?? []) {
-    if (waiting.key === own) passedOwn = true;
-    else if (!ridesWith(waiting, body)) left.push(waiting);
-    else (passedOwn ? after : before).push(waiting);
+    if (waiting.taken) continue;
+    if (waiting.key === ownKey || (ownRow !== null && waiting.row === ownRow)) own = waiting;
+    else if (ridesWith(waiting, body)) (own ? after : before).push(waiting);
+    else continue;
+    waiting.taken = true;
   }
-  if (left.length > 0) lines.set(sessionKey, left); else lines.delete(sessionKey);
-  return { before, after };
+  return { before, after, ...(own ? { own } : {}) };
+}
+
+/** The turn wrote the row of `waiting`, or sends it again: listed as taken, before the message `beforeKey` when it was not there yet. */
+export function bindWaiting(sessionKey: string, waiting: WaitingMessage, beforeKey?: string): void {
+  const bound = { ...waiting, taken: true };
+  save(sessionKey, bound);
+  const line = [...(lines.get(sessionKey) ?? [])];
+  const at = line.findIndex((w) => w.key === bound.key);
+  if (at >= 0) line[at] = bound;
+  else {
+    const next = line.findIndex((w) => w.key === beforeKey);
+    line.splice(next >= 0 ? next : line.length, 0, bound);
+  }
+  lines.set(sessionKey, line);
+}
+
+/** The rows no turn holds, taken by a turn that carries no words of its own (a reattach, a wake). */
+export function adoptLine(sessionKey: string): string[] {
+  const adopted = (lines.get(sessionKey) ?? []).filter((w) => !w.taken && w.row);
+  for (const waiting of adopted) waiting.taken = true;
+  return adopted.map((w) => w.key);
+}
+
+/** The listed messages one turn holds. */
+export interface Batch {
+  /** The model spoke, or the person stopped the turn: they are not sent again. */
+  confirm(): void;
+  /** The turn never reached the model: they wait again, rows and all. */
+  release(): void;
+}
+
+export function holdBatch(sessionKey: string, keys: string[]): Batch | undefined {
+  if (keys.length === 0) return undefined;
+  let done = false;
+  return {
+    confirm() {
+      if (done) return;
+      done = true;
+      for (const key of keys) leaveLine(sessionKey, key);
+    },
+    release() {
+      if (done) return;
+      done = true;
+      for (const waiting of lines.get(sessionKey) ?? []) if (keys.includes(waiting.key)) waiting.taken = false;
+    },
+  };
 }
 
 /** @internal Test seam: what a restart forgets. */

@@ -8,8 +8,8 @@
 import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
-import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, type SteerItem, type SteerMeta } from "../lib/turn-steer";
-import { joinLine, leaveLine } from "../lib/waiting-messages";
+import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { getWaiting, joinLine, leaveLine, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
 import { internalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -264,7 +264,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
           return;
         }
         const url = new URL("http://localhost/api/chat");
-        const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
+        const init = { method: "POST", headers: { "content-type": "application/json" }, body: payload };
+        const req = item.meta.restored ? internalRequest(url, init) : new Request(url, init);
         replayAuthors.set(req, item.meta.author);
         const byPerson = item.meta.replay?.byPerson === true;
         waitingReplays.add(req);
@@ -277,14 +278,14 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
           if (reader) void (async () => { while (!(await reader.read()).done) { /* drain */ } })().catch(() => {});
           const row = takenKeys.lookup(`${sessionKey} ${key}`) ?? rowStoredUnderKey(ctx.db, sessionKey, key);
           if (row) waitingCarried(sessionKey, item.id, row);
-          leaveLine(sessionKey, key);
+          settleLine(sessionKey, key);
           console.log(`[steer] ${sessionKey} ${item.id}: not taken by the turn, sent as a turn of its own`);
           return;
         }
         const answer = (await resp?.json().catch(() => null)) as { code?: unknown; messageId?: unknown } | null;
         if (resp?.status === 409 && answer?.code === "duplicate_message") {
           finish();
-          leaveLine(sessionKey, key);
+          settleLine(sessionKey, key);
           if (typeof answer.messageId === "string") waitingCarried(sessionKey, item.id, answer.messageId);
           return;
         }
@@ -301,5 +302,33 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     void attempt();
   }
 
-  return { authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer };
+  /** What was in line when the process stopped goes back in line and is sent. */
+  function sendStoredLine(): void {
+    let stored: ReturnType<typeof storedLine>;
+    try { stored = storedLine(); } catch (err) {
+      console.warn(`[chat] the waiting line cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (stored.length === 0) return;
+    console.log(`[chat] ${stored.length} message(s) were waiting for a turn, sending them`);
+    for (const { sessionKey, waiting } of stored) {
+      if (getWaiting(sessionKey, waiting.key)) continue;
+      restoreLine(sessionKey, waiting);
+      waitingInLine(sessionKey, waiting.id);
+      const body = waiting.body;
+      replayReturnedSteer(sessionKey, {
+        id: waiting.id,
+        text: waiting.text,
+        meta: {
+          key: waiting.key, dispatched: body.dispatched === true,
+          dispatchedFor: Array.isArray(body.dispatchedFor) ? body.dispatchedFor as string[] : [],
+          author: waiting.author as SteerMeta["author"], into: null,
+          replay: { ...body, ...(waiting.sender.byPerson ? { byPerson: true } : {}) },
+          route: waiting.sender.route as MessageRoute | undefined, restored: true,
+        },
+      });
+    }
+  }
+
+  return { sendStoredLine, authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer };
 }

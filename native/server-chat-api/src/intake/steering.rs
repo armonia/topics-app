@@ -22,6 +22,8 @@ pub struct SteerMeta {
     /// Who wrote it and to whom, worked out when it arrived; kept off `replay`,
     /// which travels as a request body.
     pub route: Option<Value>,
+    /// Read back from the store: `replay` is the server's own copy of the request.
+    pub restored: bool,
 }
 
 impl SteerMeta {
@@ -44,6 +46,7 @@ impl SteerMeta {
             into: some("into"),
             replay: meta["replay"].clone(),
             route: some("route"),
+            restored: false,
         }
     }
 }
@@ -121,7 +124,7 @@ pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeStat
     }
     let meta = SteerMeta {
         key: m.key, dispatched: m.dispatched, dispatched_for: m.dispatched_for, author: req.author(port),
-        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false, m.by_person), route: m.route,
+        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false, m.by_person), route: m.route, restored: false,
     };
     let mut queued = meta.json();
     // What the model reads, worked out now that the writer is known.
@@ -212,6 +215,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     state.room.join(session_key, Waiting {
         id: item.id.clone(), key: key.clone(), text: item.text.clone(), author: item.meta.author.clone(),
         sender: item.meta.route.as_ref().map_or_else(|| json!({}), |route| json!({ "route": route })), body: kept,
+        ..Waiting::default()
     });
     let mut failures = 0u32;
     loop {
@@ -233,13 +237,14 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 declared_sender: declared_again(&item.meta),
                 trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
                 from_waiting: true,
+                server_built: item.meta.restored,
                 ..ChatRequest::default()
             };
             let refused = match route.post(request).await {
                 Ok(Answer::Sse { .. }) => None,
                 Ok(Answer::Json { status, .. }) if (200..300).contains(&status) => None,
                 Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => {
-                    state.room.leave(session_key, &key);
+                    state.room.settle(session_key, &key);
                     if let Some(row) = body["messageId"].as_str() {
                         port.waiting_taken(session_key, &item.id, row);
                     }
@@ -254,7 +259,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                     if let Some(row) = port.idempotency_lookup(&slot).or_else(|| port.row_stored_under_key(session_key, &key)) {
                         port.waiting_taken(session_key, &item.id, &row);
                     }
-                    state.room.leave(session_key, &key);
+                    state.room.settle(session_key, &key);
                     return ReplayOutcome::Sent;
                 }
                 Some(false) => 5_000,
@@ -303,4 +308,32 @@ pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &s
         Answer::Thrown(error) => Err(error),
         _ => Ok(true),
     }
+}
+
+/// The line as the store held it when the process started: every message back in
+/// line, and the item that sends each. The first turn takes them all; the others
+/// find theirs gone.
+pub fn restore_line(state: &IntakeState, stored: Vec<(String, Waiting)>) -> Vec<(String, SteerItem)> {
+    stored
+        .into_iter()
+        .map(|(session_key, waiting)| {
+            let mut replay = if waiting.body.is_object() { waiting.body.clone() } else { json!({}) };
+            if waiting.sender["byPerson"] == true {
+                replay["byPerson"] = true.into();
+            }
+            let meta = SteerMeta {
+                key: Some(waiting.key.clone()),
+                dispatched: replay["dispatched"] == true,
+                dispatched_for: replay["dispatchedFor"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+                author: waiting.author.clone(),
+                into: None,
+                replay,
+                route: waiting.sender.get("route").cloned(),
+                restored: true,
+            };
+            let item = SteerItem { id: waiting.id.clone(), text: waiting.text.clone(), meta };
+            state.room.restore(&session_key, waiting);
+            (session_key, item)
+        })
+        .collect()
 }

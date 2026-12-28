@@ -1,7 +1,9 @@
 /** The row of a message that waited for its chat (`lib/waiting-messages.ts`). */
 import { userRowMarks } from "../lib/user-row-marks";
-import { waitingCarried } from "../lib/turn-steer";
-import type { WaitingMessage } from "../lib/waiting-messages";
+import { waitingCarried, waitingInLine } from "../lib/turn-steer";
+import { onTurnEnded } from "../lib/turn-ended";
+import { adoptLine, bindWaiting, holdBatch, joinLine, takeLine, type Batch, type WaitingMessage } from "../lib/waiting-messages";
+import { existsSync } from "node:fs";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 import type { AppContext, Topic } from "../types";
 
@@ -13,6 +15,8 @@ export function storeWaiting(
   topic: Topic | null | undefined,
   waiting: WaitingMessage,
 ): { rowId: string; content: string } | null {
+  // Written by a turn that never reached the model: the row is there.
+  if (waiting.row) return { rowId: waiting.row, content: waiting.text };
   const b = waiting.body;
   const marks = userRowMarks({
     goalNudge: b.goalNudge, hookNudge: b.hookNudge, hookAsker: b.hookAsker, toolBudgetResume: b.toolBudgetResume,
@@ -27,6 +31,7 @@ export function storeWaiting(
     console.warn(`[chat] ${sessionKey}: a waiting message was not stored: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
+  bindWaiting(sessionKey, { ...waiting, row: stored.id });
   takenKeys.remember(`${sessionKey} ${waiting.key}`, stored.id);
   waitingCarried(sessionKey, waiting.id, stored.id);
   if (topic) {
@@ -39,4 +44,88 @@ export function storeWaiting(
     bumpTopicActivity(topic);
   }
   return { rowId: stored.id, content: waiting.text };
+}
+
+/** The fields of a request that wait with its message. */
+export function keptBody(body: Record<string, unknown>, sentByAgent: boolean): Record<string, unknown> {
+  const { messages: _, steer: _s, deliverWhenIdle: _d, savingStoredRow: _r, resumeRow: _u, ...kept } = body;
+  // Told from the credential too, which a later send does not carry.
+  return sentByAgent ? { ...kept, fromAgent: true } : kept;
+}
+
+/**
+ * What the turn of a request takes from the line. Those that arrived before its
+ * own message are written at once, into `carried`; `hold` writes the others,
+ * after its row, and lists them all until the model speaks.
+ */
+export function takeForTurn(
+  store: (waiting: WaitingMessage) => { rowId: string; content: string } | null,
+  turn: {
+    sessionKey: string; body: Record<string, unknown>; words: string | null;
+    ownKey: string | null; adopted: boolean; carried: Array<{ rowId: string; content: string }>;
+  },
+): {
+  after: WaitingMessage[];
+  /** Nothing starts: what was taken waits again. */
+  abandon(): void;
+  hold(lead: { rowId: string; key: string | null; text: string; author: unknown; sender: WaitingMessage["sender"]; body: Record<string, unknown> } | null): Batch | undefined;
+} {
+  const { sessionKey, body, carried } = turn;
+  const resumedRow = typeof body.resumeRow === "string" ? body.resumeRow : null;
+  const line: ReturnType<typeof takeLine> = turn.words !== null ? takeLine(sessionKey, turn.ownKey, resumedRow, body) : { before: [], after: [] };
+  const held: string[] = turn.adopted ? adoptLine(sessionKey) : [];
+  const write = (waiting: WaitingMessage) => {
+    const row = store(waiting);
+    if (row) {
+      carried.push(row);
+      held.push(waiting.key);
+    } else holdBatch(sessionKey, [waiting.key])?.release();
+  };
+  line.before.forEach(write);
+  return {
+    after: line.after,
+    abandon() {
+      holdBatch(sessionKey, [...held, ...line.after.map((w) => w.key), ...(line.own ? [line.own.key] : [])])?.release();
+    },
+    hold(lead) {
+      // A message that travels with others, or was in line itself, stays listed with them.
+      if (lead && (line.own || line.before.length > 0 || line.after.length > 0)) {
+        const key = lead.key ?? `row-${lead.rowId}`;
+        const own: WaitingMessage = line.own ?? { id: key, key, text: lead.text, author: lead.author, sender: lead.sender, body: lead.body };
+        bindWaiting(sessionKey, { ...own, row: lead.rowId }, line.after[0]?.key);
+        held.push(own.key);
+      }
+      // Those that arrived after this message are written after its row.
+      line.after.forEach(write);
+      return holdBatch(sessionKey, held);
+    },
+  };
+}
+
+/**
+ * Test seam (`TOPICS_E2E`): while the named file exists, a turn that carries
+ * waiting messages stops between their rows and the send, so a test can kill
+ * the server there.
+ */
+export async function holdSend(batch: Batch | undefined): Promise<void> {
+  const file = process.env.TOPICS_E2E ? process.env.TOPICS_E2E_HOLD_SEND : undefined;
+  while (batch && file && existsSync(file)) await Bun.sleep(50);
+}
+
+/** From the start of the turn its end decides for what it holds, not the route's exit. */
+export function releaseAtTurnEnd(sessionKey: string, batch: Batch | undefined): void {
+  if (!batch) return;
+  const off = onTurnEnded((sk) => { if (sk === sessionKey) { off(); batch.release(); } });
+}
+
+/** A message the ceiling held, listed again after a restart. The ceiling keeps it on disk. */
+export function listHeld(held: { sessionKey: string; payload: string; sender?: WaitingMessage["sender"] | null }): void {
+  const body = JSON.parse(held.payload) as Record<string, unknown>;
+  const last = (body.messages as Array<{ role?: unknown; content?: unknown }> | undefined)?.at(-1);
+  const key = body.clientMessageId;
+  const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
+  if (typeof key !== "string" || !text.trim() || text.trim().startsWith("/") || body.questionAnswer || body.scheduledJob || body.hookNudge) return;
+  const { messages: _, ...kept } = body;
+  joinLine(held.sessionKey, { id: key, key, text, author: null, sender: held.sender ?? {}, body: kept, volatile: true });
+  waitingInLine(held.sessionKey, key);
 }

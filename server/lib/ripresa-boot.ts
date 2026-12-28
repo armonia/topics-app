@@ -398,7 +398,8 @@ import { isBackgroundNoticeRow, rowsBack } from "./background-notice";
 import { lastApiAnswerMs, providerHold } from "./provider-hold";
 import { attemptsInChain, attemptsOnRow, chatHasCounts, recordResend, resendChainOf, type ResendChain } from "./resend-count";
 import { providerHoldKey } from "../../shared/provider-hold";
-import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { answersPersonsMessage, compactionCarriedOut } from "./answers-message";
+export { answersPersonsMessage, compactionCarriedOut };
 import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
 import type { ResumeRefusal } from "./quiet-mode";
@@ -429,34 +430,6 @@ export function previousConversationRow(db: Database, row: LastRow): LastRow | n
     if (!isBackgroundNoticeRow(r.decoded)) return { sk: row.sk, id: r.id, ruolo: r.role, blocks: r.blocks, ts: r.timestamp };
   }
   return null;
-}
-
-/**
- * The row answers the person's message: its parent_id is a user row, not one
- * the machine wrote (`MACHINE_ROW_KINDS`: a command's wake, a goal's
- * continuation, the board's envelope, whose answer is a wake's: resent, the
- * wake went back in the person's place), and that message is not a /compact
- * the CLI already carried out. A /compact's own row is dropped once the
- * compaction ends (it has nothing to show, routes/chat.ts `discardIfEmptyTurn`),
- * so the next turn the CLI opens by itself, a wake, hangs from the "/compact"
- * message as if it answered it: resent, it would compact a second time. The
- * compaction's receipt is its `manual` marker, anchored on the message of the
- * turn that made it.
- */
-export function answersPersonsMessage(db: Pick<Database, "query">, sessionKey: string, rowId: string): boolean {
-  const parent = db.query(
-    `SELECT p.id AS id, p.role AS role, ${MACHINE_ROW_SQL.replaceAll("blocks", "p.blocks")} AS machine FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id = ? AND m.session_key = ?`,
-  ).get(rowId, sessionKey) as { id: string; role: string; machine: number } | undefined | null;
-  if (parent?.role !== "user" || parent.machine) return false;
-  return !compactionCarriedOut(db, sessionKey, parent.id);
-}
-
-/** The person's message is a /compact the CLI carried out: its `manual`
- *  compaction marker is anchored on it, and it outlives a reload. */
-export function compactionCarriedOut(db: Pick<Database, "query">, sessionKey: string, messageId: string): boolean {
-  return !!db.query(
-    `SELECT 1 FROM compaction_markers WHERE session_key = ? AND after_message_id = ? AND trigger = 'manual' LIMIT 1`,
-  ).get(sessionKey, messageId);
 }
 
 /**
@@ -1072,7 +1045,7 @@ export async function riprendiTurniInterrotti(
   // `chain`: the count once this resend is made, written with its trace.
   // `fresh`: the resend is traced on a notice this sweep just wrote, which the
   // open windows have not seen yet.
-  const candidati: Array<{ sessionKey: string; messaggio: string; idTurno: string; blocks: ContentBlock[]; chain: ResendChain; fresh?: { topicId: string; text: string } }> = [];
+  const candidati: Array<{ sessionKey: string; messaggio: string; idTurno: string; blocks: ContentBlock[]; chain: ResendChain; resumeRow?: string; fresh?: { topicId: string; text: string } }> = [];
   if (sweepRefused(ctx.mayResume?.() ?? null)) return;
   try {
     // L'ULTIMO messaggio di ogni chat, che è l'unico che possa essere
@@ -1208,8 +1181,9 @@ export async function riprendiTurniInterrotti(
         ? restartContinuationNote(ctx.backgroundCommands?.(r.sk) ?? [], continuationByError ? "error" : "restart")
         : (decodeCol(lastUser.content) ?? "").trim();
       if (!messaggio) continue;
+      const resumeRow = continuation ? undefined : lastUser.id;
       if (continuation) console.log(`[ripresa] ${r.sk}: ${continuationByError ? "un errore" : "il riavvio"} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
-      candidati.push({ sessionKey: r.sk, messaggio, idTurno: resendRowId, blocks: rowBlocks, chain: nextResend(chain, blocks, row.timestampMs), fresh });
+      candidati.push({ sessionKey: r.sk, messaggio, idTurno: resendRowId, blocks: rowBlocks, chain: nextResend(chain, blocks, row.timestampMs), resumeRow, fresh });
     }
   } catch (err) {
     console.warn("[ripresa] non riesco a cercare i turni interrotti:", err);
@@ -1280,6 +1254,8 @@ export async function riprendiTurniInterrotti(
         ripresa: c.chain.attempts,
         // The key of the count: the route writes its copy of the message on it.
         resendOf: c.chain.messageId,
+        // The same words are the same message: no second row for them.
+        ...(c.resumeRow ? { resumeRow: c.resumeRow } : {}),
       });
       const answered = await withDeadline(
         Promise.resolve(router(

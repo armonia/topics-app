@@ -1,3 +1,4 @@
+import type { Batch } from "../lib/waiting-messages";
 import type { AppContext, ContentBlock, ToolCall, Topic } from "../types";
 import type { DeclaredSender } from "../lib/message-route";
 import type { AIProvider, ChatMessage, ProviderDoneMessage, StreamHandler } from "../providers";
@@ -81,6 +82,10 @@ export interface ChatTurnScope {
   executingToolCallIds: string[];
   explicitProvider: AIProvider | null;
   externalAbort: AbortController;
+  /** The row of this turn's own message. */
+  leadRow?: string;
+  /** The listed messages this turn holds until the model speaks. */
+  batch?: Batch;
   extractFinalText: (message: Awaited<ReturnType<AppContext["readJSON"]>>) => string | null;
   fastModeActive: boolean;
   finalizeStream: (reason: "done" | "error" | "aborted", errorMsg?: string, turnEnd?: TurnEndInfo) => Promise<void>;
