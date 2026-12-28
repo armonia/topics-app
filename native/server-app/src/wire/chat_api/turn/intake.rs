@@ -63,6 +63,18 @@ pub(crate) fn proven_session(header: impl Fn(&str) -> Option<String>) -> Option<
     matches!(proof, Ok(SessionProof::Valid)).then_some(key)
 }
 
+impl Ports {
+    /// Is the shared context of this conversation still in its system prompt? Not
+    /// after a restart, nor once the engine has let an idle session go.
+    pub(super) fn holds_shared_context(&self, provider: &str, key: &str) -> bool {
+        if self.inline_dedup_off() {
+            return false;
+        }
+        let scope = self.inline_scope(self.claude_session_id(key).as_deref(), self.compaction_count(key), self.context_epoch(provider, key));
+        self.prompt.inline_sent.pinned(key, &scope).is_some()
+    }
+}
+
 struct ActingPerson(Option<String>);
 
 impl Orgs for ActingPerson {

@@ -232,7 +232,7 @@ fn replay(app: Arc<App>, ports: Ports, session_key: String, item: api::SteerItem
     });
 }
 
-fn context_input(scope: &TurnScope) -> ContextInput {
+fn context_input(scope: &TurnScope, lean: bool) -> ContextInput {
     let messages = scope.messages.as_array().into_iter().flatten();
     ContextInput {
         session_key: scope.session_key.clone(),
@@ -243,11 +243,17 @@ fn context_input(scope: &TurnScope) -> ContextInput {
         carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).collect(),
         plan_mode: scope.plan_mode,
         body_fast_mode: scope.body["fastMode"] == true,
-        body_lean: scope.body["contextMode"] == "lean",
+        body_lean: lean,
         messages: messages
             .filter_map(|m| Some(ProviderChatMessage { role: m["role"].as_str()?.to_string(), content: m["content"].as_str()?.to_string() }))
             .collect(),
     }
+}
+
+/// The envelope of the turn and the messages of the HTTP fallback.
+fn assemble(ports: &Ports, scope: &TurnScope, lean: bool) -> Option<(Value, Vec<ProviderChatMessage>)> {
+    let (envelope, messages) = ports.db("assemble the context", |db| assemble_turn_context(db, ports.prompt.context_ports(), &context_input(scope, lean)))?;
+    Some((serde_json::to_value(&envelope).unwrap_or(Value::Null), messages))
 }
 
 async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendPlan, session_key: String, row_id: String) -> DriveEnd {
@@ -311,11 +317,17 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         Outcome::Proceed(scope) => *scope,
     };
     api::take_turn_checkpoint(&ports, &scope).await;
-    let context = ports.db("assemble the context", |db| assemble_turn_context(db, ports.prompt.context_ports(), &context_input(&scope)));
-    let Some((envelope, messages)) = context else { return drop(answer.send(Reply::error(500, "Internal Server Error"))) };
-    let envelope = serde_json::to_value(&envelope).unwrap_or(Value::Null);
+    let context = assemble(&ports, &scope, scope.body["contextMode"] == "lean");
+    let Some((mut envelope, mut messages)) = context else { return drop(answer.send(Reply::error(500, "Internal Server Error"))) };
     if let Some(reply) = api::resolve_turn_provider(&ports, &mut scope) {
         return drop(answer.send(respond(reply)));
+    }
+    // A lean turn brings no rules, skills, memory or project files. The native engine
+    // lives without them only while its conversation still holds the copy it started with.
+    if envelope["lean"] == true && scope.topic_provider.name == "topics" && !ports.holds_shared_context("topics", &scope.session_key) {
+        if let Some(whole) = assemble(&ports, &scope, false) {
+            (envelope, messages) = whole;
+        }
     }
     finish_scope(&mut scope);
     ports.automatic_turn_model(&mut scope);
