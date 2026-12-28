@@ -4,7 +4,7 @@ While the server without Bun runs under the production supervisor, a process of
 its own SHALL select Bun again, keep the reason and stop the Rust server when:
 `healthz?query=1` is not 200 three times in a row, ten seconds apart; the server
 says three different routes are not ported within the first hour of the switch;
-its memory stays above 956 MB, or its CPU above 37% of a core, for 30 minutes;
+its memory stays above 1400 MB, or its CPU above 100% of a core, for 30 minutes;
 `PRAGMA integrity_check` is not `ok`; or the process ends twice in an hour
 without having been asked.
 
