@@ -112,19 +112,32 @@ fn utc_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
     days_from_civil(y, m, 1).saturating_add(d - 1) * 86_400_000 + h * 3_600_000 + mi * 60_000 + s * 1000 + ms
 }
 
-/// A time with no zone is the server's local time.
+/// How far the machine's clock is ahead of UTC at `ms`.
 #[cfg(unix)]
-#[allow(clippy::too_many_arguments)]
-fn local_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
-    let utc = utc_ms(y, m, d, h, mi, s, ms);
-    let secs = utc.div_euclid(1000) as libc::time_t;
+fn local_offset(ms: i64) -> i64 {
+    let secs = ms.div_euclid(1000) as libc::time_t;
     // SAFETY: `tm` is plain data, and both calls only read and write what is passed.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         if libc::localtime_r(&secs, &mut tm).is_null() {
-            return utc;
+            return 0;
         }
-        utc - (tm.tm_gmtoff as i64) * 1000
+        (tm.tm_gmtoff as i64) * 1000
+    }
+}
+
+/// A time with no zone is the server's local time. Around a clock change, an hour
+/// that happens twice is the first one and an hour that does not exist moves on.
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn local_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
+    let wall = utc_ms(y, m, d, h, mi, s, ms);
+    let (before, after) = (local_offset(wall - 86_400_000), local_offset(wall + 86_400_000));
+    let (first, second) = (wall - before, wall - after);
+    if local_offset(first) != before && local_offset(second) == after {
+        second
+    } else {
+        first
     }
 }
 

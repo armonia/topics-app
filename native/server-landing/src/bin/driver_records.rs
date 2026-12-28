@@ -96,6 +96,7 @@ impl Link {
                     labels: texts(&a["labels"]),
                     summary: opt("summary").map(|s| self.question_to_prose(s)),
                     uncommitted_files: a["uncommittedFiles"].as_i64(),
+                    has_delivery_summary: a["hasDeliverySummary"] == true,
                 };
                 return on(json!(sheet::render_delivery_sheet(&data)));
             }

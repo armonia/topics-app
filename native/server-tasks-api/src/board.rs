@@ -1464,6 +1464,8 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/stop", m == "POST", |project, task| stop_card(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/move", m == "POST", |project, task| move_card(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/merge", m == "POST", |project, task| merge_cards(call, &board, project, task));
+    // How many cards reached `done` on their own in the last 7 days.
+    if let Some(p) = match_route(path, "/api/boards/:projectId/autonomy")?.filter(|_| m == "GET") { return call.tried(|call| ok(call.ports.board_autonomy(json!(param(&p, "projectId")))?)); }
     if let Some(p) = match_route(path, "/api/boards/:projectId/duplicates")?.filter(|_| m == "GET") {
         return duplicates(call, param(&p, "projectId"));
     }

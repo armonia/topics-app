@@ -306,7 +306,7 @@ impl CardPorts for Board {
             return None;
         }
         let app = self.app.clone();
-        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let runtime = self.runtime()?;
         let response = self
             .wait(crate::wire::chat::route::post_from(&app, topics_server_core::js::stringify(&body), sender))?
             .map_err(|e| eprintln!("[tasks] card wake: {e}"))

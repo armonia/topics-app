@@ -85,6 +85,7 @@ pub fn install(app: &Arc<App>) {
     let env = Env { app: app.clone() };
     let ports = Forward { call: move |name: &str, args: Vec<Value>| call(&env, name, args), db: app.ctx.db.clone() };
     app.services.put(Arc::new(TasksApi::new(Arc::new(ports))));
+    host::local_waits::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -230,10 +231,11 @@ async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
     }
 }
 
-/// The pull request waits of an earlier run are checked from boot, as in Bun,
+/// The waits of an earlier run (pull requests, local facts) are checked from boot, as in Bun,
 /// not from the first board request.
 pub fn start(app: &Arc<App>) {
     host::arm_pr_waits(app);
+    host::local_waits::start(app);
 }
 
 #[cfg(test)]
