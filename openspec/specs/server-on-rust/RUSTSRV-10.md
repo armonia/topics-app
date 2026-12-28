@@ -22,7 +22,10 @@ A cross-origin preflight SHALL be answered as Bun answers it on every route, and
 an `OPTIONS` request SHALL NOT count as a route not ported.
 
 Only a route Bun serves SHALL count as not ported. The list of those routes SHALL
-be generated from Bun's routers. An address Bun does not know either SHALL get
+be generated from Bun's routers. What the reader of the routers cannot read in
+full SHALL stay in the list in its widest form: the whole prefix of an address
+taken to pieces, any method where the methods are not named. An address it cannot
+read at all SHALL stop the generation. An address Bun does not know either SHALL get
 the 404 of Bun and SHALL leave nothing for the sentinel to count.
 
 #### Scenario: an agent asks for addresses nobody ever served
