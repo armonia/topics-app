@@ -1443,6 +1443,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
           <BoardFiltersSheet
             anchorRef={sheetBtnRef}
+            panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
             // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
             active={sheetFilterCount(projectsFit ? { ...filters, projectId: [] } : filters) + (tablet && filters.forYou ? 1 : 0)}
             show={<>
