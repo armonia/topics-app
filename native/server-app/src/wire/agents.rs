@@ -15,9 +15,14 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
+use topics_server_agents::links::{any_linked, for_request};
+use topics_server_agents::live::{ChannelLive, INTERVAL};
 use topics_server_agents::{edit, stale, Env, Request, Routes};
 use topics_server_core::{Ctx, Reply, Role};
+use topics_server_hub::local::LocalHub;
 use topics_server_metering::schedule::jobs::{owned_by_topics, owned_by_topics_message};
+use topics_server_shared::api::process_env;
+use topics_server_shared::server::quiet_mode::quiet_skip;
 
 use crate::App;
 
@@ -32,6 +37,13 @@ pub fn install(app: &Arc<App>) {
 async fn answer(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
     let (parts, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
+    let links = match for_request(&ctx, parts.uri.path()).await {
+        Ok(links) => links,
+        Err(error) => {
+            eprintln!("[agent-channels] {error}");
+            return Reply::error(500, "Internal Server Error");
+        }
+    };
     let guest = ctx.caller.role == Some(Role::Guest);
     // Files, SQLite and a subprocess: off the threads that move bytes.
     let answered = tokio::task::spawn_blocking(move || {
@@ -45,6 +57,7 @@ async fn answer(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
             guest,
             user_agent: said(header::USER_AGENT),
             body: &body,
+            links: &links,
         })
     })
     .await;
@@ -120,6 +133,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/skills/load", post(read()))
         .route("/api/agent-channels", get(read()))
         .route("/api/agent-channels/card/{id}", get(read()))
+        .route("/api/agent-channels/column", get(read()))
+        .route("/api/agent-channels/conversation", get(read()))
         .route("/api/agent-channels/messages", get(read()))
         .route("/api/agent-channels/places", get(read()))
         .route("/api/agent-channels/activity", get(read()))
@@ -132,4 +147,37 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/agents", get(read()).post(read()))
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// The `channels:changed` frames: one reader of the channel service's file, on
+/// a timer, working only while a window is connected and a project has a channel.
+pub fn start(app: &Arc<App>) {
+    if quiet_skip("channel feed", &process_env()) {
+        return;
+    }
+    let app = Arc::downgrade(app);
+    tokio::spawn(async move {
+        let mut live = ChannelLive::default();
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + INTERVAL, INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let Some(app) = app.upgrade() else { return };
+            let watched = app.services.find::<LocalHub>().is_some_and(|hub| hub.client_count() > 0);
+            if !watched || !app.ctx.db.read(any_linked).await.unwrap_or(false) {
+                continue;
+            }
+            let routes = app.services.get::<Routes>();
+            let beat = tokio::task::spawn_blocking(move || {
+                let frame = live.beat(&routes);
+                (live, frame)
+            });
+            let frame;
+            (live, frame) = beat.await.unwrap_or_else(|error| {
+                eprintln!("[channel-live] a beat stopped: {error}");
+                (ChannelLive::default(), None)
+            });
+            if let Some(frame) = frame {
+                app.ctx.events.publish(frame);
+            }
+        }
+    });
+}

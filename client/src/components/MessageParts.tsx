@@ -78,10 +78,13 @@ export function TurnActivityIndicator({
   model,
   runningTool,
   testId,
+  inMetaLine,
 }: {
   since?: number;
   /** The loader's test id; the live dock gives its own copy another one, so the transcript's stays unique. */
   testId?: string;
+  /** Drawn in a message's meta line, not in a band of its own (`TurnLoader`). */
+  inMetaLine?: boolean;
   /** Short label of the tool running now ("Esegue: ..."); null when none. */
   runningTool?: string | null;
   /** Serve solo per lo stato "lento": senza, l'indicatore resta quello normale. */
@@ -270,6 +273,7 @@ export function TurnActivityIndicator({
     <TurnLoader
       testId={testId}
       numbersShown
+      inMetaLine={inMetaLine}
       tool={runningTool}
       runningLabel={tr('turn.running')}
       phraseClassName={state === 'working' ? 'turn-activity-phrase font-medium' : 'font-medium text-amber-600 dark:text-amber-400'}
