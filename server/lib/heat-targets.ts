@@ -2,9 +2,11 @@
  * WHAT THE HEAT LADDER MAY STOP: the agents' commands, and what a `pauseFirst`
  * project left detached. Both pass the same screen (never the server, an agent's
  * CLI or a tree somebody outside is connected to), and never a tree with a test
- * run inside. Pure: table and lists come in, jobs go out.
+ * run inside. A job weighs what it loads THIS machine: a launch to another one,
+ * and everything below it, weighs nothing. Pure: table and lists come in, jobs
+ * go out.
  */
-import type { HeatProcess, HeatRow } from "./heat-jobs";
+import { isRemoteLaunch, type HeatProcess, type HeatRow } from "./heat-jobs";
 import type { FreezableRun } from "../services/budget-governor";
 
 export interface HeatTarget {
@@ -38,12 +40,18 @@ export async function heatTargets(input: {
   detached: ReadonlyMap<string, readonly number[]>;
   /** Folders of the `pauseFirst` projects. */
   hobbies: readonly string[];
+  /** The command `offload-guard.json` routes work elsewhere with, if any. */
+  launcher?: string;
   /** The freezer's screen for one tree (`swap-freeze.ts`). */
   stoppable: (pid: number) => Promise<boolean>;
 }): Promise<HeatTarget[]> {
   const { rows, processes, hobbies } = input;
   const out: HeatTarget[] = [];
   const covered = new Set<number>();
+  const elsewhere = new Set<number>();
+  for (const r of rows) {
+    if (!elsewhere.has(r.pid) && isRemoteLaunch(r.command, input.launcher)) for (const pid of treeOf(rows, r.pid)) elsewhere.add(pid);
+  }
 
   function jobOf(run: FreezableRun): HeatTarget | null {
     const tree = treeOf(rows, run.pid);
@@ -57,7 +65,7 @@ export async function heatTargets(input: {
       name: heaviest.name,
       project: root ? root.split("/").pop()! : null,
       sessionKey: heaviest.sessionKey,
-      cpuPct: inside.reduce((n, p) => n + p.cpuPct, 0),
+      cpuPct: inside.reduce((n, p) => (elsewhere.has(p.pid) ? n : n + p.cpuPct), 0),
       hobby: inside.some((p) => hobbies.some((h) => p.command.includes(`${h}/`))),
       run,
     };

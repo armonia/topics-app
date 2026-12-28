@@ -1,5 +1,5 @@
 //! The cases of `server/services/machine-heat.test.ts`, on the same machine.
-//! @covers TURN-CEILING-05
+//! @covers TURN-CEILING-05, TURN-CEILING-06
 
 use std::collections::HashMap;
 
@@ -419,6 +419,7 @@ fn a_detached_job_of_a_hobby_project_passes_the_same_screen_as_the_commands() {
         commands: vec![command(830), command(840)],
         detached: vec![vec![800, 810, 820]],
         hobbies: &["/home/me/app".into()],
+        launcher: "",
     };
     // 800 has somebody connected to it, 820 is no hobby, 830 holds a test run.
     let jobs = heat_targets(input, &mut |pid| pid != 800);
@@ -436,6 +437,82 @@ fn a_test_run_is_never_taken_for_a_compile() {
     }
     assert_eq!(classify_command("vite preview --port 4000"), HeatKind::Other);
     assert_eq!(tool_name("node /w/node_modules/typescript/bin/tsc -p ."), "tsc");
+}
+
+/// A card's test run keeps the load ours and is never a candidate. Beside it,
+/// waits and two launches to another machine, one still packing the files here.
+fn weightless() -> Vec<HeatRow> {
+    vec![
+        row(100, 1, "bun server.ts", 1.0),
+        row(300, 100, "claude --resume card", 1.0),
+        row(301, 300, "bun test ./server", 600.0),
+        row(200, 100, "claude --resume chat", 1.0),
+        row(210, 200, "sleep 600", 0.0),
+        row(220, 200, "tail -f build.log", 0.0),
+        row(230, 200, "scp out.tar node:/tmp", 3.0),
+        row(240, 200, "/bin/zsh -c offload -- bun run build:client", 0.0),
+        row(241, 240, "bash /Users/me/bin/offload -- bun run build:client", 0.0),
+        row(242, 241, "rsync -a ./ node:work", 60.0),
+        row(250, 200, "python3 /opt/tools/send-away.py --pc", 45.0),
+    ]
+}
+
+fn targets(table: &[HeatRow], commands: &[i32]) -> Vec<PausableJob> {
+    let owners = HeatOwners { server_pid: 100, sessions: vec![("topic:chat".into(), vec![200]), ("topic:card".into(), vec![300])], ..Default::default() };
+    let command = |pid: &i32| crate::machine::governor::FreezableRun { id: format!("cmd:{pid}"), pid: *pid, ..Default::default() };
+    let input = TargetsInput {
+        rows: table,
+        processes: &agent_processes(table, &owners),
+        commands: commands.iter().map(command).collect(),
+        detached: Vec::new(),
+        hobbies: &[],
+        launcher: "send-away",
+    };
+    heat_targets(input, &mut |_| true)
+}
+
+fn loaded(table: Vec<HeatRow>, commands: &[i32]) -> Bench {
+    let b = bench();
+    let jobs = targets(&table, commands);
+    b.set(|m| {
+        m.jobs = jobs;
+        m.rows = table;
+    });
+    b
+}
+
+#[test]
+fn waits_and_launches_to_another_machine_run_through_even_as_the_only_candidates() {
+    let b = loaded(weightless(), &[210, 220, 230, 240, 250]);
+    b.run(13 * MIN);
+    assert_eq!((b.heat.level(), b.count("pause")), (4, 0));
+    assert!(b.paused().is_empty());
+    // Nor by the owner's choice: no wait stands in for what weighs most.
+    assert!(!b.heat.choose(Choice::Pause));
+    assert_eq!(b.count("pause"), 0);
+}
+
+#[test]
+fn what_really_weighs_is_stopped_and_nothing_else() {
+    let mut table = weightless();
+    table.push(row(260, 200, "swift build -c release", 160.0));
+    let b = loaded(table, &[210, 220, 230, 240, 250, 260]);
+    b.run(3 * MIN);
+    assert_eq!(b.count("pause"), 1);
+    assert_eq!(b.heat.paused_ids(), ["cmd:260"]);
+}
+
+#[test]
+fn the_weight_of_a_launch_is_elsewhere_what_runs_beside_it_is_still_local() {
+    let table = [
+        row(200, 100, "claude --resume chat", 1.0),
+        // One shell running a launch and a local build side by side.
+        row(210, 200, "/bin/bash -c offload -- make & cargo build", 0.0),
+        row(211, 210, "bash /Users/me/bin/offload.sh -- make", 0.0),
+        row(212, 211, "ssh pc make", 25.0),
+        row(213, 210, "cargo build", 90.0),
+    ];
+    assert_eq!(targets(&table, &[210])[0].cpu_pct, 90.0);
 }
 
 #[test]
