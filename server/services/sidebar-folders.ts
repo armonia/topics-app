@@ -14,7 +14,7 @@ import {
   type FolderRefusal,
   type SidebarFolderTree,
 } from "../../shared/sidebar-folders";
-import { vedeProgetto, visibilitaDi, type Osservatore } from "../lib/project-visibility";
+import { vedeProgetto, visibilitaDi } from "../lib/project-visibility";
 
 export class FolderRefusedError extends Error {
   constructor(public readonly reason: FolderRefusal) {
@@ -42,7 +42,7 @@ export function loadFolderTree(db: Database): SidebarFolderTree {
  * The folders this viewer may not see: a folder follows the rule of a project,
  * and a private folder hides what is inside it.
  */
-export function hiddenFolders(db: Database, who: Osservatore): Set<string> {
+export function hiddenFolders(db: Database, who: Parameters<typeof vedeProgetto>[0]): Set<string> {
   const rows = db.query("SELECT id, parent_id, org_id, owner_person_id, incognito FROM sidebar_folders").all() as VisibilityRow[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const sees = (r: VisibilityRow) => vedeProgetto(who, visibilitaDi({ orgId: r.org_id, ownerPersonId: r.owner_person_id, incognito: r.incognito === 1 }));

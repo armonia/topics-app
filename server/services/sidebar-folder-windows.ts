@@ -16,8 +16,8 @@ export interface ConvertedContainer {
   folderId: string;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+type Fields = Record<string, unknown>;
+const isRecord = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 const trimmed = (path: string): string => path.replace(/[\\/]+$/, "");
@@ -31,7 +31,7 @@ const real = (path: string): string | null => {
 };
 
 /** A pin of the container, in either spelling of the key, becomes the folder's. */
-function movePins(value: Obj, containers: readonly ConvertedContainer[]): boolean {
+function movePins(value: Fields, containers: readonly ConvertedContainer[]): boolean {
   const moved = new Map<unknown, string>();
   for (const c of containers) {
     moved.set(projectItemKey(c.path), folderPinKey(c.folderId));
@@ -41,19 +41,19 @@ function movePins(value: Obj, containers: readonly ConvertedContainer[]): boolea
   const swap = (ids: unknown[]) => [...new Set(ids.map((id) => moved.get(id) ?? id))];
   value.pinnedItems = swap(list(value.pinnedItems));
   for (const row of list(value.pinnedLayout)) {
-    if (isObj(row) && Array.isArray(row.keys)) row.keys = row.keys.map((id) => moved.get(id) ?? id);
+    if (isRecord(row) && Array.isArray(row.keys)) row.keys = row.keys.map((id) => moved.get(id) ?? id);
   }
   return true;
 }
 
 /** Every id under which this record names a container's window, the canonical one included. */
-function windowIds(value: Obj, containers: readonly ConvertedContainer[]): Set<string> {
+function windowIds(value: Fields, containers: readonly ConvertedContainer[]): Set<string> {
   const paths = new Set(containers.flatMap((c) => [trimmed(c.path), real(c.path) ?? trimmed(c.path)]));
   const ids = new Set(containers.map((c) => projectPaneId(c.path)));
   const named = [
-    ...Object.keys(isObj(value.panes) ? value.panes : {}),
-    ...Object.values(isObj(value.groups) ? value.groups : {}).flatMap((g) => (isObj(g) ? list(g.paneIds) : [])),
-    ...list(value.closedStack).map((r) => (isObj(r) ? r.id : null)),
+    ...Object.keys(isRecord(value.panes) ? value.panes : {}),
+    ...Object.values(isRecord(value.groups) ? value.groups : {}).flatMap((g) => (isRecord(g) ? list(g.paneIds) : [])),
+    ...list(value.closedStack).map((r) => (isRecord(r) ? r.id : null)),
   ];
   for (const id of named) {
     if (typeof id !== "string") continue;
@@ -68,23 +68,23 @@ function windowIds(value: Obj, containers: readonly ConvertedContainer[]): Set<s
  * for good: a device still holding one drops it instead of sending it back, and
  * its «recently closed» record with it (`archivedAt`).
  */
-function closeWindows(value: Obj, containers: readonly ConvertedContainer[], now: number): boolean {
-  if (!isObj(value.panes)) return false;
+function closeWindows(value: Fields, containers: readonly ConvertedContainer[], now: number): boolean {
+  if (!isRecord(value.panes)) return false;
   const gone = windowIds(value, containers);
   const isGone = (id: unknown) => typeof id === "string" && gone.has(id);
   for (const id of gone) delete value.panes[id];
-  if (isObj(value.groups)) {
+  if (isRecord(value.groups)) {
     for (const [groupId, group] of Object.entries(value.groups)) {
-      if (!isObj(group) || !Array.isArray(group.paneIds) || !group.paneIds.some(isGone)) continue;
+      if (!isRecord(group) || !Array.isArray(group.paneIds) || !group.paneIds.some(isGone)) continue;
       group.paneIds = group.paneIds.filter((id) => !isGone(id));
       if ((group.paneIds as unknown[]).length > 0 || groupId === "group:default") continue;
       delete value.groups[groupId];
       if (Array.isArray(value.groupOrder)) value.groupOrder = value.groupOrder.filter((id) => id !== groupId);
     }
   }
-  if (Array.isArray(value.closedStack)) value.closedStack = value.closedStack.filter((r) => !(isObj(r) && isGone(r.id)));
+  if (Array.isArray(value.closedStack)) value.closedStack = value.closedStack.filter((r) => !(isRecord(r) && isGone(r.id)));
   if (isGone(value.focusedPaneId)) value.focusedPaneId = null;
-  const tombstones: Obj = isObj(value.tombstones) ? value.tombstones : {};
+  const tombstones: Fields = isRecord(value.tombstones) ? value.tombstones : {};
   for (const id of gone) tombstones[id] = { at: now, seq: 0, archivedAt: now };
   value.tombstones = tombstones;
   return true;
@@ -92,7 +92,7 @@ function closeWindows(value: Obj, containers: readonly ConvertedContainer[], now
 
 /** Rewrites one saved record in place; false when it names none of the containers. */
 export function rewriteContainerRecord(key: string, value: unknown, containers: readonly ConvertedContainer[], now: number): boolean {
-  if (!isObj(value) || containers.length === 0) return false;
+  if (!isRecord(value) || containers.length === 0) return false;
   const pins = movePins(value, containers);
   const windows = key === PANE_RECORD && closeWindows(value, containers, now);
   return pins || windows;
