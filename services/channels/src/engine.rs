@@ -745,8 +745,11 @@ pub(crate) fn http(secs: u64) -> ureq::Agent {
 
 pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
     crate::prod_guard::check_url(url)?;
+    if method == "GET" {
+        let (code, v) = crate::revalidate::get(agent.get(url), url).map_err(|e| format!("Topics non risponde: {e}"))?;
+        return Ok((code, v.unwrap_or(Value::Null)));
+    }
     let r = match (method, body) {
-        ("GET", _) => agent.get(url).call(),
         ("POST", Some(b)) => agent.post(url).send_json(b),
         ("DELETE", _) => agent.delete(url).call(),
         ("PATCH", Some(b)) => agent.patch(url).send_json(b),

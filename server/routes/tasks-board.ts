@@ -7,6 +7,7 @@
  */
 import { boardAutonomy } from "../services/card-autonomy-reading";
 import { refuseArchived } from "./tasks-archived";
+import { conditionalJson } from "../lib/conditional-json";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
@@ -366,7 +367,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // non una colonna in più.
         const archived = params.get("archived") === "1" || params.get("archived") === "true";
         try {
-          return json(boardListBody(svc, {
+          // Revalidated: the board is re-read on task events and mostly answers the same list.
+          return conditionalJson(req, boardListBody(svc, {
             projectId, status: asTaskStatus(status), labels: parseLabelsParam(params.get("labels")),
             archived, doneLimit: parseDoneLimit(params.get("doneLimit")),
           }));
