@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
@@ -41,11 +42,14 @@ export function RowEnd({ state, since, last, count, label, time, word, onPress, 
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
 }) {
+  const failure = state === 'error' && !!word;
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined} style={{ '--sign': `${signWidth(state, count)}px` } as CSSProperties}>
-      <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} />
-      {word && state === 'error' ? <span className="row-end-word">{word}</span>
-        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
+      {/* A failure with a word of its own counts nothing: its shape, then the word. */}
+      {failure ? <span className="row-end-word" title={label} data-testid="row-state" data-state="error"><TriangleAlert size={12} aria-hidden="true" />{word}</span> : (<>
+        <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} />
+        <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>
+      </>)}
     </div>
   );
 }
