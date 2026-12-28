@@ -291,7 +291,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
-    ...automation.notices,
+    onPausedByAgent: automation.notices.onPausedByAgent,
+    onAgentLimit: automation.notices.onAgentLimit,
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
     knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });
