@@ -15,6 +15,7 @@
 
 mod holds;
 mod payment;
+pub(crate) mod plan_limits;
 pub(crate) use payment::machine_payment;
 
 use std::collections::HashMap;
@@ -667,10 +668,7 @@ async fn set_default(axum::Extension(area): Area, body: Bytes) -> Response {
 
 /// `personOnlyBody`.
 fn person_only_body(what: &str) -> Value {
-    let link = filled_env("TOPICS_RELAY_URL")
-        .map(|raw| trim(&raw).trim_end_matches('/').to_string())
-        .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-    topics_server_shared::server::person_signature::person_only_body(what, link.as_deref())
+    crate::wire::chat_around::person::Person::only_body(what)
 }
 
 fn truthy(value: &Value) -> bool {
