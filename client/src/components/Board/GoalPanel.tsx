@@ -24,7 +24,8 @@ import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMac
 import type { GoalActions } from './useGoals';
 import type { BoardTask } from '../../lib/board';
 import { goalDossier } from './goalDossier';
-import { GoalBriefSection, GoalEvidenceSection, GoalHistorySection, GoalWorkingSection, useGoalBrief } from './GoalSections';
+import { GoalBriefSection, GoalEvidenceSection, GoalHistorySection, GoalWorkingSection } from './GoalSections';
+import { useGoalBrief } from './useGoalBrief';
 
 const SECTION = 'border-b border-app-border px-3 py-2.5';
 const HEADING = 'text-mini font-semibold uppercase tracking-wide text-app-text-muted';
@@ -42,7 +43,7 @@ const QUIET = 'coarse:min-h-11';
 const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l';
 // The two widths of the task drawer, and its own switch: a version opens as wide as the last card did.
 const NARROW = 'lg:w-96 lg:max-w-[75%]';
-const WIDE = 'lg:w-[min(64rem,72%)] lg:shadow-2xl';
+const WIDE = 'lg:w-18/25 lg:max-w-5xl lg:shadow-2xl';
 const WIDE_KEY = 'board:taskDetailWide';
 
 export function Sheet({ label, hidden, wide = false, onClose, children }: { label: string; hidden?: boolean; wide?: boolean; onClose: () => void; children: ReactNode }) {

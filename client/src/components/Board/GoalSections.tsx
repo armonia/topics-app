@@ -4,21 +4,20 @@
  * `GoalPanel` lays them out; the data is `goalDossier`.
  */
 import '../../lib/i18n-board-words';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { CircleCheck, Play, Send } from 'lucide-react';
-import type { PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { getMediaUrl } from '../../lib/api';
-import { req, type BoardTask } from '../../lib/board';
+import type { BoardTask } from '../../lib/board';
 import { isVideoPath } from '../../lib/mediaKind';
 import { timeAgo } from '../../lib/timeAgo';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { InlineTextArea } from '../Shared/InlineTextArea';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
-import { goalBrief, type GoalBriefRow, type GoalDossier, type GoalEvent } from './goalDossier';
-import type { Goal } from './goals';
+import type { GoalBriefRow, GoalDossier, GoalEvent } from './goalDossier';
 import { SectionHeader } from './sectionAccordion';
+import type { BriefField, useGoalBrief } from './useGoalBrief';
 
 // Two rows of thumbnails: the rest is one click away. The history is only the latest: the done cards are listed below it.
 const EVIDENCE_PREVIEW = 6;
@@ -26,32 +25,6 @@ const HISTORY_LENGTH = 8;
 // Seven areas of texts would push everything else out of sight.
 const BRIEF_PREVIEW = 3;
 const SECTION = 'border-b border-app-border px-3 py-2.5';
-
-type BriefField = 'expectedResult' | 'completionCriteria';
-
-/** The board's view of the plan leaves the texts out: they are read when a version is opened. */
-export function useGoalBrief(goal: Pick<Goal, 'key' | 'projectId'>) {
-  const { key, projectId } = goal;
-  const [tree, setTree] = useState<PlanTree | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      const next = await req<PlanTree>(`/plan?projectId=${encodeURIComponent(projectId)}`);
-      setTree(next);
-      setFailed(false);
-    } catch { setFailed(true); }
-  }, [projectId]);
-  useEffect(() => { void load(); }, [load]);
-  const rows = useMemo(() => (tree ? goalBrief(tree, { key, projectId }) : null), [tree, key, projectId]);
-  const save = async (milestoneId: string, field: BriefField, value: string): Promise<boolean> => {
-    try {
-      await req(`/plan/milestones/${milestoneId}`, { method: 'PATCH', body: JSON.stringify({ [field]: value || null }) });
-      await load();
-      return true;
-    } catch { return false; }
-  };
-  return { rows, failed, load, save };
-}
 
 function BriefText({ row, field, label, placeholder, showArea, save }: {
   row: GoalBriefRow; field: BriefField; label: string; placeholder: string; showArea: boolean;
