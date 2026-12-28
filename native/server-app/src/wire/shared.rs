@@ -289,6 +289,9 @@ impl Archive<'_> {
 }
 
 impl ArchiveHost for Archive<'_> {
+    fn drop_evidence(&self, topic_id: &str) {
+        crate::wire::chat_evidence::schedule(self.app, topic_id);
+    }
     fn topic_by_id(&self, id: &str) -> Option<Value> {
         topics::topic_by_id(self.db, &Topics, id).unwrap_or_else(|error| {
             eprintln!("[retirement] topic {id} not read: {error}");

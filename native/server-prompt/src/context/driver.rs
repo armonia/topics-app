@@ -32,6 +32,8 @@ pub struct World {
     pub memory_dir: String,
     pub declared: HashMap<String, u64>,
     pub home: String,
+    /// Topic id to the folder `evidenceFolderOfChat` answered.
+    pub evidence_dirs: HashMap<String, String>,
     #[serde(skip)]
     pub browser_states: RefCell<Vec<(String, Value)>>,
 }
@@ -45,6 +47,9 @@ impl ContextPorts for World {
     }
     fn resolve_topic_cwd(&self, topic: &TopicView) -> Option<String> {
         self.cwds.get(&topic.id).cloned()
+    }
+    fn evidence_folder(&self, topic_id: &str, _session_key: &str) -> String {
+        self.evidence_dirs.get(topic_id).cloned().unwrap_or_default()
     }
     fn set_topic_browser_state(&self, topic_id: &str, state: &Value) -> Result<(), String> {
         self.browser_states.borrow_mut().push((topic_id.to_string(), state.clone()));

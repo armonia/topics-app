@@ -7,6 +7,7 @@ import { decidePostLandReap, type BranchStatus, type LandOutcome } from "../serv
 import { closeCiDraft, type CloseCiDraftInput } from "../services/ci-evidence";
 import { type TaskAttempt } from "../services/task-attempts";
 import { recordRetirement } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { createDeliveryCapture } from "../services/task-delivery-capture";
 import { probeUrl } from "../services/url-probe-cache";
 import { setClosed } from "../attention/store";
@@ -232,6 +233,7 @@ export function createTasksReap(core: TasksCore) {
       // tentativo perdente sarebbe invisibile alla query che risponde «cosa e'
       // aperto», che e' precisamente il guasto che si sta chiudendo.
       recordRetirement(ctx.db, "topic", topic.id, at, "attempt-reap");
+      announceChatArchived(ctx.db, topic.id);
     } catch (err) { console.error(`[attempts] archive topic ${a.topicId}`, err); }
   }
 

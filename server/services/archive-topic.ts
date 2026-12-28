@@ -76,6 +76,8 @@ export interface ArchiveTopicDeps {
    * can forget it (the dispatcher's one did).
    */
   cancelPendingAsk: (sessionKey: string, reason: string) => void;
+  /** The chat's evidence folder goes (`announceChatArchived`). Required, so no archive path forgets it. */
+  announceArchived: (topicId: string) => void;
 }
 
 export interface ArchiveTopicResult {
@@ -162,6 +164,7 @@ export function archiveTopicFully(deps: ArchiveTopicDeps, topicId: string): Arch
   // anche se qualcuno, un giorno, riuscira' a rimettere `archived` a 0 da una
   // strada che non passa di qui.
   deps.recordRetirement?.(topicId, now);
+  deps.announceArchived(topicId);
 
   const repaired = alreadyArchived && stale;
   if (!purge.ok) return { ok: true, alreadyArchived, repaired, purgeError: purge.error, topic };

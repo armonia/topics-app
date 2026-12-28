@@ -92,6 +92,7 @@ pub use crate::resume::{open_questions, question_outlives_asker};
 
 // Chats, transcripts and external sessions.
 pub use crate::external::archive_topic::{archive_topic_fully, reopen_topic_fully, ArchiveResult};
+pub use crate::external::chat_evidence::keep_shown_evidence;
 pub use crate::external::chat_fork::{cli_fork_blocker, copy_thread_for_fork, fork_point_index, fork_start_for, ForkOrigin};
 pub use crate::external::chat_fork_store;
 pub use crate::external::chat_move::{has_move_grant, move_chat, set_move_grant, MoveActor, MoveError, Moved};

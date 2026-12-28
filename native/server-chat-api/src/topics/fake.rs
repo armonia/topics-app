@@ -124,6 +124,7 @@ impl TopicsPorts for Fake {
     fn bind_claude_session(&self, session: &AdoptedSession) {
         self.record(json!({ "session": session }));
     }
+    fn drop_evidence(&self, _id: &str) {}
     fn save_topics_and_unread(&self, topics: &[Value], unread: &[String], _now: &str) {
         self.save_topics(topics);
         self.record(json!({ "unread": unread }));

@@ -16,6 +16,9 @@ mod capacity;
 mod chat;
 mod chat_api;
 mod chat_around;
+mod chat_evidence;
+#[cfg(test)]
+mod chat_evidence_tests;
 mod claude_code;
 mod context;
 mod db;

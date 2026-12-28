@@ -13,6 +13,7 @@ use topics_server_chat_around::ports::ProjectDirPorts;
 use topics_server_chat_around::utils::paths::KnownDirs;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{js, Db};
+use topics_server_core::chat_evidence;
 use topics_server_prompt::ports::{ContextPorts, SourceFile, TopicView};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::instance_files::{instance_entry_path, InstanceDirs, TOPIC_MEMORY};
@@ -188,6 +189,10 @@ impl ContextPorts for Context {
             }
         });
         Ok(())
+    }
+    fn evidence_folder(&self, topic_id: &str, session_key: &str) -> String {
+        let Some(app) = self.app() else { return String::new() };
+        self.read(|db| Ok(chat_evidence::evidence_folder_of_chat(db, &app.ctx.data_dir, topic_id, session_key))).to_string_lossy().into_owned()
     }
     fn is_global_orchestrator(&self, session_key: &str) -> bool {
         self.read(|db| Ok(orchestrator::is_global_orchestrator_session(db, session_key)))

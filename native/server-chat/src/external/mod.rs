@@ -1,5 +1,6 @@
 pub mod archive_topic;
 pub mod bridge_topic_map;
+pub mod chat_evidence;
 pub mod chat_fork;
 pub mod chat_fork_store;
 pub mod chat_move;

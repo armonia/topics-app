@@ -47,8 +47,12 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         Err(error) => eprintln!("[worktree-gc] a cleanup timer could not start: {error}"),
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
+        let (leftovers, runtime) = (app.clone(), tokio::runtime::Handle::current());
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
+            // Folders of chats archived while the server was down, or that stayed for a reason now gone.
+            let _runtime = runtime.enter();
+            crate::wire::chat_evidence::leftovers(&leftovers);
         }));
     }
     let neighbours = Neighbours::new(app);

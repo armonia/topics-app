@@ -394,6 +394,8 @@ pub trait TopicsPorts: Send + Sync {
     fn bind_claude_session(&self, session: &AdoptedSession);
     /// In one transaction; `unread` topics are marked read at `now`.
     fn save_topics_and_unread(&self, topics: &[serde_json::Value], unread: &[String], now: &str);
+    /// The evidence folder of an archived chat goes (`announceChatArchived`).
+    fn drop_evidence(&self, id: &str);
     /// `sort_order` and `updated_at` only, in one transaction.
     fn reorder_topics(&self, order: &[serde_json::Value], now: &str);
     /// The frame-ready purge and reopen services (`services/archive-topic.ts`),
