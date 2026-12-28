@@ -355,3 +355,14 @@ async fn every_end_of_a_turn_releases_it_once() {
     assert_eq!(["done", "exit", "route", "stale"].map(|k| released(&h, k)), [1, 1, 1, 0]);
     assert!(!h.p.is_turn_process_alive("done") && h.p.is_turn_process_alive("stale"));
 }
+
+/// A yes with nothing held left the row opened for the wake empty and open.
+#[tokio::test(flavor = "multi_thread")]
+async fn adoption_with_nothing_held_is_refused() {
+    let h = H::new();
+    h.stub("w");
+    pending_answer(&h);
+    let t = Tape::new();
+    assert!(!h.p.adopt_woken_turn("w", sink(&t), None));
+    assert!(h.pp("w", |pp| pp.stream_handler.is_none()));
+}
