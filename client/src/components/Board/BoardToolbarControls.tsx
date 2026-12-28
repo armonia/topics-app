@@ -1,6 +1,6 @@
 import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, GitPullRequest, Target, UploadCloud } from 'lucide-react';
+import { AlertTriangle, ChevronDown, GitPullRequest, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
 import { boardApi, type PullToMerge, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
