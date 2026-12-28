@@ -2,7 +2,6 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Count } from '../primitives/Chip';
 import { revealInStrip, useScrollFade } from '../primitives/scrollEdges';
-import { FOCUS_RING } from './pressable';
 
 /** Brings the current entry into view along the strip (sideways only), so a strip that scrolls never hides where you are. */
 function revealActive(el: HTMLElement | null) {
@@ -46,7 +45,6 @@ export function SubNav({ items, onSelect, label, className }: {
             onClick={() => onSelect(it.id)}
             className={clsx(
               'relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md text-prose font-medium transition-colors duration-fast coarse:h-11',
-              FOCUS_RING, 'focus-visible:ring-inset',
               it.active ? 'text-app-text' : 'text-app-text-secondary hover:text-app-text',
             )}
           >

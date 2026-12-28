@@ -7,6 +7,7 @@
 mod auth;
 mod bash;
 mod cache;
+mod chat_procs;
 mod command_text;
 mod find_guard;
 mod git_guard;
@@ -56,6 +57,7 @@ mod thinking;
 mod tools;
 mod turn;
 mod usage;
+mod user_words;
 mod web;
 mod worktree_add;
 mod write_roots;
@@ -110,7 +112,7 @@ fn control_of(msg: &Value) -> Option<Control> {
         "abort" => Some(Control::Abort(msg["cause"].as_str().unwrap_or("user").to_string())),
         "steer" if msg["item"]["id"].is_string() && msg["item"]["text"].is_string() => Some(Control::Steer(msg["item"].clone())),
         "freeze" => Some(Control::Freeze(pid()?)),
-        "thaw" => Some(Control::Thaw(pid()?, msg["frozenMs"].as_f64().unwrap_or(0.0) as u64)),
+        "thaw" => Some(Control::Thaw(pid()?, msg["frozenMs"].as_f64().unwrap_or(0.0) as u64, msg["why"].as_str().unwrap_or_default().to_string())),
         _ => None,
     }
 }

@@ -1,7 +1,7 @@
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
+import { Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
 import type { FileNode, WSMessage } from '../../types';
 import { filesApi } from '../../lib/api';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
@@ -28,6 +28,7 @@ import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** «Mostra nel Finder» is offered here only on the server's own machine (FILE-03). */
 const REVEAL_OFFERED = revealOffered(shellKind, serverHttpBase());
@@ -136,7 +137,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
         onChange={e => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         onBlur={() => { if (value.trim()) onSubmit(value.trim()); else onCancel(); }}
-        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
       />
     </div>
   );
@@ -291,10 +292,11 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
         role="treeitem"
         tabIndex={-1}
         data-path={node.path}
+        aria-selected={isSelected || isMultiSelected}
       >
         {isDir ? (
           <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 text-app-text-tertiary">
-            <ChevronRight size={12} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+            <FoldArrow open={isExpanded} />
           </span>
         ) : (
           <span className="flex items-center justify-center w-4 h-4 flex-shrink-0">{(() => { const d = getFileIconDef(node.name); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>
@@ -308,7 +310,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             onKeyDown={handleRenameKeyDown}
             onBlur={handleRenameBlur}
             onClick={e => e.stopPropagation()}
-            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
           />
         ) : (
           <>

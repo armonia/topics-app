@@ -272,7 +272,7 @@ impl StreamPorts for Fake {
     fn provider_has_capability(&self, _: &str) -> bool {
         self.flag("toolPhases")
     }
-    fn provider_process_alive(&self) -> bool {
+    fn provider_process_alive(&self, _: &str) -> bool {
         self.flag("alive")
     }
     fn provider_resync(&self, sk: &str) {
@@ -533,6 +533,10 @@ impl StreamPorts for Fake {
     }
     fn goal_on_turn_end(&self, turn: Value) {
         self.say("goalTurnEnd", json!([turn]));
+    }
+    fn reconcile_declared_wait(&self, _: &str, request: Value) -> bool {
+        self.say("reconcileWait", json!([request]));
+        self.cfg["askToPin"] == true
     }
     fn run_turn_end_hook(&self, event: Value) {
         self.say("runHook", json!([event]));

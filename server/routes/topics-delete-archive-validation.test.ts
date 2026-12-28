@@ -146,3 +146,24 @@ test.each(["single", "bulk"])("archived worktree can reopen through the %s reque
   expect(ctx.resolveTopicCwd(ctx.getTopicById(id))).toBe(checkout);
   expect(git(checkout, "branch", "--show-current")).toBe(branch);
 });
+
+describe("POST /api/topics/bulk-archive — a project with no chats", () => {
+  async function bulk(ctx: AppContext, body: unknown) {
+    const url = new URL("http://t.test/api/topics/bulk-archive");
+    const res = await createTopicsRouter(ctx)(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, url.pathname, "POST");
+    return { status: res!.status, body: await res!.json() };
+  }
+
+  test.each([true, false])("archived=%p answers 200 with count 0 and an empty list", async (archived) => {
+    const ctx = await createTestAppContext();
+    const res = await bulk(ctx, { projectPath: "/work/empty", archived });
+    expect(res).toEqual({ status: 200, body: { ok: true, count: 0, topics: [] } });
+  });
+
+  test.each([{}, { projectPath: "/work/empty" }, { archived: true }, { projectPath: 7, archived: true }])(
+    "%j is still refused with 400",
+    async (body) => {
+      expect((await bulk(await createTestAppContext(), body)).status).toBe(400);
+    },
+  );
+});

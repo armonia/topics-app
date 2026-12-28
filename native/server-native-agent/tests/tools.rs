@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 use topics_server_native_agent::api::{AbortSignal, ToolContext, ToolResult};
 use topics_server_native_agent::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand};
 use topics_server_native_agent::tools::{deps, execute_tool, execute_tool_with, glob_files, ToolDeps};
+use topics_server_shared::server::freeze_cause::FreezeCause;
 
 struct Scratch(PathBuf);
 
@@ -157,6 +158,31 @@ impl HeavySlots for Line {
     }
 }
 
+/// A brake that is not about swap says its own cause.
+#[tokio::test]
+async fn each_brake_says_its_own_cause() {
+    for (cause, said) in [
+        (FreezeCause::Cpu, "[fermo 2 s: Topics lo ha congelato perche' i suoi lavori usavano troppo processore, poi e' ripreso]"),
+        (FreezeCause::Heat, "[fermo 2 s: Topics lo ha congelato perche' il computer era troppo carico, poi e' ripreso]"),
+    ] {
+        let s = Scratch::new("freeze-cause");
+        let mut ctx = s.ctx();
+        ctx.session_key = Some("topic:t".into());
+        let held: Held = Arc::default();
+        let deps = ToolDeps { commands: Arc::new(Registry(held.clone(), Arc::default())), ..open() };
+        let freezer = tokio::spawn(async move {
+            while held.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            (held.lock().unwrap()[0].on_freeze)();
+            (held.lock().unwrap()[0].on_thaw)(2000, cause);
+        });
+        let got = run(&deps, "bash", json!({"command": "sleep 1"}), &ctx).await;
+        freezer.await.unwrap();
+        assert!(got.content.contains(said) && !got.content.contains("swap"), "{}", got.content);
+    }
+}
+
 #[tokio::test]
 async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
     let s = Scratch::new("freeze");
@@ -170,13 +196,13 @@ async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         (held.lock().unwrap()[0].on_freeze)();
         tokio::time::sleep(Duration::from_millis(2000)).await;
-        (held.lock().unwrap()[0].on_thaw)(2000);
+        (held.lock().unwrap()[0].on_thaw)(2000, FreezeCause::Swap);
     });
     // 3 s of deadline, 3.5 s of command: it survives only because 2 of them were frozen.
     // The room left is for a shell that takes a second to start, as on Windows.
     let got = run(&deps, "bash", json!({"command": "sleep 3.5; echo done", "timeout": 3000}), &ctx).await;
     freezer.await.unwrap();
-    assert!(got.content.contains("done") && got.content.contains("[fermo 2 s:"), "{}", got.content);
+    assert!(got.content.contains("done") && got.content.contains("[fermo 2 s: Topics lo ha congelato con il Mac in swap,"), "{}", got.content);
     assert_eq!(got.is_error, None);
     assert_eq!(*forgotten.lock().unwrap(), 1);
     assert_eq!(*line.lock().unwrap(), ["acquired", "released"]);
@@ -190,4 +216,38 @@ fn a_cancelled_walk_says_so() {
     signal.abort(None);
     let options = glob_files::GlobOptions { signal: Some(signal), ..Default::default() };
     assert_eq!(glob_files::glob_files(&Open, &s.ws(), "*", &options), Err("search cancelled".into()));
+}
+
+/// What `bash` hands to the registry: `(pid, keep)` of each process left running.
+#[cfg(unix)]
+struct Left(Arc<Mutex<Vec<(u32, bool)>>>);
+
+#[cfg(unix)]
+impl CommandRegistry for Left {
+    fn register(&self, _: NativeCommand) -> Box<dyn FnOnce() + Send> {
+        Box::new(|| {})
+    }
+    fn record_processes(&self, _: &str, list: &[topics_server_native_agent::chat_procs::ChatProcess]) {
+        self.0.lock().unwrap().extend(list.iter().map(|p| (p.pid, p.keep)));
+    }
+}
+
+/// Where the system hides a program's environment (macOS), only the command's
+/// process group says it is the chat's. `env -i` shows the same blindness here.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_whose_environment_shows_nothing_is_still_recorded() {
+    let s = Scratch::new("left");
+    let mut ctx = s.ctx();
+    ctx.session_key = Some("topic:left".into());
+    let left: Arc<Mutex<Vec<(u32, bool)>>> = Arc::default();
+    let deps = ToolDeps { commands: Arc::new(Left(left.clone())), ..open() };
+    for (prefix, keep) in [("", false), ("TOPICS_KEEP=1; ", true)] {
+        let command = format!("{prefix}nohup env -i /bin/sleep 300 >/dev/null 2>&1 & echo $!");
+        let got = run(&deps, "bash", json!({"command": command}), &ctx).await;
+        let pid: u32 = got.content.trim().parse().unwrap();
+        let listed = left.lock().unwrap().clone();
+        let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+        assert!(listed.contains(&(pid, keep)), "{pid} {keep} {listed:?}");
+    }
 }

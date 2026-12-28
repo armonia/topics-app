@@ -6,7 +6,7 @@ import { TopicBrowserReopen } from '../Browser/TopicBrowserReopen';
 import { TopicBrowserWindow, useTopicBrowserPresence, usePaneWindowDoor, hasTopicBrowserWindow, DEFAULT_EXPANDED_WIDTH, useTopicBrowserInset } from '../Browser/topicBrowserWindowLazy';
 import { isOwnFrame } from '@/state/wsIdentity';
 import { adoptLegacyQueue, clearQueue, getQueue, releaseHold, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
-import { Pin } from 'lucide-react';
+import { Pin, Bot } from 'lucide-react';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
@@ -42,11 +42,17 @@ import { CheckpointTimeline } from './CheckpointTimeline';
 import { useComposerPicks } from './useComposerPicks';
 import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
-import { TodoStrip } from './TodoStrip';
-import { GoalBar, GoalBarHiddenChip } from './GoalBar';
+import { ChatWorkRow, ChatWorkSurface, WaitRows } from './ChatWork';
+import { GoalHead } from './GoalHead';
 import { useGoalBarPrefs } from './goalBarPrefs';
+import { PlanSteps } from './PlanSteps';
+import { useChatWork } from './useChatWork';
+import { TextButton } from '../../ui/primitives/Button';
+import { useTopicChanges } from '../../hooks/useTopicChanges';
+import { useWholeInView } from '../../hooks/useWholeInView';
 import { QuestionsDeck } from './QuestionsDeck';
 import { DeckAskContext } from './deckAskContext';
+import { RowSendContext } from './rowSendContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
@@ -56,10 +62,11 @@ import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
+import { useChatRoot } from '../../hooks/useChatRoot';
 import { SubAgentsStrip } from './SubAgentsStrip';
 import { TaskCardStrip } from './TaskCardStrip';
 import { TaskWorkFoldContext } from './taskWorkFoldContext';
-import { ChatTopicContext } from './chatTopicContext';
+import { ChatRootContext, ChatTopicContext } from './chatTopicContext';
 import { useTopicTask } from '../../state/taskSessions';
 import { ChangedFilesStrip } from './ChangedFilesStrip';
 import { PreviewButton } from './PreviewButton';
@@ -497,7 +504,6 @@ function ChatPaneComponent({
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
   // Hidden strip and open steps, remembered per topic on this device.
-  const goalBarPrefs = useGoalBarPrefs(topic.id);
   // 3.4 — l'obiettivo della topic. Quando c'è, è LUI la superficie del piano:
   // vedi l'intestazione di GoalBar per il perché non convivono.
   // The registry-backed coordinator intentionally has no per-topic goal or
@@ -510,6 +516,7 @@ function ChatPaneComponent({
     promote: promoteGoal,
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const chatRoot = useChatRoot(topic);
   const { questions: pinnedQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
   const askedHere = useMemo(() => pinnedQuestions.map((question) => ({ question, sessionKey: topic.sessionKey })), [pinnedQuestions, topic.sessionKey]);
   const toAnswer = useQuestionsToAnswer(askedHere);
@@ -1114,60 +1121,58 @@ function ChatPaneComponent({
    */
   const servedFromCache = useServedFromCache(topic.sessionKey);
 
-  /**
-   * The chat's state: its goal (or the agent's todo list), the work running
-   * now, the checkpoints, the files it wrote. Drawn at the end of the
-   * transcript, after the last message (chat-strips-in-transcript): what they
-   * say belongs to the conversation, not to the send, and docked over the
-   * composer they stayed hooked to it however far up one read (Attilio, 08/10:
-   * «dovrebbero restare a fondo chat»). A chat with no messages (empty, or its
-   * history still on the way) has no transcript to hold them: there they stay
-   * in the composer's block.
-   */
-  const strips = (
-    <>
-      {!isGlobalOrchestrator && goal && goalBarPrefs.hidden ? (
-        <GoalBarHiddenChip onShow={() => goalBarPrefs.setHidden(false)} />
-      ) : !isGlobalOrchestrator && goal ? (
-        <GoalBar
+  /** What blocks THIS chat stays under its last message; everything else about its work is behind the one row over the composer. */
+  const [deckEl, setDeckEl] = useState<HTMLDivElement | null>(null);
+  const questionInView = useWholeInView(deckEl, paneRootRef, inputAreaHeight + 16);
+  const questions = openQuestions.length + (deckAsk ? 1 : 0);
+  const changes = useTopicChanges(topic.id, onWSMessage);
+  const files = changes?.files.length ?? 0;
+  const strips = isGlobalOrchestrator ? null : (
+    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
+      questions={openQuestions}
+      blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
+      onAnswer={async (q, answer) => {
+        // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
+        const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
+        if (!sent) {
+          toast.error(tr('openQuestion.failed'));
+          throw new Error('not sent');
+        }
+      }}
+    /></div>
+  );
+  const work = useChatWork(topic, paneRootRef, browserInset);
+  const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
+  const goalPrefs = useGoalBarPrefs(topic.id);
+  const planRows = goal && goalPrefs.hidden ? [] : goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
+  const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
+  const workSurface = !isGlobalOrchestrator && work.open && (
+    <ChatWorkSurface topicId={topic.id} layout={work.layout} onClose={() => work.setOpen(false)}>
+      {goal && goalPrefs.hidden ? (
+        <TextButton tone="quiet" data-testid="goal-bar-show" onClick={() => goalPrefs.setHidden(false)} className="px-2.5 pb-1 text-left coarse:min-h-11">{tr('goal.menu.show')}</TextButton>
+      ) : goal ? (
+        <GoalHead
           goal={goal}
-          expanded={goalBarPrefs.expanded}
-          onExpandedChange={goalBarPrefs.setExpanded}
-          onHide={() => goalBarPrefs.setHidden(true)}
           fallback={latestTodo ?? undefined}
           onClose={(status) => { void handleGoalClose(status); }}
           onEdit={handleGoalEdit}
           onStopLoop={() => { void handleGoalStopLoop(); }}
           onPromote={() => { void handleGoalPromote(); }}
+          onHide={() => goalPrefs.setHidden(true)}
         />
-      ) : (
-        latestTodo && <TodoStrip snapshot={latestTodo} />
-      )}
-      {!isGlobalOrchestrator && (
-        <QuestionsDeck
-          questions={openQuestions}
-          blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
-          onAnswer={async (q, answer) => {
-            // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
-            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
-            if (!sent) {
-              toast.error(tr('openQuestion.failed'));
-              throw new Error('not sent');
-            }
-          }}
-        />
-      )}
-      {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
-      {!isGlobalOrchestrator && <LocalWaitBanner sessionKey={topic.sessionKey} />}
-      {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}
-      {!isGlobalOrchestrator && <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />}
-      {/* What the agent wrote in this conversation, counted from its own write
-          tool calls: silent in a chat that wrote nothing. Hidden for the
-          coordinator, which by invariant has no project path and no worktree:
-          its rows would have no tree to open a diff against. */}
-      {!isGlobalOrchestrator && <ChangedFilesStrip key={topic.id} topic={topic} onWSMessage={onWSMessage} />}
-      {!isGlobalOrchestrator && <PreviewButton key={`preview-${topic.id}`} topic={topic} />}
-    </>
+      ) : planRows.length > 0 && <PlanSteps rows={planRows} />}
+      <section className="has-[>div:only-child:empty]:hidden">
+        {work.agents > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{work.agents}</span></h3>}
+        <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} max={work.layout.mode === 'sheet' ? 3 : undefined} /></div>
+      </section>
+      {work.waits.length > 0 && <WaitRows waits={work.waits} silentMs={work.silentMs} />}
+      <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />
+      <LocalWaitBanner sessionKey={topic.sessionKey} />
+      <ChangedFilesStrip key={topic.id} topic={topic} changes={changes} />
+      <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />
+      <PreviewButton key={`preview-${topic.id}`} topic={topic} />
+      {!workContent && <p data-testid="chat-work-empty" className="px-2.5 text-mini text-app-text-secondary">{tr('chat.work.empty')}</p>}
+    </ChatWorkSurface>
   );
   const stripsInTranscript = currentMessages.length > 0;
 
@@ -1189,7 +1194,7 @@ function ChatPaneComponent({
       data-swap-frozen={swapFreeze ? 'true' : undefined}
       style={{
         [CHAT_NOTICE_PROPERTY]: chatNoticeHeight(noticesAbove),
-        ...(browserInset ? { paddingRight: `${browserInset}px` } : null),
+        ...(sideInset ? { paddingRight: `${sideInset}px` } : null),
       } as CSSProperties}
     >
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && (
@@ -1204,6 +1209,7 @@ function ChatPaneComponent({
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && browserWindow.mode === 'hidden' && (
         <TopicBrowserReopen topicId={topic.id} />
       )}
+      {workSurface}
       {/* The find bar sits in the column's flow, above the transcript. */}
       <FindBar paneId={findPaneId} />
       {/* The way back: a chat that is a task's session leads to its card, which
@@ -1262,9 +1268,13 @@ function ChatPaneComponent({
       />
       <TaskWorkFoldContext.Provider value={foldTaskWork}>
       <ChatTopicContext.Provider value={topic.id}>
+      <ChatRootContext.Provider value={chatRoot}>
       <DeckAskContext.Provider value={deckAsk?.toolCallId ?? null}>
+      <RowSendContext.Provider value={sendMessageRef}>
       <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
+      </RowSendContext.Provider>
       </DeckAskContext.Provider>
+      </ChatRootContext.Provider>
       </ChatTopicContext.Provider>
       </TaskWorkFoldContext.Provider>
       {/* The composer docks at the bottom with only its natural margin — no
@@ -1296,7 +1306,7 @@ function ChatPaneComponent({
           // `width`: composer 480..1280, send button 1229..1261, and
           // `elementFromPoint` on its center answering `topic-browser-window`.
           // TOPIC-BROWSER-01q is that measurement.
-          ...(browserInset ? { right: `${browserInset}px`, width: 'auto' } : null),
+          ...(sideInset ? { right: `${sideInset}px`, width: 'auto' } : null),
         }}
       >
         {showGreeting && (
@@ -1317,6 +1327,28 @@ function ChatPaneComponent({
           />
         )}
         {!stripsInTranscript && strips}
+        {/* With no message yet too: a goal can be there before the first word. */}
+        {!isGlobalOrchestrator && (
+          <ChatWorkRow
+            topicId={topic.id}
+            mode={work.layout.mode}
+            hasContent={workContent || work.open}
+            inFlow={!!pendingPlan || !stripsInTranscript}
+            counts={{
+              agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, resuming: work.resuming, silentMs: work.silentMs,
+              done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,
+            }}
+            open={work.open}
+            onToggle={() => work.setOpen(!work.open)}
+            onAnswer={() => {
+              // To the question itself when there is one; otherwise the answer is written in the field.
+              const deck = questions > 0 ? deckEl : null;
+              deck?.scrollIntoView({ block: 'nearest' });
+              (deck?.querySelector<HTMLElement>('[data-testid="open-question"] button, [data-testid="deck-blocking-ask"] button') ?? textareaRef.current)?.focus({ preventScroll: true });
+            }}
+            onResume={() => { void sendMessage(topic.sessionKey, tr('chat.standing.resumeWords')); }}
+          />
+        )}
         {/* FROZEN: the line sits IN FLOW above the composer, never over it. An
             overlaid strip would cover the one control a person can still use
             while the command is stopped, and writing in the chat is exactly

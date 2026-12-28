@@ -32,6 +32,7 @@ import { clipToolResult, compact, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS } from ".
 import { redactDeep, redactSecrets } from "../../lib/secret-redaction";
 import { pathFromImageCaption } from "./image-normalize";
 import { imagePlaceholderText } from "./image-views";
+import { personWordsOfThread, type PersonWord } from "./compaction-user-words";
 
 /** Una riga di conversazione come sta nel DB. */
 export interface PersistedTurn {
@@ -53,6 +54,9 @@ export interface PersistedTurn {
    * becomes an open question after the answer: it is put back before it.
    */
   steeredInto?: string | null;
+  /** The row's marks (who wrote it) and its date: what `personWordsOfThread` reads. */
+  blocks?: unknown;
+  timestamp?: string | null;
 }
 
 /** Steered rows back before the turn that read them; a row whose turn is not in the thread stays where it is. */
@@ -119,6 +123,7 @@ export const REHYDRATE_WINDOW_TOKENS = 110_000;
 export type PersistedThreadLoader = (sessionKey: string) => PersistedTurn[];
 
 let loadThread: PersistedThreadLoader | null = null;
+let loadPersonRows: PersistedThreadLoader | null = null;
 
 /**
  * Il server inietta qui il suo `loadActiveThread`. Senza, la riparazione è un
@@ -127,6 +132,34 @@ let loadThread: PersistedThreadLoader | null = null;
  */
 export function configureNativeHistorySource(fn: PersistedThreadLoader | null): void {
   loadThread = fn;
+}
+
+/** The same thread without the weight (no tool calls): read at every turn for the person's words. */
+export function configureNativePersonRowsSource(fn: PersistedThreadLoader | null): void {
+  loadPersonRows = fn;
+}
+
+/**
+ * What the person wrote in this chat, by the sender recorded on each row, or
+ * `undefined` when the store cannot say (no rows): a compaction then reads it
+ * off the messages it removes.
+ */
+export function personWordsFor(sessionKey: string): PersonWord[] | undefined {
+  const load = loadPersonRows ?? loadThread;
+  if (!load) return undefined;
+  try {
+    const rows = load(sessionKey);
+    return rows.length > 0 ? personWordsOfThread(rows) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The thread without the rows of the message about to be sent: it is not quoted as removed. */
+function beforeMessage(thread: readonly PersistedTurn[], messageRows: number): PersistedTurn[] {
+  const out = [...thread];
+  for (let i = 0; i < Math.max(1, messageRows) && out[out.length - 1]?.role === "user"; i++) out.pop();
+  return out;
 }
 
 /**
@@ -232,7 +265,8 @@ export function historyFromPersistedThread(
   // this point ever looked at the total. See REHYDRATE_WINDOW_TOKENS for the
   // measurement that makes this cap necessary. `null`: the caller sizes the
   // history itself (the CLI handoff).
-  return windowTokens === null ? merged : compact(merged, { windowTokens }).messages;
+  if (windowTokens === null) return merged;
+  return compact(merged, { windowTokens, personWords: personWordsOfThread(beforeMessage(thread, messageRows)) }).messages;
 }
 
 /**

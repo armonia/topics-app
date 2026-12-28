@@ -9,7 +9,7 @@ import { foldMergedProjects } from '../../lib/sidebarProjectFamilies';
 import { projectIdForPath } from '../../../../shared/board';
 import type { AttentionSnapshot } from '../../../../shared/attention';
 import type { Topic } from '../../types';
-import { numberBeyondQuestions } from './rowNumbers';
+import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
 import { boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileKey, tileOf, type ColumnRow, type ColumnState } from './questionPlaces';
 
 const DAD = '/dad', KID = '/kid';
@@ -82,6 +82,13 @@ describe('a project inside a folder keeps its row', () => {
     expect(count).toBe(1);
     expect(children.find((c) => c.type === 'project')!.notificationCount).toBe(1);
   });
+});
+
+test('an open project counts every row that has something, a question no news lit included', () => {
+  const item = project(DAD, [chat('stopped', DAD, undefined, 1), chat('asks', DAD), chat('mother', DAD, [chat('child', DAD)]), chat('calm', DAD)], 1);
+  const questions = new Map([['stopped', { open: 1, blocking: 1 }], ['asks', { open: 1, blocking: 0 }], ['child', { open: 1, blocking: 0 }]]);
+  expect(rowsWithSomething(item, questions).count).toBe(3);
+  expect(rowsWithSomething(item, new Map()).count).toBe(1);
 });
 
 test('a folded project does not repeat the chat it keeps in sight', () => {

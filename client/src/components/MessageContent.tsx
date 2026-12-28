@@ -6,8 +6,9 @@ import { carriesAnswer, splitOpenQuestionAnswers } from '../../../shared/open-qu
 import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
+import { InlineCode, TextWithFileRefs } from './Chat/FileRefs';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
-import { Copy, Check, CheckCheck, Layers, ChevronRight, SquareTerminal } from 'lucide-react';
+import { Copy, Check, CheckCheck, Layers, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
 import { SessionMessage } from './Chat/SessionMessage';
 import { wakeEntry, type WakeBlock } from './Chat/sessionMessageEntry';
@@ -44,6 +45,7 @@ import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
 import { MediaRenderer } from './MediaBlocks';
+import { FoldArrow } from '../ui/primitives/FoldArrow';
 
 // Only a block that has been run draws one: its output reader stays out of the first load.
 const CommandRunBlock = lazy(async () => {
@@ -281,16 +283,21 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
 /**
  * Process React children to highlight @mentions in text nodes.
  */
+/** The bare file paths among the pieces of a sentence get their card (CHAT-USAB-19). */
+function withFileRefs(parts: (string | React.JSX.Element)[]): (string | React.JSX.Element)[] {
+  return parts.map((part, i) => (typeof part === 'string' && part.includes('/') ? <TextWithFileRefs key={`file-${i}`} text={part} /> : part));
+}
+
 function highlightMentionsInChildren(children: React.ReactNode): React.ReactNode {
   if (typeof children === 'string') {
-    const parts = highlightMentions(children);
+    const parts = withFileRefs(highlightMentions(children));
     if (parts.length === 1 && typeof parts[0] === 'string') return children;
     return <>{parts}</>;
   }
   if (Array.isArray(children)) {
     return children.map((child, i) => {
       if (typeof child === 'string') {
-        const parts = highlightMentions(child);
+        const parts = withFileRefs(highlightMentions(child));
         if (parts.length === 1 && typeof parts[0] === 'string') return child;
         return <span key={i}>{parts}</span>;
       }
@@ -341,7 +348,7 @@ export const markdownComponents: Components = {
   code: ({ children, className }) => {
     const isBlock = className?.includes('language-');
     if (isBlock) return <code className="text-prose">{children}</code>;
-    return <code className="bg-app-hover text-app-text-secondary px-1 py-0.5 rounded text-prose font-mono">{children}</code>;
+    return <InlineCode>{children}</InlineCode>;
   },
   table: ({ children }) => (
     <div className="overflow-x-auto my-2">
@@ -605,10 +612,10 @@ function CompactionSummaryFold({ summary, components }: { summary: string; compo
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini text-app-text-muted hover:bg-app-hover transition-colors"
       >
+        <FoldArrow open={open} />
         <Layers size={12} className="flex-shrink-0" />
         <span className="font-medium">{tr('compaction.summaryTitle')}</span>
         <span className="text-app-text-muted/70">· ~{approxK}k token</span>
-        <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       <DisclosureBody open={open} className="pt-1.5 prose prose-sm max-w-none opacity-70 prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5">
         <ChatMarkdown components={components}>{summary}</ChatMarkdown>
@@ -855,6 +862,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       // what happened inside the turn, and the one that draws them is
       // `MessageBubble` (one compact system line instead of a bubble).
       if (b.kind === 'goal-nudge' || b.kind === 'goal-stop') continue;
+      // Nor the card's line: `MessageBubble` draws it.
+      if (b.kind === 'card-born') continue;
       // Nor the mark of a turn a `turn-end` hook asked for: same reason.
       if (b.kind === 'hook-nudge') continue;
       // Nor the line about the background work: `MessageBubble` draws it.

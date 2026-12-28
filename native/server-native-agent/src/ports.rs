@@ -99,12 +99,17 @@ pub struct NativeCommand {
     pub command: String,
     pub started_at: i64,
     pub on_freeze: Box<dyn Fn() + Send + Sync>,
-    pub on_thaw: Box<dyn Fn(u64) + Send + Sync>,
+    pub on_thaw: Box<dyn Fn(u64, topics_server_shared::server::freeze_cause::FreezeCause) + Send + Sync>,
 }
 
 pub trait CommandRegistry: Send + Sync {
     /// `registerNativeCommand`; the answer deregisters.
     fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send>;
+    /// `pid:start` of what this chat and its sub-agents left running (`lib/chat-processes.ts`).
+    fn owned_processes(&self, _session_key: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn record_processes(&self, _session_key: &str, _list: &[crate::chat_procs::ChatProcess]) {}
 }
 
 /// The hold in force (`lib/provider-hold.ts`).
@@ -227,6 +232,14 @@ pub trait HookRunner: Send + Sync {
 /// the store returns them.
 pub trait ThreadStore: Send + Sync {
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// What the person wrote in this chat, by the sender recorded on each row.
+    /// `None`: the store cannot say (no rows), and a compaction reads it off the
+    /// messages it removes. Read at every turn: a store loads it lean.
+    fn person_words(&self, session_key: &str) -> Option<Vec<crate::engine::PersonWord>> {
+        let rows = self.load_active_thread(session_key).ok().filter(|rows| !rows.is_empty())?;
+        Some(crate::engine::history_source::person_words(&rows))
+    }
 }
 
 
@@ -690,6 +703,9 @@ pub trait SpendHost: Send + Sync {
     /// The shared project quota reading: `(points7d, weighted7d)` per project,
     /// `None` while there is none.
     fn quota_reading(&self) -> Option<Vec<(Option<f64>, f64)>>;
+    /// Points of the week per dollar of list price in that reading
+    /// (`lastPointsPerUsd`), `None` while there is none or the week did not rise.
+    fn points_per_usd(&self) -> Option<f64>;
 }
 
 

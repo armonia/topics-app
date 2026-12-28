@@ -437,6 +437,7 @@ describe("row and folder gone, branch alive: the card gets its own branch back",
       });
       expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null });
       expect(r.freshReason).toContain("`topics/prev`");
+      expect(r.cardNote, "the person is told on the card").toContain("`topics/prev`");
     } finally { g.cleanup(); }
   });
 

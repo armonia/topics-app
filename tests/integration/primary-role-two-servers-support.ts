@@ -312,7 +312,11 @@ export async function pairAndAdopt(a: ServerUnderTest, b: ServerUnderTest, machi
   const until = Date.now() + slackMs(45_000);
   while (Date.now() < until && primaryRow(b).epoch !== epoch) await Bun.sleep(500);
   expect(primaryRow(b), `B adopted the epoch A sent\n${logOf(b)}`).toMatchObject({ primary_machine_id: machineA, epoch });
-  expect(logOf(b)).toContain(`[primary] adopted epoch ${epoch} from ${machineA}`);
+  // The line reaches the log a moment after the row: it is waited for too.
+  const adopted = `[primary] adopted epoch ${epoch} from ${machineA}`;
+  const logged = Date.now() + slackMs(5_000);
+  while (Date.now() < logged && !logOf(b).includes(adopted)) await Bun.sleep(100);
+  expect(logOf(b)).toContain(adopted);
   expect(JSON.parse(readFileSync(join(b.root, "app-data", "primary-state.json"), "utf8"))).toMatchObject({ primaryMachineId: machineA, epoch });
   expect(primaryRow(a)).toMatchObject({ primary_machine_id: machineA, epoch });
   return paired.machine!.id;

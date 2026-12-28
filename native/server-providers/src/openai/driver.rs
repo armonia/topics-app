@@ -85,7 +85,7 @@ impl HandoffSource for Scripted {
         lock(&self.rows).push(message_rows);
         self.turns.clone()
     }
-    fn compact_to_budget(&self, _messages: &[Value], budget_tokens: f64) -> Compacted {
+    fn compact_to_budget(&self, _session_key: &str, _messages: &[Value], budget_tokens: f64) -> Compacted {
         lock(&self.budgets).push(budget_tokens);
         self.compacted.get(self.compact_calls.fetch_add(1, Ordering::SeqCst)).cloned().unwrap_or_default()
     }

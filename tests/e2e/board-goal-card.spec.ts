@@ -17,6 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
+import { openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -38,6 +39,7 @@ async function openBoard(page: Page) {
 
 /** The goals' commands are in the «Group by» menu at any width; the bar shows them only where they fit. */
 async function openGoalCommands(page: Page) {
+  await openBoardSheet(page);
   await page.getByTestId("board-group-by").click();
   await expect(page.getByTestId("goal-menu-new")).toBeVisible();
 }
@@ -191,7 +193,7 @@ test.describe("Goal card", () => {
     await expect(goal).toContainText("Ship version one");
 
     await panel.getByTestId("goal-dissolve").click();
-    await page.getByRole("dialog").getByRole("button", { name: /Elimina obiettivo|Delete goal/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Elimina versione|Delete version/ }).click();
     await expect(board.getByTestId("goal-card")).toHaveCount(0);
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toBeVisible();
   });

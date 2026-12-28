@@ -27,6 +27,12 @@ export interface HeatSnapshot {
   since: number | null;
   /** The work that weighs most right now. */
   cause: HeatJobRef | null;
+  /** When the cause was first seen working, null when unknown. */
+  causeSince?: number | null;
+  /** The app that weighs most when no work of Topics does («Chrome»); null when nothing stands out. */
+  outside?: string | null;
+  /** How many things are held for this: turns in line, commands paused. */
+  waiting?: number;
   /** When the cause is expected to end, from its past durations; null when unknown. */
   resumeAt: number | null;
   paused: HeatJobRef[];

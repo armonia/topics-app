@@ -449,7 +449,7 @@ sia la gamma di un worktree che la sidebar puo' aver aperto a un secondo topic.
 #### Scenario: il chip compare dopo un turno che ha scritto
 - **GIVEN** un topic la cui conversazione contiene una tool call `write` su un file
 - **WHEN** l'utente guarda la fine del trascritto della chat
-- **THEN** vede un chip con il conteggio dei file toccati, dopo l'ultimo messaggio, sopra l'input e sulla sua stessa colonna (CHAT-END-01)
+- **THEN** vede il conteggio dei file toccati nella riga sopra il campo, e l'elenco nel pannello che quella riga apre (CHAT-WORK-01)
 - **AND** cliccandolo si apre l'elenco con il path relativo e lo stato del file
 
 #### Scenario: una conversazione che non ha scritto niente non mostra il chip
@@ -804,24 +804,11 @@ onto the composer under the reader's own hand. Motion
 is the shared height animation of the body (`MOTION.base`), and nothing animates
 under `prefers-reduced-motion`.
 
-The chat's strips at the end of the transcript (the goal, the todo list, the
-files this chat touched, the checkpoints; CHAT-END-01) open their content ABOVE
-their header, in the flow of the strip: the header keeps its place under the
-pointer and the transcript above it moves up with the opened list, so its
-newest row stays in sight above the strip (while the agent writes, too). The
-reader at the bottom stays at the true bottom, so the follow stays theirs: what
-arrives under them while the strip settles (a new row, a reply) is followed once
-it has settled; the hold delays that pin and does not drop it. A strip is on
-screen only at the end of the chat, so it has no middle case.
-
-A command's row of the live-work strip opens its log UNDER itself instead
-(SUBSTRIP-02). Toggled by a reader at the bottom, the hold keeps the bottom
-rather than the row: the log comes into sight above the composer with its row
-on top of it, and closing it gives the view back where it was. The end comes up
-no further than the row's own top, so the row clicked stays in sight. A reader
-further up keeps the row in place, open and shut. Such a fold never keeps room
-below the last row: a close the row cannot be held through lets the end come
-down, back to the bottom.
+The strips of the chat's work (the goal and its steps, the live work, the files
+this chat touched, the checkpoints) are in its work panel, beside or over the
+text (CHAT-WORK-01): opening one there moves nothing in the transcript. A
+command's row opens its log under itself (SUBSTRIP-02) and stays under the
+pointer.
 
 #### Scenario: opening a fold at the bottom of the chat
 - **GIVEN** a chat at its true bottom whose last message holds a closed fold
@@ -875,33 +862,28 @@ down, back to the bottom.
 - **THEN** the view stays on the header the person opened
 - **AND** once the reader scrolls back to the true bottom, or sends, new output is followed again
 
-### Requirement: CHAT-END-01 — The chat's strips are the end of the transcript
+### Requirement: CHAT-END-01 — The questions of a chat are the end of its transcript
 
-The strips that say where the chat stands (the goal or, without one, the agent's
-latest todo list; the live work, SUBSTRIP-01; the checkpoints; the files this
-chat touched) SHALL be drawn at the end of the transcript, inside its scroll,
-after the last message and on the composer's column, not in the block docked
-above the composer. That block SHALL keep only what belongs to the send: the
-plan approval bar, the frozen-command line, the unsent messages and the answer
-of a command typed in the composer. A chat with no messages (empty, its
-composer in the middle of the pane, or its history still on the way) SHALL keep
-the strips in the composer's block, since it has no transcript to hold them.
+The questions a chat asks SHALL be drawn at the end of the transcript, inside its
+scroll, after the last message and on the composer's column. The rest of its
+work (the goal, the live work, the checkpoints, the files it touched) stood there
+too until 28/12: it is in the work panel now (CHAT-WORK-01). The block docked over
+the composer SHALL keep only what belongs to the send and the one row that says
+how the chat stands (CHAT-WORK-02). A chat with no messages has no transcript to
+hold the questions: there they are in the composer's block.
 
-A reader at the bottom of the chat SHALL stay at the bottom when a strip
-appears, grows or shrinks; a reader further up SHALL see nothing on screen move
-when the strips change below. (chat-strips-in-transcript, 08/10: «il goal e
-tutte le cose sopra l'input in realtà dovrebbero restare a fondo chat».)
+A reader, at the bottom or further up, SHALL see no text move when work starts,
+grows or ends.
 
-#### Scenario: the strips sit after the last message
+#### Scenario: work comes and goes under a reader
 - **GIVEN** a chat with messages, read at its bottom
 - **WHEN** one of its commands starts and then its goal is set
-- **THEN** the command's row and the goal bar are in the transcript after the last message, above the composer's block and within its column
-- **AND** the composer's block holds neither
-- **AND** the view is still at the bottom after each of them appears
+- **THEN** the last words and the composer's block stay where they were
+- **AND** neither the transcript nor the composer's block holds the command's row or the goal: the panel does
 
 #### Scenario: a reader further up does not move
 - **GIVEN** a reader who scrolled up the same chat with the wheel
-- **WHEN** a row of the strip arrives and another leaves
+- **WHEN** a command's row arrives in the panel and another leaves
 - **THEN** the message they are reading stays where it was on screen
 
 ### Requirement: CHAT-TOOL-04 — Codice formattato nei body dei tool
@@ -1875,10 +1857,10 @@ A sub-agent spawned by a chat (a terminal session whose `parentSessionKey` is th
 - **THEN** the strip SHALL still show its row, marked ended
 - **AND** after a reload within the minute the ended row SHALL still be there, and 60 seconds after the end it SHALL be gone
 
-Below 768px a row SHALL be its name, on up to two lines, and for a sub-agent the time left (or how far over it is, or that it stands still) in the text's own colour; its last line, its context and the line of its estimate SHALL NOT be in the row. What the row drops SHALL be read in what it opens: the sub-agent's chat or terminal; under a command, its address, «Open», «Stop», what its end does and the log. From 768px up the row does not change.
+Below 768px a row in the chat's column (not in the work sheet, where what an agent does stays under its name: CHAT-WORK-01) SHALL be its name, on up to two lines, and for a sub-agent the time left (or how far over it is, or that it stands still) in the text's own colour; its last line, its context and the line of its estimate SHALL NOT be in the row. What the row drops SHALL be read in what it opens: the sub-agent's chat or terminal; under a command, its address, «Open», «Stop», what its end does and the log. From 768px up the row does not change.
 
 #### Scenario: On the phone the name has the row
-- **GIVEN** a 375px screen and a chat whose strip lists a sub-agent and a command with long names
+- **GIVEN** a 375px screen and a chat whose column lists a sub-agent and a command with long names
 - **THEN** each name SHALL take up to two lines and most of the row, with no last line and no context beside it
 - **AND** «Stop» SHALL be under the command's row once it is opened
 
@@ -1974,12 +1956,9 @@ there while lines arrive, until they come back to the end. A wheel over a log
 that scrolls stays in the log: the transcript does not move and keeps its
 follow. A second click on the row SHALL close it, and at most one row SHALL be
 open at a time. The transcript SHALL NOT go to the card that started the
-command, which stays as it was. A reader at the bottom stays there: the
-transcript moves up by the log's room, the row with it (the end comes up no
-further than the row's top); a reader further up keeps the row where it is
-(CHAT-FOLD-01). Closed, the view SHALL be back where it was: a reader at the
-bottom at the same bottom, one further up at the same row within 1 px, and no
-empty room left below the strip. A command that ends with its log open SHALL
+command, which stays as it was. The row stays under the pointer, open and shut,
+and neither the panel nor the chat scrolls. Closed, no empty room SHALL be left
+below the strip. A command that ends with its log open SHALL
 keep its row, in its place and without Open and Stop, until the log is closed;
 its own Stop closes the log, and the row leaves as before. The card of a
 `run_command` / `run_script` in the transcript keeps the same live log under
@@ -1998,7 +1977,7 @@ resta scrollata».) A sub-agent's row keeps opening its chat or its terminal.
 #### Scenario: the row opens its live log under itself
 - **GIVEN** a turn that started a ticking command with `run_command` and then pushed its card out of sight, the reader at the bottom
 - **WHEN** the person clicks the command's row in the strip
-- **THEN** the row is open with its live log under it, moving, in sight above the composer; the reader is still at the bottom, and the transcript and the row moved by the log's room only
+- **THEN** the row is open with its live log under it, moving and in sight; the row, the panel and the transcript stay where they were
 - **AND** the log is indented under the row, has no background of its own and sits on the open row's surface
 - **AND** the card that started the command is still closed and out of sight
 
@@ -6107,12 +6086,8 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
   rosso «il processo è finito con N compiti in volo».
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
-- La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
-  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
-  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
-  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
-  glifo). Con un turno aperto non c'è.
+- La riga della sidebar SHALL dirlo nel nome e nel suggerimento del suo segno di lavoro («Al lavoro · 1 sottoagente al
+  lavoro»): una riga senza niente da chiedere e senza novità ha una riga di testo sola (LAYOUT-47).
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
@@ -6367,7 +6342,8 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
 dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo
@@ -6824,7 +6800,7 @@ il comando va negli appunti e un avviso lo dice. Nessun byte di controllo
 diverso da tab e a capo SHALL arrivare alla shell: un `\r` diventa a capo, gli
 altri (C0, DEL) si tolgono, perché un `ESC[201~` chiuderebbe il bracketed paste
 e farebbe girare le righe dopo. È l'uscita per ciò che
-l'esecuzione in linea non può fare: `sudo`, login, prompt, modificare il
+l'esecuzione in linea non può fare: un `sudo` senza il canale di CHAT-RUN-06, login, prompt, modificare il
 comando prima di lanciarlo.
 
 #### Scenario: sudo va nel terminale

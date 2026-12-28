@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -76,7 +77,7 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
 
     // Hard reload — picker should still show the persisted model on next
@@ -85,7 +86,7 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
     const picker2 = page.getByTestId("session-profile-pill");
-    await picker2.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker2).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
   });
 
@@ -109,8 +110,8 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
 
     const pickerA = pageA.getByTestId("session-profile-pill");
     const pickerB = pageB.getByTestId("session-profile-pill");
-    await pickerA.waitFor({ state: "visible", timeout: 10_000 });
-    await pickerB.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(pageA).waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(pageB).waitFor({ state: "visible", timeout: 10_000 });
     await expect(pickerA).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
     await expect(pickerB).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
 

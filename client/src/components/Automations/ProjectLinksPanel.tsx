@@ -5,7 +5,7 @@
  * many, and a toast takes it back.
  */
 import { useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, FolderInput, MessagesSquare, X } from 'lucide-react';
+import { CalendarClock, FolderInput, MessagesSquare, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { linksToConfirm, pickOf, projectLinksApi, splitSubjects, subjectKey, type Picks, type ProjectLinkRef, type ProjectLinkSubject, type ProjectLinksView } from '../../lib/projectLinks';
@@ -15,6 +15,7 @@ import { Button, IconButton } from '../../ui/primitives/Button';
 import { Checkbox } from '../../ui/primitives/Field';
 import { BOX, type Tr } from './automationsUi';
 import type { ProjectLinksData } from './useProjectLinks';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const UNDO_MS = 10_000;
 
@@ -99,7 +100,8 @@ export function ProjectLinksPanel({ links, query, inGroup = false, onLinked }: {
           {proposed.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-proposed">{proposed.map(row)}</ul>}
           {proposed.length > 0 && rest.length > 0 && (
             <div className="border-b border-app-border-subtle px-1 py-1">
-              <Button variant="ghost" size="compact" icon={restOpen ? ChevronDown : ChevronRight} expanded={restOpen} testId="pl-rest-toggle" className="h-auto! min-h-7 w-full justify-start whitespace-normal! py-1 text-left coarse:min-h-11" onClick={() => setRestOpen((v) => !v)}>
+              <Button variant="ghost" size="compact" expanded={restOpen} testId="pl-rest-toggle" className="h-auto! min-h-7 w-full justify-start whitespace-normal! py-1 text-left coarse:min-h-11" onClick={() => setRestOpen((v) => !v)}>
+                <FoldArrow open={restOpen} />
                 {tr('pl.rest', { what: countWords(rest, tr) })}
               </Button>
             </div>

@@ -5,7 +5,8 @@ import { Spinner } from '../Shared/Spinner';
 import { type BoardTask, NOT_MEASURED_EXIT, type CheckRun } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { CheckStepList } from './CheckStepList';
-import { ChevronRight, X, Check, ChevronDown, CircleHelp } from 'lucide-react';
+import { X, Check, CircleHelp } from 'lucide-react';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Outcome of the pre-review checks, next to the decision buttons.
@@ -109,7 +110,7 @@ export function ChecksSection({ task }: { task: BoardTask }) {
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left hover:bg-black/5 dark:hover:bg-white/5"
       >
-        {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
+        <FoldArrow open={open} />
         <span className="min-w-0 flex-1 truncate">
           {headline}{at}{failed ? `: ${failedLabel} (${short(failed)})` : ''}
         </span>

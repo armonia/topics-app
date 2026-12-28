@@ -157,6 +157,8 @@ export const STATIC_RAILS_CHECK: ReviewCheck = {
     "bun run check:emdash",
     // A backup copy (`x.md-e`, .orig, .rej, .bak) added by the branch.
     "bun run check:backup-residue",
+    // A file still carrying the markers of an unresolved merge.
+    "bun run check:conflict-markers",
     "bun run check:migrations",
     "bun run check:identifier-language",
     "bun run check:comment-language",

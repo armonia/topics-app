@@ -114,7 +114,8 @@ test.describe.serial("Kanban in inglese", () => {
     const field = page.getByTestId("filter-token-input");
     await expect(field).toBeVisible({ timeout: 10000 });
     await expect(field).toHaveAttribute("aria-label", "Search the tasks");
-    await expect(field).toHaveAttribute("placeholder", "search, priority, @agent, label…");
+    // Two hints, the short one where the row is full (KANBAN-SEARCH-ROOM-01): both in English.
+    await expect(field).toHaveAttribute("placeholder", /^(search, priority, @agent, label…|search…)$/);
 
     // The catalogue opens ON CLICK, with nothing typed: the CAPTIONS are
     // translated, the label names are not (they are data - the server compares

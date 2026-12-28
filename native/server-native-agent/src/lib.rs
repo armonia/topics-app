@@ -25,6 +25,8 @@ pub mod host;
 // They name each other from the crate root.
 #[path = "../../turn-host/src/command_text.rs"]
 mod command_text;
+#[path = "../../turn-host/src/chat_procs.rs"]
+pub mod chat_procs;
 #[path = "../../turn-host/src/find_guard.rs"]
 #[allow(dead_code)]
 mod find_guard;

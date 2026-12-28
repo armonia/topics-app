@@ -8,6 +8,7 @@
  *
  * @covers CCLI-04
  */
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { events, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
@@ -605,6 +606,22 @@ describe("turn host pool protocol, compaction", () => {
     expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 3_000), calibrated: true });
     expect(names).toContain("done");
   }, 40_000);
+
+  test("a cut in the host quotes the person's words the spec carries, as the server's would", async () => {
+    // Prose only: lightening frees nothing, so the oldest turns are cut.
+    const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
+    for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
+    const cap = 4_000;
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
+    const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
+    expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");
+
+    const ev = await run({ sessionKey: "topic:compact01", history, personWords, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
+    const req = fake.requests.filter((r) => r.scen === "compact-cap").at(-1)!;
+    expect(unmarked(req.messages)).toEqual(unmarked(want.messages));
+    expect(ev.at(-1)!.e).toBe("end");
+  });
 
   test("images weigh what the API charges for them: they fill the ceiling, old ones become their placeholder, and the text ratio leaves them out", async () => {
     // A PNG header of 2000x1500: its size is all the estimate reads. The unmeasurable one weighs the flat guess.
@@ -1768,7 +1785,7 @@ describe("turn host pool protocol, bash", () => {
     // 700 ms of deadline, ~1200 ms of work: only a frozen clock lets it finish.
     h.send(`t1\t${JSON.stringify({ t: "freeze", pid })}`);
     await new Promise((r) => setTimeout(r, 900));
-    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900 })}`);
+    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900, why: freezeWhy("cpu") })}`);
     const ev = await finishTurn(h);
     // The row is told while it lasts, under what was already printed, and told when it is over (CHAT-TOOL-16).
     const tails = ev.filter((e) => e.e === "tool_update").map((e) => splitHeldLine(String(e.r)));
@@ -1779,6 +1796,8 @@ describe("turn host pool protocol, bash", () => {
     const r = resultsOf(ev)[0]!;
     expect(r.err).toBeUndefined();
     expect(String(r.r)).toContain("finished");
+    // The host says the cause the server gave it, not one of its own.
+    expect(String(r.r)).toContain(`Topics lo ha congelato ${freezeWhy("cpu")}, poi e' ripreso]`);
   }, 40_000);
 
   test("in ask mode bash is denied with the reason and nothing runs, while a read still does", async () => {

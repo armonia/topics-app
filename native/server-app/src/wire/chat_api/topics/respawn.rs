@@ -9,6 +9,7 @@ use topics_server_core::js::now_ms;
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::Author;
 use topics_server_providers::api::ConfigRefresh;
+use topics_server_providers::Provider;
 use topics_server_shared::ports::{NoticeContext, SystemClock};
 use topics_server_shared::server::background_notice::{owed_changes_of, BackgroundNotices, NoticeTarget};
 
@@ -56,6 +57,19 @@ pub(crate) fn post_closed_work(app: &Arc<App>, session_key: &str, topic_id: &str
     }
 }
 
+/// Says in the chat which changes its running CLI has not taken yet
+/// (`observeConfigOwed`). Inside a runtime, off its async threads.
+pub(crate) fn post_owed_changes(app: &Arc<App>, session_key: &str, topic_id: &str, changes: &[String]) {
+    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let target = NoticeTarget { session_key: session_key.to_string(), topic_id: topic_id.to_string() };
+    if let Err(error) = notices.notice_owed_changes(&target, Some("deferred-background"), changes) {
+        eprintln!("[topics] {session_key}: the owed changes are not said: {error}");
+    }
+    if notices.next_deadline().is_some() {
+        tokio::runtime::Handle::current().spawn(write_when_due(notices));
+    }
+}
+
 /// Blocking. Never fails the request: the change is saved either way, and the
 /// next natural respawn applies it.
 pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &Value, model_before: &Value, effort_changed: bool) {
@@ -80,6 +94,23 @@ pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &
     if notices.next_deadline().is_some() {
         tokio::runtime::Handle::current().spawn(write_when_due(notices));
     }
+}
+
+/// `refreshAndSay` for one change asked with a slash command: `pending` when it
+/// waits for background work to end, with the line that says so in the chat. Blocking.
+pub(crate) fn refresh_and_say_change(app: &Arc<App>, topic: &Value, provider: &dyn Provider, what: &str) -> Option<&'static str> {
+    let text = |name: &str| topic[name].as_str().unwrap_or_default().to_string();
+    let target = NoticeTarget { session_key: text("sessionKey"), topic_id: text("id") };
+    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let refresh = |key: &str, changes: &[String]| {
+        Ok(provider.refresh_session_config(key, changes).and_then(|r| (r == ConfigRefresh::DeferredBackground).then(|| "deferred-background".to_string())))
+    };
+    let said = notices.refresh_and_say(refresh, &target, &[(what.to_string(), true)]);
+    // A notice waits for the open turn to close before it is written.
+    if notices.next_deadline().is_some() {
+        tokio::runtime::Handle::current().spawn(write_when_due(notices));
+    }
+    said.map_err(|error| eprintln!("[topics] refreshSessionConfig failed for {}: {error}", target.session_key)).ok().and_then(|p| p.pending)
 }
 
 /// The timers of the notices: nobody else runs them.

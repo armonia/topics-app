@@ -114,6 +114,21 @@ for (const tabs of ["side", "top"] as const) {
       }
     });
 
+    if (tabs === "side") test("a new tab and the usage page hold no «+» either", async ({ page }, info) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goToApp(page);
+      const none = async (step: string) => {
+        await page.screenshot({ path: info.outputPath(`${step}-1440.png`), animations: "disabled" });
+        await expect(visible(page, BAR_PLUS)).toHaveCount(0);
+      };
+      await page.keyboard.press("Meta+n");
+      await expect(page.locator('[data-testid="browser-new-tab"]:visible')).toBeVisible({ timeout: 20_000 });
+      await none("new-tab");
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "dashboard" } })));
+      await expect(page.locator(TITLE).filter({ hasText: "Consumi" })).toBeVisible({ timeout: 20_000 });
+      await none("usage");
+    });
+
     test("on a phone the title holds none", async ({ page, request }, info) => {
       const chat = await createTopic(request, `no-plus-phone-${tabs}-${Date.now()}`);
       try {

@@ -15,6 +15,9 @@ import { describe, expect, test } from 'bun:test';
 import { buildToolDisplayLabel, resolveToolDetail, subAgentBodyDescription } from './toolDetail';
 import { deriveToolDetail } from '../../../../shared/tool-detail';
 import type { ToolCall } from '../../types';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 describe('deriveToolDetail — background / harness tools', () => {
   test('background Bash carries the background flag + label', () => {
@@ -334,12 +337,11 @@ describe('shell label: the model-written description beats the command', () => {
     detail: detail as ToolCall['detail'],
   });
 
-  test('a server detail with a description: the command leads, the description is secondary', () => {
+  test('a server detail with a description: the command is what stands beside the sentence', () => {
     const label = buildToolDisplayLabel(resolveToolDetail(
       bash({ type: 'shell', command: 'cd /x && bun test a.ts', description: 'Run unit tests' }),
     ));
     expect(label.summary).toBe('bun test a.ts');
-    expect(label.secondary).toBe('Run unit tests');
   });
 
   test('without a description the header is the command, as before, with no tooltip', () => {

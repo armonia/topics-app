@@ -18,6 +18,7 @@ import type { CheckRun, ReviewCheck } from "../../shared/board";
 import type { IntegrationMeasure } from "./integration-queue";
 import { INTEGRATION_BRANCH_PREFIX } from "./own-commits";
 import { ensureScratchDir } from "./worktree-scratch";
+import { addDetachedWorktree } from "./worktree-add";
 
 export interface GitResult { code: number; out: string; err: string }
 
@@ -76,10 +77,13 @@ export async function measureIntegration(
   await deps.git(repoPath, ["worktree", "prune"]);
 
   const dir = mkdtempSync(join(deps.scratchRoot ?? ensureScratchDir("integrazione"), "topics-integrazione-"));
-  const added = await deps.git(repoPath, ["worktree", "add", "--detach", "--quiet", dir, base]);
+  const added = await addDetachedWorktree(async (cwd, args) => {
+    const r = await deps.git(cwd, args);
+    return { code: r.code, stdout: r.out, stderr: r.err };
+  }, repoPath, dir, base);
   if (added.code !== 0) {
     rmSync(dir, { recursive: true, force: true });
-    return unmeasured(`il checkout di integrazione non si crea: ${added.err.trim().slice(0, 200)}`);
+    return unmeasured(`il checkout di integrazione non si crea: ${added.stderr.trim().slice(0, 200)}`);
   }
   let branch = "";
   try {

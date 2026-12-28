@@ -7,7 +7,7 @@
 //!   `Subagents`, `PermissionBridge`, `Fleet`.
 //! - `Access` (native agent), `Plugs` and `SnapshotManager` (providers), and,
 //!   when somebody puts them there, `ProviderHolds`, `AskUserBridge`,
-//!   `HumanHoldEvents` (`server-shared`) and [`EngineObserverSink`] (the chat).
+//!   `HumanHoldEvents` (`server-shared`).
 //!
 //! Routes this area leaves to others: `/api/transcripts/import` (`server-mcp`),
 //! `/api/topics/adopt-claude` and `/resumable-sessions` (`server-chat-api`),
@@ -15,6 +15,7 @@
 
 mod guard;
 mod import;
+mod observers;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -81,12 +82,10 @@ use topics_server_chat::external::{chat_fork_store, chat_tools};
 use topics_server_chat::ports::PromptHost;
 use topics_server_claude_code::api::{ClaudeCode, ProviderConfig as EngineConfig, Task};
 use topics_server_claude_code::engine::{BridgeCursor, ClaudeCodeProvider, EngineOptions};
-use topics_server_claude_code::ports::engine::{BinaryProbe, Deadlines, EngineDeps, EngineHost, EngineObservers, WokenAnswer};
+use topics_server_claude_code::ports::engine::{BinaryProbe, Deadlines, EngineDeps, EngineHost};
 use topics_server_claude_code::ports::provider::{AgentEnv, ClaudeHooks, Credentials, ProviderHold};
 use topics_server_claude_code::ports::turn::{Dispatch, ForkFrom, HumanHold, InheritedMcp, InputHost, McpExclusion, McpHost, StopReasons, Transcripts as TurnTranscripts, TurnDeadline};
 use topics_server_claude_code::provider::events;
-use topics_server_claude_code::turn::persistent_process::{ClosedWhy, OwedChange};
-use topics_server_claude_code::turn::woken::WakeTicket;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_fleet::processes::executable::probe_binary_path;
 use topics_server_mcp::gateway::gateway_server_spec;
@@ -730,12 +729,6 @@ impl PromptShaping for Shaping {
 
 // ---------------------------------------------------------------- claude-code engine
 
-/// Who hears what the engine says on its own (`ClaudeCodeProvider.observe*`).
-/// Put in the registry by the owner of the chat turns; without it a turn the CLI
-/// opens by itself is declined.
-#[allow(dead_code)]
-pub(crate) struct EngineObserverSink(pub Arc<dyn EngineObservers>);
-
 /// The engine built last, for the neighbours that ask about live sessions.
 #[derive(Default)]
 pub(crate) struct ClaudeCodeEngine(Mutex<Option<ClaudeCodeProvider>>);
@@ -752,70 +745,6 @@ fn service<T: std::any::Any + Send + Sync>(app: &Weak<App>, what: &'static str) 
         not_wired(what);
     }
     found
-}
-
-struct Observers {
-    app: Weak<App>,
-    runtime: Handle,
-}
-
-impl Observers {
-    fn neighbour(&self) -> Option<Arc<EngineObserverSink>> {
-        service::<EngineObserverSink>(&self.app, "the engine observers of the chat (woken turns, turn ledger, background notices)")
-    }
-}
-
-impl EngineObservers for Observers {
-    fn woken_turn(&self, session_key: &str, events: Vec<Value>, ticket: WakeTicket) -> Result<WokenAnswer, Error> {
-        match self.neighbour() {
-            Some(n) => n.0.woken_turn(session_key, events, ticket),
-            None => Ok(WokenAnswer::Declined),
-        }
-    }
-    fn turn_released(&self, session_key: &str) {
-        // The import cursor jumps past what the turn wrote. Off the engine's lock.
-        if let Some(wired) = self.app.upgrade().and_then(|app| app.services.find::<Wired>()) {
-            let (tracker, key) = (wired.tracker.clone(), session_key.to_owned());
-            self.runtime.spawn_blocking(move || tracker.sync_import_offset_to_end(&key));
-        }
-        if let Some(n) = self.neighbour() {
-            n.0.turn_released(session_key);
-        }
-    }
-    fn cli_turn(&self, session_key: &str, open: bool) {
-        if let Some(n) = self.neighbour() {
-            n.0.cli_turn(session_key, open);
-        }
-    }
-    fn background_closed(&self, session_key: &str, tasks: &[String], why: ClosedWhy, cron: bool) {
-        if let Some(n) = self.neighbour() {
-            n.0.background_closed(session_key, tasks, why, cron);
-        }
-    }
-    fn process_ended(&self, session_key: &str, cause: &'static str, by_person: bool) {
-        if let Some(n) = self.neighbour() {
-            n.0.process_ended(session_key, cause, by_person);
-        }
-    }
-    fn background_changed(&self, session_key: &str) {
-        // Every window refetches the chat's background now.
-        if let Some(app) = self.app.upgrade() {
-            let key = session_key.to_owned();
-            self.runtime.spawn_blocking(move || {
-                if let Some(topic_id) = TrackerHost(app.ctx.clone(), Weak::new()).id("SELECT id FROM topics WHERE session_key = ?", &key) {
-                    app.ctx.events.publish(json!({ "type": "background:changed", "topicId": topic_id, "sessionKey": key }));
-                }
-            });
-        }
-        if let Some(n) = self.neighbour() {
-            n.0.background_changed(session_key);
-        }
-    }
-    fn config_owed(&self, session_key: &str, changes: &[OwedChange]) {
-        if let Some(n) = self.neighbour() {
-            n.0.config_owed(session_key, changes);
-        }
-    }
 }
 
 /// `armTurnDeadline`: a cap on silence, suspended while a person is asked.
@@ -1305,7 +1234,7 @@ fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provid
         cursor: Arc::new(BridgeCursor),
         deadlines: Arc::new(Timers(runtime.clone())),
         host: around.clone(),
-        observers: Arc::new(Observers { app: weak, runtime: runtime.clone() }),
+        observers: Arc::new(observers::Observers { app: weak, runtime: runtime.clone() }),
         input: around.clone(),
         transcripts: around.clone(),
         mcp: around.clone(),

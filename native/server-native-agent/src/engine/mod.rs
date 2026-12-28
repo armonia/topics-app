@@ -20,6 +20,7 @@ pub mod user_words;
 pub mod wire;
 
 pub use agent_loop::{run_agent_turn, AgentTurnOptions, TurnOutcome};
+pub use user_words::{person_words_of_rows, PersonWord};
 pub use compaction::{compact_to_budget, estimate_tokens, DROPPED};
 
 /// What the loop works with: the host's functions, the other parts of the

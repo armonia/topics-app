@@ -90,6 +90,7 @@ ports! {
     /// `JSON.stringify(svc.list(input).map(toProjectListTask))`, as a string.
     fn svc_project_list_json(input);
     fn svc_count_done(input);
+    fn svc_chain_check();
     fn svc_create(input);
     fn svc_update(input);
     fn svc_add_comment(input);
@@ -190,6 +191,8 @@ ports! {
     /// `prepare_preview` of a fan-out pick are started by the port, which returns at once.
     fn stop_card_processes(card_id);
     fn stop_topic_processes(topic_id);
+    /// `stopChatProcesses`: what a chat's commands left running. Started, not awaited.
+    fn stop_session_processes(session_key);
     fn teardown_task_browser_state(task_id);
     fn teardown_preview(task_id);
     /// `opts.stepTimeoutMs`, `null` for the default.
@@ -280,6 +283,7 @@ ports! {
     fn is_task_label(label);
     fn normalize_labels(labels);
     fn find_duplicate_groups(tasks);
+    fn board_autonomy(project_id);
     fn attempt_stat(attempt);
     fn attempt_has_work(attempt);
     fn has_code_to_land(task);
@@ -394,6 +398,12 @@ ports! {
     fn mail_waits_get(wait_id);
     fn mail_waits_cancel(wait_id);
     fn pr_waits_create(input);
+    /// `{wait, happened}` of `LocalWaits.create`.
+    fn local_waits_create(input);
+    fn local_waits_get(wait_id);
+    fn local_waits_cancel(wait_id);
+    /// The open waits as the screens read them; `null` for every chat.
+    fn local_waits_open(session_key);
     fn new_project_parent_dir(known_dirs, workspace_dir);
     fn scaffold_new_project(name, workspace_dir, known_dirs);
     /// `{projects, labelOnly}` of `listPickerProjects(loadRegisteredProjects(db), dirs)`.

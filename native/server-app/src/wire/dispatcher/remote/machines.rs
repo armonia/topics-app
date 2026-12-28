@@ -183,7 +183,7 @@ pub(in crate::wire::dispatcher) fn local_capabilities(app: &App) -> Option<Value
     let probed = TOOLS.get_or_init(|| {
         let path = std::env::var_os("PATH");
         let which = |name: &str| capabilities::on_path(name, path.as_deref());
-        capabilities::local_capabilities(platform(), &which, &[], std::env::var("TOPICS_DECLARED_TOOLS").ok().as_deref())
+        capabilities::local_capabilities(platform(), &which, &[], std::env::var("TOPICS_DECLARED_TOOLS").ok().as_deref(), topics_server_core::playwright::has_playwright_browsers())
     });
     let kept = KEPT.get_or_init(Arc::default).clone();
     let mut now = lock(&kept);

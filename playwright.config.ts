@@ -714,6 +714,10 @@ export default defineConfig({
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
+        // An iPad is Safari: the edges a finger drags, and a chat with its strips.
+        "**/tablet-edges.spec.ts",
+        "**/tablet-chat.spec.ts",
+        "**/tablet-bar.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
         // Thirty commands at the bottom of a chat: every body that opens and closes by itself moved it (CHAT-SCROLL-02).
         "**/chat-scroll-steady.spec.ts",
@@ -726,6 +730,8 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // The bell panel: the desktop shell draws it with WebKit.
         "**/bell-panel.spec.ts",
+        // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
+        "**/sidebar-row-anatomy.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.
@@ -855,6 +861,9 @@ export default defineConfig({
         "**/chat-rows-strip.spec.ts",
         "**/prompt-history.spec.ts",
         "**/goal-send-and-rate.spec.ts",
+        // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
+        "**/chat-work-layout.spec.ts",
+        "**/composer-one-row.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the
