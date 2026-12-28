@@ -37,7 +37,7 @@ export function cases(target: Target, _repo: string): Case[] {
   const own = () => `/api/sessions/${encodeURIComponent(kept.session!)}/local-waits`;
   const listed = () => `/api/local-waits?session_key=${encodeURIComponent(kept.session!)}`;
   const thread = () => `/api/topics/${kept.topic}/messages`;
-  const post = (name: string, body: () => unknown, more: Partial<Case> = {}) => later({ name, method: "POST", path: own, body, match: "value", ...more });
+  const post = (name: string, body: () => unknown, more: Partial<Omit<Case, "path" | "body">> = {}) => later({ name, method: "POST", path: own, body, match: "value", ...more });
   const shell = { origin: "tauri://localhost", "access-control-request-method": "PUT" };
 
   return [
