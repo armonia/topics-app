@@ -62,8 +62,8 @@ test.describe("git: cartella non tracciata dal repo che la contiene", () => {
     // `BranchList` dentro il popover del ramo. Qui resta il punto vero — dal
     // pannello di una cartella non tracciata non si presta NIENTE del repo che
     // la ospita — e lo dice l'assenza del selettore di ramo qui sotto.
-    await expect(git.locator("button").filter({ hasText: /^Remotes/ })).toHaveCount(0);
-    await expect(git.locator("button").filter({ hasText: /^(Staged|Changes)/ })).toHaveCount(0);
+    await expect(git.locator("button").filter({ hasText: /^Remote/ })).toHaveCount(0);
+    await expect(git.locator("button").filter({ hasText: /^(In stage|Modifiche)/ })).toHaveCount(0);
 
     // Il ramo del repo ospite si legge ma non si apre: un checkout da qui
     // cambierebbe il repo di sopra sotto ai piedi dell'utente.

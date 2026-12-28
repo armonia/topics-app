@@ -142,7 +142,7 @@ const CODE_IT: Dict = {
   'git.changes.conflicts': 'Conflitti ({n})',
   'git.changes.staged': 'In stage ({n})',
   'git.changes.changes': 'Modifiche ({n})',
-  'scripts.exit': 'uscita {code}',
+  'scripts.exit': 'exit {code}',
   'git.changes.diffFailed': 'Diff non caricato: {error}',
   'git.hunks.unstaged': 'fuori dall’indice',
   'git.hunks.staged': 'nell’indice',

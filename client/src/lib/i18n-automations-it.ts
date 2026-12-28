@@ -53,7 +53,7 @@ const AUTOMATIONS_IT: Dict = {
   'auto.what.disable': 'Non spenta',
   'auto.what.remove': 'Non eliminata',
   'auto.last.none': 'mai',
-  'auto.last.exit': '{time} · uscita {n}',
+  'auto.last.exit': '{time} · exit {n}',
   'auto.last.error': '{time} · errore',
   'auto.last.skipped': '{time} · saltato',
   'auto.facts.when': 'Quando',

@@ -38,7 +38,7 @@ const SURFACE_IT: Dict = {
   'chat.message.queued': 'In coda',
   'chat.drop.files': 'Trascina qui i file',
   'chat.tool.error': 'Errore',
-  'chat.tool.exit': 'uscita {code}',
+  'chat.tool.exit': 'exit {code}',
   'chat.tool.before': 'Prima',
   'chat.tool.after': 'Dopo',
   'chat.tool.chars': '{n} caratteri',
