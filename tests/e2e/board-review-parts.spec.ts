@@ -49,14 +49,24 @@ const yours = (page: Page) => column(page).getByTestId("review-yours");
 const moving = (page: Page) => column(page).getByTestId("review-moving");
 const cardIn = (page: Page, part: (p: Page) => ReturnType<Page["locator"]>, key: string) => part(page).locator(`[data-task-card="${scene.ids[key]}"]`);
 
+/**
+ * Two ask and one has its checks running. The seeded «running» has no run behind it, and the server takes such a one back
+ * from time to time (`clearStaleChecksRuns`): it is said again until the column has read it.
+ */
+const twoAskOneRuns = (page: Page, request: APIRequestContext) => expect(async () => {
+  await checks(request, "export", "running");
+  await expect(yours(page).getByTestId("review-yours-count")).toHaveText("2", { timeout: 2_500 });
+  await expect(cardIn(page, moving, "export").getByTestId("review-at")).toHaveText("Controlli in corso", { timeout: 2_500 });
+}).toPass({ timeout: 30_000 });
+
 for (const size of SIZES) {
-  test(`two parts at ${size.width}: the question once, the rest in short rows, nothing out of the column`, async ({ browser }) => {
+  test(`two parts at ${size.width}: the question once, the rest in short rows, nothing out of the column`, async ({ browser, request }) => {
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.touch, isMobile: size.touch, locale: "it-IT", reducedMotion: "reduce" });
     const page = await context.newPage();
     try {
       await openSceneBoard(page, "all");
       await column(page).scrollIntoViewIfNeeded();
-      await expect(yours(page).getByTestId("review-yours-count")).toHaveText("2");
+      await twoAskOneRuns(page, request);
       await expect(moving(page).getByTestId("review-moving-count")).toHaveText("1");
       const asks = cardIn(page, yours, "card");
       await expect(asks.getByTestId("review-ask")).toHaveText(QUESTION);
@@ -104,16 +114,15 @@ test("the badge, the bell and the first part say one number, and a card that sta
     await expect(page.getByTestId("board-count-review").first(), "the board's row in the sidebar").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
     await expect(page.getByTestId("inbox-count"), "the bell").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
   };
+  await twoAskOneRuns(page, request);
   await says(2);
-  await expect(cardIn(page, moving, "export")).toBeVisible();
   // The checks end and nobody else is coming: it is the person's, with no reload.
   await checks(request, "export", "pass");
   await expect(cardIn(page, yours, "export")).toBeVisible({ timeout: 15_000 });
   await expect(moving(page)).toHaveCount(0);
   await says(3);
   // They run again: it goes on by itself, and nobody counts it.
-  await checks(request, "export", "running");
-  await expect(cardIn(page, moving, "export").getByTestId("review-at")).toHaveText("Controlli in corso", { timeout: 15_000 });
+  await twoAskOneRuns(page, request);
   await says(2);
 });
 
