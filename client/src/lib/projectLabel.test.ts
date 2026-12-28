@@ -8,6 +8,7 @@ import { folderName, getProjectLabel, registeredNameOfBoard, setProjectNames } f
 import { buildHistoryRows } from './historyRows';
 import { buildSidebarItems } from './buildSidebarItems';
 import { projectNameFromId } from './boardProjectsStore';
+import { vociMisurate } from './featureUsage';
 
 const PATH = '/work/folder-a';
 const named = (name: string, path = PATH, projectId = 'folder-a-x1') => ({ projectId, name, path });
@@ -49,6 +50,15 @@ describe('getProjectLabel', () => {
     expect(projectNameFromId('folder-a-x1')).toBe('folder-a');
     setProjectNames([named('Shown Name')]);
     expect(projectNameFromId('folder-a-x1')).toBe('Shown Name');
+  });
+
+  test('the memory row of a project says the registered name', () => {
+    setProjectNames([named('Shown Name')]);
+    const rows = vociMisurate({
+      sessioni: [{ sessionId: 's1', name: 'shell', memoryMB: 100, processCount: 1, projectPath: PATH, projectSource: 'topic' }],
+      radici: [], browser: [], scriptsMB: 0, scriptsProcessCount: 0,
+    } as never);
+    expect(rows.find((r) => r.id === `fleet.project.${PATH}`)?.label).toBe('Shown Name');
   });
 
   test('the history rows and the sidebar row say the registered name', () => {
