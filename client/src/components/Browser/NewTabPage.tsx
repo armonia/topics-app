@@ -17,7 +17,7 @@
  */
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
+  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, FolderTree, Globe, History, MessageSquare, MessageSquarePlus, Play,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
@@ -37,6 +37,7 @@ import { launchNewTab, type NewTabSeat, type NewTabTarget } from '../../lib/newT
 import { ApiError, filesApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
+import { revealSidebarFolder } from '../../lib/sidebarFoldersStore';
 import { isDesktop } from '../../lib/shell';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
@@ -371,7 +372,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         };
       }
       case 'project':
-        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projectOpen.verb'), text: c.name, value: c.path, run: () => openProject(c.path) };
+        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projectOpen.verb'), text: c.name, detail: c.folder ? tr('folders.in', { folder: c.folder }) : undefined, value: c.path, run: () => openProject(c.path) };
+      case 'folder':
+        return { ...base, icon: <FolderTree size={ICON} />, verb: tr('folders.show'), text: c.name, detail: c.inside ? tr('folders.in', { folder: c.inside }) : undefined, value: c.id, run: () => goTo(() => { void revealSidebarFolder(c.id); }) };
       case 'projects':
         return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
       case 'create-project':

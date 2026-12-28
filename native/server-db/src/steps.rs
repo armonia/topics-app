@@ -40,9 +40,121 @@ pub(crate) fn run(file: &str, db: &Connection, env: &dyn Env) -> Result<()> {
                 ));
             }
         }
+        "20261228120000-sidebar-folders.sql" => {
+            let converted = convert_container_projects(db)?;
+            if converted > 0 {
+                env.log(&format!(
+                    "[DB] {converted} container project(s) turned into sidebar folders"
+                ));
+            }
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// The directory holds a README.md and nothing else (Finder's own file aside).
+fn holds_only_readme(path: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else { return false };
+        if entry.file_name() != ".DS_Store" {
+            names.push(entry.file_name());
+        }
+    }
+    names.len() == 1
+        && names[0] == "README.md"
+        && std::path::Path::new(path).join("README.md").is_file()
+}
+
+/// A pinned container would keep the row of an archived project alive.
+fn unpin_container(db: &Connection, path: &str) -> Result<()> {
+    let key = format!("project:{path}");
+    let mut statement = db.prepare("SELECT key, value FROM ui_state")?;
+    let records = statement
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut sequence: i64 = db.query_row(
+        "SELECT COALESCE(MAX(server_seq), 0) FROM ui_state",
+        [],
+        |r| r.get(0),
+    )?;
+    for (record, raw) in records {
+        let Some(mut parsed) =
+            raw.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        else {
+            continue;
+        };
+        let Some(pins) = parsed.get_mut("pinnedItems").and_then(|p| p.as_array_mut()) else {
+            continue;
+        };
+        let before = pins.len();
+        pins.retain(|pin| pin.as_str() != Some(key.as_str()));
+        if pins.len() == before {
+            continue;
+        }
+        sequence += 1;
+        db.execute(
+            "UPDATE ui_state SET value = ?, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
+            params![parsed.to_string(), sequence, record],
+        )?;
+    }
+    Ok(())
+}
+
+/// `convertContainerProjects` (`server/services/sidebar-folder-migration.ts`):
+/// a project whose directory holds only a README.md, with no chat and no card
+/// of its own and projects under it, becomes a sidebar folder. Nothing on disk
+/// is touched.
+fn convert_container_projects(db: &Connection) -> Result<usize> {
+    type Container = (String, String, String, Option<String>, Option<String>, String);
+    let mut statement = db.prepare("SELECT id, name, path, color, icon, updated_at FROM projects WHERE archived = 0 AND parent_id IS NULL ORDER BY name COLLATE NOCASE, id")?;
+    let candidates: Vec<Container> = statement
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut children_of = db.prepare(
+        "SELECT id, path FROM projects WHERE parent_id = ? ORDER BY name COLLATE NOCASE, id",
+    )?;
+    let mut converted = 0;
+    for (id, name, path, color, icon, updated_at) in candidates {
+        let children = children_of
+            .query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let trimmed = path.trim_end_matches(['/', '\\']);
+        if children.is_empty()
+            || db
+                .prepare("SELECT 1 FROM topics WHERE project_path IN (?, ?) LIMIT 1")?
+                .exists([path.as_str(), trimmed])?
+            || db
+                .prepare("SELECT 1 FROM tasks WHERE project_id = ? LIMIT 1")?
+                .exists([project_id_for_path(trimmed)])?
+            || !holds_only_readme(trimmed)
+        {
+            continue;
+        }
+        // The folder takes the project's id and date, as the Bun step does.
+        db.execute(
+            "INSERT INTO sidebar_folders (id, name, color, icon, parent_id, is_open, position, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, 1, ?, ?, ?)",
+            params![id, name, color, icon, converted as i64, updated_at, updated_at],
+        )?;
+        for (at, (child, child_path)) in children.iter().enumerate() {
+            db.execute(
+                "INSERT OR REPLACE INTO sidebar_folder_items (item_key, folder_id, position) VALUES (?, ?, ?)",
+                params![format!("project:{child_path}"), id, at as i64],
+            )?;
+            db.execute(
+                "UPDATE projects SET parent_id = NULL, merge_mode = 'separa' WHERE id = ?",
+                [child],
+            )?;
+        }
+        db.execute("UPDATE projects SET archived = 1 WHERE id = ?", [&id])?;
+        unpin_container(db, &path)?;
+        converted += 1;
+    }
+    Ok(converted)
 }
 
 /// `markProvisionalNames`: marks 'auto' the old chats whose name is certainly

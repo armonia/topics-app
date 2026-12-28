@@ -19,6 +19,7 @@ import { findProjectPane } from '../lib/projectPanes';
 import { getProjectLabel } from '../lib/projectLabel';
 import { basename } from '../lib/path-utils';
 import { useT } from './useT';
+import { useProjectNames } from '../lib/boardProjectsStore';
 
 interface NavTrailArgs {
   focusedPanelId: string | null;
@@ -59,7 +60,9 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
   }, []);
 
   const spaces = usePaneStore((s) => s.spaces);
+  const namesVersion = useProjectNames();
   const app = useMemo(() => {
+    void namesVersion; // labels below read the project names
     const open = new Set(openPanels);
     const isOpen = ({ paneId, inner }: Place): boolean => {
       if (!open.has(paneId)) return false;
@@ -102,6 +105,6 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
       return { type: pane.type, name: inProject(getPaneConfig(pane.type).label) };
     };
     return { isOpen, show, describe };
-  }, [openPanels, projectOpenPanes, spaces, topics, terminalSessions, focusPanel, tr]);
+  }, [openPanels, projectOpenPanes, spaces, topics, terminalSessions, focusPanel, tr, namesVersion]);
   useEffect(() => { provideNavApp(app); }, [app]);
 }

@@ -373,6 +373,11 @@ const projectDeletedSchema = z.looseObject({
   payload_version: z.optional(z.number()),
 });
 
+/** The sidebar's folders changed: no name, no path; a window reads its own view. */
+const sidebarFoldersUpdatedSchema = z.looseObject({
+  type: z.literal('sidebar-folders:updated'),
+});
+
 // ---- Error envelope --------------------------------------------------------
 
 const errorMessageSchema = z.looseObject({
@@ -1564,6 +1569,7 @@ const OUTBOUND_SCHEMAS = {
   'project:archived': projectArchivedSchema,
   'project:updated': projectUpdatedSchema,
   'project:deleted': projectDeletedSchema,
+  'sidebar-folders:updated': sidebarFoldersUpdatedSchema,
   // Provider
   'providers:snapshot': providersSnapshotSchema,
   // Errors
@@ -1747,6 +1753,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'presence:windows': 'global',
   'project:archived': 'project',
   'project:deleted': 'project',
+  'sidebar-folders:updated': 'global',
   'project:icon': 'project',
   'project:quota': 'project',
   'project:new': 'project',

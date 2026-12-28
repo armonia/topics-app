@@ -25,6 +25,7 @@ import { TopicColorDot } from '../Shared/TopicColorDot';
 import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
 import { ProjectTabLead } from './TabSlot';
 import { ProjectChoices } from './TitleTrail';
+import { useProjectNames } from '../../lib/boardProjectsStore';
 
 export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: TabSheetActions; leading?: ReactNode }) {
   const tr = useT();
@@ -72,6 +73,7 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
 
 /** The project before the name, as its icon alone: the row's width goes to the name. */
 export function PhoneProjectCrumb({ projectPath }: { projectPath: string }) {
+  useProjectNames();
   return (
     <span data-testid="cell-title-crumb" className="mr-1 flex flex-shrink-0 items-center">
       <BreadcrumbSegment
