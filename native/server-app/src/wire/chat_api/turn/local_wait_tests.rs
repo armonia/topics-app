@@ -64,3 +64,58 @@ async fn a_wait_bun_left_in_the_database_is_looked_at_from_boot() {
     assert!(!row(&app, "topic:b", &text).1.is_empty(), "the person signed it");
     let _ = std::fs::remove_file(path);
 }
+
+/// Twenty waits of one busy chat posted to it on every round, each one a 409 that
+/// cost the route its whole intake: 400 a minute, 70% of a core.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn twenty_waits_leave_a_busy_chat_alone_and_then_wake_it_once_each() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use topics_server_attention::api::LocalWaits;
+    const WAITS: usize = 20;
+    let app = server("local-wait-busy").await;
+    let posts = Arc::new(AtomicUsize::new(0));
+    crate::wire::chat_wakes::count_posts(&app, posts.clone());
+    let prompt = app.services.get::<topics_server_prompt::service::PromptService>();
+    let turn = |on: bool| {
+        let prompt = prompt.clone();
+        app.ctx.db.write(move |db| {
+            let thread = prompt.thread(db);
+            match on {
+                true => prompt.streams().start_stream(&thread, "topic:b", "row-in-flight", None, false, false),
+                false => drop(prompt.streams().end_stream(&thread, "topic:b", &Default::default())),
+            }
+            Ok(())
+        })
+    };
+    turn(true).await.expect("a turn in flight");
+    for n in 0..WAITS {
+        sql(&app, format!(
+            "INSERT INTO local_waits (id, session_key, kind, target, on_change, expires_at, state, wake_text, wake_state, created_at)
+             VALUES ('w-{n}', 'topic:b', 'file', '/x', 0, '2999-01-01T00:00:00.000Z', 'matched', 'wake number {n}.', 'pending', '2026-12-28T00:00:00.000Z')"
+        )).await;
+    }
+    let waits = app.services.get::<LocalWaits>();
+    let round = || async {
+        waits.sweep().await.expect("round");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    // Ten seconds, twenty times as many rounds as the server makes in them.
+    for _ in 0..100 {
+        round().await;
+    }
+    assert_eq!(posts.load(Ordering::SeqCst), 0, "a busy chat was posted to");
+
+    turn(false).await.expect("the turn ends");
+    let owed = || app.ctx.db.read_blocking(|db| db.query_row("SELECT COUNT(*) FROM local_waits WHERE wake_state = 'pending'", [], |r| r.get::<_, i64>(0))).expect("count");
+    for _ in 0..600 {
+        if owed() == 0 {
+            break;
+        }
+        round().await;
+    }
+    assert_eq!(owed(), 0, "wakes never delivered");
+    assert_eq!(posts.load(Ordering::SeqCst), WAITS, "a wake was posted more than once");
+    let rows = "SELECT COUNT(*), COUNT(DISTINCT content) FROM messages WHERE session_key = 'topic:b' AND role = 'user' AND content LIKE 'wake number %'";
+    let rows = app.ctx.db.read_blocking(|db| db.query_row(rows, [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))).expect("rows");
+    assert_eq!(rows, (WAITS as i64, WAITS as i64));
+}

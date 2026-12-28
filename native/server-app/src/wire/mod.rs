@@ -16,6 +16,7 @@ mod capacity;
 mod chat;
 mod chat_api;
 mod chat_around;
+pub(crate) mod chat_wakes;
 mod claude_code;
 mod context;
 mod db;
@@ -67,6 +68,7 @@ pub fn install(app: &Arc<App>) {
     chat_api::install(app);
     turn_ceiling::install(app);
     chat_around::install(app);
+    chat_wakes::install(app);
     claude_code::install(app);
     context::install(app);
     db::install(app);
