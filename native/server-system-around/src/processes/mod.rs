@@ -16,6 +16,7 @@ pub mod live_terminals;
 pub mod leftover_previews;
 pub mod live_work;
 pub mod offload_guard;
+pub mod orphan_thaw;
 pub mod probes;
 pub mod run_leftovers;
 pub mod browser_words;

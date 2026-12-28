@@ -3,6 +3,7 @@
 
 // ---- intake: POST /api/chat up to the provider call, steer, fallback -------
 
+use topics_server_shared::server::mention_facts::MentionWriter;
 use serde_json::Value;
 
 /// The part of a provider the intake reads.
@@ -60,6 +61,14 @@ pub trait IntakePort {
         serde_json::json!({})
     }
     fn request_identity(&self) -> Value;
+    /// The text with what its `@` mentions refer to, for this writer in this chat.
+    fn told_with_mentions(&self, text: &str, _writer: &MentionWriter, _topic: Option<&Value>) -> String {
+        topics_server_shared::shared::mention::with_mention_note(text)
+    }
+    /// Whoever writes is a guest of a shared chat: their device.
+    fn guest_device(&self) -> Option<String> {
+        None
+    }
     fn parse_sender(&self, raw: &Value) -> Option<Value>;
     fn sender_allowed(&self, identity: &Value) -> bool;
     fn author_for_sender(&self, sender: &Value) -> Result<Value, String>;
@@ -402,7 +411,12 @@ pub trait TopicsPorts: Send + Sync {
     fn reopen_topic_fully(&self, id: &str) -> Option<serde_json::Value>;
     /// Runs `rewrite` on every ui_state record in one immediate transaction,
     /// stores the changed ones with fresh `server_seq`, and returns them.
-    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;
+    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;
+    /// Every ui_state record, as `(key, value)`.
+    fn ui_state_rows(&self) -> Result<Vec<(String, String)>, String>;
+    /// Upserts one record with a fresh `server_seq`, which it returns.
+    fn ui_state_put(&self, key: &str, value: &str) -> Result<i64, String>;
+    fn ui_state_delete(&self, key: &str) -> Result<(), String>;
     fn purge_topic_browser_state(&self, topic_id: &str);
     fn load_unread(&self) -> serde_json::Value;
     fn update_unread_count(&self, topic_id: &str);
@@ -1408,6 +1422,14 @@ pub trait EditPorts: SessionStore {
     fn load_active_thread(&self, session_key: &str) -> Vec<Value>;
     /// `regenerationPromptBlock` (`regenerate-evidence.ts`).
     fn regeneration_prompt_block(&self, evidence: &Value) -> String;
+    /// As `IntakePort::told_with_mentions`, for the person who edits.
+    fn told_with_mentions(&self, text: &str, _topic: Option<&Value>) -> String {
+        topics_server_shared::shared::mention::with_mention_note(text)
+    }
+    /// The content of the files the thread cites: this pass has no tools to read them.
+    fn cited_files(&self, _thread: &[Value]) -> String {
+        String::new()
+    }
     /// `adaptEnvelope(assembleTopicContext(...))`: `{history, userContent}`.
     fn assemble_context(&self, session_key: &str, provider: &str, user_content: &Value, message_id: &str, thread: &[Value]) -> Value;
     fn complete(&self, provider: &str, session_key: &str, messages: &[Value]) -> Result<String, EditFailure>;
