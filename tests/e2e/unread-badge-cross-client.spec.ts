@@ -85,8 +85,8 @@ test.describe("Unread badge survives another client's focus", () => {
         await expect.poll(() => frames.rows().get(`topic:${b.id}`)?.lit ?? false, { timeout: 8000 }).toBe(true);
 
         const aRow = page.getByRole("treeitem", { name: new RegExp(a.name) }).first();
-        if (awake) await expect(aRow.locator("[data-notification-count]")).toHaveCount(0);
-        else await expect(aRow.locator("[data-notification-count]")).toBeVisible({ timeout: 8000 });
+        if (awake) await expect(aRow.locator('.state-sign[data-state="unread"]')).toHaveCount(0);
+        else await expect(aRow.locator('.state-sign[data-state="unread"]')).toBeVisible({ timeout: 8000 });
       } finally {
         await page.evaluate(() => (window as unknown as { __otherDeviceWs?: WebSocket }).__otherDeviceWs?.close())
           .catch(() => {});

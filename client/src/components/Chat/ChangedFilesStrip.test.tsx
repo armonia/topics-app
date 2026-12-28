@@ -14,10 +14,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { mount, type Harness, type HostNode } from '../../test/reactHarness';
+import { useTopicChanges } from '../../hooks/useTopicChanges';
+import type { Topic } from '../../types';
 import { ChangedFilesStrip } from './ChangedFilesStrip';
 import { diffFocusFor } from '../Board/constants';
 import type { TopicChanges } from '../../../../shared/topic-changes';
 import type { ChangeSet } from '../../../../shared/change-set';
+
+/** The strip fed as the chat feeds it: the list is read once, by the hook its row counts from. */
+function Strip({ topic, onWSMessage }: { topic: Pick<Topic, 'id' | 'projectPath' | 'worktreeId'>; onWSMessage: Parameters<typeof useTopicChanges>[1] }) {
+  return createElement(ChangedFilesStrip, { topic, changes: useTopicChanges(topic.id, onWSMessage) });
+}
 
 const g = globalThis as unknown as Record<string, unknown>;
 const saved = { window: g.window, fetch: g.fetch };
@@ -93,7 +100,7 @@ function click(node: HostNode | undefined): void {
 
 /** Mounts the strip, waits for its fetch to land, opens the panel and waits for the changeset. */
 async function openList(): Promise<Harness> {
-  const h = mount(createElement(ChangedFilesStrip, {
+  const h = mount(createElement(Strip, {
     topic: { id: 'topic-1', projectPath: '/project', worktreeId: null },
     onWSMessage: () => () => {},
   }));
@@ -106,7 +113,7 @@ async function openList(): Promise<Harness> {
 
 describe('the panel of the changed-files strip', () => {
   test('the changeset is asked for only once the panel opens', async () => {
-    const h = mount(createElement(ChangedFilesStrip, {
+    const h = mount(createElement(Strip, {
       topic: { id: 'topic-1', projectPath: '/project', worktreeId: null },
       onWSMessage: () => () => {},
     }));
@@ -175,7 +182,7 @@ describe('the panel of the changed-files strip', () => {
     test('a turn that rewrites a line with the same counts re-reads the open panel', async () => {
       rewrite('TWO', 1);
       let send: ((msg: { type: string; topicId?: string }) => void) | null = null;
-      const h = mount(createElement(ChangedFilesStrip, {
+      const h = mount(createElement(Strip, {
         topic: { id: 'topic-1', projectPath: '/project', worktreeId: null },
         onWSMessage: (fn) => { send = fn as typeof send; return () => {}; },
       }));

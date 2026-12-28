@@ -5,7 +5,6 @@ import type { UiCopy } from '../copy/types';
 import { Blank } from '../primitives/Blank';
 import { Chip, FieldChip } from '../primitives/Chip';
 import { FIELD_ICON, FIELD_TONE } from '../icons';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { CellModel, GridColumn, GridModel, GridRow, SortState } from './model';
 
@@ -29,7 +28,7 @@ function Cell({ cell, unread, badge, onOpen }: { cell: CellModel; unread?: boole
           aria-label={cell.field.name}
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           onKeyDown={(e) => e.stopPropagation()}
-          className={clsx('rounded underline-offset-2 transition-colors hover:underline', FOCUS_RING)}
+          className={clsx('rounded underline-offset-2 transition-colors hover:underline')}
         >
           <FieldChip field={cell.field} className="hover:bg-black/[0.09] dark:hover:bg-white/[0.16]" />
         </button>
@@ -59,7 +58,7 @@ function Box({ checked, label, onToggle, indeterminate }: { checked: boolean; la
       aria-label={label}
       onClick={(e) => { e.stopPropagation(); onToggle?.(); }}
       onKeyDown={(e) => e.stopPropagation()}
-      className={clsx(box, FOCUS_RING)}
+      className={clsx(box)}
     >
       {checked && <Check size={11} strokeWidth={3} aria-hidden="true" />}
       {!checked && indeterminate && <span aria-hidden="true" className="h-0.5 w-2 rounded bg-white" />}
@@ -118,7 +117,7 @@ export function TableGrid({ model, copy, sort, onSort, selectedIds, onToggleRow,
                     type="button"
                     onClick={() => onSort(c.id)}
                     data-tip={t.sortBy(c.label)}
-                    className={clsx('-ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', on && 'text-app-text', FOCUS_RING)}
+                    className={clsx('-ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', on && 'text-app-text')}
                   >
                     <span className="whitespace-nowrap leading-tight">{c.label}</span>
                     {on && (sort.dir === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
@@ -151,7 +150,7 @@ export function TableGrid({ model, copy, sort, onSort, selectedIds, onToggleRow,
                   className={clsx(
                     'col-span-full grid min-h-12 grid-cols-subgrid items-center border-b border-app-border last:border-b-0',
                     ticked ? 'bg-sky-500/[0.07]' : active ? 'bg-black/[0.03] dark:bg-white/[0.04]' : open && 'hover:bg-app-hover',
-                    open && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60',
+                    open && 'cursor-pointer',
                   )}
                 >
                   <span className="flex justify-center"><Box checked={ticked} label={t.selectRow} onToggle={onToggleRow ? () => onToggleRow(r.id) : undefined} /></span>
@@ -177,7 +176,6 @@ export function TableGrid({ model, copy, sort, onSort, selectedIds, onToggleRow,
                         className={clsx(
                           'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors',
                           active ? 'bg-black/[0.07] text-app-text dark:bg-white/[0.12]' : 'text-app-text-tertiary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
-                          FOCUS_RING,
                         )}
                       >
                         <PanelRight size={14} aria-hidden="true" />

@@ -51,7 +51,7 @@ async function openProjectBoard(page: Page) {
   if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") {
     await section.click();
   }
-  const row = projectRow(page, /topics-e2e-kanban-i18n/);
+  const row = projectRow(page, /e2e-kanban-i18n/);
   await expect(row).toBeVisible({ timeout: 10000 });
   await row.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
@@ -114,7 +114,8 @@ test.describe.serial("Kanban in inglese", () => {
     const field = page.getByTestId("filter-token-input");
     await expect(field).toBeVisible({ timeout: 10000 });
     await expect(field).toHaveAttribute("aria-label", "Search the tasks");
-    await expect(field).toHaveAttribute("placeholder", "search, priority, @agent, label…");
+    // Two hints, the short one where the row is full (KANBAN-SEARCH-ROOM-01): both in English.
+    await expect(field).toHaveAttribute("placeholder", /^(search, priority, @agent, label…|search…)$/);
 
     // The catalogue opens ON CLICK, with nothing typed: the CAPTIONS are
     // translated, the label names are not (they are data - the server compares

@@ -134,7 +134,7 @@ export function FlowListScreen({
             type="button"
             data-tip={t.openStuck}
             onClick={() => onOpenStuck(r.id)}
-            className="inline-flex h-5 items-center rounded bg-amber-500/15 px-1.5 text-mini font-medium text-amber-800 transition-colors hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-amber-300"
+            className="inline-flex h-5 items-center rounded bg-amber-500/15 px-1.5 text-mini font-medium text-amber-800 transition-colors hover:bg-amber-500/25 dark:text-amber-300"
           >
             {r.stuck.label}
           </button>

@@ -76,6 +76,10 @@ pub struct ToolSpec {
     pub description: String,
     /// A JSON schema object, passed to the API as written.
     pub input_schema: Value,
+    /// The API holds each argument back until its value is complete, unless the tool
+    /// asks for it as it is written: set where the row shows a command growing (CHAT-TOOL-17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub eager_input_streaming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

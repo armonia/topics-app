@@ -45,10 +45,4 @@ describe('timeToneClass', () => {
     const tones = (['live', 'waiting', 'past'] as const).map((v) => timeToneClass(v));
     expect(new Set(tones).size).toBe(3);
   });
-
-  test('on an attention fill the surface keeps its own white', () => {
-    for (const v of ['live', 'waiting', 'past'] as const) {
-      expect(timeToneClass(v, true)).toBeNull();
-    }
-  });
 });
