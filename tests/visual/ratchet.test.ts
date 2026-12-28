@@ -5,7 +5,7 @@
  * @covers LAYOUT-02
  */
 import { describe, expect, test } from "bun:test";
-import { ratchet, type KnownDefect } from "./invariants";
+import { lacksFocusRing, ratchet, type KnownDefect } from "./invariants";
 
 const ANON = "button[] is 28x28, under 44x44";
 const COPY = "button[Copia] is 53x24, under 44x44";
@@ -29,5 +29,21 @@ describe("KNOWN ratchet", () => {
   });
   test("an entry belongs to its screen only", () => {
     expect(ratchet("board", [COPY], known)).toEqual({ fresh: [COPY], stale: [] });
+  });
+});
+
+describe("the one field with no focus ring", () => {
+  test("the sole field of its dialog, declared so, is no defect", () => {
+    expect(lacksFocusRing({ ring: false, declaredSole: true, dialogFields: 1 })).toBe(false);
+  });
+  test("declaring it does not excuse a field with company, or with no dialog", () => {
+    expect(lacksFocusRing({ ring: false, declaredSole: true, dialogFields: 2 })).toBe(true);
+    expect(lacksFocusRing({ ring: false, declaredSole: true, dialogFields: null })).toBe(true);
+  });
+  test("a field alone in its dialog still needs a ring unless it declares it", () => {
+    expect(lacksFocusRing({ ring: false, declaredSole: false, dialogFields: 1 })).toBe(true);
+  });
+  test("a field with a ring is never a defect", () => {
+    expect(lacksFocusRing({ ring: true, declaredSole: false, dialogFields: null })).toBe(false);
   });
 });

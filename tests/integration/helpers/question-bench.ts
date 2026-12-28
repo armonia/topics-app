@@ -3,6 +3,7 @@
  * over a real database, and a model that records what it reads. Shared by
  * `question-waits-for-human.test.ts` and `question-answer-order.test.ts`.
  */
+import { chatRequest } from "../../../server/lib/chat-request-test-support";
 import { beforeAll, afterAll, afterEach, expect, setSystemTime } from "bun:test";
 import { cleanupTestDataDir, setupTestDataDir, createTestAppContext, testTmpDir } from "./index";
 import type { AppContext, Topic, ToolCall } from "../../../server/types";
@@ -147,7 +148,7 @@ export function chatRouter(answerRelay?: () => AnswerRelay) {
 /** A message into the real chat route, the way the composer (or the server) sends one. */
 async function postChat(chat: ReturnType<typeof chatRouter>, sessionKey: string, content: string, extra: Record<string, unknown> = {}): Promise<number> {
   const url = new URL("http://topics.test/api/chat");
-  const resp = await chat(new Request(url.toString(), {
+  const resp = await chat(chatRequest(url.toString(), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),
   }), url, "/api/chat", "POST");

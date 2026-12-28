@@ -9,6 +9,7 @@
 import { describe, test, expect, afterEach, beforeAll } from 'bun:test';
 // The whole catalogue is judged: the entry's words and those that travel with their pages.
 import './i18n-board-words';
+import './i18n-bell-words';
 import './i18n-code-words';
 import './i18n-first-run-words';
 import './i18n-settings-words';

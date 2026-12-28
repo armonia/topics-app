@@ -45,11 +45,14 @@ const write = (file: string, content: unknown): void => {
   writeFileSync(file, typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
 };
 
-/** Backup and archive names carry the day or the time with dashes, which the common normalization does not see. */
-function maskStamps(value: any): void {
+/**
+ * Backup and archive names carry the day or the time with dashes, which the common normalization does not see.
+ * Two backups of one millisecond are told apart by `-N`: that is timing too.
+ */
+export function maskStamps(value: any): void {
   if (!value || typeof value !== "object") return;
   for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") value[key] = item.replace(/\d{4}-\d{2}-\d{2}(T\d{2}-\d{2}-\d{2}-\d{3}Z)?/g, "<stamp>");
+    if (typeof item === "string") value[key] = item.replace(/\d{4}-\d{2}-\d{2}(T\d{2}-\d{2}-\d{2}-\d{3}Z(-\d+(?=\.bak$))?)?/g, "<stamp>");
     else maskStamps(item);
   }
 }
@@ -306,6 +309,8 @@ export function cases(target: Target, repo: string): Case[] {
     // ── Agent channels and permissions ───────────────────────────────────
     get("threads of a card", `/api/agent-channels/card/${CARD_ID}`),
     get("threads of a card without any", "/api/agent-channels/card/no-such-card"),
+    get("the channels under no project", "/api/agent-channels/column"),
+    get("a channel whose service keeps too little to be read", "/api/agent-channels/conversation?chat=1001"),
     get("permissions of an agent", "/api/agent-permissions?agent=contract"),
     get("permissions of an unknown agent", "/api/agent-permissions?agent=nobody"),
     get("permissions without an agent", "/api/agent-permissions"),

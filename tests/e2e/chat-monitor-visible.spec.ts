@@ -96,19 +96,19 @@ test.describe("a Monitor in the chat", () => {
       // An event wakes the chat: the answer says it is that Monitor's event, with the event.
       writeFileSync(join(dir, "event"), "");
       await expect(page.getByText("GOT-EVENT").first()).toBeVisible({ timeout: 30_000 });
-      const banner = page.locator('[data-testid="woken-banner"][data-source="monitor"]');
+      const banner = page.locator('[data-testid="session-message"][data-what="notice"]');
       await expect(banner).toHaveCount(1, { timeout: 15_000 });
       await expect(banner).toContainText("MONWATCH-JOB");
-      await expect(banner.getByTestId("woken-event")).toHaveText("EVT-LINE-42 build step 3 ok");
+      await expect(banner).toContainText("EVT-LINE-42 build step 3 ok");
       await expect(monitor).toContainText("MONWATCH-JOB");
 
       // The Monitor's stream ends: the answer says that Monitor ended, how, with its last event; the line goes.
       writeFileSync(join(dir, "end"), "");
       await expect(page.getByText("MON-ENDED").first()).toBeVisible({ timeout: 30_000 });
-      const ended = page.locator('[data-testid="woken-banner"][data-source="monitor"]').filter({ hasText: "stream ended" });
+      const ended = banner.filter({ hasText: "stream ended" });
       await expect(ended).toHaveCount(1, { timeout: 15_000 });
       await expect(ended).toContainText("MONWATCH-JOB");
-      await expect(ended.getByTestId("woken-event")).toHaveText("EVT-LAST build done");
+      await expect(ended).toContainText("EVT-LAST build done");
       await expect(banner).toHaveCount(2);
       await expect(line).toHaveCount(0, { timeout: 20_000 });
     } finally {

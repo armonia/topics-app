@@ -14,6 +14,7 @@ import {
   peekScrollToMessage,
   consumeScrollToMessage,
   markScrollToMessageFired,
+  scrollToMessageHasFired,
   _clearAllScrollTargets,
   SCROLL_TO_MESSAGE_EVENT,
 } from './scrollToMessage';
@@ -53,6 +54,15 @@ describe('scrollToMessage target store', () => {
     // Expired entries are purged, not resurrected by a later peek.
     setSystemTime(new Date('2026-07-11T12:00:00Z'));
     expect(peekScrollToMessage('topic-1')).toBeNull();
+  });
+
+  test('a target has fired only after its first jump, and a new request starts over', () => {
+    requestScrollToMessage('topic-1', 'msg-a');
+    expect(scrollToMessageHasFired('topic-1')).toBe(false);
+    markScrollToMessageFired('topic-1');
+    expect(scrollToMessageHasFired('topic-1')).toBe(true);
+    requestScrollToMessage('topic-1', 'msg-b');
+    expect(scrollToMessageHasFired('topic-1')).toBe(false);
   });
 
   test('a fired target survives the grace window, then purges', () => {

@@ -12,6 +12,7 @@ import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { coalesceBrowserOpens, type BrowserMarker } from './browserOpens';
 import { viewOf, type ViewOpen } from './viewOpens';
+import { isSessionSend } from './sessionMessageEntry';
 
 /** Runs shorter than this render as plain per-call rows (no group chrome). */
 export const GROUP_MIN = 3;
@@ -22,7 +23,9 @@ export type ToolGroupSegment =
   /** A page the agent opened (CHAT-BROWSER-01): drawn as a marker, never folded. */
   | { kind: 'browser'; marker: BrowserMarker }
   /** A generative view (GENUI-01): drawn as a block, never folded. */
-  | { kind: 'view'; tool: ToolCall; view: ViewOpen };
+  | { kind: 'view'; tool: ToolCall; view: ViewOpen }
+  /** Messages to other sessions, in order (CHAT-AGENTMSG-03): drawn as messages, never folded. */
+  | { kind: 'sent'; tools: ToolCall[] };
 
 /**
  * Calls that must NEVER fold into an aggregate:
@@ -71,6 +74,12 @@ export function partitionToolGroup(tools: ToolCall[]): ToolGroupSegment[] {
     const view = viewOf(tc);
     if (view) {
       segments.push({ kind: 'view', tool: tc, view });
+      continue;
+    }
+    if (isSessionSend(tc)) {
+      const before = segments[segments.length - 1];
+      if (before?.kind === 'sent') before.tools.push(tc);
+      else segments.push({ kind: 'sent', tools: [tc] });
       continue;
     }
     if (isSoloTool(tc)) {

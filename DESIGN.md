@@ -110,6 +110,11 @@ dimensione ha un ruolo scritto nel CSS: un valore fuori scala si aggiunge lì, m
 Sidebar, pannelli affiancati e tab; sul telefono una colonna con la barra in basso. Ogni
 pannello si apre già al suo primo frame giusto, senza salti.
 
+La tastiera a schermo non copre mai il campo in cui si scrive, su telefono e tablet. Una superficie
+che arriva in fondo allo schermo finisce a `bottom: var(--visible-bottom)`, non a 0, e un tetto
+d'altezza è una parte di `var(--visible-h)`, non di `dvh`: su iOS `dvh` ignora la tastiera. La misura
+è una sola, `client/src/lib/onScreenKeyboard.ts` (`tests/e2e/on-screen-keyboard.spec.ts`).
+
 ## Elevation & Depth
 
 Piatta: bordi sottili e piani di grigio. Ombra solo su menu, popover e modali.
@@ -130,6 +135,9 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
+
+**Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
+la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 
 ## Do's and Don'ts
 
@@ -381,6 +389,9 @@ barra dei menu.
   definitivo; ciò che lo decide si legge dal dispositivo, mai dal server.
 - 23/12 «sto facendo un prompt lungo ma lo spazio che mi mostra per leggerlo è molto piccolo» → il campo
   di scrittura cresce col testo fino a circa metà del pannello prima di scorrere.
+- 23/12 i riavvii devono essere senza perdite, anche per ciò che si sta scrivendo → ogni campo di testo
+  libero tiene una bozza, che dopo un ricarico o un riavvio torna dov'era; si butta solo quando
+  l'invio o il salvataggio è confermato. Le eccezioni si dichiarano col motivo.
 - 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
   eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
   del tipo giusto dopo l'invio.
@@ -401,6 +412,8 @@ barra dei menu.
   sposta. Una voce che non si può usare non c'è, oppure dice il perché.
   Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
   Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
+- 24/12 l'albero dei consumi, approvato sull'immagine («2 e 3 ok») → ogni riga è la somma di ciò che
+  contiene; ciò che non si sa è scritto.
 - 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
   indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
   con «indietro» sempre visibile, Esc e freccia sinistra.
@@ -432,3 +445,5 @@ barra dei menu.
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
+  uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.

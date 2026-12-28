@@ -12,7 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskAgents, TaskUsage } from './TaskUsage';
+import { TaskAgents, TaskWeight } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -394,7 +394,8 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
         {editing ? (
           <InlineTextArea
             value={task?.description ?? ''}
-            onDone={(next) => { setEditing(false); if (next !== null) void saveField({ description: next || null }); }}
+            draftKey={`task:${task?.id}:description`}
+            onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ description: next || null }); }}
             label={tr('board.task.descLabel')}
             placeholder={tr('board.task.descPlaceholder')}
           />
@@ -475,7 +476,8 @@ function BarCard({ saveField, task, tr }: {
       {editing ? (
         <InlineTextArea
           value={task.bar ?? ''}
-          onDone={(next) => { setEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+          draftKey={`task:${task.id}:bar`}
+          onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ bar: next || null }); }}
           label={tr('board.task.barLabel')}
           placeholder={tr('board.task.barPlaceholder')}
         />
@@ -613,7 +615,7 @@ detailsOpen && task ? (
         </section>
       )}
       <TaskAgents task={task} />
-      <TaskUsage task={task} />
+      <TaskWeight key={task.id} task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}

@@ -1,0 +1,1045 @@
+{
+ "POST hold the dispatch reconcile": {
+  "request": "POST /api/test/dispatch-hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "until": "<ms>"
+  }
+ },
+ "PATCH board without auto dispatch": {
+  "request": "PATCH /api/boards/contract/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "autoDispatch",
+   "backlogTriage",
+   "delegateSightOk",
+   "deployCommand",
+   "dispatchAutoMerge",
+   "dispatchClientBoard",
+   "dispatchEffort",
+   "dispatchFallbackOrder",
+   "dispatchFanOut",
+   "dispatchIdleMin",
+   "dispatchMachineId",
+   "dispatchMcp",
+   "dispatchModel",
+   "dispatchOverflow",
+   "dispatchPaused",
+   "dispatchPlacement",
+   "dispatchRetryBackoffS",
+   "dispatchRetryCap",
+   "dispatchStayLocal",
+   "dispatchTimeoutMin",
+   "dispatchTopicsRouting",
+   "dispatchUseWorktree",
+   "kickoffRules",
+   "language",
+   "nightMode",
+   "nightModeStartedAt",
+   "nightModeUntil",
+   "projectId",
+   "requireApprovalForDone",
+   "requireReviewBeforeDone",
+   "reviewChecks"
+  ]
+ },
+ "POST a chat for the card": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "GET session of the chat": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "topic"
+  ]
+ },
+ "POST the card": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST the chat works on the card": {
+  "request": "POST /api/test/tasks/<uuid>/bind-topic",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "task"
+  ]
+ },
+ "POST the agent asks, first leg": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "GET the question is in the thread": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST the second leg writes nothing": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "POST another question of the same chat waits its turn": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "GET still one question": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST the person presses a button on the card": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "Yes",
+   "delivery": "answered"
+  }
+ },
+ "POST the next leg has the answer of the card": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "answer": "Yes"
+   }
+  }
+ },
+ "GET after the answer": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST the same button pressed again": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "No",
+   "delivery": "note"
+  }
+ },
+ "GET after the second press": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST upload a picture": {
+  "request": "POST /api/upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "filename",
+   "path",
+   "size"
+  ]
+ },
+ "POST a question with pictures": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "GET the question with its picture": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST a written answer, no button": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "The first",
+   "delivery": "answered"
+  }
+ },
+ "POST the next leg has the written answer": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "answer": "The first"
+   }
+  }
+ },
+ "POST a row with the question in the chat": {
+  "request": "POST /api/test/topics/<uuid>/session-row",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "message",
+   "ok"
+  ]
+ },
+ "POST the leg that gets the chat's answer": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "From where?": "from the chat"
+   }
+  }
+ },
+ "GET the question answered in the chat": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "POST the button of a question answered in the chat": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "No",
+   "delivery": "note"
+  }
+ },
+ "GET after the dead button": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "working",
+    "status": "backlog"
+   }
+  }
+ },
+ "PATCH the card goes to review": {
+  "request": "PATCH /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "status": "review"
+  }
+ },
+ "POST a question from a card in review": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "GET the question on the card in review": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "backlog→review",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Anteprima non promossa: `<ms>-shot.png` è 1×1, altezza/larghezza 1.00 (soglia 0.7). Sulla card se ne vedrebbe solo la fascia alta. La consegna resta in review e l'allegato resta nel thread: se il lavoro non ha una superficie renderizzata il ramo giusto è un DIAGRAMMA `.svg` (la struttura, non la foto del documento); se è UI, ricattura a viewport ≤1440×900. Poi `update_task(preview_image=…)`.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "delivered",
+    "status": "review"
+   }
+  }
+ },
+ "POST answered on the card in review": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "Yes",
+   "delivery": "answered"
+  }
+ },
+ "POST the next leg has the answer given in review": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "answer": "Yes"
+   }
+  }
+ },
+ "GET the card in review after the answer": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "backlog→review",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Anteprima non promossa: `<ms>-shot.png` è 1×1, altezza/larghezza 1.00 (soglia 0.7). Sulla card se ne vedrebbe solo la fascia alta. La consegna resta in review e l'allegato resta nel thread: se il lavoro non ha una superficie renderizzata il ramo giusto è un DIAGRAMMA `.svg` (la struttura, non la foto del documento); se è UI, ricattura a viewport ≤1440×900. Poi `update_task(preview_image=…)`.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": "delivered",
+    "status": "review"
+   }
+  }
+ },
+ "PATCH the card goes to done": {
+  "request": "PATCH /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "status": "done"
+  }
+ },
+ "POST a question from a closed card": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pending": true
+  }
+ },
+ "GET the closed card after the question": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "backlog→review",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Anteprima non promossa: `<ms>-shot.png` è 1×1, altezza/larghezza 1.00 (soglia 0.7). Sulla card se ne vedrebbe solo la fascia alta. La consegna resta in review e l'allegato resta nel thread: se il lavoro non ha una superficie renderizzata il ramo giusto è un DIAGRAMMA `.svg` (la struttura, non la foto del documento); se è UI, ricattura a viewport ≤1440×900. Poi `update_task(preview_image=…)`.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "review→done",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  One more?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": null,
+    "status": "done"
+   }
+  }
+ },
+ "POST answered on the closed card": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "user",
+   "content": "Yes",
+   "delivery": "answered"
+  }
+ },
+ "POST the next leg of the closed card": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "answers": {
+    "answer": "Yes"
+   }
+  }
+ },
+ "GET the closed card after the answer": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "Yes",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "No",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 1,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "The first",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "backlog→review",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "system",
+     "content": "Anteprima non promossa: `<ms>-shot.png` è 1×1, altezza/larghezza 1.00 (soglia 0.7). Sulla card se ne vedrebbe solo la fascia alta. La consegna resta in review e l'allegato resta nel thread: se il lavoro non ha una superficie renderizzata il ramo giusto è un DIAGRAMMA `.svg` (la struttura, non la foto del documento); se è UI, ricattura a viewport ≤1440×900. Poi `update_task(preview_image=…)`.",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "user",
+     "content": "review→done",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "```question\nDomanda a meta' turno:  One more?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    }
+   ],
+   "task": {
+    "dispatchState": null,
+    "status": "done"
+   }
+  }
+ }
+}

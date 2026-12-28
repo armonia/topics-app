@@ -6,9 +6,11 @@ import { leggiRelayConfig, leggiRelaySegreto } from "../services/relay-config";
 import { creaInterruttoreLicenza, baseUrlConcesso } from "../lib/licenza";
 import { clientIpOf } from "../lib/tunnel";
 import { peerAddress } from "../lib/front-channel";
+import { setPhoneLinkSource } from "../lib/person-signature";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterDeliveryAudit } from "./scope";
 import { late } from "./late";
+import { installationInviteUrl } from "../../shared/installation-invite";
 
 export async function bootRelay(scope: AfterDeliveryAudit) {
   const { ctx, licenzaSvc, portaTunnel, server, serverTunnel, serverTunnelHttp, useTls } = scope;
@@ -111,6 +113,9 @@ export async function bootRelay(scope: AfterDeliveryAudit) {
     installationId: relayCfg.installationId,
     relayId: relayCfg.relayId,
   });
+
+  // Read at every refusal, not once: `baseUrl` turns null when the licence ends, and the link goes with it.
+  setPhoneLinkSource(() => installationInviteUrl(ctx.relayConfig?.()));
 
   ctx.relayConnected = () => relay.collegato();
 

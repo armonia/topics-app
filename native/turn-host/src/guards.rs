@@ -117,8 +117,8 @@ fn destructive() -> &'static [(Regex, &'static str)] {
 
 /// What THIS turn may remove beyond the generic temp folders, and the server's facts the gate reads (`TurnScope`).
 pub struct Scope<'a> {
-    /// The `bash` call's own cwd.
-    pub cwd: &'a Path,
+    /// The `bash` call's own cwd; none leaves a relative target unresolved, so it is refused.
+    pub cwd: Option<&'a Path>,
     /// Absolute paths this turn created itself: cleaning its own work is allowed.
     pub created: &'a HashSet<PathBuf>,
     /// `/tmp/topics-turn-<id>`, one per turn.
@@ -129,6 +129,9 @@ pub struct Scope<'a> {
     pub worktree_root: Option<&'a str>,
     /// The `agentDeletableFolders` setting.
     pub deletable: &'a [String],
+    /// One push with a lease to the agent's own branch, judged by a reviewer after this gate
+    /// (`leasedPushIsReviewed`). The turn host has nobody behind it and leaves it false.
+    pub leased_push_is_reviewed: bool,
 }
 
 /// The server's half of the scope, read once from the turn spec (`guards`).
@@ -164,7 +167,7 @@ impl ServerScope {
     }
 
     pub fn scope<'a>(&'a self, cwd: &'a Path, created: &'a HashSet<PathBuf>) -> Scope<'a> {
-        Scope { cwd, created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable }
+        Scope { cwd: Some(cwd), created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable, leased_push_is_reviewed: false }
     }
 }
 
@@ -186,11 +189,13 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
     if let Some(r) = kill_guard_reason(command) {
         return Some(r);
     }
-    if let Some(r) = crate::folder_guard::reason(command, scope.cwd) {
+    let home = crate::platform::home_var().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+    let cwd = scope.cwd.unwrap_or(&home);
+    if let Some(r) = crate::folder_guard::reason(command, cwd) {
         return Some(r.to_string());
     }
     if let Some(root) = scope.production_root {
-        if let Some(r) = crate::live_checkout::refusal(command, scope.cwd, root) {
+        if let Some(r) = crate::live_checkout::refusal(command, cwd, root) {
             return Some(format!("{r} ({root} is the checkout the Topics server runs from.)"));
         }
     }

@@ -11,7 +11,7 @@ import { useT } from '../../hooks/useT';
 import { useTokenText } from '../../hooks/useTokenText';
 import { topicsApi } from '../../lib/api';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { Button } from '../../ui/primitives/Button';
+import { Button, LinkButton } from '../../ui/primitives/Button';
 import { HarnessLayer } from './HarnessLayer';
 import { openSystemPlace, type SystemSection } from './systemNav';
 
@@ -35,7 +35,7 @@ export function ChatHarness({ scopedTopicId, onAgents }: { scopedTopicId: string
   }, [reload]);
 
   const link = (label: string, section: SystemSection) => (
-    <Button variant="ghost" size="sm" onClick={() => openSystemPlace(section)}>{label}</Button>
+    <LinkButton testId={`harness-where-link-${section}`} onClick={() => openSystemPlace(section)}>{label}</LinkButton>
   );
   const where: Record<ContextLayer, ReactNode> = {
     base: tr('system.harness.where.base'),
