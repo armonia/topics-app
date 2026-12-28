@@ -2,8 +2,7 @@
  * board-labels.spec.ts — le etichette che DECIDONO, dal vivo.
  *
  * Due stati, e per questo è una clip e non uno screenshot:
- *  1. tre card in review con le loro etichette addosso — e su quella `invisibile`
- *     con la barra verde il chip che dice «la chiude il conduttore»;
+ *  1. tre card in review con le loro etichette addosso;
  *  2. il filtro `visibile` acceso: la colonna Review si screma e resta esattamente
  *     la lista che un umano deve guardare.
  *

@@ -1,74 +1,75 @@
 import '../../lib/i18n-board-words';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import type { BoardTask } from '../../lib/board';
+import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
+import type { DecideWhen } from '../../../../shared/review-place';
 import { Button } from '../../ui/primitives/Button';
+import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
-
-/**
- * WHERE A CARD IN REVIEW STANDS, as these components need it. They draw it and never work it out: one function in
- * `shared/` decides it, the same one that decides the merge, so a card cannot say one thing and do another.
- */
-export interface ReviewPlace {
-  /** `you`: it asks for a decision. `moving`: it goes on by itself. */
-  section: 'you' | 'moving';
-  /** What it asks, whole: the agent's question, or why it stopped, put as one. Only in `you`. */
-  reason?: string;
-  /** Where it has got to («Checks running»). Only in `moving`. */
-  at?: string;
-}
-
-/** «When do you want to decide?». `always`: every finished piece of work waits, so nothing is ever `moving`. */
-export type DecideWhen = 'needed' | 'always';
 
 /** One answer to a question. The recommended one is filled; it does what it says. */
 export interface ReviewAnswer { id: string; label: string; recommended?: boolean; onPick: () => void }
 
-interface Entry { id: string; title: string; place: ReviewPlace }
+type Entry = Pick<BoardTask, 'id' | 'text' | 'status' | 'reviewPlace'>;
+
+/** «When do you want to decide?», where there is a setting to write: absent, the choice is not offered. */
+export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideWhen) => void; everyProject: boolean }
 
 /**
  * REVIEW, IN TWO PARTS: what is up to you, then what goes on without you. The place says it, so there is no sentence about
  * the rule. The first part is always there, and says so when there is nothing to decide; an empty second one is not drawn.
  */
-export function ReviewSections<T extends Entry>({ entries, renderCard, onOpen, decideWhen, onDecideWhen, everyProject }: {
-  entries: readonly T[];
+export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, renderCard, renderMenu, onOpen, decideWhen, yoursFoot }: {
+  /** The cards that ask, as many as are drawn; `yoursTotal` counts the ones still to page in too. */
+  yours: readonly T[];
+  yoursTotal: number;
+  moving: readonly T[];
   /** The whole card, for the part that asks. */
-  renderCard: (entry: T) => ReactNode;
+  renderCard: (card: T) => ReactNode;
+  /** The board's own card menu around a short row: a row opens the same one the whole card does. */
+  renderMenu: (card: T, row: (target: ObjectMenuTarget) => ReactNode) => ReactNode;
   onOpen: (id: string) => void;
-  decideWhen: DecideWhen;
-  onDecideWhen: (next: DecideWhen) => void;
-  /** The general board: the choice holds for every project, and the menu says where one project has its own. */
-  everyProject: boolean;
+  decideWhen?: DecideWhenControl;
+  /** Under the cards that ask: the way to the next page of them. */
+  yoursFoot?: ReactNode;
 }) {
   const tr = useT();
-  const yours = entries.filter((e) => e.place.section === 'you');
-  const moving = entries.filter((e) => e.place.section === 'moving');
+  // More than one column can be on screen (a lane per project): the headings' ids are each one's own.
+  const uid = useId();
   return (
     <div className="space-y-4" data-testid="review-sections">
-      <section aria-labelledby="review-yours" data-testid="review-yours" className="space-y-2">
-        <SectionHead id="review-yours" title={tr('board.review.yours')} count={yours.length}>
-          <DecideWhenMenu value={decideWhen} onChange={onDecideWhen} everyProject={everyProject} />
+      <section aria-labelledby={`${uid}-yours`} data-testid="review-yours" className="space-y-2">
+        <SectionHead id={`${uid}-yours`} title={tr('board.review.yours')} count={yoursTotal} countTestId="review-yours-count">
+          {decideWhen && <DecideWhenMenu {...decideWhen} />}
         </SectionHead>
-        {yours.length === 0
+        {yoursTotal === 0
           ? <p data-testid="review-yours-empty" className="px-1 text-compact leading-4 text-app-text-secondary">{tr('board.review.nothing')}</p>
-          : yours.map((e) => <div key={e.id}>{renderCard(e)}</div>)}
+          : yours.map(renderCard)}
+        {yoursFoot}
       </section>
       {moving.length > 0 && (
-        <section aria-labelledby="review-moving" data-testid="review-moving" className="space-y-2">
-          <SectionHead id="review-moving" title={tr('board.review.moving')} count={moving.length} />
+        <section aria-labelledby={`${uid}-moving`} data-testid="review-moving" className="space-y-2">
+          <SectionHead id={`${uid}-moving`} title={tr('board.review.moving')} count={moving.length} countTestId="review-moving-count" />
           <ul className="divide-y divide-app-border overflow-hidden rounded-md border border-app-border bg-surface shadow-sm">
-            {moving.map((e) => (
-              // `data-task-card`: the board's motion follows it, so a card that starts asking travels to the part above.
-              <li key={e.id} data-task-card={e.id}>
-                <button
-                  type="button" data-testid="review-moving-row" onClick={() => onOpen(e.id)}
-                  className="block w-full px-2.5 py-2 text-left hover:bg-app-hover focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11"
-                >
-                  <span className="block break-words text-body-lg leading-5 text-app-text">{e.title}</span>
-                  {e.place.at && <span className="block break-words text-compact leading-4 text-app-text-secondary">{e.place.at}</span>}
-                </button>
-              </li>
-            ))}
+            {moving.map((card) => {
+              const place = reviewPlaceOf(card);
+              return (
+                // `data-task-card`: the board's motion follows it, so a card that starts asking travels to the part above.
+                <li key={card.id} data-task-card={card.id}>
+                  {renderMenu(card, (target) => (
+                    <button
+                      {...target} type="button" data-testid="review-moving-row" onClick={() => onOpen(card.id)}
+                      className="block w-full px-2.5 py-2 text-left hover:bg-app-hover focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11"
+                    >
+                      <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
+                      {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
+                    </button>
+                  ))}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -76,11 +77,11 @@ export function ReviewSections<T extends Entry>({ entries, renderCard, onOpen, d
   );
 }
 
-function SectionHead({ id, title, count, children }: { id: string; title: string; count: number; children?: ReactNode }) {
+function SectionHead({ id, title, count, countTestId, children }: { id: string; title: string; count: number; countTestId: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-6 items-center gap-2 px-1">
       <h3 id={id} className="text-body-lg font-semibold leading-5 text-app-text">{title}</h3>
-      <span className="text-compact tabular-nums leading-4 text-app-text-secondary">{count}</span>
+      <span data-testid={countTestId} className="text-compact tabular-nums leading-4 text-app-text-secondary">{count}</span>
       {children && <span className="ml-auto">{children}</span>}
     </div>
   );

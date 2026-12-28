@@ -2202,8 +2202,6 @@ const EN = {
   'board.card.checksRedUnknown': 'a command failed',
   'board.card.plan': 'plan',
   'board.card.planTitle': 'The agent delivers a plan for you to approve first',
-  'board.card.conductorCloses': 'the conductor closes it',
-  'board.card.conductorClosesTitle': 'Invisible and all green: the conductor can close this card without going through you.',
   'board.card.steerPlaceholder': '…or write to the agent',
   'board.card.steerSendTitle': 'Send to the agent. It arrives on its next turn, the way Claude Code does it.',
   'board.card.replySendTitle': '{action}, carrying this note.',

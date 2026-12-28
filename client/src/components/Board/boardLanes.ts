@@ -8,7 +8,7 @@
  * keeps the cards of its project in that same order. Grouping never reorders.
  */
 import type { BoardTask } from '../../lib/board';
-import { cardWaitsOnPerson } from '../../../../shared/review-place-field';
+import { waitsOnPerson } from '../../lib/reviewPlace';
 
 export interface BoardLane {
   projectId: string;
@@ -26,8 +26,8 @@ export interface BoardLane {
  * in review, `waitOnPerson` elsewhere): one rule over the whole text, never
  * recomputed here over the 240-character preview.
  */
-export function taskWaitsOnPerson(task: Pick<BoardTask, 'waitOnPerson' | 'reviewPlace'>): boolean {
-  return cardWaitsOnPerson(task);
+export function taskWaitsOnPerson(task: Pick<BoardTask, 'status' | 'archived' | 'waitOnPerson' | 'reviewPlace'>): boolean {
+  return waitsOnPerson(task);
 }
 
 /**

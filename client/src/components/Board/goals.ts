@@ -7,7 +7,7 @@ import type { PlanCard, PlanMilestone, PlanTree } from '../../../../shared/plan'
 import type { BoardTask } from '../../lib/board';
 import { taskWaitsOnPerson } from './boardLanes';
 import type { BoardFilters } from './constants';
-import { cardWaitsOnPerson } from '../../../../shared/review-place-field';
+import { reviewPlaceOf } from '../../lib/reviewPlace';
 
 /** `GET /api/plan/forecast`: computed by the server, never here. */
 export interface GoalForecast {
@@ -194,8 +194,14 @@ const SYSTEM_ASKS = [
 ];
 
 /** The question a card asks the person, or nothing: never a machine's note, never an amount of money. */
-export function personQuestion(task: Pick<BoardTask, 'waitOnPerson' | 'reviewPlace' | 'humanAskClass'>): string | undefined {
-  if (!cardWaitsOnPerson(task)) return undefined;
+export function personQuestion(task: Pick<BoardTask, 'status' | 'archived' | 'waitOnPerson' | 'reviewPlace' | 'humanAskClass'>): string | undefined {
+  if (!taskWaitsOnPerson(task)) return undefined;
+  const place = reviewPlaceOf(task);
+  if (place && task.reviewPlace) {
+    // The server already kept a machine's note out of `question`.
+    const asked = place.section === 'you' ? place.reason.vars.question?.trim() : undefined;
+    return asked && !/\$\s?\d|\d\s?\$/.test(asked) ? asked : undefined;
+  }
   const wait = task.waitOnPerson;
   if (wait?.reason !== 'question' && wait?.reason !== 'human_ask') return undefined;
   const text = wait.detail?.trim();
