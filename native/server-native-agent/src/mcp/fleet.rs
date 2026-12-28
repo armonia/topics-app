@@ -16,7 +16,7 @@ use super::oauth::McpOAuth;
 use crate::access::Env;
 use crate::api::{OnOutput, ToolImage, ToolResult, ToolSpec};
 use crate::ports::{McpChildEnv, McpInheritance};
-use crate::running_note::{mcp_progress_text, RunningNote};
+use crate::running_note::RunningNote;
 
 pub const MCP_TOOL_PREFIX: &str = "mcp__";
 
@@ -362,18 +362,19 @@ impl McpFleet {
             let call = conn.call_tool(&tool, input, on_output.map(|_| told));
             tokio::pin!(call);
             let mut note = RunningNote::default();
-            loop {
+            let answer = loop {
                 tokio::select! {
                     biased;
                     () = note.due() => note.send(on_output),
-                    Some(params) = notices.recv() => {
-                        if let Some(text) = mcp_progress_text(&params) {
-                            note.say(text);
-                        }
-                    }
+                    Some(params) = notices.recv() => note.hear(&params, on_output),
                     answer = &mut call => break answer,
                 }
+            };
+            // What came in the same read as the answer was said before it.
+            while let Ok(params) = notices.try_recv() {
+                note.hear(&params, on_output);
             }
+            answer
         };
         match answer {
             Ok(out) => {

@@ -16,7 +16,7 @@ const EVERY: Duration = Duration::from_millis(250);
 /// The longest progress message worth a row.
 const MESSAGE_CHARS: usize = 2_000;
 
-/// The newest note: the first is due at once, then one every `EVERY`. The caller
+/// The newest note: the first goes at once, then one every `EVERY`. The caller
 /// waits on `due` beside its own work, so nothing goes out after the answer.
 #[derive(Default)]
 pub(crate) struct RunningNote {
@@ -26,18 +26,27 @@ pub(crate) struct RunningNote {
 }
 
 impl RunningNote {
-    pub fn say(&mut self, text: String) {
+    pub fn say(&mut self, text: String, on_output: Option<&OnOutput>) {
         self.next = Some(text).filter(|text| self.shown.as_ref() != Some(text));
+        if self.sent_at.is_none_or(|sent| sent.elapsed() >= EVERY) {
+            self.send(on_output);
+        }
+    }
+
+    /// An MCP progress, when it says something.
+    pub fn hear(&mut self, params: &Value, on_output: Option<&OnOutput>) {
+        if let Some(text) = mcp_progress_text(params) {
+            self.say(text, on_output);
+        }
     }
 
     /// Until the note waiting may go; forever when there is none.
     pub fn due(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
-        let at = self.next.as_ref().map(|_| self.sent_at.map(|sent| sent + EVERY));
+        let at = self.next.as_ref().and(self.sent_at).map(|sent| sent + EVERY);
         async move {
             match at {
                 None => std::future::pending().await,
-                Some(None) => {}
-                Some(Some(at)) => tokio::time::sleep_until(at).await,
+                Some(at) => tokio::time::sleep_until(at).await,
             }
         }
     }
@@ -108,18 +117,17 @@ mod tests {
         let to = seen.clone();
         let on_output: OnOutput = Arc::new(move |text: &str| to.lock().unwrap().push(text.to_string()));
         let mut note = RunningNote::default();
-        note.say("a".into());
-        note.due().await;
-        note.send(Some(&on_output));
+        note.say("a".into(), Some(&on_output));
+        assert_eq!(*seen.lock().unwrap(), ["a"]);
         let started = Instant::now();
-        note.say("b".into());
-        note.say("c".into());
+        note.say("b".into(), Some(&on_output));
+        note.say("c".into(), Some(&on_output));
         note.due().await;
         assert!(started.elapsed() >= EVERY - Duration::from_millis(5));
         note.send(Some(&on_output));
         assert_eq!(*seen.lock().unwrap(), ["a", "c"]);
         // What the row already says is not said again.
-        note.say("c".into());
+        note.say("c".into(), Some(&on_output));
         assert!(tokio::time::timeout(EVERY * 2, note.due()).await.is_err());
     }
 }
