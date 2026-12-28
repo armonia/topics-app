@@ -32,6 +32,9 @@ import { topicsAppBaseUrl } from "../providers/claude-code-session";
 import { topicsHome } from "../services/daemon-state";
 import { SSE_PING_MS } from "../lib/sse-ping";
 
+/** The turn host reads the progress lines before an answer: one that predates them would not. */
+const PROGRESS_HEADER = "x-topics-progress";
+
 const HOLD_OPEN_BYTE = new TextEncoder().encode(" ");
 
 /**
@@ -41,8 +44,10 @@ const HOLD_OPEN_BYTE = new TextEncoder().encode(" ");
  * the value is ready. JSON allows whitespace before a value, so the caller
  * parses the same object. The caller closing the request aborts the signal
  * `run` gets: a stopped turn stops its tool, as `turnSignal` does in-process.
+ * What `run` says meanwhile goes out as a line of its own, `{"progress": text}`,
+ * before the value: only a caller that asked for it (`PROGRESS_HEADER`) may get one.
  */
-function heldJson(req: Request, run: (signal: AbortSignal) => Promise<unknown>): Response {
+function heldJson(req: Request, run: (signal: AbortSignal, say: (progress: string) => void) => Promise<unknown>): Response {
   const stop = new AbortController();
   const gone = () => stop.abort("caller-gone");
   req.signal?.addEventListener("abort", gone, { once: true });
@@ -51,7 +56,7 @@ function heldJson(req: Request, run: (signal: AbortSignal) => Promise<unknown>):
     start(controller) {
       const write = (bytes: Uint8Array) => { try { controller.enqueue(bytes); } catch { /* the caller is gone */ } };
       timer = setInterval(() => write(HOLD_OPEN_BYTE), SSE_PING_MS);
-      void run(stop.signal)
+      void run(stop.signal, (progress) => write(new TextEncoder().encode(`${JSON.stringify({ progress })}\n`)))
         .then(
           (value) => write(new TextEncoder().encode(JSON.stringify(value))),
           (err: unknown) => write(new TextEncoder().encode(JSON.stringify({ result: { content: err instanceof Error ? err.message : String(err), isError: true } }))),
@@ -138,7 +143,11 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
       if (typeof body?.name !== "string") return errorResponse(400, "name required");
       await ensureMcpFleet();
       const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
-      const result = await executeMcpTool(body.name, input);
+      const name = body.name;
+      if (req.headers.get(PROGRESS_HEADER) === "1") {
+        return heldJson(req, async (_signal, say) => ({ result: await executeMcpTool(name, input, say), specs: mcpToolSpecs() }));
+      }
+      const result = await executeMcpTool(name, input);
       return json({ result, specs: mcpToolSpecs() });
     }
     /**

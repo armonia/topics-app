@@ -12,7 +12,8 @@ use serde_json::{Map, Value};
 
 use super::markdown::html_to_markdown;
 use super::js;
-use crate::api::{AbortSignal, ToolContext, ToolResult};
+use crate::api::{AbortSignal, OnOutput, ToolContext, ToolResult};
+use crate::running_note::{received_line, RunningNote};
 
 const MAX_OUTPUT_CHARS: f64 = 30_000.0;
 const TIMEOUT: Duration = Duration::from_millis(30_000);
@@ -30,10 +31,10 @@ pub(super) async fn web_fetch(input: &Map<String, Value>, ctx: &ToolContext) -> 
     }
     let asked = js::number(input.get("max_chars"));
     let cap = if asked.is_nan() || asked == 0.0 { MAX_OUTPUT_CHARS } else { asked }.clamp(1_000.0, 200_000.0);
-    fetch_as_text(url, cap, ctx.signal.as_ref()).await
+    fetch_as_text(url, cap, ctx.signal.as_ref(), ctx.on_output.as_ref()).await
 }
 
-async fn fetch_as_text(url: reqwest::Url, cap: f64, signal: Option<&AbortSignal>) -> ToolResult {
+async fn fetch_as_text(url: reqwest::Url, cap: f64, signal: Option<&AbortSignal>, on_output: Option<&OnOutput>) -> ToolResult {
     if signal.is_some_and(AbortSignal::aborted) {
         return ToolResult::error(CANCELLED);
     }
@@ -45,7 +46,7 @@ async fn fetch_as_text(url: reqwest::Url, cap: f64, signal: Option<&AbortSignal>
         }
     };
     tokio::select! {
-        answered = tokio::time::timeout(TIMEOUT, exchange(url, cap)) => {
+        answered = tokio::time::timeout(TIMEOUT, exchange(url, cap, on_output)) => {
             answered.unwrap_or_else(|_| ToolResult::error(format!("{shown} did not answer within {}ms", TIMEOUT.as_millis())))
         }
         _ = stopped => ToolResult::error(CANCELLED),
@@ -66,7 +67,7 @@ fn cause_of(error: &reqwest::Error) -> String {
     message
 }
 
-async fn exchange(url: reqwest::Url, cap: f64) -> ToolResult {
+async fn exchange(url: reqwest::Url, cap: f64, on_output: Option<&OnOutput>) -> ToolResult {
     let shown = url.to_string();
     let failed = |e: reqwest::Error| ToolResult::error(format!("could not fetch {shown}: {}", cause_of(&e)));
     let client = match reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
@@ -103,11 +104,19 @@ async fn exchange(url: reqwest::Url, cap: f64) -> ToolResult {
     let max_bytes = (cap * 4.0) as usize;
     let mut stream = response.bytes_stream();
     let mut bytes: Vec<u8> = Vec::new();
+    let mut note = RunningNote::default();
     while bytes.len() < max_bytes {
-        match stream.next().await {
-            Some(Ok(chunk)) => bytes.extend_from_slice(&chunk),
-            Some(Err(e)) => return failed(e),
-            None => break,
+        tokio::select! {
+            biased;
+            () = note.due() => note.send(on_output),
+            chunk = stream.next() => match chunk {
+                Some(Ok(chunk)) => {
+                    bytes.extend_from_slice(&chunk);
+                    note.say(received_line(bytes.len()));
+                }
+                Some(Err(e)) => return failed(e),
+                None => break,
+            },
         }
     }
     // `TextDecoder` drops a leading byte-order mark.

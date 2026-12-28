@@ -313,7 +313,7 @@ export function SubAgentCard({ actions, result, isRunning, isError, description,
 }) {
   const tr = useT();
   // The newest step in sight while it works: past a screenful they landed under the fold.
-  const timeline = useFollowEnd<HTMLUListElement>(actions.length, !!isRunning);
+  const { ref: timelineRef, onScroll: onTimelineScroll } = useFollowEnd<HTMLUListElement>(actions.length, !!isRunning);
   return (
     <div className="space-y-1.5">
       {/* No type/description header here: the row above already shows them,
@@ -336,7 +336,7 @@ export function SubAgentCard({ actions, result, isRunning, isError, description,
           </div>
           {/* No box and no tint: the sub-agent body flows in the transcript
               like chat text, under the row. */}
-          <ul ref={timeline.ref} onScroll={timeline.onScroll} data-testid="sub-agent-timeline" className="space-y-0.5 max-h-72 overflow-auto border-l border-app-border/60 pl-2">
+          <ul ref={timelineRef} onScroll={onTimelineScroll} data-testid="sub-agent-timeline" className="space-y-0.5 max-h-72 overflow-auto border-l border-app-border/60 pl-2">
             {actions.map((a) => (
               <li key={a.index} className="flex items-start gap-2 text-mini font-mono leading-snug">
                 {/* `w-6`: al decimo passo «10.» non ci stava più in `w-4` e

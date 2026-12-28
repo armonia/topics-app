@@ -11,7 +11,8 @@ import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
-import { heldCommandOf, withoutHeldLine } from './runningShellTail';
+import { callSaysItRuns, heldCommandOf, receivedBytesOf, withoutHeldLine } from './runningShellTail';
+import { RunningCallStatus } from './RunningCallStatus';
 import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
@@ -276,6 +277,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const showsFile = isQueued && isFileCall && (detail.type === 'write' ? !!detail.content : !!(detail.newString || detail.oldString));
   const held = heldCommandOf(toolCall);
   const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
+  const saysItRuns = isRunning && !isWriting && callSaysItRuns(detail);
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
   const [enteredLive] = useState(() => isQueued || (status === 'running' && !!toolCall.startedAt));
@@ -461,7 +463,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     // Una decisione presa su un permesso è la traccia che si va a rileggere:
     // la riga si richiude (la palla non è più tua) ma deve restare APRIBILE,
     // come già fa una domanda a cui hai risposto.
-    || !!toolCall.permissionOutcome;
+    || !!toolCall.permissionOutcome
+    // A call with no arguments has at least this to say while it works.
+    || saysItRuns;
 
   // Una riga che non si apre e non dice perché si legge come una riga ROTTA —
   // tanto più dopo che si apriva (su un riquadro vuoto, ma si apriva). Il
@@ -777,6 +781,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             {detail.type === 'shell' && shellPhase && (
               <SilentShellStatus phase={shellPhase} since={held?.since ?? toolCall.startedAt} command={detail.command} />
             )}
+            {/* CHAT-TOOL-20: any other call says for how long it has been running. */}
+            {saysItRuns && <RunningCallStatus since={toolCall.startedAt} received={receivedBytesOf(toolCall)} hasProgress={!!runningShellOutput(toolCall)} />}
             {/* A tool that asked something mid-work (the plan on a `Write`, an
                 MCP elicitation) keeps its card, with the answer and the options
                 it was chosen from underneath. */}

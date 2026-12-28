@@ -54,6 +54,9 @@ export interface McpToolCallResult {
   isError: boolean;
 }
 
+/** The `params` of one `notifications/progress`, as the server wrote them. */
+export type McpProgress = (params: unknown) => void;
+
 export interface McpConnection {
   readonly transport: "http" | "stdio";
   readonly serverInfo: { name?: string; version?: string } | null;
@@ -68,7 +71,8 @@ export interface McpConnection {
   readonly listChanged: boolean;
   listTools(): Promise<McpToolDescriptor[]>;
   listPrompts(): Promise<McpPromptDescriptor[]>;
-  callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult>;
+  /** `onProgress` gets the `params` of every `notifications/progress` of this call; absent, the server is asked for none. */
+  callTool(name: string, args: Record<string, unknown>, onProgress?: McpProgress): Promise<McpToolCallResult>;
   close(): void;
 }
 
@@ -169,7 +173,7 @@ export function flattenContent(result: unknown): { content: string; images?: { m
  * until the one carrying OUR id arrives, then stop: leaving the body open would
  * hold a socket per call.
  */
-async function readSseResponse(res: Response, id: number): Promise<{ result?: unknown; error?: RpcError }> {
+async function readSseResponse(res: Response, id: number, onNotice: (msg: unknown) => void): Promise<{ result?: unknown; error?: RpcError }> {
   const reader = res.body?.getReader();
   if (!reader) throw new Error("empty SSE body");
   const decoder = new TextDecoder();
@@ -200,6 +204,7 @@ async function readSseResponse(res: Response, id: number): Promise<{ result?: un
             continue;
           }
           if (msg.id === id) return { result: msg.result, error: msg.error };
+          if (msg.id === undefined) onNotice(msg);
         }
       }
     }
@@ -227,6 +232,14 @@ abstract class BaseMcpConnection {
   serverInfo: { name?: string; version?: string } | null = null;
   protected capabilities: Record<string, unknown> = {};
   protected abstract send(method: string, params?: unknown, timeoutMs?: number): Promise<unknown>;
+  private nextToken = 1;
+  private readonly progress = new Map<string, McpProgress>();
+
+  /** A message with no id: the progress of a call goes to who made it, the rest to nobody. */
+  protected noticed(msg: unknown): void {
+    const { method, params } = (msg ?? {}) as { method?: string; params?: { progressToken?: unknown } };
+    if (method === "notifications/progress") this.progress.get(String(params?.progressToken))?.(params);
+  }
 
   get listChanged(): boolean { return declaresListChanged(this.capabilities); }
 
@@ -245,9 +258,16 @@ abstract class BaseMcpConnection {
     }
   }
 
-  async callTool(name: string, args: Record<string, unknown>) {
-    const result = (await this.send("tools/call", { name, arguments: args })) as { isError?: boolean };
-    return { ...flattenContent(result), isError: Boolean(result?.isError) };
+  async callTool(name: string, args: Record<string, unknown>, onProgress?: McpProgress) {
+    // A server reports only to who asks, with the token the call carries.
+    const progressToken = onProgress && `topics-${this.nextToken++}`;
+    if (progressToken) this.progress.set(progressToken, onProgress);
+    try {
+      const result = (await this.send("tools/call", { name, arguments: args, ...(progressToken ? { _meta: { progressToken } } : {}) })) as { isError?: boolean };
+      return { ...flattenContent(result), isError: Boolean(result?.isError) };
+    } finally {
+      if (progressToken) this.progress.delete(progressToken);
+    }
   }
 }
 
@@ -354,7 +374,7 @@ class HttpMcpConnection extends BaseMcpConnection implements McpConnection {
     if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`);
     const contentType = res.headers.get("content-type") || "";
     const answer = contentType.includes("text/event-stream")
-      ? await readSseResponse(res, id)
+      ? await readSseResponse(res, id, (msg) => this.noticed(msg))
       : ((await res.json()) as { result?: unknown; error?: RpcError });
     if (answer.error) throw failure(answer.error, method);
     return answer.result;
@@ -425,7 +445,7 @@ class StdioMcpConnection extends BaseMcpConnection implements McpConnection {
     } catch {
       return; // servers that print to stdout are common; ignore the noise
     }
-    if (typeof msg.id !== "number") return;
+    if (typeof msg.id !== "number") { this.noticed(msg); return; }
     const waiter = this.pending.get(msg.id);
     if (!waiter) return;
     this.pending.delete(msg.id);

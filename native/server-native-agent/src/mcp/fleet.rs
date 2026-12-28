@@ -8,13 +8,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use async_trait::async_trait;
 use futures_util::future::{join_all, BoxFuture, FutureExt, Shared};
 use serde_json::{json, Map, Value};
+use tokio::sync::mpsc;
 use topics_server_core::js;
 
 use super::client::{connect_mcp_server, McpAuthProvider, McpConnection, McpError, McpToolDescriptor};
 use super::oauth::McpOAuth;
 use crate::access::Env;
-use crate::api::{ToolImage, ToolResult, ToolSpec};
+use crate::api::{OnOutput, ToolImage, ToolResult, ToolSpec};
 use crate::ports::{McpChildEnv, McpInheritance};
+use crate::running_note::{mcp_progress_text, RunningNote};
 
 pub const MCP_TOOL_PREFIX: &str = "mcp__";
 
@@ -343,7 +345,8 @@ impl McpFleet {
 
     /// Never fails: the reason is the tool's result. An MCP answer has no path,
     /// so the mounted tool's name labels its images.
-    pub async fn execute(&self, name: &str, input: &Map<String, Value>) -> ToolResult {
+    /// `on_output` is told what the server says of the call while it runs.
+    pub async fn execute(&self, name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult {
         let (server, tool, conn) = {
             let state = self.state();
             let Some(mounted) = state.tools.get(name) else {
@@ -354,7 +357,25 @@ impl McpFleet {
             };
             (mounted.server.clone(), mounted.tool.clone(), conn.clone())
         };
-        match conn.call_tool(&tool, input).await {
+        let answer = {
+            let (told, mut notices) = mpsc::unbounded_channel();
+            let call = conn.call_tool(&tool, input, on_output.map(|_| told));
+            tokio::pin!(call);
+            let mut note = RunningNote::default();
+            loop {
+                tokio::select! {
+                    biased;
+                    () = note.due() => note.send(on_output),
+                    Some(params) = notices.recv() => {
+                        if let Some(text) = mcp_progress_text(&params) {
+                            note.say(text);
+                        }
+                    }
+                    answer = &mut call => break answer,
+                }
+            }
+        };
+        match answer {
             Ok(out) => {
                 // Before returning: the tools it mounted must be callable already.
                 if !out.is_error && conn.list_changed() {

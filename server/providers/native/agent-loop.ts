@@ -1427,7 +1427,7 @@ export async function runAgentTurn(
         : t.name === TOOL_SEARCH_NAME
           ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isDeferrableTool(x.name)))
         : isMcpTool(t.name!)
-          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>)
+          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>, (tail) => handler.onToolUpdate?.(t.id!, tail))
           : opts.topics && isTopicsTool(t.name!)
             ? await executeTopicsTool(t.name!, (t.input ?? {}) as Record<string, unknown>, opts.topics, opts.signal)
             // The context is per CALL: the running output goes out under this

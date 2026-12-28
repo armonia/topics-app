@@ -40,7 +40,8 @@ import { imageCaption, type ToolImage } from "./image-normalize";
 import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./image-views";
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
-import { heldLine, withHeldLine } from "../../../shared/held-command";
+import { heldLine, receivedLine, withHeldLine } from "../../../shared/held-command";
+import { runningNote } from "./running-note";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
@@ -94,7 +95,8 @@ export interface ToolContext {
    *
    * A `bash` at p90 lasts 65-115 s, and without this the chat showed a spinner
    * and the command for all of it: nothing said whether it was working, stuck
-   * on a prompt or failing at test 3 of 400. Only `bash` passes it on. Every
+   * on a prompt or failing at test 3 of 400. `bash` passes it on, and `web_fetch`
+   * says how much of the page has arrived (CHAT-TOOL-20). Every
    * call carries the WHOLE current tail (the last 16 KB, starting at a line
    * start unless one line fills them all), never the new piece: the client
    * replaces the row's `result`, so applying every call or only the last
@@ -657,7 +659,7 @@ async function runCommand(
  * not text at all comes back as a NAMED refusal ("image/png, 240 kB") rather
  * than as mojibake the model would try to read.
  */
-async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<ToolResult> {
+async function fetchAsText(u: URL, cap: number, signal?: AbortSignal, onOutput?: (tail: string) => void): Promise<ToolResult> {
   // Already cancelled: opening the connection would spend seconds of a shutdown
   // that has none for an answer nobody will read. Same rule as `runCommand`, and
   // it has to be a CHECK, not a listener: `abort` has already fired.
@@ -669,6 +671,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
   // would otherwise hold a shutdown for its full timeout.
   const forwardAbort = () => ac.abort();
   signal?.addEventListener("abort", forwardAbort, { once: true });
+  const note = runningNote(onOutput);
   try {
     const res = await fetch(u.toString(), {
       redirect: "follow",
@@ -683,7 +686,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     });
 
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
-    const body = res.body ? await readCapped(res.body, cap * 4) : "";
+    const body = res.body ? await readCapped(res.body, cap * 4, (bytes) => note.say(receivedLine(bytes))) : "";
 
     if (!res.ok) {
       // The status alone sends the model guessing. The first lines of the body
@@ -730,6 +733,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     // DNS, TLS, connection refused: the message is the useful part.
     return { content: `could not fetch ${u.toString()}: ${err instanceof Error ? err.message : String(err)}`, isError: true };
   } finally {
+    note.stop();
     clearTimeout(timer);
     signal?.removeEventListener("abort", forwardAbort);
   }
@@ -748,7 +752,7 @@ function plainish(type: string, body: string, u: URL): string {
 }
 
 /** Read a stream up to `maxBytes` and stop pulling: the rest is never downloaded. */
-async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number, onBytes: (bytes: number) => void): Promise<string> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let out = "";
@@ -758,6 +762,7 @@ async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number):
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
+      onBytes(bytes);
       out += decoder.decode(value, { stream: true });
     }
   } finally {
@@ -940,7 +945,7 @@ export async function executeTool(
           return { content: `only http and https: ${u.protocol} is not fetched (to read a local file use read_file)`, isError: true };
         }
         const cap = Math.min(Math.max(Number(input.max_chars) || MAX_OUTPUT_CHARS, 1_000), 200_000);
-        return await fetchAsText(u, cap, ctx.signal);
+        return await fetchAsText(u, cap, ctx.signal, ctx.onOutput);
       }
 
       // Il corpo di una skill NON passa da `read_file`: quella è murata dentro
