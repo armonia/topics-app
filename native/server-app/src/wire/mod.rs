@@ -32,6 +32,7 @@ mod native_agent;
 mod nodes;
 mod people;
 mod prefs;
+mod project_reads;
 mod projects;
 mod prompt;
 mod providers;
@@ -57,6 +58,7 @@ mod voice_call;
 mod worktrees;
 
 pub fn install(app: &Arc<App>) {
+    project_reads::install(app);
     agents::install(app);
     agents_around::install(app);
     attention::install(app);

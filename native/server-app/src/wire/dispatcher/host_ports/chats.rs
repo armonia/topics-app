@@ -23,7 +23,7 @@ use topics_server_tasks::pure::board_parking::TURN_ERROR_PREFIX;
 use topics_server_tasks::pure::task_coding_models as models;
 
 use super::super::DispatcherHost;
-use super::projects::Ids;
+use crate::wire::project_reads::Ids;
 use super::{machine, not_wired, wait};
 
 pub(super) fn provider_error(error: models::ProviderError) -> PortError {
