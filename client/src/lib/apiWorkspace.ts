@@ -1,6 +1,5 @@
 import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
-import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
 import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
@@ -475,23 +474,7 @@ export const liveWorkApi = {
   /** Every sub-agent at work, over all chats. */
   children: () => request<LiveChildren>('/live-work'),
 };
-/** A run of a command from the chat (CHAT-RUN-03): the server's row, one shape on both sides. */
-export type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
-
-export const commandRunsApi = {
-  async start(sessionKey: string, run: { messageId: string; blockKey: number; command: string }): Promise<{ runId: string; processId: string; cwd: string; startedAt: string }> {
-    return request<{ runId: string; processId: string; cwd: string; startedAt: string }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs`, {
-      method: 'POST',
-      body: JSON.stringify(run),
-    });
-  },
-
-  /** For each block of the message, its last run. */
-  async list(sessionKey: string, messageId: string): Promise<CommandRunInfo[]> {
-    const { runs } = await request<{ runs: CommandRunInfo[] }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs?messageId=${encodeURIComponent(messageId)}`);
-    return runs;
-  },
-};
+export * from './apiCommandRuns';
 
 // Command API (slash commands)
 export interface CommandResult {
