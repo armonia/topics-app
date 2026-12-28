@@ -399,15 +399,9 @@ const diskMap = {
   scanner: true, measuredAt: "2026-12-28T07:00:00.000Z",
   volumes: [{
     mount: "/", totalBytes: 994e9, freeBytes: 75e9, usedBytes: 919e9, unmeasuredBytes: 3e9, overcountBytes: 1e8, grownBytes: -2e9, unmeasuredGrownBytes: null, sinceHours: 24,
-    uses: [
-      { use: "apps", bytes: 5e10, partial: true, folders: [diskFolder("/a", { children: [diskFolder("/a/b", { unreadable: 2 })], rest: { count: 7, bytes: 9e8 } }), ...["/b", "/c", "/d", "/e", "/f"].map((p) => diskFolder(p))] },
-      { use: "files", bytes: null, partial: true, folders: [diskFolder("/shut", { bytes: null, reclaimBytes: null, unreadable: 1 })] },
-    ],
+    uses: [{ use: "apps", bytes: 5e10, partial: true, folders: [diskFolder("/a", { children: [diskFolder("/a/b", { unreadable: 2 })], rest: { count: 7, bytes: 9e8 } }), ...["/b", "/c", "/d", "/e", "/f"].map((p) => diskFolder(p))] }, { use: "files", bytes: null, partial: true, folders: [diskFolder("/shut", { bytes: null, reclaimBytes: null, unreadable: 1 })] }],
   }],
-  growth: [
-    { path: "/a", use: "apps", bytes: 5e8, sinceHours: 24, writer: { project: "p", card: { id: UUID, title: "t" }, chat: { id: "c", name: "n" } } },
-    { path: "/b", use: "apps", bytes: 2e8, sinceHours: 3, writer: null },
-  ],
+  growth: [{ path: "/a", use: "apps", bytes: 5e8, sinceHours: 24, writer: { project: "p", card: { id: UUID, title: "t" }, chat: { id: "c", name: "n" } } }, { path: "/b", use: "apps", bytes: 2e8, sinceHours: 3, writer: null }],
 };
 add("disk_usage", [
   { replies: [

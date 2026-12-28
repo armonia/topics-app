@@ -2600,7 +2600,7 @@ describe("le due risposte allo stallo dei sottotask parcheggiati", () => {
     const { padre, figlio } = await padreCheChiede();
     const t = await (await call(router, "POST", `/api/boards/pX/tasks/${padre}/review`, {
       decision: "reject", comment: ARCHIVE_PARKED_LABEL,
-    }, { "X-Topics-Action-Origin": "interface" }))!.json();
+    }))!.json();
 
     expect(t.status).toBe("todo");
     expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(figlio) as any).archived).toBe(1);

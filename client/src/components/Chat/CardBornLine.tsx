@@ -6,6 +6,7 @@
  */
 import { SquareKanban } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { DeepLinkAnchor } from '../ChatMarkdown';
 import type { CardBornBlock } from './machineRow';
 
 export function CardBornLine({ card }: { card: CardBornBlock }) {
@@ -15,10 +16,8 @@ export function CardBornLine({ card }: { card: CardBornBlock }) {
       <SquareKanban size={11} className="flex-shrink-0" />
       <span className="min-w-0 break-words text-center">
         {tr('chat.cardBorn.line', { title: card.title })}{' '}
-        {/* The link opens the card in the board drawer (BootDeepLinkResolver: /task/<id>). */}
-        <a href={`/task/${encodeURIComponent(card.taskId)}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-          {tr('chat.taskCard.open')}
-        </a>
+        {/* The app's own link: a bare `target="_blank"` does nothing in the Mac app, this one opens the card in the board drawer. */}
+        <DeepLinkAnchor href={`/task/${encodeURIComponent(card.taskId)}`}>{tr('chat.taskCard.open')}</DeepLinkAnchor>
       </span>
     </div>
   );
