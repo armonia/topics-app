@@ -3,6 +3,7 @@ import { decodeCol } from "../../shared/message-blob";
 import { isProvisionalName } from "../../shared/chat-name";
 import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { restrictMachineLikeDevices } from "../lib/node-scope";
+import { convertContainerProjects } from "../services/sidebar-folder-migration";
 
 /**
  * Code that runs INSIDE the transaction of a SQL migration, right after its SQL.
@@ -32,6 +33,10 @@ export const MIGRATION_STEPS: Record<string, (db: Database) => void> = {
   "20261223074137-topic-name-source.sql": (db) => {
     const marked = markProvisionalNames(db);
     if (marked > 0) console.log(`[DB] ${marked} chat(s) named after their first words: the AI may name them`);
+  },
+  "20261228120000-sidebar-folders.sql": (db) => {
+    const converted = convertContainerProjects(db);
+    if (converted > 0) console.log(`[DB] ${converted} container project(s) turned into sidebar folders`);
   },
 };
 

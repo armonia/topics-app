@@ -310,6 +310,8 @@ export function createProjectStore(db: Database): ProjectStore {
       if (count > 0) throw new ProjectInUseError(count);
       // Children of a deleted parent become top-level projects again (their cards never moved).
       try { db.prepare(`UPDATE projects SET parent_id = NULL WHERE parent_id = ?`).run(id); } catch { /* old schema: no family columns */ }
+      // Its place in the sidebar folders goes with the row (the folder stays).
+      try { db.prepare(`DELETE FROM sidebar_folder_items WHERE item_key = 'project:' || (SELECT path FROM projects WHERE id = ?)`).run(id); } catch { /* old schema: no folders */ }
       const result = stmts.deleteRow.run(id);
       return result.changes > 0;
     },

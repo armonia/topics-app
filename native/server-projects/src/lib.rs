@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use topics_server_shared::services::project_visibility as visibility;
 
 mod checkpoints;
+mod folders;
 mod icon;
 mod icon_watch;
 mod js;
@@ -146,6 +147,11 @@ fn route(method: &str, path: &str) -> Option<Route> {
     }
 }
 
+/// One project row by a column, for the modules beside the writes.
+pub(crate) fn by_column(db: &Connection, column: &str, value: &str) -> rusqlite::Result<Option<Value>> {
+    Ok(rows::projects(db, &format!("SELECT * FROM projects WHERE {column} = ?"), &[&value])?.into_iter().next())
+}
+
 /// Whether `handle` may answer this request: the host buffers the body only then.
 pub fn claims(method: &str, path: &str) -> bool {
     route(method, path).is_some()
@@ -219,6 +225,9 @@ pub type PersonGate<'a> = &'a dyn Fn(&str) -> Option<Value>;
 
 /// [`write_while`] in a server that can verify the person.
 pub fn write_gated(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool, gate: PersonGate) -> Option<Outcome> {
+    if let Some(answer) = folders::handle(db, request) {
+        return Some(writes::answered(request, answer));
+    }
     writes::handle(env, db, request, gate).or_else(|| restore::handle(env, db, request, streaming))
 }
 
