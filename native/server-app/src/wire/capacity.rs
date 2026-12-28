@@ -16,7 +16,7 @@
 mod defaults;
 mod heavy;
 mod host;
-mod peaks;
+pub(crate) mod peaks;
 mod rules;
 mod sources;
 pub(super) use sources::stage_mac_reading;

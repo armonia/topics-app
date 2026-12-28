@@ -166,7 +166,7 @@ test.describe("sidebar: one shape, one motion", () => {
   test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
     // 24 cards to make, three rounds of the fold and a reload for each width.
     test.setTimeout(120_000);
-    // Two numbers of two digits: folded they fit beside the name, open the «+» takes their room.
+    // Two numbers of two digits: beside the name one of them gives way where the font leaves no room for both.
     const board = boardIdForPath(paths[TOP]!);
     const made: string[] = [];
     try {
@@ -192,7 +192,12 @@ test.describe("sidebar: one shape, one motion", () => {
       }
       // Over the rounds, not in each: a slow runner paints two frames of one fold.
       for (const what of ["fold", "open"] as const) expect(between[what], `${what}: the project moved`).toBeGreaterThanOrEqual(3);
-      // The dropdown says every number, short, at the width of its role.
+      // The dropdown says every number, short, at the width of its role. It is there when the chip hides one: in the
+      // narrowest column, where no font has room for both (with both in sight a press opens the board).
+      await page.evaluate(() => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 248 })));
+      await openColumn(page);
+      await waitForLayoutSettled(page, SIDEBAR);
+      await expect(chip.locator("[data-count]")).toHaveCount(1);
       await chip.click();
       const menu = page.getByTestId("project-board-menu");
       await expect(menu.getByTestId("project-board-menu-pending")).toHaveText("In attesa: 12");
@@ -518,6 +523,11 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     // so, dark is measured where the blur is drawn.
     for (const theme of browserName === "webkit" ? ["light"] : ["light", "dark"]) {
       await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
+      // The buttons fade into the new theme, and a child starts fading again while its parent still does: an ink
+      // read halfway is the old theme's colour on the new ground. Wait until nothing finite runs in the bars.
+      await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running"
+        && Number.isFinite(a.effect?.getComputedTiming().endTime)
+        && (a.effect as KeyframeEffect).target?.closest(".sidebar-float")));
       await column(page).evaluate((el) => { el.scrollTop = 30; });
       await expect(page.locator(`${SIDEBAR} .sidebar-float-top > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
       await expect(page.locator(`${SIDEBAR} .sidebar-float-bottom > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
@@ -532,7 +542,8 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
           const walk = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
           for (let n = walk.nextNode(); n; n = walk.nextNode()) {
             const host = n.parentElement!;
-            if (!n.nodeValue!.trim() || host.closest(".rounded-full") || !host.checkVisibility()) continue;
+            // The fps figure is left out: it turns warning red with the machine's load, its own colour on any ground.
+            if (!n.nodeValue!.trim() || host.closest('.rounded-full, [data-testid="figure-fps"]') || !host.checkVisibility()) continue;
             const range = document.createRange();
             range.selectNodeContents(n);
             const b = range.getBoundingClientRect();

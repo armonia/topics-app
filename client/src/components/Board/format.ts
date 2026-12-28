@@ -1,4 +1,4 @@
-import { durationText } from '../../../../shared/duration';
+import { ageText, durationText } from '../../../../shared/duration';
 import { attemptHasWork, type TaskAttempt } from '../../lib/board';
 // Re-exported, not defined here any more: this module opened with `@dnd-kit/core`
 // (the board's collision detection, in `boardCollision.ts` since it did it twice), and a ten-line string function must not
@@ -65,7 +65,7 @@ export function commentTime(iso: string): string {
 /**
  * "Ultimo aggiornamento" for a card/drawer title: relative while fresh, a clock
  * (same day) or date (older) once it ages — short enough to trail a title.
- * ora · 5m fa · 3h fa · HH:MM · dd/MM HH:MM.
+ * ora · 5 min fa · 3 h fa · HH:MM · dd/MM HH:MM.
  */
 export function fmtUpdatedAt(iso: string): string {
   const d = new Date(iso);
@@ -73,10 +73,10 @@ export function fmtUpdatedAt(iso: string): string {
   const ms = Date.now() - d.getTime();
   if (ms < 45_000) return 'ora';
   const m = Math.floor(ms / 60_000);
-  if (m < 60) return `${m}m fa`;
+  if (m < 60) return `${m} min fa`;
   const sameDay = d.toDateString() === new Date().toDateString();
   const h = Math.floor(m / 60);
-  if (sameDay && h < 12) return `${h}h fa`;
+  if (sameDay && h < 12) return `${ageText(ms, 'it')} fa`;
   return commentTime(iso);
 }
 
@@ -96,12 +96,7 @@ export function fmtAttesa(iso: string | null, now = Date.now()): string | null {
   if (!iso) return null;
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return null;
-  const min = Math.floor((now - t) / 60_000);
-  if (min < 60) return null;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h}h`;
-  const g = Math.floor(h / 24);
-  return `${g}g`;
+  return now - t < 3_600_000 ? null : ageText(now - t, 'it');
 }
 
 /** Compact duration: 42 s, 7 min, 1 h 12. */

@@ -226,12 +226,14 @@ impl ChatStream {
         let session_key = self.input.session_key.clone();
         // A live child is silent, not dead (compaction, a long tool): extend,
         // after asking the provider to re-attach in case we stopped hearing it.
-        if self.ports.provider_process_alive() {
+        if self.ports.provider_process_alive(&session_key) {
+            eprintln!("[StreamWS] Grace expired but provider process is alive on {session_key}: extending grace {}s", self.windows.grace_ms / 1000);
             self.ports.provider_resync(&session_key);
             self.ports.update_stream_content(&session_key, &self.content, &self.thinking);
             self.arm(GRACE, self.windows.grace_ms);
             return;
         }
+        eprintln!("[StreamWS] Grace expired without recovery on {session_key}: finalize as timeout");
         const MESSAGE: &str = "⚠️ Response timed out. The AI service took too long to respond. Please try again.";
         self.watchdog_close("grace expired", "grace-expiry", MESSAGE, "\n\n---\n*[Response timed out]*");
     }
@@ -242,7 +244,8 @@ impl ChatStream {
         }
         let session_key = self.input.session_key.clone();
         // Never kill a turn whose child process is alive.
-        if self.ports.provider_process_alive() {
+        if self.ports.provider_process_alive(&session_key) {
+            eprintln!("[StreamWS] Hard cap reached but provider process is alive on {session_key}: extending");
             self.ports.update_stream_content(&session_key, &self.content, &self.thinking);
             self.arm(HARD, self.windows.hard_ms);
             return;
