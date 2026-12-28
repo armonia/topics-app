@@ -69,7 +69,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             data-testid="topic-card-row"
             data-phase={phase}
             // The line lies under the name without moving it: this row has one line of words, at work or not.
-            under={work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1 md:bottom-0.5 coarse:bottom-1" />}
+            under={work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-0.5 md:bottom-0 coarse:bottom-0.5" />}
             // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
             beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
             end={<RowEnd
