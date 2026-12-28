@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Chat/LiveShellTail.tsx",
+    "widths": { "375": "silent-375.jpg", "768": "silent-768.jpg", "1440": "silent-1440.jpg", "3440": "silent-3440.jpg" },
+    "reference": "command-before-after-1440.png"
+  },
+  {
+    "component": "client/src/components/Chat/SilentShellStatus.tsx",
+    "widths": { "375": "silent-375.jpg", "768": "silent-768.jpg", "1440": "silent-1440.jpg", "3440": "silent-3440.jpg" },
+    "reference": "command-before-after-1440.png"
+  }
+]
