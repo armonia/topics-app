@@ -174,6 +174,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
   let busy = false;
   let paused = false;
   let stopping = false;
+  let progress: DiskMap["progress"];
   /** Ends a wait at once when the round is stopped. */
   let wake = () => {};
   let reading: Promise<void> | null = null;
@@ -264,6 +265,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
       const isShut = (path: string) => closed.some((c) => !c.startsWith("*") && isWithin(c, path));
       const skipped = deps.skipped?.() ?? [];
       const open = roots.filter((r) => !isShut(r.path));
+      progress = { read: 0, total: roots.length };
       // Watched before anything is read, so what changes meanwhile is in the next round.
       if (follow) watch ??= (deps.newWatch ?? diskWatch)();
       const watched = watch?.follow(open.map((r) => r.path)) ?? 0;
@@ -277,6 +279,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
           ? { ...toFolder(root.path, node, measuredAt), name: root.path }
           : { path: root.path, name: root.path, bytes: null, reclaimBytes: null, unreadable: 1, measuredAt, children: [] };
         saved.roots[root.path] = { use: root.use, folder };
+        if (progress) progress.read++;
         if (now() - savedAt >= SAVE_EVERY_MS) save();
       };
       for (const root of roots) if (isShut(root.path)) record(root, null);
@@ -304,6 +307,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
       save();
       busy = false;
       paused = false;
+      progress = undefined;
     }
   }
 
@@ -376,7 +380,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
         sinceHours: base && last ? Math.round((last.at - base.at) / HOUR_MS) : null,
       };
     });
-    return { scanner: scanner !== null, measuring: busy, paused, measuredAt: saved.measuredAt, volumes: out, growth: saved.growth };
+    return { scanner: scanner !== null, measuring: busy, paused, measuredAt: saved.measuredAt, volumes: out, growth: saved.growth, ...(progress ? { progress: { ...progress } } : {}) };
   }
 
   /** A round by itself: a day after the last one began, and never on a hot computer. */

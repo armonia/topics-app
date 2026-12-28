@@ -139,9 +139,11 @@ async fn a_hot_computer_pauses_a_round_and_a_stopped_one_is_not_a_whole_measure(
     tokio::time::sleep(Duration::from_secs(120)).await;
     let waiting = f.service.state().await;
     assert_eq!((&waiting["measuring"], &waiting["paused"]), (&json!(true), &json!(true)));
+    assert_eq!(waiting["progress"], json!({ "read": 0, "total": 2 }));
     f.service.stop();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let ended = f.service.state().await;
     assert_eq!((&ended["measuring"], &ended["paused"], &ended["measuredAt"]), (&json!(false), &json!(false), &Value::Null));
+    assert_eq!(ended.get("progress"), None);
     assert!(f.plans.lock().expect("plans").is_empty());
 }
