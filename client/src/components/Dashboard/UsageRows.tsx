@@ -6,11 +6,11 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { FOCUS_RING } from '../../ui/shell/pressable';
+import { RowButton } from '../Shared/RowButton';
 
 /** Name, note, bar, figure, inside `@container/who`. Where the list is narrow the note goes under the name. */
 export const WHO_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_132px_44px] items-center gap-x-3 pl-2 pr-3 @max-2xl/who:grid-cols-[minmax(0,1fr)_132px_44px] @max-md/who:grid-cols-[minmax(0,1fr)_64px_42px] @max-md/who:gap-x-2.5';
-const ROW = 'min-h-7.5 w-full border-t border-app-border-subtle text-left text-compact tabular-nums @max-lg:min-h-11 coarse:min-h-11';
+const ROW = 'min-h-7.5 border-t border-app-border-subtle text-compact tabular-nums @max-lg:min-h-11';
 export const QUIET = 'text-app-text-secondary';
 
 export function MeterBar({ pct, tone = 'use', mark = null }: { pct: number; tone?: 'use' | 'hot' | 'part'; mark?: number | null }) {
@@ -18,7 +18,7 @@ export function MeterBar({ pct, tone = 'use', mark = null }: { pct: number; tone
   return (
     <span aria-hidden="true" className="relative block h-1.5 rounded-full bg-black/10 dark:bg-white/15">
       <span className={`absolute inset-y-0 left-0 rounded-full ${ink}`} style={{ width: `${Math.max(pct > 0 ? 2 : 0, Math.min(100, pct))}%` }} />
-      {mark !== null && <span className="absolute -top-0.75 h-3 w-0.5 -translate-x-1/2 rounded-[1px] bg-app-text ring-1 ring-surface" style={{ left: `${Math.min(100, mark)}%` }} />}
+      {mark !== null && <span className="absolute -top-0.75 h-3 w-0.5 -translate-x-1/2 rounded-full bg-app-text ring-1 ring-surface" style={{ left: `${Math.min(100, mark)}%` }} />}
     </span>
   );
 }
@@ -29,10 +29,7 @@ export function Chevron({ open }: { open: boolean | null }) {
 
 export function OpenRow({ grid, open, onToggle, testId, dataKey, children }: { grid: string; open: boolean; onToggle: () => void; testId: string; dataKey: string; children: ReactNode }) {
   return (
-    <button type="button" data-testid={testId} data-key={dataKey} aria-expanded={open} onClick={onToggle}
-      className={`${grid} ${ROW} ${FOCUS_RING} ${open ? 'bg-app-hover/60' : ''} hover:bg-app-hover`}>
-      {children}
-    </button>
+    <RowButton testId={testId} dataKey={dataKey} expanded={open} onClick={onToggle} className={`${grid} ${ROW} ${open ? 'bg-app-hover/60' : ''}`}>{children}</RowButton>
   );
 }
 
@@ -52,8 +49,8 @@ export function PartRow({ icon: Icon, name, pct, width, onOpen }: { icon: Lucide
   );
   const look = `${WHO_GRID} ${ROW} bg-app-hover/60`;
   return onOpen
-    ? <button type="button" data-testid="usage-part" className={`${look} ${FOCUS_RING} group/part hover:bg-app-hover`} onClick={onOpen}>{inside}</button>
-    : <div data-testid="usage-part" className={look}>{inside}</div>;
+    ? <RowButton testId="usage-part" className={`${look} group/part`} onClick={onOpen}>{inside}</RowButton>
+    : <div data-testid="usage-part" className={`${look} w-full`}>{inside}</div>;
 }
 
 /** The line that ties an open row to what is inside it. */
