@@ -1,5 +1,7 @@
+import { useProjectNames } from '../../lib/projectLabel';
+import { folderIdOfPin } from '../../../../shared/sidebar-folders';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
@@ -31,7 +33,6 @@ import { topicColorInk } from '../../lib/topicColor';
 /**
  * Il glifo di TIPO, per le cose il cui titolo da solo non basta a
  * riconoscerle: quattro chat si chiamano tutte diversamente ma si somigliano.
- *
  * `project` non c'è, ed è una scelta: la cartella non diceva niente che il nome
  * non dicesse già — un progetto si chiama come la sua cartella — e rubava lo
  * spazio in cui invece serve dire l'unica cosa che il nome NON dice, cioè che
@@ -50,12 +51,11 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e
  *  stessa rotazione, così «si apre» si legge uguale ovunque.
- *
  *  The slot around it (`ROW_CHEVRON_SLOT`) and whether it sits in the flow or
  *  out of it belong to the WRAPPER below: they are decisions of the tile's
  *  form, not of the glyph. */
@@ -173,6 +173,7 @@ export function PinnedTile({
    *  which used to read as "row form" and left them all left-aligned. */
   form?: PinnedForm;
 }) {
+  useProjectNames();
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
@@ -371,8 +372,11 @@ export function PinnedTile({
         // `PANEL_ID` porta la chiave della PANE, che per un progetto è un'altra
         // stringa: chi lo riceve apre o sposta una pane, e con l'id della riga
         // il drop cadrebbe su una pane che non esiste — senza un errore.
-        e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
-        rememberDraggedPane(sidebarItemPaneId(item));
+        // A pinned folder is no pane: it only moves within the grid and out of it.
+        if (folderIdOfPin(item.id) === null) {
+          e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
+          rememberDraggedPane(sidebarItemPaneId(item));
+        }
         e.dataTransfer.effectAllowed = 'move';
         // Qui non c'era nessuna `setDragImage`, quindi il fantasma lo sceglieva
         // macOS: l'icona generica di documento. La tessera è QUADRATA e spesso

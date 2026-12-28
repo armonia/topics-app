@@ -129,10 +129,14 @@ fn update_json<T: serde::de::DeserializeOwned + serde::Serialize + Default>(p: &
     write_json(p, &v);
 }
 
-/// «anthropic/claude-opus-5-5» → «claude-opus-5-5»; un modello non Claude (Muse) cade sul modello di riserva.
+/// Claude family aliases: the CLI and Topics resolve each one to the newest version of its family.
+const FAMILY_ALIASES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+
+/// «anthropic/claude-opus-5-5» → «claude-opus-5-5», a family alias passes as is; a non-Claude model (Muse) falls back to
+/// the configured one.
 fn model(cfg: &EngineCfg, m: &Meta) -> String {
     let s = m.model.as_deref().unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
-    if s.starts_with("claude-") { s } else { cfg.model.clone() }
+    if s.starts_with("claude-") || FAMILY_ALIASES.contains(&s.as_str()) { s } else { cfg.model.clone() }
 }
 
 fn agent<'a>(cfg: &'a EngineCfg, m: &Meta) -> Result<&'a AgentCfg, String> {
@@ -1470,6 +1474,8 @@ pub fn prompt_with_engine(base: &str, stored: &str, line: Option<String>) -> Str
 
 pub fn engine_note(model: &str, effort: Option<&str>) -> String {
     let effort = effort.map(|e| format!(", effort {e}")).unwrap_or_default();
+    // a family alias names no version: «opus» alone would pass it off as one
+    let model = if FAMILY_ALIASES.contains(&model) { format!("l'ultima versione di {model}") } else { model.to_string() };
     format!("Rispondi su {model}{effort}: è il modello di questa chat in Topics, e se ti chiedono che modello sei è questo. Un sottoagente lanciato senza `model` gira sullo stesso.")
 }
 

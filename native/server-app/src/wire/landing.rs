@@ -173,7 +173,7 @@ impl Runner for BoundedRunner {
             let code = if result.timed_out { 124 } else { result.exit_code.unwrap_or(1) };
             Output { code, stdout: result.stdout, stderr: result.stderr }
         };
-        std::thread::scope(|scope| scope.spawn(|| runtime.block_on(run)).join()).unwrap_or_else(|_| failed("the run stopped"))
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| runtime.block_on(run)).join())).unwrap_or_else(|_| failed("the run stopped"))
     }
 }
 
@@ -261,7 +261,7 @@ impl LandingHost {
         let store = trees::WorktreeStore::new(self.ctx.db.clone(), self.runtime.clone());
         let patch = trees::WorktreePatch { branch_name: Some(branch.to_string()), ..Default::default() };
         // A thread of its own: the store blocks, and the caller may be on the runtime.
-        std::thread::scope(|scope| scope.spawn(|| store.update(id, patch).map(drop).map_err(|e| e.to_string())).join()).map_err(|_| "the write stopped".to_string())?
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| store.update(id, patch).map(drop).map_err(|e| e.to_string())).join())).map_err(|_| "the write stopped".to_string())?
     }
 
     /// `None` when the card is unknown or unreadable.
@@ -681,7 +681,7 @@ impl BranchPorts for LandingHost {
         let runtime = spawner().ok_or("no runtime for the GitHub queue")?;
         let argv = vec!["git".to_string(), "fetch".to_string()];
         let turn = async { github_gate().acquire(github_lane(&argv)).await };
-        std::thread::scope(|scope| scope.spawn(|| runtime.block_on(turn)).join()).unwrap_or_else(|_| Err("the GitHub queue stopped".into()))
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| runtime.block_on(turn)).join())).unwrap_or_else(|_| Err("the GitHub queue stopped".into()))
     }
     fn change_undone_on(&self, repo: &Path, base: &str, tip: &str, main_ref: &str) -> Option<bool> {
         change_undone::change_undone_on(self, &repo.to_string_lossy(), base, tip, main_ref)

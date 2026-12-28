@@ -1,4 +1,6 @@
+import { SHOW_COLUMN_EVENT } from './lib/sidebarFoldersStore';
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { subscribeBoardProjects } from './lib/boardProjectsStore';
 import { PhonePageHost } from './components/Browser/PhonePageHost';
 import { useNavTrail } from './hooks/useNavTrail';
 import { NEW_TAB_EVENT } from './lib/openNewTab';
@@ -195,6 +197,12 @@ function App() {
     setAppSettings,
   } = layout.handlers;
   useShellGlobals(toggleSidebar);
+  // Something asked to be seen in the column (a folder found with ⌘K).
+  useEffect(() => {
+    const show = () => setSidebarCollapsed(false);
+    window.addEventListener(SHOW_COLUMN_EVENT, show);
+    return () => window.removeEventListener(SHOW_COLUMN_EVENT, show);
+  }, [setSidebarCollapsed]);
 
   // Native per-region vibrancy (macOS desktop only, Electron + Tauri). Streams
   // panel rects to the transparent window so floating-splits gaps show the clear
@@ -541,6 +549,9 @@ function App() {
   }, [openBrowserPane]);
   const fieldDoorsRef = useRefMirror({ themeMode, toggleTheme, openUrl: openHistoryUrl });
   useEffect(() => { provideFieldDoors(() => fieldDoorsRef.current); }, [fieldDoorsRef]);
+
+  // Project names follow a rename in every window, a sidebar or not.
+  useEffect(() => subscribeBoardProjects(() => {}), []);
 
   /**
    * «Create this thing in the standalone context». ONE, and both the ⌘N palette

@@ -10,6 +10,7 @@ import { DND_TYPES } from '../../lib/dndTypes';
 import { draggedPaneId } from '../../lib/dragPayload';
 import { getProjectPathFromPaneId } from '../../state/pane/adapters';
 import { boardIdForPath } from '../../lib/board';
+import { errMessage } from '../../lib/errMessage';
 import { listProjectRows, setProjectFamily } from '../../lib/projectFamilyApi';
 import { refreshBoardFamilies, useBoardFamilies } from '../../lib/boardProjectsStore';
 import { resolveFolderDrop, type FolderDrop } from '../../lib/projectFolderDrop';
@@ -76,8 +77,17 @@ export function useProjectFolderDrag(onTakenOut: (projectPath: string) => void) 
         const child = rowOf(drop.child);
         const folder = drop.kind === 'into' ? rowOf(drop.folder) : null;
         if (!child || folder === undefined) return;
+        const was = { parentId: child.parentId ?? null, mergeMode: child.mergeMode ?? 'accorpa' };
         await setProjectFamily(child.id, folder ? { parentId: folder.id, mergeMode: 'accorpa' } : { parentId: null });
         await refreshBoardFamilies();
+        toast.success(tr('folders.moved', { to: folder ? folder.name : tr('folders.firstLevel') }), 8000, {
+          label: tr('sidebar.undo'),
+          onClick: () => {
+            setProjectFamily(child.id, was.parentId ? was : { parentId: null })
+              .then(() => refreshBoardFamilies())
+              .catch((err: unknown) => toast.error(tr('family.failed', { why: errMessage(err) })));
+          },
+        });
         if (!folder) onTakenOut(path);
       } catch (err) {
         toast.error(tr('family.failed', { why: err instanceof Error ? err.message : String(err) }));
