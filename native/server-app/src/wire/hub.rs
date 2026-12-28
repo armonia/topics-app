@@ -18,10 +18,12 @@ use serde_json::{json, Map, Value};
 use topics_server_attention::api::{is_attention_subject, topic_subject};
 use topics_server_attention::attention::store::{AttentionStore, Focus};
 use topics_server_attention::notices::person_announce::announce_for_each_person;
+use topics_server_browser::socket::PaneHub;
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
 use topics_server_chat::api::TurnLedger;
 use topics_server_chat::ports::AgentActions;
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
+use topics_server_chat_around::utils::fanout::DEVICE_REVOKED;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
 use topics_server_core::{js, Ctx};
 use topics_server_hub::local::{Grantee, LocalHub, OwnFrame, Principals, World};
@@ -35,11 +37,14 @@ use topics_server_shared::shared::project_keys::project_hash;
 use topics_server_system_around::housekeeping::bundle::BundleReload;
 use topics_server_system_around::integrations::provider_hold::provider_hold_frame;
 use topics_server_system_around::security::{access, ports as security};
+use topics_server_terminals::api::TerminalPort;
+use topics_server_terminals::live::Terminals;
 
 use crate::wire::chat::hub_ports::{self, ChatMedia};
 use crate::wire::chat_around::card_wake::CardWake;
 use crate::wire::chat_around::close_state::Closing;
 use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
+use crate::wire::voice_call::VoiceCalls;
 use crate::App;
 
 // --- the world of the hub ------------------------------------------------------
@@ -268,6 +273,12 @@ impl World for AppWorld {
         self.read("principals", |db| Ok(principals::principals_rev(db))).unwrap_or(-1.0)
     }
 
+    fn is_revoked(&self, device_id: &str) -> bool {
+        let row = self.read("device", |db| db.query_row("SELECT revoked_at IS NOT NULL FROM devices WHERE id = ?", [device_id], |r| r.get::<_, bool>(0)).optional());
+        // No row, or no answer: nothing says the device may stay.
+        row.flatten().unwrap_or(true)
+    }
+
     fn resolve_principals(&self, device_id: &str) -> Principals {
         match self.read("principals", |db| Ok(principals::resolve_principals(db, device_id))) {
             Some(Ok(p)) => Principals {
@@ -391,27 +402,44 @@ impl security::Grants for AppWorld {
     }
 }
 
-/// What the people area does to a paired device's windows: a revoked one is closed.
-struct HubDevices(Arc<LocalHub>);
+/// What the people area does to a paired device's sockets: a revoked one loses
+/// them all at once, as with `closeDeviceSockets` of Bun.
+struct HubDevices {
+    hub: Arc<LocalHub>,
+    /// Weak: the app owns the registry that owns this.
+    app: Weak<App>,
+}
 
 impl DeviceSockets for HubDevices {
     fn connected(&self, device_id: &str) -> bool {
-        self.0.connected(device_id)
+        self.hub.connected(device_id)
     }
 
     fn send(&self, device_id: &str, frame: &Value) {
-        self.0.send_to_device(device_id, frame);
+        self.hub.send_to_device(device_id, frame);
     }
 
     fn close(&self, device_id: &str) {
-        self.0.close_device_sockets(device_id);
+        self.hub.close_device_sockets(device_id);
+        // Asked at each close: these areas are installed after this one, or not at all.
+        let Some(app) = self.app.upgrade() else { return };
+        if let Some(terminals) = app.services.find::<Terminals>() {
+            TerminalPort::close_device_sockets(&*terminals, device_id);
+        }
+        if let Some(panes) = app.services.find::<PaneHub>() {
+            let (code, reason) = DEVICE_REVOKED;
+            panes.close_device(device_id, code, reason);
+        }
+        if let Some(calls) = app.services.find::<VoiceCalls>() {
+            calls.close_device(device_id);
+        }
     }
 }
 
 pub fn install(app: &Arc<App>) {
     let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default() };
     let hub = Arc::new(LocalHub::new(Arc::new(world)));
-    app.services.put(Arc::new(DeviceSocketsPort(Arc::new(HubDevices(hub.clone())))));
+    app.services.put(Arc::new(DeviceSocketsPort(Arc::new(HubDevices { hub: hub.clone(), app: Arc::downgrade(app) }))));
     app.services.put(hub);
 }
 
@@ -425,6 +453,7 @@ pub fn start(_app: &Arc<App>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use topics_server_browser::socket::{Out, Upgrade};
 
     #[test]
     fn a_card_is_reached_through_its_project_and_a_deny_on_it_wins() {
@@ -443,6 +472,32 @@ mod tests {
         assert!(!granted(&db, &who, "task", "c2").unwrap());
         assert!(!granted(&db, &who, "topic", "c1").unwrap());
         assert!(!granted(&db, &[], "task", "c1").unwrap());
+    }
+
+    /// A page socket looks at its device every two seconds: revoked in the people
+    /// area it must not wait for that, so nothing here lets a timer run.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_close_reaches_the_page_sockets_of_the_device_at_once() {
+        let app = crate::wire::nodes::test_app("revoke-panes");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'Me', 0, 0);
+                     INSERT INTO installation_owners (person_id, added_at) VALUES ('me', 0);
+                     INSERT INTO devices (id, name, token_hash, created_at, person_id) VALUES ('phone', 'Phone', 'h', 0, 'me');",
+                )
+            })
+            .await
+            .unwrap();
+        let panes = app.services.get::<PaneHub>();
+        let (tx, mut out) = tokio::sync::mpsc::unbounded_channel();
+        let socket = panes.open(Upgrade { context: "c".into(), device_id: Some("phone".into()), ..Default::default() }, tx).expect("a socket");
+        assert!(socket.is_open());
+        app.services.get::<DeviceSocketsPort>().0.close("phone");
+        assert!(!socket.is_open());
+        let closed = std::iter::from_fn(|| out.try_recv().ok()).any(|o| matches!(o, Out::Close(4003, _)));
+        assert!(closed);
     }
 
     #[test]

@@ -330,9 +330,16 @@ pub struct TranscriptUsageReader {
     states: HashMap<PathBuf, PathState>,
     /// Oldest first.
     order: VecDeque<PathBuf>,
+    bytes_read: u64,
 }
 
 impl TranscriptUsageReader {
+    /// How much this reader has taken from disk since it was made: what a second
+    /// question about the same file must not add to.
+    pub fn bytes_read(&self) -> u64 {
+        self.bytes_read
+    }
+
     pub fn read(&mut self, path: &Path) -> SessionUsage {
         if !path.exists() {
             // A recreated file is read again from the start.
@@ -363,6 +370,7 @@ impl TranscriptUsageReader {
         let from = state.offset;
         state.offset = read_lines(&mut file, from, size, &mut partial, |line| state.line(line));
         state.partial = partial;
+        self.bytes_read += state.offset - from;
         state.usage()
     }
 }

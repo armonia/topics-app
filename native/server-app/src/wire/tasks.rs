@@ -1,10 +1,13 @@
 //! `native/server-tasks` in the server without Bun: the card service on this
 //! process's database, with its ports answered by the neighbours.
 
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
 use std::cell::Cell;
 use std::sync::Arc;
 
 use axum::Router;
+use tokio::runtime::Handle;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{Ctx, Db};
 use topics_server_landing::records::DeliveryGenerations;
@@ -18,7 +21,7 @@ mod cards;
 mod claims;
 mod comment;
 mod evidence;
-mod query;
+pub(crate) mod query;
 pub(crate) mod reconciler;
 mod runs;
 mod status;
@@ -35,6 +38,8 @@ thread_local! {
     static SCRATCH: Option<Connection> = Connection::open_in_memory().ok();
 }
 
+pub(crate) use thread::asks_only_approval;
+
 /// The board as the rest of the wiring reaches it: `app.services.get::<Board>()`.
 ///
 /// It implements every port of `server-tasks` (see the files in `tasks/`). A port
@@ -49,6 +54,8 @@ pub struct Board {
     side: Db,
     /// How many times each card was delivered, for the claim note that waits on git.
     claims: Arc<DeliveryGenerations>,
+    /// The runtime of the start: collectors and clocks call from bare threads.
+    runtime: Option<Handle>,
 }
 
 impl Board {
@@ -59,7 +66,7 @@ impl Board {
             .read_blocking(|c| c.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0)))
             .ok()
             .filter(|p| !p.is_empty());
-        Self { app, side: Db::new(path.map(Into::into), Vec::new()), claims: Arc::default() }
+        Self { app, side: Db::new(path.map(Into::into), Vec::new()), claims: Arc::default(), runtime: Handle::try_current().ok() }
     }
 
     /// One read. Blocks: call it off the async threads.
@@ -71,15 +78,20 @@ impl Board {
             .unwrap_or_else(|e| Err(TaskError::new("database", e.to_string())))
     }
 
-    /// One write, on the one writer. Blocks: call it off the async threads, on a
-    /// thread of the tokio runtime (`spawn_blocking`).
+    /// The runtime of this thread, else the one of the start.
+    pub(crate) fn runtime(&self) -> Option<Handle> {
+        Handle::try_current().ok().or_else(|| self.runtime.clone())
+    }
+
+    /// One write, on the one writer. Blocks: call it off the async threads.
     pub fn write<T: Send + 'static>(
         self: &Arc<Self>,
         f: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
     ) -> Result<T, TaskError> {
         let board = self.clone();
         let db = self.app.ctx.db.clone();
-        tokio::runtime::Handle::current()
+        let runtime = self.runtime().ok_or_else(|| TaskError::new("database", "no tokio runtime to write on"))?;
+        runtime
             .block_on(db.write(move |c| {
                 let _held = Writing::mark();
                 Ok(f(&TaskService::new(c, &*board)))
@@ -96,7 +108,7 @@ impl Board {
     /// thread of its own, so it lands after whatever write is running now.
     pub(crate) fn later(&self, what: &'static str, f: impl FnOnce(&Connection) + Send + 'static) {
         let db = self.app.ctx.db.clone();
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.runtime() else {
             eprintln!("[tasks] {what}: no runtime to write on");
             return;
         };
@@ -154,8 +166,21 @@ impl Clock for Board {
     }
 }
 
+/// The chat of a session is being archived (`closeAskedTurn`): a question it has
+/// on a card stays there for whoever reads it, and the wait is released.
+pub(crate) fn close_asked_session(app: &App, session_key: &str, reason: &str) {
+    let Some(bridge) = app.services.find::<AskUserBridge>() else { return };
+    // Before the cancel: the leg it ends must not close the question in the thread.
+    if let Some(asks) = app.services.find::<RoutedAsks>().filter(|_| bridge.has_pending_ask(session_key)) {
+        asks.release(session_key);
+    }
+    bridge.cancel_ask(session_key, Some(reason));
+}
+
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(Board::new(app.clone())));
+    // One registry per server: the questions of agents now in a card's thread.
+    app.services.put(Arc::new(RoutedAsks::default()));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {

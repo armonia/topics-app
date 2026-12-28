@@ -1,11 +1,11 @@
-//! The mail reading tools, the waits for a mail and for a pull request.
+//! The mail reading tools, the waits for a mail, a pull request and a local fact.
 
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
-use topics_server_attention::api::{handle_mail_read, mail_wait_screen_routes, merge_mailboxes, parse_mailboxes, MailWaits, WaitError, WaitOwnerKind};
+use topics_server_attention::api::{handle_mail_read, mail_wait_screen_routes, merge_mailboxes, parse_mailboxes, LocalWaitError, LocalWaits, MailWaits, NewLocalWait, WaitError, WaitOwnerKind};
 use topics_server_attention::ports::inbox::{AdapterCall, AdapterResult, BoxFuture, Commands};
 use topics_server_attention::post::waits::store::{get_wait, NewWait};
 use topics_server_review::api::ci::{NewPrWait, PrWaitError, PrWaits};
@@ -24,8 +24,47 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             None => missing("server-attention::MailWaits::cancel"),
         },
         "pr_waits_create" => create_pr_wait(env, arg(args, 0)),
+        "local_waits_create" => with_local(env, |waits| block(create_local_wait(waits, arg(args, 0)))),
+        "local_waits_get" => with_local(env, |waits| Ok(block(waits.get(first(args))).map_err(failed)?.map_or(Value::Null, |w| w.view()))),
+        "local_waits_cancel" => with_local(env, |waits| block(waits.cancel(first(args))).map(|done| json!(done)).map_err(failed)),
+        "local_waits_open" => with_local(env, |waits| {
+            let open = block(waits.open(arg(args, 0).as_str())).map_err(failed)?;
+            Ok(open.iter().map(|w| w.view()).collect())
+        }),
         _ => return None,
     })
+}
+
+fn block<T>(work: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Handle::current().block_on(work)
+}
+
+fn with_local(env: &Env, ask: impl FnOnce(&LocalWaits) -> Answer) -> Answer {
+    env.app.services.find::<LocalWaits>().map_or_else(|| missing("server-attention::LocalWaits"), |waits| ask(&waits))
+}
+
+async fn create_local_wait(waits: &LocalWaits, raw: &Value) -> Answer {
+    let optional = |key: &str| raw[key].as_str().map(String::from);
+    let new = NewLocalWait {
+        session_key: text(&raw["sessionKey"]).to_string(),
+        path: optional("path"),
+        pid: raw["pid"].as_f64(),
+        launchd_label: optional("launchdLabel"),
+        contains: optional("contains"),
+        changed: raw["changed"] == true,
+        expires_at: optional("expiresAt"),
+        expires_in_minutes: raw["expiresInMinutes"].as_f64(),
+    };
+    let (wait, happened) = waits.create(new).await.map_err(|error| {
+        let mut out = failed(&error);
+        if matches!(error, LocalWaitError::Refused(_)) {
+            out.name = "LocalWaitRefused".into();
+        }
+        out
+    })?;
+    let mut told = wait.view();
+    told["state"] = json!(wait.state);
+    Ok(json!({ "wait": told, "happened": happened }))
 }
 
 /// Runs a mailbox adapter.

@@ -299,6 +299,16 @@ mod tests {
         judge(prepare(db, subject(argv), author, None), |_| async move { Ok(answer.to_string()) }).await
     }
 
+    #[test]
+    fn a_folder_is_read_where_its_dots_lead() {
+        let db = database("{}");
+        db.execute("UPDATE projects SET permission_policy = 'yolo'", []).unwrap();
+        db.execute("INSERT INTO app_settings VALUES (1, 'review')", []).unwrap();
+        // Neither folder exists: the name alone must be resolved, as `resolve()` does.
+        assert_eq!(place_policy(&db, Some("/p/a/../elsewhere"), None), "review");
+        assert_eq!(place_policy(&db, None, Some("/p/elsewhere/../a/sub")), "yolo");
+    }
+
     #[tokio::test]
     async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
         let db = database("{}");

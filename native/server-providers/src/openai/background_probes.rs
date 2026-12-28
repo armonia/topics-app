@@ -4,13 +4,35 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde::Serialize;
 
-use super::ports::{AttentionBackground, BackgroundProbe, BackgroundWorkDetail, CommandWork};
-use crate::api::AbortReason;
+use super::ports::{AttentionBackground, BackgroundProbe, BackgroundWorkDetail, CommandWork, ProbeFailed};
+use crate::api::{AbortReason, Provider};
 
 /// `registeredProviders()`, in registration order.
 pub type Probes = [Arc<dyn BackgroundProbe>];
+
+/// A registered provider, asked about the work and told to stop it.
+struct Registered(Arc<dyn Provider>);
+
+#[async_trait]
+impl BackgroundProbe for Registered {
+    fn has_background_work(&self, session_key: &str) -> Result<bool, ProbeFailed> {
+        Ok(self.0.has_background_work(session_key))
+    }
+    fn can_abort(&self) -> bool {
+        true
+    }
+    async fn abort(&self, session_key: &str, reason: AbortReason) -> Result<(), ProbeFailed> {
+        self.0.abort(session_key, None, reason).await.map_err(|_| ProbeFailed)
+    }
+}
+
+/// The probes of `providers`, for [`stop_background_only`].
+pub fn stop_probes(providers: Vec<Arc<dyn Provider>>) -> Vec<Arc<dyn BackgroundProbe>> {
+    providers.into_iter().map(|p| Arc::new(Registered(p)) as Arc<dyn BackgroundProbe>).collect()
+}
 
 pub fn session_has_background_work(probes: &Probes, session_key: &str) -> bool {
     probes.iter().any(|p| matches!(p.has_background_work(session_key), Ok(true)))

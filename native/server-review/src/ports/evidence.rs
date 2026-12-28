@@ -103,6 +103,8 @@ pub struct DeliverySheetData {
     pub subtasks_done: usize,
     pub labels: Vec<String>,
     pub summary: Option<String>,
+    /// The thread holds a delivery summary written in the current turn.
+    pub has_delivery_summary: bool,
 }
 
 /// The owner of `tasks` and `task_comments`: every write of this group on them
@@ -116,6 +118,11 @@ pub trait TaskCards {
     fn card_max_ratio(&self) -> f64;
     /// `lastWordOfThread`.
     fn last_word_of_thread(&self, db: &Connection, task_id: &str) -> Option<String>;
+    /// `hasDeliveryThisTurn`: an earlier turn's report says nothing about what this one
+    /// handed in.
+    fn has_delivery_this_turn(&self, _db: &Connection, _task_id: &str) -> bool {
+        false
+    }
     /// `reviewNote`: the same note is never written twice on a card.
     fn review_note(&self, task_id: &str, content: &str) -> PortResult<()>;
     /// `duplicatePreviewNote` (`shared/person-copy.ts`).
