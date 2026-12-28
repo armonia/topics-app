@@ -131,6 +131,7 @@ impl CapacityMachine for Machine {
         }
     }
     fn read_vm_stat(&self) -> Option<String> {
+        super::lock(&self.asked).push(super::memory::VM_STAT_BIN.into());
         self.vm_stat.clone()
     }
     fn fleet(&self) -> Result<Option<FleetReading>, PortError> {

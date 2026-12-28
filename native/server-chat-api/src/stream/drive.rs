@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{ChatStream, ProviderEvent, State, ToolDone};
-use crate::intake::{drive_outcome, end_request, DriveEnd, SendPlan, TurnScope};
+use crate::intake::{drive_outcome, end_request, DriveEnd, SendMode, SendPlan, TurnScope};
 use crate::ports::{IntakePort, StreamSeam};
 
 /// Everything that can happen to a running turn besides the send settling.
@@ -128,6 +128,12 @@ pub async fn drive_turn(
 ) {
     // From here the turn's end decides for the answers it carries, not the route's exit.
     scope.turn_started = true;
+    // Known only once the send is composed: an engine that says which copy of the
+    // conversation it holds keeps a failed turn's context in it. A turn taken up
+    // again wrote nothing: when it fails, its context goes with the next message.
+    if let (SendMode::Send, Some(epoch)) = (plan.mode, plan.sent_epoch) {
+        stream.input.sent_epoch = Some(epoch as f64);
+    }
     let row_id = stream.row_id().to_string();
     let mut send = std::pin::pin!(send);
     let (mut settled, mut open, mut heard) = (false, true, false);

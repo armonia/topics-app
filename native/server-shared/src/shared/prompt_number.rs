@@ -1,7 +1,8 @@
 //! `shared/prompt-number.ts`: the number of a prompt, counted on the whole
 //! thread. Only what the person typed counts.
 
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -85,6 +86,8 @@ pub fn is_person_prompt(m: &Value, machine_ids: Option<&HashSet<String>>) -> Res
 /// `(id, 1-based number)` of each person prompt, in thread order.
 pub fn prompt_numbers(thread: &[Value], machine_ids: Option<&HashSet<String>>) -> Result<Vec<(String, usize)>, String> {
     let mut out: Vec<(String, usize)> = Vec::new();
+    // Where each id sits in `out`: a scan per prompt is quadratic on a long chat.
+    let mut place: HashMap<&str, usize> = HashMap::new();
     let mut n = 0;
     for m in thread {
         if !is_person_prompt(m, machine_ids)? {
@@ -92,9 +95,12 @@ pub fn prompt_numbers(thread: &[Value], machine_ids: Option<&HashSet<String>>) -
         }
         n += 1;
         let id = get(m, "id").and_then(Value::as_str).unwrap_or_default();
-        match out.iter_mut().find(|e| e.0 == id) {
-            Some(e) => e.1 = n,
-            None => out.push((id.to_string(), n)),
+        match place.entry(id) {
+            Entry::Occupied(at) => out[*at.get()].1 = n,
+            Entry::Vacant(free) => {
+                free.insert(out.len());
+                out.push((id.to_string(), n));
+            }
         }
     }
     Ok(out)
