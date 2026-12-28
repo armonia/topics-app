@@ -153,3 +153,68 @@ async fn a_skill_travels_bare_with_its_context_beside_it() {
         assert!(message.ends_with("/etc/hosts"), "{provider}: {message}");
     }
 }
+
+/// Whether a send carried the context of the chat, in front of its words or beside them.
+fn carried((message, options): &(String, Value)) -> bool {
+    message.contains("PROMPT-OF-THE-CHAT") || options["slashContext"].as_str().is_some_and(|c| c.contains("PROMPT-OF-THE-CHAT"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_context_goes_once_and_again_when_the_engine_lost_the_conversation() {
+    let chat = Chat::on("topics", "context-dedup").await;
+    let first = chat.say("one").await;
+    assert!(carried(&first), "{first:?}");
+    let second = chat.say("two").await;
+    assert_eq!(second.0, "two");
+    // The system prompt keeps the copy the conversation started with, at every turn.
+    std::fs::write(chat.app.ctx.home.join(".claude/CLAUDE.md"), "NEW-RULE").expect("rules");
+    let third = chat.say("three").await;
+    assert_eq!(third.1["stableContext"], first.1["stableContext"]);
+    assert!(third.0.contains("NEW-RULE") && !carried(&third), "{third:?}");
+
+    // Evicted or reset: the engine rebuilds the conversation, without the context.
+    chat.engine.epoch.fetch_add(1, Ordering::SeqCst);
+    let fourth = chat.say("four").await;
+    assert!(carried(&fourth), "{fourth:?}");
+    assert!(fourth.1["stableContext"].as_str().is_some_and(|c| c.contains("NEW-RULE")), "{fourth:?}");
+
+    // A compaction takes the context away with the turns it folds.
+    let marker = "INSERT INTO compaction_markers (id, session_key, trigger, created_at) VALUES ('m', 'topic:t', 'auto', 'x')";
+    chat.app.ctx.db.write(|db| db.execute_batch(marker)).await.expect("marker");
+    let fifth = chat.say("five").await;
+    assert!(carried(&fifth), "{fifth:?}");
+    assert!(!carried(&chat.say("six").await));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_turn_gives_the_context_back_unless_the_engine_still_holds_it() {
+    for (provider, again) in [("claude-code", true), ("topics", false)] {
+        let chat = Chat::on(provider, &format!("context-failed-{provider}")).await;
+        *lock(&chat.engine.fails) = Some("RATE_LIMIT");
+        assert!(carried(&chat.say("one").await), "{provider}");
+        assert_eq!(carried(&chat.say("two").await), again, "{provider}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cli_session_that_dies_under_a_message_has_the_whole_context_ready() {
+    let chat = Chat::on("claude-code", "context-fallback").await;
+    let session = |id: &str| format!("INSERT OR REPLACE INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES ('topic:t', '{id}', 1, 1)");
+    let row = session("s1");
+    chat.app.ctx.db.write(move |db| db.execute_batch(&row)).await.expect("session");
+    let first = chat.say("one").await;
+    assert!(carried(&first) && first.1["resetFallbackContent"].is_null(), "{first:?}");
+
+    let second = chat.say("two").await;
+    assert_eq!(second.0, "two");
+    let whole = second.1["resetFallbackContent"].as_str().unwrap_or_default();
+    assert!(whole.contains("PROMPT-OF-THE-CHAT") && whole.ends_with("two"), "{second:?}");
+    let skill = chat.say("/recap").await;
+    assert!(skill.0 == "/recap" && skill.1["slashContext"].is_null(), "{skill:?}");
+    assert!(skill.1["resetFallbackSlashContext"].as_str().is_some_and(|c| c.contains("PROMPT-OF-THE-CHAT")), "{skill:?}");
+
+    // `/clear` and a new session: nothing of the old one counts.
+    let row = session("s2");
+    chat.app.ctx.db.write(move |db| db.execute_batch(&row)).await.expect("session");
+    assert!(carried(&chat.say("three").await));
+}
