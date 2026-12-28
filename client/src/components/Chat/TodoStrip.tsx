@@ -10,11 +10,12 @@
  */
 
 import { useState } from 'react';
-import { ListChecks, ChevronRight, CircleCheck, CircleDot, Circle } from 'lucide-react';
+import { ListChecks, CircleCheck, CircleDot, Circle } from 'lucide-react';
 import type { TodoSnapshot } from './selectLatestTodo';
 import { CHAT_STRIP_NEUTRAL, CHAT_STRIP_ROW } from '../../lib/chatStripStyles';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function TodoStrip({ snapshot }: { snapshot: TodoSnapshot }) {
   const [expanded, setExpanded] = useState(false);
@@ -59,10 +60,7 @@ export function TodoStrip({ snapshot }: { snapshot: TodoSnapshot }) {
         className={CHAT_STRIP_ROW}
         aria-expanded={expanded}
       >
-        <ChevronRight
-          size={13}
-          className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''}`}
-        />
+        <FoldArrow up open={expanded} className="text-app-text-muted" />
         <ListChecks size={13} className={`flex-shrink-0 ${allDone ? 'text-green-500' : 'text-app-text-secondary'}`} />
         <span className="flex-shrink-0 text-mini font-medium tabular-nums text-app-text-secondary">
           {done}/{total}

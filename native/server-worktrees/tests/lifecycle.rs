@@ -9,6 +9,7 @@ use std::time::Duration;
 use topics_server_core::rusqlite;
 use topics_server_worktrees::api::*;
 use topics_server_worktrees::lifecycle::driver::{open_store, Host};
+use topics_server_worktrees::lifecycle::OWNER_LOCK_PREFIX;
 use topics_server_worktrees::ports::{KnownProject, OwnedScript};
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -551,6 +552,28 @@ fn a_revived_branch_gets_the_base_and_a_conflict_is_undone() {
     assert_eq!(revived.merge_conflict, vec!["base.txt".to_owned()]);
     let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
     assert_eq!(fs::read_to_string(Path::new(&row.abs_path).join("base.txt")).expect("read"), "mine");
+}
+
+#[test]
+fn a_branch_git_still_ties_to_a_folder_that_is_gone_is_reopened() {
+    let bench = bench();
+    let origin = bench.base.join("origin.git");
+    sh(&bench.repo, &["clone", "-q", "--bare", ".", &origin.to_string_lossy()]);
+    sh(&bench.repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+    sh(&bench.repo, &["fetch", "-q", "origin"]);
+    let gone = |name: &str, reason: &str| {
+        let folder = bench.base.join(name);
+        let path = folder.to_string_lossy().into_owned();
+        sh(&bench.repo, &["worktree", "add", "-q", "-b", &format!("topics/{name}"), &path]);
+        commit(&folder, "work.txt");
+        sh(&bench.repo, &["worktree", "lock", "--reason", reason, &path]);
+        fs::remove_dir_all(&folder).expect("remove");
+        revive_agent_worktree(&bench.manager, "p", &format!("topics/{name}"), WAIT, "main")
+    };
+    let revived = gone("ours", &format!("{OWNER_LOCK_PREFIX}ours")).expect("revive");
+    let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
+    assert!(Path::new(&row.abs_path).join("work.txt").exists());
+    assert!(gone("theirs", "mine").is_err(), "a foreign lock is not ours to lift");
 }
 
 #[test]

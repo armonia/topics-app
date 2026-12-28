@@ -184,7 +184,7 @@ impl CommandRegistry for Commands {
             command,
             started_at: started_at as f64,
             on_freeze: Arc::from(on_freeze),
-            on_thaw: Arc::new(move |ms: f64| on_thaw(ms.max(0.0) as u64)),
+            on_thaw: Arc::new(move |ms: f64, cause| on_thaw(ms.max(0.0) as u64, cause)),
         });
         let registry = Arc::clone(&self.0);
         Box::new(move || crate::lock(&registry).deregister(pid))

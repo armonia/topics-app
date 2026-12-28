@@ -1,6 +1,6 @@
 import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, GitPullRequest, Target, UploadCloud } from 'lucide-react';
+import { AlertTriangle, GitPullRequest, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
 import { boardApi, type PullToMerge, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
@@ -12,6 +12,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { PRIORITY_DOT, TOOLBAR_CONTROL_H } from './constants';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { MISSIONS, type Mission } from '../../lib/missions';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * DELIVERY, IN A SINGLE CONTROL.
@@ -229,7 +230,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
                       className="flex min-w-0 flex-1 items-center gap-1 text-left"
                       title={isOpen ? tr('board.unlanded.hide') : tr('board.unlanded.show')}
                     >
-                      {isOpen ? <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /> : <ChevronRight className="h-3 w-3 shrink-0 text-app-text-muted" />}
+                      <FoldArrow open={isOpen} className="text-app-text-muted" />
                       <span className="min-w-0 flex-1 truncate text-compact text-app-text">{p.name}<span className="ml-1 text-mini text-app-text-muted">{p.ahead} commit · {p.branch}</span></span>
                     </button>
                     <button disabled={busy === p.projectId} onClick={() => doPublish(p)} className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-mini text-amber-800 dark:text-amber-200 hover:bg-amber-500/30 disabled:opacity-50">{busy === p.projectId ? '…' : 'Pubblica'}</button>
@@ -414,7 +415,7 @@ export function LoadAdviceChip() {
           <p>{tr('board.load.advice')}</p>
           <details className="group">
             <summary className="flex cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary">
-              <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+              <FoldArrow />
               {tr('board.gauge.details')}
             </summary>
             <p className="mt-1 text-app-text-muted">{cap.reason}</p>

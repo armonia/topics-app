@@ -9,13 +9,14 @@
  * from the quota history. Two units, two tables.
  */
 import { useState } from 'react';
-import { ChevronRight, FolderGit2 } from 'lucide-react';
+import { FolderGit2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { useProjectPause } from '../../hooks/useProjectPause';
 import { formatPoints, quotaTone, type QuotaTone } from '../../lib/projectQuotaMeter';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { QUOTA_SURFACES, type ProjectQuotaRow } from '../../../../shared/usage-shapes';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 
 const TONE_INK: Record<QuotaTone, string> = { ok: 'text-app-text', warn: WARNING_TEXT, over: DANGER_TEXT };
@@ -72,7 +73,7 @@ export function ProjectQuotaTable() {
               className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-app-hover"
               title={p.projectPath ?? undefined}
             >
-              <ChevronRight size={11} className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? 'rotate-90' : ''}`} />
+              <FoldArrow open={expanded} className="text-app-text-muted" />
               <FolderGit2 size={11} className="flex-shrink-0 text-app-text-muted" />
               <span className="min-w-0 flex-1 truncate text-app-text">{projectName(p, tr('projectQuota.outside'))}</span>
               <PausedTag projectId={p.projectId} />

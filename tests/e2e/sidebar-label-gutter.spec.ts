@@ -57,7 +57,9 @@ async function readLabels(page: import("@playwright/test").Page): Promise<LabelM
     const scope = tree?.parentElement ?? tree;
     if (!scope) return [];
     const sidebarLeft = scope.getBoundingClientRect().left;
+    // A door of the first line is centred in its half of the column: it has no gutter to keep.
     return Array.from(scope.querySelectorAll("[data-row-name]"))
+      .filter((el) => !el.closest(".nav-tile"))
       .map((el) => {
         const box = el.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) return null;
@@ -217,8 +219,8 @@ test.describe("sidebar: the air left of a label", () => {
     // empty gutter. On the desktop its box sits 4px inside that card, and the
     // name does not move. Deeper levels still pay SIDEBAR_INDENT_STEP each.
     expect(
-      Math.abs(nameStep),
-      `the name of the chat in the project's card is stepped ${nameStep}px from a top-level chat's. ` + situation,
+      Math.abs(nameStep - 16),
+      `the name of the chat in the project's card is stepped ${nameStep}px from a top-level chat's, not the 16 of its project's arrow. ` + situation,
     ).toBeLessThanOrEqual(1);
     expect(
       Math.abs(step - 4),

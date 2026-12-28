@@ -1,7 +1,7 @@
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
+import { Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
 import type { FileNode, WSMessage } from '../../types';
 import { filesApi } from '../../lib/api';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
@@ -28,6 +28,7 @@ import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** «Mostra nel Finder» is offered here only on the server's own machine (FILE-03). */
 const REVEAL_OFFERED = revealOffered(shellKind, serverHttpBase());
@@ -294,7 +295,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
       >
         {isDir ? (
           <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 text-app-text-tertiary">
-            <ChevronRight size={12} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+            <FoldArrow open={isExpanded} />
           </span>
         ) : (
           <span className="flex items-center justify-center w-4 h-4 flex-shrink-0">{(() => { const d = getFileIconDef(node.name); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>

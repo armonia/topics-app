@@ -1,8 +1,9 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
+import { FoldArrow } from '../primitives/FoldArrow';
 import { ChevronRight, MessageSquare, MoreHorizontal, Plus } from 'lucide-react';
 import clsx from 'clsx';
 import {
-  ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_H, ROW_PX, ROW_CHEVRON, ROW_CHEVRON_SLOT,
+  ROW_CARD, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_H, ROW_PX, ROW_CHEVRON_SLOT,
   TAB_LABEL_TYPE, ON_FILL_TEXT_SOFT, sidebarRowCard,
 } from '../../lib/selectionStyles';
 import type { Attention, NavItemModel, OrgModel, SidebarChatModel } from '../types';
@@ -111,7 +112,7 @@ export function OrgRow({ org, copy, focused, onClick, onMenuSelect }: {
       } : undefined}
     >
       <span className={ROW_CHEVRON_SLOT} aria-label={org.expanded ? copy.common.collapse : copy.common.expand}>
-        <ChevronRight size={ROW_CHEVRON} className={clsx('transition-transform duration-fast', org.expanded && 'rotate-90')} aria-hidden="true" />
+        <FoldArrow open={Boolean(org.expanded)} />
       </span>
       <Monogram text={org.monogram} color={org.color} />
       <span className={clsx('min-w-0 flex-1 truncate', onFill ? 'font-semibold' : 'text-app-text')}>{org.name}</span>

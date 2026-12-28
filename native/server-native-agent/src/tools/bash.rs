@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
+use topics_server_shared::server::freeze_cause::FreezeCause;
 
 use super::bash_timeout::{resolve_bash_timeout_ms, BASH_TIMEOUT_HINT, DEFAULT_BASH_TIMEOUT_MS};
 use super::{js, proc, ToolDeps};
@@ -150,7 +151,7 @@ async fn pump(mut pipe: impl tokio::io::AsyncRead + Unpin, tx: mpsc::UnboundedSe
 
 enum Freeze {
     Freeze,
-    Thaw(u64),
+    Thaw(u64, FreezeCause),
 }
 
 async fn sleep_until(at: Option<Instant>) {
@@ -232,8 +233,8 @@ pub(super) async fn run_command(
             on_freeze: Box::new(move || {
                 let _ = freeze_tx.send(Freeze::Freeze);
             }),
-            on_thaw: Box::new(move |frozen_ms| {
-                let _ = thaw_tx.send(Freeze::Thaw(frozen_ms));
+            on_thaw: Box::new(move |frozen_ms, cause| {
+                let _ = thaw_tx.send(Freeze::Thaw(frozen_ms, cause));
             }),
         })
     });
@@ -303,9 +304,9 @@ pub(super) async fn run_command(
                         left = at.saturating_duration_since(Instant::now());
                     }
                 }
-                Freeze::Thaw(frozen_ms) => {
+                Freeze::Thaw(frozen_ms, cause) => {
                     let seconds = (frozen_ms as f64 / 1000.0).round();
-                    collected.append(&format!("\n[fermo {seconds} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]")); // allow-italian: text the model reads
+                    collected.append(&format!("\n[fermo {seconds} s: Topics lo ha congelato {}, poi e' ripreso]", cause.why())); // allow-italian: text the model reads
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }

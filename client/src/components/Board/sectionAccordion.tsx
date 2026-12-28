@@ -19,8 +19,8 @@
  * all-in-one `<Section>` would have forced those callers back to a hand-rolled
  * copy, which is exactly the shape we are removing.
  */
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** Storage key for a section. One writer, so a rename cannot half-apply. */
 // eslint-disable-next-line react-refresh/only-export-components -- the state of a section and the header that drives it are one unit; splitting them is the hand-rolled copy this module removes
@@ -109,12 +109,13 @@ export function SectionHeader({
     <button
       type="button"
       onClick={onToggle}
+      aria-expanded={open}
       data-testid={testId}
       data-open={open ? '1' : '0'}
       disabled={disabled}
       className={`flex items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted hover:text-app-text-heading ${grow ? 'min-w-0 flex-1' : 'w-full'} ${padded ? 'py-2 text-left' : ''} disabled:hover:text-app-text-muted`}
     >
-      {chevron && (open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />)}
+      {chevron && <FoldArrow open={open} />}
       <span className="truncate">{label}</span>
       {suffix ? <span className="font-normal normal-case tracking-normal text-app-text-faint">{suffix}</span> : null}
     </button>

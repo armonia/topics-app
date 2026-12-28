@@ -10,9 +10,10 @@
  * confirmation that names it (a card is parked through its board, a turn is
  * aborted as its own Stop does).
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
@@ -159,7 +160,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
         {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-3xl/consumption:ml-1.5 @max-3xl/consumption:w-1.5 @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
-        <ChevronRight size={14} aria-hidden="true" className={`mx-0.75 flex-none ${QUIET} ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />
+        <FoldArrow open={open === true} className={`mx-1 ${QUIET} ${open === null ? 'invisible' : ''}`} />
         <Icon size={15} aria-hidden="true" className={`mr-1.75 flex-none ${unknown ? WARNING_TEXT : QUIET}`} />
         <span className="min-w-0">
           <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : !branch && level === 2 ? 'font-medium' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} data-cut-hint data-testid="consumption-title">{title}</span>

@@ -1,6 +1,7 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { useT, useLocale } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
+import { Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
@@ -199,7 +200,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
-  const settledMetricClass = useSettledMetricClass('tool');
+  const settledMetricClass = useSettledMetricClass();
   // The row the failure badge opened the group on opens itself, so the error
   // reads without a second click. Two cases: mounted highlighted (the group
   // was closed, its rows are born with that click) or highlighted later (the
@@ -484,7 +485,13 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
         {/* `Icon` is a stable Lucide component from iconForDetail()'s static
             lookup, not one defined during render; createElement is the
             lint-clean equivalent of `<Icon/>` (react-hooks/static-components). */}
-        {createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+        {hasBody ? (
+          <FoldIcon open={effectiveOpen}>
+            {revealing
+              ? <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
+              : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+          </FoldIcon>
+        ) : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
         {/* Claude Code-style header: `Shell(bun test)` / `Read(App.tsx)` — la
             COSA sta dentro le parentesi a pieno contrasto, non come ripensamento
             smorto accanto.
@@ -519,21 +526,6 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {beside && !isSubAgent && (
             <RowSummary detail={detail} text={beside} tooltip={display.tooltip} plain={!!sentence} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
-        </span>
-        {/* The chevron is a hover/focus cue, hidden until the row is hovered or
-            focused, but its 12px slot is always reserved so nothing shifts when
-            it appears and the rows with no body keep the same columns. Touch
-            (`coarse:`) shows it always. It sits AFTER the text, as in the
-            Thinking row: no empty column on the left. The `revealing` spinner
-            is a state and always shows. */}
-        <span className="w-3 flex-shrink-0 inline-flex justify-center" aria-hidden={hasBody && revealing ? undefined : true}>
-          {hasBody && revealing ? (
-            <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
-          ) : hasBody ? (
-            effectiveOpen
-              ? <ChevronDown size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-              : <ChevronRight size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-          ) : null}
         </span>
         <span className="flex-shrink-0 inline-flex items-center gap-1.5">
           {/* Cronometro vivo SOLO mentre l'agente è davvero dentro al tool.
@@ -644,12 +636,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           onPointerDown={onPointerDown}
           aria-expanded={effectiveOpen}
           aria-busy={revealing || undefined}
-          className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
+          className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
         >
           {headerInner}
         </button>
       ) : (
-        <div className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
+        <div className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
           {headerInner}
         </div>
       )}

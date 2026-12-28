@@ -71,6 +71,7 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
 import { openBoardSheet } from "./helpers/board-sheet";
+import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -324,8 +325,9 @@ class Recorder {
   }
 
   /** The banner's close glyph: its numbers, whatever the verdict. */
-  async measureBannerClose(surface: string, bannerTestid: string): Promise<void> {
-    const close = this.page.getByTestId(bannerTestid).getByRole("button", { name: "Ignora" });
+  async measureBannerClose(surface: string, notice: string): Promise<void> {
+    await openNotices(this.page);
+    const close = noticeDetail(this.page, notice).getByRole("button", { name: "Chiudi", exact: true });
     await expect(close).toBeVisible();
     const m = await close.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -350,7 +352,7 @@ class Recorder {
       await setTheme(this.page, dark);
       await twoFrames(this.page);
       const slug = `banner-${this.report.group}-${this.vp.name}-${surface}-${dark ? "dark" : "light"}`.replace(/[^a-z0-9-]+/gi, "_");
-      await this.page.getByTestId(bannerTestid).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
+      await noticePanel(this.page).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
     }
   }
 
@@ -440,8 +442,8 @@ const isPhone = (vp: Viewport) => vp === PHONE;
  * which only passes the testid.
  */
 const SHARED_OWNER: Record<string, string> = {
-  "bundle-stale-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
-  "updater-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
+  "bundle-stale-toast": "client/src/components/DevBundleToast.tsx",
+  "updater-toast": "client/src/components/UpdaterToast.tsx",
 };
 
 /** Surfaces drawn in a portal with no testid on their rows: who draws them. */
@@ -516,7 +518,7 @@ function groups(vp: Viewport) {
     await recorder.step("banner: bundle rebuilt", async () => {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:bundle-stale")));
       await recorder.measure("banner: bundle rebuilt", '[data-testid="bundle-stale-toast"]');
-      await recorder.measureBannerClose("banner: bundle rebuilt", "bundle-stale-toast");
+      await recorder.measureBannerClose("banner: bundle rebuilt", "build");
     });
     recorder.assertClean();
   });
@@ -555,17 +557,16 @@ function groups(vp: Viewport) {
       });
       await expect(toast).toBeVisible({ timeout: 10_000 });
       await recorder.measure("banner: update available", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update available", "updater-toast");
+      await recorder.measureBannerClose("banner: update available", "release");
     });
     await recorder.step("banner: update error", async () => {
       await page.evaluate(() => {
         (window as unknown as { __updaterMode?: string }).__updaterMode = "error";
         window.dispatchEvent(new CustomEvent("topics:check-for-updates"));
       });
-      // The error tone is the card's own tint (`tone="error"` in SidebarUpdateBanner).
-      await expect(toast).toHaveClass(/bg-red-500/, { timeout: 10_000 });
+      await expect(noticeBar(page)).toHaveAttribute("data-tone", "danger", { timeout: 10_000 });
       await recorder.measure("banner: update error", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update error", "updater-toast");
+      await recorder.measureBannerClose("banner: update error", "release");
     });
     recorder.assertClean();
   });
