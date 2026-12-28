@@ -19,6 +19,7 @@ mod keepers;
 pub(crate) mod ports;
 mod reattach;
 mod resume;
+pub(crate) use resume::PROVIDERS_BOOT;
 pub(crate) mod route;
 mod stale;
 mod stall;
