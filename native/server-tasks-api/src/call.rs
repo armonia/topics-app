@@ -149,6 +149,18 @@ pub(crate) fn reply_text(body: String, status: u16) -> Reply {
     }
 }
 
+/// `conditionalJson`: the answer carries the `ETag` of its body, and a caller
+/// that already holds that body gets an empty 304.
+pub(crate) fn revalidate(call: &Call, answer: &mut Reply) {
+    let tag = topics_server_core::etag::tag(&answer.body);
+    if call.req.header("if-none-match").as_deref() == Some(&tag) {
+        answer.status = 304;
+        answer.body.clear();
+    }
+    answer.headers.push(("ETag".into(), tag));
+    answer.headers.push(("Access-Control-Expose-Headers".into(), "ETag".into()));
+}
+
 pub(crate) fn ok(data: Value) -> Routed {
     Ok(Some(reply(&data, 200)))
 }

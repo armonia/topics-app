@@ -965,7 +965,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const openBlockerMenu = (anchor?: HTMLElement | null) => {
     blockerAnchorRef.current = anchor ?? optionsBtnRef.current;
     setBlockerMenuOpen(true);
-    if (boardTasks === null && task) boardApi.list(task.projectId).then(setBoardTasks).catch(() => setBoardTasks([]));
+    // A closed card blocks nothing: ask for the open ones only.
+    if (boardTasks === null && task) boardApi.listPage(task.projectId, { doneLimit: 0 }).then((r) => setBoardTasks(r.tasks)).catch(() => setBoardTasks([]));
   };
   const blockerCandidates = useMemo(
     () => (boardTasks ?? []).filter((t) => !t.parentTaskId && t.id !== taskId),
