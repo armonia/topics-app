@@ -150,7 +150,9 @@ fn a_brake_does_not_wait_for_a_busy_engine_and_is_heard_in_order() {
     let fake = Fake::new();
     fake.add_card("c1", "p", json!({ "status": "in_progress" }));
     let handle = Handle::spawn(fake.clone()).expect("engine thread");
-    handle.call(|engine| drop(engine.begin_run("c1", "topic:one")));
+    handle.call(|engine| {
+        engine.begin_run("c1", "topic:one");
+    });
     let (go_on, wait) = std::sync::mpsc::channel::<()>();
     // Gives up by itself: a brake that waits fails here instead of hanging.
     let busy = handle.run(move |_| async move { wait.recv_timeout(Duration::from_secs(5)).is_ok() });
