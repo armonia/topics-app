@@ -258,7 +258,10 @@ impl TurnSteer {
             Self::drain(&mut inner, &target.session_key).into_iter().map(|p| p.item).collect()
         };
         self.settle(&target.session_key, &items, SteerOutcome::Taken);
-        items.into_iter().map(|i| i.text).collect()
+        items
+            .into_iter()
+            .map(|i| i.meta["prompt"].as_str().map_or_else(|| topics_server_shared::shared::mention::with_mention_note(&i.text), str::to_string))
+            .collect()
     }
 
     /// The turn is over: what it did not take is handed back, held after a
