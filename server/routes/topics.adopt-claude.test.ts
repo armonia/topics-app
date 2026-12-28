@@ -24,17 +24,27 @@ import { writeOwnerMarker } from "../services/worktree-owner";
 
 /**
  * The route finds a transcript under `homedir()`, and Bun's `homedir()` reads
- * HOME once at start: changing `process.env.HOME` here would not move it. So
- * the file runs itself again in a child whose HOME is a temporary folder, and
- * the parent only reports the child's verdict. Never the real `~/.claude`.
+ * the home once at start: changing `process.env.HOME` here would not move it.
+ * So the file runs itself again in a child whose home is a temporary folder,
+ * and the parent only reports the child's verdict. Never the real `~/.claude`.
+ *
+ * The home is HOME on unix and USERPROFILE on Windows: the child gets both.
+ * It knows it is the child from a variable of its own, never from its home: a
+ * child that took itself for the parent started another one, without end. A
+ * child whose home is not the temporary one stops here instead.
  */
 const FAKE_HOME_MARK = "adopt-claude-home-";
-const inFakeHome = homedir().includes(FAKE_HOME_MARK);
+const CHILD_MARK = "ADOPT_CLAUDE_CHILD";
+const inFakeHome = process.env[CHILD_MARK] === "1";
+
+if (inFakeHome && !homedir().includes(FAKE_HOME_MARK)) {
+  throw new Error(`${CHILD_MARK} is set but homedir() is ${homedir()}, not the temporary one: refusing to relaunch`);
+}
 
 if (!inFakeHome) {
   test("adopt-claude suite (in a child with a temporary HOME)", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), FAKE_HOME_MARK)));
-    const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home };
+    const env: Record<string, string> = { ...(process.env as Record<string, string>), [CHILD_MARK]: "1", HOME: home, USERPROFILE: home };
     delete env.DATA_DIR;
     const out = Bun.spawnSync(["bun", "test", import.meta.path], { env, stdout: "pipe", stderr: "pipe" });
     const log = out.stdout.toString() + out.stderr.toString();
