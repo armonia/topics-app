@@ -119,11 +119,12 @@ impl Host {
         found
     }
 
-    /// Reads of the message thread.
+    /// Reads of the message thread, on a reader of the pool: a page of history asks
+    /// once per message, and a connection of its own reads the schema and every page
+    /// from the file again.
     pub fn thread<T>(&self, work: impl FnOnce(&Thread<'_>) -> Result<T, ThreadError>) -> Option<T> {
         let prompt = self.prompt()?;
-        let db = self.open_reader()?;
-        match work(&prompt.thread(&db)) {
+        match self.read(|db| Ok(work(&prompt.thread(db))))? {
             Ok(value) => Some(value),
             Err(error) => {
                 self.fail(error);

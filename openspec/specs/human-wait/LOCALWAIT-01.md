@@ -21,3 +21,7 @@ Una chat dichiara `wait_for_local` con uno solo fra `path` (il file esiste, cont
 #### Scenario: l'attesa è annullata
 - **WHEN** la persona o l'agente la annulla
 - **THEN** nessun messaggio arriva
+
+#### Scenario: la chat è occupata quando le attese scattano
+- **WHEN** venti attese scattano mentre la chat ha un turno in corso
+- **THEN** nessuna richiesta parte verso la rotta della chat finché il turno non finisce, e poi ogni attesa consegna il suo messaggio una volta sola, una alla volta

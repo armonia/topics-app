@@ -1,3 +1,4 @@
+import '../../lib/i18n-people-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';

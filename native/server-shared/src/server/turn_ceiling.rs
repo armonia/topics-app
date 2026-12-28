@@ -278,6 +278,8 @@ impl TurnCeiling {
         // stands: looked at only at the head of the line, it said it was waiting while
         // it worked. The others keep their order.
         let open = self.host.active_sessions();
+        // The head of the line is judged on the same reading: only a turn that starts asks again.
+        let mut read = Some(open.clone());
         let working = {
             let mut state = self.state();
             if state.line.is_empty() {
@@ -295,7 +297,7 @@ impl TurnCeiling {
             self.leave(waiter);
         }
         loop {
-            let open = self.host.active_sessions();
+            let open = read.take().unwrap_or_else(|| self.host.active_sessions());
             let waiter = {
                 let mut state = self.state();
                 let Some(since) = state.line.front().map(|w| w.since) else { return };
@@ -521,10 +523,24 @@ mod tests {
         let (before, from) = (host.looks.load(Ordering::SeqCst), Instant::now());
         tokio::time::sleep(Duration::from_millis(400)).await;
         let looks = host.looks.load(Ordering::SeqCst) - before;
-        // One look asks twice: who is working, then who is at the head of the line.
-        let most = 2 * (from.elapsed().as_millis() as usize / 50 + 1);
+        let most = from.elapsed().as_millis() as usize / 50 + 1;
         assert!(looks > 0 && looks <= most, "{looks} looks for a line of 20, at most {most}");
         line.iter().for_each(|task| task.abort());
+    }
+
+    /// Every reading costs the last row of every open chat.
+    #[tokio::test]
+    async fn a_look_that_moves_nobody_reads_the_open_chats_once() {
+        let (ceiling, host) = rig(Some(1));
+        host.active.lock().unwrap().push("busy".into());
+        let waiting = tokio::spawn(ceiling.admit("next"));
+        let before = host.looks.load(Ordering::SeqCst);
+        ceiling.pump();
+        assert_eq!(host.looks.load(Ordering::SeqCst) - before, 1);
+        host.active.lock().unwrap().clear();
+        host.now.fetch_add(61_000, Ordering::SeqCst);
+        ceiling.pump();
+        assert!(settled(&waiting).await, "the line still moves");
     }
 
     #[test]

@@ -450,7 +450,8 @@ test.describe("Project Tabs", () => {
     // Add a PREVIEW pane (Files/Git — non-durable, born preview:true). It becomes
     // its group's ACTIVE tab.
     await projectAdd.last().click();
-    const addMenu = page.locator('[data-testid="new-tab-create"]').first();
+    // Files and Git are places to go to, not things to create: their group is «Go to».
+    const addMenu = page.locator('[data-testid="new-tab-goto"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
     // Si punta al `data-testid`, non al testo della riga.
     //

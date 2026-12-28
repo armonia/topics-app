@@ -139,6 +139,7 @@ const EMPTY: AppSettings = {
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
   relayedTurnOpenings: null,
+  decisionMarkers: null,
   machineHealth: null,
   processReaper: null,
   agentDeletableFolders: null,
@@ -215,6 +216,7 @@ interface Row {
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
   relayed_turn_openings: string | null;
+  decision_markers: string | null;
   machine_health_json: string | null;
   process_reaper_json: string | null;
   agent_deletable_folders: string | null;
@@ -302,6 +304,7 @@ function rowToSettings(r: Row): AppSettings {
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
     relayedTurnOpenings: r.relayed_turn_openings ?? null,
+    decisionMarkers: r.decision_markers ?? null,
     machineHealth: r.machine_health_json ?? null,
     processReaper: r.process_reaper_json ?? null,
     agentDeletableFolders: r.agent_deletable_folders ?? null,
@@ -343,7 +346,7 @@ export function readAppSettings(): AppSettings {
                 cargo_target_mode, gc_foreign, worktree_gc_mode, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
                 session_default_provider, session_default_model, session_default_effort, session_default_fast,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, relayed_turn_openings, machine_health_json, process_reaper_json, agent_deletable_folders, default_permission_policy,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, relayed_turn_openings, decision_markers, machine_health_json, process_reaper_json, agent_deletable_folders, default_permission_policy,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
@@ -432,6 +435,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
   relayedTurnOpenings: "relayed_turn_openings",
+  decisionMarkers: "decision_markers",
   machineHealth: "machine_health_json",
   processReaper: "process_reaper_json",
   agentDeletableFolders: "agent_deletable_folders",
