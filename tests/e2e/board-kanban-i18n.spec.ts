@@ -51,7 +51,7 @@ async function openProjectBoard(page: Page) {
   if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") {
     await section.click();
   }
-  const row = projectRow(page, /topics-e2e-kanban-i18n/);
+  const row = projectRow(page, /e2e-kanban-i18n/);
   await expect(row).toBeVisible({ timeout: 10000 });
   await row.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
