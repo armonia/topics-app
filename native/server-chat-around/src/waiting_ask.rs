@@ -6,8 +6,10 @@ fn awaiting(call: &Value, live_only: bool) -> bool {
     matches!(call["status"].as_str(), Some("waiting_for_input" | "awaiting_permission")) && !(live_only && call["askerGone"] == true)
 }
 
+/// A row that names no waiting status has nobody waiting, and says so without being
+/// parsed: the turn ceiling asks the last row, megabytes of it, of every open chat.
 fn parsed(json: Option<&str>) -> Vec<Value> {
-    match json.filter(|j| !j.is_empty()).and_then(|j| serde_json::from_str(j).ok()) {
+    match json.filter(|j| j.contains("waiting_for_input") || j.contains("awaiting_permission")).and_then(|j| serde_json::from_str(j).ok()) {
         Some(Value::Array(items)) => items,
         _ => Vec::new(),
     }
