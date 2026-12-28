@@ -469,7 +469,7 @@ export function SessionProfilePill({
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}
-        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${effortDeparts || fastDeparts ? '@max-lg:hidden' : ''}`}>{modelName}</span>
+        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${onSaid && (effortDeparts || fastDeparts) ? '@max-lg:hidden' : ''}`}>{modelName}</span>
         {effortDeparts && (
           <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold uppercase tracking-wide text-primary tabular-nums">
             {effortBadgeLabel(effort)}
@@ -486,7 +486,7 @@ export function SessionProfilePill({
         ) : failed ? (
           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : (
-          <ChevronDown className="h-3 w-3 shrink-0 @max-lg:hidden" />
+          <ChevronDown className={`h-3 w-3 shrink-0 ${onSaid ? '@max-lg:hidden' : ''}`} />
         )}
       </button>
       <ModelSelector
