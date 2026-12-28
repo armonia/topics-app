@@ -2119,7 +2119,7 @@ const IT: Dict = {
   'sidebar.archiveOpenTerminals.many': 'Ha {count} terminali aperti che continuano a girare.',
   'sidebar.archiveOpenJobs.one': 'Ha 1 lavoro programmato, che continua a partire.',
   'sidebar.archiveOpenJobs.many': 'Ha {count} lavori programmati, che continuano a partire.',
-  'sidebar.archiveOpenKept': 'Archiviare non li chiude e non li cancella.',
+  'sidebar.archiveOpenKept': 'Archiviando non si chiude e non si cancella niente di tutto questo.',
   'sidebar.archiveProjectFailed': 'Non è stato possibile archiviare il progetto. Riprova.',
   'sidebar.restoreProjectFailed': 'Non è stato possibile ripristinare il progetto. Riprova.',
   'sidebar.archiveFolderNote.one': 'Il progetto al suo interno resta e passa al primo livello.',
