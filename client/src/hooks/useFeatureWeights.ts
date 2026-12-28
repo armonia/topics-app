@@ -16,8 +16,11 @@
 import { useMemo } from 'react';
 import { collectFeatureWeights, ordinaVoci, voceVuota, type VocePeso } from '@/lib/featureWeight';
 import { vociMisurate, type IngressiMisurati } from '@/lib/featureUsage';
+import { useProjectNames } from '@/lib/projectLabel';
 
 export function useFeatureWeights(attivo: boolean, misurati: IngressiMisurati, sampleKey?: string): VocePeso[] {
+  // The project rows read the registered name, so a rename redoes the count.
+  const names = useProjectNames();
   /* THE INPUTS STAY OUT OF THE DEPENDENCIES, and not inside a ref either.
    *
    * `misurati` is an object literal the caller rebuilds on every render:
@@ -31,13 +34,14 @@ export function useFeatureWeights(attivo: boolean, misurati: IngressiMisurati, s
    * when it does recompute it still holds the LATEST value, because the
    * recompute happens during a render and that render carries the fresh input. */
   return useMemo(() => {
+    void names;
     if (!attivo) return [];
     // The two kinds go into the same list and get sorted once: `ordinaVoci`
     // keeps the measured ones in front and never mixes the weighting criteria
     // of one kind with those of another.
     return ordinaVoci([...vociMisurate(misurati), ...collectFeatureWeights()])
       .filter(v => !voceVuota(v));
-    /* THE TWO DEPENDENCIES, and why BOTH are needed.
+    /* THE TWO SAMPLING DEPENDENCIES, and why BOTH are needed.
      *
      * `sampleKey` identifies the sample: two surfaces open at once on the same
      * sample show the same inventory, instead of two photographs taken a second
@@ -48,5 +52,5 @@ export function useFeatureWeights(attivo: boolean, misurati: IngressiMisurati, s
      * the mouse over it just after a sample would read an empty tooltip until
      * the next round: a minute of waiting for one line of text. */
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the sample, not the object rebuilt on every render
-  }, [attivo, sampleKey]);
+  }, [attivo, sampleKey, names]);
 }

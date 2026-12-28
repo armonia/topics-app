@@ -15,6 +15,8 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use topics_server_core::worktree_birth;
+
 use super::slots::Slots;
 use super::text::{head, trim};
 #[cfg(windows)]
@@ -284,9 +286,15 @@ impl NodeProver {
         let folder = path.to_string_lossy().into_owned();
         let mut checkout = Checkout { prover: self, task_id, repo: &repo, path, links: Vec::new(), loan: None };
         // Detached on the delivered COMMIT: never claims the branch.
-        let added = self.git(&repo, &["worktree", "add", "--detach", &folder, &delivered], timeouts::LONG);
-        if added.code != 0 {
-            let why = trim(&added.stderr);
+        let (code, stderr) = match worktree_birth::by_turn_host(home, &checkout.path, &["--detach", &folder, &delivered]) {
+            Some(born) => (born.code, born.stderr),
+            None => {
+                let added = self.git(&repo, &["worktree", "add", "--detach", &folder, &delivered], timeouts::LONG);
+                (added.code, added.stderr)
+            }
+        };
+        if code != 0 {
+            let why = trim(&stderr);
             note(format!("Non riesco a creare il checkout del ramo `{branch}`: {}.", if why.is_empty() { "git non risponde" } else { why })); // allow-italian: note on the card
             return None;
         }

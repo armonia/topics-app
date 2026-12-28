@@ -57,7 +57,7 @@ import { createServer, type Server } from "node:http";
 import { E2E_BASE, hubPortFor } from "./test-server";
 import { FOUND_CONTRADICTION, contextModel, contextText, defaultContextCheck, defaultContextDoctor, featuresMap, type FakeContextCheck } from "./fake-hub-context";
 import { FAKE_ICON_PNG, jobsAutomations, jobsBoard, jobsCalendar, jobsDiary, jobsQueue, jobsReminders, withJobsSessions, withLiveAgents } from "./fake-hub-jobs";
-import { applyArchiveWrite, boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
+import { applyArchiveWrite, applyResetUse, boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
 import { automationsCalendar, automationsGraph, automationsModel, automationsRuns, automationsSummary, feedbackRefusal, workflowRunCost, type FeedbackRow } from "./fake-hub-automations";
 
 export interface FakeHubItem {
@@ -609,13 +609,13 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
       });
       return;
     }
-    if (req.method === "POST" && (path === "accounts/archive" || path === "accounts/restore")) {
+    if (req.method === "POST" && (path === "accounts/archive" || path === "accounts/restore" || path === "reset-credits/use")) {
       let raw = "";
       req.on("data", (c) => { raw += c; });
       req.on("end", () => {
         const body = JSON.parse(raw || "{}") as Record<string, unknown>;
         hub.posts.push({ path, ...body });
-        const r = applyArchiveWrite(hub.proxy, path, body);
+        const r = path === "reset-credits/use" ? applyResetUse(hub.answersOverride.overview, body) : applyArchiveWrite(hub.proxy, path, body);
         send(r.status, r.body);
       });
       return;

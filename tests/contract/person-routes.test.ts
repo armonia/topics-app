@@ -14,6 +14,7 @@ const DOORS: Array<[method: string, path: string, body: unknown]> = [
   ["POST", "/api/connections", { kind: "github" }],
   ["POST", "/api/connections/github/renew", {}],
   ["DELETE", "/api/connections/github", {}],
+  ["POST", "/api/account-resets/use", { provider: "claude", account: "nobody" }],
   ["POST", "/api/disk-space/entries/npm/clear", {}],
   ["POST", "/api/machine/heat/choice", { choice: "wait" }],
   ["POST", "/api/machine/heat/resume", {}],
