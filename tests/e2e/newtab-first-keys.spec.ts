@@ -133,14 +133,22 @@ test("a word being composed is not cut", async ({ page }) => {
   await expect(field).toBeFocused();
 });
 
+/** Where the page's room begins: it rises behind the title bar, and rests below it (CHROME-UNDER-01). */
+async function roomTop(page: Page, paneTop: number): Promise<number> {
+  const bar = page.locator(".pane-chrome-bar");
+  const box = (await bar.count()) ? await bar.first().boundingBox() : null;
+  return box ? Math.max(paneTop, box.y + box.height) : paneTop;
+}
+
 for (const [width, height] of [[1440, 900], [1920, 1080], [3440, 1440]] as const) {
   test(`the page is in the middle of its pane at ${width}x${height}, and typing does not move it`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const { field, release } = await openHeld(page, [PANEL, PAGE], "a");
     const place = async (pane: string) => {
       const [box, root] = [(await field.boundingBox())!, (await page.getByTestId(pane).boundingBox())!];
-      const middle = (root.height - 512) / 2;
-      return { fromMiddle: Math.round(box.y - root.y - middle), y: Math.round(box.y), left: Math.round(box.x - root.x) };
+      const top = await roomTop(page, root.y);
+      const middle = (root.y + root.height - top - 512) / 2;
+      return { fromMiddle: Math.round(box.y - top - middle), y: Math.round(box.y), left: Math.round(box.x - root.x) };
     };
     const waiting = await place("new-tab-loading");
     // The field's own padding inside its box is all that is left of the distance.
@@ -167,7 +175,7 @@ for (const width of [375, 768]) {
     await field.fill("");
     await page.setViewportSize({ width, height: 844 });
     await expect(page.getByTestId("new-tab-empty")).toBeVisible();
-    const top = async () => (await field.boundingBox())!.y - (await page.getByTestId("browser-new-tab").boundingBox())!.y;
+    const top = async () => (await field.boundingBox())!.y - await roomTop(page, (await page.getByTestId("browser-new-tab").boundingBox())!.y);
     await expect.poll(top).toBeLessThan(40);
     await page.screenshot({ path: `${SHOTS}/new-tab-centred-${width}.png` });
   });

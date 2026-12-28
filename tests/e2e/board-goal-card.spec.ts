@@ -17,6 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -36,17 +37,18 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
 
-/** The goals' commands are in the «Group by» menu at any width; the bar shows them only where they fit. */
+/** The goals' commands are in the «Group by» menu at any width, on the bar or in its sheet; the bar has their buttons only where they fit. */
 async function openGoalCommands(page: Page) {
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await expect(page.getByTestId("goal-menu-new")).toBeVisible();
 }
 
 /** How far the bar's content runs past its right edge, and how far it would without the goals. */
 const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
   const past = () => el.scrollWidth - el.clientWidth;
-  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]')!;
+  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]');
   const now = past();
+  if (!slot) return { now, added: 0 };
   slot.style.display = "none";
   const without = past();
   slot.style.display = "";
@@ -118,6 +120,7 @@ test.describe("Goal card", () => {
           await info.attach(`bar-${scope}-${width}-${theme}`, { body: await page.screenshot({ path: info.outputPath(`bar-${scope.replaceAll(" ", "-")}-${width}-${theme}.png`) }), contentType: "image/png" });
           await page.keyboard.press("Escape");
           await expect(page.getByTestId("goal-menu-new")).toHaveCount(0);
+          await closeBoardSheet(page);
         }
         await page.setViewportSize({ width: 3440, height: 1300 });
       }
@@ -167,6 +170,7 @@ test.describe("Goal card", () => {
     await openGoalCommands(page);
     await expect(page.getByTestId("goal-menu-other")).toContainText("An empty goal");
     await page.keyboard.press("Escape");
+    await closeBoardSheet(page);
 
     await goal.click();
     const panel = page.getByTestId("goal-panel");

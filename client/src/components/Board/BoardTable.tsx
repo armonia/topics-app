@@ -6,16 +6,16 @@
  * opens the task drawer, like a card does.
  */
 import '../../lib/i18n-board-words';
-import { ArrowDown, ArrowUp, ClipboardList, Copy, GitBranch, GitPullRequest, Link as LinkIcon, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import { columnOfTask } from '../../../../shared/workflow';
 import { formatProjectFamilyLabel, projectFamilyLabel } from '../../../../shared/project-family';
 import { useT } from '../../hooks/useT';
-import { STATUS_LABEL, boardApi, type BoardTask } from '../../lib/board';
-import { buildTaskLink } from '../../lib/openTaskLink';
-import { useCopyWithToast } from '../Shared/ObjectMenu';
-import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { useToast } from '../Shared/Toast';
+import type { TaskSessionState } from '../../lib/taskSession';
+import { STATUS_LABEL, type BoardTask } from '../../lib/board';
+import { WithCardMenu } from './CardMenu';
 import { StatusIcon } from './atoms';
 import { taskWaitsOnPerson } from './boardLanes';
 import { COLUMNS_ROW_LIST } from './boardGeometry';
@@ -23,7 +23,6 @@ import { DEFAULT_TABLE_SORT, nextTableSort, sortTableTasks, tableLayout, type Ta
 import type { GroupKey, GroupNode } from './boardGrouping';
 import { PRIORITY_DOT, PRIORITY_LABEL } from './constants';
 import { DraftCard } from './DraftCard';
-import { taskCopyText } from './format';
 import type { DraftPreview } from './draftPreview';
 import { GroupedBoard } from './GroupedBoard';
 import { OriginChipView } from './OriginChipView';
@@ -55,6 +54,9 @@ export interface BoardTableProps {
   showProject: boolean;
   personName: string | null;
   onOpen: (id: string) => void;
+  onOpenTopic?: (topicId: string) => void;
+  onRefetch: () => void;
+  resolveSession: (assignedTopicId: string | null | undefined) => TaskSessionState;
 }
 
 /** The label a column carries: the plain statuses speak the app's own words, a stage its name. */
@@ -62,7 +64,7 @@ function columnLabel(column: WorkflowColumn): string {
   return column.id === column.base ? STATUS_LABEL[column.base] : column.label;
 }
 
-export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle, nameById, pathById, parentOf, labelOf, draftAbove, showProject, personName, onOpen }: BoardTableProps) {
+export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle, nameById, pathById, parentOf, labelOf, draftAbove, showProject, personName, onOpen, onOpenTopic, onRefetch, resolveSession }: BoardTableProps) {
   const tr = useT();
   const [sort, setSort] = useState<TableSort>(DEFAULT_TABLE_SORT);
   const layout = tableLayout(showProject);
@@ -71,17 +73,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
     [columns, personName, nameById],
   );
   const grouped = levels.length > 0;
-  const copy = useCopyWithToast();
-  // «Copy task» copies what the board card's menu copies (title + description).
-  // A list task carries only a preview of the description: read the whole one
-  // first, as the card does, rather than copy a cut text.
-  const copyTask = async (task: BoardTask): Promise<void> => {
-    let description = task.description;
-    if (description === null && task.descriptionPreview) {
-      try { description = (await boardApi.get(task.projectId, task.id)).task.description; } catch { /* copy the title alone */ }
-    }
-    await copy(taskCopyText({ text: task.text, description: description ?? null }));
-  };
+  const toast = useToast();
   const sortedAll = useMemo(() => (grouped ? [] : sortTableTasks(tasks, sort, ctx)), [grouped, tasks, sort, ctx]);
 
   // `NarrowIcon`: a column that is one icon wide on a narrow pane says its name with that icon, the words come back once there is room.
@@ -112,19 +104,11 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
     const projectName = formatProjectFamilyLabel(projectFamilyLabel(task.projectId, parentOf, (id) => nameById.get(id) ?? id));
     // A div, not a button: a button's children are presentational, so its cells would vanish for a screen reader, and `row` is no role a button may take.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(task.id); } };
-    // The row mirrors the board card's menu with the verbs the table holds: open
-    // the card, copy it, copy its deep-link. «Open session» needs the pane's
-    // `onOpenTopic`, which the table is not given.
     return (
-      <WithObjectMenu
-        key={task.id}
-        label={task.text}
-        testId="board-table-row-menu"
-        items={[
-          { id: 'open', label: tr('board.task.openCard'), title: tr('board.task.openCardTitle'), icon: ClipboardList, run: () => onOpen(task.id) },
-          { id: 'copy-task', label: tr('board.card.copyTask'), icon: Copy, run: () => copyTask(task) },
-          { id: 'copy-link', label: tr('board.task.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(task.id, task.text)) },
-        ]}
+      // The board card's own menu: the same rows in every view.
+      <WithCardMenu
+        key={task.id} task={task} sessionState={resolveSession(task.assignedTopicId)}
+        onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => { if (message) toast.error(message); }}
       >{(menuTarget) => (
       <div
         {...menuTarget}
@@ -161,7 +145,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
           {prUrl && <span title={tr('board.table.pr')}><GitPullRequest className="h-3.5 w-3.5" aria-label={tr('board.table.pr')} /></span>}
         </span>
       </div>
-      )}</WithObjectMenu>
+      )}</WithCardMenu>
     );
   };
 
@@ -178,7 +162,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
 
   // `overflow-clip`, not `hidden`: it rounds the corners without making the box a scroll container, so the header stays sticky.
   const headerRow = (
-    <div role={grouped ? undefined : 'row'} className={`sticky top-0 z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
+    <div role={grouped ? undefined : 'row'} data-line-at-bar="" className={`sticky top-(--chat-gutter) z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
       {header('status', tr('board.table.col.status'), false)}
       {showProject && header('project', tr('board.table.col.project'), false, SquareKanban)}
       {header('title', tr('board.table.col.title'), false)}

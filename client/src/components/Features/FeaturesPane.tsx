@@ -94,8 +94,8 @@ export function FeaturesPane() {
   const down = doc.state === 'down';
 
   return (
-    <div className="@container relative flex h-full min-h-0 bg-app-bg" data-testid="features-pane">
-      <section className="min-w-0 flex-1 overflow-auto px-5 pb-6 pt-4 @max-2xl:px-3 @max-2xl:pb-8 @max-2xl:pt-3">
+    <div className="under-chrome @container relative flex min-h-0 flex-1 bg-app-bg" data-testid="features-pane">
+      <section className="under-chrome-scroll min-w-0 flex-1 overflow-auto px-5 pb-6 pt-4 @max-2xl:px-3 @max-2xl:pb-8 @max-2xl:pt-3">
         <Verdict view={view} tr={tr} fmt={fmt} okAt={doc.okAt} down={down} />
         {down && (
           <div role="status" data-testid="features-hub-down" className="mt-2.5 flex min-h-7 items-center gap-1.5 rounded bg-app-hover py-1 pl-2.5 pr-1 text-compact text-app-text-secondary">

@@ -420,7 +420,8 @@ test.describe("the window's title", () => {
     await expect(titleTab(page)).toHaveCount(1, { timeout: 20_000 });
     await page.getByRole("tree").getByText("Listino", { exact: true }).click();
     await expect(titleTab(page)).toContainText("Listino", { timeout: 10_000 });
-    expect(Math.round((await titleTab(page).boundingBox())!.width), "a browser keeps its width").toBe(300);
+    // As wide as what it says, the address too (BROWSER-TAB-ADDRESS-01).
+    await expect(titleTab(page).getByTestId("pane-tab-address")).toHaveText(`${E2E_BASE}/favicon.ico`);
     await page.getByTestId("title-trail").getByTestId("breadcrumb-door").click();
     await choice(page, NAMES.short).click();
     await expect(titleLabel(page)).toHaveText(NAMES.short);

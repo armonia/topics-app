@@ -30,7 +30,7 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName, wrap = false, part = 'all' }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
   /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
@@ -38,6 +38,10 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
+  /** Inside the phone's sheet: the chips wrap, nothing scrolls sideways. */
+  wrap?: boolean;
+  /** «For you | All» alone (on the bar), the chips that live inside «All» alone (in the sheet), or both. */
+  part?: 'preset' | 'rest' | 'all';
 }) {
   const tr = useT();
   const owners = filters.owners ?? [];
@@ -71,11 +75,12 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   };
   const toggleOwner = (key: string) => set({ owners: owners.includes(key) ? owners.filter((k) => k !== key) : [...owners, key] });
 
+  if (part === 'rest' && forYou) return null;
   return (
-    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none">
-      <div role="radiogroup" aria-label={tr('board.filters.preset')} className="mr-1 flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
+    <div role="group" aria-label={tr('board.filters.label')} data-testid={part === 'preset' ? 'board-origin-preset' : 'board-origin-filters'} className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex shrink-0 items-center gap-1'}>
+      {part !== 'rest' && <div role="radiogroup" aria-label={tr('board.filters.preset')} className={`flex shrink-0 items-center gap-px rounded-full bg-black/5 dark:bg-white/5 ${part === 'preset' ? '' : 'p-0.5 coarse:p-0'}`}>
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
-            toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
+            toggle is 28px; on the title bar the inset goes and it is one height with the rest. Under a
             finger the buttons are the 44px target themselves and the inset goes. */}
         <button type="button" role="radio" aria-checked={forYou} data-testid="board-preset-mine" title={tr('board.filters.forYouTitle')}
           onClick={() => pick('forYou')}
@@ -85,10 +90,10 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
           onClick={() => pick('all')}
           className={`flex ${TOOLBAR_CONTROL_H} items-center rounded-full px-2.5 text-compact leading-4 ${everything ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
         >{tr('board.filters.all')}</button>
-      </div>
+      </div>}
 
       {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
-      {!forYou && shownOwners.map(({ key, count }) => {
+      {!forYou && part !== 'preset' && shownOwners.map(({ key, count }) => {
         const on = owners.includes(key);
         const label = ownerLabel(key, tr);
         return (
@@ -99,8 +104,8 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
         );
       })}
 
-      {!forYou && <>
-      <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />
+      {!forYou && part !== 'preset' && <>
+      {!wrap && <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />}
       <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />
       <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
         onClick={() => set({ needsMe: !filters.needsMe })} className={`${chipBase} ${filters.needsMe ? chipOn : chipOff}`}

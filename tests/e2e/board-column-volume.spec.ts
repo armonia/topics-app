@@ -35,6 +35,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -252,14 +253,12 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
     // The switch takes the scroll away from the column body. An observer left on it saw the
     // show-more row in view forever and chained every page of the archive, with nobody scrolling.
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count(), "no page without a reader").toBe(COLUMN_PAGE);
 
@@ -301,8 +300,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     const rowPastColumn = () => page.evaluate(() => {
       const row = document.querySelector('[data-testid="kanban-column-more-done"]')!.getBoundingClientRect();
       return Math.round(row.top - document.querySelector('[data-testid="kanban-column-body-done"]')!.getBoundingClientRect().bottom);
@@ -311,8 +309,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
@@ -351,11 +348,13 @@ test.describe("Kanban — il volume di una colonna", () => {
 
     // Away (the archive) and back: the board remounts its columns on each read.
     const archive = page.getByTestId("board-archived-toggle");
+    await openBoardSheet(page);
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("board-archived-banner")).toBeVisible({ timeout: 10000 });
+    await openBoardSheet(page);
+    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("board-archived-banner")).toHaveCount(0);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
     await afterFrames(page, 60);
     expect(await cardsIn(page, "done").count(), "the pages already loaded survive the remount").toBe(COLUMN_PAGE * 2);
@@ -378,13 +377,10 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 30);
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     await afterFrames(page, 30);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
@@ -451,7 +447,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("filter-token-input").fill(oldest.text);
+    await (await boardCommand(page, "filter-token-input")).fill(oldest.text);
     await page.keyboard.press("Escape");
     await expect(
       page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${oldest.id}"]`),
