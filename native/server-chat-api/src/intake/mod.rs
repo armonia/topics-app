@@ -21,13 +21,13 @@ mod waiting;
 
 pub use fallback::{gateway_done, gateway_stream_end, run_http_fallback, FallbackFail, GatewayTools};
 pub use gate::{intake, steer_status, ChatRequest, IntakeState, Outcome};
-pub use waiting::{Opening, Waiting, WaitingRoom};
+pub use waiting::{Opening, Waiting, WaitingRoom, Batch, Taken, WaitingStore};
 pub use notices::{background_for_attention, bump_topic_activity, end_turn_attention, finalize_turn_activity, start_turn_attention, supersede_open_questions, close_crashed_turn};
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
 pub use provider::{end_request, finish_scope, resolve_turn_provider};
 pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan, setup_failed};
 pub use saving::{paint_panel, settle_panel, store_user_row};
-pub use steering::{replay_returned_steer, resend_held_chat, steered_taken, ReplayOutcome, Route, SteerItem, SteerMeta};
+pub use steering::{replay_returned_steer, resend_held_chat, restore_line, steered_taken, ReplayOutcome, Route, SteerItem, SteerMeta};
 
 /// The route's answer.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +87,10 @@ pub struct TurnScope {
     /// `(rowId, content)` of the rows this message carries: owed answers, and
     /// the messages that waited for the chat.
     pub carried: Vec<(String, String)>,
+    /// The row of this turn's own message.
+    pub lead_row: Option<String>,
+    /// The listed messages this turn holds until the model speaks.
+    pub batch: Option<std::sync::Arc<waiting::Batch>>,
     /// Holds the chat until the turn's stream is registered.
     pub opening: Option<std::sync::Arc<Opening>>,
     /// `(projectPath, label)` of the checkpoint to take.

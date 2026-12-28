@@ -232,3 +232,20 @@ describe("the duration cap stops the turn through the abort route", () => {
     expect(seen).toEqual([{ pathname: "/api/chat/abort", method: "POST", body: { sessionKey: "topic:stopped", cause: "wall-clock" }, internal: true }]);
   });
 });
+
+test("a turn resumed on its own row is answered by the resend, not by the answer the restart cut", () => {
+  const sessionKey = topic("resumed-on-its-row");
+  const sent = ctx.appendLocalMessage(sessionKey, "user", "run it", undefined, undefined, "job-resumed");
+  const cut = ctx.appendLocalMessage(sessionKey, "assistant", "half");
+  const set = (id: string, endReason: string | null, blocks: unknown) =>
+    ctx.db.prepare("UPDATE messages SET end_reason = ?, blocks = ?, latency_ms = 1 WHERE id = ?").run(endReason, JSON.stringify(blocks), id);
+  set(cut.id, "cut-by-restart", [{ kind: "ripreso", attempt: 1 }]);
+  recordResend(ctx.db, sessionKey, { messageId: sent.id, attempts: 1, freeProbes: 0 });
+  noteResendCopy(ctx.db, sessionKey, sent.id, sent.id);
+  // Traced and nothing written yet: not closed.
+  expect(door.wasCut(sessionKey, "job-resumed")).toBe(true);
+  const answer = ctx.appendLocalMessage(sessionKey, "assistant", "all done");
+  set(answer.id, "done", [{ kind: "text", text: "all done" }]);
+  expect(door.wasCut(sessionKey, "job-resumed")).toBe(false);
+  expect(door.finalText(sessionKey, "job-resumed")).toBe("all done");
+});

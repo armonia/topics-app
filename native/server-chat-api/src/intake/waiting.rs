@@ -6,8 +6,14 @@
 //! the chat takes the whole list: one row each, in order of arrival, and one
 //! request to the model. Each keeps sending itself by its own key, and finds
 //! its row already stored.
+//!
+//! The list is written to the store: a message answered with 202 survives a
+//! restart. A turn that takes one binds it to its row and keeps it listed until
+//! the model speaks ([`Batch`]); a turn that never gets there gives it back, and
+//! the next one carries it again without writing a second row.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
@@ -25,6 +31,19 @@ pub struct Waiting {
     pub sender: Value,
     /// The fields of its request: the row's marks and the turn's options.
     pub body: Value,
+    /// Its row, once a turn has written it.
+    pub row: Option<String>,
+    /// A turn has it and the model has not spoken yet.
+    pub taken: bool,
+    /// Not written to the store: nobody was told it is taken, or another store
+    /// keeps it. It is written once a turn binds it to a row.
+    pub volatile: bool,
+}
+
+/// Where the line is written.
+pub trait WaitingStore: Send + Sync + std::fmt::Debug {
+    fn save(&self, session_key: &str, waiting: &Waiting);
+    fn delete(&self, session_key: &str, key: &str);
 }
 
 impl Waiting {
@@ -49,7 +68,10 @@ struct Inner {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct WaitingRoom(Arc<Mutex<Inner>>);
+pub struct WaitingRoom {
+    inner: Arc<Mutex<Inner>>,
+    store: Option<Arc<dyn WaitingStore>>,
+}
 
 /// The chat is taken: a turn is opening and its stream is not registered yet.
 /// Dropped when the stream is, or when the turn never starts.
@@ -66,8 +88,25 @@ impl Drop for Opening {
 }
 
 impl WaitingRoom {
+    /// A line that survives the process.
+    pub fn stored(store: Arc<dyn WaitingStore>) -> Self {
+        Self { store: Some(store), ..Self::default() }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn save(&self, session_key: &str, waiting: &Waiting) {
+        if let Some(store) = &self.store {
+            store.save(session_key, waiting);
+        }
+    }
+
+    fn delete(&self, session_key: &str, key: &str) {
+        if let Some(store) = &self.store {
+            store.delete(session_key, key);
+        }
     }
 
     /// Takes the chat for one opening turn. `None`: somebody else is opening one.
@@ -75,11 +114,13 @@ impl WaitingRoom {
         self.lock().opening.insert(session_key.to_string()).then(|| Arc::new(Opening { room: self.clone(), session_key: session_key.to_string() }))
     }
 
-    /// The same message already in line: the same key, or the same sender and text.
+    /// The same message already in line: the same key, or the same sender and
+    /// text. One a turn already took is not in line: the same words again are
+    /// a new message.
     pub fn find(&self, session_key: &str, key: Option<&str>, text: &str, author: &Option<Value>, sender: &Value) -> Option<Waiting> {
         let probe = Waiting { author: author.clone(), sender: sender.clone(), ..Waiting::default() };
         let inner = self.lock();
-        inner.lines.get(session_key)?.iter().find(|w| match key {
+        inner.lines.get(session_key)?.iter().filter(|w| !w.taken).find(|w| match key {
             Some(key) => w.key == key,
             None => w.text == text && w.from() == probe.from(),
         }).cloned()
@@ -89,43 +130,144 @@ impl WaitingRoom {
     pub fn join(&self, session_key: &str, waiting: Waiting) {
         let mut inner = self.lock();
         let line = inner.lines.entry(session_key.to_string()).or_default();
+        if line.iter().any(|w| w.key == waiting.key) {
+            return;
+        }
+        if !waiting.volatile {
+            self.save(session_key, &waiting);
+        }
+        line.push(waiting);
+    }
+
+    /// Back in line as the store held it: nothing to write.
+    pub fn restore(&self, session_key: &str, waiting: Waiting) {
+        let mut inner = self.lock();
+        let line = inner.lines.entry(session_key.to_string()).or_default();
         if !line.iter().any(|w| w.key == waiting.key) {
             line.push(waiting);
         }
     }
 
-    pub fn leave(&self, session_key: &str, key: &str) {
+    pub fn get(&self, session_key: &str, key: &str) -> Option<Waiting> {
+        self.lock().lines.get(session_key)?.iter().find(|w| w.key == key).cloned()
+    }
+
+    fn remove(&self, session_key: &str, key: &str, keep: impl Fn(&Waiting) -> bool) {
         let mut inner = self.lock();
-        if let Some(line) = inner.lines.get_mut(session_key) {
-            line.retain(|w| w.key != key);
-            if line.is_empty() {
-                inner.lines.remove(session_key);
+        let Some(line) = inner.lines.get_mut(session_key) else { return };
+        let Some(at) = line.iter().position(|w| w.key == key && !keep(w)) else { return };
+        line.remove(at);
+        if line.is_empty() {
+            inner.lines.remove(session_key);
+        }
+        self.delete(session_key, key);
+    }
+
+    pub fn leave(&self, session_key: &str, key: &str) {
+        self.remove(session_key, key, |_| false);
+    }
+
+    /// Its sender is done with it. A message with a row stays until a turn
+    /// hears the model: that is what confirms it.
+    pub fn settle(&self, session_key: &str, key: &str) {
+        self.remove(session_key, key, |w| w.row.is_some());
+    }
+
+    /// Takes what the turn of `body` carries: those that arrived before its own
+    /// message (`own_key`, or the row `own_row` it sends again), those that
+    /// arrived after, and its own when it was in line. They stay listed as taken.
+    pub fn take(&self, session_key: &str, own_key: Option<&str>, own_row: Option<&str>, body: &Value) -> Taken {
+        let mut inner = self.lock();
+        let mut taken = Taken::default();
+        let Some(line) = inner.lines.get_mut(session_key) else { return taken };
+        for waiting in line.iter_mut().filter(|w| !w.taken) {
+            let own = Some(waiting.key.as_str()) == own_key || (own_row.is_some() && waiting.row.as_deref() == own_row);
+            if own {
+                waiting.taken = true;
+                taken.own = Some(waiting.clone());
+            } else if waiting.rides_with(body) {
+                waiting.taken = true;
+                if taken.own.is_some() { &mut taken.after } else { &mut taken.before }.push(waiting.clone());
+            }
+        }
+        taken
+    }
+
+    /// The turn wrote the row of `waiting`, or sends it again: listed as taken,
+    /// before the message `before` when it was not there yet.
+    pub fn bind(&self, session_key: &str, mut waiting: Waiting, before: Option<&str>) {
+        waiting.taken = true;
+        let mut inner = self.lock();
+        let line = inner.lines.entry(session_key.to_string()).or_default();
+        self.save(session_key, &waiting);
+        match line.iter().position(|w| w.key == waiting.key) {
+            Some(at) => line[at] = waiting,
+            None => {
+                let at = before.and_then(|key| line.iter().position(|w| w.key == key)).unwrap_or(line.len());
+                line.insert(at, waiting);
             }
         }
     }
 
-    /// Takes out of the line what the turn of `body` carries: those that
-    /// arrived before `own` (its sender's key) and those that arrived after.
-    pub fn take(&self, session_key: &str, own: Option<&str>, body: &Value) -> (Vec<Waiting>, Vec<Waiting>) {
+    /// The rows no turn holds, taken by a turn that carries no words of its own
+    /// (a reattach, a wake): hearing the model confirms them.
+    pub fn adopt(&self, session_key: &str) -> Vec<String> {
         let mut inner = self.lock();
-        let Some(line) = inner.lines.remove(session_key) else { return Default::default() };
-        let (mut before, mut after, mut left) = (Vec::new(), Vec::new(), Vec::new());
-        let mut passed_own = false;
-        for waiting in line {
-            if Some(waiting.key.as_str()) == own {
-                passed_own = true;
-            } else if !waiting.rides_with(body) {
-                left.push(waiting);
-            } else if passed_own {
-                after.push(waiting);
-            } else {
-                before.push(waiting);
+        let line = inner.lines.get_mut(session_key).into_iter().flatten();
+        line.filter(|w| !w.taken && w.row.is_some()).map(|w| {
+            w.taken = true;
+            w.key.clone()
+        }).collect()
+    }
+
+    /// The turn never reached the model: its messages wait again, rows and all.
+    fn release(&self, session_key: &str, keys: &[String]) {
+        let mut inner = self.lock();
+        for waiting in inner.lines.get_mut(session_key).into_iter().flatten() {
+            if keys.contains(&waiting.key) {
+                waiting.taken = false;
             }
         }
-        if !left.is_empty() {
-            inner.lines.insert(session_key.to_string(), left);
+    }
+}
+
+/// What a turn took from the line.
+#[derive(Debug, Default)]
+pub struct Taken {
+    pub before: Vec<Waiting>,
+    pub after: Vec<Waiting>,
+    pub own: Option<Waiting>,
+}
+
+/// The listed messages one turn holds. Confirmed when the model speaks (or the
+/// person stops the turn); dropped unconfirmed, they go back to waiting.
+#[derive(Debug)]
+pub struct Batch {
+    room: WaitingRoom,
+    session_key: String,
+    keys: Vec<String>,
+    done: AtomicBool,
+}
+
+impl Batch {
+    pub fn new(room: &WaitingRoom, session_key: &str, keys: Vec<String>) -> Option<Arc<Self>> {
+        (!keys.is_empty()).then(|| Arc::new(Self { room: room.clone(), session_key: session_key.to_string(), keys, done: AtomicBool::new(false) }))
+    }
+
+    pub fn confirm(&self) {
+        if !self.done.swap(true, Ordering::SeqCst) {
+            for key in &self.keys {
+                self.room.leave(&self.session_key, key);
+            }
         }
-        (before, after)
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        if !self.done.load(Ordering::SeqCst) {
+            self.room.release(&self.session_key, &self.keys);
+        }
     }
 }
 
@@ -145,10 +287,10 @@ mod tests {
         for key in ["a", "b", "c"] {
             room.join("s", waiting(key, key, "x"));
         }
-        let (before, after) = room.take("s", Some("b"), &json!({}));
+        let Taken { before, after, .. } = room.take("s", Some("b"), None, &json!({}));
         let keys = |list: &[Waiting]| list.iter().map(|w| w.key.clone()).collect::<Vec<_>>();
         assert_eq!((keys(&before), keys(&after)), (vec!["a".to_string()], vec!["c".to_string()]));
-        assert_eq!(room.take("s", None, &json!({})).0.len(), 0);
+        assert_eq!(room.take("s", None, None, &json!({})).before.len(), 0);
     }
 
     #[test]
@@ -166,8 +308,8 @@ mod tests {
     fn a_message_that_asked_for_another_model_waits_for_its_own_turn() {
         let room = WaitingRoom::default();
         room.join("s", Waiting { body: json!({ "model": "m2" }), ..waiting("a", "a", "x") });
-        assert_eq!(room.take("s", None, &json!({})).0.len(), 0);
-        assert_eq!(room.take("s", None, &json!({ "model": "m2" })).0.len(), 1);
+        assert_eq!(room.take("s", None, None, &json!({})).before.len(), 0);
+        assert_eq!(room.take("s", None, None, &json!({ "model": "m2" })).before.len(), 1);
     }
 
     #[test]
@@ -177,5 +319,16 @@ mod tests {
         assert!(held.is_some() && room.open("s").is_none() && room.open("t").is_some());
         drop(held);
         assert!(room.open("s").is_some());
+    }
+
+    #[test]
+    fn a_turn_that_never_reaches_the_model_gives_its_messages_back_with_their_rows() {
+        let room = WaitingRoom::default();
+        room.bind("s", Waiting { row: Some("r1".into()), ..waiting("a", "a", "x") }, None);
+        drop(Batch::new(&room, "s", vec!["a".into()]));
+        let again = room.take("s", None, None, &json!({})).before;
+        assert_eq!(again.iter().map(|w| w.row.as_deref()).collect::<Vec<_>>(), [Some("r1")]);
+        Batch::new(&room, "s", vec!["a".into()]).inspect(|batch| batch.confirm());
+        assert!(room.get("s", "a").is_none());
     }
 }

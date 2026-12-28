@@ -28,6 +28,8 @@
 import type { MessageRoute } from "../../shared/types";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
+  /** Read back from the store: `replay` is the server's own copy of the request. */
+  restored?: boolean;
   /** The sender's idempotency key; the row carries it. */
   key: string | null;
   dispatched: boolean;

@@ -8,7 +8,7 @@ use topics_server_core::js::stringify;
 
 use super::own_words::drop_server_fields;
 use super::steering::{replay_fields, steer_into_running_turn, SteerItem, SteerMeta, SteerRequest};
-use super::waiting::{Waiting, WaitingRoom};
+use super::waiting::{Batch, Taken, Waiting, WaitingRoom};
 use super::{js, obj, Answer, TurnScope};
 use crate::ports::{IntakePort, ResolveError};
 
@@ -173,9 +173,23 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         let already = port.idempotency_lookup(slot).or_else(|| port.row_stored_under_key(&session_key, idempotency_key.as_deref().unwrap_or("")));
         // The row the saving-phase hold wrote is the message's own, not a repetition of it.
         let is_held_row = already.as_deref().is_some_and(|a| body["savingStoredRow"].as_str() == Some(a));
-        if let Some(already) = already.filter(|a| !a.is_empty() && !is_held_row) {
-            return refuse(Answer::json(409, json!({ "error": "message already accepted", "code": "duplicate_message", "messageId": already })));
+        // A listed message with a row and no turn is sent again by its owner:
+        // that row is its own. While a turn holds it, a sender that waits for
+        // the chat keeps waiting, as that turn may still give it back.
+        let listed = idempotency_key.as_deref().filter(|_| req.from_waiting).and_then(|k| state.room.get(&session_key, k)).filter(|w| w.row.is_some());
+        match listed {
+            Some(w) if w.taken && !w.volatile => return refuse(Answer::json(409, json!({ "error": "a response is already streaming for this session", "code": "stream_in_flight" }))),
+            Some(Waiting { row: Some(row), taken: false, .. }) => body["savingStoredRow"] = row.into(),
+            _ => {
+                if let Some(already) = already.filter(|a| !a.is_empty() && !is_held_row) {
+                    return refuse(Answer::json(409, json!({ "error": "message already accepted", "code": "duplicate_message", "messageId": already })));
+                }
+            }
         }
+    }
+    // The resume sweep sends a stored message again: its row is the one it has.
+    if let Some(row) = body["resumeRow"].as_str().map(str::to_string) {
+        body["savingStoredRow"] = row.into();
     }
     let dispatched = body["dispatched"] == Value::Bool(true);
     let dispatched_for: Vec<String> = body["dispatchedFor"]
@@ -297,12 +311,21 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             return refuse(Answer::json(202, json!({ "queued": true, "steerId": waiting.id, "duplicate": true, "code": "queued_until_idle" })));
         }
     }
-    let in_line = |req: &ChatRequest, body: &Value, id: String, key: String, text: &str| {
+    let kept_body = |body: &Value| {
         let mut kept = body.clone();
         if let Some(kept) = kept.as_object_mut() {
-            kept.remove("messages");
+            for transient in ["messages", "steer", "deliverWhenIdle", "savingStoredRow", "resumeRow"] {
+                kept.remove(transient);
+            }
+            // Told from the credential too, which a later send does not carry.
+            if sent_by_agent {
+                kept.insert("fromAgent".into(), true.into());
+            }
         }
-        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept });
+        kept
+    };
+    let in_line = |req: &ChatRequest, body: &Value, id: String, key: String, text: &str, volatile: bool| {
+        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept_body(body), volatile, ..Waiting::default() });
         port.waiting_in_line(&session_key, &id);
     };
 
@@ -360,7 +383,8 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         if !port.machine_has_room(&session_key) {
             let key = words.map(|text| {
                 let key = idempotency_key.clone().unwrap_or_else(|| format!("waiting-{}", port.new_uuid()));
-                in_line(req, &body, key.clone(), key.clone(), text);
+                // Its sender holds the connection and has no answer yet.
+                in_line(req, &body, key.clone(), key.clone(), text, true);
                 key
             });
             return Outcome::WaitPlace { session_key, key };
@@ -380,7 +404,8 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         let own_key = replay["clientMessageId"].as_str().unwrap_or_default().to_string();
         if port.hold_at_ceiling(&session_key, &own_key, stringify(&replay), &message_sender) {
             let Some(text) = words else { return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" }))) };
-            in_line(req, &body, own_key.clone(), own_key.clone(), text);
+            // The ceiling keeps it on disk and sends it again.
+            in_line(req, &body, own_key.clone(), own_key.clone(), text, true);
             return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy", "steerId": own_key })));
         }
     }
@@ -433,7 +458,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             if let (true, Some(idle)) = (held, words) {
                 let id = format!("idle-{}", port.new_uuid());
                 let key = idempotency_key.clone().unwrap_or_else(|| id.clone());
-                in_line(req, &body, id.clone(), key.clone(), idle);
+                in_line(req, &body, id.clone(), key.clone(), idle, false);
                 let item = SteerItem {
                     id,
                     text: idle.to_string(),
@@ -442,6 +467,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                         author: req.author(port), into: None,
                         replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal(), message_sender["byPerson"] == true),
                         route: message_sender.get("route").cloned(),
+                        restored: false,
                     },
                 };
                 let answer = Answer::json(202, json!({ "queued": true, "steerId": item.id, "code": "queued_until_idle" }));
@@ -497,14 +523,24 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         }
     }
     // Who else waits for this chat goes in this turn: one row each, in order of arrival.
-    let (before, after) = match words {
-        Some(_) => state.room.take(&session_key, idempotency_key.as_deref().filter(|_| req.from_waiting), &body),
-        None => Default::default(),
+    let Taken { before, after, own } = match words {
+        Some(_) => {
+            let own_key = idempotency_key.as_deref().filter(|_| req.from_waiting);
+            state.room.take(&session_key, own_key, body["resumeRow"].as_str(), &body)
+        }
+        None => Taken::default(),
     };
+    let mut batch: Vec<String> = if adotta { state.room.adopt(&session_key) } else { Vec::new() };
     for waiting in &before {
-        match store_waiting(port, &session_key, matched_topic.as_ref(), waiting) {
-            Ok(row) => carried.push(row),
-            Err(error) => eprintln!("[chat] {session_key}: a waiting message was not stored: {error}"),
+        match store_waiting(port, state, &session_key, matched_topic.as_ref(), waiting) {
+            Ok(row) => {
+                carried.push(row);
+                batch.push(waiting.key.clone());
+            }
+            Err(error) => {
+                eprintln!("[chat] {session_key}: a waiting message was not stored: {error}");
+                drop(Batch::new(&state.room, &session_key, vec![waiting.key.clone()]));
+            }
         }
     }
     let turn_user_content = if carried.is_empty() && after.is_empty() {
@@ -527,20 +563,49 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         ..TurnScope::default()
     };
     if let Some(answer) = super::prepare_turn_messages(port, req, &mut scope) {
+        // Nothing starts: what was taken waits again.
+        batch.extend(after.iter().chain(own.iter()).map(|w| w.key.clone()));
+        drop(Batch::new(&state.room, &scope.session_key, batch));
         return refuse(answer);
+    }
+    // A message that travels with others, or was in line itself, stays listed
+    // with them until the model speaks.
+    if let (Some(row), Some(text)) = (scope.lead_row.clone(), words_of(&scope.last_user_msg)) {
+        if own.is_some() || !before.is_empty() || !after.is_empty() {
+            let waiting = match own {
+                Some(own) => Waiting { row: Some(row), ..own },
+                None => {
+                    let key = scope.idempotency_key.clone().filter(|k| !k.is_empty()).unwrap_or_else(|| format!("row-{row}"));
+                    Waiting { id: key.clone(), key, text, author: req.author(port), sender: scope.sender.clone(), body: kept_body(&scope.body), row: Some(row), ..Waiting::default() }
+                }
+            };
+            batch.push(waiting.key.clone());
+            state.room.bind(&scope.session_key, waiting, after.first().map(|w| w.key.as_str()));
+        }
     }
     // Those that arrived after this message are written after its row.
     for waiting in &after {
-        match store_waiting(port, &scope.session_key, scope.matched_topic.as_ref(), waiting) {
-            Ok(row) => scope.carried.push(row),
-            Err(error) => eprintln!("[chat] {}: a waiting message was not stored: {error}", scope.session_key),
+        match store_waiting(port, state, &scope.session_key, scope.matched_topic.as_ref(), waiting) {
+            Ok(row) => {
+                scope.carried.push(row);
+                batch.push(waiting.key.clone());
+            }
+            Err(error) => {
+                eprintln!("[chat] {}: a waiting message was not stored: {error}", scope.session_key);
+                drop(Batch::new(&state.room, &scope.session_key, vec![waiting.key.clone()]));
+            }
         }
     }
+    scope.batch = Batch::new(&state.room, &scope.session_key, batch);
     Outcome::Proceed(Box::new(scope))
 }
 
 /// The row of a message that waited: `(rowId, content)`.
-fn store_waiting(port: &impl IntakePort, session_key: &str, topic: Option<&Value>, waiting: &Waiting) -> Result<(String, String), String> {
+fn store_waiting(port: &impl IntakePort, state: &IntakeState, session_key: &str, topic: Option<&Value>, waiting: &Waiting) -> Result<(String, String), String> {
+    // Written by a turn that never reached the model: the row is there.
+    if let Some(row) = &waiting.row {
+        return Ok((row.clone(), waiting.text.clone()));
+    }
     let field = |name: &str| waiting.body.get(name).cloned();
     let marks = port.user_row_marks(obj(vec![
         ("goalNudge", field("goalNudge")),
@@ -560,6 +625,7 @@ fn store_waiting(port: &impl IntakePort, session_key: &str, topic: Option<&Value
     let content = Value::from(waiting.text.as_str());
     let stored = port.append_local_message(session_key, "user", &content, waiting.author.as_ref(), marks.as_ref(), Some(&waiting.key))?;
     let row = js::display_opt(stored.get("id"));
+    state.room.bind(session_key, Waiting { row: Some(row.clone()), ..waiting.clone() }, None);
     port.idempotency_remember(&format!("{session_key} {}", waiting.key), &row);
     port.waiting_taken(session_key, &waiting.id, &row);
     if let Some(topic) = topic {
@@ -573,4 +639,8 @@ fn store_waiting(port: &impl IntakePort, session_key: &str, topic: Option<&Value
         super::bump_topic_activity(port, topic);
     }
     Ok((row, waiting.text.clone()))
+}
+
+fn words_of(message: &Value) -> Option<String> {
+    message["content"].as_str().filter(|_| message["role"] == "user").map(str::to_string)
 }

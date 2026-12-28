@@ -12,6 +12,7 @@ mod background;
 mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
+mod line;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
@@ -38,7 +39,7 @@ use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
-use topics_server_chat_api::intake::{finish_scope, SteerMeta, Waiting};
+use topics_server_chat_api::intake::{finish_scope, restore_line, SteerMeta, Waiting, WaitingRoom};
 use topics_server_chat_api::ports::StreamPorts;
 use topics_server_core::{Caller, Ctx, Reply, Role};
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
@@ -104,7 +105,9 @@ fn stop_live(app: &App, session_key: &str) {
 }
 
 pub(super) fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(RouterState::default()));
+    let mut state = RouterState::default();
+    state.intake.room = WaitingRoom::stored(Arc::new(line::DbLine(Arc::downgrade(app))));
+    app.services.put(Arc::new(state));
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -121,6 +124,31 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 pub(super) fn start(app: &Arc<App>) {
     if let Some(steer) = app.services.find::<TurnSteer>() {
         steer.set_sink(Some(Arc::new(SteeredRows(Arc::downgrade(app)))));
+    }
+    send_stored_line(app);
+}
+
+/// What was in line when the process stopped goes back in line and is sent.
+fn send_stored_line(app: &Arc<App>) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let state = router_state(app);
+    let restored = restore_line(&state.intake, line::stored(app));
+    if restored.is_empty() {
+        return;
+    }
+    eprintln!("[chat] {} message(s) were waiting for a turn, sending them", restored.len());
+    let steer = app.services.find::<TurnSteer>();
+    for (session_key, item) in restored {
+        if let Some(steer) = &steer {
+            steer.in_line(&session_key, &item.id);
+        }
+        match Ports::new(app.clone(), HeaderMap::new(), None, false, false) {
+            Ok(ports) => {
+                let _inside = runtime.enter();
+                replay(app.clone(), ports, session_key, item);
+            }
+            Err(error) => eprintln!("[chat] {session_key}: the waiting message is not sent: {error}"),
+        }
     }
 }
 
@@ -240,7 +268,9 @@ fn context_input(scope: &TurnScope, lean: bool) -> ContextInput {
         topic_fast_mode: scope.matched_topic.as_ref().is_some_and(|t| t["fastMode"] == true),
         turn_user_content: scope.turn_user_content.as_str().unwrap_or_default().to_string(),
         last_user_message_id: None,
-        carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).collect(),
+        // The turn's own row too: it is not the newest user row when others were
+        // written after it, or when a resume sends a stored one again.
+        carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).chain(scope.lead_row.clone()).collect(),
         plan_mode: scope.plan_mode,
         body_fast_mode: scope.body["fastMode"] == true,
         body_lean: lean,
@@ -388,7 +418,11 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         relay.mark_turn_started(&carry);
     }
     let _ = answer.send(sse_response(api::sse_body(body)));
+    hold_send(&scope).await;
+    // A message sent again keeps its row: that is the turn's, whatever came after it.
+    let resumed_row = scope.body["resumeRow"].as_str().map(str::to_string);
     let turn_id = ports.db("turn id", |db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row_id], |r| r.get::<_, Option<String>>(0))).flatten();
+    let turn_id = resumed_row.or(turn_id);
     let plan = api::prepare_send(&*ports, &scope, &envelope, &row_id, turn_id.as_deref()).await;
     let handler = lock(&ports.live).handler.clone();
     // On a task of the runtime: whatever clocks the provider keeps die quietly
@@ -399,12 +433,26 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     ports.close_sse();
 }
 
+/// Test seam (`TOPICS_E2E`): while the named file exists, a turn that carries
+/// waiting messages stops between their rows and the send, so a test can kill
+/// the server there.
+async fn hold_send(scope: &TurnScope) {
+    let Some(file) = std::env::var_os("TOPICS_E2E_HOLD_SEND").filter(|_| std::env::var_os("TOPICS_E2E").is_some() && scope.batch.is_some()) else { return };
+    while std::path::Path::new(&file).exists() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// A provider without a live stream: one HTTP answer, piped or whole.
 async fn http_fallback(ports: Ports, scope: TurnScope, messages: Value) -> Response {
     // Tool events and a stop reach the piped reply through this inbox.
     let (inbox, received) = unbounded_channel();
     lock(&ports.live).inbox = Some(inbox);
     let answered = api::run_http_fallback(&ports, &scope, &messages).await;
+    // The model answered: the listed messages the turn holds reached it.
+    if let (Ok(_), Some(batch)) = (&answered, &scope.batch) {
+        batch.confirm();
+    }
     let (row, http) = {
         let mut live = lock(&ports.live);
         (live.gateway.take(), live.http.take())
@@ -457,7 +505,7 @@ pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: 
     if let Some(body) = body.as_object_mut() {
         body.remove("messages");
     }
-    let waiting = Waiting { id: key.clone(), key, text, author: None, sender: sender.cloned().unwrap_or_else(|| json!({})), body };
+    let waiting = Waiting { id: key.clone(), key, text, author: None, sender: sender.cloned().unwrap_or_else(|| json!({})), body, volatile: true, ..Waiting::default() };
     if let Some(steer) = app.services.find::<TurnSteer>() {
         steer.in_line(session_key, &waiting.id);
     }
