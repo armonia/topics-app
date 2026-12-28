@@ -49,15 +49,6 @@ impl MatchResult {
     pub fn matches(self) -> bool {
         self.matches
     }
-
-    /// Was the pattern `!`-prefixed (an odd number of times)? Combine with
-    /// `!matches()` to detect an explicit rejection by a negated pattern.
-    /// Callers can't derive this from the pattern string because leading `!`s
-    /// toggle (`!!foo` is un-negated).
-    #[inline]
-    pub fn is_negated(self) -> bool {
-        self.negated
-    }
 }
 
 #[derive(Copy, Clone)]
@@ -205,17 +196,6 @@ pub enum Dots {
     SkipTraversal,
     /// Wildcards also don't match a `.` at the start of a segment. This is `dot: false` in minimatch and picomatch.
     Hide,
-}
-
-/// [`match_on`] for a pattern that is matched against many paths. `shape` must be `Shape::of(glob)`.
-#[inline]
-pub fn match_prepared<const WINDOWS: bool>(
-    glob: &[u8],
-    shape: &Shape,
-    path: &[u8],
-    dots: Dots,
-) -> MatchResult {
-    match_from_first_byte(glob, Some(shape), path, Mode::new::<WINDOWS>(dots))
 }
 
 /// This is at the call site. Most paths that a pattern is asked about differ from it in the first byte.
@@ -1308,12 +1288,6 @@ fn match_groups(
     }
 }
 
-/// Returns true if `path` has a `.` or `..` segment or, with [`Dots::Hide`], a segment that starts with `.`.
-#[inline]
-pub(crate) fn has_closed_segment<const WINDOWS: bool>(path: &[u8], dots: Dots) -> bool {
-    has_closed_segment_on(path, dots, WINDOWS)
-}
-
 #[inline(never)]
 fn has_closed_segment_on(path: &[u8], dots: Dots, is_windows: bool) -> bool {
     let mut from = 0;
@@ -2056,36 +2030,6 @@ pub(crate) enum Token {
     Class,
     /// `{a,b}` or `@(a|b)`. `first` is the index where its first alternative starts.
     Group { first: usize },
-}
-
-/// Returns the token that starts at `at` and the index after it. `shape` must be `Shape::of(glob)`.
-pub(crate) fn token_at(glob: &[u8], at: usize, shape: &Shape) -> (Token, usize) {
-    let next = glob.get(at + 1).copied();
-    let group = |first: usize| {
-        let shape = shape.parsed(glob);
-        let close = shape.alternatives[shape.group_at(first as u32)? as usize].close;
-        Some((Token::Group { first }, close as usize + 1))
-    };
-    match glob[at] {
-        b'?' | b'*' | b'+' | b'@' | b'!' if next == Some(b'(') => {
-            if let Some(group) = group(at + 2) {
-                return group;
-            }
-        }
-        _ => {}
-    }
-    match glob[at] {
-        b'\\' if at + 1 < glob.len() => (Token::Escape, at + 2),
-        b'?' => (Token::Any, at + 1),
-        b'*' if next == Some(b'*') && glob.get(at + 2) != Some(&b'(') => (Token::Globstar, at + 2),
-        b'*' => (Token::Star, at + 1),
-        b'[' => match class_end(glob, at) {
-            Some(end) => (Token::Class, end),
-            None => (Token::Literal, at + 1),
-        },
-        b'{' => group(at + 1).unwrap_or((Token::Literal, at + 1)),
-        _ => (Token::Literal, at + 1),
-    }
 }
 
 /// Returns the index after the `]` of the class that starts at `open`, or `None` if it isn't closed.
@@ -2966,11 +2910,6 @@ enum SequenceOf {
     },
 }
 
-/// Whether `written` is the inside of a sequence like `{1..3}`.
-pub fn is_sequence(written: &[u8]) -> bool {
-    Sequence::read(written).is_some()
-}
-
 impl Sequence {
     /// No number or letter of the sequence is written with more bytes.
     fn longest(&self) -> u32 {
@@ -3141,31 +3080,6 @@ impl Shape {
             self.uses.store(Shape::WALKS, Ordering::Relaxed);
         }
         parsed
-    }
-
-    /// Returns true if the group whose first alternative starts at `start` is a sequence like `{1..3}`.
-    /// [`token_at`] must have found the group.
-    pub(crate) fn is_sequence_at(&self, start: usize) -> bool {
-        self.parsed_so_far().is_some_and(|parsed| {
-            let first = parsed.group_at(start as u32);
-            first
-                .is_some_and(|it| parsed.alternatives[it as usize].next == Alternative::IS_SEQUENCE)
-        })
-    }
-
-    /// Returns the range of each alternative of the group whose first alternative starts at `start`.
-    /// [`token_at`] must have found the group.
-    pub(crate) fn alternatives_at(
-        &self,
-        start: usize,
-    ) -> impl Iterator<Item = std::ops::Range<usize>> {
-        let parsed = self.parsed_so_far();
-        let mut next = parsed.and_then(|it| it.group_at(start as u32).map(|it| it as usize));
-        std::iter::from_fn(move || {
-            let it = parsed?.alternatives.get(next?)?;
-            next = Some(it.next as usize);
-            Some(it.start as usize..it.end as usize)
-        })
     }
 }
 

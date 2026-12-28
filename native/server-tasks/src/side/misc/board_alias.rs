@@ -192,10 +192,6 @@ impl BoardAliases {
             format!("/api/boards/{}{tail}", encode_component(&target))
         }
     }
-
-    pub fn reset_scan(&mut self) {
-        self.last_miss_scan.clear();
-    }
 }
 
 /// Cards left under an id the aliases already moved away from.
