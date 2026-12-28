@@ -821,7 +821,6 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ error: "the machine is full", code: "machine_busy" }, 409);
       }
       if (gated) {
-        const last = messages[messages.length - 1];
         // A key of its own, so a message sent again after a restart is never taken twice.
         const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
         const ownKey = (JSON.parse(replayBody) as { clientMessageId: string }).clientMessageId;
