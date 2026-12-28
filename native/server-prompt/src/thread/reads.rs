@@ -1,5 +1,6 @@
 //! `server/app-context/message-thread-reads.ts`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
@@ -284,28 +285,52 @@ impl Thread<'_> {
 
     /// `loadThreadSkeleton`: nodes `{id, partial, siblingCount, activeBranchIndex[, role, ctxPrefix]}`.
     pub fn load_thread_skeleton(&self, session_key: &str, for_prompts: bool) -> Result<Vec<Message>, ThreadError> {
-        let query = if for_prompts { sql::GET_MESSAGE_SKELETON_WITH_ROLE } else { sql::GET_MESSAGE_SKELETON };
-        let rows: Vec<SkeletonRow> = row::all(self.db, query, &[row::text(session_key)])?
+        self.skeleton(session_key, for_prompts, None)
+    }
+
+    /// The skeleton for prompts, each node with `machine` too: whether `machine_sql`,
+    /// a condition on a person's row, holds for it. One pass over the thread.
+    pub fn load_prompt_skeleton(&self, session_key: &str, machine_sql: &str) -> Result<Vec<Message>, ThreadError> {
+        self.skeleton(session_key, true, Some(machine_sql))
+    }
+
+    fn skeleton(&self, session_key: &str, for_prompts: bool, machine_sql: Option<&str>) -> Result<Vec<Message>, ThreadError> {
+        let query = if for_prompts {
+            // How a person's row opens is read beside its shape: a second pass over a
+            // long chat costs as much as the first.
+            let head = MACHINE_TEXT_PREFIXES.iter().map(|p| p.chars().count()).max().unwrap_or(0);
+            let machine = machine_sql.map(|sql| format!(", CASE WHEN role = 'user' THEN {sql} END AS machine")).unwrap_or_default();
+            Cow::Owned(format!(
+                "SELECT id, parent_id, branch_index, partial, role, CASE WHEN role = 'user' THEN substr(content, 1, {head}) END AS head{machine} FROM messages WHERE session_key = ? ORDER BY sort_order ASC"
+            ))
+        } else {
+            Cow::Borrowed(sql::GET_MESSAGE_SKELETON)
+        };
+        let optional = |r: &Row, name: &str| (!matches!(r.get(name), None | Some(SqlValue::Null))).then(|| r.string(name));
+        let mut envelopes: HashSet<String> = HashSet::new();
+        let mut machine: HashSet<String> = HashSet::new();
+        let rows: Vec<SkeletonRow> = row::all(self.db, &query, &[row::text(session_key)])?
             .iter()
-            .map(|r| SkeletonRow {
-                id: r.string("id"),
-                parent_id: (!r.json("parent_id").is_null()).then(|| r.string("parent_id")),
-                branch_index: r.int("branch_index"),
-                partial: r.int("partial"),
-                role: (!r.json("role").is_null()).then(|| r.string("role")),
+            .map(|r| {
+                let id = r.string("id");
+                if matches!(r.get("head"), Some(SqlValue::Text(head)) if MACHINE_TEXT_PREFIXES.iter().any(|p| head.starts_with(p))) {
+                    envelopes.insert(id.clone());
+                }
+                if r.truthy("machine") {
+                    machine.insert(id.clone());
+                }
+                SkeletonRow {
+                    parent_id: optional(r, "parent_id"),
+                    branch_index: r.int("branch_index"),
+                    partial: r.int("partial"),
+                    role: optional(r, "role"),
+                    id,
+                }
             })
             .collect();
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let envelopes: HashSet<String> = if for_prompts {
-            row::all(self.db, sql::GET_CONTEXT_ENVELOPE_IDS, &[row::text(session_key), row::text(&json!(MACHINE_TEXT_PREFIXES).to_string())])?
-                .iter()
-                .map(|r| r.string("id"))
-                .collect()
-        } else {
-            HashSet::new()
-        };
         let active = |key: &str| {
             row::first(self.db, sql::GET_ACTIVE_BRANCH, &[row::text(key), row::text(session_key)])
                 .ok()
@@ -326,6 +351,9 @@ impl Thread<'_> {
                 if for_prompts {
                     node.insert("role".into(), n.row.role.clone().map(Value::from).unwrap_or(Value::Null));
                     node.insert("ctxPrefix".into(), Value::Bool(envelopes.contains(&n.row.id)));
+                    if machine_sql.is_some() {
+                        node.insert("machine".into(), Value::Bool(machine.contains(&n.row.id)));
+                    }
                 }
                 node
             })
@@ -403,15 +431,15 @@ impl Thread<'_> {
     }
 
     fn hydrate_one(&self, msg: &mut Message, id: &str, r: &Row, with_tool_outputs: bool) {
-        let column = |name: &str| r.get(name).cloned().unwrap_or(SqlValue::Null);
+        let column = |name: &str| r.get(name).unwrap_or(&SqlValue::Null);
         if r.truthy("tool_calls") {
-            if let Some(calls) = self.parse_tool_calls_column(&column("tool_calls")) {
+            if let Some(calls) = self.parse_tool_calls_column(column("tool_calls")) {
                 msg.insert("toolCalls".into(), calls);
             }
         }
         let partial = truthy(msg.get("partial"));
         if r.truthy("blocks") {
-            if let Some(blocks) = self.parse_blocks_column(&column("blocks"), id, with_tool_outputs || partial) {
+            if let Some(blocks) = self.parse_blocks_column(column("blocks"), id, with_tool_outputs || partial) {
                 msg.insert("blocks".into(), blocks);
             }
         }

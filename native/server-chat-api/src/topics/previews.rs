@@ -43,7 +43,7 @@ pub(crate) fn machine_row_sql(column: &str) -> String {
 }
 
 /// `NOT_PERSON_ROW_SQL`: the rows `isPersonPrompt` refuses by their blocks.
-pub(crate) fn not_person_row_sql(column: &str) -> String {
+pub fn not_person_row_sql(column: &str) -> String {
     format!(
         "({machine} OR (typeof({column}) = 'text' AND ({column} LIKE '%\"kind\":\"agent-message\"%' OR ({column} LIKE '%\"kind\":\"steered\"%' AND ({column} LIKE '%\"byAgent\":true%' OR {column} LIKE '%\"route\":{{%')))))",
         machine = machine_row_sql(column)

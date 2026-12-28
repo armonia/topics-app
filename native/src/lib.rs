@@ -8,6 +8,8 @@ use napi::Task;
 use napi_derive::napi;
 use gix::bstr::ByteSlice;
 
+#[cfg(feature = "addon")]
+mod disk;
 mod file_tree;
 
 pub use file_tree::{compute_file_tree, is_protected, FileNode};

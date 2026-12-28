@@ -1,16 +1,22 @@
 //! A SQLite row and the JavaScript habits the message code leans on.
 
+use std::sync::Arc;
+
 use serde_json::{Map, Value};
 use topics_server_core::rusqlite::{self, params_from_iter, types::Value as SqlValue, types::ValueRef, Connection};
 
 use crate::jsx;
 
 /// One selected row: a column that was not selected is absent (`undefined`).
-pub(crate) struct Row(Vec<(String, SqlValue)>);
+/// The names belong to the statement: every row of it shares them.
+pub(crate) struct Row {
+    names: Arc<[String]>,
+    values: Vec<SqlValue>,
+}
 
 impl Row {
     pub fn get(&self, name: &str) -> Option<&SqlValue> {
-        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+        self.names.iter().position(|n| n == name).and_then(|at| self.values.get(at))
     }
 
     /// The JSON of a column; `Null` for NULL and for an absent one.
@@ -32,6 +38,7 @@ impl Row {
     pub fn string(&self, name: &str) -> String {
         match self.get(name) {
             None => "undefined".into(),
+            Some(SqlValue::Text(t)) => t.clone(),
             Some(v) => js_string(&sql_to_json(v)),
         }
     }
@@ -102,24 +109,23 @@ pub(crate) fn js_string(value: &Value) -> String {
     }
 }
 
-fn read_row(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+fn read_row(names: &Arc<[String]>, row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let mut out = Vec::with_capacity(names.len());
-    for (i, name) in names.iter().enumerate() {
-        let value = match row.get_ref(i)? {
+    for i in 0..names.len() {
+        out.push(match row.get_ref(i)? {
             ValueRef::Text(t) => SqlValue::Text(String::from_utf8_lossy(t).into_owned()),
             ValueRef::Null => SqlValue::Null,
             ValueRef::Integer(i) => SqlValue::Integer(i),
             ValueRef::Real(f) => SqlValue::Real(f),
             ValueRef::Blob(b) => SqlValue::Blob(b.to_vec()),
-        };
-        out.push((name.clone(), value));
+        });
     }
-    Ok(Row(out))
+    Ok(Row { names: names.clone(), values: out })
 }
 
 pub(crate) fn all(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let names: Arc<[String]> = statement.column_names().map(str::to_string).collect();
     let mut rows = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -130,7 +136,7 @@ pub(crate) fn all(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::
 
 pub(crate) fn first(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Option<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let names: Arc<[String]> = statement.column_names().map(str::to_string).collect();
     let mut rows = statement.query(params_from_iter(params.iter()))?;
     rows.next()?.map(|row| read_row(&names, row)).transpose()
 }
@@ -168,7 +174,7 @@ pub(crate) fn object(value: Value) -> Map<String, Value> {
 /// The one statement with a named session key (`$sk`), one row of it.
 pub(crate) fn all_named_session(db: &Connection, sql: &str, session_key: &str) -> rusqlite::Result<Option<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let names: Arc<[String]> = statement.column_names().map(str::to_string).collect();
     if let Some(index) = statement.parameter_index("$sk")? {
         statement.raw_bind_parameter(index, session_key)?;
     }
