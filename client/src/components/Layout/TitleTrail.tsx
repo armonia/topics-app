@@ -11,14 +11,13 @@ import { Fragment, useMemo } from 'react';
 import type { Pane } from '../../types';
 import { useTopics, useWorkspaceProjects } from '../../contexts/TopicsContext';
 import { chatAncestors, chatSiblings } from '../../lib/titleTrail';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { createPaneId, isTaskWorkspacePath } from '../../state/pane/adapters';
 import { TAB_LABEL_TYPE, TAB_BUTTON_H, ROW_PX } from '../../lib/selectionStyles';
 import { BreadcrumbSegment, BreadcrumbSeparator, LevelChoices, type LevelMenu } from '../Shared/BreadcrumbTrail';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FolderChoices } from '../Editor/FolderChoices';
 import { projectRootOf } from '../../state/projectRoots';
-import { useProjectNames } from '../../lib/boardProjectsStore';
 
 /** The pieces before the last give way first, down to a few letters. */
 const PIECE = `${TAB_LABEL_TYPE} ${TAB_BUTTON_H} ${ROW_PX} flex min-w-10 items-center rounded-lg text-app-text-secondary transition-colors hover:bg-[var(--tab-bg-sel)] hover:text-app-text aria-expanded:bg-[var(--tab-bg-sel)]`;

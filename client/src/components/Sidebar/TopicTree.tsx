@@ -1,3 +1,4 @@
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
 import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
@@ -112,7 +113,6 @@ import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectUsageLevel } from './ProjectUsageLevel';
 import { RowTail } from './RowTail';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
-import { useProjectNames } from '../../lib/boardProjectsStore';
 import { useSidebarFolderRows } from './useSidebarFolderRows';
 import { useSidebarFolderDrag } from './useSidebarFolderDrag';
 import { SidebarFolders } from './SidebarFolders';
@@ -756,8 +756,8 @@ export function TopicTree({
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
-  const namesVersion = useProjectNames();
-  const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
+  const projectNames = useProjectNames();
+  const allItems = useFoldMergedProjects(useMemo(() => { void projectNames; return buildSidebarItems({
     topics,
     channels,
     workspaceProjects,
@@ -777,7 +777,7 @@ export function TopicTree({
     closedRecords,
     closedProjectChatIds: closedProjectChats,
     archivedProjects,
-  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev, namesVersion]));
+  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev, projectNames]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -3258,7 +3258,7 @@ function ProjectRowActions({
         )
       )}
       {onCloseTab || onForgetClosed ? (
-        <TabStateRing paneId={paneId} name={pp.split('/').filter(Boolean).pop() ?? pp} onCloseTab={onCloseTab} onForgetClosed={onForgetClosed} />
+        <TabStateRing paneId={paneId} name={getProjectLabel(pp)} onCloseTab={onCloseTab} onForgetClosed={onForgetClosed} />
       ) : onArchiveProject && (
         <ProjectArchiveButton
           projectPath={pp}

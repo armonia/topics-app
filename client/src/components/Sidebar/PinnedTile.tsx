@@ -1,4 +1,5 @@
 import { folderIdOfPin } from '../../../../shared/sidebar-folders';
+import { useProjectNames } from '../../lib/projectLabel';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
@@ -174,6 +175,7 @@ export function PinnedTile({
    *  which used to read as "row form" and left them all left-aligned. */
   form?: PinnedForm;
 }) {
+  useProjectNames();
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
@@ -372,8 +374,7 @@ export function PinnedTile({
         // `PANEL_ID` porta la chiave della PANE, che per un progetto è un'altra
         // stringa: chi lo riceve apre o sposta una pane, e con l'id della riga
         // il drop cadrebbe su una pane che non esiste — senza un errore.
-        // A pinned folder is no pane: it only moves within the grid and out of it.
-        if (folderIdOfPin(item.id) === null) {
+        if (folderIdOfPin(item.id) === null) { // a pinned folder is no pane
           e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
           rememberDraggedPane(sidebarItemPaneId(item));
         }

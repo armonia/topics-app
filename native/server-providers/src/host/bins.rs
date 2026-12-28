@@ -32,7 +32,7 @@ impl AgentBinSettings for BinSettings {
             settings::update(&self.0, vec![("agent_bin_paths", value)]).await
         };
         let done = match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => std::thread::scope(|scope| scope.spawn(|| runtime.block_on(write)).join()),
+            Ok(runtime) => topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| runtime.block_on(write)).join())),
             Err(_) => return eprintln!("[providers] agent path not stored: no runtime"),
         };
         if !matches!(done, Ok(Ok(()))) {

@@ -319,7 +319,8 @@ async fn send(app: &Arc<App>, ctx: &Ctx, method: &Method, uri: &Uri, outcome: Re
             let watch = app.services.find::<IconWatch>();
             let changed: Vec<IconChange> = outcome.icons.drain(..).filter_map(|seen| watch.as_ref().map(|w| w.observe(seen))).flatten().collect();
             if let (Some(folder), Some(watchers)) = (outcome.unwatch.take(), app.services.find::<Watchers>()) {
-                watchers.unwatch(Path::new(&folder));
+                // Closing a watcher waits for macOS to let it go.
+                topics_server_core::off_the_loop(|| watchers.unwatch(Path::new(&folder)));
             }
             publish(app, ctx, outcome.frames, outcome.project).await;
             push_icons(app, changed).await;

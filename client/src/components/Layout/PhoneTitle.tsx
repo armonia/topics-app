@@ -12,7 +12,7 @@ import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { useChannelLabel } from '../../hooks/useChannelLabel';
 import { useT } from '../../hooks/useT';
 import { NEW_TAB_LABEL, browserTabLabel } from '../../lib/browserTabLabel';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { tabRenameKey } from '../../lib/renamePane';
 import { TITLE_LABEL } from '../../lib/selectionStyles';
 import { endInlineRename, useInlineRename } from '../../state/inlineRename';
@@ -25,7 +25,6 @@ import { TopicColorDot } from '../Shared/TopicColorDot';
 import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
 import { ProjectTabLead } from './TabSlot';
 import { ProjectChoices } from './TitleTrail';
-import { useProjectNames } from '../../lib/boardProjectsStore';
 
 export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: TabSheetActions; leading?: ReactNode }) {
   const tr = useT();

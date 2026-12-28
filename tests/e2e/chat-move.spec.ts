@@ -11,7 +11,7 @@
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
@@ -126,8 +126,8 @@ test("a chat opened by hand: dragged under another, it reports to it, detaches w
     await page.getByTestId("chat-move-menu").getByRole("menuitem").filter({ hasText: /progetto sposta/ }).click();
     await expect(page.getByText(new RegExp(`«${hand.name}» ora è nel progetto`))).toBeVisible({ timeout: 10_000 });
     await expect.poll(async () => (await topicOf(request, hand.id)).projectPath, { timeout: 10_000 }).toContain("chat-move-project-");
-    // The sidebar names a project by its folder; the chat opens there and is listed under it.
-    const project = projectRow(page, new RegExp(basename(projectDir)));
+    // The sidebar names a registered project by its name; the chat opens there and is listed under it.
+    const project = projectRow(page, new RegExp(projectName));
     await expect(project, "the project the chat moved into is not in the sidebar").toBeVisible({ timeout: 15_000 });
     await expect(row(page, hand.name)).toBeVisible({ timeout: 15_000 });
     const projectBox = (await project.boundingBox())!;
