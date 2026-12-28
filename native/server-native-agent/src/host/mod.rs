@@ -28,7 +28,7 @@ use crate::session::detached::{process_env, Detached};
 use crate::session::host_binary::{Lookup, TurnHost};
 use crate::session::provider::{KeepAlive, ProviderDeps};
 use crate::session::{NativeProvider, ProviderConfig};
-use crate::wiring::{tool_deps, GuardPorts, ToolPorts};
+use crate::wiring::{tool_deps, GuardPorts, ToolPorts, Wiring};
 
 /// What this area reads from its neighbours, each time it needs it: they may
 /// not be there yet when the agent is built.
@@ -55,6 +55,8 @@ pub fn quiet(what: &str) -> bool {
 }
 
 /// The services of the native agent, one per server.
+const PROBE_TIMEOUT_MS: u64 = 30_000;
+
 pub struct NativeAgent {
     pub db: Db,
     pub address: Address,
@@ -76,10 +78,15 @@ pub struct NativeAgent {
 impl NativeAgent {
     /// `root` is the checkout the server runs from, `port` the one it answers on.
     pub fn new(db: Db, root: PathBuf, port: u16, services: Arc<dyn Neighbours>) -> Arc<Self> {
+        Self::with_env(db, root, port, services, crate::access::Env::process())
+    }
+
+    /// The same on an environment of the caller's: the account and the API it names.
+    pub fn with_env(db: Db, root: PathBuf, port: u16, services: Arc<dyn Neighbours>, env: crate::access::Env) -> Arc<Self> {
         let memo = services.clone();
         let holds = Arc::new(access::Holds::over(Box::new(move || memo.provider_holds())));
         let access = Arc::new(Access::new(
-            crate::access::Env::process(),
+            env,
             crate::access::AccessPorts {
                 files: Arc::new(access::Files),
                 security: Arc::new(access::Security),
@@ -139,11 +146,8 @@ impl NativeAgent {
         Detached::new(broker, self.turn_host.clone(), host, self.holds.clone(), self.commands.clone(), Arc::new(process_env))
     }
 
-    /// A "topics" provider on the real services, its guards joined to its tools.
-    pub fn provider(self: &Arc<Self>, config: ProviderConfig) -> NativeProvider {
-        let host = Arc::new(session::Sessions(self.clone()));
-        let detached = self.detached(host.clone());
-        let ports = ToolPorts {
+    fn tool_ports(&self) -> ToolPorts {
+        ToolPorts {
             topics: Arc::new(tools::Topics {
                 address: self.address.clone(),
                 // The profiles of `~/.claude/agents` are not read here: the head of Bun's text alone.
@@ -156,12 +160,32 @@ impl NativeAgent {
             memo: self.holds.clone(),
             server: Arc::new(self.address.clone()),
             processes: Arc::new(tools::Tree),
-        };
-        let guards = GuardPorts {
+        }
+    }
+
+    fn guard_ports(self: &Arc<Self>) -> GuardPorts {
+        GuardPorts {
             facts: Arc::new(session::Facts(self.clone())),
             protected: Arc::new(tools::Protected),
             live: Some(Arc::new(tools::LiveGuard)),
-        };
+        }
+    }
+
+    /// One 1-token request with the loop's own headers and body (`probeModel`): the
+    /// HTTP status, 0 when there is no credential or no answer.
+    pub async fn probe_model(self: &Arc<Self>, model: &str) -> u16 {
+        let detached = self.detached(Arc::new(session::Sessions(self.clone())));
+        let tools = tool_deps(self.tool_ports(), self.guard_ports(), detached);
+        let wiring = Wiring { access: self.access.clone(), fleet: None, tools, guards: self.guard_ports() };
+        let engine = crate::engine::Engine { host: Arc::new(engine::Host { holds: self.holds.clone() }), deps: Arc::new(wiring), client: reqwest::Client::new() };
+        crate::engine::request::probe_model(&engine, model, PROBE_TIMEOUT_MS).await
+    }
+
+    /// A "topics" provider on the real services, its guards joined to its tools.
+    pub fn provider(self: &Arc<Self>, config: ProviderConfig) -> NativeProvider {
+        let host = Arc::new(session::Sessions(self.clone()));
+        let detached = self.detached(host.clone());
+        let (ports, guards) = (self.tool_ports(), self.guard_ports());
         let engine = Arc::new(engine::Host { holds: self.holds.clone() });
         let tools = tool_deps(ports, guards, detached.clone());
         // The free functions of the tools (`execute_tool`) work on these too.
