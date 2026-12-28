@@ -141,11 +141,14 @@ export function overload(samples: Sample[], l: Limits): string | null {
 /**
  * Watches one Rust server until a threshold is passed. `null` when there is
  * nothing left to watch: the process ended, or Bun was selected.
+ *
+ * `foundHealthy`: the boot check already saw the server answer. Without it a
+ * server that hangs before the first probe here gets the boot window again.
  */
-export async function sentinel(pid: number, deps: SentinelDeps, l: Limits): Promise<Signal | null> {
+export async function sentinel(pid: number, deps: SentinelDeps, l: Limits, foundHealthy = false): Promise<Signal | null> {
   const start = deps.now();
   let strikes = 0;
-  let answered = false;
+  let answered = foundHealthy;
   let samples: Sample[] = [];
   let checkedAt: number | null = null;
   let findings: string[] = [];

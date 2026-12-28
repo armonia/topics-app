@@ -347,8 +347,12 @@ impl BackgroundPages {
             }
             return None;
         }
-        // A pane that just dropped is waited for by the recovery.
+        // A pane that just dropped is waited for by the recovery: woken first, or an
+        // app asleep never reconnects it.
         if hub.delegates().pane_state(context) == Some(PaneState::Dropped) {
+            if let Some(session) = self.session_of(context).filter(|s| self.world.is_working(s)) {
+                self.hold_for_pane(context, session);
+            }
             return None;
         }
         {
@@ -376,6 +380,18 @@ impl BackgroundPages {
             // An asker that panicked drops its end: nothing to wait for either.
             let _ = answered.wait_for(|done| *done).await;
         })
+    }
+
+    /// Wakes the native page of a context and waits for it. True when there is, or may
+    /// still be, one: whoever only wanted a page to work on navigates nothing (NATDEL-07).
+    pub async fn reclaim(&self, context: &str) -> bool {
+        if let Some(answered) = self.ensure(context) {
+            answered.await;
+        }
+        let there = self.hub.upgrade().is_some_and(|hub| hub.delegates().is_delegated(context) || hub.delegates().pane_state(context).is_some());
+        // A page that did not answer in time is resting again, not gone.
+        let book = lock(&self.book);
+        there || book.resting.contains_key(context) || book.held.contains_key(context)
     }
 
     fn start(&self, context: &str, chat: Option<ChatOf>) -> Option<watch::Receiver<bool>> {
