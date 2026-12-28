@@ -37,7 +37,7 @@ import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
 import { useAsked, useChatCounts } from './useChatCounts';
-import { useWaitingWords } from '../Shared/SessionActivity';
+import { useWaitingWords } from '../Shared/useWaitingWords';
 import { RowEnd } from './RowEnd';
 import { StateGlyph } from './StateGlyph';
 import type { TopicPagesChipState } from './TopicPagesNest';
