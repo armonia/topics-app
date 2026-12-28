@@ -147,6 +147,34 @@ fn a_failed_project_read_is_not_kept_as_no_project() {
     assert_eq!(host.resolve_project(&board).expect("read again at once").path, path);
 }
 
+/// The agent attached a picture and the turn ended: the delivery written by the
+/// system shows it on the card, as one the agent wrote itself would.
+#[test]
+fn a_delivery_written_by_the_system_promotes_the_attached_picture() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let app = app(&folder);
+    let shot = folder.0.join("shot.png");
+    // A PNG header of 800x500 is all the shape reader looks at.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(800u32.to_be_bytes());
+    png.extend(500u32.to_be_bytes());
+    png.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::write(&shot, png).unwrap();
+    let media = json!([shot.to_string_lossy()]).to_string();
+    sql(
+        &app,
+        &format!(
+            "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('c1', 'b', 'x', 'in_progress', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+             INSERT INTO task_comments (id, task_id, author, content, kind, media, created_at) VALUES ('m1', 'c1', 'agent', 'here it is', 'comment', '{media}', '2026-01-01T00:00:01.000Z')"
+        ),
+    );
+    let host = DispatcherHost { app: app.clone() };
+    host.deliver_to_review_by_system(json!({ "taskId": "c1", "reason": "turn over", "cause": "max_turns" })).unwrap();
+    assert_eq!(card(&host, "c1")["previewImage"].as_str(), Some(shot.to_string_lossy().as_ref()));
+}
+
 /// A card reopened with its work already on main is closed, not run again: a
 /// squash land counts, and a commit left on the branch does not.
 #[test]
