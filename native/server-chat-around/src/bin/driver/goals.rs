@@ -679,7 +679,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         "body" => continuation_body(&Resend { session_key: str_of(&arg(0)).into(), text: str_of(&arg(1)).into(), attempt: arg(2).as_i64().unwrap_or(0), mark: arg(3).as_str().map(str::to_owned), asked_by: arg(4).as_object().cloned().map(Value::Object), goal_id: arg(5).as_str().map(str::to_owned) }),
         "background" => {
             let v = arg(0);
-            let (work, wake_only) = background_of_turn(v["state"].as_str(), v["has"] == true, str_of(&v["command"]), str_of(&v["subagent"]), str_of(&v["card"]));
+            let (work, wake_only) = background_of_turn(v["state"].as_str(), v["has"] == true, str_of(&v["command"]), str_of(&v["subagent"]), str_of(&v["card"]), v["waits"].as_str().unwrap_or("none"));
             json!({ "backgroundWork": work, "backgroundWakeOnly": wake_only })
         }
         "delay" => json!(goal_check_in_delay_ms(arg(0).as_u64().unwrap_or(0) as u32)),

@@ -536,6 +536,13 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             let shape = |o: Opened| json!({ "outcome": o.outcome, "cardId": o.card_id });
             json!({ "rounds": rounds, "daily": shape(daily), "perf": shape(perf), "calls": fake.calls() })
         }
+        "memory_silence" => json!(memory_silence_reason(&MemoryReading {
+            measurable: a["measurable"] == true,
+            held_gb: a["held"].as_f64(),
+            floor_gb: a["floor"].as_f64().unwrap_or(0.0),
+            reservation_gb: a["reservation"].as_f64().unwrap_or(0.0),
+            agents_working: a["agents"].as_u64().unwrap_or(0) as usize,
+        })),
         "floor" => json!(resource_floor_active(&FloorReading {
             disk_gb: a["disk"].as_f64(),
             mem_gb: a["mem"].as_f64(),
@@ -576,7 +583,7 @@ const OPS: &[&str] = &[
     "browser_ws", "exit_reason", "resolve_defaults", "secret_path", "hooks", "hook_script", "system_prompt", "language", "efforts",
     "topic_effort", "free_mode", "park", "rate", "attribution", "jobs", "consumption", "consumption_tree", "wiring", "project_map", "defaults",
     "switch_topic", "create_topic", "detached_topic", "orchestrator", "check_settings", "move_target", "sample", "voices", "tick",
-    "cures", "floor", "daily_settings", "signature", "verdict", "daily_reads", "run_daily", "perf", "profile_key", "log_tail", "ci",
+    "cures", "memory_silence", "floor", "daily_settings", "signature", "verdict", "daily_reads", "run_daily", "perf", "profile_key", "log_tail", "ci",
 ];
 
 /// `None`: not an operation of this group.
