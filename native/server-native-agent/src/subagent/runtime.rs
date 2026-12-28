@@ -189,6 +189,7 @@ impl Runtime {
         Self { inner: Arc::new(Inner { store, host, transcripts, clock, gate: Turnstile::default(), state: Mutex::default(), handle }) }
     }
 
+    #[track_caller]
     pub(crate) fn turn(&self) -> Turn<'_> {
         self.inner.gate.enter()
     }
