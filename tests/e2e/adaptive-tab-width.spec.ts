@@ -71,6 +71,10 @@ test("the project numbers show with two tabs and not with twelve", async ({ page
   await expect(two.getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
   await expect(two.getByTestId("tab-project-number-git")).toHaveAttribute("title", /1/);
 
+  // A click on a number opens its place: here the changes, in the project's column.
+  await two.getByTestId("tab-project-number-git").click();
+  await expect(page.getByTestId("project-sidebar-git-section").getByText("note.md")).toBeVisible({ timeout: 15_000 });
+
   // The first chat stays in the list: a second load keeps the tabs of the first.
   const twelve = await open(page, [chats[0]!, ...chats.slice(3, 13), project]);
   // Wide first: the numbers have loaded, so their absence at 1440 is about room.
