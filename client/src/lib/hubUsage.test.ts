@@ -11,7 +11,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  accountShares, bucketTotals, chartLayers, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
+  accountShares, bucketTotals, chartLayers, headAndRest, museFolders, museJobs, museWeekTokens, overCaps, planCostForWindow, planPriceUsd,
   familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, planYield, tokenParts, type HubUsage,
 } from './hubUsage';
 
@@ -118,9 +118,11 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(head).toHaveLength(4);
     expect(rest).toMatchObject({ count: 2, total: 11 });
     expect(rest!.rows.map((r) => r.name)).toEqual(['acme-docs', 'misc-b']);
-    expect(overCap(rows)).toMatchObject({ project: { name: 'studio-x' }, raiseTo: 35 });
-    expect(overCap(projectShares({ projects: [{ name: 'a', claude: 99, total: 99, budgetPct: 95 }] }))!.raiseTo).toBe(100);
-    expect(overCap(projectShares({ projects: [{ name: 'a', claude: 10, total: 10, budgetPct: 40 }] }))).toBeNull();
+    expect(overCaps(rows)).toMatchObject([{ project: { name: 'studio-x' }, raiseTo: 35 }]);
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 99, total: 99, budgetPct: 95 }] }))[0]!.raiseTo).toBe(100);
+    // Two projects at their cap are two decisions, the furthest past it first.
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 21, total: 21, budgetPct: 20 }, { name: 'b', claude: 40, total: 40, budgetPct: 30 }] })).map((d) => d.project.name)).toEqual(['b', 'a']);
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 10, total: 10, budgetPct: 40 }] }))).toEqual([]);
   });
 
   test('Muse: jobs of the queue in the window, tokens of the week', () => {
