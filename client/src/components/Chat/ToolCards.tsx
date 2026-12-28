@@ -33,8 +33,9 @@ import { useFindExpandsClamp } from '../../state/chatFindFocus';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { unwrapStoredToolResult } from '../../../../shared/tool-result-text';
 import { skillInstructions } from './toolCardBody';
-import { useBackgroundShell, parseShellIdFromStartResult } from '../../hooks/useBackgroundShell';
+import { useBackgroundShell, useLaunchedProcess, parseShellIdFromStartResult } from '../../hooks/useBackgroundShell';
 import { useWaitedProcess } from '../../hooks/useWaitedProcess';
+import { useFollowEnd } from './useFollowEnd';
 import { LaunchedProcessTail, LiveShellTail } from './LiveShellTail';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { liveShellTail } from './runningShellTail';
@@ -310,6 +311,8 @@ export function SubAgentCard({ actions, result, isRunning, isError, description,
   isError?: boolean;
 }) {
   const tr = useT();
+  // The newest step in sight while it works: past a screenful they landed under the fold.
+  const timeline = useFollowEnd<HTMLUListElement>(actions.length, !!isRunning);
   return (
     <div className="space-y-1.5">
       {/* No type/description header here: the row above already shows them,
@@ -332,7 +335,7 @@ export function SubAgentCard({ actions, result, isRunning, isError, description,
           </div>
           {/* No box and no tint: the sub-agent body flows in the transcript
               like chat text, under the row. */}
-          <ul data-testid="sub-agent-timeline" className="space-y-0.5 max-h-72 overflow-auto border-l border-app-border/60 pl-2">
+          <ul ref={timeline.ref} onScroll={timeline.onScroll} data-testid="sub-agent-timeline" className="space-y-0.5 max-h-72 overflow-auto border-l border-app-border/60 pl-2">
             {actions.map((a) => (
               <li key={a.index} className="flex items-start gap-2 text-mini font-mono leading-snug">
                 {/* `w-6`: al decimo passo «10.» non ci stava più in `w-4` e
@@ -552,6 +555,7 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
 }) {
   const live = useWaitedProcess(processId, sessionKey);
   const running = live.status === 'running';
+  const log = useLaunchedProcess(running || !result ? processId : undefined, sessionKey);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -578,7 +582,9 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
         {until && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">until /{until}/</span>}
         {timeoutMs != null && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">max {Math.round(timeoutMs / 1000)}s</span>}
       </div>
-      {result && <ResultPre text={result} />}
+      {/* While it waits, what the process prints: the answer brings it only at the end (CHAT-TOOL-18). */}
+      {(running || !result) && <LiveShellTail live={log} variant="body" />}
+      {result && !(running && log.output) && <ResultPre text={result} />}
     </div>
   );
 }
@@ -700,10 +706,21 @@ export function UnknownCard({ args, result }: { args?: Record<string, unknown>; 
 
 /** Card bodies set their own leading: they would otherwise inherit the body's 1.5
  *  (11 px text at 16.5 px lines). 1.25 is the leading of chat code blocks. */
+/** Does the card's own detail already print this text? A row with no typed detail takes the partial as its result. */
+function cardCarries(detail: ToolCallDetail, text: string): boolean {
+  return ('result' in detail && detail.result === text) || ('output' in detail && detail.output === text)
+    || ('content' in detail && detail.content === text) || (detail.type === 'unknown' && detail.raw.result === text);
+}
+
 export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
   return (
     <div className="leading-[1.25]">
       <ToolCardBodyDetail {...props} />
+      {/* What a call that is not a shell says while it runs (a card's checks,
+          a Muse tool), until its own answer takes the place (CHAT-TOOL-18). */}
+      {props.isRunning && props.liveResult && props.detail.type !== 'shell' && !cardCarries(props.detail, props.liveResult) && (
+        <ClampedPre text={props.liveResult} testId="tool-call-partial" />
+      )}
     </div>
   );
 }
@@ -765,7 +782,7 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
       // Only while a person must allow it: sent, it is a message (`SentMessages.tsx`).
       return detail.message ? <ClampedPre text={detail.message} /> : null;
     case 'agent_control':
-      return <AgentControlCard op={detail.op} target={detail.target} result={detail.result} />;
+      return <AgentControlCard op={detail.op} target={detail.target} result={detail.result} sessionKey={sessionKey} />;
     case 'artifact':
       return <ArtifactCard action={detail.action} title={detail.title} url={detail.url} filePath={detail.filePath} result={detail.result} />;
     case 'ask_user':
