@@ -338,7 +338,9 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   );
 }
 
-export function ThreadRows({ details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+  /** What the card asks (`TaskMandate`): the first thing of the column, whatever follows. */
+  mandate?: React.ReactNode;
   details?: React.ReactNode;
   agentBusy: boolean;
   answerOption: (opt: string) => Promise<void>;
@@ -534,6 +536,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
+        {mandate}
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
         {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
         {details}
