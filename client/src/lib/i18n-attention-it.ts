@@ -25,7 +25,7 @@ const ATTENTION_IT: Dict = {
   'sidebar.state.working': 'Al lavoro',
   'sidebar.state.rest': 'Il resto',
   'inbox.title': 'Da guardare',
-  'inbox.button.count': 'Da guardare: {n}, di cui {m} ti aspettano',
+  'inbox.button.count': 'Da guardare: {n}, di cui {m} da decidere',
   'inbox.tab.now': 'Ora',
   'inbox.tab.history': 'Cronologia',
   'inbox.empty': 'Niente aspetta te.',

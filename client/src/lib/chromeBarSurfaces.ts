@@ -224,6 +224,7 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
       'editor',
       'remote-access',
       'system-status',
+      'channel',
       'home-files',
       'home-file',
     ],

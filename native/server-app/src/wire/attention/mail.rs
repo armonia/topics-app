@@ -77,7 +77,7 @@ impl Mail {
         if quiet_skip(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
             return Wake::Retry;
         }
-        let routes = self.routes.get_or_init(|| app.router()).clone();
+        let routes = self.routes.get_or_init(|| crate::wire::chat_api::turn::own_routes(&app)).clone();
         let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let db = self.db.clone();
         let open = Arc::new(move |key: &str| chat_open(&db, key));
