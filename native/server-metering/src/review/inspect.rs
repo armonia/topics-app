@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use topics_server_core::worktree_birth;
+
 use super::js::{self, pattern};
 use super::nocode::lines;
 use super::pass::{InspectionReport, TestFailure};
@@ -101,9 +103,15 @@ pub fn inspect_delivery(repo: &Path, task_id: &str, commit: &str, files: &[Strin
     let dir = system.scratch_dir("node-checks")?.join(format!("review-{}", js::head(task_id, 8)));
     let at = dir.to_string_lossy().into_owned();
     let report = (|| {
-        let add = git(&["worktree", "add", "--detach", &at, commit], LONG_MS);
-        if add.code != 0 {
-            return unmeasured(format!("worktree add: {}", js::head(js::trim(&add.stderr), 200)));
+        let (code, stderr) = match worktree_birth::by_turn_host(repo, &dir, &["--detach", &at, commit]) {
+            Some(born) => (born.code, born.stderr),
+            None => {
+                let add = git(&["worktree", "add", "--detach", &at, commit], LONG_MS);
+                (add.code, add.stderr)
+            }
+        };
+        if code != 0 {
+            return unmeasured(format!("worktree add: {}", js::head(js::trim(&stderr), 200)));
         }
         // The checkout has no installed packages of its own: the repository's are reused.
         for package in PACKAGE_DIRS {
