@@ -11,14 +11,21 @@ export function useGoalBrief(goal: Pick<Goal, 'key' | 'projectId'>) {
   const { key, projectId } = goal;
   const [tree, setTree] = useState<PlanTree | null>(null);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
+  const read = useCallback(() => req<PlanTree>(`/plan?projectId=${encodeURIComponent(projectId)}`), [projectId]);
+  useEffect(() => {
+    let current = true;
+    read().then(
+      (next) => { if (current) { setTree(next); setFailed(false); } },
+      () => { if (current) setFailed(true); },
+    );
+    return () => { current = false; };
+  }, [read]);
+  const load = async () => {
     try {
-      const next = await req<PlanTree>(`/plan?projectId=${encodeURIComponent(projectId)}`);
-      setTree(next);
+      setTree(await read());
       setFailed(false);
     } catch { setFailed(true); }
-  }, [projectId]);
-  useEffect(() => { void load(); }, [load]);
+  };
   const rows = useMemo(() => (tree ? goalBrief(tree, { key, projectId }) : null), [tree, key, projectId]);
   const save = async (milestoneId: string, field: BriefField, value: string): Promise<boolean> => {
     try {
