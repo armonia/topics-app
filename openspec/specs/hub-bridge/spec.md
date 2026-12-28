@@ -108,10 +108,17 @@ The bell («Da guardare» > Ora) SHALL show at most five rows on top with their 
 
 The pill of the button and the «Ora» tab SHALL say one number, the top rows plus the groups of «Poi»; with `dockCount` at `lit` the Dock, the tray and the PWA badge say the same. With a hub this device has read before (even before this start) and silent now, the panel SHALL say so under a band with «Riprova» and SHALL mark the tab's number and the count of «Altro» with «+». Without the hub the bell SHALL work on Topics alone, and the client SHALL ask nothing of `/api/hub/` or `/api/switchboard/`. With nothing that counts the panel SHALL say that nothing waits, with a link to the History tab.
 
+A row whose subject has a place SHALL open it with its button; a row with none SHALL carry no such button. At rest a row's main button SHALL be an outline, so the names weigh more than the buttons; it SHALL be filled only on the row under the pointer or with the keyboard's focus.
+
 #### Scenario: Five on top
 - **GIVEN** seven cards in review with questions of different classes and hub items of different ages
 - **WHEN** the bell opens
 - **THEN** five rows SHALL be on top, the others in closed groups, and the pill SHALL say their sum
+
+#### Scenario: Quiet buttons
+- **GIVEN** five chats that ask, on top
+- **WHEN** the bell opens and the pointer goes on the third row
+- **THEN** no button SHALL be filled before, and only the third row's SHALL be filled after
 
 #### Scenario: A finished chat
 - **GIVEN** a finished chat not seen yet

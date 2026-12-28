@@ -2,6 +2,7 @@
  * Budget governor, swap brake and freezer, and the dispatch tick.
  */
 import { createSwapFreezer, oneLine } from "../services/swap-freeze";
+import type { FreezeCause } from "../../shared/freeze-cause";
 import { setActiveSwapFreezer, setSwapFreezeBroadcast, announceSwapFreeze } from "../lib/swap-freeze-hold";
 import { readProcessStates, readProcessTable, readStartTimes } from "../lib/process-snapshot";
 import { createXpcAttribution, printPidDomain } from "../lib/xpc-attribution";
@@ -86,7 +87,7 @@ export function bootGovernor(scope: AfterListen) {
         governorFrozenAt.set(root.pid, Date.now());
         nativeCommandByPid(root.pid)?.onFreeze();
       },
-      onThaw: (cause) => {
+      onThaw: (cause: FreezeCause) => {
         if (root.taskId) taskDispatcher.releaseWork(root.taskId, `cpu:${root.pid}`);
         if (root.kind !== "native") return;
         const at = governorFrozenAt.get(root.pid);
