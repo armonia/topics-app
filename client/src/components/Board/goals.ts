@@ -7,6 +7,7 @@ import type { PlanCard, PlanMilestone, PlanTree } from '../../../../shared/plan'
 import type { BoardTask } from '../../lib/board';
 import { taskWaitsOnPerson } from './boardLanes';
 import type { BoardFilters } from './constants';
+import { cardWaitsOnPerson } from '../../../../shared/review-place-field';
 
 /** `GET /api/plan/forecast`: computed by the server, never here. */
 export interface GoalForecast {
@@ -193,7 +194,8 @@ const SYSTEM_ASKS = [
 ];
 
 /** The question a card asks the person, or nothing: never a machine's note, never an amount of money. */
-export function personQuestion(task: Pick<BoardTask, 'waitOnPerson' | 'humanAskClass'>): string | undefined {
+export function personQuestion(task: Pick<BoardTask, 'waitOnPerson' | 'reviewPlace' | 'humanAskClass'>): string | undefined {
+  if (!cardWaitsOnPerson(task)) return undefined;
   const wait = task.waitOnPerson;
   if (wait?.reason !== 'question' && wait?.reason !== 'human_ask') return undefined;
   const text = wait.detail?.trim();

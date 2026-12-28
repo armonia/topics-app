@@ -15,6 +15,7 @@ import { sortProjectGroups } from "../../shared/project-order";
 import { awaitsHuman } from "../../shared/workflow";
 import { isGroupingParent } from "../../shared/grouping-parent";
 import { waitOnPerson } from "../../shared/waits-on-person";
+import { reviewWaits } from "./tasks/review-waits";
 import { readWorkflowRules } from "./board-workflow";
 import { resolveOwnerNames } from "./app-settings";
 import { findDuplicateGroups } from "../../shared/task-similarity";
@@ -153,14 +154,15 @@ export function buildPlan(
     if (m === undefined) { try { m = readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { m = 0; } reviewMinutes.set(projectId, m); }
     return m;
   };
+  const waitOf = reviewWaits(db);
   const waitingProjects = new Set<string>();
   for (const t of tasks) {
     if (t.status === "done" || waitingProjects.has(t.project_id)) continue;
-    const w = waitOnPerson({
+    const w = waitOf(t.id, () => waitOnPerson({
       ...t, reviewAt: t.review_at, lastPassAt: t.ai_review_reminded_at,
       reviewIntervalMinutes: t.status === "review" ? reviewMinutesOf(t.project_id) : 0,
       reviewVerdictPerson: !!t.ai_review_person_commit && t.ai_review_person_commit === t.delivery_commit,
-    }, (commentsOf.get(t.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.message_id, quiet: !!c.quiet })), { ownerNames, now: nowMs });
+    }, (commentsOf.get(t.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.message_id, quiet: !!c.quiet })), { ownerNames, now: nowMs }));
     if (w) waitingProjects.add(t.project_id);
   }
   const areas = db.query(

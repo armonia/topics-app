@@ -8,6 +8,8 @@ import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
+import type { WaitOnPerson } from '../../../shared/waits-on-person';
+import { cardWaitsOnPerson, type CardReviewPlace } from '../../../shared/review-place-field';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
@@ -19,9 +21,9 @@ import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } fr
 import type { AutomationWait } from './hubGates';
 
 /** The groups that make the number, in the order they are drawn. */
-export const COUNTED_GROUPS = ['blocked', 'account', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
+export const COUNTED_GROUPS = ['blocked', 'account', 'ask', 'irreversible', 'chat', 'visual', 'decisions', 'recent'] as const;
 /** The groups under «Other», which ask nothing now. */
-export const OTHER_GROUPS = ['decisions', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
+export const OTHER_GROUPS = ['stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
 export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
 export type BellGroupKey = (typeof COUNTED_GROUPS)[number] | OtherGroupKey;
 
@@ -134,6 +136,9 @@ export interface BellCard {
   archived: boolean;
   humanAsk?: string;
   humanAskClass?: string | null;
+  /** Whether the card is the person's: the server's answer, the one the board and its badge read. */
+  reviewPlace?: CardReviewPlace;
+  waitOnPerson?: WaitOnPerson | null;
   reviewAt: string | null;
   assignedTopicId?: string | null;
 }
@@ -155,9 +160,16 @@ export const STALE_AFTER_MS = 7 * 86_400_000;
 /** A deadline this near goes first. */
 const DUE_SOON_MS = 48 * 3_600_000;
 
-/** The question classes of a card in review that wait for the person, in the order they rank. */
+/** The order of the cards in review that wait for the person, by the class of their question. WHO waits is the field's to say. */
 const CARD_RANK: Record<string, number> = { money: 2, people: 3, public: 4, irreversible: 5, visual: 7 };
-const RANK = { due: 0, blocked: 1, account: 1.5, chat: 6, hub: 8 } as const;
+const RANK = { due: 0, blocked: 1, account: 1.5, chat: 6, decision: 7.5, hub: 8 } as const;
+
+/** Where a card that waits for the person goes, and how early. */
+function placeOfCard(askClass: string | null | undefined): { group: BellGroupKey; rank: number } {
+  const rank = CARD_RANK[askClass ?? ''];
+  if (rank === undefined) return { group: 'decisions', rank: RANK.decision };
+  return { group: rank <= CARD_RANK.public! ? 'ask' : askClass === 'visual' ? 'visual' : 'irreversible', rank };
+}
 
 interface Counted { entry: BellEntry; group: BellGroupKey; rank: number; due: number | null; since: number }
 
@@ -216,12 +228,15 @@ function countedOf(
   for (const event of hub.accounts.filter(asksForLogin)) out.push({ entry: accountEntry(event), group: 'account', rank: RANK.account, due: null, since: event.at });
   const counted = new Set(blockedCards);
   for (const card of cards) {
-    const rank = CARD_RANK[card.humanAskClass ?? ''];
-    if (card.archived || card.status !== 'review' || !card.humanAsk || rank === undefined || blockedCards.has(card.id)) continue;
+    if (card.archived || card.status !== 'review' || !cardWaitsOnPerson(card) || blockedCards.has(card.id)) continue;
     counted.add(card.id);
-    if (card.assignedTopicId) said.add(`${card.assignedTopicId}\n${sameWords(card.humanAsk)}`);
-    const group: BellGroupKey = rank <= CARD_RANK.public! ? 'ask' : card.humanAskClass === 'visual' ? 'visual' : 'irreversible';
-    out.push({ entry: cardEntry(card), group, rank, due: null, since: msOf(card.reviewAt) });
+    const asked = (card.reviewPlace?.section === 'you' && card.reviewPlace.reason.vars.question) || card.humanAsk;
+    if (card.assignedTopicId && asked) said.add(`${card.assignedTopicId}\n${sameWords(asked)}`);
+    out.push({ entry: cardEntry(card), ...placeOfCard(card.humanAskClass), due: null, since: msOf(card.reviewAt) });
+  }
+  // A step in review: the board's list holds mother cards only, so its row is what says it waits.
+  for (const item of waiting) {
+    if (item.kind === 'card' && item.reason === 'review' && !cardsById.has(item.id)) out.push({ entry: topicsEntry(item), ...placeOfCard(null), due: null, since: item.since });
   }
   for (const o of openQuestions) {
     if (said.has(`${o.question.topicId}\n${sameWords(o.question.question)}`)) continue;
@@ -271,14 +286,12 @@ export function bellLayout(input: {
     .filter((g) => g.entries.length > 0);
 
   const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !counted.some((n) => n.entry.key === `card:${c.id}` || n.entry.key === `task:${c.id}`));
-  const isDecision = (c: BellCard) => !!c.humanAsk && c.humanAskClass === 'decision';
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
   const broken = (item: InboxItem) => noticeTypeOfSubject(item.subject, 'finished') === 'broken';
   const rows: Record<OtherGroupKey, BellEntry[]> = {
-    decisions: review.filter(isDecision).map(cardEntry),
     stale: needsYou ? [] : hub.waiting.filter((i) => isStale(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
-    cards: review.filter((c) => !isDecision(c)).map(cardEntry),
+    cards: review.map(cardEntry),
     broken: [
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
       // A scheduled job that broke three times in a row (R24) sits with the other failures.

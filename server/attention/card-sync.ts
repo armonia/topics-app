@@ -13,6 +13,7 @@ import type { Database } from "bun:sqlite";
 import { setCard } from "./store";
 import { taskSubject } from "../../shared/attention";
 import { isThreadSpeech, PARKED_WAITED_OUT, pendingQuestion } from "../../shared/board";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 import type { TaskService } from "../services/tasks";
 
 /**
@@ -26,6 +27,8 @@ const CARD_MOVING_METHODS: ReadonlyArray<keyof TaskService> = [
   "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release", "overflowToMachine",
   "deferForWait", "deliverToReviewBySystem", "askParkedChildren", "sweepParkedChildren", "waitedOutIfCapped",
   "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
+  // What a review card says of itself also turns on its checks, its thread, its labels and its place in the merge queue.
+  "recordChecks", "clearChecksCommit", "clearStaleChecksRuns", "addComment", "setLabels", "setLandIntent",
 ];
 
 export function withCardAttention(db: Database, service: TaskService, commentAsksHuman: (content: string | null | undefined) => boolean): TaskService {
@@ -75,12 +78,13 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
       const row = db.query(cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
       const subject = taskSubject(taskId);
       if (!row || row.archived) { setCard(subject, null); return; }
-      // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: `waitOnPerson` (shared/waits-on-person.ts) says it,
+      // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: the card's own field says it (`cardWaitsOnPerson`),
       // computed by the service over the whole card. A review a scheduled reviewer still holds, and a park
       // whose cause is a machine, are not announced.
-      const waits = service.get(taskId)?.task.waitOnPerson ?? null;
+      const task = service.get(taskId)?.task;
+      const waits = task && cardWaitsOnPerson(task);
       if (row.status === "review" && waits) { setCard(subject, { status: "review", since: row.review_at ?? row.updated_at, words: words(taskId, row, true) }); return; }
-      if (row.status === "backlog" && waits?.reason === "parked") {
+      if (row.status === "backlog" && task?.waitOnPerson?.reason === "parked") {
         setCard(subject, { status: "parked", since: row.updated_at, detail: row.dispatch_error, words: words(taskId, row, false) });
         return;
       }
@@ -109,6 +113,8 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
       const ids = new Set<string>();
       idsOf(args[0], ids);
       idsOf(result, ids);
+      if (name === "clearChecksCommit" && typeof args[0] === "string") ids.add(args[0]);
+      if (name === "clearStaleChecksRuns") for (const id of result as string[]) ids.add(id);
       // Archiving a parent archives its descendants: every card in it leaves
       // its wait. A new session of a parent (`bindTopic`) puts the steps of
       // the old one back in todo, out of review and out of their park.

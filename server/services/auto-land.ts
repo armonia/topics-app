@@ -45,7 +45,7 @@ import { autoLandedNote } from "../../shared/person-copy";
 import { createLandStall, type StallRound } from "./land-stall";
 import type { PersonPath } from "../../shared/workflow";
 import { autoLandVerdict, sameCommit, STALE_CHECKS_REASON, type AutoLandBoard, type AutoLandCard, type AutoLandComment, type AutoLandVerdict } from "../../shared/land-stops";
-export { autoLandVerdict, personSpokeSinceReview, sameCommit, STALE_CHECKS_REASON, SCHEDULED_REVIEW_PREFIX, scheduledReviewCmd, type AutoLandBoard, type AutoLandCard, type AutoLandComment } from "../../shared/land-stops";
+export { autoLandVerdict, personSpokeSinceReview, sameCommit, SCHEDULED_REVIEW_PREFIX, scheduledReviewCmd, type AutoLandBoard, type AutoLandCard, type AutoLandComment } from "../../shared/land-stops";
 
 /**
  * WHAT MAY LAND WITH NO ONE LOOKING: everything technical, by PLACE.
@@ -422,5 +422,5 @@ export function createAutoLander(deps: AutoLanderDeps) {
   /** A land that is waiting on GitHub's own verdict is not a refusal: the commit may be offered again. */
   function forget(taskId: string): void { attempted.delete(taskId); }
 
-  return { tryLand, forgetExcept, forget, staleBaseRound, isWaiting: (taskId: string) => waiting.has(taskId) };
+  return { tryLand, forgetExcept, forget, staleBaseRound, isWaiting: (taskId: string) => waiting.has(taskId), offeredCommit: (taskId: string) => attempted.get(taskId) ?? null };
 }

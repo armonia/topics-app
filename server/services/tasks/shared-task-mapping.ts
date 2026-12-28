@@ -25,6 +25,8 @@ import type { SharedCore } from "./shared-core";
 import type { SharedPreviews } from "./shared-previews";
 import type { SharedCardRead } from "./shared-card-read";
 import { requiresFromColumn } from "../machine-capabilities";
+import { readReviewPlaces, type ReviewRow, type ThreadRow } from "./review-facts";
+import type { CardReviewPlace } from "../../../shared/review-place-field";
 
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, workCutsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
@@ -51,6 +53,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     // `reasonsOnly`: the caller reads only `queueReasonOf`, so the facts a card face draws (labels,
     // comments, the open question, preview images) are not paid for.
     const light = opts.reasonsOnly === true;
+    const lastWords = new Map<string, ThreadRow[]>();
     const b: TaskBatch = {
       nowIso: new Date().toISOString(),
       labels: light ? new Map() : labelsFor(ids),
@@ -61,7 +64,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       parentStatus: new Map(),
       retryCap: new Map(),
       openChildren: new Map(),
-      comments: light ? new Map() : cardCommentsFor(rows.filter(drawsCardComments).map((r) => r.id as string)),
+      comments: light ? new Map() : cardCommentsFor(rows.filter(drawsCardComments).map((r) => r.id as string), lastWords),
       // Only the two columns where a hold can be open, so a board of closed
       // cards pays nothing: a review card already carries its comments and the
       // client reads the question straight out of those.
@@ -73,6 +76,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       previewImages: light ? new Map() : previewImagesFor(ids),
       queue: null,
       ownership: new Map(),
+      reviewPlaces: new Map(),
       nodeNames: new Map(),
       // Only the In-progress cards no agent is in: the `no_agent` branch.
       elsewhere: readElsewhere(db, rows.filter((r) => r.status === "in_progress" && !isAgentWorking(r.dispatch_state))),
@@ -121,12 +125,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     }
 
     const open = light ? [] : rows.filter((r) => r.status !== "done");
+    const autoMergeBoards = new Set<string>();
+    let ownership = b.ownership;
     if (open.length) {
-      const autoMergeBoards = new Set<string>();
       try {
         for (const s of db.query("SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
       } catch { /* a reduced schema: no board merges by itself */ }
-      for (const [id, o] of readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId))) {
+      ownership = readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId));
+      for (const [id, o] of ownership) {
         // The default ("the AI works, a person approves") travels as nothing: the list stays light.
         const chosen = o.hold || o.boardAutoMerge || o.reviewOkCommit || o.conflictStuckCommit || Object.keys(o.board).length || Object.keys(o.card).length || Object.keys(o.changed).length;
         if (chosen) b.ownership.set(id, o);
@@ -192,6 +198,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       if (inCoda.some((r) => r.dispatch_state === DISPATCH_CHIP_QUEUED)) b.heavy = heavyInFlight();
     } catch {
       b.queueReadable = false;
+    }
+    if (!light) {
+      try {
+        b.reviewPlaces = readReviewPlaces(db, rows as ReviewRow[], { labels: b.labels, ownership, openChildren: b.openChildren, ownerNames: b.owners, lastWords, autoMergeBoards });
+      } catch (err) {
+        // The card keeps `waitOnPerson` from its own columns: it can ask once too often, never vanish from the count.
+        if (tasksHaveStage()) console.warn("[review-place] not readable:", err);
+      }
     }
     return b;
   }
@@ -302,7 +316,10 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
  * (`description_waits`), the single-row paths carry all of it.
  */
 function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
-   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson } {
+   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson; reviewPlace?: CardReviewPlace } {
+    // In review ONE decision answers for both fields.
+    const reading = b.reviewPlaces.get(r.id);
+    if (reading) return { reviewPlace: reading.place, ...(reading.wait ? { waitOnPerson: reading.wait } : {}) };
     const w = waitOnPerson({
       status: r.status,
       stage: r.stage,

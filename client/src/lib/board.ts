@@ -99,6 +99,7 @@ import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -773,6 +774,11 @@ export interface BoardTask extends CardWorkFields {
    * it waits for no one. Read it, never recompute it from `descriptionPreview`.
    */
   waitOnPerson?: { reason: 'question' | 'human_ask' | 'waits' | 'review' | 'parked'; detail?: string };
+  /**
+   * Where a card IN REVIEW stands, decided by the server: a person's turn (`reason`) or going on by itself (`at`),
+   * as i18n keys. Read it through `cardWaitsOnPerson`; absent in any other column.
+   */
+  reviewPlace?: CardReviewPlace;
   /**
    * PERCHÉ questa card è ferma in `todo`, in una frase GIÀ SCRITTA dal server.
    * `null` fuori da `todo`, o con un agente già in volo.
