@@ -14,6 +14,8 @@ import type { LatestFile } from '../../../shared/latest-file';
 import { filesApi } from '../lib/api';
 import { request } from '../lib/apiBase';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
+import { useSidebarFolders } from '../lib/sidebarFoldersStore';
+import { folderPathLabel, projectItemKey } from '../../../shared/sidebar-folders';
 import { useHubEverRead } from '../state/hubLive';
 import { buildHistoryRows, findHistoryRows, type HistoryRange, type HistoryRowKind } from '../lib/historyRows';
 import { indexNewTab, type NewTabCandidate, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
@@ -159,12 +161,16 @@ function useNewTabProjects(own: string | undefined): NewTabProject[] {
   const workspace = useWorkspaceProjects();
   const roots = useProjectRoots();
   const names = useProjectNames();
+  const tree = useSidebarFolders();
   return useMemo(() => { void names; return newTabProjectPaths({
     own, workspace, chats: Object.values(topics),
     windows: Object.keys(usePaneStore.getState().panes).flatMap((id) => (isProjectPaneId(id) ? getProjectPathFromPaneId(id) ?? [] : [])),
     rootOf: (path) => resolveProjectRoot(path, roots),
     isHidden: isTaskWorkspacePath,
-  }).map((path) => ({ path, name: familyLabelForPath(path) })); }, [topics, workspace, own, roots, names]);
+  }).map((path) => {
+    const at = tree.items.find((i) => i.key === projectItemKey(path))?.folderId;
+    return { path, name: familyLabelForPath(path), ...(at ? { folder: folderPathLabel(tree.folders, at) } : {}) };
+  }); }, [topics, workspace, own, roots, names, tree]);
 }
 
 export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
@@ -181,6 +187,8 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const files = useProjectFiles(projectPath);
   const { scripts, ready } = useDetectedScripts(projectPath ?? '');
   const projects = useNewTabProjects(projectPath);
+  const tree = useSidebarFolders();
+  const folders = useMemo(() => tree.folders.map((f) => ({ id: f.id, name: f.name, inside: folderPathLabel(tree.folders, f.parentId) })), [tree]);
   const agents = useInstalledAgents();
   const actions = useFieldActions(seatPaneId);
   const latest = useLatestFile(projectPath);
@@ -207,11 +215,11 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   }, [tr, hub]);
 
   const index = useMemo(() => indexNewTab({
-    chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
+    chats, projects, folders, files, scripts, tabs, visits, history, projectPath, canConvert,
     places: words.places, historyWords: words.history, projectWords: words.project, slashCommands: COMMANDS,
     actions,
     // «Claude» alone is what people call Claude Code, and «Kimi» Kimi Code.
     agents: (agents ?? []).map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),
-  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents, actions]);
+  }), [chats, projects, folders, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents, actions]);
   return { index, projects, agents, latest, scriptsKnown: ready || !projectPath };
 }

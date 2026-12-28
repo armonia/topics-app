@@ -24,6 +24,7 @@ const GOLDEN_ORDER = [
   "diskSpaceRouter",
   "branchesRouter",
   "projectsRouter",
+  "sidebarFoldersRouter",
   "worktreesRouter",
   "machineWorktreesRouter",
   "machinesRouter",
