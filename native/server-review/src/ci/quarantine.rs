@@ -52,6 +52,27 @@ pub fn quarantine_entries(text: Option<&str>) -> Vec<Entry> {
         .unwrap_or_default()
 }
 
+/// A test red in the merge queue on independent pull requests. Not an [`Entry`]: nothing retries or spares it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QueueRed {
+    pub id: String,
+    pub since: String,
+    pub url: Option<String>,
+    pub log: Option<String>,
+    pub prs: Option<Vec<u64>>,
+    pub runners: Option<Vec<String>>,
+    /// `github-hosted`, `self-hosted` or `pc`, when every red seen ran on one kind.
+    pub only_on: Option<String>,
+}
+
+pub fn queue_reds(text: Option<&str>) -> Vec<QueueRed> {
+    let raw = text.and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_default();
+    let known = |q: &&Value| q["id"].is_string() && q["since"].is_string();
+    let reds = raw["queue"].as_array().map(Vec::as_slice).unwrap_or_default();
+    reds.iter().filter(known).filter_map(|q| serde_json::from_value(q.clone()).ok()).collect()
+}
+
 /// The cap, in words for a person. Empty: the quarantine is healthy.
 pub fn quarantine_alarms(entries: &[Entry], now: i64) -> Vec<String> {
     let mut out = Vec::new();

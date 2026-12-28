@@ -8,9 +8,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use topics_server_core::js;
+use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_landing::auto_merge::{CrateSteps, LandSkipCode};
 use topics_server_landing::github::merge_queue_ejection::{decide_ejection, EjectionRetry, EnqueueRefusal, GhEjection};
 use topics_server_landing::github::merge_queue_graphql::GithubQueue;
+use topics_server_landing::github::queue_red_hold::{ci_state, judge_queue_red, QueueRedVerdict, REPAIR_CLOSED_AT};
 use topics_server_landing::history::publish_delivery_branch::{open_draft_pull_request, Delivery, PublishMode, PublishOutcome, Publisher};
 use topics_server_landing::ports::history::{BranchPublisher, DraftPullRequests, DraftRef, OpenPullRequest, OtherRounds, PushRefusal};
 use topics_server_landing::ports::*;
@@ -176,7 +178,8 @@ impl card_pr::QueueReturn for Back<'_> {
         let evidence = slug.clone().and_then(|_| reads.evidence(request["ejectedAt"].as_str()));
         let enqueue = |pr: u64, head: &str| self.enqueue(pr, head);
         let retry = (request["retry"] == true).then(|| EjectionRetry { earlier_red: request["earlierRed"] == true, enqueue: &enqueue });
-        serde_json::to_value(decide_ejection(&evidence, &reads, pr, head, repo, retry.as_ref())).unwrap_or(Value::Null)
+        let queue_red = |run: u64| self.host.queue_red(self.repo_path, run, request["ejectedAt"].as_str());
+        serde_json::to_value(decide_ejection(&evidence, &reads, pr, head, repo, retry.as_ref(), Some(&queue_red))).unwrap_or(Value::Null)
     }
 }
 
@@ -196,6 +199,26 @@ impl LandingHost {
         let home = self.app.upgrade().map(|app| app.root.to_string_lossy().into_owned()).unwrap_or_default();
         let gh = ci_api::Gh { spawn: Arc::new(RunnerSpawn(self.runner.clone())), home };
         Github { gh, runtime: self.runtime.clone() }
+    }
+
+    /// `createQueueRedGate`: the state from the checkout's `origin/ci-state`, the repair cards from the board.
+    pub(super) fn queue_red(&self, repo_path: &str, run_id: u64, ejected_at: Option<&str>) -> QueueRedVerdict {
+        let Some(state) = ci_state(self.runner.as_ref(), repo_path) else { return QueueRedVerdict::None };
+        let unreadable = std::cell::Cell::new(false);
+        let repaired_at = |test: &str, since: &str| {
+            let found = self.read(|db| db.query_row(REPAIR_CLOSED_AT, [test, since], |r| r.get::<_, String>(0)).optional());
+            found.unwrap_or_else(|_| {
+                unreadable.set(true);
+                None
+            })
+        };
+        let verdict = judge_queue_red(&state, run_id, ejected_at, &repaired_at, js::now_ms());
+        // A board that cannot be read judges nothing: the queue is judged as before.
+        if unreadable.get() {
+            QueueRedVerdict::None
+        } else {
+            verdict
+        }
     }
 
     pub(super) fn queue_port(&self) -> GithubQueue {

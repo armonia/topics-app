@@ -472,3 +472,38 @@ mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;
+
+/// The wiring of `queue_red_hold`: the state from `origin/ci-state`, the repair card from the board.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_red_of_the_queue_holds_until_its_repair_card_is_closed() {
+    use topics_server_landing::github::queue_red_hold::QueueRedVerdict;
+
+    let folder = Folder::new("queue-red");
+    let app = app(&folder);
+    let origin = folder.0.join("origin");
+    repository(&origin);
+    git(&origin, &["switch", "-qc", "ci-state"]);
+    commit(
+        &origin,
+        "quarantine.json",
+        r#"{"queue":[{"id":"tests/a.test.ts","since":"2026-12-26T09:00:00.000Z"}],
+            "queueRuns":[{"id":"7","members":[1],"own":[],"reds":[{"test":"tests/a.test.ts"}]}]}"#,
+    );
+    git(&origin, &["switch", "-q", "main"]);
+    let repo = folder.0.join("repo");
+    git(&folder.0, &["clone", "-q", &origin.to_string_lossy(), &repo.to_string_lossy()]);
+    let desk = app.services.get::<LandingDesk>();
+    let asked = || {
+        let (desk, dir) = (desk.clone(), repo.to_string_lossy().into_owned());
+        tokio::task::spawn_blocking(move || desk.host.queue_red(&dir, 7, Some("2026-12-26T09:20:00Z")))
+    };
+    let tests = vec!["tests/a.test.ts".to_string()];
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Hold { tests: tests.clone() });
+    sql(
+        &app,
+        "INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, claude_task_id, completed_at)
+           VALUES ('cure','p','x','x','x','done','ci-queue-red:p:tests/a.test.ts:2026-12-26T09:00:00.000Z','2026-12-26T12:00:00.000Z');"
+            .to_string(),
+    );
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Cured { tests });
+}
