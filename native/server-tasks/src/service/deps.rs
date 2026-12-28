@@ -127,6 +127,22 @@ pub(crate) fn delivery_wait(row: &Row, now_ms: i64) -> Option<Value> {
     truthy(row, "machine_id").then(|| json!({ "kind": "proposal", "why": "delivery" }))
 }
 
+/// The card was moved to the backlog by a person, or by an agent for one, and
+/// nothing it waited for has finished since.
+pub(crate) fn parked_by_hand(svc: &TaskService, task_id: &str) -> Result<bool> {
+    let found = one(
+        svc.db,
+        "SELECT 1 AS yes FROM tasks t JOIN ( \
+           SELECT m.author, m.created_at FROM task_comments m \
+            WHERE m.task_id = ?1 AND m.kind = 'status' AND substr(m.content, instr(m.content, '→') + 1, 7) = 'backlog' \
+            ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) last \
+          WHERE t.id = ?1 AND (last.author = 'user' OR last.author LIKE 'agent:%') \
+            AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = t.blocked_by_task_id AND d.status = 'done' AND d.completed_at > last.created_at)",
+        &[&task_id],
+    )?;
+    Ok(found.is_some())
+}
+
 fn older_than(row: &Row, now_ms: i64, ms: i64) -> bool {
     text(row, "updated_at").and_then(|u| ms_of(&u)).is_none_or(|u| now_ms - u >= ms)
 }
@@ -180,14 +196,15 @@ impl<'a> Look<'a> {
     }
 
     /// A step is left with its parent while that one is queued, has an agent on
-    /// it, or was parked whole in backlog with its checklist.
+    /// it, is in review (it may come back), or was parked whole in backlog with
+    /// its checklist.
     fn parent_works(&mut self, parent_id: &str) -> Result<bool> {
         let Some(parent) = self.row(parent_id)? else { return Ok(false) };
         if truthy(&parent, "archived") {
             return Ok(false);
         }
         Ok(match text(&parent, "status").as_deref() {
-            Some("todo" | "backlog") => true,
+            Some("todo" | "backlog" | "review") => true,
             Some("in_progress") => truthy(&parent, "assigned_topic_id") || chip_is_working(&parent) || delivery_wait(&parent, self.now_ms).is_some(),
             _ => false,
         })
@@ -405,7 +422,14 @@ fn judge(look: &mut Look, row: &Row) -> Result<Vec<Verdict>> {
         let parked = |root: &Row| {
             text(root, "status").as_deref() == Some("backlog") && !truthy(root, "dispatch_state") && !truthy(root, "wake_at") && !truthy(root, "parent_task_id")
         };
-        return Ok(look.roots_of(&id)?.into_iter().filter(|(_, root)| parked(root)).map(|(root, _)| ("stalled_blocker", Some(root))).collect());
+        let mut stalled = Vec::new();
+        for (root, row) in look.roots_of(&id)? {
+            // A card somebody put in the backlog stays there.
+            if parked(&row) && !parked_by_hand(look.svc, &root)? {
+                stalled.push(("stalled_blocker", Some(root)));
+            }
+        }
+        return Ok(stalled);
     }
     let verdict = match (status.as_str(), wait) {
         ("todo", None) if text(row, "project_id").as_deref() == Some(UNASSIGNED_PROJECT_ID) => None,
@@ -418,7 +442,10 @@ fn judge(look: &mut Look, row: &Row) -> Result<Vec<Verdict>> {
                 unqueued(row, now_ms).then_some(("unqueued", None))
             }
         }
-        ("in_progress", None) if !chip_is_working(row) && older_than(row, now_ms, GRACE_MS) => Some(("no_reason", None)),
+        // A delivery waiting for CI is not stuck, whatever its chip says.
+        ("in_progress", None) if !chip_is_working(row) && after(truthy_text(row, "review_wait_until"), now_ms).is_none() && older_than(row, now_ms, GRACE_MS) => {
+            Some(("no_reason", None))
+        }
         _ => None,
     };
     Ok(verdict.into_iter().collect())

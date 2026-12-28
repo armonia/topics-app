@@ -297,3 +297,129 @@ async fn an_unreadable_answer_leaves_the_card_queued_for_later() {
     let later = server.one(&format!("SELECT queued_at FROM triage_queue WHERE task_id = '{id}'")).unwrap();
     assert!(later > js::iso_time(js::now_ms() + 60_000), "{later}");
 }
+
+/// The backlog sorter with the real card service and a scripted model, which may
+/// change the board while it is "thinking".
+struct Sorting<'a> {
+    cards: Cards,
+    server: &'a Server,
+    action: &'static str,
+    meanwhile: String,
+}
+
+impl Triage for Sorting<'_> {
+    fn now_ms(&self) -> i64 {
+        self.cards.now_ms()
+    }
+    fn date_ms(&self, date: &str) -> Option<i64> {
+        self.cards.date_ms(date)
+    }
+    fn local_day_and_hour(&self, ms: i64) -> (String, i64) {
+        self.cards.local_day_and_hour(ms)
+    }
+    fn ask(&self, prompt: &str, _tier: &str) -> Result<String, String> {
+        if !self.meanwhile.is_empty() {
+            self.server.sql(&self.meanwhile);
+        }
+        let answers: Vec<Value> = prompt
+            .lines()
+            .filter_map(|l| l.strip_prefix("- id ")?.split_whitespace().next())
+            .map(|id| json!({ "id": id, "action": self.action, "reason": "an idea" }))
+            .collect();
+        Ok(json!(answers).to_string())
+    }
+    fn commit_on_main(&self, _board: &str, _sha: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn has_second_model(&self) -> bool {
+        false
+    }
+    fn update(&self, change: &Value) -> Result<(), String> {
+        self.cards.update(change)
+    }
+    fn add_comment(&self, comment: &Value) -> Result<(), String> {
+        self.cards.add_comment(comment)
+    }
+    fn archive(&self, task_id: &str) -> Result<(), String> {
+        self.cards.archive(task_id)
+    }
+}
+
+/// A backlog card quiet long enough to be parked, sorted once.
+/// Returns its `status/archived`.
+async fn sorted(name: &str, action: &'static str, before: &str, meanwhile: &str) -> String {
+    let server = Arc::new(Server::new(name));
+    let s = server.clone();
+    let id = off(move || s.born("Quiet for a month")).await;
+    server.sql(&format!("UPDATE tasks SET created_at = '2000-01-01T00:00:00.000Z', updated_at = '2000-01-01T00:00:00.000Z' WHERE id = '{id}'"));
+    for statement in [before, meanwhile] {
+        assert!(statement.is_empty() || statement.contains("{id}"));
+    }
+    if !before.is_empty() {
+        server.sql(&before.replace("{id}", &id));
+    }
+    let (s, card, meanwhile) = (server.clone(), id.clone(), meanwhile.replace("{id}", &id));
+    off(move || {
+        let cards = Cards { app: s.app.clone(), runtime: tokio::runtime::Handle::current() };
+        let sorter = Sorting { cards, server: &s, action, meanwhile };
+        let db = own_connection(&s.app).unwrap();
+        triage_cards(&db, &sorter, BOARD, Some(&[card])).unwrap();
+    })
+    .await;
+    server.one(&format!("SELECT status || '/' || archived FROM tasks WHERE id = '{id}'")).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_changed_while_the_model_answered_is_left_alone() {
+    let edit = "UPDATE tasks SET description = 'now clear', updated_at = '2000-01-02T00:00:00.000Z' WHERE id = '{id}'";
+    assert_eq!(sorted("meanwhile-edit", "todo", "", edit).await, "backlog/0");
+    let moved = "UPDATE tasks SET status = 'review', updated_at = '2000-01-02T00:00:00.000Z' WHERE id = '{id}'";
+    assert_eq!(sorted("meanwhile-move", "todo", "", moved).await, "review/0");
+    // The same verdict on a card nobody touched is written.
+    assert_eq!(sorted("meanwhile-none", "todo", "", "").await, "todo/0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_just_corrected_is_not_archived() {
+    assert_eq!(sorted("quiet", "stay", "", "").await, "backlog/1");
+    let corrected = "UPDATE tasks SET text = 'Quiet no more' WHERE id = '{id}'";
+    assert_eq!(sorted("corrected", "stay", corrected, "").await, "backlog/0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_nobody_can_read_is_not_asked_for_ever() {
+    #[derive(Default)]
+    struct Mumbles(std::cell::Cell<u32>);
+    impl Judge for Mumbles {
+        fn ask(&self, _prompt: &str) -> Result<String, String> {
+            self.0.set(self.0.get() + 1);
+            Ok("I cannot help with that.".into())
+        }
+    }
+    let server = Arc::new(Server::new("mumble-limit"));
+    let s = server.clone();
+    let id = off(move || s.born("Fix the core")).await;
+    let (s, card) = (server.clone(), id.clone());
+    let asked = off(move || {
+        let judge = Mumbles::default();
+        // Each pass finds the retry delay over.
+        for _ in 0..12 {
+            s.sql(&format!("UPDATE triage_queue SET queued_at = '2000-01-01T00:00:00.000Z' WHERE task_id = '{card}' AND queued_at < '9000'"));
+            round(&s.app, &judge, None, 0).unwrap();
+        }
+        judge.0.get()
+    })
+    .await;
+    assert_eq!(asked, 5);
+    // A change is worth one more try.
+    server.sql(&format!("UPDATE tasks SET text = 'Fix the core again' WHERE id = '{id}'"));
+    let s = server.clone();
+    let asked = off(move || {
+        let judge = Mumbles::default();
+        round(&s.app, &judge, None, 0).unwrap();
+        round(&s.app, &judge, None, 0).unwrap();
+        judge.0.get()
+    })
+    .await;
+    assert_eq!(asked, 1);
+}

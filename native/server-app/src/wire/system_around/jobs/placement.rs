@@ -107,10 +107,29 @@ fn announce(app: &App, board: &Board, project: &str, made: &[Decision]) {
     app.ctx.events.publish(json!({ "type": "triage:updated", "projectId": project }));
 }
 
+/// Why a batch was not read.
+enum Miss {
+    /// The model answered and nobody can read it: a paid try, counted.
+    Unreadable,
+    Failed(String),
+}
+
+impl Miss {
+    fn text(self) -> String {
+        match self {
+            Miss::Unreadable => "the model did not answer with a JSON array".into(),
+            Miss::Failed(error) => error,
+        }
+    }
+}
+
 /// Reads one batch and writes what it decides.
-fn place(board: &Arc<Board>, judge: &dyn Judge, project: &str, ids: Vec<String>, reread: bool) -> Result<Vec<Decision>, String> {
-    let request = board.read(|s| s.triage_request(project, &ids, reread)).map_err(|e| e.to_string())?;
-    let answer = if request.is_empty() { String::new() } else { judge.ask(&request.prompt)? };
+fn place(board: &Arc<Board>, judge: &dyn Judge, project: &str, ids: Vec<String>, reread: bool) -> Result<Vec<Decision>, Miss> {
+    let request = board.read(|s| s.triage_request(project, &ids, reread)).map_err(|e| Miss::Failed(e.to_string()))?;
+    let answer = if request.is_empty() { String::new() } else { judge.ask(&request.prompt).map_err(Miss::Failed)? };
+    if !request.is_empty() && !TaskService::triage_readable(&answer) {
+        return Err(Miss::Unreadable);
+    }
     let project = project.to_string();
     board
         .write(move |s: &TaskService| {
@@ -119,7 +138,7 @@ fn place(board: &Arc<Board>, judge: &dyn Judge, project: &str, ids: Vec<String>,
             s.triage_settled(&request)?;
             Ok(made)
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| Miss::Failed(e.to_string()))
 }
 
 /// Closing versions and moving their dates.
@@ -188,10 +207,12 @@ pub(crate) fn round(app: &Arc<App>, judge: &dyn Judge, sorter: Option<&dyn Triag
             match place(&board, judge, &project, batch.to_vec(), false) {
                 Ok(made) => announce(app, &board, &project, &made),
                 // The batch stays queued, for a while later.
-                Err(error) => {
-                    eprintln!("[triage] {project}: {error}");
-                    let (ids, until) = (batch.to_vec(), js::iso_time(js::now_ms() + RETRY_MS));
-                    if let Err(error) = board.write(move |s| s.triage_postpone(&ids, &until)) {
+                Err(miss) => {
+                    let unreadable = matches!(miss, Miss::Unreadable);
+                    eprintln!("[triage] {project}: {}", miss.text());
+                    let (ids, read_before, until) = (batch.to_vec(), before.clone(), js::iso_time(js::now_ms() + RETRY_MS));
+                    let held = board.write(move |s| if unreadable { s.triage_unreadable(&ids, &read_before, &until) } else { s.triage_postpone(&ids, &until) });
+                    if let Err(error) = held {
                         eprintln!("[triage] {project}: {error}");
                     }
                     continue;
@@ -237,7 +258,7 @@ pub(crate) fn run_board(app: &Arc<App>, judge: &dyn Judge, project: &str, dry: b
             let answer = judge.ask(&request.prompt)?;
             choices.extend(board.read(|s| s.triage_decide(&request, &answer)).map_err(|e| e.to_string())?);
         } else {
-            decisions.extend(place(&board, judge, project, batch.to_vec(), true)?);
+            decisions.extend(place(&board, judge, project, batch.to_vec(), true).map_err(Miss::text)?);
         }
     }
     let (unplaced, moved) = if dry {
