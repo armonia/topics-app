@@ -582,6 +582,16 @@ pub trait Provider: Send + Sync {
         Ok(ReattachState::Dead)
     }
 
+    /// Can a turn the engine opened by itself be taken over (`adoptWokenTurn`)?
+    fn adopts_woken_turns(&self) -> bool {
+        false
+    }
+    /// Takes that turn over, with the events held since it started. `false`:
+    /// somebody else took it, or its process is gone.
+    fn adopt_woken_turn(&self, _session_key: &str, _handler: Handler, _row_id: Option<&str>) -> bool {
+        false
+    }
+
     /// `None`: the provider cannot tell.
     fn is_turn_process_alive(&self, _session_key: &str) -> Option<bool> {
         None

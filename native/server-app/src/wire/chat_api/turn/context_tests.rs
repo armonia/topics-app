@@ -114,8 +114,12 @@ impl Chat {
 
     /// One whole turn; what the engine was sent.
     async fn say(&self, text: &str) -> (String, Value) {
+        self.say_in(text, "full").await
+    }
+
+    async fn say_in(&self, text: &str, mode: &str) -> (String, Value) {
         let before = lock(&self.engine.sent).len();
-        let body = json!({ "sessionKey": "topic:t", "messages": [{ "role": "user", "content": text }] });
+        let body = json!({ "sessionKey": "topic:t", "messages": [{ "role": "user", "content": text }], "contextMode": mode });
         let response = route::post(&self.app, "/api/chat", body.to_string()).await.expect("route");
         let _ = route::drain(response.into_body()).await;
         let streams = self.app.services.get::<topics_server_prompt::service::PromptService>();
@@ -154,6 +158,22 @@ async fn a_skill_travels_bare_with_its_context_beside_it() {
         assert!(options["slashContext"].is_null(), "{provider}: {options}");
         assert!(message.ends_with("/etc/hosts"), "{provider}: {message}");
     }
+}
+
+/// The dispatcher resumes a card lean. Its session leaves memory after an hour
+/// without turns: from then on the card worked with no rules at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lean_resume_brings_the_rules_back_when_the_session_is_new() {
+    let chat = Chat::on("topics", "context-lean").await;
+    let first = chat.say("one").await;
+    let held = chat.say_in("carry on", "lean").await;
+    assert_eq!(held.1["stableContext"], first.1["stableContext"]);
+    assert!(!held.0.contains(RULES), "{held:?}");
+
+    chat.engine.epoch.fetch_add(1, Ordering::SeqCst);
+    let resumed = chat.say_in("carry on", "lean").await;
+    let stable = resumed.1["stableContext"].as_str().unwrap_or_else(|| panic!("no rules on the resume: {resumed:?}"));
+    assert!(stable.contains(RULES) && stable.contains("recap"), "{stable}");
 }
 
 /// Whether a send carried the context of the chat, in front of its words or beside them.
