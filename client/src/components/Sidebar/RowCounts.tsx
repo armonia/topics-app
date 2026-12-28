@@ -69,7 +69,7 @@ export function RowCounts({ segments, name, lead = 0 }: { segments: readonly Row
             className={cn('row-count', s.onPress && 'tap-expand-y')}
           >
             <Icon size={11} aria-hidden="true" />
-            <span data-count={s.n}>{s.n}</span>
+            <span data-count={s.n} className="cap-box">{s.n}</span>
           </Tag>
         );
       })}
