@@ -28,9 +28,9 @@
  * own checkout the sidebar already shows it (`lib/changesStripBranch`).
  */
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
-import { ChevronRight, ExternalLink, FileDiff } from 'lucide-react';
+import { ExternalLink, FileDiff } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { useTopicChanges } from '../../hooks/useTopicChanges';
+import type { TopicChanges } from '../../../../shared/topic-changes';
 import { useTopicChangeSet } from '../../hooks/useTopicChangeSet';
 import { ChangedFileList } from '../Git/ChangedFileList';
 import { rowFromTopicChange, type ChangedFileRow } from '../Git/changedFiles';
@@ -43,7 +43,8 @@ import type { DiffPanelSource } from '../../lib/board';
 import { Button } from '../../ui/primitives/Button';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
-import type { Topic, WSMessage } from '../../types';
+import type { Topic } from '../../types';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // The board's diff panel is fetched when a strip opens, not with the chat: every
 // chat mounts this strip, and few of them ever open it.
@@ -58,12 +59,12 @@ const ACTION_CLASS =
 interface ChangedFilesStripProps {
   /** Id for the endpoint, folder to open a diff in, worktree binding for the branch. */
   topic: Pick<Topic, 'id' | 'projectPath' | 'worktreeId'>;
-  onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
+  /** Read once by the chat, which counts them on its row. */
+  changes: TopicChanges | null;
 }
 
-export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps) {
+export function ChangedFilesStrip({ topic, changes }: ChangedFilesStripProps) {
   const tr = useT();
-  const changes = useTopicChanges(topic.id, onWSMessage);
   const [open, setOpen] = useState(false);
   const disclose = useDisclosureToggle();
 
@@ -110,10 +111,7 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
         title={tr('chat.changes.chipTitle')}
         className={CHAT_STRIP_ROW}
       >
-        <ChevronRight
-          size={13}
-          className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '-rotate-90' : ''}`}
-        />
+        <FoldArrow open={open} className="text-app-text-muted" />
         <FileDiff size={13} className="flex-shrink-0 text-app-text-secondary" />
         <span
           data-testid="chat-changes-summary"

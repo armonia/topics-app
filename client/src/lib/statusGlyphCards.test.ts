@@ -15,7 +15,7 @@ const read = (rel: string) => readFileSync(join(C, rel), 'utf8');
 const CARD_SURFACES = [
   'Board/CardLive.tsx',
   'Board/SessionLiveRow.tsx',
-  'Chat/BackgroundWorkLine.tsx',
+  'Chat/ChatWork.tsx',
   'Chat/SessionMessage.tsx',
   // The row of the strip under the composer (`Chat/SubAgentsStrip.tsx`).
   'Chat/SubAgentRow.tsx',

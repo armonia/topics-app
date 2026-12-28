@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { Chip } from '../primitives/Chip';
 import { Checkbox } from '../primitives/Field';
-import { FOCUS_RING } from '../shell/pressable';
 import type { Tone } from '../types';
 
 export type StartupState = 'done' | 'current' | 'next' | 'later' | 'always';
@@ -53,7 +52,6 @@ export function StartupSteps({ steps, ariaLabel }: { steps: StartupStepModel[]; 
               onClick={s.onSelect}
               className={clsx(
                 'mb-2 flex min-w-0 flex-1 flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors',
-                FOCUS_RING,
                 s.selected ? 'border-primary bg-surface ring-1 ring-primary' : 'border-app-border bg-surface hover:border-app-border-light hover:bg-app-hover',
               )}
             >

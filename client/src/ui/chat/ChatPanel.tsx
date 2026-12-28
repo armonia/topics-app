@@ -3,7 +3,6 @@ import { ArrowRight, ClipboardList, FileSignature, FileText, MessageSquare, Work
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { ChatComposer, ChatThread, type ChatItemModel } from '../flows/BuildChat';
-import { FOCUS_RING } from '../shell/pressable';
 import { isChatRef, type ChatMessageModel, type ChatRef, type ChatRefKind, type ChatReply, type ChatSeg } from './model';
 
 const REF_ICON: Record<ChatRefKind, LucideIcon> = {
@@ -31,7 +30,6 @@ export function ChatRefChip({ r, onOpen, flowIcon }: { r: ChatRef; onOpen: (path
         'mx-0.5 inline-flex min-h-6 max-w-full items-start gap-1.5 rounded-md border bg-surface px-2 py-0.75 text-left align-middle text-mini leading-4 transition-colors',
         r.tone === 'red' ? 'border-rose-500/40' : r.tone === 'amber' ? 'border-amber-500/40' : 'border-app-border',
         'hover:border-primary/50 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]',
-        FOCUS_RING,
       )}
     >
       {createElement(icon, { size: 12, className: 'mt-0.5 shrink-0 text-app-text-tertiary', 'aria-hidden': true })}
@@ -67,7 +65,6 @@ export function SuggestionChips({ questions, onPick, label }: { questions: strin
           onClick={() => onPick(q)}
           className={clsx(
             'inline-flex min-h-7 items-center rounded-lg bg-black/[0.05] px-2.5 py-1 text-left text-compact font-medium text-app-text transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
-            FOCUS_RING,
           )}
         >
           {q}
@@ -213,7 +210,7 @@ export function ChatStart({ title, body, suggestionsLabel, questions, onPick }: 
               type="button"
               data-chat-suggestion=""
               onClick={() => onPick(q)}
-              className={clsx('rounded-lg border border-app-border bg-surface px-3.5 py-3 text-left text-prose text-app-text transition-colors hover:bg-app-hover', FOCUS_RING)}
+              className={clsx('rounded-lg border border-app-border bg-surface px-3.5 py-3 text-left text-prose text-app-text transition-colors hover:bg-app-hover')}
             >
               {q}
             </button>

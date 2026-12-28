@@ -107,8 +107,8 @@ test.describe("a command that has not started", () => {
     await page.screenshot({ path: testInfo.outputPath("queued-375.png") });
     await expect(second).toContainText("echo second");
     await expect(second.getByTestId("tool-queued")).toHaveAttribute("data-phase", "queued");
-    await expect(activity(page).first()).toContainText("sleep 8; echo first");
-    await expect(activity(page).first()).not.toContainText("echo second");
+    // The line says what the running one does, in words (CHAT-DOING-01): its first piece waits.
+    await expect(activity(page).first()).toHaveText("Aspetta un momento");
     await deleteTopic(request, topicId).catch(() => {});
   });
 

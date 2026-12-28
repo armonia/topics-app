@@ -609,7 +609,8 @@ describe("a card closes", () => {
   test("reopened afterwards: the checkout is born again from the branch", async () => {
     listen();
     close();
-    await until(() => !existsSync(wt));
+    // This test makes the folder by hand, outside the manager's queue: it waits for git too.
+    await until(() => !existsSync(wt) && !git(repo, "worktree", "list", "--porcelain").out.includes("refs/heads/topics/own"));
     tasks.update({ taskId: cardId, actor: "human", by: "user", patch: { status: "todo" } });
     const again = join(root, "worktrees", "proj", "again");
     const carried = await resolveCarriedWorktree({

@@ -4,7 +4,7 @@
  * (`agentsNav.ts`), so a link and a reload open the same one.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Brain, ChevronDown, ChevronRight, Clock, MessageSquare, Settings2, Sparkles, Wrench } from 'lucide-react';
+import { Bot, Brain, Clock, MessageSquare, Settings2, Sparkles, Wrench } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useTokenText } from '../../hooks/useTokenText';
 import { shortTokens } from '../../lib/formatTokens';
@@ -23,6 +23,7 @@ import { Select } from '../Shared/Select';
 import { RowButton } from '../../ui/primitives/Button';
 import type { Registry } from '../../state/agentRegistry';
 import { parseIdentity, writeIdentity } from '../../../../shared/agent-identity';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
 
@@ -488,7 +489,6 @@ export function AgentConfigure({
     <div ref={at} data-testid="agent-configure" className="overflow-hidden rounded border border-app-border bg-surface">
       {ROWS.map(({ id, Icon, sections }) => {
         const open = !shut && sections.includes(section);
-        const Chevron = open ? ChevronDown : ChevronRight;
         return (
           <section key={id} data-testid="agent-configure-row" data-row={id} className="border-b border-app-border-subtle last:border-b-0">
             <RowButton
@@ -496,10 +496,10 @@ export function AgentConfigure({
               onClick={() => { if (open) setShut(true); else { setShut(false); onSection(id); } }}
               className="flex min-h-12 items-center gap-3 px-3 py-2"
             >
+              <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
               <Icon size={16} className="flex-none text-app-text-secondary" aria-hidden="true" />
               <span className="min-w-0 flex-1 text-compact font-medium text-app-text">{tr(`ag.configure.${id}`)}</span>
               {summary[id] && <span data-testid="agent-configure-summary" className="truncate text-mini text-app-text-secondary">{summary[id]}</span>}
-              <Chevron size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
             </RowButton>
             {open && (
               <div data-testid="agent-configure-content" className="space-y-5 px-3 pb-4 pl-10 @max-3xl:pl-3">
