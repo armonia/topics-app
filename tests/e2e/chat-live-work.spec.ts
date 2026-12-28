@@ -258,7 +258,7 @@ test("on the phone a row is its name, on two lines, and the time left; what it d
   await page.setViewportSize({ width: 375, height: 812 });
   await chatWithProject(request, "phone");
   const agentId = await spawnSubAgent(request, `Rifare la testata del telefono con un nome lungo ${STAMP}`);
-  const id = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', `Prendere le foto prima e dopo di tutte le schermate ${STAMP}`, true);
+  const id = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', `Prendere le foto prima e dopo di tutte le schermate del telefono ${STAMP}`, true);
   await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
   await openChat(page, request);
   await openChatWork(page);
@@ -273,6 +273,7 @@ test("on the phone a row is its name, on two lines, and the time left; what it d
     const name = row.getByTestId("live-work-name");
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
     expect(lines).toBe(2);
+    expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight), "both lines are whole").toBeLessThanOrEqual(1);
     expect((await name.boundingBox())!.width).toBeGreaterThan(box.width * 0.6);
   }
   // In the sheet an agent says what it does under its name, on one line of its own (CHAT-WORK-01); a command keeps it for its log.

@@ -239,6 +239,9 @@ test.describe.serial("Permission policy", () => {
     // The «+» is lit while the chat departs from the usual permissions, and says which ones in its first rows.
     const more = page.getByTestId("composer-add-menu");
     await expect(more).toHaveAttribute("data-departs", "", { timeout: 10_000 });
+    // Saved, the settings stay open over the chat: closed first, as a person would.
+    await page.keyboard.press("Escape");
+    await expect(radios).toHaveCount(0);
     await more.click();
     const label = page.getByTestId("composer-permission-policy");
     await expect(label).toBeVisible({ timeout: 10_000 });
