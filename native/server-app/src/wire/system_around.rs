@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -27,6 +28,7 @@ use topics_server_core::{Ctx, Events, Reply};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_native_agent::access::Access;
 use topics_server_shared::ports as shared_ports;
+use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::services::profile_stats::ProfileStatsCache;
 use topics_server_shared::services::{app_settings, project_path_resolver as resolver, project_store};
 use topics_server_shared::shared::grouping_parent::{self, GroupingParentFields};
@@ -41,6 +43,7 @@ use topics_server_system_around::integrations::ports::GoalsStore;
 use topics_server_system_around::product::{big_cards, plan_store};
 use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
+use topics_server_system_around::security::external_proxy;
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
 use topics_server_system_around::security::ports::{AtomicWrite, ProfileSource};
 use topics_server_system_around::security::public_profile::{is_shared_token, public_profile};
@@ -703,7 +706,44 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
     })
 }
 
+/// The proxy for Claude Code sessions opened outside Topics: its own loopback
+/// listener, off unless `TOPICS_EXTERNAL_PROXY_PORT` names a port.
+fn start_external_proxy(app: &Arc<App>) {
+    let env = environment();
+    let Some(port) = external_proxy::port_from(env.get("TOPICS_EXTERNAL_PROXY_PORT").map(String::as_str)) else { return };
+    // Kept here until the server goes; `true` once it did, so a late boot closes itself.
+    let held: Arc<Mutex<(bool, Option<external_proxy::Booted>)>> = Arc::default();
+    if let Some(hooks) = app.services.find::<ShutdownHooks>() {
+        let held = held.clone();
+        hooks.register("external-proxy", move || async move {
+            let mut held = held.lock().unwrap_or_else(|p| p.into_inner());
+            held.0 = true;
+            if let Some(booted) = held.1.take() {
+                booted.close();
+            }
+        });
+    }
+    tokio::spawn(async move {
+        let options = move || external_proxy::Options::new(port, Arc::new(topics_server_native_agent::access::anthropic_messages_url));
+        let home = topics_server_core::dirs::topics_home();
+        let started = topics_server_core::js::iso_time(now_ms());
+        match external_proxy::boot(&home, options, external_proxy::ca::system_trusts, started, 20, Duration::from_millis(500)).await {
+            Ok(booted) => {
+                println!("[ExternalProxy] listening on 127.0.0.1:{} (intercepting: {})", booted.proxy.port, booted.proxy.intercepting);
+                let mut held = held.lock().unwrap_or_else(|p| p.into_inner());
+                if held.0 {
+                    booted.close();
+                } else {
+                    held.1 = Some(booted);
+                }
+            }
+            Err(error) => eprintln!("[ExternalProxy] could not listen on {port}: {error}"),
+        }
+    });
+}
+
 pub fn start(app: &Arc<App>) {
+    start_external_proxy(app);
     start_model_proxy(app);
     jobs::start(app);
     hub_live::start(app);

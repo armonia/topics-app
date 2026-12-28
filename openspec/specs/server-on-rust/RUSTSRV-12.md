@@ -2,11 +2,18 @@
 
 Before the Bun server is removed, one command SHALL list what it does, read
 from the sources: routes, agent tools, events, written tables, environment
-variables, settings columns, periodic work and source files. Each row SHALL
-carry where the item is in Rust and, for routes, tools, events and tables, the
-test that exercises it. A row without them SHALL count as open unless a written
-reason says why the item is not needed, and the check mode SHALL fail while a
-row is open.
+variables, settings columns, periodic work, what the boot starts and source
+files. Each row SHALL carry where the item is in Rust and, in every section but
+the source files, the test that exercises it. A route SHALL count as present
+only with the line that declares it: a match of words is shown as a lead and
+counts as open. A row without them SHALL count as open unless a written reason
+says why the item is not needed, and the check mode SHALL fail while a row is
+open.
+
+#### Scenario: a route only spelled somewhere
+- **GIVEN** a Rust file that holds the words of a route and declares none
+- **WHEN** the list is generated
+- **THEN** the row SHALL say `words only` and count as open
 
 #### Scenario: a route no test asks for
 - **GIVEN** a write route of the Bun server

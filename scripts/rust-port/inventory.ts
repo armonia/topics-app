@@ -73,6 +73,116 @@ export function literalsOf(claim: Claim): string[] {
     .filter((part) => /^[A-Za-z0-9_\-.]+$/.test(part));
 }
 
+export interface Registration {
+  template: string;
+  /** Null when the call takes any method, or when the line does not say. */
+  methods: string[] | null;
+  at: string;
+}
+
+/**
+ * The routes Rust declares: the literal of a `.route(` call with the methods of
+ * that call, and any literal that is a whole `/api/...` template (the path
+ * tables a loop registers).
+ */
+export function registrations(sources: Source[]): Registration[] {
+  const found: Registration[] = [];
+  for (const source of sources) {
+    // `let base = "/api/..."` then `format!("{base}/x")`, the way a family of routes is written.
+    const bases = new Map<string, string>();
+    for (const line of source.lines) {
+      const bound = /\blet (\w+) = "(\/api\/[^"]*)"/.exec(line);
+      if (bound) bases.set(bound[1]!, bound[2]!);
+    }
+    const spelled = (line: string) =>
+      line.replace(/&?format!\("\{(\w+)\}([^"]*)"\)/g, (whole, name: string, rest: string) =>
+        bases.has(name) ? `"${bases.get(name)}${rest.replace(/\{\{/g, "{").replace(/\}\}/g, "}")}"` : whole);
+    source.lines.map(spelled).forEach((line, i) => {
+      if (/^\s*\/\//.test(line)) return;
+      for (const literal of line.matchAll(/"(\/(?:api|ws|media|uploads|public|__daemon)(?:\/[A-Za-z0-9_\-.{}*:]*)*)"/g)) {
+        // The call starts on this line or just above, and may end a few lines below.
+        const from = [i, i - 1, i - 2].find((n) => n >= 0 && source.lines[n]!.includes(".route("));
+        let methods: string[] | null = null;
+        if (from !== undefined) {
+          const rest = source.lines.slice(i, i + 4).join("\n").slice(line.indexOf(literal[0]) + literal[0].length).split(".route(")[0]!;
+          const verbs = [...rest.matchAll(/(?<![A-Za-z0-9_])(?:routing::)?(any|get|post|put|patch|delete)\(/g)].map((m) => m[1]!.toUpperCase());
+          if (verbs.length && !verbs.includes("ANY")) methods = [...new Set(verbs)];
+        }
+        found.push({ template: literal[1]!, methods, at: `${source.file}:${i + 1}` });
+      }
+    });
+  }
+  return found;
+}
+
+/** The line that declares this route: every literal segment spelled, every method taken. */
+export function handlerOf(claim: Claim, declared: Registration[]): string | null {
+  const literals = literalsOf(claim);
+  const takes = (r: Registration) => !claim.methods || !r.methods || claim.methods.every((m) => r.methods!.includes(m));
+  const covers = (r: Registration) => {
+    const segments = r.template.split("/");
+    // A catch-all would accept anything: every literal of the claim has to be written.
+    if (!literals.every((part) => segments.includes(part))) return false;
+    const sample = r.template.replace(/\{[^}]*\}/g, "x1").replace(/:[A-Za-z]+/g, "x1");
+    return claimAccepts(claim, sample) || literals.length === segments.filter((s) => s && !/[{:*]/.test(s)).length;
+  };
+  const matches = declared.filter((r) => covers(r) && takes(r));
+  const exact = matches.find((r) => claimAccepts(claim, r.template.replace(/\{[^}]*\}/g, "x1").replace(/:[A-Za-z]+/g, "x1")));
+  return (exact ?? matches[0])?.at ?? null;
+}
+
+export interface Arm {
+  method: string;
+  tail: string;
+  at: string;
+  file: string;
+}
+
+/** `("POST", "login-state/apply") =>`: how a handler that owns a family of paths picks one. */
+export function arms(sources: Source[]): Arm[] {
+  const found: Arm[] = [];
+  for (const source of sources) {
+    source.lines.forEach((line, i) => {
+      const arm = /^\s*\(\s*"(GET|POST|PUT|PATCH|DELETE)"\s*,\s*((?:"[^"]+"\s*\|?\s*)+)\)/.exec(line);
+      if (!arm || !line.includes("=>")) return;
+      for (const tail of arm[2]!.matchAll(/"([^"]+)"/g)) found.push({ method: arm[1]!, tail: tail[1]!, at: `${source.file}:${i + 1}`, file: source.file });
+    });
+  }
+  return found;
+}
+
+/** The arm that serves this route, in a crate that spells the rest of its path. */
+export function armOf(claim: Claim, found: Arm[], crateSpells: (file: string, literal: string) => boolean): string | null {
+  if (claim.kind === "regex" || !claim.methods) return null;
+  const literals = literalsOf(claim);
+  const hit = found.find((a) => {
+    if (!claim.methods!.includes(a.method) || !claim.value.endsWith(`/${a.tail}`)) return false;
+    // The family: the literal before the first parameter, as in `/api/browsers/:id/...`.
+    const family = literals[1];
+    return family !== undefined && !a.tail.split("/").includes(family) && crateSpells(a.file, family);
+  });
+  return hit?.at ?? null;
+}
+
+/**
+ * Where the tests at the foot of a Rust file start, or -1. A `#[cfg(test)]` on
+ * a single item in the middle of a file does not end its code.
+ */
+export function testModuleStart(lines: string[]): number {
+  return lines.findIndex((line, i) => {
+    if (!line.startsWith("#[cfg(test)]")) return false;
+    const next = lines.slice(i + 1, i + 4).find((l) => !l.startsWith("#["));
+    return /^(pub(\([^)]*\))? )?mod \w+/.test(next ?? "");
+  });
+}
+
+/** What Bun starts on its own when it boots, by the name of the function called. */
+export function startupCalls(sources: Source[]): Map<string, string> {
+  return collect(sources, /^\s*(?:(?:await|void)\s+)?((?:boot|start|sweep|reconcile|init|restore|resume|load|migrate|seed|purge|recover|install|register|schedule|arm)[A-Z][A-Za-z0-9]*)\(/g);
+}
+
+export const snakeCase = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+
 /** Where a test asks for this route, or null. A method other than GET must be written nearby. */
 export function routeProof(claim: Claim, tests: Source[]): string | null {
   const writes = claim.methods?.filter((m) => m !== "GET") ?? [];
@@ -130,12 +240,14 @@ function main(): void {
       tests.push(source);
       continue;
     }
-    const cut = source.lines.findIndex((line) => line.startsWith("#[cfg(test)]"));
+    const cut = testModuleStart(source.lines);
     rust.push({ file, lines: cut < 0 ? source.lines : source.lines.slice(0, cut) });
     if (cut >= 0) tests.push({ file, lines: source.lines.map((line, i) => (i < cut ? "" : line)) });
   }
   const testPaths = /^(tests\/contract\/|server-rs\/tests\/|native\/[^/]+\/(tests|parity)\/|native\/[^/]+\/[^/]*parity[^/]*\.test\.)/;
-  for (const file of listed) if (testPaths.test(file) && /\.(ts|rs|json)$/.test(file)) tests.push(read(file));
+  // A JSON file is a proof only when it holds recorded cases, not any corpus of words.
+  const proves = (file: string) => /\.(ts|rs)$/.test(file) || /^tests\/contract\/.*\.json$|cases[^/]*\.json$/.test(file);
+  for (const file of listed) if (testPaths.test(file) && proves(file)) tests.push(read(file));
 
   const claims = execFileSync("bun", ["run", "scripts/check-route-shadowing.ts", "--all"], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
     .split(/\r?\n/).flatMap((line) => readClaim(line) ?? []);
@@ -146,16 +258,22 @@ function main(): void {
 
   const routes = new Map<string, Claim>();
   for (const claim of claims) routes.set(`${claim.methods?.join("|") ?? "ANY"} ${claim.value}`, claim);
+  const declared = registrations(rust.filter((s) => !s.file.startsWith("native/gate/")));
+  const branches = arms(rust);
+  const crateOf = (file: string) => file.split("/").slice(0, 2).join("/");
+  const spelledBy = new Map<string, boolean>();
+  const crateSpells = (file: string, literal: string) => {
+    const key = `${crateOf(file)} ${literal}`;
+    if (!spelledBy.has(key)) spelledBy.set(key, declared.some((r) => crateOf(r.at) === crateOf(file) && r.template.split("/").includes(literal)) ||
+      rust.some((s) => crateOf(s.file) === crateOf(file) && s.lines.some((line) => line.includes(`/api/${literal}`))));
+    return spelledBy.get(key)!;
+  };
   section("routes", [...routes].map(([item, claim]) => {
+    const handler = handlerOf(claim, declared) ?? armOf(claim, branches, crateSpells);
     const parts = literalsOf(claim);
-    const home = rust.find((s) => parts.every((part) => s.lines.some((line) => line.includes(part))));
-    const last = parts.at(-1);
-    return {
-      item,
-      bun: claim.at.replace(/\\/g, "/"),
-      rust: home && last ? firstLine([home], new RegExp(escaped(last))) : null,
-      proof: routeProof(claim, tests),
-    };
+    const home = handler ? undefined : rust.find((s) => parts.every((part) => s.lines.some((line) => line.includes(part))));
+    const words = home && parts.length ? firstLine([home], new RegExp(escaped(parts.at(-1)!))) : null;
+    return { item, bun: claim.at.replace(/\\/g, "/"), rust: handler ?? (words && `words only: ${words}`), proof: routeProof(claim, tests) };
   }));
 
   const named = (title: string, items: Map<string, string>, wanted: (name: string) => RegExp) =>
@@ -184,6 +302,8 @@ function main(): void {
   const counterpart = (file: string) => firstLine(rust, new RegExp(`(?<![A-Za-z0-9_-])${escaped(basename(file))}(?![A-Za-z0-9_])`));
   const periodic = collect(bun, /\b((?:setInterval|Bun\.cron)\s*\(.*)$/g);
   section("periodic work", [...periodic].map(([, at]) => ({ item: at, bun: at, rust: counterpart(at.split(":")[0]!), proof: null })));
+  const boot = bun.filter((s) => s.file === "server.ts" || s.file.startsWith("server/boot/"));
+  named("startup", startupCalls(boot), (name) => word(snakeCase(name)));
 
   // A file is ported when a Rust source names it or the ownership list holds it.
   const owned = new Map<string, string>();
@@ -197,8 +317,8 @@ function main(): void {
 
   const waiversFile = join(dir, "inventory-waivers.json");
   const waivers: Record<string, string> = existsSync(waiversFile) ? JSON.parse(readFileSync(waiversFile, "utf8")) : {};
-  // Only these have a name a test can ask for: the other sections stop at the Rust line.
-  const needsProof = new Set(["routes", "agent tools", "events", "written tables"]);
+  // A source file has no behaviour of its own to test: its rows stop at the Rust line.
+  const needsProof = new Set(["routes", "agent tools", "events", "written tables", "environment variables", "settings columns", "periodic work", "startup"]);
   const cell = (value: string | null) => value ?? "**missing**";
   const counts: string[] = [];
   const bodies: string[] = [];
@@ -206,8 +326,8 @@ function main(): void {
   for (const { title, rows } of sections) {
     const reasonOf = (row: Row) => waivers[`${title}: ${row.item}`];
     const left = rows.filter((r) => !reasonOf(r));
-    const noRust = left.filter((r) => !r.rust).length;
-    const noProof = needsProof.has(title) ? left.filter((r) => r.rust && !r.proof).length : 0;
+    const noRust = left.filter((r) => !r.rust || r.rust.startsWith("words only:")).length;
+    const noProof = needsProof.has(title) ? left.filter((r) => r.rust && !r.rust.startsWith("words only:") && !r.proof).length : 0;
     open += noRust + noProof;
     counts.push(`| ${title} | ${rows.length} | ${rows.length - left.length} | ${noRust} | ${needsProof.has(title) ? noProof : "n/a"} |`);
     bodies.push(`\n## ${title}\n\n| item | Bun | Rust | proof |\n|---|---|---|---|\n` + rows.map((r) => {
@@ -220,9 +340,12 @@ function main(): void {
     "# What the Bun server does, and where it is in Rust",
     "",
     "Generated by `bun run scripts/rust-port/inventory.ts`: regenerate, never edit. A row is open while it is",
-    "missing its Rust line or, for routes, tools, events and tables, the test that exercises it.",
+    "missing its Rust line or, in every section but the source files, the test that exercises it. A route",
+    "counts only with the line that declares it: `words only` is a lead to read by hand, not a handler, and it",
+    "does not say the route is missing (Rust also dispatches sub-paths in ways the command does not read). A periodic",
+    "job has no name a test can ask for, so its row stays open until a reason or a proof is written for it.",
     "",
-    "| section | rows | not needed | missing in Rust | without a proof |",
+    "| section | rows | not needed | not found in Rust | without a proof |",
     "|---|---|---|---|---|",
     ...counts,
     ...bodies,
@@ -230,7 +353,7 @@ function main(): void {
   ].join("\n");
   const check = process.argv.includes("--check");
   if (!check) writeFileSync(join(dir, "inventory.md"), report);
-  console.log(["section | rows | not needed | missing in Rust | without a proof", ...counts, `open rows: ${open}`].join("\n"));
+  console.log(["section | rows | not needed | not found in Rust | without a proof", ...counts, `open rows: ${open}`].join("\n"));
   if (check && open) process.exit(1);
 }
 

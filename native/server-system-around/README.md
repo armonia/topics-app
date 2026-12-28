@@ -14,7 +14,7 @@ Each area declares in `src/<area>/ports.rs` what it needs from other cards; the 
 - `housekeeping`: `ProjectWatchHost`, `PaneStore`
 - `product`: `PlanRules`, `ProjectIds`, `PaneKeys`, `ProjectFamily`, `ProjectDirSources`, `ViewsShared`, `HubHost`, `PaneHost`, `LoginHost`
 
-Routes with a handler and no `Slice`: `product::plan_store::handle` (owns `PLAN_TABLES`), `integrations::goals_routes::handle`, `product::browser::route_login_done`, `security::public_profile`; the model proxy has its own listener.
+Routes with a handler and no `Slice`: `product::plan_store::handle` (owns `PLAN_TABLES`), `integrations::goals_routes::handle`, `product::browser::route_login_done`, `security::public_profile`; the model proxy has its own listener, and so has `security::external_proxy` (the Claude Code sessions opened outside Topics: `external-proxy.ts` and its CA and trust files).
 
 Writers to decide before switching on: `security::identities`, `security::revocation`, `integrations::model_follow::apply_follow` and `integrations::retry_ceiling` write tables that Bun also writes. They work on the connection they are given; `Db::write` of `server-core` refuses them today.
 
@@ -24,7 +24,7 @@ Writers to decide before switching on: `security::identities`, `security::revoca
 | --- | --- |
 | `server/lib/native-file-tree.ts` | `native/server-files` already serves the native walker |
 | `server/pty-bridge.mjs` | the daemon already exists in Rust (`desktop-tauri/pty-bridge`); the `.mjs` is the fallback of a checkout with that switch off (the two daemons were not compared here) |
-| `server/services/external-proxy.harness.ts` | test harness of `external-proxy`, a module of another card |
+| `server/services/external-proxy.harness.ts` | test harness of Bun's `external-proxy` tests; `tests/external_proxy.rs` has its own fakes |
 | `server/services/swap-freeze.world.ts` | the fake world of Bun's tests, not server code |
 
 ## Not translated: nothing to translate (3)

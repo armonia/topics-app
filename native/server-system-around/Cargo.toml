@@ -16,8 +16,9 @@ flate2 = "1"
 futures-util = "0.3"
 getrandom = "0.2"
 hmac = "0.12"
+if-addrs = "0.13"
 http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "client"] }
+hyper = { version = "1", features = ["http1", "client", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
 icu_collator = "2"
 md-5 = "0.10"
@@ -31,6 +32,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "macros", "io-util", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 topics-server-shared = { path = "../server-shared" }
@@ -41,4 +44,5 @@ url = "2"
 libc = "0.2"
 
 [dev-dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
