@@ -214,7 +214,8 @@ async function expandEverySection(page: Page) {
   for (const label of [/^Sottotask/]) {
     const btn = drawer.getByRole("button", { name: label }).first();
     if ((await btn.count()) === 0 || !(await btn.isEnabled())) continue;
-    if ((await btn.locator("svg.lucide-chevron-down").count()) === 0) await btn.click();
+    // The fold arrow is one glyph that turns: the button says whether it is open.
+    if ((await btn.getAttribute("aria-expanded")) !== "true") await btn.click();
   }
 }
 
