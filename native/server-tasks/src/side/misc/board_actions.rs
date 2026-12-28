@@ -80,7 +80,9 @@ pub fn intercept_board_action(
                 check_archive_owner_quote(db, &child.id, true, &note)?;
             }
         }
-        let outcome = svc.resolve_parked_children(task_id, decision, by)?;
+        // The service checks each child again, before its first write, with the same note.
+        let gate_note = (archive && !archive_gate.is_null() && archive_gate["exempt"] != json!(true)).then_some(note.as_str());
+        let outcome = svc.resolve_parked_children(task_id, decision, by, gate_note)?;
         let Some(outcome) = outcome else {
             return reply(409, json!({
                 "error": "questo task non ha più sottotask parcheggiati: la domanda è già stata risolta",

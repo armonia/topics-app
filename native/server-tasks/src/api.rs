@@ -815,6 +815,11 @@ impl TaskService<'_> {
     pub fn resolve_parked_children(&self, task_id: &str, decision: &str, by: Option<&str>) -> Result<Option<ParkedResolution>> {
         crate::service::status::resolve_parked_children(self, task_id, decision, by)
     }
+
+    /// As [`Self::resolve_parked_children`], with the request's note for the owner's-words gate (`None` = exempt).
+    pub fn resolve_parked_children_quoted(&self, task_id: &str, decision: &str, by: Option<&str>, archive_note: Option<&str>) -> Result<Option<ParkedResolution>> {
+        crate::service::status::resolve_parked_children_quoted(self, task_id, decision, by, archive_note)
+    }
     pub fn get_spend_caps(&self) -> Result<Value> {
         crate::service::status::get_spend_caps(self)
     }

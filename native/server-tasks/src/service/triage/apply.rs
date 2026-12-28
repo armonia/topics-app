@@ -230,6 +230,8 @@ fn enact(svc: &TaskService, project: &str, task_id: &str, kind: &str, value: &Va
                 return Err(invalid("a card is not its own duplicate"));
             }
             open_card(svc, project, original)?;
+            // KANBAN-OWNER-ARCHIVE-01: a duplicate the owner asked for is not archived by a triage decision.
+            crate::service::owner_request::check_archive_owner_quote(svc.db, task_id, false, "")?;
             svc.archive(task_id, Some(project), &[])?;
             Ok(json!({}))
         }

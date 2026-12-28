@@ -14,7 +14,7 @@ struct Recorded<'a, 'db> {
 }
 
 impl CardWrites for Recorded<'_, '_> {
-    fn resolve_parked_children(&self, task_id: &str, decision: &str, by: &str) -> Result<Option<Value>> {
+    fn resolve_parked_children(&self, task_id: &str, decision: &str, by: &str, _archive_note: Option<&str>) -> Result<Option<Value>> {
         self.svc.ports.resolve_parked_children(self.svc.db, task_id, decision, by).map_err(|e| crate::api::TaskError::new("internal", e))
     }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> Result<Option<TaskDetail>> {
