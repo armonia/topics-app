@@ -2556,7 +2556,7 @@ export function MessageList({
               <div
                 data-row-body
                 className={
-                  (isMobile ? 'px-2' : 'px-4') +
+                  (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')
                 }
                 data-jump-highlight={msg.id === jumpHighlightId ? 'true' : undefined}

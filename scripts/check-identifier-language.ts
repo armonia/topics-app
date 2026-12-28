@@ -95,6 +95,8 @@ export const PROJECT_WORDS = new Set([
   "began",
   // heaviest: the process that weighs most on the computer (`server/services/machine-heat.ts`).
   "heaviest",
+  // unversioned: the open cards no version holds (`client/src/components/Board/goals.ts`).
+  "unversioned",
   // hobbies: plural of "hobby", the projects paused first when the computer is hot (`server/boot/machine-heat-wiring.ts`).
   "hobbies",
   // pausable: a command that survives being stopped and continued (`server/services/machine-heat.ts`).

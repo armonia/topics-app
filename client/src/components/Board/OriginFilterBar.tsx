@@ -12,11 +12,12 @@
  */
 import '../../lib/i18n-board-words';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, EyeOff, Hash, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, EyeOff, Hash, ListChecks, Sparkles, Target } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Menu } from '../Shared/Menu';
+import { ChipButton } from '../../ui/primitives/Chip';
 import { TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
 import { NO_CHANNEL, channelPath, channelTree, countOwners, type ChannelNode } from './cardOrigin';
 import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
@@ -30,7 +31,7 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName, unversioned, proposals }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
   /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
@@ -38,6 +39,10 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
+  /** The open cards no version holds; absent where no project uses versions. */
+  unversioned?: { count: number; on: boolean; onToggle: () => void };
+  /** The triage proposals still to decide; absent where the server has no triage. */
+  proposals?: { count: number; onOpen: () => void };
 }) {
   const tr = useT();
   const owners = filters.owners ?? [];
@@ -86,6 +91,18 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
           className={`flex ${TOOLBAR_CONTROL_H} items-center rounded-full px-2.5 text-compact leading-4 ${everything ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
         >{tr('board.filters.all')}</button>
       </div>
+
+      {unversioned && (
+        <ChipButton aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
+          onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
+        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></ChipButton>
+      )}
+
+      {proposals && (
+        <ChipButton data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
+          <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
+        </ChipButton>
+      )}
 
       {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
       {!forYou && shownOwners.map(({ key, count }) => {

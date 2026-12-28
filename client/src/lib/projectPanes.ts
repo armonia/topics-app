@@ -7,7 +7,7 @@
  * others are read from the layout they saved.
  */
 import type { Pane } from '../types';
-import { projectPanesLocalKey } from '../state/pane/adapters';
+import { createPaneId, projectPanesLocalKey } from '../state/pane/adapters';
 
 const mounted = new Map<string, () => readonly Pane[]>();
 
@@ -61,8 +61,25 @@ export function asStray(pane: Pane, projectPath: string): Pane {
 const isBranded = (pane: { stableKey?: string; projectPath?: string } | null | undefined) =>
   !!pane?.projectPath && !!pane.stableKey?.startsWith(STRAY_KEY);
 
-/** A tab of a project that is, for now, a tab of a window. A chat finds its
- *  project through its topic, and is not one of these. */
+/** A tab of a project, a chat included, that a window holds until its project
+ *  takes it back. */
+export function isProjectTabOut<T extends { type: string; projectPath?: string; stableKey?: string }>(pane: T | null | undefined): pane is T & { projectPath: string } {
+  return isBranded(pane) && pane!.type !== 'project';
+}
+
+/** The id the tab has inside its project: a chat's is not its id in the store. */
+export function paneIdInProject(pane: { id: string; type: string }): string {
+  return pane.type === 'chat' ? createPaneId('chat', pane.id) : pane.id;
+}
+
+/** Tabs a person asked back ("Riporta", a drop): their project puts them in
+ *  front when it has them. A closed window or a restart asks for none. */
+const askedInFront = new Set<string>();
+export const askInFront = (innerPaneId: string): void => { askedInFront.add(innerPaneId); };
+export const takeAskedInFront = (innerPaneId: string): boolean => askedInFront.delete(innerPaneId);
+
+/** A tab of a project, other than a chat, that is for now a tab of a window:
+ *  nothing else names the project of one of these, a chat has its topic. */
 export function isStrayProjectPane<T extends { type: string; projectPath?: string; stableKey?: string }>(pane: T | null | undefined): pane is T & { projectPath: string } {
   return isBranded(pane) && pane!.type !== 'chat' && pane!.type !== 'project';
 }

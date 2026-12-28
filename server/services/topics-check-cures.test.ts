@@ -289,6 +289,16 @@ describe("unknown: a readable rule of two requeues then a park", () => {
     expect(h.db.query("SELECT status FROM tasks WHERE id = 'a'").get()).toEqual({ status: "backlog" });
     expect(h.lines("a").join(" ")).toContain("serve un occhio umano");
   });
+  test("a delivery waiting for CI is not stuck: nothing is queued again, parked or investigated", () => {
+    const h = setup(); h.card("ci", null, "in_progress");
+    h.db.run("UPDATE tasks SET review_wait_key = 'entry', review_wait_until = ? WHERE id = 'ci'", [new Date(clock.at + 3_600_000).toISOString()]);
+    expect(h.cures.run(sample([stuck("ci", "unknown")]), T, ON_BOARD)).toEqual([]);
+    expect(h.db.query("SELECT status FROM tasks WHERE id = 'ci'").get()).toEqual({ status: "in_progress" });
+    expect(h.lines("ci")).toEqual([]);
+    // Past the ceiling the wait is over.
+    clock.at += 2 * 3_600_000;
+    expect(h.cures.run(sample([stuck("ci", "unknown")]), T, ON_BOARD)).toEqual([{ key: "unknown:ci", outcome: "cured" }]);
+  });
   test("a run still open is left alone", () => {
     const h = setup(); h.card("r", "m1", "in_progress", 1);
     expect(h.cures.run(sample([stuck("r", "unknown")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");

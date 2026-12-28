@@ -33,11 +33,14 @@ pub fn pick_finished(candidates: &[FinishedCandidate], archivable: &HashSet<Stri
         .collect()
 }
 
-/// Open topics whose last message (by sort order, then time) is an assistant one.
+/// Open topics whose last message (by sort order, then time) is an assistant one,
+/// the card's service line aside.
 pub const LAST_ASSISTANT_SQL: &str = "SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
        FROM topics t JOIN messages m ON m.rowid = (
               SELECT n.rowid FROM messages n WHERE n.session_key = t.session_key
-                 AND n.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
+                 AND n.sort_order = (SELECT x.sort_order FROM messages x WHERE x.session_key = t.session_key
+                       AND (typeof(x.blocks) = 'text' AND x.blocks LIKE '%\"kind\":\"card-born\"%') IS NOT TRUE ORDER BY x.sort_order DESC LIMIT 1)
+                 AND (typeof(n.blocks) = 'text' AND n.blocks LIKE '%\"kind\":\"card-born\"%') IS NOT TRUE
                ORDER BY n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
       WHERE t.archived = 0 AND m.role = 'assistant'";
 
