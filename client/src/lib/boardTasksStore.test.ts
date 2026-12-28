@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { BoardTask } from './board';
 import {
-  __resetBoardTasks, applyBoardTaskFrame, canAbsorbBoardTaskFrame, getBoardTasks,
+  __resetBoardTasks, applyBoardFrame, getBoardTasks,
   getBoardTasksError, hasLoadedBoardTasks, markBoardTasksFailed, patchBoardTask,
   requestBoardTasksRefresh, setBoardTasks, setBoardTasksRefresher, subscribeBoardTasks,
 } from './boardTasksStore';
@@ -16,6 +16,8 @@ const task = (id: string, over: Partial<BoardTask> = {}): BoardTask =>
   ({ id, projectId: 'pX', text: id, status: 'todo', kanbanOrder: 0, ...over } as BoardTask);
 
 beforeEach(() => { __resetBoardTasks(); });
+
+const updated = (card: BoardTask) => ({ type: 'task:updated', task: card });
 
 describe('«non ho ancora letto» non è «non c\'è niente»', () => {
   test('a boot the list is empty and NOTHING has been read', () => {
@@ -91,7 +93,7 @@ describe('patchBoardTask', () => {
         const frame = structuredClone(row);
         // JSON object key order does not change the task's meaning.
         frame.checksProgress = { total: 2, done: 1 };
-        expect(applyBoardTaskFrame(frame)).toBe(true);
+        expect(applyBoardFrame({ type: 'task:updated', task: frame })).toBe('plain');
       }
       const serializations = stringify.mock.calls.length;
       console.info(JSON.stringify({ probe: 'identical-board-frames', frames: 20, callbacks, saves, serializations }));
@@ -128,10 +130,10 @@ describe('patchBoardTask', () => {
   test('a clock that stopped stops here too: the frame says so by leaving the field out', () => {
     setBoardTasks([task('a', { status: 'in_progress', agentMs: 0, workSince: '2026-12-23T10:00:00.000Z' })]);
     const held = { since: '2026-12-23T10:04:00.000Z', reason: 'question' as const };
-    applyBoardTaskFrame(task('a', { status: 'in_progress', agentMs: 240_000, workHeld: held }));
+    applyBoardFrame(updated(task('a', { status: 'in_progress', agentMs: 240_000, workHeld: held })));
     expect(getBoardTasks()[0].workSince).toBeUndefined();
     expect(getBoardTasks()[0].workHeld).toEqual(held);
-    applyBoardTaskFrame(task('a', { status: 'in_progress', agentMs: 240_000, workSince: '2026-12-23T10:50:00.000Z' }));
+    applyBoardFrame(updated(task('a', { status: 'in_progress', agentMs: 240_000, workSince: '2026-12-23T10:50:00.000Z' })));
     expect(getBoardTasks()[0].workHeld).toBeUndefined();
     // A patch of one field says nothing about the clock.
     patchBoardTask('a', { text: 'renamed' });
@@ -155,18 +157,16 @@ describe('patchBoardTask', () => {
 });
 
 /**
- * THE FRAME IS THE ANSWER, WHEN IT STAYS INSIDE THE FEED'S CUT.
+ * THE FRAME IS THE ANSWER.
  *
- * `task:updated` carries the whole row, so absorbing it spares a 73 KB re-read
- * of the cross-project feed. What must NOT be absorbed is a frame that moves
- * the row in or out of that cut - a new id, another column, another parent -
- * because then it is the OTHER rows that move too, and only a read knows how.
+ * `task:updated` carries the whole card, so it is written into the store
+ * instead of reading the feed again (FEEDCOST-07).
+ * @covers FEEDCOST-07
  */
-describe('absorbing a task:updated instead of re-reading the feed', () => {
-  test('same column, same parent: the row is written in place', () => {
+describe('writing a task:* frame instead of re-reading the feed', () => {
+  test('same column: the row is written in place', () => {
     setBoardTasks([task('a'), task('b')]);
-    const applied = applyBoardTaskFrame(task('b', { text: 'renamed', priority: 3 }));
-    expect(applied).toBe(true);
+    expect(applyBoardFrame(updated(task('b', { text: 'renamed', priority: 3 })))).toBe('plain');
     expect(getBoardTasks().map((t) => t.text)).toEqual(['a', 'renamed']);
   });
 
@@ -176,16 +176,13 @@ describe('absorbing a task:updated instead of re-reading the feed', () => {
     setBoardTasks([task('a', { dispatchState: 'working' })]);
     const frame = task('a');
     delete (frame as { dispatchState?: unknown }).dispatchState;
-    applyBoardTaskFrame(frame);
+    applyBoardFrame(updated(frame));
     expect(getBoardTasks()[0].dispatchState).toBe('working');
   });
 
   test('a frame carrying the fields the feed drops leaves the row as the feed would bring it', () => {
-    // The frame is the whole Task; the feed is not (shared/board-feed.ts). If
-    // the store kept the frame's extra keys, the next read of an unchanged
-    // board would differ from the store and republish it.
     setBoardTasks([task('a'), task('b')]);
-    applyBoardTaskFrame(task('b', { text: 'renamed', waitReason: 'quota', waitStreak: 1 } as Partial<BoardTask>));
+    applyBoardFrame(updated(task('b', { text: 'renamed', waitReason: 'quota', waitStreak: 1 } as Partial<BoardTask>)));
     const absorbed = getBoardTasks()[1];
     expect(absorbed.text).toBe('renamed');
     expect(Object.hasOwn(absorbed, 'waitReason')).toBe(false);
@@ -197,28 +194,33 @@ describe('absorbing a task:updated instead of re-reading the feed', () => {
     expect(getBoardTasks()[1]).toBe(absorbed);
   });
 
-  test('an id the store never saw is not absorbed', () => {
+  test('a status that moved and a new card are written, and owe the other rows a read', () => {
     setBoardTasks([task('a')]);
-    expect(canAbsorbBoardTaskFrame(task('ghost'))).toBe(false);
-    expect(applyBoardTaskFrame(task('ghost'))).toBe(false);
-    expect(getBoardTasks()).toHaveLength(1);
+    expect(applyBoardFrame(updated(task('a', { status: 'done' })))).toBe('moved');
+    expect(applyBoardFrame({ type: 'task:created', task: task('n') })).toBe('moved');
+    expect(getBoardTasks().map((t) => [t.id, t.status])).toEqual([['a', 'done'], ['n', 'todo']]);
   });
 
-  test('a status that moved is not absorbed: other rows move with it', () => {
-    setBoardTasks([task('a')]);
-    expect(canAbsorbBoardTaskFrame(task('a', { status: 'done' }))).toBe(false);
-    expect(getBoardTasks()[0].status).toBe('todo');
+  test('a deletion takes the whole subtree out, an archived card leaves', () => {
+    setBoardTasks([task('a'), task('b'), task('c')]);
+    applyBoardFrame({ type: 'task:deleted', taskId: 'a', taskIds: ['a', 'b'] });
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['c']);
+    applyBoardFrame(updated(task('c', { archived: true })));
+    expect(getBoardTasks()).toHaveLength(0);
   });
 
-  test('a row that gained a parent is not absorbed: it leaves the columns', () => {
+  test('a new step and an unknown closed card get no row', () => {
     setBoardTasks([task('a')]);
-    expect(canAbsorbBoardTaskFrame(task('a', { parentTaskId: 'p1' }))).toBe(false);
+    applyBoardFrame(updated(task('step', { parentTaskId: 'a' })));
+    applyBoardFrame(updated(task('old', { status: 'done' })));
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['a']);
   });
 
-  test('a frame with no task at all is not absorbed', () => {
+  test('a row that gained a parent, or a frame with no card, can only be read', () => {
     setBoardTasks([task('a')]);
-    expect(canAbsorbBoardTaskFrame(undefined)).toBe(false);
-    expect(applyBoardTaskFrame(null)).toBe(false);
+    expect(applyBoardFrame(updated(task('a', { parentTaskId: 'p1' })))).toBe('read');
+    expect(applyBoardFrame({ type: 'task:updated' })).toBe('read');
+    expect(getBoardTasks()[0].parentTaskId ?? null).toBeNull();
   });
 });
 
