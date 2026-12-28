@@ -947,7 +947,7 @@ impl HostPorts for Fake {
     fn has_delivery_landed(&self) -> bool {
         self.rule("hasDeliveryLanded", json!([])).and_then(|v| v.as_bool()) == Some(true)
     }
-    fn delivery_landed(&self, repo_path: &str, commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
+    fn delivery_landed(&self, repo_path: &str, commit: &str, _branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
         let answer = unless_thrown(self.rule("deliveryLanded", json!([repo_path, commit]))?);
         Some(Box::pin(async move {
             tokio::task::yield_now().await;
