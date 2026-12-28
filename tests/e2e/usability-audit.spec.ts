@@ -92,6 +92,8 @@ interface Exception {
   why: string;
 }
 const EXCEPTIONS: Exception[] = [
+  { kind: "text-size", selector: /testid=app-picture$/, why: "a scale drawing of the app window (AppPreview, aria-hidden): its words are shapes of the picture, the choice they illustrate is named beside it" },
+  { kind: "contrast", selector: /testid=app-picture$/, why: "same drawing: it shows the colours of a theme, it is not text to read" },
   { kind: "text-size", selector: /identity-glyph/, why: "a monogram inside the fixed 14px avatar (IDENTITY_GLYPH_BOX): a picture of a name that is written out in the title, `text-nano` reserved by check:typography" },
   { kind: "target-size", selector: /group\/proj\.row-card\.flex > but/, floor: { w: 12, h: 34 }, why: "the accordion chevron of a project row, 12px column shared by every sidebar row (ROW_CHEVRON_SLOT); WCAG 2.5.8 «equivalent»: the project name beside it toggles the same accordion on a second click" },
   // `[^>]*`: with more than one project in the sidebar axe names the row by its classes too (`.group\/proj.mx-1\.5...`).

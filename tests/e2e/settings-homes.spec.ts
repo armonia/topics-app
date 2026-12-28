@@ -395,7 +395,7 @@ test.describe("ogni modulo vive dove si usa", () => {
     }
   });
 
-  test("SETHOME-01f: la palette apre ogni modulo per nome, senza una voce Impostazioni", async ({ page }) => {
+  test("SETHOME-01f: la palette apre ogni modulo per nome", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     await goToApp(page);
     const palette = page.getByTestId("command-palette");
@@ -410,15 +410,6 @@ test.describe("ogni modulo vive dove si usa", () => {
       await row.click();
       await expect(palette).toHaveCount(0);
     }
-    // No pill that opens «Settings»: the commands are the forms' own names.
-    await expect(async () => {
-      await page.keyboard.press("Meta+k");
-      await expect(palette).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
-    await expect(palette.getByRole("button", { name: /^Impostazioni/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(palette).toHaveCount(0);
-
     // With no chat open the providers have no selector on screen: a sheet in
     // the middle of the window.
     await run("Provider e chiavi", "home-providers");

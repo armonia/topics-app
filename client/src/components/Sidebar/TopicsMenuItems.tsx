@@ -36,6 +36,7 @@
  * that SAY something.
  */
 import { lazy, Suspense } from 'react';
+import { SettingsRows } from './SettingsRows';
 import { Grid2x2, LayoutTemplate, RotateCcw, Eye } from 'lucide-react';
 import type { SidebarViewMode } from '@/hooks/useSidebarState';
 import { SubmenuItem } from '../Shared/SubmenuItem';
@@ -89,6 +90,8 @@ export function TopicsMenuItems({
   const glyph = isMobile ? 18 : 14;
   return (
     <>
+      <SettingsRows isMobile={isMobile} onClose={onClose} />
+
       {/* HOW THE APP LOOKS AND HOW IT WARNS YOU: direct controls, applied on
           change, where the Settings panel used to hold them (USERMENU-01,
           USERMENU-03). */}

@@ -21,3 +21,9 @@ export function quotaTone(points: number | null, limit: number | null): QuotaTon
 export function formatPoints(points: number): string {
   return points < 10 ? String(Math.round(points * 10) / 10) : String(Math.round(points));
 }
+
+/** The folder's last segment: what a person calls the project; null for the use outside any project. */
+export function quotaProjectName(row: { projectId: string | null; projectPath: string | null }): string | null {
+  if (row.projectId === null) return null;
+  return (row.projectPath ?? row.projectId).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || row.projectId;
+}
