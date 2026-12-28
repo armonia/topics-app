@@ -77,7 +77,7 @@ import { slashMenuEntries } from "../lib/slash-command-menu";
 import { listResumableClaudeSessions } from "../lib/resumable-claude-sessions";
 import { decodeCol } from "../../shared/message-blob";
 import { splitStoredToolOutputs } from "../lib/tool-output-store";
-import { purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state";
+import { clearProjectFromUiState, purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state";
 import { createTopicPreviews } from "./topics-preview";
 import { createProjectBinding } from "./topics-projects";
 import { createTopicUpdateRoutes } from "./topics-update";
@@ -1064,6 +1064,12 @@ export function createTopicsRouter(
           clearRetirement(ctx.db, "topic", topic.id);
           setClosed(topicSubject(topic.id), { archived: false });
         }
+      }
+      // The project's own tabs and pin, after the chats' purge (PROJECT-16).
+      if (archived) {
+        const unpinContents = body.unpinContents === true ? { topicIds: updatedTopics.map((t) => t.id) } : undefined;
+        const cleared = clearProjectFromUiState(ctx.db, broadcastToAll, projectPath, unpinContents);
+        if (!cleared.ok) purgeFailures.push({ topicId: projectPath, error: cleared.error });
       }
       // Bug #12: surface any purge failure in the response body (partial-fail
       // semantics — topics are archived but some ui_state records may be stale).

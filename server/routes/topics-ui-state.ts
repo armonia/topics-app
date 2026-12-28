@@ -2,6 +2,8 @@ import type { AppContext } from "../types";
 import type { ReopenTopicDeps } from "../services/archive-topic";
 import { purgeTopicBrowserState } from "../services/topic-browser-teardown";
 import { clearRetirement } from "../services/retirement";
+import { canonicalProjectPath } from "../lib/canonical-project-path";
+import { projectPanesKey } from "../../shared/project-keys";
 
 /**
  * Remove a topic id from every ui_state record's `openChatTopicIds` array,
@@ -207,7 +209,7 @@ function mutateAllUiState(
   broadcastToAll: (msg: any) => void,
   label: string,
   topicId: string,
-  mutate: (parsed: any, topicId: string) => boolean,
+  mutate: (parsed: any, topicId: string, key: string) => boolean,
 ): { ok: true } | { ok: false; error: string } {
   // Phase 30 PANE-02 invariant: every ui_state write must allocate a fresh
   // server_seq so cross-device LWW treats this purge as newer than any
@@ -235,7 +237,7 @@ function mutateAllUiState(
       for (const row of rows) {
         let parsed: any;
         try { parsed = JSON.parse(row.value); } catch { continue; }
-        if (!mutate(parsed, topicId)) continue;
+        if (!mutate(parsed, topicId, row.key)) continue;
         const next = JSON.stringify(parsed);
         const nextSeq = maxSeq + (++i);
         db.run(
@@ -317,6 +319,47 @@ export function unpinProjectFromUiState(
   projectPath: string,
 ): { ok: true } | { ok: false; error: string } {
   return mutateAllUiState(db, broadcastToAll, "unpinProjectFromUiState", projectPath, removeProjectPinFromUiStateValue);
+}
+
+/**
+ * Archiving a project: empty the tab record of its folder and drop its pin.
+ * The sidebar lists a project from that record too (a browser pane, a file),
+ * and every client mirrors it, so emptied only on the device that archived, the
+ * row came back on the next load. `unpinContents` is for a folder with no
+ * `projects` row: nothing can mark it archived, so the pins that would keep its
+ * row up (its chats', its tabs') go too.
+ */
+export function clearProjectFromUiState(
+  db: import("bun:sqlite").Database,
+  broadcastToAll: Parameters<typeof mutateAllUiState>[1],
+  projectPath: string,
+  unpinContents?: { topicIds: readonly string[] },
+): { ok: true } | { ok: false; error: string } {
+  const recordKeys = new Set([projectPanesKey(projectPath), projectPanesKey(canonicalProjectPath(projectPath))]);
+  const pins = new Set([`project:${projectPath}`, ...(unpinContents?.topicIds ?? [])]);
+  if (unpinContents) {
+    for (const key of recordKeys) {
+      const row = db.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string } | null;
+      try {
+        const panes = (JSON.parse(row?.value ?? "null") as { nonChatPanes?: { id?: unknown }[] } | null)?.nonChatPanes;
+        for (const pane of panes ?? []) if (typeof pane?.id === "string") pins.add(pane.id);
+      } catch { /* an unreadable record holds no pane id to unpin */ }
+    }
+  }
+  return mutateAllUiState(db, broadcastToAll, "clearProjectFromUiState", projectPath, (parsed, _path, key) => {
+    if (recordKeys.has(key)) {
+      if (!parsed?.nonChatPanes?.length && !parsed?.openChatTopicIds?.length) return false;
+      parsed.nonChatPanes = [];
+      parsed.openChatTopicIds = [];
+      delete parsed.activeChatTopicId;
+      return true;
+    }
+    if (!Array.isArray(parsed?.pinnedItems)) return false;
+    const kept = parsed.pinnedItems.filter((id: unknown) => !pins.has(id as string));
+    if (kept.length === parsed.pinnedItems.length) return false;
+    parsed.pinnedItems = kept;
+    return true;
+  });
 }
 
 /**

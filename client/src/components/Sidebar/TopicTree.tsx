@@ -117,7 +117,8 @@ import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolder
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { FolderArchiveHint } from './FolderArchiveHint';
-import { useArchivedProjects } from '../../state/archivedProjects';
+import { MissingFolderHint } from './MissingFolderHint';
+import { useArchivedProjects, useRegisteredProjects } from '../../state/archivedProjects';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
@@ -737,6 +738,7 @@ export function TopicTree({
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
   const archivedProjects = useArchivedProjects();
+  const registeredProjects = useRegisteredProjects();
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
@@ -760,7 +762,8 @@ export function TopicTree({
     closedRecords,
     closedProjectChatIds: closedProjectChats,
     archivedProjects,
-  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev]));
+    registeredProjects,
+  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, registeredProjects, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -2735,6 +2738,7 @@ export function TopicTree({
             </button>
           )}
           {onArchiveProject && !projectContextMenu.allArchived && <FolderArchiveHint projectPath={projectContextMenu.projectPath} />}
+          <MissingFolderHint key={`missing:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} />
           <ProjectUsageLevel key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} hub={hubSection} />
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
@@ -3080,6 +3084,7 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
           </button>
         )}
         {onArchiveProject && !allArchived && <FolderArchiveHint projectPath={pp} />}
+        <MissingFolderHint projectPath={pp} />
       </DropdownPortal>
     </div>
   );

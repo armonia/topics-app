@@ -107,6 +107,8 @@ import { useT } from './useT';
 
 import { utilityPanelId } from '../components/Layout/UtilityPanel';
 import { forgetProjectPersistence } from '../components/Layout/hooks/projectPersistence';
+import { discardProjectSync } from '../state/pane/adapters/projectLayoutSync';
+import { projectFolders } from '../state/projectFolders';
 import { UTILITY_PANEL_TYPES, utilityPanelName, type UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import type { SendMessageOptions } from '@/hooks/useChat';
 import { DEFAULT_TOPIC_ICON } from '../lib/topicIcons';
@@ -148,7 +150,6 @@ import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
 import { useNewTabLauncher } from './useNewTabLauncher';
 import { holdArrivals } from '../state/tabArrivals';
 import { appToast } from '../state/appToast';
-import { isInProject } from '../state/projectRoots';
 import { listProjectRows } from '../lib/projectFamilyApi';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
@@ -2816,25 +2817,32 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       return false;
     }
     if (archive) {
+      const folders = projectFolders(projectPath, Object.values(topicsRef.current), openPanelsRef.current);
       // A closed project tab keeps a closed row: archived, that row goes too.
-      const paneId = createPaneId('project', projectPath);
-      for (const record of closedTabs) if (record.pane.id === paneId) removeClosedTab(record.id);
-      handleCloseProject(projectPath);
+      const paneIds = new Set([...folders].map((folder) => createPaneId('project', folder)));
+      for (const record of closedTabs) if (paneIds.has(record.pane.id)) removeClosedTab(record.id);
+      for (const folder of folders) handleCloseProject(folder);
       // Prune the project's per-path persistence keys — nothing else ever
       // removes them, so archived projects' layout/tab records accumulate
       // in localStorage forever. Un-archiving starts from a clean layout,
       // which matches the 2-state model (closed ⟺ archived).
-      // The page memory of its session-only panes goes with them.
-      forgetProjectPersistence(projectPath);
-    } else if (!Object.values(topicsRef.current).some((t) => isInProject(t.projectPath, projectPath))) {
-      // With no chat, nothing would draw the restored project: its tab does.
+      // The page memory of its session-only panes goes with them, and so do
+      // the writes still queued and the panes its window last reported: each
+      // of them would keep the row up.
+      for (const folder of folders) {
+        forgetProjectPersistence(folder);
+        discardProjectSync(folder);
+      }
+      setProjectOpenPanes((prev) => Object.fromEntries(Object.entries(prev).filter(([folder]) => !folders.has(folder))));
+    } else {
+      // Restoring opens no chat, so nothing else would draw the project: its tab does.
       // A folder of projects is drawn by its members, so it needs none.
       const rows = await listProjectRows().catch(() => []);
       const own = rows.find((r) => r.path === projectPath);
       if (own && !rows.some((r) => r.parentId === own.id)) handleProjectClick(projectPath);
     }
     return true;
-  }, [archiveProject, handleCloseProject, handleProjectClick, closedTabs, removeClosedTab, topicsRef, tr]);
+  }, [archiveProject, handleCloseProject, handleProjectClick, closedTabs, removeClosedTab, topicsRef, openPanelsRef, tr]);
 
   const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic) => {
     e.preventDefault();

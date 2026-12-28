@@ -28,6 +28,7 @@ import { hydrateTopicPreviews } from '../state/topicPreviews';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
 import { isInProject } from '../state/projectRoots';
+import { projectFolders } from '../state/projectFolders';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -353,10 +354,11 @@ export function useTopics() {
     };
     // Restoring the row puts it back, archiving removes it: the same call, undone.
     let undoRow: (() => Promise<void>) | null = null;
+    let noRow = false;
     const setRow = async () => {
       const row = await projectsApi.byPath(projectPath);
       // No row (a folder nobody registered, or one gone from disk): the chats are all there is.
-      if (!row) return;
+      if (!row) { noRow = true; return; }
       await setProjectArchived(row.id, archived);
       markProjectArchived(projectPath, archived);
       undoRow = async () => {
@@ -373,12 +375,9 @@ export function useTopics() {
       setBuckets(prev => flipProject(prev, archived));
       // The server matches the folder exactly: the project's worktrees are asked for one by one.
       const known = bucketsRef.current;
-      const folders = new Set([projectPath]);
-      for (const topic of [...Object.values(known.live), ...Object.values(known.archived)]) {
-        if (topic.projectPath && isInProject(topic.projectPath, projectPath)) folders.add(topic.projectPath);
-      }
+      const folders = projectFolders(projectPath, [...Object.values(known.live), ...Object.values(known.archived)]);
       for (const folder of folders) {
-        const result = await topicsApi.bulkArchive(folder, archived);
+        const result = await topicsApi.bulkArchive(folder, archived, noRow && archived ? { unpinContents: true } : undefined);
         // Reconcile with server response
         setBuckets(prev => upsertTopics(prev, result.topics));
       }

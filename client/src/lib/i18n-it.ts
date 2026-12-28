@@ -2087,6 +2087,7 @@ const IT: Dict = {
   'sidebar.openTab': 'Apri',
   'sidebar.undoPending': 'Annulla',
   'sidebar.archiveProject': 'Archivia il progetto',
+  'sidebar.projectFolderMissing': 'La cartella non esiste più sul disco.',
   'sidebar.archiveProjectFailed': 'Non è stato possibile archiviare il progetto. Riprova.',
   'sidebar.restoreProjectFailed': 'Non è stato possibile ripristinare il progetto. Riprova.',
   'sidebar.archiveFolderNote.one': 'Il progetto al suo interno resta e passa al primo livello.',

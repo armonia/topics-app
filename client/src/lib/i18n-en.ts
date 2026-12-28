@@ -2601,6 +2601,7 @@ const EN = {
   'sidebar.openTab': 'Open',
   'sidebar.undoPending': 'Undo',
   'sidebar.archiveProject': 'Archive project',
+  'sidebar.projectFolderMissing': 'The folder is no longer on disk.',
   'sidebar.archiveProjectFailed': 'The project could not be archived. Try again.',
   'sidebar.restoreProjectFailed': 'The project could not be restored. Try again.',
   'sidebar.archiveFolderNote.one': 'The project inside stays and moves to the first level.',
