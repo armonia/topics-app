@@ -223,6 +223,7 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape: ci.yml runs `bun run scripts/ci-quarantine.ts update|gate`; the rules it
   // applies live in scripts/ci-quarantine-rules.ts and shared/ci-quarantine.ts, which knip still sees.
   { file: "scripts/ci-quarantine.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  { file: "scripts/ci-quarantine-queue.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // server/boot/channels-ci-wiring.test.ts copies the whole export set of these two modules to
   // hand it back after mock.module (a namespace capture would restore nothing under Bun).
   { file: "server/lib/machine-health.ts", reason: "test copies the whole namespace to restore mock.module" },
