@@ -56,7 +56,9 @@ import { QueuedTurns } from './QueuedTurns';
 import { isMachineRow, lastConversationMessage } from './machineRow';
 import { ForkOriginDivider } from './ForkOriginDivider';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
+import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
+import { useSteadyTail, useTurnTail } from './useSteadyTail';
 import { aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
@@ -754,6 +756,12 @@ export function MessageList({
   /** Quando abbiamo pinnato l'ultima volta: serve a distinguere «la vista è in
    *  fondo perché ce l'abbiamo portata noi» da «ci è saltata da sola». */
   const lastPinAtRef = useRef(0);
+  /** The room kept below the last row, filled by new output before a pin moves the view (`useDisclosureAnchor`). */
+  const consumeSlackRef = useRef<(el: HTMLElement) => void>(() => {});
+  const steadyTail = useSteadyTail();
+  const liveFloorRef = useRef<LiveFloor | null>(null);
+  /** Asked by a pin before it moves: recorded first, a list that had just got shorter became the new rest, and nothing was put back. */
+  const settleTailRef = useRef<(el: HTMLElement) => void>(() => {});
   const disclosureHoldingRef = useRef<() => boolean>(() => false); // a fold toggled by hand holds the view (useDisclosureAnchor)
   /** A pin the hold turned away, owed once it settles: see `onDisclosureSettled`. */
   const pinAfterHoldRef = useRef(false);
@@ -822,12 +830,16 @@ export function MessageList({
       // di Virtuoso non veniva più riconosciuto come `teleported`, cioè
       // `reached-bottom` riancorava chi stava leggendo indietro.
       lastPinAtRef.current = Date.now();
+      liveFloorRef.current?.measure();
+      settleTailRef.current(el);
+      consumeSlackRef.current(el);
       el.scrollTop = el.scrollHeight;
       // The next drop is measured from where the pin left the view, not from the
       // last `scroll`: a move the pin already followed (the browser clamping a
       // list that got shorter) can send its event late, and measured from the
       // event before it read as the reader going up (`onScroll`).
       lastScrollTopRef.current = el.scrollTop;
+      steadyTail.record(el);
       const residuo = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (residuo > 1 && attempts < (opts?.settleFrames ?? PIN_SETTLE_FRAMES)) {
         attempts++;
@@ -837,7 +849,7 @@ export function MessageList({
     if (opts?.now) run();
     else if (opts?.frames === 2) requestAnimationFrame(() => requestAnimationFrame(run));
     else requestAnimationFrame(run);
-  }, [jumpPending]);
+  }, [jumpPending, steadyTail]);
 
   /** Manda un evento all'autorità, applica il nuovo stato, e pinna se lo dice lei. */
   const dispatchScroll = useCallback((event: ScrollEvent, pinOpts?: { viaVirtuoso?: boolean; frames?: 1 | 2; settleFrames?: number; force?: boolean }) => {
@@ -861,6 +873,11 @@ export function MessageList({
     if (owed && d > 1) pinToBottom({ now: true });
   }, [dispatchScroll, pinToBottom]);
   const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
+  useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
+  /** The view follows the bottom of a running turn, or of one that has just ended (`settling`). */
+  const followsTurn = useCallback((settling: boolean) => (streamingRef.current || settling) && shouldPin(authorityRef.current, { jumpPending: jumpPending() }), [jumpPending]);
+  const { settleTail, turnEnded, transcript } = useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRef, followsTurn });
+  useLayoutEffect(() => { settleTailRef.current = settleTail; }, [settleTail]);
 
   /**
    * While the reader holds the scroll, nobody takes the view to the bottom,
@@ -1619,8 +1636,9 @@ export function MessageList({
   useLayoutEffect(() => {
     streamingRef.current = _currentStreaming;
     if (_currentStreaming && !prevStreamingRef.current) dispatchScroll({ type: 'stream-start' });
+    if (!_currentStreaming && prevStreamingRef.current) turnEnded();
     prevStreamingRef.current = _currentStreaming;
-  }, [_currentStreaming, dispatchScroll]);
+  }, [_currentStreaming, dispatchScroll, turnEnded]);
 
   // Auto-scroll during streaming: the last message content grows in-place
   // (no new items added), so Virtuoso's followOutput doesn't trigger.
@@ -1823,6 +1841,7 @@ export function MessageList({
     const onScroll = () => {
       const st = el.scrollTop;
       const gesto = gesture.scrolled(Date.now());
+      if (gesto && liveFloorRef.current) liveFloorRef.current.letGoUnseen(el.getBoundingClientRect().bottom);
       merger.scrolled();
       if (!topRowFrame && isHistoryIncomplete(completenessRef.current)) topRowFrame = requestAnimationFrame(readTopRow);
       // I cali si SOMMANO, ma solo mentre l'utente ha le mani sopra.
@@ -1919,7 +1938,8 @@ export function MessageList({
     // Pinna solo se l'autorità dice che eri ancorato: chi aveva lasciato la
     // chat scrollata indietro la ritrova dove l'aveva lasciata.
     let wasHidden = el.clientHeight === 0;
-    const ro = new ResizeObserver(() => {
+    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
+    const ro = new ResizeObserver((entries) => {
       const hidden = el.clientHeight === 0;
       if (wasHidden && !hidden) {
         wasHidden = hidden;
@@ -1970,8 +1990,10 @@ export function MessageList({
         completeOutOfSightRef.current();
         return;
       }
+      settleTail(el);
       disclosure.consumeSlack(el);
       syncArrow(el);
+      if (entries.every((e) => e.target === lista?.nextElementSibling)) return; // the foot alone moves no view: the composer pins its own growth
       // L'ULTIMA crescita, quella che nessuno annuncia.
       //
       // `totalListHeightChanged` è la contabilità di Virtuoso e copre le righe;
@@ -2052,8 +2074,9 @@ export function MessageList({
     // scroller > viewport > lista, e il viewport ha altezza FISSA quanto la
     // finestra (misurato: 760px sempre). Osservare quello voleva dire osservare
     // un elemento che non cambia mai — l'osservatore c'era e non è mai scattato.
-    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
     if (lista) ro.observe(lista);
+    // The footer too: the strips and the composer's room shrink there, and the list does not hear it (`useSteadyTail`).
+    if (lista?.nextElementSibling) ro.observe(lista.nextElementSibling);
 
     return () => {
       ro.disconnect();
@@ -2084,7 +2107,7 @@ export function MessageList({
     // presenti qui invece di restare una closure stantia che misura la freccia
     // sulla geometria sbagliata. Se quel giorno arriva, la cura è stabilizzarla
     // di nuovo (ref), non toglierla da questa lista.
-  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure]);
+  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure, settleTail]);
 
   // A turn that ran while the pane was hidden: its bottom on the first frame back.
   useHiddenTurnReturn({ paneAlive, scrollerElRef, itemsRef, restoreAnchorRef, userTouchedRef, pinToBottom });
@@ -2269,7 +2292,7 @@ export function MessageList({
   // [data-testid='chat-scroll-container']). The Virtuoso internal scroller is
   // targeted via scrollerElRef without a separate testid.
   return (
-    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={disclosure}><ChatFooterContext.Provider value={footer}>
+    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={transcript}><ChatFooterContext.Provider value={footer}>
     <div
       data-testid="chat-scroll-container"
       ref={chatContainerRef}

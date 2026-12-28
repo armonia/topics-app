@@ -4063,6 +4063,37 @@ async fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_alre
     h.done();
 }
 
+/// 27/12, job 3573: the parent's answer to the wake broke, so the job was closed by a round of ours and no wake was marked
+/// as read. The agent went back to work, and the answer to its real outcome, addressed to a client, stayed in Topics.
+/// The broken wake, already handed over by the round, is not said again when Topics ends its answer late.
+#[tokio::test]
+async fn an_agent_whose_job_was_closed_without_a_wake_still_brings_its_later_outcome_to_the_chat() {
+    let h = Harness::new("later-no-wake", "printf '%s' 'Si era fermato, lo faccio ripartire.'");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Firma dei documenti");
+    set_live(&h, vec![live_agent("ag1", "Firma dei documenti", "ended", day(), Some(day() + 5 * MIN))]);
+    let mut rows = vec![
+        wake_result("w1", "ag1", "failed", "Parto dalle foto di prova.", day() + 6 * MIN),
+        answer("a1", "w1", Some("error"), "⚠️ Il servizio non risponde: riprova tra poco.", day() + 6 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    h.tick(day() + 7 * MIN).await;
+    assert_eq!(h.state(id), ("closed".into(), None), "{:?}", h.calls());
+    let said = h.texts();
+    rows[1] = answer("a1", "w1", Some("done"), "Lo riprendo.", day() + 6 * MIN);
+    h.set_messages(rows.clone());
+    h.tick(day() + 10 * MIN).await;
+    assert_eq!(h.texts(), said);
+    rows.extend([wake_result("w2", "ag1", "completed", "Funziona su due telefoni.", day() + 90 * MIN), answer("a2", "w2", Some("done"), "Il timbro ora funziona.", day() + 90 * MIN)]);
+    h.set_messages(rows);
+    for m in [91, 94, 97] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.texts().len(), said.len() + 1, "{:?}", h.texts());
+    assert_eq!(h.texts().last().unwrap(), "Il timbro ora funziona.");
+    assert_eq!(h.state(id), ("closed".into(), Some("w2".into())));
+    h.done();
+}
+
 /// 26/12, job 3543: at night, with its job already closed, an agent came back and the parent answered NO_REPLY while it
 /// launched two new agents. Nobody registered them, and what they brought all day, addressed to the person, stayed in Topics.
 #[tokio::test]

@@ -4,6 +4,8 @@
 //! This is the writer of the table; a chat that hands its waits over moves its
 //! rows in the transaction of `server-tasks` (`side/cards/close_handoff.rs`).
 
+use std::collections::hash_map::Entry::{Occupied, Vacant};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -246,6 +248,7 @@ impl PrWaits {
         if deadline - now > MAX_WAIT_MS {
             return refuse("the deadline is at most 30 days away".into());
         }
+        self.merge_twins().await?;
         let wait = PrWait {
             id: uuid::Uuid::new_v4().to_string(),
             session_key: input.session_key,
@@ -258,15 +261,54 @@ impl PrWaits {
             wake_state: "none".into(),
             last_seen: None,
         };
-        let w = wait.clone();
-        self.db
+        // Asked again (a chat re-declares its wait after a restart or a new turn): the open
+        // one takes the new deadline, so the chat reads one wait and gets one wake.
+        let wait = self
+            .db
             .write(move |db| {
+                let sql = "UPDATE pr_waits SET expires_at = ? WHERE id = (SELECT id FROM pr_waits WHERE state = 'open' AND session_key = ? AND repo = ? COLLATE NOCASE AND pr_number = ? AND until_event = ?) RETURNING *";
+                if let Some(renewed) = db.query_row(sql, params![wait.expires_at, wait.session_key, wait.repo, wait.pr_number, wait.until], to_wait).optional()? {
+                    return Ok(renewed);
+                }
                 let sql = "INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?,?,?,?,?,?,?)";
-                db.execute(sql, params![w.id, w.session_key, w.repo, w.pr_number, w.until, w.expires_at, iso_time(now)])
+                db.execute(sql, params![wait.id, wait.session_key, wait.repo, wait.pr_number, wait.until, wait.expires_at, iso_time(now)])?;
+                Ok(wait)
             })
             .await?;
         (self.on_changed)(&wait.id);
         Ok(wait)
+    }
+
+    /// Open rows of one chat on one event of one pull request become the oldest
+    /// of them, with the longest deadline: rows written before `create` renewed,
+    /// or moved in by a hand-over, would otherwise wake the chat once each.
+    async fn merge_twins(&self) -> Result<(), DbError> {
+        let changed = self
+            .db
+            .write(|db| {
+                let mut kept: HashMap<(String, String, i64, String), PrWait> = HashMap::new();
+                let mut changed = Vec::new();
+                for w in waits(db, "state = 'open' ORDER BY created_at, id")? {
+                    let first = match kept.entry((w.session_key.clone(), w.repo.to_lowercase(), w.pr_number, w.until.clone())) {
+                        Vacant(slot) => {
+                            slot.insert(w);
+                            continue;
+                        }
+                        Occupied(slot) => slot.into_mut(),
+                    };
+                    if w.expires_at > first.expires_at {
+                        db.execute("UPDATE pr_waits SET expires_at = ? WHERE id = ?", [&w.expires_at, &first.id])?;
+                        first.expires_at = w.expires_at;
+                        changed.push(first.id.clone());
+                    }
+                    db.execute("UPDATE pr_waits SET state = 'cancelled' WHERE id = ?", [&w.id])?;
+                    changed.push(w.id);
+                }
+                Ok(changed)
+            })
+            .await?;
+        changed.iter().for_each(|id| (self.on_changed)(id));
+        Ok(())
     }
 
     pub async fn cancel(&self, id: &str) -> Result<bool, DbError> {
@@ -291,6 +333,7 @@ impl PrWaits {
     /// wakes owed delivered.
     pub async fn sweep(&self) -> Result<Swept, DbError> {
         let mut out = Swept::default();
+        self.merge_twins().await?;
         for listed in self.db.read(|db| waits(db, "state = 'open'")).await? {
             // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
             let Some(w) = self.get(&listed.id).await?.filter(|w| w.state == "open") else { continue };

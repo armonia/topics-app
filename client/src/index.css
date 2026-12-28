@@ -199,6 +199,42 @@
   margin-block: -0.15em;
 }
 
+/* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
+ * the bars first (under 40rem of the LIST, not of the window), then time and quota, and on a phone the state goes
+ * under the name and the memory leaves too. */
+@utility consumption-grid {
+  display: grid;
+  align-items: center;
+  column-gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) 8.25rem 6.25rem 6.25rem 3.75rem 2.875rem;
+  @container consumption (width < 48rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 5.125rem 3.5rem 2.5rem; }
+  @container consumption (width < 40rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 3rem 3.5rem 2.5rem; }
+  @container consumption (width < 36rem) { grid-template-columns: minmax(0, 1fr) 6.75rem 3.5rem 3.75rem; }
+  @container consumption (width < 28rem) { grid-template-columns: minmax(0, 1fr) 3.375rem; }
+}
+@utility consumption-bar {
+  width: 2.75rem;
+  @container consumption (width < 48rem) { width: 1.75rem; }
+  @container consumption (width < 40rem) { display: none; }
+}
+/* The commands of a row take the place of its state, never of a number. On a phone the state is under the name: they
+ * stand at the end of the name instead. Absolute inside a grid: the column is their box, and no cell moves for them. */
+@utility consumption-actions {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  grid-column: 2 / 3;
+  @container consumption (width < 28rem) { grid-column: 1 / 2; left: auto; right: 0; padding-left: 0.5rem; }
+}
+/* The memory line of a card's usage leaves once the tree under it has its memory column (`TaskUsage.tsx`). */
+@utility weight-memory-line {
+  @container weight (width >= 28.125rem) { display: none; }
+}
+/* Measured, and nobody to give it to: hatched, never a plain bar. */
+@utility consumption-unknown {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
+}
+
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
 @utility meter-road {
   background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);
@@ -2589,7 +2625,17 @@ input[type="range"]::-webkit-slider-thumb {
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */
 @media (hover: none) {
-  .row-card > .row-trail { order: 1; }
+  .row-card > .row-tail { order: 1; }
+}
+
+/* A ROW WITH THE STOP HAS TWO COMMANDS OVER ITS END, more than its quiet signals are wide: the square sat on the
+ * sub-agents' count. The end keeps that room while the turn runs, not on hover: a count is a button, and it must not
+ * move under the pointer that goes to it. Two command boxes less the row's padding. */
+@media (hover: hover) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 66px; }
+}
+@media (hover: hover) and (min-width: 768px) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 50px; }
 }
 
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
@@ -2609,6 +2655,54 @@ input[type="range"]::-webkit-slider-thumb {
  * `railClear`: one command on a closed project, two on an open one), and only
  * then is trimmed. */
 .project-hub-hint { display: none; }
+
+/* THE END OF A ROW (`RowTail`): the count, then the time, at the right edge. */
+.row-tail { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 0 8px; height: 16px; line-height: 16px; }
+.row-tail > * { flex-shrink: 0; }
+
+/* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
+ * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no
+ * height, holds that width in both states: 1 or 2px with the system's font, more with a wider one. */
+.row-name-steady::after {
+  content: attr(data-lit-name); display: block; height: 0; max-width: 100%; overflow: hidden; visibility: hidden; font-weight: 600;
+}
+
+/* THE NAME WINS THE ROW. Two boxes give way to it, the quota with the hub's signals a million times faster than the
+ * tail, the tail a million times faster than the name: a pixel is taken from one only when the one before has none left.
+ * In each, content that no longer fits wraps WHOLE onto a line the fixed height hides. The zero-wide first item is what
+ * gives it a line to leave: its margin cancels the gap, and one pixel more is the slack for rounding, paid back by the
+ * padding. In the tail the count is on the first line, so when the time leaves it goes to the edge. No measure in JS. */
+.project-yield {
+  display: flex; flex: 0 1000000000000 auto; flex-flow: row-reverse wrap; align-items: center; align-content: flex-start;
+  /* The quota carries its own gap from the tail inside the box: gone, it leaves none behind. */
+  gap: 0 8px; min-width: 0; height: 16px; line-height: 16px; padding-right: 1px; margin-right: -9px; overflow: hidden;
+}
+.project-yield::before { content: ""; width: 0; height: 16px; margin-left: -1px; }
+.project-yield > * { height: 16px; }
+.project-yield-quota:empty { display: none; }
+.row-tail[data-yields] { flex-shrink: 1000000; flex-wrap: wrap; align-content: flex-start; min-width: calc(var(--tail-count, 0px) + 1px); padding-left: 1px; overflow: hidden; }
+.row-tail[data-yields]::before { content: ""; width: 0; height: 16px; margin-right: -9px; }
+.row-tail[data-yields] > * { height: 16px; }
+@media (hover: hover) {
+  /* The commands of an open row float over its last 58px (74 under 768): 42 of them (58) stay free of the chip whatever
+   * gave way. With a count the tail keeps them; without, it keeps a time's width and the quota's box the rest, so no
+   * hole opens between the two. */
+  .row-card { --rail-room: 42px; }
+  .row-tail[data-yields] { min-width: clamp(0px, var(--rail-room) - var(--row-marks, 0px), 26px); }
+  .row-tail[data-yields][data-counted] { min-width: max(var(--tail-count) + 1px, var(--rail-room) - var(--row-marks, 0px)); }
+  .project-yield:not([data-counted]) { min-width: max(0px, var(--rail-room) - var(--row-marks, 0px) - 25px); }
+  .row-card:hover:has(> .row-actions) > .project-yield { opacity: 0; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield { opacity: 1; }
+}
+@media (hover: hover) and (width < 768px) { .row-card { --rail-room: 58px; } }
+/* ON THE PHONE THE COMMANDS STAND IN ONE COLUMN. The tail after them is one width on every row, whatever it says: a count
+ * and «12 h fa». Longer, the time goes and the count stays. A project keeps two places for its commands, so its «+» is
+ * under the others' when the circle is not there. */
+@media (hover: none) and (width < 768px) {
+  .row-card > .row-tail.row-tail { flex: 0 0 61px; min-width: 61px; margin-left: -8px; flex-wrap: wrap; align-content: flex-start; padding-left: 1px; overflow: hidden; }
+  .row-card > .row-tail.row-tail::before { content: ""; width: 0; height: 16px; margin-right: -9px; }
+  .row-card > .project-actions { flex-shrink: 0; min-width: 88px; justify-content: flex-start; }
+}
 .project-hub-hint-words { white-space: nowrap; }
 @media (hover: hover) {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
@@ -2620,6 +2714,10 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* The quota and the signals are items of the row again, before the share. */
+  .row-card:hover:has(> .project-hub-hint) > .project-yield,
+  .row-card:hover:has(> .project-hub-hint) .project-yield-quota { display: contents; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield::before { content: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number
    * or the name (name > arrow > share > signals). The signals' shrink factor
@@ -2634,8 +2732,8 @@ input[type="range"]::-webkit-slider-thumb {
    * One pixel more than the gap is the slack for the signals' tiny shrink
    * factor: with room the box still loses a fraction of a pixel, and without
    * the slack that fraction alone wrapped the mark off a row that had room. */
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
@@ -5593,3 +5691,7 @@ details[open] > :not(summary) {
     background-color: transparent;
   }
 }
+
+/* The memory of a card's usage is said by its own line until the tree under it has the memory's column: the 28rem of
+ * `consumption-grid`, plus the border of its frame (`Board/TaskUsage`). */
+@container weight (width >= 28.125rem) { .weight-memory-line { display: none; } }

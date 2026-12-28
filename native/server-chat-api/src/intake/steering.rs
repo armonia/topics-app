@@ -20,11 +20,32 @@ pub struct SteerMeta {
     pub into: Option<Value>,
     /// What the message's own turn needs, if the running turn never reads it.
     pub replay: Value,
+    /// Who wrote it and to whom, worked out when it arrived; kept off `replay`,
+    /// which travels as a request body.
+    pub route: Option<Value>,
 }
 
 impl SteerMeta {
     pub fn json(&self) -> Value {
-        json!({ "key": self.key, "dispatched": self.dispatched, "dispatchedFor": self.dispatched_for, "author": self.author, "into": self.into, "replay": self.replay })
+        let mut meta = json!({ "key": self.key, "dispatched": self.dispatched, "dispatchedFor": self.dispatched_for, "author": self.author, "into": self.into, "replay": self.replay });
+        if let Some(route) = &self.route {
+            meta["route"] = route.clone();
+        }
+        meta
+    }
+
+    /// The meta an item of the steer queue carries, as [`SteerMeta::json`] wrote it.
+    pub fn from_json(meta: &Value) -> Self {
+        let some = |name: &str| meta.get(name).filter(|v| !v.is_null()).cloned();
+        SteerMeta {
+            key: meta["key"].as_str().map(str::to_string),
+            dispatched: meta["dispatched"] == true,
+            dispatched_for: meta["dispatchedFor"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            author: some("author"),
+            into: some("into"),
+            replay: meta["replay"].clone(),
+            route: some("route"),
+        }
     }
 }
 
@@ -69,6 +90,7 @@ pub(crate) struct SteerRequest {
     pub dispatched_for: Vec<String>,
     pub live_message_id: Option<Value>,
     pub sent_by_agent: bool,
+    pub route: Option<Value>,
 }
 
 /// `None` when the turn takes no messages: the caller answers the usual 409.
@@ -82,7 +104,7 @@ pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeStat
     }
     let meta = SteerMeta {
         key: m.key, dispatched: m.dispatched, dispatched_for: m.dispatched_for, author: req.author(port),
-        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false),
+        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false), route: m.route,
     };
     let id = port.offer_steer(session_key, text, meta.json())?;
     if let Some(slot) = m.slot {
@@ -98,7 +120,8 @@ pub fn steered_taken(port: &impl IntakePort, state: &IntakeState, session_key: &
     state.pending().remove(&slot);
     let content = Value::from(item.text.as_str());
     let mut marks: Vec<Value> = port
-        .user_row_marks(json!({ "dispatched": item.meta.dispatched, "commentIds": item.meta.dispatched_for, "repeats": port.repeated_row_marks(session_key, &content) }))
+        // Never the marks of an equal row before it: words steered in are new.
+        .user_row_marks(json!({ "dispatched": item.meta.dispatched, "commentIds": item.meta.dispatched_for }))
         .and_then(|m| m.as_array().cloned())
         .unwrap_or_default();
     // Read by the turn of `into`, though written after its row.
@@ -177,6 +200,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
             let request = ChatRequest {
                 body: Some(payload.clone()),
                 replay_author: Some(item.meta.author.clone()),
+                declared_sender: item.meta.route.as_ref().map(|route| json!({ "route": route })),
                 trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
                 ..ChatRequest::default()
             };
@@ -218,11 +242,13 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     }
 }
 
-/// A turn the project pause held, sent again when the project runs.
-pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str) {
+/// A turn the project pause held, sent again when the project runs. Its body lost
+/// the marks of the server's wakes when it came from outside, so the ones it still
+/// has are the server's; the credential that named its sender is not in it.
+pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) {
     for _ in 0..HELD_CHAT_TRIES {
         let body = serde_json::from_str(payload).ok();
-        match route.post(ChatRequest { body, ..ChatRequest::default() }).await {
+        match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), ..ChatRequest::default() }).await {
             // Busy: the turn in flight ends by itself. Any other 409 is an answer.
             Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => tokio::time::sleep(HELD_CHAT_RETRY).await,
             Ok(Answer::Json { status, .. }) if status != 409 && !(200..300).contains(&status) => {

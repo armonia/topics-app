@@ -46,6 +46,28 @@ export interface TranscriptDisclosure {
    * the anchor's place is read while the layout is still the old one.
    */
   toggled(anchor: Element, opts?: DisclosureOptions): void;
+  /**
+   * The live bubble is letting go of the height it kept (`useLiveFloor`): what
+   * is lost below becomes room, as during the turn. Said by the bubble and not
+   * read from a clock: in the window that sent the message it turns into a
+   * finished one only when the history is read again, seconds after the
+   * stream's end on a loaded machine.
+   */
+  turnSettling?(): void;
+  /** A bubble starts keeping its height; the list that moves the view under it calls `floor`. Returns the way out. */
+  keepsHeight?(floor: LiveFloor): () => void;
+}
+
+export interface LiveFloor {
+  /**
+   * Called before every pin. Text and a new row can arrive in one commit and
+   * fold into a group in the next, inside one frame: the pin followed a height
+   * the bubble's own observer never saw, and the status row jumped up by the
+   * difference (54-123 px). What the view follows, the bubble keeps.
+   */
+  measure(): void;
+  /** The reader scrolled: room left by a finished turn goes when it is below `viewBottom`. */
+  letGoUnseen(viewBottom: number): void;
 }
 
 export interface DisclosureOptions {

@@ -2,6 +2,12 @@
 
 Una chat dichiara `wait_for_pr(repo, number, until: merged|dequeued|checks_done, scadenza)`. Il server interroga GitHub a intervalli e, all'esito o alla scadenza, sveglia la chat UNA volta con l'esito e l'ultimo stato della coda. Una PR unita o chiusa chiude ogni attesa. Mentre aspetta, nessun turno del modello gira.
 
+Una chat ha UNA attesa aperta per pull request ed evento. Richiesta di nuovo, l'attesa aperta prende la scadenza nuova e tiene il suo id; righe doppie già presenti (scritte prima, o arrivate con un passaggio di consegne) diventano una sola, la più vecchia, con la scadenza più lunga.
+
+#### Scenario: la stessa attesa richiesta due volte
+- **WHEN** una chat con un'attesa aperta su una PR richiama `wait_for_pr` con lo stesso evento
+- **THEN** resta una sola attesa, con la scadenza nuova, e all'esito parte un solo risveglio
+
 #### Scenario: una PR passa da QUEUED a MERGED
 - **WHEN** la PR è in coda per cinque giri di controllo e poi risulta MERGED
 - **THEN** la chat riceve un solo messaggio di risveglio con l'esito, e prima non è partito nessun turno

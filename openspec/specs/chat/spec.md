@@ -1857,6 +1857,13 @@ A sub-agent spawned by a chat (a terminal session whose `parentSessionKey` is th
 - **THEN** the strip SHALL still show its row, marked ended
 - **AND** after a reload within the minute the ended row SHALL still be there, and 60 seconds after the end it SHALL be gone
 
+Below 768px a row SHALL be its name, on up to two lines, and for a sub-agent the time left (or how far over it is, or that it stands still) in the text's own colour; its last line, its context and the line of its estimate SHALL NOT be in the row. What the row drops SHALL be read in what it opens: the sub-agent's chat or terminal; under a command, its address, «Open», «Stop», what its end does and the log. From 768px up the row does not change.
+
+#### Scenario: On the phone the name has the row
+- **GIVEN** a 375px screen and a chat whose strip lists a sub-agent and a command with long names
+- **THEN** each name SHALL take up to two lines and most of the row, with no last line and no context beside it (in the work sheet an agent's last line stands under its name, CHAT-WORK-01)
+- **AND** «Stop» SHALL be under the command's row once it is opened
+
 ### Requirement: SUBSTRIP-01b — Closing an ended sub-agent's tab takes its row away
 
 Closing the terminal tab of an ended sub-agent SHALL remove its row from the chat's strip, by any close gesture (the tab's close button, the keyboard shortcut, the context menu, the sidebar, a tab inside a project), and the row SHALL NOT come back after a reload.
@@ -5072,20 +5079,26 @@ SHALL commutare la griglia sul gruppo della meta, e la query NON SHALL comparire
 
 ### Requirement: CHAT-WAIT-04 — Sul telefono la stessa coda è una porta in fondo
 
-La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «In
-attesa», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
+La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «Chat
+ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
 
 - Il numero sulla porta SHALL essere la lunghezza della coda di CHAT-WAIT-03,
   letta dallo stesso store: numero e mete non possono divergere, e una chat
   fissata dentro un progetto conta una volta.
+- Una chat con una domanda appuntata SHALL contare (dal 25/12), dopo le chat
+  ferme e una volta sola: se una riga mostra «?1» la porta non dice zero. Riga e
+  porta leggono lo stesso conto (`questionsByChat`).
 - Premerla SHALL fare lo stesso passo di ⌘J (evento `topics:next-waiting`).
 - A coda vuota la porta SHALL restare al suo posto, ABILITATA, e premerla
-  SHALL aprire la pagina In attesa (il Now dell'Inbox, evento
+  SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («In attesa, 3», «In attesa, 0»): il numero sulla porta è solo disegnato, e il
+  («Chat ferme ad aspettarti: 3», «…: 0»): il numero sulla porta è solo disegnato, e il
   titolo resta il suggerimento.
+- Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
+  campanella quante cose da guardare sono «da decidere» (card, decisioni,
+  domande). Due numeri diversi non SHALL avere lo stesso nome.
 - Il Profilo SHALL restare l'ultima porta; ogni porta SHALL restare almeno 44 px
   e la fila SHALL continuare a seguire la curva dello schermo agli estremi.
 

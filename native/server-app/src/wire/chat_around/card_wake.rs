@@ -179,7 +179,7 @@ impl Driver {
         let sender = self.sender.clone();
         self.runtime.spawn(async move {
             let body = topics_server_core::js::stringify(&batch.body);
-            let response = route::post(&app, "/api/chat", body).await.map_err(|e| eprintln!("[card-wake] {session}: {e}")).ok();
+            let response = route::post_from(&app, body, batch.sender.clone()).await.map_err(|e| eprintln!("[card-wake] {session}: {e}")).ok();
             let status = response.as_ref().map(|r| r.status().as_u16());
             let _ = sender.send(Message::Posted(session, batch, status));
             // Read to the end: dropping the body would cancel the turn.

@@ -10,19 +10,23 @@ import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks'
 import { childLoaderState, useAgentsAtWork } from '../../state/childWork';
 import { dismissSubAgent } from '../../state/endedSubAgents';
 import { RowButton } from '../../ui/primitives/Button';
-import { WorkMeter } from '../Board/WorkMeter';
+import { TimeLeft, WorkMeter } from '../Board/WorkMeter';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 
 export const LIVE_ROW = 'flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors';
+/** A row's name in the strip on the phone: two lines and all the width the row has. */
+export const LIVE_NAME_PHONE = 'min-w-0 flex-1 line-clamp-2 break-words';
 
 const STACKED_ROW = 'flex min-w-0 flex-1 items-start gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors [&>:first-child]:mt-0.5';
 
 /** One sub-agent: under the chat that launched it, and in the panel of the card it works for. A click opens it. */
-export function SubAgentRow({ row, stacked = false }: {
+export function SubAgentRow({ row, stacked = false, phone = false }: {
   row: LiveAgentRow;
   /** The name whole beside its time and what it does under them: where the row is narrow. */
   stacked?: boolean;
+  /** On a narrow screen: the time left and nothing else beside the name. */
+  phone?: boolean;
 }) {
   const tr = useT();
   const { id, name } = row;
@@ -68,14 +72,16 @@ export function SubAgentRow({ row, stacked = false }: {
         {stacked ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span data-testid="subagent-name" className={`min-w-0 flex-1 break-words ${state === 'ended' ? 'text-app-text-muted' : 'font-medium text-app-text'}`}>{name}</span>
-              {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="[&_.min-w-20]:min-w-0" />}
+              <span data-testid="live-work-name" className={`min-w-0 flex-1 break-words ${state === 'ended' ? 'text-app-text-muted' : 'font-medium text-app-text'}`}>{name}</span>
+              {state !== 'ended' && (phone
+                ? <TimeLeft work={childWork(row)} />
+                : <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="[&_.min-w-20]:min-w-0" />)}
             </span>
             {preview && <span data-testid="live-work-preview" className="truncate text-app-text-secondary">{preview}</span>}
           </span>
         ) : (
           <>
-            <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
+            <span data-testid="live-work-name" className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
             {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
             {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="ml-auto" />}
           </>
