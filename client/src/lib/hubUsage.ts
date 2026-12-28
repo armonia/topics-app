@@ -173,15 +173,18 @@ export function headAndRest(rows: ProjectShare[], keep = 4): { head: ProjectShar
 }
 
 /**
- * The decision that is yours: the project furthest past the cap you set, with
- * the cap ten points higher as the one-click raise (never past 100). The same
- * rule as the hub's brake and the project row: Claude's share at the cap or past it.
+ * The decisions that are yours: every project past the cap you set, the
+ * furthest first, with the cap ten points higher as the one-click raise (never
+ * past 100). The same rule as the hub's brake and the project row: Claude's
+ * share at the cap or past it.
  */
-export function overCap(rows: ProjectShare[]): { project: ProjectShare; raiseTo: number } | null {
-  const over = rows.filter((r) => r.over && r.budgetPct !== null).sort((a, b) => (b.claude - (b.budgetPct ?? 0)) - (a.claude - (a.budgetPct ?? 0)))[0];
-  if (!over || over.budgetPct === null) return null;
-  const raiseTo = Math.min(100, Math.max(Math.ceil(over.claude / 5) * 5, over.budgetPct + 10));
-  return raiseTo > over.budgetPct ? { project: over, raiseTo } : null;
+export function overCaps(rows: ProjectShare[]): Array<{ project: ProjectShare; cap: number; raiseTo: number }> {
+  return rows.flatMap((project) => {
+    const cap = project.budgetPct;
+    if (!project.over || cap === null) return [];
+    const raiseTo = Math.min(100, Math.max(Math.ceil(project.claude / 5) * 5, cap + 10));
+    return raiseTo > cap ? [{ project, cap, raiseTo }] : [];
+  }).sort((a, b) => (b.project.claude - b.cap) - (a.project.claude - a.cap));
 }
 
 /** Jobs of the hub's queue given to Muse since the window's start. */
@@ -202,7 +205,7 @@ export function museWeekTokens(projects: unknown): number | null {
 export interface QuotaReadingRow {
   provider: string;
   account: string;
-  week: { pct: number; t: number } | null;
+  week: { pct: number; t: number; resetsAtMs?: number } | null;
   fiveH: { pct: number; t: number } | null;
 }
 
