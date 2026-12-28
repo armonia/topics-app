@@ -13,11 +13,12 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["addon"]
 # The Node addon. Off for a Rust caller, which has no Node to link against.
-addon = ["dep:napi", "dep:napi-derive"]
+addon = ["dep:napi", "dep:napi-derive", "dep:topics-disk"]
 
 [dependencies]
 napi = { version = "3.14.2", default-features = false, features = ["napi8"], optional = true }
 napi-derive = { version = "3.6.9", optional = true }
+topics-disk = { path = "disk", optional = true }
 gix = { version = "0.89.0", default-features = false, features = ["blob-diff", "revision", "sha1", "sha256", "status"] }
 ignore = "0.4.24"
 time = { version = "0.3.44", features = ["formatting", "parsing"] }

@@ -2,11 +2,8 @@
  * The sockets the Rust front holds, between the admission and the front's `open`:
  * the client already has its 101 there, and a revocation may land.
  *
-<<<<<<< origin/topics/rust-port
  * @covers RUSTSRV-02
-=======
  * @covers ORG-05
->>>>>>> refs/tmp/rv/84865fc7
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";

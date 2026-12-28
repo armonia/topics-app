@@ -14,6 +14,7 @@ mod split_sql;
 mod steps;
 
 pub mod activity_log;
+pub mod auto_model;
 pub mod compaction_markers;
 pub mod message_tree;
 pub mod notification_log;

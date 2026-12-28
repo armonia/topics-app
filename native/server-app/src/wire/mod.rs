@@ -16,6 +16,7 @@ mod capacity;
 mod chat;
 mod chat_api;
 mod chat_around;
+pub(crate) mod chat_wakes;
 mod claude_code;
 mod context;
 mod db;
@@ -32,6 +33,7 @@ mod native_agent;
 mod nodes;
 mod people;
 mod prefs;
+mod project_reads;
 mod projects;
 mod prompt;
 mod providers;
@@ -57,6 +59,7 @@ mod voice_call;
 mod worktrees;
 
 pub fn install(app: &Arc<App>) {
+    project_reads::install(app);
     agents::install(app);
     agents_around::install(app);
     attention::install(app);
@@ -67,6 +70,7 @@ pub fn install(app: &Arc<App>) {
     chat_api::install(app);
     turn_ceiling::install(app);
     chat_around::install(app);
+    chat_wakes::install(app);
     claude_code::install(app);
     context::install(app);
     db::install(app);
