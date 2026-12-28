@@ -1,10 +1,13 @@
-import { topicIdOfSubject } from '../../../shared/attention';
-import { notificationTargetUrl } from '../../../shared/notification-target';
+import { TERMINAL_SUBJECT_PREFIX, topicIdOfSubject } from '../../../shared/attention';
+import { notificationTargetUrl } from '../../../shared/notification-log';
 import { openDeepLinkInApp } from './deepLinkEntry';
+import { openAutomation } from '../state/automationTarget';
 import type { InboxItem } from './inboxModel';
 
 export function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
   if (item.url) { openDeepLinkInApp(item.url); return; }
+  // A scheduled job has no page of its own: it opens in Automations, on its row.
+  if (item.kind === 'job') openAutomation(`job:${item.id}`);
   if (item.kind === 'terminal') {
     window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: item.id, name: item.title } }));
   }
