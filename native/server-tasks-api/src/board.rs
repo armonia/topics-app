@@ -954,8 +954,7 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
-/// Is the approval of this card a person's (`approvalIsPersons`)? Then every
-/// door that approves or merges it is theirs alone.
+/// A person's approval (`approvalIsPersons`) is theirs alone at every door that approves or merges.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
     let marked = matches!(str_of(&card, "autoMergeIntent"), Some("no" | "ai_ask"));
