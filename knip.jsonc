@@ -419,6 +419,8 @@
         "scripts/git-hooks/*.test.ts",   // idem: `bun test ./scripts` walks the folder, the hook scripts have no other caller
         "scripts/mail-adapters/*.test.ts", // idem: `bun test ./scripts` walks the folder
         "scripts/rust-port/*.test.ts",   // idem: `bun test ./scripts` walks the folder
+        "scripts/check/*.test.ts",       // idem: `bun test ./scripts` walks the folder
+        "scripts/scrub-history.ts",      // run by hand: bun run check history-clean
         // `bun scripts/backfill-project-parents.ts [--db <path>] [--apply]` - the
         // manual door of the project-family backfill the server also runs at boot.
         // Dry run unless `--apply`; run by hand, imported by nobody.

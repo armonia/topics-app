@@ -41,7 +41,7 @@ const RELATIVE_IMPORT = /["'](\.{1,2}\/[^"'\s]*)["']/g;
 const BUN_TEST = /\.test\.(tsx?|[cm]?js)$/;
 /** A test, or anything under a test tree: it exercises a program, it does not use it. */
 const TEST_FILE = /(\.(test|spec|mutants)\.|-test\.)[a-z]+$/;
-/** Programs that exist to serve a test: a test naming them IS their use. */
+/** Test support: here the test that names the program is its user. */
 const TEST_SUPPORT = /\.fixture\.|[.-]test-lib\.|(^|\/)testdata\//;
 /** Text that talks about a script without starting it. */
 const PROSE = /\.(md|mdx|snap|lock|json)$|^(docs|openspec)\//i;
@@ -73,7 +73,7 @@ export function unnamedPrograms(files: string[], read: (p: string) => string): s
   // no extension, by plain search.
   const texts = new Map<string, string>();
   const spelledIn = new Map<string, Set<string>>();
-  const extensionless = programs.map((p) => basename(p)).filter((b) => !b.includes("."));
+  const bareNames = programs.map((p) => basename(p)).filter((b) => !b.includes("."));
   const note = (word: string, file: string) => {
     let at = spelledIn.get(word);
     if (!at) spelledIn.set(word, (at = new Set()));
@@ -84,7 +84,7 @@ export function unnamedPrograms(files: string[], read: (p: string) => string): s
     texts.set(file, text);
     for (const word of text.match(FILE_NAME) ?? []) note(word, file);
     for (const [, specifier] of text.matchAll(RELATIVE_IMPORT)) note(basename(specifier!).replace(/\.js$/, ""), file);
-    for (const word of extensionless) if (text.includes(word)) note(word, file);
+    for (const word of bareNames) if (text.includes(word)) note(word, file);
   }
   return programs.filter((program) => {
     if (STARTED_BY_PATTERN.some((p) => p.files.test(program))) return false;
