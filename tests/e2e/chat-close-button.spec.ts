@@ -25,6 +25,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
 import { videoIfAllowed } from "./helpers/recording";
 import type { CloseState } from "../../shared/close-state";
+import IT from "../../client/src/lib/i18n-it";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -171,13 +172,19 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 
-  test("una chat ferma che non dice niente e non aspetta niente non ha una riga", async ({ page, request }) => {
-    await seeded(page, request, "Fatto, tutto verde.");
+  test("una chat ferma che non dice niente e non aspetta niente non ha una riga, e si archivia dal suo menu", async ({ page, request }) => {
+    const chat = await seeded(page, request, "Fatto, tutto verde.");
     // The server has a verdict for it, `undeclared`: that is no news, so nothing is drawn (28/12).
     await expect.poll(async () => Object.values(await closeStates(request)).some((v) => v.phase === "undeclared")).toBe(true);
     await expect(noRow(page)).toHaveCount(1);
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
     await expect(waitingRow(page)).toHaveCount(0);
+    // Archiving it is the person's call, and its place is the chat's own menu, which asks first.
+    expect(await isArchived(request, chat.id)).toBe(false);
+    await sidebarRow(page, chat).click({ button: "right" });
+    await page.getByRole("menuitem", { name: IT["ctx.archive.confirm"], exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: IT["ctx.archive.confirm"] }).click();
+    await expect.poll(() => isArchived(request, chat.id)).toBe(true);
   });
 
   test("la card aperta dalla chat è nominata finché è aperta, poi la riga se ne va", async ({ page, request }) => {
@@ -301,7 +308,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   test.describe("sotto un dito", () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
 
-    test("i tasti sono almeno 44x44 e la riga è alta uguale in ogni stato", async ({ page, request }) => {
+    test("i tasti sono almeno 44x44 e il campo non si sposta da uno stato all'altro", async ({ page, request }) => {
       const said = await seedChat(request, "Fatto. Puoi chiuderla.");
       const silent = await seedChat(request, "Fatto, tutto verde.");
       const follower = await seedChat(request, "Seguo io la card.");
@@ -319,7 +326,8 @@ test.describe("Archivia la chat dal messaggio finale", () => {
         const row = standing ? page.locator(`[data-testid="chat-work-row"][data-standing="${standing}"]`).filter({ visible: true }) : noRow(page);
         await expect(row).toBeInViewport({ timeout: 15_000 });
         expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
-        heights.push((await row.boundingBox())!.height);
+        if (standing) expect((await row.boundingBox())!.height, "the row under a finger").toBe(44);
+        heights.push(Math.round((await page.getByTestId("composer-card").filter({ visible: true }).boundingBox())!.y));
         if (!standing) { await page.getByTestId("sidebar-reopen").filter({ visible: true }).tap(); continue; }
         const key = row.getByTestId(/^chat-standing-(archive|handoff)$/);
         // Nothing lies over it: a trial tap does everything but press.
@@ -334,7 +342,8 @@ test.describe("Archivia la chat dal messaggio finale", () => {
         await page.screenshot({ path: test.info().outputPath(`touch-${standing}.png`) });
         await page.getByTestId("sidebar-reopen").filter({ visible: true }).tap();
       }
-      expect(new Set(heights).size, `row heights ${heights.join(", ")}`).toBe(1);
+      // What must not jump from one state to the next is the field under the row.
+      expect(new Set(heights).size, `field tops ${heights.join(", ")}`).toBe(1);
     });
   });
 });
