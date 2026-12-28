@@ -3,9 +3,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use topics_server_capacity::api::{pressure_off, available_mem_gb, HeavyPressure};
+use topics_server_capacity::api::{pressure_off, shared_available_mem_gb, HeavyPressure};
 use topics_server_capacity::ports::{CapacityMachine, CardMemWeight, CheckRun, FleetReading, HeavySlotMachine, PortError, ProjectLoad};
-use topics_server_core::js;
+use topics_server_core::{js, Recent};
 use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::machine::host::load_average;
 use topics_server_metering::machine::fleet::{Fleet, FleetLoadReading};
@@ -26,6 +26,12 @@ pub(crate) struct Host {
 impl Host {
     pub fn new(app: Arc<App>) -> Self {
         Self { app }
+    }
+
+    /// The synchronous probe, one for every caller of the same moment.
+    pub fn available_mem_gb(&self) -> Option<f64> {
+        static LAST: Recent<f64> = Recent::new();
+        shared_available_mem_gb(&LAST, self)
     }
 
     fn measured_fleet(&self) -> Result<Arc<Fleet>, PortError> {
@@ -153,7 +159,7 @@ impl HeavySlotMachine for Host {
         let load = load_average().filter(|load| *load > 0.0).map(|load| load / cpu::machine_cores().max(1) as f64);
         // `memory_bytes` has no free figure on macOS (0): that is unmeasured.
         let free = || host::memory_bytes().map(|(_, free)| free / 1e9).filter(|free| *free > 0.0);
-        HeavyPressure { available_mem_gb: available_mem_gb(self).or_else(free), cpu_pct: cpu::machine_cpu_pct(None), load_per_core: load }
+        HeavyPressure { available_mem_gb: self.available_mem_gb().or_else(free), cpu_pct: cpu::machine_cpu_pct(None), load_per_core: load }
     }
 
     fn alive(&self, pid: i64) -> bool {

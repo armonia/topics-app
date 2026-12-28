@@ -8,14 +8,14 @@ const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
 
 /** One per language: building it costs more than using it. */
 const formats = new Map<string, Intl.RelativeTimeFormat>();
-function formatOf(locale: string): Intl.RelativeTimeFormat {
-  let format = formats.get(locale);
-  if (!format) formats.set(locale, format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }));
+function formatOf(locale: string, style: 'long' | 'short'): Intl.RelativeTimeFormat {
+  let format = formats.get(locale + style);
+  if (!format) formats.set(locale + style, format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style }));
   return format;
 }
 
-export function timeAgo(at: number, now: number = Date.now(), locale: string = resolveLocale(loadSettings().language)): string {
-  const format = formatOf(locale);
+export function timeAgo(at: number, now: number = Date.now(), locale: string = resolveLocale(loadSettings().language), style: 'long' | 'short' = 'long'): string {
+  const format = formatOf(locale, style);
   const past = Math.max(0, now - at);
   // A calendar day, not 24 hours: seen last night is «yesterday» this morning.
   if (past >= STEPS[1][1] && past < STEPS[2][1] && new Date(at).getDate() !== new Date(now).getDate()) return format.format(-1, 'day');
