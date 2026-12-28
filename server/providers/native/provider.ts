@@ -28,7 +28,7 @@ import { pingPromptCache, runAgentTurn, toProviderUsage, type AgentMessage, type
 import { recordTurnUsage } from "../native-usage-registry";
 import { CODING_TOOLS, WORKSPACE_FREE_TOOLS } from "./tools";
 import { pruneDanglingToolUses } from "./history-repair";
-import { rehydrateHistory } from "./history-rehydrate";
+import { personWordsFor, rehydrateHistory } from "./history-rehydrate";
 import { DEFAULT_CHARS_PER_TOKEN, compact } from "./compaction";
 import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
@@ -982,6 +982,8 @@ export class NativeProvider implements AIProvider {
       // This runtime never passed one, so the loop's own default applied to
       // every session whatever the user had set.
       const turnMaxTokens = clampMaxTokens(resolveClaudeMaxTokens());
+      // Read now: the route wrote this turn's row, with who sent it, before calling.
+      const personWords = personWordsFor(sessionKey);
       const turnOpts: AgentTurnOptions = {
         model: turnModel,
         effort: turnEffort,
@@ -1003,6 +1005,7 @@ export class NativeProvider implements AIProvider {
         // one measured, instead of from the assumed 4 chars per token.
         calibration: session.calibration,
         ...(turnCompactAtTokens != null ? { compactAtTokens: turnCompactAtTokens } : {}),
+        ...(personWords ? { personWords } : {}),
         // Only where spawn_agent exists: a nudge toward a tool the chat lacks is noise.
         ...(workspace && topics && !globalOrchestrator && !subagentPolicy?.noDelegation
           ? { delegation: (session.delegation ??= createDelegationTracker()) }
@@ -1059,7 +1062,7 @@ export class NativeProvider implements AIProvider {
           try { handler.onCallUsage?.({ ...toProviderUsage(u), model: turnModel }); }
           catch { /* the measurement never stops the work */ }
         },
-        takeSteer: () => steer.take(),
+        takeSteer: () => steer.take((text) => turnOpts.personWords?.push({ at: new Date().toISOString(), text: text.trim() })),
       };
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
@@ -1075,6 +1078,7 @@ export class NativeProvider implements AIProvider {
           history: session.history,
           calibration: session.calibration,
           ...(turnCompactAtTokens != null ? { compactAtTokens: turnCompactAtTokens } : {}),
+          ...(personWords ? { personWords } : {}),
           ...(turnOpts.delegation ? { delegation: turnOpts.delegation.state() } : {}),
           tools: globalOrchestrator
             ? topicsToolSpecs("global-orchestrator")

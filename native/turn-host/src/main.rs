@@ -57,6 +57,7 @@ mod thinking;
 mod tools;
 mod turn;
 mod usage;
+mod user_words;
 mod web;
 mod worktree_add;
 mod write_roots;
