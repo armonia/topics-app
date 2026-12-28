@@ -182,6 +182,12 @@ impl ports::BoundedRun for SharedPorts {
     }
 }
 
+/// `archiveTopic`: the chat leaves the way every retired one does (the singleton
+/// keeps its chat, the open tabs forget it, the windows are told).
+pub(crate) fn archive_topic(app: &Arc<App>, db: &Connection, topic_id: &str, reason: &str) -> Result<(), String> {
+    ReconcileDeps::archive_topic(&Registries { app, db }, topic_id, reason)
+}
+
 /// The registries of a retirement at boot, over the connection of the one handle.
 struct Registries<'a> {
     app: &'a Arc<App>,
