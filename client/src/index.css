@@ -2614,7 +2614,7 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
   .row-card { --row-letter: 8.2px; }
-  .row-card [data-row-name] { font-size: 15.5px; line-height: 20px; }
+  .row-card [data-row-name], [data-pinned-tile] [data-testid="pinned-tile-name"] { font-size: 15.5px; line-height: 20px; }
   .row-second, .row-second > * { font-size: 13px; }
 }
 
