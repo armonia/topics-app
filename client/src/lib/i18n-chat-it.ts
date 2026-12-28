@@ -62,8 +62,9 @@ const CHAT_IT: Dict = {
   'chat.call.endButton': 'Chiudi la chiamata',
 
   'chat.tts.stop': 'Smetti di parlare',
-  'chat.tts.autoOn': 'Voce automatica',
   'chat.tts.auto': 'Voce automatica',
+  'chat.tts.on': 'accesa',
+  'chat.tts.off': 'spenta',
 
   'chat.recording.label': 'Registrazione',
   'chat.recording.stop': 'Ferma',

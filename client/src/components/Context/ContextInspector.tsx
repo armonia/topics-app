@@ -235,7 +235,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       <CostProbePanel probe={costProbe} />
 
       {/* Warnings */}
-      <ContextWarnings warnings={warnings} />
+      <ContextWarnings warnings={warnings} analysis={{ sources, totalTokens, budgetLimit, budgetPercent }} />
 
       {/* Sources list */}
       <div className="flex-1 overflow-y-auto">

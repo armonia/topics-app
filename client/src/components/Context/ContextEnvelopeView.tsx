@@ -79,6 +79,7 @@ export function ContextEnvelopeView({ topicId, providerName, onMessage }: Props)
 // ────────────────────────────────────────────────────────────────────────
 
 function ProviderBadge({ envelope }: { envelope: ContextEnvelope }) {
+  const tr = useT();
   const strategyColors: Record<string, string> = {
     'history-aware': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
     'inline-system': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
@@ -89,7 +90,7 @@ function ProviderBadge({ envelope }: { envelope: ContextEnvelope }) {
     <span className="flex items-center gap-1.5 text-compact leading-4">
       <span className="font-mono text-gray-500 dark:text-gray-400">{envelope.providerName}</span>
       <span className={`px-1.5 py-0.5 rounded text-mini font-medium ${cls}`}>
-        {envelope.providerStrategy}
+        {tr(`context.envelope.strategy.${envelope.providerStrategy}`)}
       </span>
     </span>
   );

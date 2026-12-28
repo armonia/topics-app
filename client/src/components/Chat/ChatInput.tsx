@@ -281,7 +281,7 @@ function AddMenu({
           }`}
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
+          {isSpeaking ? tr('chat.tts.stop') : <span>{tr('chat.tts.auto')} <span data-testid="chat-auto-voice-state" className="text-app-text-muted">{tr(autoTTS ? 'chat.tts.on' : 'chat.tts.off')}</span></span>}
           <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (

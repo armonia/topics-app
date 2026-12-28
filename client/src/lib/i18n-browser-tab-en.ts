@@ -58,7 +58,7 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.sheet.address': 'Address',
   'browser.tab.sheet.recent': 'In this tab',
   'browser.tab.engine.playwright': 'Engine: Playwright',
-  'browser.tab.engine.chromium': 'Chromium · {n}',
+  'browser.tab.engine.chromium': 'Chromium · {n} extensions',
   'browser.tab.render.dom': 'Render: DOM',
   'browser.tab.render.video': 'Render: video',
   'browser.tab.layout.own': 'Size: this screen',

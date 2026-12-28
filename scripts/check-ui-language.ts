@@ -105,6 +105,7 @@ import { ALLOW, I18N_CATALOGUES, italianWords, scanFile, type Hit } from "./ui-l
 import {
   checkEnglish, copiedEntries, ENGLISH_EXCEPTIONS_FILE, readCatalogues, readEnglishExceptions, scanEnglishIn,
 } from "./ui-english-scan";
+import { ASSEMBLERS, CONTEXT_VIEW, unnamedContextTexts } from "./ui-context-names-scan";
 
 const ROOT = resolve(import.meta.dir, "..");
 const BASELINE_PATH = resolve(ROOT, "scripts/ui-language-baseline.json");
@@ -249,6 +250,16 @@ function checkNoEnglish(files: string[], whole: boolean): void {
   process.exit(1);
 }
 
+/** The blocks the servers name in English: each needs a sentence of the app (`ui-context-names-scan.ts`). */
+function checkContextNames(): void {
+  const read = (file: string): string => readFileSync(resolve(ROOT, file), "utf-8");
+  const unnamed = unnamedContextTexts(ASSEMBLERS.map((file) => ({ file, source: read(file) })), read(CONTEXT_VIEW));
+  if (unnamed.length === 0) return;
+  for (const u of unnamed) console.error(`  ${u.file}  ${u.what}`);
+  console.error(`[check-ui-language] FAIL - ${unnamed.length} context text(s) the app would show in the server's English: name them in ${CONTEXT_VIEW}.`);
+  process.exit(1);
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -277,6 +288,7 @@ function main(): void {
   }
 
   if (!update) checkNoEnglish(files, explicit.length === 0);
+  if (!update && explicit.length === 0) checkContextNames();
 
   const hits: Hit[] = [];
   for (const file of files) hits.push(...scanFile(file));

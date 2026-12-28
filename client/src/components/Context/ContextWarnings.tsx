@@ -2,15 +2,20 @@ import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { ContextWarning } from '../../lib/api';
 import '../../lib/i18n-surface-words';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { warningText } from './contextSourceView';
+import type { ContextSource } from '../../lib/api';
 
 interface ContextWarningsProps {
   warnings: ContextWarning[];
+  /** The numbers of the same answer: the sentences are rebuilt from them. */
+  analysis: { sources: ContextSource[]; totalTokens: number; budgetLimit: number; budgetPercent: number };
 }
 
-export function ContextWarnings({ warnings }: ContextWarningsProps) {
+export function ContextWarnings({ warnings, analysis }: ContextWarningsProps) {
   const tr = useT();
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
 
   if (warnings.length === 0) return null;
@@ -34,7 +39,7 @@ export function ContextWarnings({ warnings }: ContextWarningsProps) {
               <span className="text-amber-500 mt-0.5">
                 {w.type === 'budget' ? '!' : w.type === 'large-source' ? '~' : '?'}
               </span>
-              <span>{w.detail}</span>
+              <span>{warningText(w, analysis, tr, locale)}</span>
             </div>
           ))}
         </div>

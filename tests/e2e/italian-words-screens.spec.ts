@@ -100,20 +100,39 @@ test("the edit card, the slash menu and the drop area", async ({ page }) => {
   await shootBoth(page, "drop", overlay, dragOver);
 });
 
-test("the context inspector, with a warning and the envelope open", async ({ page }) => {
+test("the context inspector, with its warnings and the envelope open", async ({ page }) => {
   test.setTimeout(240_000);
   await page.route(/\/api\/context\/analyze/, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    await route.fulfill({ response, json: { ...json, warnings: [{ type: "stale", message: "Una fonte non si aggiorna da 30 giorni." }] } });
+    const block = json.sources.find((s: { id: string }) => s.id === "synthetic:reply-shape");
+    // Heavy enough to be one the server would warn about.
+    block.tokens = 12_000;
+    // The two warnings in the server's own English, as `assemble` writes them: the screen says them itself.
+    const warnings = [
+      { type: "budget", detail: "Context usage is at 85% of budget (170000 / 200000 tokens)" },
+      { type: "large-source", detail: `"${block.label}" is very large (${block.tokens} tokens)` },
+    ];
+    await route.fulfill({ response, json: { ...json, totalTokens: 170_000, budgetLimit: 200_000, budgetPercent: 85, warnings } });
   });
   const open = async () => {
     await openChat(page);
     await page.getByTestId("chat-input-context-ring").first().click();
     await expect(page.getByTestId("context-inspector")).toBeVisible({ timeout: 15_000 });
   };
+  const openWarnings = async () => {
+    if (!(await page.getByTestId("context-inspector").isVisible())) await open();
+    const list = page.getByTestId("context-warnings");
+    if (!(await list.getByText("Forma della risposta").isVisible())) await list.getByRole("button").click();
+    await expect(list.getByText("Contesto: 85% del budget")).toBeVisible();
+    await expect(list).not.toContainText("very large");
+  };
   await open();
-  await shootBoth(page, "warnings", page.getByTestId("context-warnings"), open);
+  await openWarnings();
+  await shootBoth(page, "warnings", page.getByTestId("context-warnings"), openWarnings);
+  // The whole window, with the names of the blocks: none of them in the server's words.
+  const inspector = page.getByTestId("context-inspector");
+  await expect(inspector).not.toContainText(/Reply shape|Open questions|Output language|Topic switching/);
 
   const tab = page.getByRole("button", { name: /^Cronologia \(/ });
   const openEnvelope = async () => {

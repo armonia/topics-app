@@ -1441,7 +1441,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             onClick={handleCopyRelativePath}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <Copy size={14} className="text-app-text-tertiary" /> {tr('files.menu.copyRelativePath')}
+            <Copy size={14} className="text-app-text-tertiary" />
+            <span>{tr('files.menu.copyRelativePath')} {tr('files.menu.relativeTail')}</span>
           </button>
           {/* Only where the Finder that opens is in front of whoever clicked
               (FILE-03, `lib/revealInFinder.ts`). */}

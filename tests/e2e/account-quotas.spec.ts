@@ -286,7 +286,7 @@ test.describe("accounts and quotas", () => {
     await expect(decide.getByTestId("accounts-decide-title")).toHaveText("lavoro@example.com è al 92% della settimana");
     await expect(decide).toContainText("Dal 90% la board non avvia card nuove; si azzera");
     await expect(decide.getByTestId("accounts-decide-switch")).toHaveText("Passa a riserva@example.com");
-    await expect(decide.getByTestId("accounts-decide-hold")).toHaveText("Ferma 2 h");
+    await expect(decide.getByTestId("accounts-decide-hold")).toHaveText("Ferma il background per 2 h");
     const [decideBox, gridBox] = await Promise.all([decide.boundingBox(), pane.getByTestId("accounts-grid").boundingBox()]);
     expect(decideBox!.y).toBeLessThan(gridBox!.y);
     await expect(pane.getByTestId("account-card").first()).toHaveAttribute("data-account", "prof-a");

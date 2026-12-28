@@ -1387,7 +1387,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         onClick={() => setShowArchived((v) => !v)}
         className={`${toolbarGlyphClass(named)} ${showArchived ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
         title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
-      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
+        aria-label={named ? tr('board.archive.show') : undefined}
+      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.label')}</button>
     )}
     {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
     {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
@@ -1402,7 +1403,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       aria-haspopup="menu"
       className={`${toolbarGlyphClass(named)} ${showSettings ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       title={tr('board.toolbar.dispatchSettings')}
-    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchSettings')}</button>
+      aria-label={named ? tr('board.toolbar.dispatchSettings') : undefined}
+    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchLabel')}</button>
   </>;
   return (
     // `reveal-in`: la board non compare di scatto al posto dell'anello. Il
