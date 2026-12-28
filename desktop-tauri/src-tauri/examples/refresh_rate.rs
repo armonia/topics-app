@@ -3,8 +3,7 @@
 //! displays the setting is offered.
 //! `cargo run --example refresh_rate`, on a Mac with a display above 60 Hz that is
 //! awake. The window never takes focus and sits behind every other window.
-//! Exit 0 = 60 held at 60 and Maximum went above 90; 1 = it did not; 2 = nothing
-//! to check (no such display, or Reduce Motion is on).
+//! Exit 0 = 60 held at 60 and Maximum went above 90; 1 = it did not; 2 = no such display.
 #[cfg(target_os = "macos")]
 #[allow(dead_code, unused_imports)]
 mod mac {
@@ -90,10 +89,6 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            if refresh_rate::reduce_motion() {
-                println!("Reduce Motion is on: the app stays at 60 by design");
-                std::process::exit(2);
-            }
             if screen(true).is_none() {
                 println!("no display above 60 Hz: nothing to check here");
                 std::process::exit(2);

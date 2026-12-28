@@ -6,6 +6,10 @@
 //! distribution only: the Mac App Store refuses private API. Every call sits
 //! behind `respondsToSelector:`, and a WebKit without it stays at 60.
 //!
+//! The preference is a ceiling, not a loop: a still page asks for no frames at
+//! any rate, so the faster rate is only paid while something moves. It is off
+//! until someone turns it on, and never on under "Reduce motion".
+//!
 //! GOTCHA: a live page does not notice the new value. WebKit works out the
 //! cadence again when the page becomes visible, so a change needs the view
 //! hidden for a frame. Measured on macOS 27.3: hiding and showing in the same
@@ -14,6 +18,9 @@
 //! GOTCHA: that always works going up. Going back to 60 it does not once an
 //! animation has run at the full rate: the page keeps it, whatever is done to
 //! the animations or the view, until it is loaded again.
+
+// Only the macOS shell acts on the setting; elsewhere just the tests reach it.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -24,7 +31,7 @@ const SETTINGS_FILE: &str = "refresh-rate.json";
 pub(crate) enum Mode {
     /// Full rate on the power adapter, 60 on battery or in Low Power Mode.
     Auto,
-    /// The default: drawing faster is something a person turns on.
+    /// The default: the app draws as it did before this setting existed.
     Sixty,
     Max,
 }
@@ -39,8 +46,7 @@ fn mode() -> Mode {
     }
 }
 
-/// Should WebKit hold the page near 60? Always under Reduce Motion, whatever was
-/// chosen.
+/// Should WebKit hold the page near 60?
 pub(crate) fn holds_sixty(mode: Mode, on_battery: bool, low_power: bool, reduce_motion: bool) -> bool {
     if reduce_motion {
         return true;
@@ -66,14 +72,12 @@ fn settings_path() -> Option<std::path::PathBuf> {
 }
 
 /// Reads the setting. Runs before the first window is registered.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn load_settings() {
     let saved = settings_path().and_then(|p| std::fs::read_to_string(p).ok());
     MODE.store(saved.as_deref().map_or(Mode::Sixty, parse) as u8, Ordering::Relaxed);
 }
 
 /// Is the setting worth showing? At 60 Hz or below it would do nothing.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn offered(supported: bool, display_hz: isize) -> bool {
     supported && display_hz > 60
 }
@@ -108,7 +112,7 @@ pub(crate) fn refresh_rate_set(app: tauri::AppHandle, mode: Mode) -> Result<(), 
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use native::{apply, reduce_motion, watch_power};
+pub(crate) use native::{apply, watch_power};
 
 #[cfg(target_os = "macos")]
 mod native {
@@ -218,8 +222,7 @@ mod native {
         }
     }
 
-    /// The system's Reduce Motion switch.
-    pub(crate) fn reduce_motion() -> bool {
+    fn reduce_motion() -> bool {
         unsafe {
             let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
             msg_send![workspace, accessibilityDisplayShouldReduceMotion]
@@ -282,8 +285,8 @@ mod native {
         apply_everywhere(unsafe { &*context.cast::<tauri::AppHandle>() });
     }
 
-    /// Follows the power adapter, Low Power Mode and Reduce Motion for as long as
-    /// the app runs. Call once, from the main thread.
+    /// Follows the power adapter, Low Power Mode and Reduce Motion for as long as the app runs.
+    /// Call once, from the main thread.
     pub(crate) fn watch_power(app: &tauri::AppHandle) {
         unsafe {
             let context = Box::into_raw(Box::new(app.clone())).cast::<c_void>();
@@ -298,7 +301,7 @@ mod native {
             let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
             let name = objc2_foundation::NSString::from_str("NSProcessInfoPowerStateDidChangeNotification");
             let _: id = msg_send![center, addObserverForName: &*name, object: nil, queue: nil, usingBlock: &*changed];
-            // Reduce Motion is announced on the workspace's own center.
+            // Accessibility changes are posted on the workspace's own center.
             let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
             let center: id = msg_send![workspace, notificationCenter];
             let name = objc2_foundation::NSString::from_str("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
@@ -332,7 +335,6 @@ mod tests {
             assert!(holds_sixty(mode, false, false, true));
         }
     }
-
     #[test]
     fn a_display_that_stops_at_sixty_is_offered_nothing() {
         assert!(offered(true, 120));
@@ -342,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_damaged_setting_stays_at_sixty() {
+    fn no_setting_or_a_damaged_one_is_sixty() {
         assert_eq!(parse(r#"{"mode":"max"}"#), Mode::Max);
         assert_eq!(parse(r#"{"mode":"sixty"}"#), Mode::Sixty);
         for text in ["", "{}", "[]", r#"{"mode":"warp"}"#, r#"{"mode":3}"#] {

@@ -1,12 +1,12 @@
 ### Requirement: REFRESH-01 — Su uno schermo oltre i 60 Hz l'app disegna alla frequenza dello schermo
 Il guscio macOS SHALL spegnere la preferenza di WebKit che tiene la pagina vicino
 a 60 fotogrammi al secondo, per la finestra principale e per quelle staccate,
-secondo l'impostazione «Fluidità»: 60 (è il default: chi non sceglie resta a 60,
-anche con un file di impostazione assente o illeggibile), Automatica (il massimo
-con l'alimentatore, 60 a batteria o in risparmio energia), Massima. Con «riduci
-movimento» di sistema l'app SHALL restare a 60 qualunque sia la scelta.
-L'impostazione SHALL NOT aggiungere cicli di disegno: alza solo il tetto a ciò che
-si muove. Un passaggio alla
+secondo l'impostazione «Fluidità»: 60 (è il default, e vale anche con un file di
+impostazione assente o rovinato), Automatica (il massimo con l'alimentatore, 60 a
+batteria o in risparmio energia), Massima. Con «Riduci movimento» attivo nel
+sistema il guscio SHALL chiedere 60 qualunque sia la scelta. A schermo fermo
+l'app SHALL NOT tenere attivo alcun ciclo di disegno: la frequenza alta si paga
+solo mentre qualcosa si muove. Un passaggio alla
 frequenza massima SHALL valere subito, senza ricaricare. Un ritorno a 60 SHALL
 valere al più tardi dal caricamento successivo della pagina: WebKit tiene la
 frequenza alta nella pagina in cui un'animazione ha già girato a quella
@@ -17,14 +17,17 @@ niente: finestra su uno schermo che si ferma a 60 Hz, WebKit senza i selettori,
 browser normale.
 
 #### Scenario: nessuno ha scelto
-- **GIVEN** nessuna impostazione salvata, su uno schermo a 120 Hz
-- **WHEN** si apre l'app
-- **THEN** l'app resta a 60
+- **GIVEN** un'installazione senza l'impostazione salvata
+- **THEN** l'app disegna a 60 come prima
 
 #### Scenario: riduci movimento
 - **GIVEN** Fluidità su Massima
-- **WHEN** si accende «riduci movimento» e la pagina si ricarica
-- **THEN** l'app disegna a 60
+- **WHEN** nel sistema si attiva «Riduci movimento»
+- **THEN** il guscio torna a chiedere 60 e nessuna animazione di uscita parte
+
+#### Scenario: app ferma
+- **GIVEN** l'app aperta, senza turni in corso né pannelli che misurano
+- **THEN** non c'è un ciclo di requestAnimationFrame né un'animazione in corso
 
 #### Scenario: si collega l'alimentatore
 - **GIVEN** Fluidità su Automatica e l'app a 60 su uno schermo a 120 Hz

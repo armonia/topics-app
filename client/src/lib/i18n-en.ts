@@ -2896,7 +2896,7 @@ const EN = {
   'perf.inventory.outsideTotal': '(outside the total)',
   'perf.sampling': 'sampling…',
   'perf.refreshRate': 'Smoothness',
-  'perf.refreshRate.hint': "Automatic: maximum on the power adapter, 60 on battery.",
+  'perf.refreshRate.hint': "Automatic: maximum on the power adapter, 60 on battery. With Reduce Motion it stays 60.",
   'perf.refreshRate.auto': 'Automatic',
   'perf.refreshRate.sixty': '60',
   'perf.refreshRate.max': 'Maximum',
