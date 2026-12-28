@@ -123,7 +123,10 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
         // What is not there refuses: no project `p` is registered.
         let missing = host.create_worktree("p", Value::Null).expect("a future").await;
         assert!(missing.is_err());
-        assert!(host.archive_topic("t1").is_err());
+        // The chat of a released card leaves the sidebar.
+        assert_eq!(host.topic_exists("t1"), Some(true));
+        host.archive_topic("t1").unwrap();
+        assert_eq!(host.topic_exists("t1"), Some(false));
     });
 }
 
