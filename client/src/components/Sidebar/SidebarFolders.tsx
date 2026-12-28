@@ -13,6 +13,7 @@ import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { useMobile } from '../../hooks/useMobile';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { NotificationBadge } from '../Shared/NotificationBadge';
+import { DisclosureRowButton } from '../Shared/DisclosureRowButton';
 import { sidebarRowCard, rowIndent, ROW_H, ROW_PX, ROW_GAP, ROW_INSET, COLUMN_GAP, SIDEBAR_INDENT_STEP, TAB_LABEL } from '../../lib/selectionStyles';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import type { FolderNode } from '../../lib/sidebarFolderRows';
@@ -69,10 +70,9 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
         data-pressing={press.pressed || undefined}
         className={`group flex items-center ${ROW_H} ${ROW_PX} ${sidebarRowCard({})}`}
       >
-        <button
-          type="button"
-          data-testid={`folder-toggle-${folder.name}`}
-          aria-expanded={open}
+        <DisclosureRowButton
+          testId={`folder-toggle-${folder.name}`}
+          open={open}
           onClick={() => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); }}
           className={`flex h-full min-w-0 flex-1 items-center ${ROW_GAP} text-left`}
         >
@@ -81,7 +81,7 @@ function FolderBlock({ node, renderRow, countsOf, searching }: Omit<Props, 'node
             : <Folder size={14} className="flex-shrink-0 text-app-text-secondary" style={folder.color ? { color: folder.color, fill: `${folder.color}33` } : undefined} />}
           <span className={`${TAB_LABEL} min-w-0 truncate`} data-row-name="folder">{folder.name}</span>
           <FoldChevron open={open} className="flex-shrink-0 text-app-text-tertiary" />
-        </button>
+        </DisclosureRowButton>
         {counts && counts.working > 0 && (
           <span data-testid="folder-working" title={tr('folders.working', { n: counts.working })} aria-label={tr('folders.working', { n: counts.working })} className="flex flex-shrink-0 items-center gap-1 text-mini tabular-nums text-app-text-secondary">
             <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />

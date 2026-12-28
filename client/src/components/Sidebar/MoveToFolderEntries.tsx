@@ -7,7 +7,7 @@ import { Folder, FolderInput, FolderPlus } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useFolderActions } from '../../hooks/useFolderActions';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
-import { POPOVER_DIVIDER, POPOVER_ITEM } from '../../lib/popoverStyles';
+import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import {
   folderEntries,
   folderOfEntry,
@@ -45,23 +45,19 @@ export function MoveToFolderEntries({ entry, onDone, moveLabel }: { entry: Folde
         <RowMenuItem icon={FolderPlus} label={tr(isFolderRef(entry) ? 'folders.newInside' : 'folders.new')} testId="folder-new" onClick={() => { onDone(); newFolderWith(entry); }} />
       )}
       {(targets.length > 0 || current !== null) && (
-        <button type="button" role="menuitem" data-testid="folder-move" aria-expanded={picking} onClick={() => setPicking((v) => !v)} className={POPOVER_ITEM}>
-          <FolderInput size={14} className="text-app-text-tertiary" />
-          <span>{moveLabel ?? tr('folders.moveTo')}</span>
-        </button>
+        <RowMenuItem icon={FolderInput} label={moveLabel ?? tr('folders.moveTo')} testId="folder-move" expanded={picking} onClick={() => setPicking((v) => !v)} />
       )}
       {picking && (
         <div className="flex max-h-56 flex-col overflow-y-auto" data-testid="folder-move-choices">
-          {current !== null && (
-            <button type="button" role="menuitem" onClick={() => pick(null)} className={`${POPOVER_ITEM} pl-7`}>
-              {tr('folders.firstLevel')}
-            </button>
-          )}
+          {current !== null && <RowMenuItem label={tr('folders.firstLevel')} indent={28} onClick={() => pick(null)} />}
           {targets.map(({ folder, level }) => (
-            <button key={folder.id} type="button" role="menuitem" onClick={() => pick(folder.id)} className={POPOVER_ITEM} style={{ paddingLeft: 28 + level * 14 }}>
-              <Folder size={13} className="shrink-0 text-app-text-tertiary" style={folder.color ? { color: folder.color } : undefined} />
-              <span className="min-w-0 truncate">{folder.name}</span>
-            </button>
+            <RowMenuItem
+              key={folder.id}
+              glyph={<Folder size={13} className="shrink-0 text-app-text-tertiary" style={folder.color ? { color: folder.color } : undefined} />}
+              label={folder.name}
+              indent={28 + level * 14}
+              onClick={() => pick(folder.id)}
+            />
           ))}
           <div className={POPOVER_DIVIDER} />
         </div>
