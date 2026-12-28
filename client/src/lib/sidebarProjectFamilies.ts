@@ -16,7 +16,7 @@
  */
 import { projectIdForPath } from '../../../shared/board';
 import { byAttentionThenActivity, type SidebarItem } from './buildSidebarItems';
-import { getProjectLabel } from './projectLabel';
+import { folderName, getProjectLabel } from './projectLabel';
 
 export interface FoldDeps {
   /** The folder of a board id, for a parent that has no entry yet (a parent with no topics of its own). */
@@ -95,7 +95,8 @@ export function foldMergedProjects(
     const isMember = (kid: SidebarItem) => !!deps.isFolderMember?.(boardOf(kid)!);
     const members = kids.filter(isMember).map((kid) => ({ ...named(kid), inFolder: true })).sort((a, b) => a.name.localeCompare(b.name));
     const moved = kids.filter((kid) => !isMember(kid)).flatMap((kid) => {
-      const label = getProjectLabel(kid.projectPath ?? kid.name);
+      // A checkout is told by its folder: its registered name would not say which copy it is.
+      const label = folderName(kid.projectPath ?? kid.name);
       return (kid.children ?? []).map((row) => ({ ...row, viaProject: row.viaProject ?? label }));
     });
     // The folder's projects first, in a stable order; the chats after them.

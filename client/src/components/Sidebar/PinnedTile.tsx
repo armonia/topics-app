@@ -1,3 +1,4 @@
+import { useProjectNames } from '../../lib/projectLabel';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
@@ -173,6 +174,7 @@ export function PinnedTile({
    *  which used to read as "row form" and left them all left-aligned. */
   form?: PinnedForm;
 }) {
+  useProjectNames();
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
