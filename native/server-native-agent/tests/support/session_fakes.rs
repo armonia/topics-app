@@ -724,12 +724,3 @@ pub fn wired_engine(w: &World, api: &FakeApi) -> Engine {
     let wiring = Wiring { access: w.access(Some(api.url.clone())), fleet: None, tools: tool_deps(w.tool_ports(), w.guard_ports(), w.detached.clone()), guards: w.guard_ports() };
     Engine { host: Arc::new(Nothing), deps: Arc::new(wiring), client: reqwest::Client::new() }
 }
-
-/// A stored thread held in memory.
-struct Rows(Vec<Value>);
-
-impl ThreadStore for Rows {
-    fn load_active_thread(&self, _session_key: &str) -> Result<Vec<Value>, String> {
-        Ok(self.0.clone())
-    }
-}
