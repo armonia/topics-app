@@ -21,8 +21,9 @@ function textWidth(label: HTMLElement): number {
 }
 
 /**
- * Returns the width of a tab for its name, or `fallback` before it was ever
- * measured. `floor` is the least a type of tab takes, whatever its name.
+ * `widthOf` is the width of a tab for its name, or `fallback` before it was ever
+ * measured; `floor` is the least a type of tab takes, whatever its name.
+ * `isCut` says the name does not fit even the widest tab.
  */
 export function useTabNameWidths(stripRef: RefObject<HTMLElement | null>, enabled: boolean) {
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
@@ -59,10 +60,15 @@ export function useTabNameWidths(stripRef: RefObject<HTMLElement | null>, enable
     if (changed) setMeasures(next);
   });
 
-  return useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX): number => {
+  const widthOf = useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX): number => {
     const measure = enabled ? measures.get(paneId) : undefined;
     if (!measure) return fallback;
     // One px of slack: a fraction short and the last letter turns into an ellipsis.
     return Math.min(NAME_TAB_MAX_PX, Math.max(floor, measure.textPx + measure.chromePx + 1));
   }, [measures, enabled]);
+  const isCut = useCallback((paneId: string): boolean => {
+    const measure = enabled ? measures.get(paneId) : undefined;
+    return !!measure && measure.textPx + measure.chromePx > NAME_TAB_MAX_PX;
+  }, [measures, enabled]);
+  return { widthOf, isCut };
 }
