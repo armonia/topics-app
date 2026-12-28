@@ -437,3 +437,54 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     assert_eq!(row("n19"), (true, false, judged.clone()));
     assert_eq!(row("n20"), (false, true, judged));
 }
+
+/// The app before the person signed, where one model is known.
+struct Unsigned;
+
+impl ScheduleRouteHost for Unsigned {
+    fn verified_person(&self) -> bool {
+        false
+    }
+    fn needs_key(&self) -> bool {
+        true
+    }
+    fn person_only_body(&self, what: &str) -> Value {
+        json!({ "error": what })
+    }
+    fn known_models(&self) -> Vec<String> {
+        vec!["known".into()]
+    }
+}
+
+/// `server/routes/scheduled-jobs.ts`: the order of the gates and what `null` says.
+#[test]
+fn the_gates_of_a_job_answer_in_buns_order() {
+    let (_path, db) = database("order");
+    db.execute_batch("CREATE TABLE projects (id TEXT, path TEXT)").unwrap();
+    add_job(&db, "j", json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }), "2026-01-01T09:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET action_json = json_set(action_json, '$.cwd', '/srv')", []).unwrap();
+    let clock = Clock::at("2026-01-01T00:00:00.000Z", "UTC");
+    let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
+    let ask = |method: &str, path: &str, body: Value| {
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned, board: &NoBoard };
+        let body = body.to_string();
+        router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap()
+    };
+
+    // `enabled: null` says nothing: leaving the trial of a job that is on switches it on.
+    db.execute("UPDATE scheduled_jobs SET shadow = 1", []).unwrap();
+    let out = ask("PATCH", "/api/scheduled-jobs/j", json!({ "shadow": false, "enabled": null }));
+    assert_eq!(out.0, 403, "{}", out.1);
+
+    // What the person is asked to sign is refused before the rest of the body is read.
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, shadow = 0", []).unwrap();
+    let change = ask("PATCH", "/api/scheduled-jobs/j", json!({ "enabled": true, "deliver": "nowhere" }));
+    assert_eq!(change.0, 403, "{}", change.1);
+
+    // A model nobody lists is said first, as Bun checks it before the gate.
+    let action = json!({ "kind": "agent", "prompt": "p", "model": "missing" });
+    let new = json!({ "name": "n", "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": action });
+    let created = ask("POST", "/api/scheduled-jobs", new);
+    assert_eq!(created.0, 400, "{}", created.1);
+}
