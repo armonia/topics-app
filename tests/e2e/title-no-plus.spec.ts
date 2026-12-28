@@ -37,7 +37,7 @@ for (const tabs of ["side", "top"] as const) {
           [chat.id]: { id: chat.id, type: "chat", topicId: chat.id, title: chat.name, openedAt },
           [browserId]: { id: browserId, type: "browser", url: "http://no-plus.test/page", openedAt },
         },
-        groups: { "group:default": { id: "group:default", paneIds: [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: front } },
+        groups: { "group:default": { id: "group:default", paneIds: front === browserId ? [browserId, chat.id] : [chat.id, browserId], splitRatio: 1, splitAxis: "horizontal", activePaneId: front } },
         projects: {},
       }));
       const shot = (step: string) => page.screenshot({ path: info.outputPath(`${step}-${tabs}.png`), animations: "disabled" });
