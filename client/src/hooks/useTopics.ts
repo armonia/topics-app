@@ -29,6 +29,8 @@ import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
 import { isInProject } from '../state/projectRoots';
 import { projectFolders } from '../state/projectFolders';
+import { browserPaneIdsOfFolders } from '../state/pane/adapters/browserOriginStore';
+import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -343,7 +345,7 @@ export function useTopics() {
     }
   }, []);
 
-  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true): Promise<boolean> => {
+  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = []): Promise<boolean> => {
     const flipProject = (prev: TopicBuckets, to: boolean): TopicBuckets => {
       const now = new Date().toISOString();
       const changed: Topic[] = [];
@@ -376,8 +378,10 @@ export function useTopics() {
       // The server matches the folder exactly: the project's worktrees are asked for one by one.
       const known = bucketsRef.current;
       const folders = projectFolders(projectPath, [...Object.values(known.live), ...Object.values(known.archived)]);
+      // With no row to mark, a pinned browser closed long ago would keep the entry up.
+      const unpin = noRow && archived ? { unpinContents: true, unpinPaneIds: browserPaneIdsOfFolders(folders, closedTabs) } : undefined;
       for (const folder of folders) {
-        const result = await topicsApi.bulkArchive(folder, archived, noRow && archived ? { unpinContents: true } : undefined);
+        const result = await topicsApi.bulkArchive(folder, archived, unpin);
         // Reconcile with server response
         setBuckets(prev => upsertTopics(prev, result.topics));
       }

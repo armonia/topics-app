@@ -264,7 +264,7 @@ export interface UsePanelLifecycleArgs {
   loadTopics: () => Promise<unknown> | unknown;
   createTopic: (req: CreateTopicRequest) => Promise<Topic | null>;
   applyTopicFromWS: (topic: Topic) => void;
-  archiveProject: (projectPath: string, archive: boolean) => Promise<boolean>;
+  archiveProject: (projectPath: string, archive: boolean, closedTabs: ClosedTabRecord[]) => Promise<boolean>;
   // 2-state model (open ⟺ non-archived): opening a chat unarchives it, the
   // explicit user-close of a chat tab archives it. Threaded in so both the
   // open and close funnels can keep tab-state and archived in lockstep.
@@ -2811,7 +2811,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
 
 
   const handleArchiveProject = useCallback(async (projectPath: string, archive: boolean) => {
-    const success = await archiveProject(projectPath, archive);
+    const success = await archiveProject(projectPath, archive, closedTabs);
     if (!success) {
       appToast.error(tr(archive ? 'sidebar.archiveProjectFailed' : 'sidebar.restoreProjectFailed'));
       return false;

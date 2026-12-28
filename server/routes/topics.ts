@@ -1067,7 +1067,8 @@ export function createTopicsRouter(
       }
       // The project's own tabs and pin, after the chats' purge (PROJECT-16).
       if (archived) {
-        const unpinContents = body.unpinContents === true ? { topicIds: updatedTopics.map((t) => t.id) } : undefined;
+        const paneIds = Array.isArray(body.unpinPaneIds) ? body.unpinPaneIds.filter((id: unknown): id is string => typeof id === "string" && id.startsWith("browser:")) : [];
+        const unpinContents = body.unpinContents === true ? { topicIds: updatedTopics.map((t) => t.id), paneIds } : undefined;
         const cleared = clearProjectFromUiState(ctx.db, broadcastToAll, projectPath, unpinContents);
         if (!cleared.ok) purgeFailures.push({ topicId: projectPath, error: cleared.error });
       }

@@ -488,6 +488,39 @@ test.describe("Project archive: the project, not only its chats", () => {
     expect(await paneRecord(request, name)).not.toContain(`browser:${name}`);
   });
 
+  test("PROJECT-16l: a pinned browser closed long ago does not keep an entry with no projects row", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-pinned", "e2e-shelf-pinned-keeper"];
+    const context = `shelf-pinned-${STAMP}`;
+    await register(request, anchor);
+    mkdirSync(pathOf(name), { recursive: true });
+    const made = await twoChats(request, name);
+    removeTmpDir(pathOf(name));
+    await request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: [`browser:${context}`], pinnedLayout: [] },
+    });
+    // What a project browser leaves once its tab is closed: the pin and its origin.
+    await page.addInitScript(({ id, projectPath }) => {
+      localStorage.setItem("topics-browser-origin-v1", JSON.stringify({
+        [id]: { projectPath, url: "https://example.test/", title: "Pinned and closed", ts: Date.now() },
+      }));
+    }, { id: context, projectPath: pathOf(name) });
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    await archiveEach(page, made);
+
+    await choose(page, name, "Archivia il progetto");
+    await expect(projectRow(page, exactly(name))).toHaveCount(0, { timeout: 15_000 });
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/sidebar-state`)).text()), { timeout: 15_000 })
+      .not.toContain(`browser:${context}`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    await shot(page, testInfo, "pinned-browser-gone");
+  });
+
   async function folderWithOneProject(request: APIRequestContext, box: string, kid: string) {
     const boxId = await register(request, box);
     const kidId = await register(request, kid);

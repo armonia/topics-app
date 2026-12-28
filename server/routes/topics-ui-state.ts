@@ -327,16 +327,16 @@ export function unpinProjectFromUiState(
  * and every client mirrors it, so emptied only on the device that archived, the
  * row came back on the next load. `unpinContents` is for a folder with no
  * `projects` row: nothing can mark it archived, so the pins that would keep its
- * row up (its chats', its tabs') go too.
+ * row up (its chats', its tabs', `paneIds` of its closed browsers) go too.
  */
 export function clearProjectFromUiState(
   db: import("bun:sqlite").Database,
   broadcastToAll: Parameters<typeof mutateAllUiState>[1],
   projectPath: string,
-  unpinContents?: { topicIds: readonly string[] },
+  unpinContents?: { topicIds: readonly string[]; paneIds?: readonly string[] },
 ): { ok: true } | { ok: false; error: string } {
   const recordKeys = new Set([projectPanesKey(projectPath), projectPanesKey(canonicalProjectPath(projectPath))]);
-  const pins = new Set([`project:${projectPath}`, ...(unpinContents?.topicIds ?? [])]);
+  const pins = new Set([`project:${projectPath}`, ...(unpinContents?.topicIds ?? []), ...(unpinContents?.paneIds ?? [])]);
   if (unpinContents) {
     for (const key of recordKeys) {
       const row = db.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string } | null;
