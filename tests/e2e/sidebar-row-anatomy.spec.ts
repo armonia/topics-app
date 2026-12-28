@@ -1,6 +1,6 @@
 /**
  * A ROW OF THE COLUMN HAS ONE SHAPE, measured: what follows the name stands on
- * the row's own middle, the arrows and the signs stand in one column each, the
+ * the row's own middle, the arrows stand in one column, the
  * name keeps sixteen letters, one row says one state, and its two lines slide
  * together from any point of it.
  *
@@ -51,6 +51,8 @@ const anatomy = (page: Page) => page.evaluate(() => {
       sign: sign && sign.left + sign.width / 2,
       timed: time !== null && time.getClientRects().length > 0 && !hidden(time, end),
       cut: name.scrollWidth > name.clientWidth + 1,
+      // The moving mark has air of its own, the room of a pill.
+      gap: sign && time && time.getClientRects().length > 0 && !hidden(time, end) && (end as HTMLElement).dataset.rowState !== "working" ? time.getBoundingClientRect().left - sign.right : null,
       endRight: end.getBoundingClientRect().right,
       above: Math.min(...lines.map((l) => words(l).top)) - box.top,
       below: box.bottom - Math.max(...lines.map((l) => words(l).bottom)),
@@ -100,14 +102,13 @@ for (const view of [
       expect(arrows.length).toBeGreaterThanOrEqual(6);
       expect(new Set(arrows.map((a) => a.width.toFixed(1))).size).toBe(1);
       expect(Math.max(...arrows.map((a) => a.left)) - Math.min(...arrows.map((a) => a.left))).toBeLessThan(0.1);
-      // The ends finish on one line, and the signs that have a time beside them stand under one another: in a narrow
-      // column the time is the first to leave. `right` differs by the card's own edge.
+      // The ends finish on one line (`right` differs by the card's own edge), and a time stands one step after its sign,
+      // however short it is.
       const inShop = rows.filter((r) => r.state && r.timed && r.sign && !([SHOP, STUDIO, RECIPES, PHOTOS] as string[]).includes(r.name));
       expect(Math.max(...inShop.map((r) => r.endRight)) - Math.min(...inShop.map((r) => r.endRight))).toBeLessThan(0.1);
-      // Linux draws a time with a wider font than any device the app runs on, and a long one takes more than its place.
+      for (const r of rows) if (r.gap !== null) expect(Math.abs(r.gap - 6), `«${r.name}»: from the sign to the time`).toBeLessThan(0.6);
+      // The name first: sixteen letters whatever the row counts. Linux draws with a wider font than any device the app runs on.
       const linux = await page.evaluate(() => /Linux/.test(navigator.platform));
-      expect(Math.max(...inShop.map((r) => r.sign!)) - Math.min(...inShop.map((r) => r.sign!)), JSON.stringify(inShop.map((r) => [r.name, r.sign]))).toBeLessThan(linux ? 5 : 0.6);
-      // The name first: sixteen letters whatever the row counts.
       for (const name of Object.values(ROWS)) {
         const { n, length } = await lettersRead(row(page, name));
         expect(n, `«${name}» keeps ${n} letters`).toBeGreaterThanOrEqual(Math.min(linux ? 14 : 16, length));

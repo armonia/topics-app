@@ -37,6 +37,7 @@ import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
 import { useAsked, useChatCounts } from './useChatCounts';
+import { useWaitingWords } from '../Shared/SessionActivity';
 import { RowEnd } from './RowEnd';
 import { StateGlyph } from './StateGlyph';
 import type { TopicPagesChipState } from './TopicPagesNest';
@@ -217,6 +218,7 @@ export const TopicItem = memo(function TopicItem({
   const second = fillsRow(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
+  const waits = useWaitingWords(topic.id);
   const counts = useChatCounts({ here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
@@ -592,6 +594,7 @@ export const TopicItem = memo(function TopicItem({
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}
         last={topic.updatedAt}
+        waits={waits}
         count={state === 'needs-you' ? asked.n : shownCount}
         onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
         time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}

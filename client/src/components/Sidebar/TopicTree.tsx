@@ -1693,7 +1693,7 @@ export function TopicTree({
           {!(item.inFolder && children.length === 0) && (
             <button
               onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
-              className={`${ROW_CHEVRON_SLOT} text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
+              className={`${ROW_CHEVRON_SLOT} coarse:h-11 coarse:-my-0.5 text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
               data-testid={`project-chevron-${item.name}`}
               aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
               aria-expanded={isExpanded}

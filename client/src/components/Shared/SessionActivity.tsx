@@ -237,10 +237,23 @@ function HeldLine({ held, className = '' }: { held: NonNullable<MeterWork['held'
   );
 }
 
+export interface WaitingWords { on: WaitingOn; text: string; agents: number }
+
+/** What a chat whose turn is closed waits for, in words; null when a turn is open or nothing runs. */
+export function useWaitingWords(topicId: string): WaitingWords | null {
+  const tr = useT();
+  const working = !!useSessionActivity(topicId)?.working;
+  const agents = useAgentsAtWorkBreakdown(topicId);
+  const on = useTopicWaitingOn(topicId) ?? (agents.atWork > 0 ? 'subagent' : null);
+  return on === null || working ? null : { on, text: waitingText(tr, on, agents), agents: agents.atWork };
+}
+
+const waitingText = (tr: ReturnType<typeof useT>, on: WaitingOn, agents: AgentsAtWork) => (on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`));
+
 /** What the closed turn waits on: the agents at work by number, when there are any, never «waiting» for work that runs. */
 function WaitingLine({ on, agents, className = '' }: { on: WaitingOn; agents: AgentsAtWork; className?: string }) {
   const tr = useT();
-  const text = on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`);
+  const text = waitingText(tr, on, agents);
   return (
     <span className={`truncate-tight text-mini text-app-text-secondary ${className}`} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
       {text}

@@ -174,7 +174,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const rowOf = (name: string) => page.getByRole("treeitem", { name: new RegExp(name) }).first();
     // Rows and tabs: one state each.
     await expect(rowOf(NAME.working).locator('[data-loader-state="working"]')).toBeVisible({ timeout: 15_000 });
-    await expect(rowOf(NAME.pending).getByTestId("topic-waiting-on")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 15_000 });
+    await expect(rowOf(NAME.pending).locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 15_000 });
     await expect(rowOf(NAME.waiting)).toHaveAttribute("data-row-state", "needs-you", { timeout: 15_000 });
     await expect(tabOf(NAME.working).locator('[data-loader-state="working"]')).toBeVisible();
     await expect(tabOf(NAME.pending).locator('[data-loader-state="pending"]')).toBeVisible();

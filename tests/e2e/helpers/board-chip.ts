@@ -41,7 +41,7 @@ export async function placeOfChip(page: Page, name: string): Promise<ChipPlace> 
 
 export function expectOnNameLine(place: ChipPlace, touch: boolean) {
   const note = JSON.stringify(place);
-  expect(Math.abs(place.rowHeight - (touch ? 44 : 34)), `the row keeps its height: ${note}`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(place.rowHeight - (touch ? 40 : 34)), `the row keeps its height: ${note}`).toBeLessThanOrEqual(0.5);
   expect(place.offLine, `the chip is on the name's line: ${note}`).toBeLessThanOrEqual(1.5);
   expect(place.overName, `the chip takes nothing from the name: ${note}`).toBeLessThanOrEqual(0.5);
   expect(place.past, `the chip stays in the row, clear of its commands: ${note}`).toBeLessThanOrEqual(0.5);

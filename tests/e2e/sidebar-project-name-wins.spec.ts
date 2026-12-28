@@ -96,9 +96,11 @@ for (const view of [
       }).toPass({ timeout: 40_000 });
       for (const name of [SHORT, ...NAMES]) await expect(row(name), "the share of the limit is in the menu alone").not.toContainText("%");
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
-      // Every row ends the same way: the sign, then the time at the right edge, both on the row.
+      // Every row ends the same way: the sign, then the time at the right edge, both on the row. A time that left for the
+      // name lies under the line: the sign takes the edge.
       const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-end)').evaluateAll((rows) => rows.map((row) => {
-        const [sign, time] = [".state-sign", ".row-end-time"].map((s) => row.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect());
+        const line = row.querySelector(":scope > .row-end")!.getBoundingClientRect();
+        const [sign, time] = [".state-sign", ".row-end-time"].map((s) => row.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect()).map((r) => (r && r.width > 0 && r.top < line.bottom - 2 ? r : undefined));
         const edge = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - parseFloat(getComputedStyle(row).borderRightWidth);
         return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || !time || sign.right <= time.left, off: Math.round(edge - ((time ?? sign)?.right ?? edge)) };
       }));

@@ -533,7 +533,7 @@ test.describe("Chat waiting on background work", () => {
     const glyph = row.locator('[data-loader-state="working"]');
     await expect(glyph).toBeVisible({ timeout: 15_000 });
     await expect(row).toHaveAttribute("data-row-state", "working");
-    await expect(row.getByTestId("topic-waiting-on")).not.toBeEmpty();
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("title", /\S · \S/);
     // The loader is one canvas of squares. (The suite runs with reduced
     // motion: the body draws one still frame and never joins the shared clock.)
     await expect(glyph.locator("canvas")).toHaveCount(1);
