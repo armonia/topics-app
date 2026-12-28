@@ -253,7 +253,7 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     await page.getByTestId("inbox-button").click();
     await expect(page.getByTestId("inbox-panel")).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("notification-settings-button").click();
-    await expect(page.getByTestId("topics-menu-notifications-menu")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("settings-section-notifications")).toBeVisible({ timeout: 10_000 });
   });
 });
 

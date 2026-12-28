@@ -495,7 +495,7 @@ test.describe("accounts and quotas", () => {
     expect(hub!.posts).toContainEqual({ path: "settings", autoSwitch: false });
 
     await openProfileMenu(page);
-    await page.getByTestId("topics-menu-notifications").click();
+    await page.getByTestId("topics-menu-settings-notifications").click();
     const alerts = page.getByTestId("notif-proxy-alerts");
     await expect(alerts).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
     await alerts.click();

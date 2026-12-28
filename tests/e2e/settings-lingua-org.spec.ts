@@ -22,7 +22,7 @@
 import { test, expect } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openOwnProfile, openUserMenuLevel } from "./helpers/user-menu";
+import { openOwnProfile, openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -44,7 +44,7 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     // peggio di una non tradotta, perché sembra che le due metà siano cose
     // diverse.
     const voci = menu.locator('[role="menuitem"]');
-    await expect(menu.getByTestId("topics-menu-appearance")).toBeVisible();
+    await expect(menu.getByTestId("topics-menu-settings-appearance")).toBeVisible();
     const testi = (await voci.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
     expect(testi.length, "il menu deve avere delle voci").toBeGreaterThan(8);
 
@@ -137,8 +137,8 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     test.info().annotations.push({ type: "spec", description: "SETORG-01" });
     await page.goto("/");
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 15000 });
-    // The Notifications level of the user menu (localised: «Notifiche»).
-    const level = await openUserMenuLevel(page, "notifications");
+    // The Notifications page of the Settings (localised: «Notifiche»).
+    const level = await openSettingsFromMenu(page, "notifications");
 
     const master = level.getByTestId("notif-enabled");
     const playSound = level.getByTestId("notif-sound");

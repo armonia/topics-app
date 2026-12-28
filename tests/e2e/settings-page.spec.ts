@@ -67,9 +67,9 @@ test.describe("the page", () => {
   test("SETPAGE-08: every setting of the page is two presses away", async ({ page }) => {
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
-      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone", "shortcuts"],
+      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone", "shortcuts", "help"],
       sidebar: ["tabs", "order", "boardRow", "archived", "liveTerminals", "closeArchives", "pinnedClosable"],
-      notifications: ["notices", "dockCount", "finishedSeen"],
+      notifications: ["notices", "noticeTypes", "dockCount", "finishedSeen"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",

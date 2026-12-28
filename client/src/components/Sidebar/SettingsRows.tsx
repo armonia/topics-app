@@ -28,6 +28,7 @@ export function SettingsRows({ isMobile, onClose }: { isMobile: boolean; onClose
       {PAGES.map(([section, Icon]) => (
         <PressArea
           key={section}
+          role="menuitem"
           data-testid={`topics-menu-settings-${section}`}
           onClick={() => { onClose(); openSettingsPlace(section); }}
           className={menuRowClass(isMobile)}

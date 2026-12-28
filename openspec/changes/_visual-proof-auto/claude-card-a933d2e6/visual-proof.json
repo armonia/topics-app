@@ -60,6 +60,16 @@
     "reference": "before-appearance.jpg"
   },
   {
+    "component": "client/src/components/Sidebar/LanguageRow.tsx",
+    "widths": {
+      "375": "language-375.jpg",
+      "768": "language-768.jpg",
+      "1440": "language-1440.jpg",
+      "3440": "language-3440.jpg"
+    },
+    "reference": "before-appearance.jpg"
+  },
+  {
     "component": "client/src/components/SettingsPage/SidebarSettings.tsx",
     "widths": {
       "375": "sidebar-375.jpg",
@@ -86,6 +96,16 @@
       "768": "notifications-768.jpg",
       "1440": "notifications-1440.jpg",
       "3440": "notifications-3440.jpg"
+    },
+    "reference": "before-notifications.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/NoticeTypes.tsx",
+    "widths": {
+      "375": "notice-types-375.jpg",
+      "768": "notice-types-768.jpg",
+      "1440": "notice-types-1440.jpg",
+      "3440": "notice-types-3440.jpg"
     },
     "reference": "before-notifications.jpg"
   },

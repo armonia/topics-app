@@ -25,6 +25,8 @@
  * fact to the digit on the card.
  *
  * @covers STATUSLINE-05
+ *
+ * @covers USERMENU-01
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -360,7 +362,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
   });
 
   test("nessuna riga Impostazioni né Provider, Strumenti, Calendario: il menu tiene chi sei e com'è l'app", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
+    test.info().annotations.push({ type: "spec", description: "SETHOME-01" }, { type: "spec", description: "USERMENU-01" });
     await goToApp(page);
     const menu = await openProfileMenu(page);
 
@@ -369,7 +371,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // left too, each for where it is used. What this pins: no settings rows,
     // and the groups by what the menu is opened for (18/12): the plan under
     // the account, the people, the look, then the system (the System page,
-    // performance and agents, the devices), the app's own rows and the
+    // performance and agents, the devices) and the
     // version last.
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
@@ -380,14 +382,17 @@ test.describe("il menu utente apre i livelli di lato", () => {
       await expect(menu.getByRole("menuitem", { name: word, exact: true })).toHaveCount(0);
     }
     const expected = [
-      "account-identity", "topics-menu-plan", "profile-menu-friends", "topics-menu-appearance",
-      "menu-system-page", "menu-system-status", "profile-menu-devices", "open-first-run-settings",
-      "menu-support", "menu-version",
+      "account-identity", "topics-menu-plan", "profile-menu-friends", "topics-menu-settings-appearance",
+      "menu-system-page", "menu-system-status", "profile-menu-devices", "menu-version",
     ];
     const order = await menu.locator("[data-testid]").evaluateAll((els, ids) => els
       .map((el) => el.getAttribute("data-testid") ?? "")
       .filter((id) => ids.includes(id)), expected);
     expect(order).toEqual(expected);
+    // The short menu (USERMENU-01): no preference levels, no first run, no support.
+    for (const gone of ["topics-menu-appearance", "topics-menu-notifications", "topics-menu-view", "open-first-run-settings", "menu-support"]) {
+      await expect(menu.getByTestId(gone)).toHaveCount(0);
+    }
     // The plan says itself without opening anything: the label names it.
     await expect(menu.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 10_000 });
   });

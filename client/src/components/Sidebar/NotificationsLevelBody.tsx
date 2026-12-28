@@ -17,7 +17,7 @@ import { SubmenuItem } from '../Shared/SubmenuItem';
 import { Segmented } from '../Shared/Segmented';
 import { Switch } from '../Shared/Switch';
 import { LevelHeading, SwitchRow } from './PreferenceRow';
-import type { MenuPreferences } from './AppearanceLevel';
+import type { MenuPreferences } from './menuPreferences';
 import { useHubEverRead } from '../../state/hubLive';
 import { apiFetch } from '../../lib/shell/net';
 
