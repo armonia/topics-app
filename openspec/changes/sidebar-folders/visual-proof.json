@@ -1,0 +1,62 @@
+[
+  {
+    "component": "client/src/components/Sidebar/SidebarFolders.tsx",
+    "widths": {
+      "375": "proof/sidebar-375.jpg",
+      "768": "proof/sidebar-768.jpg",
+      "1440": "proof/sidebar-1440.jpg",
+      "3440": "proof/sidebar-3440.jpg"
+    },
+    "reference": "Today (main) with the same projects: proof/before-{375,768,1440,3440}.jpg, where a folder is a container project over an empty directory. Now two levels of folders with their own colour and no directory. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  },
+  {
+    "component": "client/src/components/Shared/DisclosureRowButton.tsx",
+    "widths": {
+      "375": "proof/sidebar-375.jpg",
+      "768": "proof/sidebar-768.jpg",
+      "1440": "proof/sidebar-1440.jpg",
+      "3440": "proof/sidebar-3440.jpg"
+    },
+    "reference": "Today (main) with the same projects: proof/before-{375,768,1440,3440}.jpg, where a folder is a container project over an empty directory. It is the clickable part of a folder's head. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  },
+  {
+    "component": "client/src/components/Sidebar/MoveToFolderEntries.tsx",
+    "widths": {
+      "375": "proof/menu-375.jpg",
+      "768": "proof/menu-768.jpg",
+      "1440": "proof/menu-1440.jpg",
+      "3440": "proof/menu-3440.jpg"
+    },
+    "reference": "Today (main) with the same projects: proof/before-{375,768,1440,3440}.jpg, where a folder is a container project over an empty directory. Today the menu only offers to merge into a project; it now also offers a new folder and «Move to…» with the folders by level. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  },
+  {
+    "component": "client/src/components/Sidebar/RowMenuItem.tsx",
+    "widths": {
+      "375": "proof/menu-375.jpg",
+      "768": "proof/menu-768.jpg",
+      "1440": "proof/menu-1440.jpg",
+      "3440": "proof/menu-3440.jpg"
+    },
+    "reference": "Today (main) with the same projects: proof/before-{375,768,1440,3440}.jpg, where a folder is a container project over an empty directory. Same row menu entry, now also used for an entry that opens choices under it. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  },
+  {
+    "component": "client/src/components/Sidebar/FolderDialogHost.tsx",
+    "widths": {
+      "375": "proof/dialog-375.jpg",
+      "768": "proof/dialog-768.jpg",
+      "1440": "proof/dialog-1440.jpg",
+      "3440": "proof/dialog-3440.jpg"
+    },
+    "reference": "No earlier version: today a folder needs a directory on disk. Name, icon and colour on the Dialog and TextField primitives. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  },
+  {
+    "component": "client/src/components/Shared/ColorSwatches.tsx",
+    "widths": {
+      "375": "proof/dialog-375.jpg",
+      "768": "proof/dialog-768.jpg",
+      "1440": "proof/dialog-1440.jpg",
+      "3440": "proof/dialog-3440.jpg"
+    },
+    "reference": "No earlier version: the colour row of the folder dialog. Whole tour: proof/cartelle-1440.webm and proof/cartelle-390.webm."
+  }
+]
