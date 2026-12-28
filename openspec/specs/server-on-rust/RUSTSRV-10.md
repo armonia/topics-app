@@ -21,6 +21,18 @@ restored by the sentinel.
 A cross-origin preflight SHALL be answered as Bun answers it on every route, and
 an `OPTIONS` request SHALL NOT count as a route not ported.
 
+Only a route Bun serves SHALL count as not ported. The list of those routes SHALL
+be generated from Bun's routers. An address Bun does not know either SHALL get
+the 404 of Bun and SHALL leave nothing for the sentinel to count.
+
+#### Scenario: an agent asks for addresses nobody ever served
+- **WHEN** three made-up `/api/` addresses are asked for
+- **THEN** each SHALL get a 404, and the sentinel SHALL have nothing to count
+
+#### Scenario: a route of Bun is left behind
+- **WHEN** a request reaches a route Bun serves and no area of the Rust server claims
+- **THEN** the server SHALL say it, and the sentinel SHALL count it
+
 A server the boot check found healthy SHALL NOT get the boot window a second
 time: three failed probes in a row count from the sentinel's first one. A server
 never found healthy SHALL keep the whole window.
