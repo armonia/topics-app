@@ -4050,6 +4050,7 @@ dependencies = [
  "topics-server-voice-call",
  "topics-server-worktrees",
  "tower",
+ "url",
 ]
 
 [[package]]
@@ -4641,8 +4642,10 @@ name = "topics-server-rs"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "brotli 8.0.4",
  "bytes",
+ "ed25519-dalek",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
@@ -4650,10 +4653,12 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "p256",
  "regex",
  "rustls",
  "rustls-pki-types",
  "serde_json",
+ "sha2 0.10.9",
  "socket2",
  "tikv-jemalloc-sys",
  "tikv-jemallocator",
