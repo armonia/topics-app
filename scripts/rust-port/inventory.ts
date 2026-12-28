@@ -4,7 +4,10 @@
  * HTTP routes, agent tools, events, written tables, environment variables,
  * settings columns, periodic work and every source file. Each row carries the
  * Rust line that serves it and the test that exercises it, or a written reason
- * why it is not needed (`inventory-waivers.json`).
+ * why it is not needed (`inventory-waivers.json`). Where the two servers name a
+ * thing differently the pair is read by hand and written in
+ * `inventory-matches/*.json` as `file#anchor`: the command finds the anchor
+ * again on every run and stops when it is gone.
  *
  *   bun run scripts/rust-port/inventory.ts           # writes inventory.md
  *   bun run scripts/rust-port/inventory.ts --check   # exit 1 while a row is open
@@ -15,7 +18,7 @@
  * behaves the same: that is what the proof column is for.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 export interface Claim {
@@ -221,6 +224,51 @@ export function collect(sources: Source[], wanted: RegExp): Map<string, string> 
   return found;
 }
 
+export interface Match {
+  rust?: string;
+  proof?: string;
+}
+
+/** `path#anchor` to `path:line`: the first line of that file holding the anchor, or null. */
+export function resolveAnchor(spec: string, sources: Source[]): string | null {
+  const cut = spec.indexOf("#");
+  if (cut < 1 || cut === spec.length - 1) return null;
+  const file = spec.slice(0, cut);
+  const anchor = spec.slice(cut + 1);
+  for (const source of sources) {
+    if (source.file !== file) continue;
+    const at = source.lines.findIndex((line) => line.includes(anchor));
+    if (at >= 0) return `${file}:${at + 1}`;
+  }
+  return null;
+}
+
+/**
+ * Lay the hand-read pairs over the rows. A Rust anchor is looked up in code that
+ * is not a test and a proof anchor in tests only; a pair naming no row, or an
+ * anchor no longer there, is a problem and not a silent hole.
+ */
+export function applyMatches(sections: Array<{ title: string; rows: Row[] }>, matches: Record<string, Match>, rust: Source[], tests: Source[]): string[] {
+  const rows = new Map<string, Row>();
+  for (const { title, rows: all } of sections) for (const row of all) rows.set(`${title}: ${row.item}`, row);
+  const problems: string[] = [];
+  for (const [key, match] of Object.entries(matches)) {
+    const row = rows.get(key);
+    if (!row) {
+      problems.push(`no row "${key}"`);
+      continue;
+    }
+    for (const [column, sources] of [["rust", rust], ["proof", tests]] as const) {
+      const spec = match[column];
+      if (!spec) continue;
+      const found = resolveAnchor(spec, sources);
+      if (found) row[column] = found;
+      else problems.push(`"${key}": ${column} anchor not found: ${spec}`);
+    }
+  }
+  return problems;
+}
+
 function main(): void {
   const root = resolve(import.meta.dir, "../..");
   const dir = join(root, "openspec/changes/server-on-rust");
@@ -315,8 +363,29 @@ function main(): void {
     return { item: file, bun: file, rust: byPath ?? owned.get(file) ?? null, proof: null };
   }));
 
+  const matchDir = join(dir, "inventory-matches");
+  const matches: Record<string, Match> = {};
+  for (const name of existsSync(matchDir) ? readdirSync(matchDir).filter((n) => n.endsWith(".json")).sort() : []) {
+    for (const [key, match] of Object.entries(JSON.parse(readFileSync(join(matchDir, name), "utf8")) as Record<string, Match>)) {
+      if (matches[key]) throw new Error(`"${key}" is matched twice`);
+      matches[key] = match;
+    }
+  }
+  // Untracked files count: a test written together with its match is not in `git ls-files` yet.
+  const known = new Set([...rust, ...tests].map((s) => s.file));
+  const anchored = [...new Set(Object.values(matches).flatMap((m) => [m.rust, m.proof]).flatMap((spec) => (spec ? [spec.split("#")[0]!] : [])))];
+  for (const file of anchored.filter((f) => !known.has(f) && /^(native|server-rs|tests|scripts|desktop-tauri|cli|shared|client)\//.test(f) && existsSync(join(root, f)))) {
+    if (/\.(test|spec)\.tsx?$|_tests?\.rs$|(^|\/)tests(\.rs$|\/)/.test(file)) tests.push(read(file));
+    else rust.push(read(file));
+  }
+  const problems = applyMatches(sections, matches, rust, tests);
+  if (problems.length) throw new Error(`inventory-matches out of date:\n${problems.join("\n")}`);
+
   const waiversFile = join(dir, "inventory-waivers.json");
   const waivers: Record<string, string> = existsSync(waiversFile) ? JSON.parse(readFileSync(waiversFile, "utf8")) : {};
+  const items = new Set(sections.flatMap(({ title, rows }) => rows.map((r) => `${title}: ${r.item}`)));
+  const stale = Object.keys(waivers).filter((key) => !items.has(key));
+  if (stale.length) throw new Error(`inventory-waivers name no row:\n${stale.join("\n")}`);
   // A source file has no behaviour of its own to test: its rows stop at the Rust line.
   const needsProof = new Set(["routes", "agent tools", "events", "written tables", "environment variables", "settings columns", "periodic work", "startup"]);
   const cell = (value: string | null) => value ?? "**missing**";

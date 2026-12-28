@@ -24,3 +24,8 @@ open.
 - **GIVEN** a test that requests a path the route accepts, naming its method
 - **WHEN** the list is generated
 - **THEN** the row SHALL name that test and its line
+
+#### Scenario: a pair read by hand no longer holds
+- **GIVEN** a row whose Rust line or test was written down by hand with an anchor
+- **WHEN** that anchor is no longer in the file
+- **THEN** the command SHALL stop and name the row
