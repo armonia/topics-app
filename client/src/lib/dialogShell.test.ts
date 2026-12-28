@@ -38,8 +38,6 @@ const OWN_WIDTH: Record<string, { lines: number; why: string }> = {
   'components/Auth/PairingApproval.tsx': { lines: 1, why: 'a notice in the corner, 320 like the other two' },
   'components/Notifications/PushEnrollPrompt.tsx': { lines: 1, why: 'a notice in the corner' },
   'components/Notifications/InAppBanners.tsx': { lines: 1, why: 'the stack of notices in the corner' },
-  'components/Layout/PrimaryHoldBanner.tsx': { lines: 1, why: 'a banner across the top, not a window' },
-  'components/Shared/SidebarUpdateBanner.tsx': { lines: 1, why: 'a hint beside its button' },
   'components/Shared/Toast.tsx': { lines: 1, why: 'a passing notice' },
   'components/Shared/TabSheetBody.tsx': { lines: 2, why: 'as wide as the tab it continues, between 288 and 460' },
   'components/Shared/FieldOver.tsx': { lines: 1, why: 'the field of the new tab over the page: as wide as in its tab' },

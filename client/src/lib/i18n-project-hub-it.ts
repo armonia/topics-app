@@ -12,8 +12,6 @@ import type { Dict } from './i18n-types';
 
 const PROJECT_HUB_IT: Dict = {
   'projectHub.week': '{pct}% della settimana',
-  'projectHub.weekTail': 'della settimana',
-  'projectHub.weekTailClaude': 'della settimana Claude',
   'projectHub.weekBudget': '{pct}% della settimana Claude su {cap}% di budget',
   'projectHub.held': 'Fermo: {why}',
   'projectHub.heldBudget': 'Fermo per il budget',

@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures/topic-management.fixture";
-import { createTopic, archiveTopic, cleanupAll, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, archiveTopic, cleanupAll, deleteTopic, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
@@ -308,6 +308,40 @@ test.describe("Topic Management", () => {
     await expect(
       topicPage.findTopic(new RegExp(`E2E-Gamma-${TS}`))
     ).toBeHidden({ timeout: 3000 });
+  });
+
+  test("LAYOUT-TITLE-03g: a double click on a name in the column renames it there; one click only opens it", async ({ topicPage, page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    const name = `E2E-Doppio-${TS}`;
+    const topic = await createTopic(request, name);
+    try {
+      await topicPage.goto();
+      const row = topicPage.findTopic(new RegExp(name));
+      const label = row.locator('[data-row-name="chat"]');
+      const field = row.getByTestId("rename-field");
+      await expect(label).toBeVisible({ timeout: 10_000 });
+
+      // One click opens the chat and nothing else.
+      await label.click();
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await expect(field).toHaveCount(0);
+
+      await label.dblclick();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(name);
+      await field.fill("never saved");
+      await field.press("Escape");
+      await expect(field).toHaveCount(0);
+      await expect(label).toHaveText(name);
+
+      await label.dblclick();
+      await field.fill(`${name}-nuovo`);
+      await field.press("Enter");
+      await expect(label).toHaveText(`${name}-nuovo`);
+      await expect.poll(async () => (await fetchTopic(request, topic.id))?.name).toBe(`${name}-nuovo`);
+    } finally {
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
   });
 
   // TOPIC-06: delete topic with confirmation dialog showing topic name (DEDICATED test)

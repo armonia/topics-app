@@ -17,6 +17,7 @@
  * The panel is the shared `ModelSelector` (its `Menu`, its levels, its lazy
  * chunk): the other three sections are its footer, not a second popover.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Route, Zap } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -92,6 +93,8 @@ interface Props {
   /** Filled with the door to Claude Code's detail inside this panel, for a
    *  typed `/usage` or `/cost`; the focus goes back to `returnFocus` on close. */
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
+  /** What is in use, in words, for the row of the «+» that opens this panel. */
+  onSaid?: (said: string) => void;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
   /** Who gets the focus once the panel closes, when it is not the pill: the field it was opened from. */
@@ -124,10 +127,15 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
   requestAnimationFrame(() => requestAnimationFrame(tick));
 }
 
+/** Out of sight, still where its panel hangs from. */
+const PILL_AWAY = 'invisible w-0 overflow-hidden';
+/** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
+const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1.5';
+
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
-  openRef, openProvidersRef, paneFocused = false, returnFocus, align, tall,
+  openRef, openProvidersRef, paneFocused = false, returnFocus, align, tall, onSaid,
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -147,7 +155,9 @@ export function SessionProfilePill({
     const back = returnFocusRef.current ?? returnFocus?.current;
     returnFocusRef.current = null;
     // After the menu has given the focus back to the pill.
-    if (back) requestAnimationFrame(() => requestAnimationFrame(() => { if (back.isConnected) back.focus({ preventScroll: true }); }));
+    // The pill is out of sight for the usual model: the «+» of its card stands for it.
+    const home = back ?? (buttonRef.current?.offsetWidth ? null : buttonRef.current?.closest('form')?.querySelector<HTMLElement>('[data-composer-more]') ?? null);
+    if (home) requestAnimationFrame(() => requestAnimationFrame(() => { if (home.isConnected) home.focus({ preventScroll: true }); }));
   };
   const openNowRef = useRef(open);
   useEffect(() => { openNowRef.current = open; }, [open]);
@@ -287,6 +297,12 @@ export function SessionProfilePill({
     : tr('ai.selector.chipNone');
   const modelName = climbed ? tr('ai.selector.auto.running', { model: shownName }) : shownName;
   const failed = loadState === 'failed' || loadState === 'broken';
+  const said = [modelName, effortDeparts ? effortBadgeLabel(effort) : null, fastDeparts && fastMode ? tr('chat.profile.fast') : null].filter(Boolean).join(' · ');
+  useEffect(() => { onSaid?.(said); }, [onSaid, said]);
+  // The usual model says nothing before sending: the pill stands in the card only for what departs from it.
+  const usualModel = resolveEffectiveProvider(entries, null, appDefault ?? undefined)?.model ?? null;
+  // Only the composer has that «+» row (it passes `onSaid`); elsewhere the pill is the only way in.
+  const usual = !!onSaid && !effortDeparts && !fastDeparts && route.via !== 'topics' && loadState === 'idle' && (!inUse?.model || inUse.model === usualModel || !(override?.model ?? pinnedModel));
   const pillTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
     : loadState === 'broken' ? tr('chat.picker.menuBroken') : tr('chat.profile.title');
@@ -320,9 +336,9 @@ export function SessionProfilePill({
           testId="session-profile-more"
           expanded={profileShown}
           onClick={() => setProfileOpen(!profileShown)}
-          trailing={<ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${profileShown ? 'rotate-180' : ''}`} aria-hidden="true" />}
           className="!h-8 w-full shrink-0 justify-between !rounded-none border-t border-app-border px-3 coarse:!h-11"
         >
+          <FoldArrow open={profileShown} className="text-app-text-muted" />
           <span className="min-w-0 flex-1 truncate text-left"><span className="font-semibold text-app-text">{tr('chat.profile.more')}</span>{' · '}{summary}</span>
         </Button>
       )}
@@ -442,7 +458,8 @@ export function SessionProfilePill({
         // THE ONLY ELASTIC CONTROL OF THE ROW: it shrinks and truncates the
         // model's name, so no sibling is pushed out of a narrow pane (seen:
         // the effort pill at x=837 in an 800px window).
-        className={`inline-flex ${tall ? 'h-11' : 'h-8 coarse:h-11'} min-w-0 max-w-55 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        data-usual={usual || undefined}
+        className={`inline-flex ${tall ? 'h-11' : 'h-8 coarse:h-11'} min-w-0 items-center gap-1 rounded-lg text-mini ${!onSaid ? 'max-w-55 shrink px-2' : usual && !open ? `shrink-0 ${PILL_AWAY}` : `shrink-0 max-w-40 px-2 coarse:min-w-11 ${PILL_NARROW}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           open ? 'bg-app-hover text-app-text' : failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={pillTitle}
@@ -452,7 +469,7 @@ export function SessionProfilePill({
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}
-        <span data-testid="session-profile-pill-label" className="min-w-0 truncate">{modelName}</span>
+        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${effortDeparts || fastDeparts ? '@max-lg:hidden' : ''}`}>{modelName}</span>
         {effortDeparts && (
           <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold uppercase tracking-wide text-primary tabular-nums">
             {effortBadgeLabel(effort)}
@@ -469,7 +486,7 @@ export function SessionProfilePill({
         ) : failed ? (
           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : (
-          <ChevronDown className="h-3 w-3 shrink-0" />
+          <ChevronDown className="h-3 w-3 shrink-0 @max-lg:hidden" />
         )}
       </button>
       <ModelSelector

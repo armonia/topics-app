@@ -1,17 +1,18 @@
 /**
  * THE PROJECT QUOTA METER (project quota, USAGE-31).
  *
- * Each project row in the sidebar carries «share of the limit» for the last 24
- * hours («70%»), calm under 80% of the limit, amber from 80%, red above it.
- * The Dashboard's usage section carries the same numbers in a table with the
- * 7-day points, the limit, where the points went by surface and the heaviest
- * chats. There is no pause anywhere: the meter only reads.
+ * What a project used of its limit in the last 24 hours is in the project's
+ * menu, in words, and never on its row (decided on 27/12: the row keeps its
+ * room for the name). The Dashboard's usage section carries the same numbers in
+ * a table with the 7-day points, the limit, where the points went by surface
+ * and the heaviest chats: calm under 80% of the limit, amber from 80%, red
+ * above it.
  *
  * The quota reading is seeded at the network (`/api/usage/projects/quota`
  * answers a fixture keyed by the scene's projects): the count itself is
  * covered by `server/usage/project-quota.test.ts`. This spec is about what a
  * person sees: the numbers, the three tones, and that the Dashboard table and
- * the sidebar agree.
+ * the project's menu agree.
  *
  * Mutation: with `quotaTone` (lib/projectQuotaMeter.ts) turning amber at 90%
  * instead of 80%, «8/10 is amber» is red; with it comparing `>=` to the limit
@@ -21,7 +22,7 @@
  *
  * @covers USAGE-31
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
@@ -30,6 +31,8 @@ import { canonicalTmpRoot } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
 import { QUOTA_SURFACES, type ProjectQuotaResponse, type ProjectQuotaRow, type QuotaSurface } from "../../shared/usage-shapes";
 import { VIDEO_ON } from "./video-evidence";
+import { projectRow } from "./helpers/project-row";
+import { openProjectUsage } from "./helpers/project-usage-level";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -47,8 +50,6 @@ function row(path: string, points24h: number, day: Partial<Record<QuotaSurface, 
     topChats: [{ topicId: "chat-1", title: "Checkout review", surface: "chat", points24h: points24h / 2, points7d: points24h * 1.5 }],
   };
 }
-
-const colorOf = (l: Locator) => l.evaluate((el) => getComputedStyle(el).color);
 
 test.describe("project quota meter", () => {
   let scene: Scene | null = null;
@@ -80,44 +81,44 @@ test.describe("project quota meter", () => {
     await openSceneInSidebar(request, scene);
   });
 
-  test("the sidebar rows read share of the limit and turn amber at 80% and red above the limit", async ({ page }) => {
+  test("the table turns amber at 80% of the limit and red above it, and no row of the column says a share", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    const table = async () => {
+      await expect.poll(() => page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "dashboard" } }));
+        return document.querySelector('[data-testid="dashboard-pane"]') !== null;
+      }), { timeout: 20_000 }).toBe(true);
+      const rows = page.getByTestId("project-quota-table").getByTestId("project-quota-row");
+      await expect(rows).toHaveCount(2, { timeout: 30_000 });
+      return { acme: rows.filter({ hasText: "acme-web" }), studio: rows.filter({ hasText: "studio-x" }) };
+    };
     points = { acme: 7, studio: 8 };
     await seedQuota(page);
     await goToApp(page);
-
-    const acme = page.getByTestId("project-quota-meter").filter({ hasText: "70%" });
-    const studio = page.getByTestId("project-quota-meter").filter({ hasText: "80%" });
-    await expect(acme).toBeVisible({ timeout: 30_000 });
-    await expect(studio).toBeVisible();
-    await expect(acme).toHaveAttribute("data-tone", "ok");
-    await expect(studio).toHaveAttribute("data-tone", "warn");
-    const calm = await colorOf(acme);
-    const amber = await colorOf(studio);
-    expect(amber).not.toBe(calm);
-
+    const under = await table();
+    await expect(under.acme).toHaveAttribute("data-tone", "ok");
+    await expect(under.studio).toHaveAttribute("data-tone", "warn");
+    await expect(projectRow(page, "acme-web")).not.toContainText("%");
     // Exactly at the limit is still amber; one past it is red.
     points = { acme: 10, studio: 11 };
     await page.reload();
-    const atLimit = page.getByTestId("project-quota-meter").filter({ hasText: "100%" });
-    const over = page.getByTestId("project-quota-meter").filter({ hasText: "110%" });
-    await expect(atLimit).toHaveAttribute("data-tone", "warn", { timeout: 30_000 });
-    await expect(over).toHaveAttribute("data-tone", "over");
-    const red = await colorOf(over);
-    expect(red).not.toBe(amber);
-    expect(red).not.toBe(calm);
+    const at = await table();
+    await expect(at.acme).toHaveAttribute("data-tone", "warn");
+    await expect(at.studio).toHaveAttribute("data-tone", "over");
   });
 
-  test("a project with spend and no limit shows the points alone, neutral, without a percent sign", async ({ page }) => {
+  test("a project with spend and no limit says the points alone, with no share of anything", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     points = { acme: 35, studio: 21 };
     limit = null;
     await seedQuota(page);
     await goToApp(page);
-    const acme = page.getByTestId("project-quota-meter").filter({ hasText: /^35$/ });
-    await expect(acme).toBeVisible({ timeout: 30_000 });
-    await expect(acme).toHaveAttribute("data-tone", "ok");
-    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "%" })).toHaveCount(0);
+    const side = projectRow(page, "acme-web");
+    await expect(side).toBeVisible({ timeout: 30_000 });
+    await side.click({ button: "right" });
+    await openProjectUsage(page);
+    await expect(page.getByTestId("project-row-facts")).toContainText("35% di una settimana di account Claude");
+    await expect(page.getByTestId("project-row-facts")).toContainText("nessun limite impostato");
     limit = 10;
   });
 
@@ -149,7 +150,11 @@ test.describe("project quota meter", () => {
     await expect(detail).toContainText("Checkout review");
     await expect(detail).toContainText("5");
 
-    // The sidebar row of the same project says the same number.
-    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "120%" })).toHaveAttribute("data-tone", "over");
+    // The menu of the same project says the same number, its row none.
+    const side = projectRow(page, "studio-x");
+    await expect(side).not.toContainText("%");
+    await side.click({ button: "right" });
+    await openProjectUsage(page);
+    await expect(page.getByTestId("project-row-facts")).toContainText("120% del limite");
   });
 });

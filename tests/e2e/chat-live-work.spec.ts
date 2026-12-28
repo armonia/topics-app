@@ -31,6 +31,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_DATA_DIR, daemonAuthHeaders } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -151,6 +152,7 @@ test("only what works now: the working sub-agent and the commands, the one that 
   const tick = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', "tick every second");
   const build = await runCommand(request, "sleep 600", `E2E build ${STAMP}`, true);
   await openChat(page, request);
+  await openChatWork(page);
 
   // Three rows, the sub-agent and the two commands; none of the three ended hours ago.
   const agentRow = strip(page).locator(`[data-testid="subagent-row"][data-subagent-id="${agentId}"]`);
@@ -195,6 +197,7 @@ test("the output a command redirects to a file shows in its log", async ({ page,
   const file = `/tmp/topics-e2e-${STAMP}.log`;
   const id = await runCommand(request, `for i in $(seq 1 30); do echo "tick $i"; sleep 1; done > ${file}`, "ticks to a file");
   await openChat(page, request);
+  await openChatWork(page);
 
   const row = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
   await expect(row.getByTestId("live-work-preview")).toHaveText(/tick \d+/, { timeout: 15_000 });
@@ -233,6 +236,7 @@ test("a local server shows its port, Open goes to its address, and Stop ends it 
     }, { capture: true });
   });
   await openChat(page, request);
+  await openChatWork(page);
 
   const row = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
   await expect(row.getByTestId("live-work-address")).toHaveText(`127.0.0.1:${port}`, { timeout: 20_000 });
@@ -249,14 +253,15 @@ test("a local server shows its port, Open goes to its address, and Stop ends it 
   await expect.poll(() => request.get(`http://127.0.0.1:${port}/`).then(() => "up", () => "down"), { timeout: 10_000 }).toBe("down");
 });
 
-test("on the phone a row is its name, on two lines, and the time left; the rest is in what it opens", async ({ page, request }) => {
+test("on the phone a row is its name, on two lines, and the time left; what it does is under it or in what it opens", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "SUBSTRIP-01" });
   await page.setViewportSize({ width: 375, height: 812 });
   await chatWithProject(request, "phone");
   const agentId = await spawnSubAgent(request, `Rifare la testata del telefono con un nome lungo ${STAMP}`);
-  const id = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', `Prendere le foto prima e dopo di tutte le schermate ${STAMP}`, true);
+  const id = await runCommand(request, 'for i in $(seq 1 600); do echo "tick $i"; sleep 1; done', `Prendere le foto prima e dopo di tutte le schermate del telefono ${STAMP}`, true);
   await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
   await openChat(page, request);
+  await openChatWork(page);
 
   const agentRow = strip(page).locator(`[data-testid="subagent-row"][data-subagent-id="${agentId}"]`);
   const commandRow = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
@@ -268,9 +273,13 @@ test("on the phone a row is its name, on two lines, and the time left; the rest 
     const name = row.getByTestId("live-work-name");
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
     expect(lines).toBe(2);
+    expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight), "both lines are whole").toBeLessThanOrEqual(1);
     expect((await name.boundingBox())!.width).toBeGreaterThan(box.width * 0.6);
-    await expect(row.getByTestId("live-work-preview")).toHaveCount(0);
   }
+  // In the sheet an agent says what it does under its name, on one line of its own (CHAT-WORK-01); a command keeps it for its log.
+  await expect(commandRow.getByTestId("live-work-preview")).toHaveCount(0);
+  const [doing, called] = [agentRow.getByTestId("live-work-preview"), await agentRow.getByTestId("live-work-name").boundingBox()];
+  if (await doing.count()) expect((await doing.boundingBox())!.y).toBeGreaterThanOrEqual(called!.y + called!.height - 1);
   await expect(agentRow.getByTestId("work-time-left")).toBeVisible();
   await expect(agentRow.getByTestId("work-line")).toHaveCount(0);
   await expect(commandRow.getByTestId("live-work-stop")).toHaveCount(0);
@@ -293,6 +302,7 @@ for (const width of [390, 768, 1440]) {
       await runCommand(request, 'for i in $(seq 1 600); do echo "schermata $i di 600"; sleep 1; done', "Prendere le foto prima e dopo di tutte le schermate", true);
       await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
       await openChat(page, request);
+      await openChatWork(page);
       await expect(page.locator('[data-testid="subagent-row"]:visible')).toHaveCount(2, { timeout: 25_000 });
       await expect(page.locator('[data-testid="live-command-row"]:visible')).toHaveCount(1, { timeout: 25_000 });
       await page.screenshot({ path: testInfo.outputPath(`live-${width}.png`) });

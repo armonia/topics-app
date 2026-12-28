@@ -44,7 +44,8 @@ test.afterAll(async ({ request }) => {
 async function openBoard(page: Page) {
   await page.goto(E2E_BASE);
   const door = page.locator('[data-testid="mobile-chrome-board"]');
-  if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.tap();
+  // `isVisible` answers at once, whatever its timeout: before the app has mounted it said «no door» on a phone.
+  if (await door.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) await door.tap();
   else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.locator("[data-task-card]").count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);

@@ -2,7 +2,6 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Maximize2, Quote, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING } from '../shell/pressable';
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.5;
@@ -13,7 +12,6 @@ const round = (z: number) => Math.round(z * 100) / 100;
 const TOOL = clsx(
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors',
   'enabled:hover:bg-black/[0.05] enabled:hover:text-app-text disabled:cursor-default disabled:opacity-35 dark:enabled:hover:bg-white/[0.08]',
-  FOCUS_RING,
 );
 
 function Tool({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick?: () => void }) {
@@ -91,7 +89,7 @@ export function DocumentViewer({ name, detail, pages, page, onPage, zoom, onZoom
               href={pdfHref}
               download
               data-tip={v.download}
-              className={clsx('inline-flex h-7 items-center gap-1.5 rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]', FOCUS_RING)}
+              className={clsx('inline-flex h-7 items-center gap-1.5 rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]')}
             >
               <Download size={14} aria-hidden="true" />
               <span className={phone ? 'sr-only' : 'max-sm:sr-only'}>{v.download}</span>
@@ -115,7 +113,7 @@ export function DocumentViewer({ name, detail, pages, page, onPage, zoom, onZoom
             onClick={() => onPage(n)}
             aria-label={v.goToPage(n)}
             aria-current={on ? 'page' : undefined}
-            className={clsx('group flex flex-col items-center gap-1 rounded-md p-1 transition-colors', FOCUS_RING, on ? 'bg-primary/10' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
+            className={clsx('group flex flex-col items-center gap-1 rounded-md p-1 transition-colors', on ? 'bg-primary/10' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
           >
             <img
               src={p}
@@ -136,7 +134,7 @@ export function DocumentViewer({ name, detail, pages, page, onPage, zoom, onZoom
       tabIndex={0}
       onKeyDown={onDeskKey}
       aria-label={v.pageImage(name, current)}
-      className={clsx('min-h-0 min-w-0 flex-1 overflow-auto bg-[#e7e8ec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 dark:bg-[#121316]', phone ? 'px-3 py-4' : 'px-3 py-4 md:px-8 md:py-6')}
+      className={clsx('min-h-0 min-w-0 flex-1 overflow-auto bg-[#e7e8ec] dark:bg-[#121316]', phone ? 'px-3 py-4' : 'px-3 py-4 md:px-8 md:py-6')}
     >
       <div style={{ width: `${zoom * 100}%` }} className="mx-auto max-w-none">
         {quote && quote.page === current && (

@@ -4,7 +4,7 @@ import type { UiCopy } from '../copy/types';
 import { Chip } from '../primitives/Chip';
 import { StateChip } from './StateChip';
 import { EmptyState } from '../primitives/EmptyState';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { ContractRowModel } from './model';
 
@@ -60,7 +60,7 @@ export function ContractList({ rows, onOpen, copy, phone, activeId }: {
               data-contract={r.id}
               role="button"
               {...pressable(() => onOpen(r.id))}
-              className={clsx('block rounded-lg border border-app-border bg-surface px-3.5 py-3 transition-colors hover:bg-app-hover', FOCUS_RING)}
+              className={clsx('block rounded-lg border border-app-border bg-surface px-3.5 py-3 transition-colors hover:bg-app-hover')}
             >
               <div className="flex items-center gap-1.5">
                 <Chip>{r.kindText}</Chip>
@@ -104,7 +104,7 @@ export function ContractList({ rows, onOpen, copy, phone, activeId }: {
               {...pressable(() => onOpen(r.id))}
               className={clsx(
                 'group col-span-full grid min-h-12 cursor-pointer grid-cols-subgrid items-center border-b border-app-border transition-colors last:border-b-0 hover:bg-app-hover',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60',
+                '',
                 r.id === activeId && 'bg-sky-500/[0.08]',
               )}
             >
