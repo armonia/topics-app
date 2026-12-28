@@ -449,4 +449,13 @@ describe("delete a chat forever", () => {
     // The spend stays counted.
     expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM usage_records WHERE id = 'u17'").get()).toEqual({ n: 1 });
   });
+
+  // A migration that rebuilds one of these tables drops its triggers without a word.
+  test("every table a file can be named in is watched while a deletion runs", async () => {
+    const f = await fixture("18");
+    const tables = ["messages", "message_tool_outputs", "tasks", "task_comments", "task_attempts", "topic_context_files",
+      "scheduled_jobs", "board_memory", "topic_goals", "topic_goal_steps", "ui_state", "memory", "topics"];
+    const triggers = f.ctx.db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_cdw_%'").all() as Array<{ name: string }>;
+    expect(triggers.map((t) => t.name).sort()).toEqual(tables.flatMap((t) => [`trg_cdw_${t}_i`, `trg_cdw_${t}_u`]).sort());
+  });
 });
