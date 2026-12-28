@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -111,4 +111,11 @@ test("the check on a reply to the owner keeps its Rust tests", () => {
   expect(file).toContain("fn a_reply_the_check_refuses_goes_back_to_the_agent_and_only_the_new_one_leaves");
   expect(file).toContain("fn a_refused_reply_still_leaves_when_the_agent_has_nothing_better");
   expect(file).toContain("fn a_check_that_breaks_and_a_guest_turn_let_the_reply_leave");
+});
+
+test("a long turn answered once, timed from its cut and past its estimate keeps its Rust tests", () => {
+  const read = (name: string) => readFileSync(join(SRC, "../tests", name), "utf8");
+  expect(read("joined_answer.rs")).toContain("fn a_question_answered_by_the_turn_it_joined_is_not_asked_again");
+  expect(read("cut_grace.rs")).toContain("fn a_cut_seen_late_does_not_get_a_whole_grace_again_and_leaves_its_times_in_the_log");
+  expect(read("overdue_estimate.rs")).toContain("fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once");
 });
