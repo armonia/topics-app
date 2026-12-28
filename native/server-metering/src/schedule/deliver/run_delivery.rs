@@ -11,7 +11,7 @@ use crate::schedule::deliver::owner_alert::{OwnerAlert, OwnerAlertRequest};
 use crate::schedule::deliver::registry;
 use crate::schedule::deliver::send::SendRequest;
 use crate::schedule::deliver::settings::{DeliverySettings, Destination};
-use crate::schedule::store::{all, job_row, one, Fail, RunRow};
+use crate::schedule::store::{all, job_row, one, run_row, Fail, RunRow};
 use crate::schedule::time::{iso, js_head, js_trim};
 
 pub const DELIVERED_CHARS: usize = 4000;
@@ -116,8 +116,13 @@ impl RunDelivery {
         let since = iso(self.alert.sender.host.now_ms() - FRESH_MS)?;
         let jobs: Vec<(String, String)> = all(
             db,
-            "SELECT DISTINCT j.id, j.name FROM scheduled_jobs j JOIN scheduled_job_runs r ON r.job_id = j.id
-      WHERE j.deleted_at IS NULL AND j.enabled = 1 AND r.status IN ('error','timeout','failed_to_start') AND r.finished_at > ?",
+            // A job that broke has its last counted run in error, so its last one is enough:
+            // every run of the day was read here, for every job.
+            &format!(
+                "SELECT j.id, j.name FROM scheduled_jobs j
+      WHERE j.deleted_at IS NULL AND j.enabled = 1
+        AND (SELECT CASE WHEN r.status != 'ok' THEN r.finished_at END FROM scheduled_job_runs r WHERE r.job_id = j.id AND r.status IN ({COUNTED}) ORDER BY r.finished_at DESC, r.rowid DESC LIMIT 1) > ?"
+            ),
             [since],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -144,19 +149,22 @@ impl RunDelivery {
     /// What has to be sent now; the runs with nothing to say are closed here.
     fn pending(&self, db: &Connection) -> Result<Vec<SendRequest>, Fail> {
         let now = self.alert.sender.host.now_ms();
-        let rows = all(
+        // From the jobs that deliver to their runs (CROSS JOIN keeps that order), ids only:
+        // from the dates, this read the whole week of every job, 79,947 rows for none (28/12).
+        let owed: Vec<String> = all(
             db,
-            "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE j.deliver_json IS NOT NULL AND r.finished_at IS NOT NULL AND (r.finished_at > ? OR (r.task_id IS NOT NULL AND r.finished_at > ?))
+            "SELECT r.id FROM scheduled_jobs j CROSS JOIN scheduled_job_runs r ON r.job_id = j.id
+      WHERE j.deliver_json IS NOT NULL AND j.awaiting_owner = 0 AND r.finished_at > ?2 AND (r.finished_at > ?1 OR r.task_id IS NOT NULL)
         AND r.status IN ('ok','error','timeout','cancelled')
-        AND j.awaiting_owner = 0 AND (j.deliver_since IS NULL OR r.finished_at > j.deliver_since)
+        AND (j.deliver_since IS NULL OR r.finished_at > j.deliver_since)
         AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.key = r.id) ORDER BY r.finished_at, r.rowid",
             [iso(now - FRESH_MS)?, iso(now - CARD_FRESH_MS)?],
-            RunRow::read,
+            |r| r.get(0),
         )?;
         let settings = self.alert.sender.settings();
         let mut out = Vec::new();
-        for run in rows {
+        for id in owed {
+            let Some(run) = run_row(db, &id)? else { continue };
             let job = job_row(db, &run.job_id)?.ok_or("The job is gone.")?;
             // A recurring agent card speaks when its card is delivered, not when it is born.
             let card = match run.task_id.as_deref().filter(|t| !t.is_empty()) {

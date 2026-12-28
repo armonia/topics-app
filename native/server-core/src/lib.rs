@@ -13,8 +13,10 @@ pub mod dirs;
 mod events;
 pub mod js;
 mod off_loop;
+mod recent;
 mod reply;
 pub mod other_base;
+pub mod playwright;
 pub mod reconciler_mode;
 pub mod server_jobs;
 pub mod settings;
@@ -32,6 +34,7 @@ pub use channels_db::open_channels_db;
 pub use db::{Db, DbError, SOLE_WRITER};
 pub use events::Events;
 pub use off_loop::off_the_loop;
+pub use recent::Recent;
 pub use reply::Reply;
 pub use rusqlite;
 /// The path boundary of slice S3: resolve, join, "is this inside that folder".

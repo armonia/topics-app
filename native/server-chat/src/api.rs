@@ -88,7 +88,7 @@ pub use crate::resume::resume_sweep_clock::{nudge_resume_soon, ResumeSweepClock}
 pub use crate::resume::ripresa_boot::{resume_interrupted_turns, resume_verdict, Ceilings, ResumeSweeper, RowToJudge, Sweep};
 pub use crate::resume::stale_stream_sweep::{foreground_tool_hold, sweep_stale_streams, SweepOutcome, SweepState};
 pub use crate::resume::stale_streams::run_stale_pass;
-pub use crate::resume::{open_questions, question_outlives_asker};
+pub use crate::resume::{declared_wait, open_questions, question_outlives_asker};
 
 // Chats, transcripts and external sessions.
 pub use crate::external::archive_topic::{archive_topic_fully, reopen_topic_fully, ArchiveResult};
@@ -109,4 +109,7 @@ pub use crate::checks::session_consumption::{ConsumptionReading, SessionConsumpt
 pub use crate::checks::topics_agent_prompt::topics_agent_system_prompt;
 pub use crate::checks::topics_check;
 pub use crate::checks::topics_check_cures::Cures;
+pub use crate::checks::topics_check_cures;
+pub use crate::checks::topics_check_daily;
+pub use crate::checks::topics_check_perf;
 pub use crate::checks::topics_check_daily::run_daily;

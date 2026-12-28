@@ -16,6 +16,7 @@
 pub mod hub;
 pub mod inbound;
 pub mod local;
+mod local_socket;
 pub mod presence;
 mod transport;
 pub mod wire;

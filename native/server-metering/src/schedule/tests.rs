@@ -437,3 +437,120 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     assert_eq!(row("n19"), (true, false, judged.clone()));
     assert_eq!(row("n20"), (false, true, judged));
 }
+
+/// The app before the person signed, where one model is known.
+struct Unsigned;
+
+impl ScheduleRouteHost for Unsigned {
+    fn verified_person(&self) -> bool {
+        false
+    }
+    fn needs_key(&self) -> bool {
+        true
+    }
+    fn person_only_body(&self, what: &str) -> Value {
+        json!({ "error": what })
+    }
+    fn known_models(&self) -> Vec<String> {
+        vec!["known".into()]
+    }
+}
+
+/// `server/routes/scheduled-jobs.ts`: the order of the gates and what `null` says.
+#[test]
+fn the_gates_of_a_job_answer_in_buns_order() {
+    let (_path, db) = database("order");
+    db.execute_batch("CREATE TABLE projects (id TEXT, path TEXT)").unwrap();
+    add_job(&db, "j", json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }), "2026-01-01T09:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET action_json = json_set(action_json, '$.cwd', '/srv')", []).unwrap();
+    let clock = Clock::at("2026-01-01T00:00:00.000Z", "UTC");
+    let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
+    let ask = |method: &str, path: &str, body: Value| {
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned, board: &NoBoard };
+        let body = body.to_string();
+        router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap()
+    };
+
+    // `enabled: null` says nothing: leaving the trial of a job that is on switches it on.
+    db.execute("UPDATE scheduled_jobs SET shadow = 1", []).unwrap();
+    let out = ask("PATCH", "/api/scheduled-jobs/j", json!({ "shadow": false, "enabled": null }));
+    assert_eq!(out.0, 403, "{}", out.1);
+
+    // What the person is asked to sign is refused before the rest of the body is read.
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, shadow = 0", []).unwrap();
+    let change = ask("PATCH", "/api/scheduled-jobs/j", json!({ "enabled": true, "deliver": "nowhere" }));
+    assert_eq!(change.0, 403, "{}", change.1);
+
+    // A model nobody lists is said first, as Bun checks it before the gate.
+    let action = json!({ "kind": "agent", "prompt": "p", "model": "missing" });
+    let new = json!({ "name": "n", "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": action });
+    let created = ask("POST", "/api/scheduled-jobs", new);
+    assert_eq!(created.0, 400, "{}", created.1);
+}
+
+struct Held(Mutex<Connection>);
+
+impl crate::schedule::agent::Store for Held {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        work(&self.0.lock().unwrap())
+    }
+}
+
+struct Silent;
+
+impl crate::schedule::ports::Bell for Silent {
+    fn notice(&self, _: &Connection, _: &str, _: &str, _: &str, _: &str) {}
+    fn job_subject(&self, job_id: &str) -> String {
+        format!("job:{job_id}")
+    }
+}
+
+impl crate::schedule::deliver::adapter::AdapterRunner for Silent {
+    fn run(&self, _: &crate::schedule::deliver::adapter::AdapterCall) -> Result<crate::schedule::deliver::adapter::AdapterResult, String> {
+        Err("nothing is sent in this test".into())
+    }
+}
+
+/// 28/12: every fifteen seconds the sweep read a week of runs, 79,947 rows, of jobs
+/// that deliver nothing. Counted in steps of the database, whatever the query.
+#[test]
+fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
+    use crate::schedule::deliver::{owner_alert::OwnerAlert, run_delivery::RunDelivery, send::Sender};
+    let (path, mut db) = database("deliver-cost");
+    for id in ["quiet", "loud"] {
+        add_job(&db, id, json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" }), "2026-01-03T00:00:00.000Z");
+    }
+    db.execute_batch(
+        r#"UPDATE scheduled_jobs SET deliver_json = '{"to":"owner"}' WHERE id = 'loud';
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+        INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at)
+          SELECT 'q' || i, 'quiet', i, 'x', 'ok', 'x', strftime('%Y-%m-%dT%H:%M:%fZ', '2026-01-01T12:00:00Z', '+' || i || ' seconds') FROM n;
+        INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at)
+          VALUES ('owed', 'loud', 'k', 'x', 'cancelled', 'x', '2026-01-01T13:00:00.000Z');"#,
+    )
+    .unwrap();
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counted = steps.clone();
+    let _ = db.progress_handler(
+        100,
+        Some(move || {
+            counted.fetch_add(100, Ordering::SeqCst);
+            false
+        }),
+    );
+    let clock = Clock::at("2026-01-01T20:00:00.000Z", "UTC");
+    let sender = Arc::new(Sender { host: clock, runner: Arc::new(Silent), env: Default::default(), wait: Box::new(|_| {}) });
+    let store = Held(Mutex::new(db));
+    RunDelivery::new(OwnerAlert { sender, bell: Arc::new(Silent) }).sweep(&store).unwrap();
+    let spent = steps.load(Ordering::SeqCst);
+    let judged: Vec<String> = {
+        let db = store.0.lock().unwrap();
+        let mut query = db.prepare("SELECT key FROM deliveries").unwrap();
+        let keys = query.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        keys
+    };
+    assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
+    assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
+    drop(path);
+}

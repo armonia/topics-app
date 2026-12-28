@@ -55,6 +55,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "create_task",
   "declare_close_state",
   "delete_scheduled_job",
+  "disk_usage",
   "get_global_task",
   "get_goal",
   "get_task",

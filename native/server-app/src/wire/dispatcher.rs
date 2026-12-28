@@ -51,6 +51,14 @@ pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }
 
+/// The breaker of the hung nodes, for the cures of the self-check round
+/// (`hangBreaker` of `services/wake-breaker.ts`).
+pub(crate) fn with_hang_breaker<T>(app: &App, f: impl FnOnce(&mut topics_server_agents_around::agents::wake_breaker::WakeBreaker) -> T) -> Option<T> {
+    let state = app.services.find::<engine_ports::EngineState>()?;
+    let mut breaker = engine_ports::lock(&state.hang_breaker);
+    Some(f(&mut breaker))
+}
+
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     // The census of the sessions Topics did not start is the one the dispatcher asks.
     let app = app.clone();

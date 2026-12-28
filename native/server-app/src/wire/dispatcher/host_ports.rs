@@ -25,6 +25,7 @@ use topics_server_worktrees::api::{self as worktrees, WorktreeError, WorktreeMan
 use super::remote;
 use super::DispatcherHost;
 
+mod auto_model;
 mod chats;
 mod delivery;
 mod machine;
@@ -559,19 +560,20 @@ impl HostPorts for DispatcherHost {
 
     // Models and providers.
 
-    fn pick_auto_model(&self, _task: &Value, _selection: Option<&str>, _options: Value) -> Option<PortFuture<PortResult<Value>>> {
-        not_wired("server-providers completion for server-tasks::pick_auto_model");
-        None
+    fn pick_auto_model(&self, task: &Value, selection: Option<&str>, options: Value) -> Option<PortFuture<PortResult<Value>>> {
+        Some(self.auto_model(task, selection, options))
+    }
+
+    fn automatic_model_available(&self) -> Option<bool> {
+        self.auto_model_available()
     }
 
     fn resolve_task_provider(&self, model: Option<&str>, topics_routing: Option<bool>) -> Option<PortResult<String>> {
-        let (_, snapshot) = self.snapshot()?;
-        Some(models::task_provider_for_model(model, Some(&snapshot), topics_routing.unwrap_or(false)).map_err(chats::provider_error))
+        self.task_provider(model, topics_routing)
     }
 
     fn pinned_model_missing(&self, provider: &str, model: &str) -> Option<bool> {
-        let (raw, _) = self.snapshot()?;
-        Some(topics_server_tasks::side::runs::auto_model::pinned_model_missing(provider, model, &raw))
+        self.pinned_missing(provider, model)
     }
 
     fn topic_model_selection(&self, topic_id: &str) -> Option<Value> {
