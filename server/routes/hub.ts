@@ -28,6 +28,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { validateWaitingOpen, type WaitingStore } from "../attention/waiting-items";
 import { aggregateProxyUsage, localMidnight, proxyUsageCsv } from "../usage/proxy-usage";
 import { readQuotaReadings } from "../usage/quota-readings";
+import { createAccountResetsRoute } from "./account-resets";
 import { parseUsageDays, parseUsageFilter, type HubUsageDays } from "../../shared/hub-usage";
 
 export const HUB_DEFAULT_URL = "http://127.0.0.1:3360";
@@ -92,6 +93,9 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type"];
 const isCapWrite = (rest: string, method: string): boolean =>
   method !== "GET" && method !== "HEAD" && rest.replace(/\/+$/, "").toLowerCase() === "project-settings";
 
+const isResetWrite = (rest: string, method: string): boolean =>
+  method !== "GET" && method !== "HEAD" && rest.toLowerCase().startsWith("reset-credits");
+
 export function createHubRouter(ctx: Pick<AppContext, "json" | "db" | "requestIdentity">, deps: HubBridgeDeps = {}): RouteHandler {
   const { json } = ctx;
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -99,6 +103,7 @@ export function createHubRouter(ctx: Pick<AppContext, "json" | "db" | "requestId
   const swBase = deps.switchboardBase ?? (() => upstreamBase("TOPICS_SWITCHBOARD_URL", SWITCHBOARD_DEFAULT_URL));
   const headersTimeoutMs = deps.headersTimeoutMs ?? HEADERS_TIMEOUT_MS;
   const rowsCache = new Map<HubUsageDays, { at: number; rows: unknown[] }>();
+  const accountResets = createAccountResetsRoute(ctx, { fetchImpl, hubBase });
 
   /**
    * `GET /api/hub-usage?days=&model=&account=&repo=`: the proxy's rows of the
@@ -178,6 +183,8 @@ export function createHubRouter(ctx: Pick<AppContext, "json" | "db" | "requestId
       if (!deps.live) return json({ error: "hub live data not available on this server" }, 503);
       return json(await deps.live.snapshot());
     }
+    const resets = await accountResets(req, pathname, method);
+    if (resets) return resets;
     if (pathname === "/api/quota-readings" && method === "GET") {
       const readings = readQuotaReadings();
       return readings ? json({ readings }) : json({ error: "no quota history on this machine" }, 404);
@@ -196,6 +203,8 @@ export function createHubRouter(ctx: Pick<AppContext, "json" | "db" | "requestId
 
     const clean = safeRest(rest);
     if (clean === null) return json({ error: "invalid path", upstream }, 400);
+    // Spending a reset goes through `/api/account-resets/use` and its checks only.
+    if (isResetWrite(clean, method)) return json({ error: "use /api/account-resets/use", upstream }, 403);
     if (isCapWrite(clean, method)) {
       if (!senderAllowed(ctx.requestIdentity?.(req) ?? null)) return json({ error: "owner only" }, 403);
       if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("changing a project's weekly budget"), 403);

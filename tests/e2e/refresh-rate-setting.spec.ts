@@ -71,3 +71,32 @@ test("no row in a plain browser", async ({ page }) => {
   await openPerformance(page);
   await expect(page.getByTestId("perf-refresh-rate")).toHaveCount(0);
 });
+
+// The faster rate is a ceiling: it costs only if something keeps drawing. A
+// still app must hold no frame loop and no running animation.
+test("a still app runs no drawing loop", async ({ page }) => {
+  await page.addInitScript(() => {
+    const native = window.requestAnimationFrame.bind(window);
+    const counter = window as unknown as { framesAsked: number };
+    counter.framesAsked = 0;
+    window.requestAnimationFrame = (callback) => {
+      counter.framesAsked++;
+      return native(callback);
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 20_000 });
+  await page.mouse.move(0, 0);
+  const framesInTwoSeconds = () =>
+    page.evaluate(async () => {
+      const counter = window as unknown as { framesAsked: number };
+      const before = counter.framesAsked;
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      return counter.framesAsked - before;
+    });
+  // A loop at 60 Hz would ask for about 120 frames; a stray one-off is not a loop.
+  await expect.poll(framesInTwoSeconds, { timeout: 30_000 }).toBeLessThan(10);
+  await expect
+    .poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length))
+    .toBe(0);
+});

@@ -22,6 +22,7 @@ import { ChevronRight, Play } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { boardApi, isProjectlessId } from '../../lib/board';
 import { projectNameFromId } from '../../lib/boardProjectsStore';
+import { useProjectNames } from '../../lib/projectLabel';
 import type { BoardTask, DispatchCapacity } from '../../lib/board';
 import type { DispatchMemoryQueueSnapshot } from '../../../../shared/board';
 import { loadSnapshot, snapshotIsLive, useMemoryQueueSnapshot } from './dispatchSnapshot';
@@ -444,6 +445,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
 /** Capacity from the store, queue and series from the server every 15 s. */
 function useDashboardData(tasks: readonly BoardTask[]) {
   const tr = useT();
+  useProjectNames();
   const { capacity } = useGlobalDispatchCap();
   const snapshot = useMemoryQueueSnapshot();
   const [now, setNow] = useState(() => Date.now());
