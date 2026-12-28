@@ -1,0 +1,132 @@
+[
+  {
+    "component": "client/src/components/Browser/NewTabFrame.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabPage.tsx",
+    "widths": {
+      "375": "after-new-tab-390.jpg",
+      "768": "after-new-tab-834.jpg",
+      "1440": "after-new-tab-1440.jpg",
+      "3440": "after-new-tab-3440.jpg"
+    },
+    "reference": "before-new-tab-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabRows.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabProject.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabWaiting.tsx",
+    "widths": {
+      "375": "after-new-tab-390.jpg",
+      "768": "after-new-tab-834.jpg",
+      "1440": "after-new-tab-1440.jpg",
+      "3440": "after-new-tab-3440.jpg"
+    },
+    "reference": "before-new-tab-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabWho.tsx",
+    "widths": {
+      "375": "who-390.jpg",
+      "768": "who-834.jpg",
+      "1440": "who-1440.jpg",
+      "3440": "who-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SessionProfilePill.tsx",
+    "widths": {
+      "375": "who-390.jpg",
+      "768": "who-834.jpg",
+      "1440": "who-1440.jpg",
+      "3440": "who-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/DoorSheet.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-390.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/FieldOver.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/MarkWords.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabKeys.tsx",
+    "widths": {
+      "375": "after-palette-390.jpg",
+      "768": "after-palette-834.jpg",
+      "1440": "after-palette-1440.jpg",
+      "3440": "after-palette-3440.jpg"
+    },
+    "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ChatOpening.tsx",
+    "widths": {
+      "375": "chat-late-after-375.jpg",
+      "768": "chat-late-after-768.jpg",
+      "1440": "chat-late-after-1440.jpg",
+      "3440": "chat-late-after-3440.jpg"
+    },
+    "reference": "chat-late-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ChatPanel.tsx",
+    "widths": {
+      "375": "chat-late-after-375.jpg",
+      "768": "chat-late-after-768.jpg",
+      "1440": "chat-late-after-1440.jpg",
+      "3440": "chat-late-after-3440.jpg"
+    },
+    "reference": "chat-late-before-1440.jpg"
+  }
+]

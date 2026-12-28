@@ -8,14 +8,15 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
-use topics_server_chat::api::{Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
+use topics_server_chat::api::{is_open_tool, Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
 use topics_server_chat_api::api::TurnMessage;
+use topics_server_chat_around::block_persist_throttle::{BlockPersistThrottle, WriteError};
 use topics_server_chat_around::human_wait::HumanWaitLedger;
 use topics_server_chat_around::utils::topics::{topic_by_id, topic_by_session_key};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
-use topics_server_prompt::{Thread, ThreadError};
+use topics_server_prompt::{Rollback, Thread, ThreadError};
 use topics_server_providers::registry::Registry;
 use topics_server_providers::{Handler, HttpStream, Provider};
 
@@ -40,54 +41,204 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(super) struct Unsaved {
     pub session_key: String,
     pub row_id: String,
-    /// The timeline and the text as they were last written.
+    /// The timeline as the turn last handed it over, and the text it holds.
     pub blocks: Vec<Value>,
     pub written: String,
     /// The text and the reasoning as they are now.
     pub content: String,
     pub thinking: String,
+    /// Halfway through a replay: the text and the reasoning of the whole row.
+    pub replayed: Option<(String, String)>,
+    /// What the timeline is worth, near enough: it decides when, never what.
+    pub size: f64,
+    /// The next write carries the text too. Sticky: a deferred save must not lose it.
+    pub owes_text: bool,
+    /// The text and the reasoning on the row, by length: they only grow.
+    pub on_row: (usize, usize),
+    /// The row holds a timeline.
+    pub has_blocks: bool,
+    /// The timeline holds every call and `tool_calls` was emptied: nothing to write there.
+    pub calls_mirrored: bool,
+    /// A tool of the timeline waits for a person.
+    pub asking: bool,
 }
 
 impl Unsaved {
-    /// The timeline with the text that came after the last write.
+    fn tail(&self) -> &str {
+        self.content.strip_prefix(&self.written).unwrap_or_default()
+    }
+
+    /// The timeline with the text that came after the last hand-over.
     pub(super) fn timeline(&self) -> Vec<Value> {
         let mut blocks = self.blocks.clone();
-        let Some(tail) = self.content.strip_prefix(&self.written).filter(|t| !t.is_empty()) else { return blocks };
+        let tail = self.tail();
+        if tail.is_empty() {
+            return blocks;
+        }
         match blocks.last_mut().filter(|b| b["kind"] == "text") {
             Some(last) => last["text"] = format!("{}{tail}", last["text"].as_str().unwrap_or_default()).into(),
             None => blocks.push(json!({ "kind": "text", "text": tail })),
         }
         blocks
     }
+
+    fn text(&self) -> (String, String) {
+        match &self.replayed {
+            Some((content, thinking)) => (format!("{content}{}", self.tail()), thinking.clone()),
+            None => (self.content.clone(), self.thinking.clone()),
+        }
+    }
+
+    fn lengths(&self) -> (usize, usize) {
+        (self.content.len(), self.thinking.len())
+    }
 }
 
-/// Writes the text that only lives in memory; synchronous, so it works while the
-/// runtime is stopping.
-pub(super) struct Writer {
+type BodyWrite = Box<dyn FnMut() -> Result<(), WriteError> + Send>;
+
+struct Pace {
+    throttle: BlockPersistThrottle<BodyWrite>,
+    /// A task sleeps until the deferred write is due.
+    armed: bool,
+}
+
+/// The one door through which the body of a turn reaches its row
+/// (`server/lib/turn-body-persist.ts`). Synchronous, so it works while the runtime
+/// is stopping. Whoever holds `pace` may take `unsaved`, never the other way round.
+pub(super) struct TurnBodyRow {
     pub unsaved: Arc<Mutex<Unsaved>>,
-    pub prompt: Arc<PromptService>,
-    pub path: String,
+    pace: Mutex<Pace>,
 }
 
-impl TurnWriter for Writer {
-    fn flush(&self) -> Result<(), String> {
-        let unsaved = lock(&self.unsaved);
-        if unsaved.row_id.is_empty() || unsaved.content == unsaved.written {
-            return Ok(());
-        }
-        let db = Connection::open(&self.path).map_err(|e| e.to_string())?;
-        db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+fn write_body(unsaved: &Mutex<Unsaved>, prompt: &PromptService, path: &str, own: &mut Option<Connection>) -> Result<(), WriteError> {
+    let failed = |message: String| WriteError { busy: message.contains("locked") || message.contains("busy"), message };
+    if own.is_none() {
+        let db = Connection::open(path).map_err(|e| failed(e.to_string()))?;
+        db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| failed(e.to_string()))?;
+        *own = Some(db);
+    }
+    let Some(db) = own.as_ref() else { return Ok(()) };
+    let (session_key, row_id, patch, with_text, lengths) = {
+        let mut unsaved = lock(unsaved);
+        let with_text = std::mem::take(&mut unsaved.owes_text);
         let mut patch = serde_json::Map::new();
-        patch.insert("content".into(), unsaved.content.clone().into());
         patch.insert("blocks".into(), Value::Array(unsaved.timeline()));
-        if !unsaved.thinking.is_empty() {
-            patch.insert("thinking".into(), unsaved.thinking.clone().into());
+        if with_text {
+            let (content, thinking) = unsaved.text();
+            patch.insert("content".into(), content.into());
+            if !thinking.is_empty() {
+                patch.insert("thinking".into(), thinking.into());
+            }
         }
-        self.prompt.thread(&db).update_last_message(&unsaved.session_key, &patch, Some(&unsaved.row_id)).map(drop).map_err(|e| e.to_string())
+        (unsaved.session_key.clone(), unsaved.row_id.clone(), patch, with_text, unsaved.lengths())
+    };
+    let written = prompt.thread(db).update_last_message(&session_key, &patch, Some(&row_id));
+    let mut unsaved = lock(unsaved);
+    if let Err(error) = written {
+        unsaved.owes_text |= with_text;
+        return Err(failed(error.to_string()));
+    }
+    unsaved.has_blocks |= patch["blocks"].as_array().is_some_and(|b| !b.is_empty());
+    if with_text {
+        unsaved.on_row = lengths;
+    }
+    Ok(())
+}
+
+impl TurnBodyRow {
+    pub fn new(prompt: Arc<PromptService>, path: String) -> Self {
+        let unsaved: Arc<Mutex<Unsaved>> = Arc::default();
+        let (body, mut own) = (unsaved.clone(), None);
+        let write: BodyWrite = Box::new(move || write_body(&body, &prompt, &path, &mut own));
+        Self { unsaved, pace: Mutex::new(Pace { throttle: BlockPersistThrottle::new(write), armed: false }) }
+    }
+
+    /// Writes the body, now or when the throttle says so.
+    pub fn persist(self: &Arc<Self>, force: bool) {
+        let size = lock(&self.unsaved).size;
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        let mut pace = lock(&self.pace);
+        // Without a runtime nobody would come back for a deferred write.
+        if let Err(error) = pace.throttle.persist(size, force || runtime.is_none(), now_ms()) {
+            eprintln!("[chat] persist the turn: {}", error.message);
+        }
+        let (Some(runtime), Some(mut due), false) = (runtime, pace.throttle.next_due(), pace.armed) else { return };
+        pace.armed = true;
+        let body = self.clone();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis((due - now_ms()).max(0) as u64)).await;
+                let late = body.clone();
+                match tokio::task::spawn_blocking(move || late.tick()).await {
+                    Ok(Some(next)) => due = next,
+                    _ => return,
+                }
+            }
+        });
+    }
+
+    /// The timer. Answers when to come back, if it must.
+    fn tick(&self) -> Option<i64> {
+        let mut pace = lock(&self.pace);
+        if let Err(error) = pace.throttle.tick(now_ms()) {
+            eprintln!("[chat] persist the turn: {}", error.message);
+        }
+        let next = pace.throttle.next_due();
+        pace.armed = next.is_some();
+        next
+    }
+
+    /// Drops the write still owed: the caller writes the row whole.
+    pub fn dispose(&self) {
+        let mut pace = lock(&self.pace);
+        pace.throttle.dispose();
+        let mut unsaved = lock(&self.unsaved);
+        unsaved.owes_text = false;
+        unsaved.on_row = unsaved.lengths();
+    }
+}
+
+impl TurnWriter for TurnBodyRow {
+    /// Only when the row is behind: readers come at every socket and every history read.
+    fn flush(&self) -> Result<(), String> {
+        let mut pace = lock(&self.pace);
+        let size = {
+            let mut unsaved = lock(&self.unsaved);
+            if unsaved.row_id.is_empty() || (!pace.throttle.has_pending() && unsaved.on_row == unsaved.lengths()) {
+                return Ok(());
+            }
+            unsaved.owes_text = true;
+            unsaved.size
+        };
+        pace.throttle.persist(size, true, now_ms()).map_err(|e| e.message)
     }
 
     fn row_id(&self) -> Option<String> {
         Some(lock(&self.unsaved).row_id.clone()).filter(|id| !id.is_empty())
+    }
+
+    /// Only work is written: a body of banners alone is not a turn that produced something.
+    fn stop(&self) -> Result<(), String> {
+        let worked = {
+            let unsaved = lock(&self.unsaved);
+            unsaved.lengths() != (0, 0) || unsaved.blocks.iter().any(|b| b["kind"] != "woken" && b["kind"] != "ripreso")
+        };
+        let written = if worked { self.flush() } else { Ok(()) };
+        self.dispose();
+        written
+    }
+
+    /// A route wrote this tool on the row: a deferred write must not undo it.
+    fn patch_tool(&self, tool_call_id: &str, patch: &Value) -> Result<(), String> {
+        let mut unsaved = lock(&self.unsaved);
+        if !is_open_tool(&unsaved.blocks, tool_call_id) {
+            return Ok(());
+        }
+        let call = unsaved.blocks.iter_mut().find(|b| b["kind"] == "tool" && b["toolCall"]["id"] == tool_call_id).and_then(|b| b["toolCall"].as_object_mut());
+        if let (Some(call), Some(patch)) = (call, patch.as_object()) {
+            call.extend(patch.iter().map(|(key, value)| (key.clone(), value.clone())));
+        }
+        Ok(())
     }
 }
 
@@ -106,6 +257,8 @@ pub(super) struct Live {
     pub goal: Option<JoinHandle<String>>,
     pub wait: HumanWaitLedger,
     pub flush: Option<Registration>,
+    /// Takes back the context marked as sent, for a send that never reached the engine.
+    pub inline_mark: Option<Rollback>,
 }
 
 pub(super) struct Ports {
@@ -121,8 +274,8 @@ pub(super) struct Ports {
     /// A request the server built itself (`ServerBuilt`).
     pub internal: bool,
     pub live: Mutex<Live>,
-    /// The body as it stands, for whoever has to write it without the turn.
-    pub unsaved: Arc<Mutex<Unsaved>>,
+    /// The body as it stands, and the pace it is written at.
+    pub body: Arc<TurnBodyRow>,
 }
 
 impl Ports {
@@ -135,12 +288,13 @@ impl Ports {
             .map_err(|e| e.to_string())?
             .filter(|p| !p.is_empty())
             .ok_or("the database has no file")?;
-        let mut db = Connection::open(path).map_err(|e| e.to_string())?;
+        let mut db = Connection::open(&path).map_err(|e| e.to_string())?;
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
         // As the writer of `server-core`: a transaction that reads first must still write.
         db.set_transaction_behavior(topics_server_core::rusqlite::TransactionBehavior::Immediate);
-        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default() })
+        let body = Arc::new(TurnBodyRow::new(prompt.clone(), path));
+        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), body })
     }
 
     /// `detectLocalhostAutoNav`: the browser pane follows a dev server the
