@@ -401,7 +401,7 @@ test.describe("board motion contract", () => {
     // (holding 2 and 4 frames) and the drop lands on In progress, which
     // redirects to Todo and says so (5 out of 5).
     // Below 1280 the four columns do not fit, so Review is past the edge and In progress is under the band.
-    await page.setViewportSize({ width: 1180, height: 900 });
+    await page.setViewportSize({ width: 1260, height: 900 });
     await openBoard(page, "reduce");
     const row = page.getByTestId("kanban-columns-row");
     await row.evaluate((el) => { el.style.scrollBehavior = "auto"; el.scrollLeft = 0; });
