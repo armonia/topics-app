@@ -1172,8 +1172,6 @@ export type ContentBlock =
    * is rendered translated by the client; `content` carries the English text,
    * which is what the model reads on the next turn.
    */
-  // The request of this chat became a card (`services/card-origin-notice.ts`):
-  // a service line with the link, never the chat's last word.
   | { kind: 'card-born'; taskId: string; title: string }
   | { kind: 'goal-stop'; reason: 'capped' | 'stalled' }
   /**
