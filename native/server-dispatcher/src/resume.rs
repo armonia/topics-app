@@ -467,6 +467,11 @@ impl Engine {
         recent.then(|| last.live.clone())
     }
 
+    /// A resume that waits for this machine to have room.
+    pub(crate) fn resume_is_held(&self, task_id: &str) -> bool {
+        self.resume.held_since.borrow().contains_key(task_id)
+    }
+
     /// The wait is over, or it is another wait: nothing read during it is kept.
     fn forget_hold(&self, task_id: &str) {
         self.resume.held_since.borrow_mut().remove(task_id);
@@ -797,6 +802,31 @@ mod tests {
             assert_eq!(readings_of_the_worktree(&fake), 1, "twelve retries in one minute");
             assert!(fake.card("a")["machineId"].is_null());
         });
+    }
+
+    #[test]
+    fn a_held_resume_asks_origin_for_its_branch_once_a_minute_across_the_ticks() {
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fake = held(json!(false), false);
+        let count = asked.clone();
+        fake.other::<FakeMachine>().readings().node = Some(Arc::new(Bridge::new(move |name, _| match name {
+            "local_machine_id" => json!({ "ok": "mac" }),
+            "base_url_of" => json!({ "ok": "http://node" }),
+            "origin_url_of" => json!({ "ok": "git@github.com:o/r.git" }),
+            "ensure_branch_on_origin" => {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                json!({ "ok": { "ok": true } })
+            }
+            _ => json!({ "ok": Value::Null }),
+        })));
+        with_engine(fake, |engine, fake| async move {
+            wait_for_the_release(&engine, &fake).await;
+            for round in 1..=6 {
+                retry_for(&engine, &fake, 10).await;
+                engine.prune_overflow_clocks("p", round);
+            }
+        });
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "six ticks in one minute");
     }
 
     #[test]
