@@ -23,6 +23,7 @@ import { createMcpRouter } from "../../routes/mcp";
 import { withDeferredMcp } from "./tool-deferral";
 import { applyPromptCache } from "../prompt-cache";
 import { spiegaErrore } from "./long-window";
+import { splitHeldLine } from "../../../shared/held-command";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1506,6 +1507,10 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
       "bash-stop-quiet": [{ tools: [bash("trap 'exec >/dev/null 2>&1; sleep 0.5; exit 0' TERM; sleep 60 >/dev/null 2>&1 & echo $$ > pid.txt; wait")] }, { text: "never" }],
+      "eager-refused": [
+        { tools: [bash("echo whole")], failFirst: { status: 400, times: 1, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "tools.3.custom.eager_input_streaming: Extra inputs are not permitted" } }) } },
+        { text: "ran" },
+      ],
       "bash-freeze": [{ tools: [bash("echo begun; sleep 1.2; echo finished", { timeout: 700 })] }, { text: "ran" }],
       "bash-ask": [{ tools: [bash("echo should-not-run > ran.txt"), { name: "read_file", input: { path: "yes.txt" } }] }, { text: "ran" }],
       "bash-rm": [{ tools: [bash("rm -rf /home/topics-contract/project"), bash("rm -rf /tmp/topics-contract-not-there")] }, { text: "ran" }],
@@ -1670,6 +1675,19 @@ describe("turn host pool protocol, bash", () => {
     expect(alive).toBeLessThanOrEqual(6);
   }, 40_000);
 
+  // @covers CHAT-TOOL-17
+  test("a gateway that refuses eager input gets the same request again without it, and the turn goes on", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:eager-refused", "eager-refused", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(ev.find((e) => e.e === "error")).toBeUndefined();
+    expect(resultsOf(ev)[0]!.r).toBe("whole");
+    const eager = fake.requests.filter((r) => r.scen === "eager-refused")
+      .map((r) => (r.body.tools as Array<{ eager_input_streaming?: boolean }>).some((t) => t.eager_input_streaming));
+    // Asked once with it, refused, and never again in this process.
+    expect(eager).toEqual([true, false, false]);
+  }, 40_000);
+
   test("what a command leaves in the background goes on after its answer, also when it still writes to the command's output", async () => {
     const ws = newWorkspace();
     const h = startHost({ fakeApi: fake });
@@ -1753,6 +1771,12 @@ describe("turn host pool protocol, bash", () => {
     await new Promise((r) => setTimeout(r, 900));
     h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900, why: freezeWhy("cpu") })}`);
     const ev = await finishTurn(h);
+    // The row is told while it lasts, under what was already printed, and told when it is over (CHAT-TOOL-16).
+    const tails = ev.filter((e) => e.e === "tool_update").map((e) => splitHeldLine(String(e.r)));
+    const frozen = tails.findIndex((t) => t.held?.state === "frozen");
+    expect(frozen).toBeGreaterThanOrEqual(0);
+    expect(tails.slice(frozen).some((t) => !t.held)).toBe(true);
+    expect(tails.at(-1)!.held).toBeUndefined();
     const r = resultsOf(ev)[0]!;
     expect(r.err).toBeUndefined();
     expect(String(r.r)).toContain("finished");

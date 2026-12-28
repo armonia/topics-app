@@ -108,6 +108,20 @@ impl LiveTail {
     }
 }
 
+/// A wait in the heavy line shorter than this is not shown.
+const QUEUE_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// The last line of a running tail while Topics holds the command (`heldLine`,
+/// `shared/held-command.ts`): the row turns it into words (CHAT-TOOL-16).
+fn held_line(state: &str, since: i64) -> String {
+    format!("[topics: {state} since {since}]")
+}
+
+/// The viewer's problem, never the command's.
+fn show(on_output: &OnOutput, text: &str) {
+    let _ = catch_unwind(AssertUnwindSafe(|| on_output(text)));
+}
+
 pub(super) struct Ran {
     pub out: String,
     pub code: Option<i32>,
@@ -188,7 +202,25 @@ pub(super) async fn run_command(
     }
     // A heavy command stands in the machine-wide line first; dropped with the answer.
     let place = match owner.command.filter(|c| !c.is_empty()) {
-        Some(command) => deps.heavy.acquire(command, signal.cloned()).await,
+        Some(command) => {
+            let asked_at = topics_server_core::js::now_ms();
+            let place = deps.heavy.acquire(command, signal.cloned());
+            tokio::pin!(place);
+            tokio::select! {
+                got = &mut place => got,
+                // The row reads «running» already: it says the command stands in line, until it starts.
+                () = tokio::time::sleep(QUEUE_SHOWN_AFTER), if on_output.is_some() => {
+                    if let Some(on_output) = on_output {
+                        show(on_output, &held_line("queued", asked_at));
+                    }
+                    let got = place.await;
+                    if let Some(on_output) = on_output {
+                        show(on_output, "");
+                    }
+                    got
+                }
+            }
+        }
         None => None,
     };
     if is_aborted() {
@@ -241,6 +273,7 @@ pub(super) async fn run_command(
 
     let mut collected = HeadTail::default();
     let mut tail = LiveTail { bytes: Vec::new(), sent_at: Instant::now(), due: None };
+    let mut held: Option<String> = None;
     let mut cancelled = false;
     let mut code = None;
     let mut exited = false;
@@ -257,9 +290,14 @@ pub(super) async fn run_command(
                 tail.due = None;
                 tail.sent_at = Instant::now();
                 if let Some(on_output) = on_output {
-                    let text = String::from_utf8_lossy(&tail.bytes);
-                    // The viewer's problem, never the command's.
-                    let _ = catch_unwind(AssertUnwindSafe(|| on_output(&text)));
+                    let mut text = String::from_utf8_lossy(&tail.bytes).into_owned();
+                    if let Some(line) = &held {
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(line);
+                    }
+                    show(on_output, &text);
                 }
             },
             chunk = rx.recv(), if streams_open => match chunk {
@@ -300,6 +338,8 @@ pub(super) async fn run_command(
             },
             Some(message) = freeze_rx.recv() => match message {
                 Freeze::Freeze => {
+                    held = Some(held_line("frozen", topics_server_core::js::now_ms()));
+                    tail.due = Some(Instant::now());
                     if let Some(at) = deadline.take() {
                         left = at.saturating_duration_since(Instant::now());
                     }
@@ -310,6 +350,8 @@ pub(super) async fn run_command(
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }
+                    held = None;
+                    tail.due = Some(Instant::now());
                 }
             },
             _ = sleep_until(finish_at), if finish_at.is_some() => break,
