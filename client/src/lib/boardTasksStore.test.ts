@@ -262,6 +262,21 @@ describe('the card another one waits on (FEEDCOST-07)', () => {
     expect(getBoardTasks()[0]!.blockedBy).toEqual({ ...blockedBy, status: 'done' });
   });
 
+  test('closing a card that waits is read at once: its blocker counts it', () => {
+    setBoardTasks([task('a', { waitingOnCount: 1 }), task('b', { status: 'todo', blockedByTaskId: 'a' })]);
+    expect(applyBoardFrame(updated(task('b', { status: 'done', blockedByTaskId: 'a' })))).toBe('read');
+  });
+
+  test('closing a waiting step with no row is read at once', () => {
+    setBoardTasks([task('a', { waitingOnCount: 1 })]);
+    expect(applyBoardFrame(updated(task('step', { status: 'done', parentTaskId: 'epic', blockedByTaskId: 'a' })))).toBe('read');
+  });
+
+  test('an edit that leaves the links as they were reads nothing', () => {
+    setBoardTasks([task('a', { waitingOnCount: 1 }), task('b', { status: 'todo', blockedByTaskId: 'a' })]);
+    expect(applyBoardFrame(updated(task('b', { status: 'todo', text: 'new', blockedByTaskId: 'a' })))).toBe('plain');
+  });
+
   test('a blocker that leaves the board is read at once', () => {
     setBoardTasks([task('a', { blockedByTaskId: 'step' })]);
     expect(applyBoardFrame({ type: 'task:deleted', taskId: 'step' })).toBe('read');

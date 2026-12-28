@@ -56,6 +56,42 @@ function withBlocker(rows: readonly BoardTask[], card: BoardTask): readonly Boar
   return next ?? rows;
 }
 
+/** The cards a card comes after: the single link, and the chain where the server sends it. */
+function blockerIds(card: BoardTask): string[] {
+  const ids = [card.blockedByTaskId, ...(card.blockers ?? []).map((b) => b.id)];
+  return [...new Set(ids.filter((id): id is string => !!id))].sort();
+}
+
+/**
+ * Did the frame change what the card at the OTHER end of a link says (how many
+ * wait for it, its chain)? A frame carries one card only, so that takes a read.
+ */
+function otherEndMoved(rows: readonly BoardTask[], frame: TaskFrame): boolean {
+  const held = (id: string) => rows.find((row) => row.id === id);
+  if (frame.type === 'task:deleted') {
+    const gone = frame.taskIds ?? (frame.taskId ? [frame.taskId] : []);
+    return gone.some((id) => { const row = held(id); return !!row && blockerIds(row).some((b) => !!held(b)); });
+  }
+  const card = frame.task;
+  if (!card || typeof card.id !== 'string') return false;
+  const stale = (copy: { id: string; status: string; archived: boolean }) =>
+    copy.id === card.id && (copy.status !== card.status || copy.archived !== !!card.archived);
+  if (rows.some((row) => row.blockers?.some(stale))) return true;
+  const settled = (c: BoardTask) => c.status === 'done' || !!c.archived;
+  const row = held(card.id);
+  if (row) {
+    const before = blockerIds(row);
+    const after = blockerIds(card);
+    if (settled(row) === settled(card) && sameJsonValue(before, after)) return false;
+    return before.length + after.length > 0;
+  }
+  // No row of its own (a step, another board): a new link, or one that just stopped counting.
+  return blockerIds(card).some((id) => {
+    const blocker = held(id);
+    return !!blocker && (frame.type === 'task:created' || (settled(card) && blocker.waitingOnCount > 0));
+  });
+}
+
 export function applyTaskFrame(
   rows: readonly BoardTask[],
   frame: TaskFrame,
@@ -64,6 +100,7 @@ export function applyTaskFrame(
   const card = frame.type === 'task:deleted' ? null : frame.task;
   const held = card && typeof card.id === 'string' ? withBlocker(rows, card) : rows;
   const out = applyToRows(held, frame, scope);
+  if (otherEndMoved(rows, frame)) return { rows: out.rows, effect: 'read' };
   if (held === rows) return out;
   return { rows: out.rows, effect: out.effect === 'read' ? 'read' : 'moved' };
 }
