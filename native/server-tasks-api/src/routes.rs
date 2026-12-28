@@ -1190,6 +1190,8 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     let is_board = path.starts_with("/api/boards/");
     let mail_waits = path == "/api/mail-waits" || path.starts_with("/api/mail-waits/");
     let served = mail_waits
+        || path == "/api/local-waits"
+        || path.starts_with("/api/local-waits/")
         || is_board
         || ["/api/sessions/", "/api/orchestrator-sessions/", "/api/all-boards/"].iter().any(|p| path.starts_with(p))
         || matches!(path.as_str(), "/api/system/dispatch-capacity" | "/api/dispatch/memory-queue" | "/api/dispatch/brakes" | "/api/dispatch/brakes/lift");
@@ -1406,6 +1408,12 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             Ok(_) => pr_wait_create(call, &key),
             Err(refusal) => Ok(Some(refusal)),
         };
+    }
+    // The waits for a file, a process or a launchd job: the agent's routes and the screens'.
+    if path.contains("/local-waits") {
+        if let Some(answer) = crate::local_waits::routes(call, m, path)? {
+            return Ok(Some(answer));
+        }
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/mail/:op")?.filter(|p| m == "POST" && matches!(param(p, "op"), "read" | "search")) {
         if let Err(refusal) = proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {

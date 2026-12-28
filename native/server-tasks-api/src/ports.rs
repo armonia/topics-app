@@ -282,6 +282,7 @@ ports! {
     fn is_task_label(label);
     fn normalize_labels(labels);
     fn find_duplicate_groups(tasks);
+    fn board_autonomy(project_id);
     fn attempt_stat(attempt);
     fn attempt_has_work(attempt);
     fn has_code_to_land(task);
@@ -396,6 +397,12 @@ ports! {
     fn mail_waits_get(wait_id);
     fn mail_waits_cancel(wait_id);
     fn pr_waits_create(input);
+    /// `{wait, happened}` of `LocalWaits.create`.
+    fn local_waits_create(input);
+    fn local_waits_get(wait_id);
+    fn local_waits_cancel(wait_id);
+    /// The open waits as the screens read them; `null` for every chat.
+    fn local_waits_open(session_key);
     fn new_project_parent_dir(known_dirs, workspace_dir);
     fn scaffold_new_project(name, workspace_dir, known_dirs);
     /// `{projects, labelOnly}` of `listPickerProjects(loadRegisteredProjects(db), dirs)`.

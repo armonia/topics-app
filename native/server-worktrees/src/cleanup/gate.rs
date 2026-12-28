@@ -21,7 +21,7 @@ use super::disk::exists;
 use super::gc_mode::GcMode;
 use super::process_cwds::ProcessRead;
 use super::salvage::{hidden_file_reason, ARCHIVE_REF_PREFIX};
-use super::saved::{file_only_in_folder, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
+use super::saved::{file_only_in_folder, nested_checkout, nested_checkout_under, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
 use super::slim::directory_size_bytes;
 use crate::api::git;
 use crate::branches::worktree_has_uncommitted;
@@ -38,6 +38,7 @@ pub enum CleanupRoad {
     SessionEnd,
     NativeChat,
     Nightly,
+    CardClose,
 }
 
 impl CleanupRoad {
@@ -47,6 +48,7 @@ impl CleanupRoad {
             CleanupRoad::SessionEnd => "session-end",
             CleanupRoad::NativeChat => "native-chat",
             CleanupRoad::Nightly => "nightly",
+            CleanupRoad::CardClose => "card-close",
         }
     }
 }
@@ -266,8 +268,9 @@ impl CleanupGate {
     /// The line that names the folder is on disk before the folder goes: a crash
     /// in between must not lose it.
     fn trace(&self, f: &CleanupFolder) -> Option<String> {
-        let out = git(Path::new(&f.path), &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-        let head = out.ok().then(|| out.stdout.trim().to_owned());
+        // No repository: a folder that is no checkout has no commit either.
+        let out = (!f.repo.is_empty()).then(|| git(Path::new(&f.path), &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]));
+        let head = out.filter(|out| out.ok()).map(|out| out.stdout.trim().to_owned());
         if self.state().cleared.iter().any(|c| c.folder.path == f.path && c.head == head) {
             return None;
         }
@@ -314,10 +317,8 @@ impl CleanupGate {
         } else if self.o.trash.is_none() {
             // Said here too: nothing is written or stopped for a folder that cannot go.
             Some(NO_TRASH.to_owned())
-        } else if mode != GcMode::Remove || preview {
-            self.not_saved(f, preview)
         } else {
-            None
+            nested_checkout(f).or_else(|| (mode != GcMode::Remove || preview).then(|| self.not_saved(f, preview)).flatten())
         };
         if why.is_none() && !preview {
             why = self.trace(f);
@@ -339,6 +340,9 @@ impl CleanupGate {
         }
         if read_lock_off_disk(path).is_none_or(|lock| lock.locked) {
             return Err("lucchetto sulla cartella".into());
+        }
+        if let Some(nested) = nested_checkout(f) {
+            return Err(nested);
         }
         if mode == GcMode::Saved {
             return file_only_in_folder(path, repo).map_or_else(|| Ok(Vec::new()), Err);
@@ -363,6 +367,11 @@ impl CleanupGate {
         };
         let Some(trash) = &self.o.trash else { return refuse(NO_TRASH.to_owned()) };
         let bytes = directory_size_bytes(Path::new(&f.path));
+        // Measuring takes seconds. The close of a card comes while people are still at
+        // work, unlike the timed rounds: everything is asked again, processes included.
+        if let Some(why) = (self.o.road == CleanupRoad::CardClose).then(|| self.not_saved(f, false)).flatten() {
+            return refuse(why);
+        }
         let ignored = match self.last_look(f) {
             Ok(ignored) => ignored,
             Err(why) => return refuse(why),
@@ -379,7 +388,39 @@ impl CleanupGate {
         None
     }
 
+    /// A folder that is no checkout: mode, Trash, registered copies and the
+    /// register line, then `take` removes it. `None` when it is gone.
+    pub fn remove_plain(&self, path: &Path, take: &dyn Fn() -> Option<String>) -> Option<String> {
+        if self.state().started.is_none() {
+            self.begin();
+        }
+        let name = path.to_string_lossy().into_owned();
+        let mut bytes = 0;
+        let why = if self.mode() == GcMode::List {
+            Some("solo elenco".to_owned())
+        } else if self.o.trash.is_none() {
+            Some(NO_TRASH.to_owned())
+        } else {
+            nested_checkout_under(path).unwrap_or_else(|error| Some(format!("lettura fallita: {error}"))).or_else(|| {
+                bytes = directory_size_bytes(path);
+                self.trace(&CleanupFolder { path: name.clone(), repo: String::new(), branch: None, id: None, closed_card: None }).or_else(take)
+            })
+        };
+        let mut state = self.state();
+        match &why {
+            Some(why) => state.refuse(&name, why),
+            None => {
+                state.refused.retain(|k| k.path != name);
+                state.taken.insert(name, Taken { bytes, ignored: Vec::new() });
+            }
+        }
+        why
+    }
+
     fn archive_refs(&self, c: &Cleared) -> Vec<ArchiveRef> {
+        if c.folder.repo.is_empty() {
+            return Vec::new();
+        }
         let out = git(Path::new(&c.folder.repo), &["for-each-ref", "--format=%(objectname) %(refname)", ARCHIVE_REF_PREFIX]);
         if !out.ok() {
             return Vec::new();
@@ -454,7 +495,10 @@ impl CleanupGate {
                     to: to.to_owned(),
                     ignored: how.ignored,
                     archive_refs: self.archive_refs(&c),
-                    restore: format!("git -C {} worktree add {} {back}", quoted(&c.folder.repo), quoted(&c.folder.path)),
+                    restore: match c.folder.repo.as_str() {
+                        "" => "dal Cestino".to_owned(),
+                        repo => format!("git -C {} worktree add {} {back}", quoted(repo), quoted(&c.folder.path)),
+                    },
                     at: js::iso_time(c.at),
                     path: c.folder.path,
                     repo: c.folder.repo,

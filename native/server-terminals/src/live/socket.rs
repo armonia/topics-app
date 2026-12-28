@@ -29,6 +29,12 @@ pub(super) async fn upgrade(State(t): State<Arc<Terminals>>, Path(id): Path<Stri
     ws.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |socket| serve(t, id, device, socket))
 }
 
+/// Of a [`Terminals::standing`]: not revoked, and a live person who owns this server.
+fn is_owner(standing: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(standing)
+        .is_ok_and(|row| row[0].is_null() && row[1].as_str().is_some_and(|person| !person.is_empty()) && row[2].is_null() && row[3] == 1)
+}
+
 async fn close(mut socket: WebSocket, code: u16, reason: String) {
     let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
     // The peer's own close ends the handshake.
@@ -108,9 +114,21 @@ async fn serve(t: Arc<Terminals>, id: String, device: Option<String>, mut socket
         return close(socket, code, reason).await;
     };
 
+    // SECURITY: the identity of a socket is checked once, at the upgrade, and this
+    // one types into a shell. Bun closes it when the device is revoked or changes
+    // hands (`closeDeviceSockets`); `TerminalPort::close_device_sockets` does
+    // that at once, but the socket does not depend on the caller remembering.
+    let admitted = device.as_deref().and_then(|d| t.standing(d));
+    // The gate lets only an owner open it, and judged it before the socket was
+    // registered above: a right lost in between would be taken for the one admitted.
+    let refused = admitted.as_deref().is_some_and(|now| !is_owner(now));
+    if refused {
+        let _ = tx.send(Out::Close(4003, "device revoked".into()));
+    }
+
     // The scrollback as one binary frame, then the marker of where live output
     // begins. No answer is not an empty scrollback: the client retries.
-    {
+    if !refused {
         let (t, id, tx) = (t.clone(), id.clone(), tx.clone());
         tokio::spawn(async move {
             match t.bridge.request_buffer(&id).await {
@@ -127,11 +145,6 @@ async fn serve(t: Arc<Terminals>, id: String, device: Option<String>, mut socket
         });
     }
 
-    // SECURITY: the identity of a socket is checked once, at the upgrade, and this
-    // one types into a shell. Bun closes it when the device is revoked or changes
-    // hands (`closeDeviceSockets`); `TerminalPort::close_device_sockets` does
-    // that at once, but the socket does not depend on the caller remembering.
-    let admitted = device.as_deref().and_then(|d| t.standing(d));
     let mut standing = tokio::time::interval_at(tokio::time::Instant::now() + STANDING_EVERY, STANDING_EVERY);
 
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
@@ -147,7 +160,7 @@ async fn serve(t: Arc<Terminals>, id: String, device: Option<String>, mut socket
                 }
                 None => break,
             },
-            message = socket.recv() => {
+            message = socket.recv(), if !refused => {
                 heard = Instant::now();
                 match message {
                     Some(Ok(Message::Text(text))) => t.keystroke(&id, text.as_str().to_string(), &tx),
@@ -175,5 +188,18 @@ async fn serve(t: Arc<Terminals>, id: String, device: Option<String>, mut socket
     inner.sockets.remove(&number);
     if let Some(set) = inner.state.session_sockets.get_mut(&id) {
         set.remove(&number);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_owner;
+
+    #[test]
+    fn only_a_live_owner_keeps_a_terminal_it_was_admitted_to() {
+        assert!(is_owner(r#"[null,"me",null,1]"#));
+        for lost in [r#"[1,"me",null,1]"#, r#"[null,"guest",null,0]"#, r#"[null,null,null,0]"#, r#"[null,"me",1,1]"#, "gone"] {
+            assert!(!is_owner(lost), "{lost}");
+        }
     }
 }
