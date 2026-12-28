@@ -147,6 +147,46 @@ fn a_failed_project_read_is_not_kept_as_no_project() {
     assert_eq!(host.resolve_project(&board).expect("read again at once").path, path);
 }
 
+/// A card reopened with its work already on main is closed, not run again: a
+/// squash land counts, and a commit left on the branch does not.
+#[test]
+fn a_squash_landed_delivery_reads_as_on_main_unless_the_branch_went_on() {
+    let folder = folder();
+    // Leaked: the first runtime handed over is kept for the whole process.
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    super::set_main_runtime(server.handle().clone());
+    let host = DispatcherHost { app: app(&folder) };
+    let repo = folder.0.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let commit = |file: &str, message: &str| {
+        std::fs::write(repo.join(file), file).unwrap();
+        git(&["add", file]);
+        git(&["commit", "-qm", message]);
+    };
+    git(&["init", "-qb", "main"]);
+    commit("base.rs", "base");
+    git(&["checkout", "-qb", "topics/a"]);
+    commit("feature.rs", "the work");
+    let delivered = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-q", "main"]);
+    commit("feature.rs", "the work, squashed (#1)");
+    let landed = |branch: Option<&str>| server.block_on(host.delivery_landed(&repo.to_string_lossy(), &delivered, branch).expect("a probe")).unwrap();
+    // The squash carries the change: the delivered commit is on main.
+    assert_eq!(landed(None), Some(true));
+    // Merged whole, then written on again: what is on the branch is not on main.
+    git(&["merge", "-qm", "merge", "topics/a"]);
+    assert_eq!(landed(Some("topics/a")), Some(true));
+    git(&["checkout", "-q", "topics/a"]);
+    commit("more.rs", "written after the delivery");
+    assert_eq!(landed(Some("topics/a")), Some(false));
+}
+
 struct HalfDollar;
 
 impl topics_server_providers::registry::ports::Pricing for HalfDollar {
