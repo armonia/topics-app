@@ -72,7 +72,7 @@ import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
 import { openBoardSheet } from "./helpers/board-sheet";
 import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
-import { clickModel } from "./helpers/chat-work";
+import { clickModel, openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -667,6 +667,7 @@ function groups(vp: Viewport) {
     await recorder.step("changes strip (diff open)", async () => {
       await page.goto(`/tab/chat/${stripTopicId}`);
       await freezeMotion(page);
+      await openChatWork(page);
       const chip = page.getByTestId("chat-changes-chip");
       await expect(chip).toBeVisible({ timeout: 20_000 });
       await chip.click();
