@@ -180,6 +180,8 @@ test.describe("Obiettivo della chat", () => {
       // Narrow on purpose: the evidence must stay readable once the board card
       // shrinks it to 268px, and a bar 800px wide gets there with 4px text.
       await page.setViewportSize({ width: 520, height: 720 });
+      // Too narrow for the panel now, and a sheet opens only by hand.
+      await openChatWork(page);
       await expect(bar).toContainText("2 di 4");
       await bar.screenshot({ path: test.info().outputPath("goal-bar-agent.png") });
     }
