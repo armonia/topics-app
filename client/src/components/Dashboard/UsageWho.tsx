@@ -11,6 +11,7 @@ import { foldRows, percentsOf } from '../../lib/quotaUse';
 import type { HubUsage, ProjectShare } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
+import { Button } from '../../ui/primitives/Button';
 import { NotRead } from '../Shared/NotRead';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
@@ -145,7 +146,7 @@ function WhoRow({ row: r, view, days, pct, top, open, onToggle, project, activeA
             {tokens > 0 && <span>{tr('quotaUse.fact.tokens', { n: tokensShort(tokens, locale) })}</span>}
             {requests > 0 && <span>{tr('quotaUse.fact.requests', { n: number(requests) })}</span>}
             {r.chats.length > 0 && (
-              <button type="button" data-testid="usage-chats" aria-expanded={chats} onClick={() => setChats(!chats)} className="tap-expand-y text-primary hover:underline">{tr('quotaUse.chats')}</button>
+              <Button variant="ghost" size="sm" testId="usage-chats" expanded={chats} onClick={() => setChats(!chats)} className="tap-expand-y -mx-2">{tr('quotaUse.chats')}</Button>
             )}
           </Facts>
           {chats && r.chats.map((c) => (
