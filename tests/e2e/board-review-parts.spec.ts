@@ -128,6 +128,7 @@ test("a server older than the field: the card is up to the person, with the gene
   await expect(yours(page).getByTestId("review-yours-count")).toHaveText("3");
   await expect(moving(page)).toHaveCount(0);
   await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Il lavoro è finito: lo approvi?");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("in one project, «when do you want to decide?» writes that project's own merge switch", async ({ page, request }) => {
@@ -180,6 +181,7 @@ test("one button is filled; approve and correct are in the menu when the questio
   await expect(filled(form)).toHaveText(["Approva"]);
   await expect(form.getByTestId("review-correct")).toHaveText("Rispondi");
   await form.getByTestId("review-correct").click();
+  await expect(form.getByTestId("review-reply-field")).toBeFocused();
   await page.keyboard.type("Meglio «entro oggi»");
   await page.keyboard.press("Enter");
   await expect(form, "the answer sends it back to work").toHaveCount(0, { timeout: 15_000 });
@@ -222,4 +224,5 @@ test("a card of the CI phase with a question is up to the person, in Review, and
   await expect(yours(page).getByTestId("review-yours-count")).toHaveText("2");
   await expect(page.locator('[role="tab"][data-pane-id="__board__"]').getByTestId("tab-board-count-review")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
   await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

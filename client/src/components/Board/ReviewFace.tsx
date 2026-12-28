@@ -1,5 +1,5 @@
 import '../../lib/i18n-board-words';
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { MoreHorizontal, Send } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { Locale } from '../../lib/i18n';
@@ -46,9 +46,11 @@ export function ReviewFace({ project, title, since, locale, question, answers, b
 }) {
   const tr = useT();
   const field = useRef<HTMLInputElement>(null);
-  // After the frame: opened from the menu, the menu gives the focus back to the card as it closes.
-  useEffect(() => {
+  // At once, inside the press: on an iPhone a focus given later opens no keyboard. And again after the frame: opened from
+  // the menu, the menu gives the focus back to the card as it closes.
+  useLayoutEffect(() => {
     if (!reply.open) return;
+    field.current?.focus();
     const frame = requestAnimationFrame(() => field.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [reply.open]);
