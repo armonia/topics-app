@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use topics_server_agents_around::terminals::swap_freeze_ledger::held_by_ledger;
 use topics_server_core::js::now_ms;
 use topics_server_metering::api::Fleet;
 use topics_server_metering::machine::detached_lineage::read_env_origin;
@@ -15,8 +16,6 @@ use crate::App;
 const EVERY: Duration = Duration::from_secs(3 * 60);
 /// The first round of a boot: after the ledger's own thaw has run.
 const BOOT_DELAY: Duration = Duration::from_secs(15);
-/// `FREEZE_MAX_MS`: a tree older than this is no longer held.
-const FREEZE_MAX_MS: f64 = 600_000.0;
 
 struct World {
     app: Arc<App>,
@@ -35,16 +34,7 @@ impl OrphanWorld for World {
 
     fn held(&self) -> HashSet<i64> {
         let Some(ledger) = self.app.services.find::<SwapLedger>() else { return HashSet::new() };
-        let file = ledger.with(&self.app, |ledger| ledger.snapshot());
-        let mut held = HashSet::new();
-        let live = |tree: &&serde_json::Value| tree["frozenAt"].as_f64().is_some_and(|at| (now_ms() as f64) - at < FREEZE_MAX_MS);
-        for tree in file["active"].as_array().into_iter().flatten().filter(live) {
-            for batch in tree["batches"].as_array().into_iter().flatten() {
-                held.extend(batch["pids"].as_array().into_iter().flatten().filter_map(|p| p["pid"].as_i64()));
-                held.extend(batch["groups"].as_array().into_iter().flatten().filter_map(|g| g["pgid"].as_i64()));
-            }
-        }
-        held
+        held_by_ledger(&ledger.with(&self.app, |ledger| ledger.snapshot()), now_ms() as f64)
     }
 
     fn log(&self, line: &str) {

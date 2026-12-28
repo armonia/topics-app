@@ -4,7 +4,7 @@
 //! The state stays a JSON value: a ledger written by either server keeps every
 //! field and its order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -159,6 +159,22 @@ impl<L: Fn(&str)> FileLedgerIo<L> {
         dir.push(".guard");
         dir.into()
     }
+}
+
+/// The pids and process groups the ledger's live freezes hold stopped on
+/// purpose. A tree older than `FREEZE_MAX_MS` is no longer held. It takes a
+/// `snapshot()`, so the keys read here sit next to the ones written above.
+pub fn held_by_ledger(file: &Value, now_ms: f64) -> HashSet<i64> {
+    let max_ms = (GUARD_MAX_SECONDS * 1_000) as f64;
+    let mut held = HashSet::new();
+    let live = |tree: &&Value| tree["frozenAt"].as_f64().is_some_and(|at| now_ms - at < max_ms);
+    for tree in file["active"].as_array().into_iter().flatten().filter(live) {
+        for batch in tree["batches"].as_array().into_iter().flatten() {
+            held.extend(batch["pids"].as_array().into_iter().flatten().filter_map(|p| p["pid"].as_i64()));
+            held.extend(batch["groups"].as_array().into_iter().flatten().filter_map(|g| g["pgid"].as_i64()));
+        }
+    }
+    held
 }
 
 fn empty() -> Value {
@@ -448,6 +464,16 @@ mod tests {
         ledger.begin(LedgerTree { tree_id: "a".into(), session_key: "s".into(), frozen_at: 5.0, root: pid(10) });
         ledger.add_batch("a", &LedgerBatch { groups: vec![(20, "t20".into())], pids: vec![pid(11), pid(12)] }).unwrap();
         ledger
+    }
+
+    #[test]
+    fn what_a_live_freeze_holds_is_read_from_the_ledger_it_wrote() {
+        let mut ledger = frozen();
+        // `frozen()` froze at 5 ms, and the cap is ten minutes.
+        assert_eq!(held_by_ledger(&ledger.snapshot(), 600_004.0), HashSet::from([11, 12, 20]));
+        assert!(held_by_ledger(&ledger.snapshot(), 600_005.0).is_empty());
+        ledger.release("a");
+        assert!(held_by_ledger(&ledger.snapshot(), 6.0).is_empty());
     }
 
     #[test]

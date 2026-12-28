@@ -8,56 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::fleet::PsRow;
 
-const MARKER: &[u8] = b"TOPICS_SESSION_KEY=";
-
-/// The marker in a NUL separated environment block.
-pub fn session_key_in_env(block: &[u8]) -> Option<String> {
-    let value = block.split(|b| *b == 0).find_map(|entry| entry.strip_prefix(MARKER))?;
-    (!value.is_empty()).then(|| String::from_utf8_lossy(value).into_owned())
-}
-
-/// The environment block of a live process of ours: Linux and macOS.
-fn read_env_block(pid: i64) -> Option<Vec<u8>> {
-    #[cfg(target_os = "linux")]
-    return std::fs::read(format!("/proc/{pid}/environ")).ok();
-    #[cfg(target_os = "macos")]
-    {
-        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, i32::try_from(pid).ok()?];
-        let mut buffer = vec![0u8; 256 * 1024];
-        let mut size = buffer.len();
-        // SAFETY: the kernel writes at most `size` bytes into the buffer.
-        let failed = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0;
-        // argc, path, argv and environment, all NUL separated: only the environment has the marker.
-        (!failed).then(|| buffer.get(4..size).map(<[u8]>::to_vec)).flatten()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = pid;
-        None
-    }
-}
-
-/// `TOPICS_SESSION_KEY` of a live process of ours.
-pub fn read_env_session_key(pid: i64) -> Option<String> {
-    read_env_block(pid).and_then(|block| session_key_in_env(&block))
-}
-
-/// The env variable every check run of the server carries.
-pub const CHECK_RUN_ENV: &str = "TOPICS_CHECK_RUN";
-
-/// Who started a process, when it was Topics: `"check"` or `"agent"`.
-pub fn origin_in_env(block: &[u8]) -> Option<&'static str> {
-    let check = |entry: &[u8]| entry.strip_prefix(CHECK_RUN_ENV.as_bytes()).is_some_and(|rest| rest.starts_with(b"="));
-    if block.split(|b| *b == 0).any(check) {
-        return Some("check");
-    }
-    session_key_in_env(block).map(|_| "agent")
-}
-
-/// Who started a live process, as far as its own environment says.
-pub fn read_env_origin(pid: i64) -> Option<&'static str> {
-    read_env_block(pid).and_then(|block| origin_in_env(&block))
-}
+pub use topics_server_core::process_origin::{
+    origin_in_env, read_env_origin, read_env_session_key, session_key_in_env, CHECK_RUN_ENV,
+};
 
 /// The live process at the head of a chat's tree.
 #[derive(Debug, Clone)]
@@ -168,6 +121,33 @@ mod tests {
         assert_eq!(lineage.observe(&rows, &[], &env)["topic:b"], [40, 41]);
         assert_eq!(session_key_in_env(b"A=1\0TOPICS_SESSION_KEY=topic:b\0B=2\0"), Some("topic:b".into()));
         assert_eq!(session_key_in_env(b"TOPICS_SESSION_KEY=\0"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn who_started_a_live_process_is_read_from_its_environment() {
+        // A clean environment: this test may itself run under a check of the server.
+        let spawn = |marker: Option<&str>| {
+            let mut sleeper = std::process::Command::new("/bin/sleep");
+            sleeper.arg("30").env_clear().envs(marker.map(|name| (name, "1")));
+            sleeper.spawn().unwrap()
+        };
+        let mut children = [spawn(Some("TOPICS_SESSION_KEY")), spawn(Some(CHECK_RUN_ENV)), spawn(None)];
+        // `spawn` returns after `exec`, but the new environment reads empty for an instant.
+        let origin = |pid: u32| read_env_origin(i64::from(pid));
+        for _ in 0..100 {
+            if origin(children[0].id()).is_some() && origin(children[1].id()).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let read = children.each_ref().map(|child| origin(child.id()));
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(read, [Some("agent"), Some("check"), None]);
     }
 
     #[cfg(target_os = "linux")]

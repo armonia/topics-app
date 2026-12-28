@@ -300,4 +300,28 @@ mod processes {
         // SAFETY: signal 0 only asks.
         until(|| unsafe { libc::kill(-group, 0) } != 0).await;
     }
+
+    /// The orphan round knows a check by the mark this runner leaves on it.
+    /// @covers KANBAN-FROZEN-ORPHAN-01
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_check_carries_the_mark_the_orphan_round_reads() {
+        use topics_server_core::process_origin::{read_env_origin, CHECK_RUN_ENV};
+        // Run under a check of the server, the inherited mark would answer for the runner.
+        std::env::remove_var(CHECK_RUN_ENV);
+        let dir = std::env::temp_dir().join(format!("check-mark-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cmd = "echo $$ > pid.tmp; mv pid.tmp pid; while [ ! -f go ]; do sleep 0.05; done";
+        let brakes = Brakes::new(Arc::new(Host::default()));
+        let opts = RoundOpts { cwd: dir.clone(), timeout_ms: Some(30_000), ..RoundOpts::default() };
+        let round = tokio::spawn(async move { run_review_checks(&brakes, &[check("mark", cmd)], opts).await });
+        until(|| dir.join("pid").exists()).await;
+        let pid: i64 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+        let origin = read_env_origin(pid);
+        std::fs::write(dir.join("go"), "").unwrap();
+        let runs = round.await.unwrap().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(runs[0].ok, "{runs:?}");
+        assert_eq!(origin, Some("check"));
+    }
 }

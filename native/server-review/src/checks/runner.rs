@@ -10,6 +10,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::sync::Notify;
 use topics_server_core::js;
+use topics_server_core::process_origin::CHECK_RUN_ENV;
 use topics_server_core::server_jobs::{reap_tracked, track_server_job, JobOwner, TrackedJob};
 
 use super::brakes::{Brakes, MemoryFloor, Release};
@@ -323,7 +324,7 @@ fn spawn(host: &dyn ChecksHost, check: &ReviewCheck, opts: &ExecOpts) -> Result<
         .current_dir(&opts.cwd)
         .env("CI", "1")
         // Says Topics started it, to whoever finds it stopped and orphaned.
-        .env("TOPICS_CHECK_RUN", "1")
+        .env(CHECK_RUN_ENV, "1")
         // `CI` alone would switch the gate semaphore off.
         .env("TOPICS_GATE_SLOTS", slots)
         .env("NO_COLOR", "1")

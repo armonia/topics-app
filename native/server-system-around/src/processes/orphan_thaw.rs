@@ -257,8 +257,7 @@ mod tests {
             Some(read_orphan_table()?.into_iter().filter(|r| self.0.contains(&r.pid)).collect())
         }
         fn origin_of(&self, pid: i64) -> Option<&'static str> {
-            let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-            env.split(|b| *b == 0).any(|e| e.starts_with(b"TOPICS_SESSION_KEY=")).then_some("agent")
+            topics_server_core::process_origin::read_env_origin(pid)
         }
         fn held(&self) -> HashSet<i64> {
             HashSet::new()
