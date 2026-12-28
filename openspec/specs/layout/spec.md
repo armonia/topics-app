@@ -4675,14 +4675,13 @@ card sola (il fondo e il rientro dei pannelli della sidebar di progetto). Il rag
 degli angoli di un progetto SHALL essere lo stesso chiuso e aperto, quello di una
 riga (8 px). Le
 figlie SHALL avere il nome sulla colonna del nome del progetto, «ora» su una sola
-colonna destra. Lungo tutta la lista SHALL esserci UNA sola distanza fra ciò che è
-disegnato, il passo della colonna (`COLUMN_GAP`, 6 px), a ogni larghezza: fra le
-tessere di navigazione e il primo progetto, fra un progetto e l'altro, sotto
-l'intestazione di un progetto aperto, fra due righe qualsiasi (aperta, chiusa, con
-anteprima, card annidata sotto una chat) e sotto l'ultima riga. Sul telefono
-le righe vanno da bordo a bordo come l'intestazione e sono alte 44 px, 48 con due righe
-di testo, tutto bersaglio. Da 768 px in su il riquadro di una riga SHALL essere alto
-32 px con una riga di testo e 38 con due, e stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
+colonna destra. Dentro un progetto SHALL esserci UNA sola distanza fra ciò che è
+disegnato, 3 px col mouse e 4 col dito: sotto l'intestazione, fra due righe qualsiasi
+(aperta, chiusa, con anteprima, card annidata sotto una chat) e sotto l'ultima riga. Fra
+una card e l'altra della colonna SHALL passare il passo della colonna (`COLUMN_GAP`,
+6 px). Sul telefono le righe vanno da bordo a bordo come l'intestazione e il loro passo è
+44 px, tutto bersaglio, come su ogni schermo toccato col dito. Le altezze sono quelle di
+LAYOUT-47. Da 768 px in su il riquadro di una riga SHALL stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
 più chiaro dell'intestazione in tema chiaro (più tenue in tema scuro). Le righe della
 card SHALL finire tutte sulla stessa linea a destra, quelle di primo livello iniziare
 sulla stessa linea a sinistra, e una card annidata iniziare sotto il nome della sua
@@ -4690,19 +4689,19 @@ chat. La freccia dell'accordion SHALL stare a
 sinistra del titolo (LAYOUT-48).
 Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
 nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
-a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. È un
-segmento della capsula della riga (LAYOUT-47): un numero solo, le card che
+a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. È una
+pillola della riga (LAYOUT-47): un numero solo, le card che
 aspettano te se ce ne sono, altrimenti quelle aperte; il suo suggerimento dice
 tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
-Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
-44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
+Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti almeno 44 px col dito e
+32 col mouse, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
 SHALL essere contate DENTRO la riga di quella chat, accanto al nome (dal
 17/12: la chat resta una riga sola, nessuna riga figlia «card»). I suoi sotto-agenti
-SHALL essere contati nella STESSA capsula (LAYOUT-47). Il conto delle card ha un
+SHALL essere contati accanto, nella loro pillola (LAYOUT-47). Il conto delle card ha un
 colore solo se una aspetta la persona.
 Sotto-agenti e card sono i figli della chat e si aprono e chiudono insieme, dalla
 freccia o da uno dei due conti: chiusa di partenza, la chat non mostra nessuna riga
@@ -4714,19 +4713,14 @@ aperta, chiusa e durante il passaggio. Una card chiusa, parcheggiata o fallita
 non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
-bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
-navigazione ci sono SOLO glifo e nome, centrati in verticale, in non più di
-44 px; glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
-SHALL essere larghe uguali, e un solo contatore o badge non SHALL spostare il glifo
-dal centro della sua voce. Ogni numero o segno SHALL stare sulla riga del glifo,
-accanto, con la stessa altezza e forma in ogni voce; le parole stanno nel tooltip.
-A ogni larghezza
-i numeri SHALL stare tutti a destra del glifo, vicini, prima ciò che aspetta te e
-poi ciò che gira, e con due numeri è il gruppo a stare al centro della voce; dove due
-non ci stanno resta solo ciò che aspetta te, l'altro è nel tooltip. Il
-cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo: col mouse
-al posto dei numeri, al tocco (sempre disegnato) dopo il numero. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
-numero.
+bordo sinistro, stesso padding e stessa altezza, entro 1 px. Una voce di navigazione è UNA
+riga: glifo, nome e poi i suoi numeri, nell'ordine di ogni riga della colonna, tutti sulla
+stessa mezzeria entro 1 px, con il gruppo al centro della voce. Prima ciò che aspetta te e
+poi ciò che gira; dove due numeri non ci stanno resta solo ciò che aspetta te, e le parole
+stanno nel tooltip. Le voci SHALL essere larghe uguali e i numeri avere la stessa altezza e
+forma. Con tre voci sulla riga il glifo torna sopra il nome. Il cerchio che chiude la voce
+SHALL stare in fondo, sulla stessa mezzeria: col dito dopo il numero, col mouse al suo posto. Nessun indicatore SHALL
+coprire il glifo, né il cerchio un numero.
 
 #### Scenario: aprire un progetto non cambia il raggio
 - **GIVEN** un progetto aperto e uno chiuso nella barra laterale
