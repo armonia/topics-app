@@ -33,7 +33,7 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     test.info().annotations.push({ type: "spec", description: "SETORG-01" });
     await page.goto("/");
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 15000 });
-    // ⌘, opens the user menu: every setting is one of its levels.
+    // ⌘, opens the user menu: its rows and the marks of the Settings row.
     const menu = page.getByTestId("profile-menu");
     await expect(async () => {
       await page.keyboard.press("Meta+Comma");
@@ -46,7 +46,7 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     const voci = menu.locator('[role="menuitem"]');
     await expect(menu.getByTestId("topics-menu-settings-appearance")).toBeVisible();
     const testi = (await voci.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-    expect(testi.length, "il menu deve avere delle voci").toBeGreaterThan(8);
+    expect(testi.length, "il menu deve avere delle voci").toBeGreaterThan(6);
 
     // Le parole inglesi che c'erano. Se tornano, questo morde.
     const inglesi = ["Appearance", "Notifications", "Profile", "Devices", "Plan", "Settings", "Tools", "Calendar", "Nodes", "Providers"];

@@ -180,27 +180,30 @@ test("i comandi sui pannelli non compaiono dove non ci sono pannelli", async ({ 
   test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
   // The two commands are rows of the field, not of the menu.
   const palette = page.getByTestId("command-palette");
-  const rows = palette.locator('[data-testid="new-tab-row"][data-value="reset-panels"], [data-testid="new-tab-row"][data-value="auto-tile-panels"]');
-  const ask = async () => {
+  const COMMANDS = [["Reimposta pannelli", "reset-panels"], ["Disponi automaticamente", "auto-tile-panels"]] as const;
+  /** Asks the field for each command by name and says how many rows answer. */
+  const offered = async (count: number) => {
     await expect(async () => {
       await page.keyboard.press("ControlOrMeta+k");
       await expect(palette).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
-    await palette.getByTestId("browser-new-tab-input").fill("pannelli");
+    for (const [name, id] of COMMANDS) {
+      await palette.getByTestId("browser-new-tab-input").fill(name);
+      await expect(palette.locator(`[data-testid="new-tab-row"][data-value="${id}"]`)).toHaveCount(count);
+    }
   };
 
   // At 390px: absent. Not greyed: what would enable them is the screen.
-  await ask();
-  await expect(rows).toHaveCount(0);
+  await offered(0);
   await didascalia(page, "390px: niente comandi sui pannelli");
   await beat(page);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);
 
   // At 1280px they are back, because panels exist there.
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ask();
-  await expect(rows).toHaveCount(2);
+  await offered(1);
   await didascalia(page, "1280px: ci sono, perché lì hanno effetto");
   await beat(page);
 });
