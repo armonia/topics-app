@@ -16,6 +16,7 @@
  * the panel recomputes nothing. The waiting texts are the server's neutral
  * ones (`queueReason`), not a phrase of ours.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, Play } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
