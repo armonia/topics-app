@@ -67,7 +67,9 @@ describe("repairCanonicalPaneState", () => {
     const store = readRow(PANE_STORE_KEY)!;
     expect(Object.keys(store.value.panes)).toEqual([projectPaneId(realDir)]);
     expect(store.value.panes[projectPaneId(realDir)].projectPath).toBe(realDir);
-    expect(store.value.tombstones[projectPaneId(link)]).toEqual({ at: 1000, seq: 0 });
+    expect(store.value.tombstones[projectPaneId(link)]).toBe(1000);
+    // Dated with the seq of this write: it beats every raw copy opened until now.
+    expect(store.value.tombstoneSeqs[projectPaneId(link)]).toBe(6);
     // A rewrite is a write: a device that already saw seq 3 must accept it.
     expect(store.server_seq).toBe(6);
     expect(readRow(projectPanesKey(link))).toBeNull();
@@ -112,7 +114,9 @@ describe("the read path serves the same thing the repair writes", () => {
     const { data, meta } = loadAllUiState(db);
     const store = data[PANE_STORE_KEY] as any;
     expect(Object.keys(store.panes)).toEqual([projectPaneId(realDir)]);
-    expect(store.tombstones[projectPaneId(link)]).toMatchObject({ seq: 0 });
+    // Closed and not dated: the client dates it with the seq of the row, below.
+    expect(store.tombstones[projectPaneId(link)]).toEqual(expect.any(Number));
+    expect(store.tombstoneSeqs?.[projectPaneId(link)]).toBeUndefined();
     expect(meta[PANE_STORE_KEY].server_seq).toBe(3);
     expect(data[projectPanesKey(link)]).toBeUndefined();
     expect((data[projectPanesKey(realDir)] as any).openChatTopicIds).toEqual(["t1"]);

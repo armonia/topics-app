@@ -19,7 +19,7 @@ use topics_server_capacity::overflow::card_rules::{OverflowCard, RepoPlace};
 use topics_server_capacity::overflow::Overflow;
 use topics_server_capacity::ports as capacity;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{dirs, js, pane_marks, Ctx};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_fleet::machine::capabilities as machine;
 use topics_server_fleet::nodes::stay_local::run_stay_local_sweep;
@@ -338,6 +338,7 @@ impl PaneStore for Panes<'_> {
     fn rewrite(&self, value: String, renames: &[KeyRename]) -> Result<(Vec<KeyRename>, Vec<String>), String> {
         immediate(self.db, || {
             let seq = max_seq(self.db)? + 1;
+            let value = pane_marks::dated_text(PANE_STORE_KEY, &value, seq).unwrap_or(value);
             self.db.execute(
                 "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
                 params![value, seq, PANE_STORE_KEY],
