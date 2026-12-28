@@ -1,5 +1,5 @@
-//! `services/commit-ci-green.ts`: what GitHub says about the CI workflow of one
-//! exact commit, with the red of the machine told apart from the red of the code.
+//! `services/commit-ci-green.ts`: what GitHub says about the CI of one exact commit
+//! (the CI workflow, and «Rust server» when the commit has a run of it), with the red of the machine told apart from the red of the code.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -30,6 +30,9 @@ pub enum CommitCi {
 /// Runs in the list shared by every waiting delivery: one page of GitHub's API.
 const SHARED_RUNS: &str = "100";
 const RUN_FIELDS: &str = "databaseId,attempt,headSha,status,conclusion,url";
+const COMMIT_RUN_FIELDS: &str = "databaseId,attempt,headSha,status,conclusion,url,workflowName,headBranch";
+/// `name:` of server-rs.yml, whose build and tests ci.yml does not run.
+const RUST_WORKFLOW: &str = "Rust server";
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -45,6 +48,10 @@ struct CiRun {
     #[serde(deserialize_with = "nullable")]
     conclusion: String,
     url: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    workflow_name: String,
+    #[serde(deserialize_with = "nullable")]
+    head_branch: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -68,16 +75,16 @@ struct View {
 }
 
 /// The runs matching `filter`, newest first; `None`: GitHub did not answer.
-fn list_runs(runner: &dyn Runner, repo: &str, filter: &[&str]) -> Option<Vec<CiRun>> {
+fn list_runs(runner: &dyn Runner, repo: &str, filter: &[&str], fields: &str) -> Option<Vec<CiRun>> {
     let mut argv = vec!["gh", "run", "list"];
     argv.extend_from_slice(filter);
-    argv.extend(["--json", RUN_FIELDS]);
+    argv.extend(["--json", fields]);
     let out = spawn(runner, &argv, repo);
     (out.code == 0).then(|| serde_json::from_str(&out.stdout).ok()).flatten()
 }
 
 fn list_commit_runs(runner: &dyn Runner, repo: &str, commit: &str) -> Option<Vec<CiRun>> {
-    list_runs(runner, repo, &["--commit", commit, "--workflow", "ci.yml", "--limit", "1"])
+    list_runs(runner, repo, &["--commit", commit, "--workflow", "ci.yml", "--limit", "1"], RUN_FIELDS)
 }
 
 /// The answer must be about this very commit: a green of another one says nothing.
@@ -143,6 +150,8 @@ pub struct SharedCommitCi {
     concluded: Mutex<HashMap<String, CommitCi>>,
     /// Commits asked on their own with no run: one created later shows up in the shared list.
     unlisted: Mutex<HashSet<String>>,
+    /// Cancelled runs GitHub accepted to run again: it can keep listing the old attempt for a while.
+    rerun_asked: Mutex<HashSet<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -165,12 +174,51 @@ impl SharedCommitCi {
         verdict
     }
 
+    /// Asks GitHub once to run a cancelled run again, and says whether a new attempt is
+    /// coming. Never for a commit its branch has moved past: the rerun would enter the
+    /// concurrency group of the newer run and cancel it.
+    fn rerun_cancelled(&self, runner: &dyn Runner, repo: &str, commit: &str, run: &CiRun) -> bool {
+        if run.attempt != 1 || run.head_branch.is_empty() {
+            return false;
+        }
+        let key = format!("{repo}:{}", run.database_id);
+        if lock(&self.rerun_asked).contains(&key) {
+            return true;
+        }
+        let newest = list_runs(runner, repo, &["--workflow", "server-rs.yml", "--branch", &run.head_branch, "--limit", "1"], RUN_FIELDS);
+        if !newest.is_some_and(|runs| runs.first().is_some_and(|newest| is_run_of(newest, commit))) {
+            return false;
+        }
+        if spawn(runner, &["gh", "run", "rerun", &run.database_id.to_string()], repo).code != 0 {
+            return false;
+        }
+        lock(&self.rerun_asked).insert(key);
+        true
+    }
+
+    /// A green of ci.yml stands only when the «Rust server» run of the commit, if there
+    /// is one, passed too. Every workflow is listed and filtered here: asking for one by
+    /// file fails on a repository that lacks it.
+    fn with_rust(&self, runner: &dyn Runner, repo: &str, commit: &str, ci: CommitCi) -> CommitCi {
+        if ci != CommitCi::Green {
+            return ci;
+        }
+        let Some(runs) = list_runs(runner, repo, &["--commit", commit, "--limit", SHARED_RUNS], COMMIT_RUN_FIELDS) else { return CommitCi::Unread };
+        let Some(rust) = runs.iter().find(|r| r.workflow_name == RUST_WORKFLOW && is_run_of(r, commit)) else { return ci };
+        // Waited for like a run in progress: "no verdict" would send the card to a local
+        // measure without Rust tests.
+        if rust.status == "completed" && rust.conclusion == "cancelled" && self.rerun_cancelled(runner, repo, commit, rust) {
+            return CommitCi::Running;
+        }
+        self.read(runner, repo, rust)
+    }
+
     /// Asks about this commit alone.
     fn own(&self, runner: &dyn Runner, repo: &str, commit: &str) -> CommitCi {
         let Some(runs) = list_commit_runs(runner, repo, commit) else { return CommitCi::Unread };
         match runs.first() {
             None => CommitCi::Unlisted,
-            Some(run) if is_run_of(run, commit) => self.read(runner, repo, run),
+            Some(run) if is_run_of(run, commit) => self.with_rust(runner, repo, commit, self.read(runner, repo, run)),
             Some(_) => CommitCi::Absent,
         }
     }
@@ -182,7 +230,7 @@ impl SharedCommitCi {
         if let Some((_, runs)) = listed.as_ref().filter(|(at, _)| at.elapsed() < share) {
             return runs.clone();
         }
-        let runs = list_runs(runner, repo, &["--workflow", "ci.yml", "--limit", SHARED_RUNS]).map(Arc::new);
+        let runs = list_runs(runner, repo, &["--workflow", "ci.yml", "--limit", SHARED_RUNS], RUN_FIELDS).map(Arc::new);
         *listed = Some((Instant::now(), runs.clone()));
         runs
     }
@@ -201,7 +249,7 @@ impl SharedCommitCi {
         // Listed once, it can also fall off the list again: then it is asked on its own.
         if let Some(run) = runs.iter().find(|r| is_run_of(r, commit)) {
             lock(&self.unlisted).remove(&key);
-            return self.read(runner, repo, run);
+            return self.with_rust(runner, repo, commit, self.read(runner, repo, run));
         }
         if lock(&self.unlisted).contains(&key) {
             return CommitCi::Unlisted;
@@ -288,6 +336,48 @@ mod tests {
         assert_eq!(red(&[job("unit (2)", "Run the tests", "completed"), job("unit", "Every shard green", "completed"), verdict.clone()]), named(&["unit (2)"]));
         assert_eq!(red(std::slice::from_ref(&verdict)), CommitCi::Absent);
         assert_eq!(red(&[job("unit (2)", "Run the tests", "in_progress"), verdict]), CommitCi::Absent);
+    }
+
+    fn rust_run(conclusion: &str, attempt: u32, sha: &str) -> String {
+        let status = if conclusion.is_empty() { "in_progress" } else { "completed" };
+        format!(r#"[{{"databaseId":8,"attempt":{attempt},"headSha":"{sha}","workflowName":"Rust server","headBranch":"topics/card","status":"{status}","conclusion":"{conclusion}","url":"https://github.test/rust"}}]"#)
+    }
+
+    /// ci.yml is green; `rust` and `branch` are what the commit and its branch list besides.
+    fn beside_green(rust: String, branch: String) -> Gh {
+        let red = job("contract (with-bun)", "Tests", "completed");
+        Gh::new(&[("--workflow ci.yml", run(SHA, "completed", "success")), ("--branch", branch), ("--commit", rust), ("run view 8", format!(r#"{{"jobs":[{red}]}}"#)), ("run rerun 8", String::new())])
+    }
+
+    fn reruns(gh: &Gh) -> usize {
+        gh.asked().iter().filter(|line| line.contains("run rerun 8")).count()
+    }
+
+    #[test]
+    fn a_green_of_ci_stands_only_with_the_rust_server_run_of_the_commit() {
+        let listed = |conclusion: &str| beside_green(rust_run(conclusion, 1, SHA), rust_run(conclusion, 1, SHA));
+        // Run again and waited for, also while GitHub still lists the old attempt.
+        let (cancelled, shared) = (listed("cancelled"), SharedCommitCi::default());
+        for _ in 0..2 {
+            assert_eq!(shared.ask(&cancelled, "/r", SHA, true, Duration::ZERO), CommitCi::Running);
+        }
+        assert_eq!(reruns(&cancelled), 1);
+        assert_eq!(fresh(&listed("failure")), CommitCi::Red { failed: vec!["contract (with-bun)".into()], url: Some("https://github.test/rust".into()) });
+        assert_eq!(fresh(&listed("")), CommitCi::Running);
+        assert_eq!(fresh(&listed("success")), CommitCi::Green);
+        assert_eq!(fresh(&beside_green("[]".into(), "[]".into())), CommitCi::Green);
+        // The list the waiting deliveries share asks the same.
+        assert_eq!(SharedCommitCi::default().ask(&listed(""), "/r", SHA, false, Duration::from_secs(60)), CommitCi::Running);
+    }
+
+    #[test]
+    fn a_cancelled_rust_run_is_run_again_once_and_only_on_the_tip_of_its_branch() {
+        let twice = beside_green(rust_run("cancelled", 2, SHA), rust_run("cancelled", 2, SHA));
+        let moved = beside_green(rust_run("cancelled", 1, SHA), rust_run("", 1, &"9".repeat(40)));
+        for gh in [twice, moved] {
+            assert_eq!(fresh(&gh), CommitCi::Absent);
+            assert_eq!(reruns(&gh), 0, "{:?}", gh.asked());
+        }
     }
 
     #[test]

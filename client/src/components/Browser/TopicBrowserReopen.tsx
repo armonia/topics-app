@@ -24,18 +24,22 @@ import { reopenTopicBrowserWindow } from './topicBrowserWindowLazy';
  * from the pane's, and this button is 24 px wide. So it moves DOWN, by the
  * least the measurement allows — `top-10` (40 px) still leaves 3.5 px, and
  * `top-11` (44 px) clears the toolbar by 7.5 px.
+ *
+ * On a tablet the transcript is as wide as its pane, so there the button lay
+ * on the lines it passes. Under a finger the rows leave it a margin
+ * (`--chat-gutter-end`, index.css) and it is 32 across, 44 to the touch.
  */
 export function TopicBrowserReopen({ topicId }: { topicId: string }) {
   const t = useT();
   return (
-    <div className="absolute top-11 right-2 z-20">
+    <div data-browser-reopen="" className="absolute top-11 right-2 z-20">
       <button
         data-testid="topic-browser-reopen"
         type="button"
         onClick={() => reopenTopicBrowserWindow(topicId)}
         title={t('topicBrowser.reopen')}
         aria-label={t('topicBrowser.reopen')}
-        className="w-6 h-6 flex items-center justify-center rounded border border-app-border bg-surface text-app-text-tertiary hover:text-app-text shadow-sm"
+        className="w-6 h-6 md:pointer-coarse:size-8 tap-expand flex items-center justify-center rounded border border-app-border bg-surface text-app-text-tertiary hover:text-app-text shadow-sm"
       >
         <PanelRight size={13} />
       </button>

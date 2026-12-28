@@ -82,6 +82,7 @@ import {
   pinKeyFromPaneId,
 } from '../state/pane/adapters';
 import { findPaneLocation, usePaneStore } from '../state/pane/store';
+import { isProjectTabOut } from '../lib/projectPanes';
 import { filterVisiblePaneIds, resolvePaneSpace } from '../state/pane/selectors';
 import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { CLOSED_STACK_MAX, DEFAULT_SPACE_ID } from '../state/pane/types';
@@ -797,7 +798,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // workspace stays a loose tab (never a phantom project).
         // Torn off into a window of its own, it is a tab of that window until
         // the window closes (WINDOW-01).
-        if (opensAsProjectPane(topic) && !isWindowSpace(usePaneStore.getState().panes[id]?.spaceId)) {
+        // One on its way back stays until the project takes it (`useProjectLayout`).
+        const held = usePaneStore.getState().panes[id];
+        if (opensAsProjectPane(topic) && !isWindowSpace(held?.spaceId) && !isProjectTabOut(held)) {
           const paneId = createPaneId('project', topic.projectPath!);
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           // A project tab the user closed (durable tombstone, pane not

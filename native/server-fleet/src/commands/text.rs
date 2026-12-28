@@ -171,6 +171,59 @@ pub fn is_command_cut(command: &str, texts: &[String]) -> bool {
     })
 }
 
+/// The commands the chat offers Run on: the closed shell fences of `markdown`
+/// (`client/src/components/Chat/runnableCommand.ts`).
+fn runnable_commands(markdown: &str) -> Vec<String> {
+    let text = markdown.replace("\r\n", "\n").replace('\r', "\n");
+    let mut found = Vec::new();
+    // The open fence: its mark, its language, how far it is indented or quoted.
+    let mut open: Option<(char, usize, String, usize, bool)> = None;
+    let mut body: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let bare = line.trim_start_matches([' ', '\t', '>']);
+        match &open {
+            None => {
+                let Some(mark) = bare.chars().next().filter(|c| matches!(c, '`' | '~')) else { continue };
+                let length = bare.chars().take_while(|c| *c == mark).count();
+                let info = bare[length..].trim();
+                if length < 3 || (mark == '`' && info.contains('`')) {
+                    continue;
+                }
+                let language = info.split(char::is_whitespace).next().unwrap_or_default().to_ascii_lowercase();
+                let prefix = &line[..line.len() - bare.len()];
+                open = Some((mark, length, language, prefix.len(), prefix.contains('>')));
+                body.clear();
+            }
+            Some((mark, length, language, indent, quoted)) => {
+                let end = bare.trim_end();
+                if end.len() >= *length && end.chars().all(|c| c == *mark) {
+                    let command = match language.as_str() {
+                        "bash" | "sh" | "zsh" | "shell" => body.join("\n"),
+                        "console" | "shellsession" => body.iter().filter_map(|l| l.strip_prefix("$ ").or_else(|| l.strip_prefix("% "))).collect::<Vec<_>>().join("\n"),
+                        _ => String::new(),
+                    };
+                    if !command.trim().is_empty() {
+                        found.push(command);
+                    }
+                    open = None;
+                } else if *quoted {
+                    let unquoted = line.trim_start_matches([' ', '\t']).strip_prefix('>').unwrap_or(line);
+                    body.push(unquoted.strip_prefix(' ').unwrap_or(unquoted));
+                } else {
+                    let spaces = line.len() - line.trim_start_matches(' ').len();
+                    body.push(&line[spaces.min(*indent)..]);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Is `command`, character for character, one that a reply offers Run on?
+pub fn is_command_in_reply(command: &str, texts: &[String]) -> bool {
+    texts.iter().any(|t| runnable_commands(t).iter().any(|c| c == command))
+}
+
 /// More than this in one read is not shown.
 const TAIL_MAX_BYTES: u64 = 1024 * 1024;
 
@@ -297,5 +350,21 @@ mod tests {
         assert_eq!(tail.read(), ("€".to_string(), 0));
         assert_eq!(tail.offset(), 3);
         fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod in_reply_tests {
+    use super::is_command_in_reply;
+
+    #[test]
+    fn only_a_command_a_closed_shell_fence_holds_to_the_character() {
+        let reply = vec!["Run:\n```bash\nsudo ls /root\n```\n- in a list:\n  ~~~sh\n  cd /x\n  sudo id\n  ~~~\n> ```console\n> $ sudo whoami\n> root\n> ```\n```text\nsudo text\n```\n```bash\nsudo open".to_string()];
+        for yes in ["sudo ls /root", "cd /x\nsudo id", "sudo whoami"] {
+            assert!(is_command_in_reply(yes, &reply), "{yes}");
+        }
+        for no in ["sudo ls /roo", "sudo ls /root ", "sudo ls /root\n", "sudo id", "sudo text", "sudo open", "sudo rm -rf /", ""] {
+            assert!(!is_command_in_reply(no, &reply), "{no:?}");
+        }
     }
 }
