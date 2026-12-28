@@ -44,7 +44,9 @@ import { friendlyModelLabel } from '../../lib/modelLabel';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
-export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult, preview }: {
+export function ShellCard({ command, cwd, output, exitCode, isError, background, sessionKey, liveResult, preview, isWriting }: {
+  /** The model is still writing the call: with no command yet, the box says so instead of standing empty. */
+  isWriting?: boolean;
   command: string; cwd?: string; output?: string; exitCode?: number | null; isError?: boolean;
   /** `run_in_background`: il risultato è l'id della shell, non il suo output. */
   background?: boolean; sessionKey?: string;
@@ -67,7 +69,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
         // Same cap as the Monitor command: a long heredoc no longer pushes the
         // output (what the row is opened for) off screen.
         className="text-mini font-mono text-app-text whitespace-pre-wrap overflow-auto max-h-40 bg-app-hover/40 rounded px-2 py-1.5"
-        prefix="$ "
+        prefix={isWriting && !command ? `$ ${tr('tool.writingInput')}` : '$ '}
         code={command}
         lang="bash"
       />
@@ -706,7 +708,7 @@ export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
   );
 }
 
-function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, preview, summaryCut }: {
+function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liveResult, preview, isWriting, summaryCut }: {
   detail: ToolCallDetail; isError?: boolean; error?: string; isRunning?: boolean;
   /** Serve alle sole card delle shell in background: è la metà della chiave
    *  con cui la shell sta nel registro dei processi. */
@@ -715,12 +717,14 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
   liveResult?: string;
   /** The body opened by itself and will close by itself (CHAT-TOOL-03): a shell keeps showing its tail. */
   preview?: boolean;
+  /** The model is still writing the call (CHAT-TOOL-17): only a shell says it in its body. */
+  isWriting?: boolean;
   /** The row's one-line summary is really clipped on screen (measured in ToolCallRow). */
   summaryCut?: boolean;
 }) {
   switch (detail.type) {
     case 'shell':
-      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} preview={preview} />;
+      return <ShellCard command={detail.command} cwd={detail.cwd} output={detail.output} exitCode={detail.exitCode} isError={isError} background={detail.background} sessionKey={sessionKey} liveResult={liveResult} preview={preview} isWriting={isWriting} />;
     case 'read':
       return <ReadCard filePath={detail.filePath} content={detail.content} offset={detail.offset} limit={detail.limit} />;
     case 'edit':

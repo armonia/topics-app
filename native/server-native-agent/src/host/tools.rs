@@ -69,6 +69,8 @@ fn spec(tool: &Value) -> Option<ToolSpec> {
         name: tool["name"].as_str()?.to_string(),
         description: tool["description"].as_str().unwrap_or("").to_string(),
         input_schema: tool["inputSchema"].clone(),
+        // Its command shows while it is written, like `bash`'s (CHAT-TOOL-17).
+        eager_input_streaming: tool["name"] == "run_command",
     })
 }
 

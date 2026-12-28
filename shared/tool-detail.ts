@@ -25,6 +25,7 @@
  * renderer falls back to a generic JSON view instead of dropping the call.
  */
 
+import { isCommandCall } from "./agent-action";
 import type { ToolCallDetail } from "./types";
 import { isPlanFile } from "./plan-file";
 import { batchEditUnifiedDiff } from "./multi-edit-diff";
@@ -314,7 +315,9 @@ export function deriveToolDetail(
   }
 
   // Shell variants: Claude Code, Codex, MCP shell tools.
-  if (SHELL_NAMES.has(c)) {
+  // Codex names a command after itself: it is a shell call all the same, with
+  // the command, its running tail and what it is doing (CHAT-TOOL-08).
+  if (SHELL_NAMES.has(c) || isCommandCall(name, a)) {
     return {
       type: "shell",
       command: s(a.command) ?? s(a.cmd) ?? s(a.input) ?? "",

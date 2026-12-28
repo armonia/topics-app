@@ -253,6 +253,8 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 24/11 «assicurati anche di non perdere comportamenti utili delle tabbar» → senza la barra in
   alto, la riga del titolo porta il foglio della tab con Disposizione e il «+»; righe di
   terminale e browser si trascinano nella griglia come le chat.
+  Superata il 28/12 nel solo «+» («dovrebbe esserci solo nella versione con la barra sopra e non a
+  lato»): con le tab di lato nessuna riga del titolo lo ha, resta quello in cima alla colonna.
 - 24/11 «rivediamo anche completamente da 0 tutto il sistema di split, conservando tutte le
   possibilità di split ma rivedendo completamente la UI UX che era rotta» → un vocabolario su
   ogni superficie e da ogni sorgente (bordo = dividi, centro = apri qui, bordo della superficie
