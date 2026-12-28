@@ -62,21 +62,18 @@ test.describe("a call at work", () => {
   });
 
   for (const width of [390, 1440]) {
-    test(`a page and an MCP tool, at ${width}`, async ({ page, request, chatPage }, info) => {
+    test(`a page says how much of it has arrived, at ${width}`, async ({ page, request, chatPage }, info) => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       const topic = await createTopic(request, `call-progress-${width}-${Date.now()}`);
       await patchTopic(request, topic.id, { provider: "topics" });
-      const sessionKey = (await (await request.get(`${E2E_BASE}/api/topics/${topic.id}`)).json()).topic.sessionKey as string;
       await resetPaneStore(request, [topic.id]);
       const photos = livePhotos(page, info, width);
       try {
-        const ws = await interceptWebSocket(page);
         await goToApp(page);
         await page.keyboard.press("Escape");
         await openTopic(page, new RegExp(topic.name));
         await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
-        // The page.
         await chatPage.sendMessage("SCEN:slowpage go");
         const fetchRow = page.locator('[data-testid^="tool-call-row-"]').first();
         const going = fetchRow.getByTestId("call-running-status");
@@ -89,8 +86,30 @@ test.describe("a call at work", () => {
         // In the chat, not in the preview of its row in the list.
         await expect(page.getByTestId("chat-message-list").getByText("FINE-slowpage").first()).toBeVisible({ timeout: 30_000 });
         await expect(page.getByTestId("call-running-status")).toHaveCount(0);
+      } finally {
+        await deleteTopic(request, topic.id).catch(() => {});
+      }
+    });
 
-        // The MCP tool: silent, then with its server's own words, one replacing the other.
+    // In a chat of its own: the window that sent a message reads its turn elsewhere than on the socket.
+    test(`an MCP tool says how it goes, at ${width}`, async ({ page, request, chatPage }, info) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      const topic = await createTopic(request, `mcp-progress-${width}-${Date.now()}`);
+      const sessionKey = (await (await request.get(`${E2E_BASE}/api/topics/${topic.id}`)).json()).topic.sessionKey as string;
+      await resetPaneStore(request, [topic.id]);
+      const photos = livePhotos(page, info, width);
+      try {
+        const ws = await interceptWebSocket(page);
+        await goToApp(page);
+        await page.keyboard.press("Escape");
+        const history = page.waitForResponse((r) => r.url().includes("/history/"), { timeout: 20_000 }).catch(() => null);
+        await openTopic(page, new RegExp(topic.name));
+        await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+        await history;
+        await expect.poll(() => ws.getByType("subscribe").some(({ direction, data }) =>
+          direction === "client" && JSON.parse(data).topicIds?.includes(topic.id))).toBe(true);
+
+        // Silent, then with its server's own words, one replacing the other.
         const id = "toolu_mcp_progress";
         const wire = (message: { type: string; [key: string]: unknown }) => ws.send({ sessionKey, topicId: topic.id, ...message });
         wire({ type: "stream:start", messageId: `mcp-progress-${width}` });
