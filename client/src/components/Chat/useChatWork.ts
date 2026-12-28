@@ -1,16 +1,16 @@
 /** What the chat's work row and its panel need: where they go, whether they are open, what is going. */
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { workLayout } from '../../lib/chatWorkLayout';
-import { useChatWaits } from '../../state/chatWaits';
+import { useChatWaits, useWorkPulse } from '../../state/chatWaits';
 import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
 import type { Topic } from '../../types';
 
-const OPEN_KEY = 'topics.chatWork.panel';
+const openKey = (topicId: string) => `topics.chatWork.${topicId}`;
 
-/** The panel comes back as it was left on this device; a sheet never opens by itself. */
-function leftOpen(): boolean {
-  try { return localStorage.getItem(OPEN_KEY) === 'open'; } catch { return false; }
+/** The panel comes back as it was left in THIS chat on this device: open in another one, it would open here by itself. */
+function leftOpen(topicId: string): boolean {
+  try { return localStorage.getItem(openKey(topicId)) === 'open'; } catch { return false; }
 }
 
 export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefObject<HTMLElement | null>, taken: number) {
@@ -27,18 +27,25 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
     seen.observe(el);
     return () => seen.disconnect();
   }, [pane]);
-  const [panel, setPanel] = useState(leftOpen);
-  const [sheet, setSheet] = useState(false);
+  const [picked, setPicked] = useState<{ id: string; panel?: boolean; sheet?: boolean }>({ id: topic.id });
+  const remembered = useMemo(() => leftOpen(topic.id), [topic.id]);
+  const mine = picked.id === topic.id ? picked : undefined;
+  const panel = mine?.panel ?? remembered;
+  const sheet = mine?.sheet ?? false;
   const layout = useMemo(() => workLayout(size.width - taken, size.measure, panel), [size, taken, panel]);
   const wide = layout.mode === 'panel';
   const setOpen = (open: boolean) => {
-    if (!wide) { setSheet(open); return; }
-    setPanel(open);
-    try { localStorage.setItem(OPEN_KEY, open ? 'open' : 'closed'); } catch { /* the panel still opens */ }
+    if (!wide) { setPicked({ id: topic.id, panel, sheet: open }); return; }
+    setPicked({ id: topic.id, panel: open, sheet });
+    try { localStorage.setItem(openKey(topic.id), open ? 'open' : 'closed'); } catch { /* the panel still opens */ }
   };
   const rows = visibleRows(useLiveWork(topic.id), useDismissedSubAgents());
   const agents = rows.filter((r) => r.kind === 'agent' && r.state !== 'ended').length;
   const atWork = rows.filter((r) => r.kind === 'agent' && r.state === 'working').length;
+  // A command whose end wakes the chat is work it waits for; a server it started is not (BGVIS-08).
+  const commands = rows.filter((r) => r.kind === 'command' && r.wakes).length;
+  const servers = rows.filter((r) => r.kind === 'command' && r.listen.length > 0).length;
   const waits = useChatWaits(topic.id, topic.sessionKey);
-  return { layout, open: wide ? panel : sheet, setOpen, agents, atWork, waits };
+  const pulse = useWorkPulse(topic.id);
+  return { layout, open: wide ? panel : sheet, setOpen, rows: rows.length, agents, atWork, commands, servers, waits, ...pulse };
 }

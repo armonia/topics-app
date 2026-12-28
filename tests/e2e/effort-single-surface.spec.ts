@@ -6,6 +6,7 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -51,8 +52,8 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+    await clickModel(page);
     // The session profile panel (card 2e4d42e3) holds the model list AND the
     // effort, in two separate sections: the effort must not leak into the list.
     const popover = page.getByTestId("session-profile-panel");
@@ -89,7 +90,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await panel.waitFor({ state: "visible", timeout: 5_000 });
 
@@ -120,13 +121,13 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await openTopic(page, new RegExp(topicName));
 
     const pill = page.getByTestId("session-profile-pill");
-    await pill.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     const badge = pill.getByTestId("session-profile-pill-effort");
     // Following the default: nothing to say about effort on the pill.
     await expect(badge).toHaveCount(0);
     await expect(pill).not.toHaveAttribute("data-effort", /.+/);
 
-    await pill.click();
+    await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await unfoldProfile(page);
     const low = panel.getByTestId("session-profile-effort-low");
@@ -138,7 +139,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await expect(pill).toHaveAttribute("data-effort", target);
 
     // A click on the default tier goes back to following the default (effort null).
-    await pill.click();
+    await clickModel(page);
     await unfoldProfile(page);
     await panel.locator('[data-testid^="session-profile-effort-"][data-default="true"]').click();
     await page.keyboard.press("Escape");
@@ -162,12 +163,12 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await openTopic(page, new RegExp(topicName));
 
     const pill = page.getByTestId("session-profile-pill");
-    await pill.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     const before = await pill.boundingBox();
     if (!before) throw new Error("composer non misurabile");
 
     for (const tier of ["low", "medium"]) {
-      await pill.click();
+      await clickModel(page);
       const panel = page.getByTestId("session-profile-panel");
       await unfoldProfile(page);
       const button = panel.getByTestId(`session-profile-effort-${tier}`);
@@ -193,7 +194,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     // L'identità resta l'id ESATTO della CLI, suffisso compreso: è quello che
     // viene mandato al provider, e non deve essere ricostruito dall'etichetta.
     await expect(picker).toHaveAttribute("data-model", "claude-opus-5[1m]", { timeout: 10_000 });
@@ -202,7 +203,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     // nel distintivo 1M della riga aperta.
     await expect(picker).not.toContainText("[1m]");
     await expect(picker.getByTestId("model-context-badge")).toHaveCount(0);
-    await picker.click();
+    await clickModel(page);
     // The chosen row says 1M: its 1M switch on, or (a saved id no engine lists
     // here, e.g. a CI runner without `claude`) its window column.
     const chosen = page.getByTestId("session-profile-panel").locator('[data-testid="model-row-wrap"]').filter({ has: page.locator('[aria-pressed="true"]') }).first();
@@ -222,12 +223,12 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker).toHaveAttribute("data-model", "claude-haiku-4-5", { timeout: 10_000 });
 
     // E nella lista: ogni riga porta il suo numero, così la finestra si vede
     // NEL momento in cui si sceglie e non dopo, sul bottone.
-    await picker.click();
+    await clickModel(page);
     const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     // The topic carries an explicit claude-code choice; the one selector shows

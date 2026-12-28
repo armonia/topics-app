@@ -47,6 +47,8 @@ import { GoalHead } from './GoalHead';
 import { useGoalBarPrefs } from './goalBarPrefs';
 import { PlanSteps } from './PlanSteps';
 import { useChatWork } from './useChatWork';
+import { useTopicChanges } from '../../hooks/useTopicChanges';
+import { useWholeInView } from '../../hooks/useWholeInView';
 import { QuestionsDeck } from './QuestionsDeck';
 import { DeckAskContext } from './deckAskContext';
 import { findDeckAsk } from '../../state/pendingAsk';
@@ -1116,8 +1118,13 @@ function ChatPaneComponent({
   const servedFromCache = useServedFromCache(topic.sessionKey);
 
   /** What blocks THIS chat stays under its last message; everything else about its work is behind the one row over the composer. */
+  const [deckEl, setDeckEl] = useState<HTMLDivElement | null>(null);
+  const questionInView = useWholeInView(deckEl, paneRootRef, inputAreaHeight);
+  const questions = openQuestions.length + (deckAsk ? 1 : 0);
+  const changes = useTopicChanges(topic.id, onWSMessage);
+  const files = changes?.files.length ?? 0;
   const strips = isGlobalOrchestrator ? null : (
-    <QuestionsDeck
+    <div ref={setDeckEl} className="empty:hidden"><QuestionsDeck
       questions={openQuestions}
       blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
       onAnswer={async (q, answer) => {
@@ -1128,7 +1135,7 @@ function ChatPaneComponent({
           throw new Error('not sent');
         }
       }}
-    />
+    /></div>
   );
   const work = useChatWork(topic, paneRootRef, browserInset);
   const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
@@ -1153,15 +1160,17 @@ function ChatPaneComponent({
         {work.agents > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{work.agents}</span></h3>}
         <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} max={work.layout.mode === 'sheet' ? 3 : undefined} /></div>
       </section>
-      {work.waits.length > 0 && <WaitRows waits={work.waits} />}
+      {work.waits.length > 0 && <WaitRows waits={work.waits} silentMs={work.silentMs} />}
       <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />
       <LocalWaitBanner sessionKey={topic.sessionKey} />
-      <ChangedFilesStrip key={topic.id} topic={topic} onWSMessage={onWSMessage} />
+      <ChangedFilesStrip key={topic.id} topic={topic} changes={changes} />
       <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />
       <PreviewButton key={`preview-${topic.id}`} topic={topic} />
+      {!workContent && <p data-testid="chat-work-empty" className="px-2.5 text-mini text-app-text-secondary">{tr('chat.work.empty')}</p>}
     </ChatWorkSurface>
   );
   const stripsInTranscript = currentMessages.length > 0;
+  const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
 
   return (
     <div
@@ -1314,7 +1323,11 @@ function ChatPaneComponent({
           <ChatWorkRow
             topicId={topic.id}
             mode={work.layout.mode}
-            counts={{ agents: work.agents, atWork: work.atWork, waits: work.waits.length, questions: openQuestions.length + (deckAsk ? 1 : 0), done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length }}
+            hasContent={workContent || work.open}
+            counts={{
+              agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, resuming: work.resuming, silentMs: work.silentMs,
+              done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,
+            }}
             open={work.open}
             onToggle={() => work.setOpen(!work.open)}
             onAnswer={() => {

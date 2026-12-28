@@ -120,8 +120,8 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 
 /** Out of sight, still where its panel hangs from. */
 const PILL_AWAY = 'invisible w-0 overflow-hidden';
-/** A narrow card has no room for it beside the words: there the «+» carries it. */
-const PILL_AWAY_NARROW = '@max-[30rem]:invisible @max-[30rem]:w-0 @max-[30rem]:px-0 @max-[30rem]:overflow-hidden';
+/** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
+const PILL_NARROW = '@max-[30rem]:max-w-20 @max-[30rem]:justify-center @max-[30rem]:px-1.5';
 
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
@@ -146,7 +146,9 @@ export function SessionProfilePill({
     const back = returnFocusRef.current;
     returnFocusRef.current = null;
     // After the menu has given the focus back to the pill.
-    if (back) requestAnimationFrame(() => requestAnimationFrame(() => { if (back.isConnected) back.focus({ preventScroll: true }); }));
+    // The pill is out of sight for the usual model: the «+» of its card stands for it.
+    const home = back ?? (buttonRef.current?.offsetWidth ? null : buttonRef.current?.closest('form')?.querySelector<HTMLElement>('[data-composer-more]') ?? null);
+    if (home) requestAnimationFrame(() => requestAnimationFrame(() => { if (home.isConnected) home.focus({ preventScroll: true }); }));
   };
   const openNowRef = useRef(open);
   useEffect(() => { openNowRef.current = open; }, [open]);
@@ -442,7 +444,7 @@ export function SessionProfilePill({
         // model's name, so no sibling is pushed out of a narrow pane (seen:
         // the effort pill at x=837 in an 800px window).
         data-usual={usual || undefined}
-        className={`inline-flex h-8 coarse:h-11 min-w-0 shrink-0 items-center gap-1 rounded-lg text-mini ${usual && !open ? PILL_AWAY : `max-w-40 px-2 ${PILL_AWAY_NARROW}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        className={`inline-flex h-8 coarse:h-11 min-w-0 shrink-0 items-center gap-1 rounded-lg text-mini ${usual && !open ? PILL_AWAY : `max-w-40 px-2 coarse:min-w-11 ${PILL_NARROW}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           open ? 'bg-app-hover text-app-text' : failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={pillTitle}
@@ -452,7 +454,7 @@ export function SessionProfilePill({
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}
-        <span data-testid="session-profile-pill-label" className="min-w-0 truncate">{modelName}</span>
+        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${effortDeparts || fastDeparts ? '@max-[30rem]:hidden' : ''}`}>{modelName}</span>
         {effortDeparts && (
           <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold uppercase tracking-wide text-primary tabular-nums">
             {effortBadgeLabel(effort)}
@@ -469,7 +471,7 @@ export function SessionProfilePill({
         ) : failed ? (
           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : (
-          <ChevronDown className="h-3 w-3 shrink-0" />
+          <ChevronDown className="h-3 w-3 shrink-0 @max-[30rem]:hidden" />
         )}
       </button>
       <ModelSelector

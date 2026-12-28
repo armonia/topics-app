@@ -10,7 +10,9 @@ import { useT } from '../hooks/useT';
 import { useBoardTasks } from '../lib/boardTasksStore';
 import { openCardsOf, taskCardPhase } from '../lib/taskCardState';
 import { useChatCardIds } from './chatCards';
-import { useTopicBackgroundTasks } from './signals';
+import { useTopicBackgroundDetail, useTopicBackgroundTasks } from './signals';
+import { useSharedNow } from './useSharedNow';
+import { deriveWorkLongevity } from './workLongevity';
 
 export interface ChatWait { key: string; kind: string; label: string; count: number; since?: number }
 
@@ -39,4 +41,17 @@ export function useChatWaits(topicId: string, sessionKey: string | undefined): r
     ...tasks,
     ...openCardsOf(board, topicId, sent).map((c) => ({ kind: 'card', label: `${c.text} (${tr(`chat.taskCard.phase.${taskCardPhase(c)}`)})`, startedAt: c.inProgressAt ?? c.updatedAt })),
   ]), [tasks, board, topicId, sent, tr]);
+}
+
+/** Two things only the CLI knows of the work it left running: a report is waking it right now, or nothing has been heard for long (ms). */
+export interface WorkPulse { resuming: boolean; silentMs: number }
+
+export function useWorkPulse(topicId: string): WorkPulse {
+  const tasks = useTopicBackgroundTasks(topicId);
+  const detail = useTopicBackgroundDetail(topicId);
+  const now = useSharedNow();
+  const named = tasks.some((t) => !OWN_ROWS.has(t.kind));
+  const last = named && detail && detail.lastSignalAt > 0 ? detail.lastSignalAt : undefined;
+  const { isStale, elapsedMs } = deriveWorkLongevity(last, now);
+  return { resuming: tasks.length > 0 && !named && tasks.some((t) => t.kind === 'wake'), silentMs: isStale ? elapsedMs : 0 };
 }

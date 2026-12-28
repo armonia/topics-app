@@ -10,7 +10,15 @@ che cosa si aspetta («Aspetta: PR #12», col link), se è finita («Finita», c
 - Una chat con agenti o attese in corso NON SHALL dirsi ferma né finita.
 - La riga NON SHALL ripetere il titolo dell'obiettivo. Col pannello aperto NON SHALL ripetere i
   conti che stanno lì accanto.
-- Senza niente da dire il suo posto resta, vuoto: il testo sopra non si muove.
+- Senza niente da dire NON SHALL esserci una riga: né in corso, né un'attesa, né una domanda, né una
+  fine dichiarata. Il suo posto resta vuoto, così il testo sopra non si muove quando qualcosa
+  parte. Una chat che non ha detto se ha finito non è una notizia.
+- Il pannello SHALL aprirsi da lì solo se ha contenuto. Con contenuto e niente da dire si vede solo
+  l'icona che lo apre.
+- Se la domanda è intera a schermo la riga NON SHALL ripeterla: dice che altro succede, o niente.
+  Fuori vista resta ambra e «Rispondi» porta alla domanda.
+- La riga dice anche se il lavoro lasciato in corso tace da troppo («nessuna notizia da 25 min») e
+  se la chat sta per riprendere da sola.
 - «Riprendi» manda un messaggio alla chat. «Rispondi» porta alla domanda, o al campo.
 - Con la tastiera del telefono aperta di lato la riga lascia il posto al campo.
 

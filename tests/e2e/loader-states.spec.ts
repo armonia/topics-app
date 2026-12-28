@@ -45,6 +45,7 @@ import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 import { videoIfAllowed } from "./helpers/recording";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -194,7 +195,8 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     }
 
     // The strip: working, pending (no grey clock), needs you.
-    const strip = page.locator('[data-testid="subagent-row"]');
+    const work = await openChatWork(page);
+    const strip = work.locator('[data-testid="subagent-row"]');
     await expect(strip.filter({ hasText: "Verifica render" })).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
     const awaitingRow = strip.filter({ hasText: "Build release" });
     await expect(awaitingRow).toHaveAttribute("data-loader-state", "pending");
@@ -203,7 +205,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
     // The line of the work B's closed turn left running: the turn is closed, so it waits (indigo).
-    await expect(page.getByTestId("background-work-line").locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
+    await expect(work.getByTestId("chat-work-waits").locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
 
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
     // The active tab, once the pointer leaves it, draws its loader like its sidebar row, not the close ring.

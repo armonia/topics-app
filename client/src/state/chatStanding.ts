@@ -5,7 +5,7 @@
  */
 import type { CloseState, CloseWait, CloseWaitKind } from '../../../shared/close-state';
 
-export type StandingKind = 'needsYou' | 'onItsOwn' | 'finished' | 'stopped' | 'undeclared';
+export type StandingKind = 'needsYou' | 'onItsOwn' | 'finished' | 'stopped';
 export interface Standing { kind: StandingKind; waits: readonly CloseWait[] }
 
 /** Only the person can end these. */
@@ -16,18 +16,23 @@ const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['pr', 'card', 'time', 'mail
 /**
  * `busy`: agents or waits of this chat are going right now, as the server lists
  * them. Whatever was last said, a chat with work going is not finished nor stopped.
- * `null`: no verdict (a chat the board closes), or a turn open, which has its own line.
+ * `questionInView`: the question it waits on is whole on screen.
+ * `null`: nothing worth a row, no verdict (a chat the board closes), or a turn open, which has its own line.
  */
-export function standingOf(state: CloseState | null | undefined, turnOpen: boolean, busy = false): Standing | null {
+export function standingOf(state: CloseState | null | undefined, turnOpen: boolean, busy = false, questionInView = false): Standing | null {
   if (!state) return null;
   // What only the person can end is said first, whoever else is at work.
-  const yours = state.waits.filter((w) => YOURS.has(w.kind));
+  // A question the person is looking at is not told a second time.
+  const waits = questionInView ? state.waits.filter((w) => w.kind !== 'question') : state.waits;
+  const yours = waits.filter((w) => YOURS.has(w.kind));
   if (yours.length) return { kind: 'needsYou', waits: yours };
   if (turnOpen) return null;
-  const settling = state.waits.filter((w) => SETTLES.has(w.kind));
+  const settling = waits.filter((w) => SETTLES.has(w.kind));
   if (busy || state.phase === 'working') return { kind: 'onItsOwn', waits: settling };
   if (state.phase === 'closable') return { kind: 'finished', waits: [] };
-  if (state.phase === 'undeclared') return { kind: 'undeclared', waits: [] };
+  // Nobody said whether it is over and nothing is going: that is no news, so it is not said.
+  if (state.phase === 'undeclared') return null;
+  if (!waits.length) return null;
   // An open goal, a turn cut short, words nobody can check: nothing will wake this chat.
-  return settling.length ? { kind: 'onItsOwn', waits: settling } : { kind: 'stopped', waits: state.waits };
+  return settling.length ? { kind: 'onItsOwn', waits: settling } : { kind: 'stopped', waits };
 }

@@ -10,7 +10,7 @@ describe('how a chat stands', () => {
   test('one word for each verdict', () => {
     expect(says('working')).toBe('onItsOwn');
     expect(says('closable')).toBe('finished');
-    expect(says('undeclared')).toBe('undeclared');
+    expect(says('undeclared')).toBeNull();
   });
   test('the person comes first, and only what is theirs is named', () => {
     expect(says('waiting', 'pr', 'question', 'card')).toBe('needsYou question');
@@ -22,6 +22,11 @@ describe('how a chat stands', () => {
   test('with work going it is neither finished nor stopped, and still asks first', () => {
     for (const s of [state('waiting', 'goal'), state('closable'), state('undeclared')]) expect(standingOf(s, false, true)?.kind).toBe('onItsOwn');
     expect(standingOf(state('waiting', 'question'), false, true)?.kind).toBe('needsYou');
+  });
+  test('a question in view is not repeated: what else is going takes its place, or nothing', () => {
+    expect(standingOf(state('waiting', 'question'), false, false, true)).toBeNull();
+    expect(standingOf(state('waiting', 'question', 'pr'), false, false, true)?.kind).toBe('onItsOwn');
+    expect(standingOf(state('waiting', 'question', 'person'), false, false, true)?.waits.map((w) => w.kind)).toEqual(['person']);
   });
   test('an open turn speaks for itself, and a chat of the board has no verdict', () => {
     expect(standingOf(state('waiting', 'pr'), true)).toBeNull();
