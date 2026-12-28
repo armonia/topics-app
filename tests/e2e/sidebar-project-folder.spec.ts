@@ -93,10 +93,11 @@ test.describe("Project folder in the sidebar", () => {
 
     await projectRow(page, exactly(name!)).dragTo(page.getByTestId("sidebar-nav-row"));
     await expect(member(page, name!)).toHaveCount(0, { timeout: 15_000 });
-    // Outside the folder the row is a first-level one: it reads as its directory.
-    await expect(projectRow(page, exactly(`${name}-dir`))).toBeVisible();
+    // Outside the folder the row is a first-level one: still its registered name, not its directory.
+    await expect(projectRow(page, exactly(name!))).toBeVisible();
+    await expect(projectRow(page, exactly(`${name}-dir`))).toHaveCount(0);
 
-    await projectRow(page, exactly(`${name}-dir`)).dragTo(projectRow(page, exactly(FOLDER)));
+    await projectRow(page, exactly(name!)).dragTo(projectRow(page, exactly(FOLDER)));
     await expect(member(page, name!)).toBeVisible({ timeout: 15_000 });
   });
 

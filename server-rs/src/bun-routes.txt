@@ -100,6 +100,7 @@ DELETE|POST pattern /api/machines/:id/model-token
 DELETE|POST pattern /api/people/:id/follow
 DELETE|POST pattern /api/people/:id/friend
 DELETE|PUT pattern /api/plan/links/:taskId
+GET exact /api/account-resets
 GET exact /api/activity/log
 GET exact /api/agent-channels
 GET exact /api/agent-channels/activity
@@ -351,6 +352,7 @@ GET|PUT pattern /api/memory/:topicId
 GET|PUT pattern /api/projects/:id/session-defaults
 GET|PUT pattern /api/sessions/:sessionKey/move-grant
 PATCH regex ^/api/auth/(people|orgs)/[^/]+$
+POST exact /api/account-resets/use
 POST exact /api/agent-tools/agent-filter
 POST exact /api/agent-tools/settings
 POST exact /api/attention/seen

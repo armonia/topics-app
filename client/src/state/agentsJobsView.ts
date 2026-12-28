@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { agentsJobs, type AgentsJobsView } from '../lib/agentsJobs';
 import { readJson } from '../lib/readJson';
+import { useProjectNames } from '../lib/projectLabel';
 import { attentionOf, terminalSubject, topicSubject, useAttentionRows } from './attention';
 import { startVisibleInterval } from './documentVisibility';
 import { useHubEverRead } from './hubLive';
@@ -94,9 +95,11 @@ export function useAgentsJobsView() {
     };
     return { working: rows.working.map(withState), awaitingInput: rows.awaitingInput.map(withState), finished: rows.finished.map(withState) };
   }, [rows, attention, topicsById, roots]);
+  // The rows name their project, so a rename rebuilds them.
+  const names = useProjectNames();
   const view: AgentsJobsView = useMemo(
-    () => agentsJobs({ topics, queue: hub.queue, diary: hub.diary, proxy: hub.proxy, automations: hub.automations, board: hub.board, live: hub.live, now }),
-    [topics, hub.queue, hub.diary, hub.proxy, hub.automations, hub.board, hub.live, now],
+    () => (void names, agentsJobs({ topics, queue: hub.queue, diary: hub.diary, proxy: hub.proxy, automations: hub.automations, board: hub.board, live: hub.live, now })),
+    [topics, hub.queue, hub.diary, hub.proxy, hub.automations, hub.board, hub.live, now, names],
   );
   return { view, hub, hubPresent, topics };
 }

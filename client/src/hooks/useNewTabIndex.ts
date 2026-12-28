@@ -4,6 +4,7 @@
  * project's files and scripts come from the server, are kept per project, and
  * join when they land. No row waits for them.
  */
+import { useProjectNames } from '../lib/projectLabel';
 import { revealOffered } from '../lib/revealInFinder';
 import { shellKind } from '../lib/shell';
 import { serverHttpBase } from '../lib/shell/net';
@@ -157,12 +158,13 @@ function useNewTabProjects(own: string | undefined): NewTabProject[] {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
   const roots = useProjectRoots();
-  return useMemo(() => newTabProjectPaths({
+  const names = useProjectNames();
+  return useMemo(() => { void names; return newTabProjectPaths({
     own, workspace, chats: Object.values(topics),
     windows: Object.keys(usePaneStore.getState().panes).flatMap((id) => (isProjectPaneId(id) ? getProjectPathFromPaneId(id) ?? [] : [])),
     rootOf: (path) => resolveProjectRoot(path, roots),
     isHidden: isTaskWorkspacePath,
-  }).map((path) => ({ path, name: familyLabelForPath(path) })), [topics, workspace, own, roots]);
+  }).map((path) => ({ path, name: familyLabelForPath(path) })); }, [topics, workspace, own, roots, names]);
 }
 
 export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
@@ -190,7 +192,8 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const tabs = useMemo(() => Object.values(panes)
     .filter((p) => p.type === 'browser' && p.id !== seatPaneId && isRealUrl(p.url))
     .map((p) => ({ paneId: p.id, title: p.title ?? '', url: p.url! })), [panes, seatPaneId]);
-  const history = useMemo(() => buildHistoryRows({ closedTabs, pages: visits }), [closedTabs, visits]);
+  const projectNames = useProjectNames();
+  const history = useMemo(() => { void projectNames; return buildHistoryRows({ closedTabs, pages: visits }); }, [closedTabs, visits, projectNames]);
   const hub = useHubEverRead();
   const words = useMemo(() => {
     const list = (key: string) => tr(key).split(',');
