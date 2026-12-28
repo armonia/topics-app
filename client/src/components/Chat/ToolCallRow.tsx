@@ -1,4 +1,4 @@
-import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -6,12 +6,13 @@ import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
-import { runningShellOutput, withoutHeldLine } from './runningShellTail';
-import { shellPhaseOf } from './silentShell';
+import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
+import { heldCommandOf, withoutHeldLine } from './runningShellTail';
+import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
@@ -192,10 +193,7 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
   return cut;
 }
 
-export const ToolCallRow = memo(function ToolCallRow({ toolCall: wireCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
-  // What Topics says about a command it keeps waiting rides on the last line of
-  // its running tail (CHAT-TOOL-16): it is read here, once, and never shown as output.
-  const { toolCall, held } = useMemo(() => withoutHeldLine(wireCall), [wireCall]);
+export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
   const usageText = useUsageText();
@@ -252,7 +250,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall: wireCall, label
   const bridging = strippedBytes > 0 && !fetched && lastWhole !== null && lastWhole.id === toolCall.id;
   const shownCall = bridging ? { ...toolCall, args: lastWhole.args, detail: lastWhole.detail, result: lastWhole.result } : toolCall;
   const wholeCall = fetched?.args ? { ...shownCall, args: fetched.args } : shownCall;
-  const baseDetail = resolveToolDetail(wholeCall);
+  const baseDetail = resolveToolDetail(withoutHeldLine(wholeCall));
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
   const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
   const summaryRef = useRef<HTMLSpanElement>(null);
@@ -272,6 +270,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall: wireCall, label
   // still writes them: the row says the same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
   const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
+  const held = heldCommandOf(toolCall);
   const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
