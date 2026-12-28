@@ -835,7 +835,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         prompt = withDirectWorkPreamble(prompt, launch.agent);
         // Fail-open: an unreadable row never blocks a spawn.
         try {
-          prompt = withPersonAsks(getDatabase(), parentKey, prompt);
+          prompt = withPersonAsks(getDatabase(), parentKey, prompt, Date.now(), boardTaskForSession(getDatabase(), parentKey)?.taskId ?? null);
         } catch (err) {
           console.warn(`[spawn] the person's words were not read: ${err instanceof Error ? err.message : String(err)}`);
         }

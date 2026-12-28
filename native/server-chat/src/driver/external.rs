@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::close_state::phrase;
-use crate::external::request_audit::{card_request_sources, with_person_words, ChatRequestAudit, Judged};
+use crate::external::request_audit::{card_request_sources, ChatRequestAudit, Judged};
+use crate::external::verbatim_asks::with_person_asks;
 use crate::external::{
     archive_topic, client_chat, bridge_topic_map, chat_fork, chat_fork_store, chat_move, chat_tools, chat_turn_origin, claude_transcript_path as tpath,
     claude_transcript_title::TitleScanner, external_jcode_sessions as jcode, external_sessions, external_sessions_registry as registry,
@@ -588,9 +589,10 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
                     audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key)
                 })
                 .collect();
-            let quoted: Vec<String> = [(s(a, "sessionKey"), None), (s(a, "sessionKey"), Some(s(a, "taskId"))), (s(a, "sessionKey"), Some("unsourced")), ("nobody", None)]
-                .into_iter()
-                .map(|(key, task)| with_person_words(&db, s(a, "mandate"), key, task).map_err(say))
+            let asks: Vec<(String, Option<String>)> = serde_json::from_value(a["asks"].clone()).map_err(|e| e.to_string())?;
+            let quoted: Vec<String> = asks
+                .iter()
+                .map(|(key, task)| with_person_asks(&db, key, s(a, "mandate"), a["now"].as_i64().unwrap_or(0), task.as_deref()).map_err(say))
                 .collect::<Result<_, _>>()?;
             Ok(json!({ "card": card, "held": held, "prompts": prompts.into_inner(), "said": said.into_inner(), "quoted": quoted }))
         })(),

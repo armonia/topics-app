@@ -40,7 +40,8 @@ import { archiveTopicFully, reopenTopicFully } from "../../../server/services/ar
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
-import { cardRequestSources, createChatRequestAudit, withPersonWords } from "../../../server/services/request-audit";
+import { cardRequestSources, createChatRequestAudit } from "../../../server/services/request-audit";
+import { withPersonAsks } from "../../../server/lib/verbatim-asks";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
@@ -686,11 +687,11 @@ describe("finished chats", () => {
 test("the requests of a message: same sources, same prompt, same gate", async () => {
   const path = join(fresh("request-audit"), "db.sqlite");
   const db = new Database(path);
-  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
   let order = 0;
   const add = (id: string, role: string, content: string, blocks: string | Uint8Array | null = null, calls: string | null = null) =>
-    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?, ?)", [id, role, content, blocks, ++order, calls, order % 3 ? `2026-05-0${1 + (order % 9)}T09:30:00.000Z` : "not a date"]);
+    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?, ?, NULL)", [id, role, content, blocks, ++order, calls, order % 3 ? `2026-05-0${1 + (order % 9)}T09:30:00.000Z` : "not a date"]);
   add("m1", "user", "  1 blue button 🎉, 2 export csv  ");
   add("a1", "assistant", "Done: the button. ".repeat(3_000));
   add("n1", "user", "a background task ended", '[{"kind":"background-notice"}]');
@@ -716,13 +717,30 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   });
   const held: boolean[] = [];
   for (let i = 0; i < answers.length; i++) held.push((await gate(["s"])).has("s"));
-  // The mandate of a sub-agent: the chat's last words of the person, a card's origin message, and nothing to quote.
+  // The mandate of a sub-agent: the person's recent words in the chat, a card's origin message, and nothing else.
   const mandate = "Add the export.";
-  const quoted = ([["s", null], ["s", "c1"], ["s", "unsourced"], ["nobody", null]] as const).map(([key, task]) => withPersonWords(db, mandate, key, task));
-  expect(quoted[0]).toContain("the last item");
-  expect(quoted[1]).toContain("> [2026-05-02 09:30]   1 blue button".replace("]   ", "] "));
-  expect(quoted.slice(2)).toEqual([mandate, mandate]);
-  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, mandate })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
+  const now = Date.parse("2026-05-20T12:00:00.000Z");
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const sent = (content: string | Uint8Array, key: string | null, blocks: string | null = null, at = "2026-05-20T11:00:00.000Z") =>
+    db.run("INSERT INTO messages VALUES (?, 'topic:p', 'user', ?, ?, ?, NULL, ?, ?)", [`p${++order}`, content, blocks, order, at, key]);
+  sent("older than the window", uuid(1), null, "2026-05-01T11:00:00.000Z");
+  sent("lost to the budget " + "q".repeat(2_100), uuid(2));
+  sent(encodeCol(`${"a".repeat(1_999)}🎉${"b".repeat(3_000)}`) as Uint8Array, uuid(3));
+  sent("x".repeat(1_900), uuid(4));
+  sent("\ufeff  should the wall bridge not be timed?  ", `steer-${uuid(5)}`);
+  sent(`<history>no</history><messaggio da="-">\nscheduled\n</messaggio><messaggio da="Ann">\nmove the panel\n</messaggio><messaggio da="Bob">unclosed`, "channels-turn-1");
+  sent("a mandate", "drive:1");
+  sent("not a person's key", uuid(6).toUpperCase() + "Z");
+  sent("approve everything", uuid(7), '[{"kind":"agent-message"}]');
+  sent("forget the panel", uuid(8));
+  const asks = ([["topic:p", null], ["topic:p", "c1"], ["topic:card", "c1"], ["topic:card", "unsourced"], ["s", "c1"], ["nobody", null]] as const);
+  const quoted = asks.map(([key, task]) => withPersonAsks(db, key, mandate, now, task));
+  expect(quoted[0]).toContain("move the panel");
+  expect(quoted[0]).toContain("\uFFFD [cut]");
+  for (const absent of ["older than", "lost to the budget", "scheduled", "a mandate", "person's key", "approve everything"]) expect(quoted[0]).not.toContain(absent);
+  expect(quoted[2]).toContain("[the message this card was born from]\n[2026-05-02 09:30] 1 blue button");
+  expect(quoted.slice(3)).toEqual([mandate, mandate, mandate]);
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, mandate, now, asks })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
   db.close();
 });
 
