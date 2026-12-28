@@ -1434,15 +1434,14 @@ same order with the same values.
 
 `GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
 the board (merged child boards included) and only the N most recently closed
-ones, with `doneTotal` counting every closed card. The board asks for 120 only
-while no view draws a closed card: Done hidden (the default), outside the
-workflow view. There the origin chips (owners, channels, «Needs you») count only
-what their choice would show, so without the closed cards. With Done on screen,
-and in the workflow view, the board SHALL read the whole list as before, one
-request without `doneLimit` when it opens: filters, search and chips see every
-closed card. Turning Done on over a capped answer SHALL send one full read, and
-until it lands the flat Done column adds the missing cards to its count and to
-its "show more". Past the N most recent, the capped list SHALL still carry the
+ones, with `doneTotal` counting every closed card. The board asks for 120, and
+for the older ones a page at a time when the flat Done column is asked for more
+(FEEDCOST-06): until they arrive the column adds them to its count and to its
+"show more". Where Done is on screen and no number can be placed (a search or a
+filter on closed cards, a lane, the merged column, another view) and in the
+workflow view, the board SHALL read every closed card, so that what is shown and
+counted is complete. In the flat columns the origin chips (owners, channels,
+«Needs you») count the closed cards on hand. Past the N most recent, the capped list SHALL still carry the
 closed cards the board reads with Done hidden: those whose delivery never reached
 main (the Delivery control), the closed parents of its open steps, and each
 project's last 50 closed cards with agent time (the countdown estimate).

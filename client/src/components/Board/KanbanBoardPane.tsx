@@ -34,7 +34,6 @@ import { usePaneStore } from '../../state/pane/store';
 import { parseUtilityPanelType } from '../Layout/UtilityPanel';
 import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { useBoardFeed } from '../../hooks/useBoardFeed';
-import { canAbsorbBoardTaskFrame } from '../../lib/boardTasksStore';
 import {
   boardApi, boardIdForPath, showsLandingDebt, TASK_STATUSES,
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
@@ -418,9 +417,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // modalità 'all' NON fetcha affatto (il feed globale ha già un proprietario,
   // `useGlobalBoard`) e in modalità progetto raffredda la raffica e scarta le
   // risposte superate. Vedi l'intestazione dell'hook per i numeri.
+  // The projects merged into this board, for the feed's frames: known further down.
+  const mergedRef = useRef<ReadonlySet<string>>(new Set());
+  const onMergedBoard = useCallback((id: string) => mergedRef.current.has(id), []);
   const {
-    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone,
-  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: showDone || detail === 'workflow' });
+    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone, loadOlderDone, requireAllDone,
+  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: detail === 'workflow', onMessage, onBoard: onMergedBoard });
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
   useColumnClearance(columnsScrollRef, boardLayout, !loading);
@@ -444,6 +446,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => new Set(families.filter((l) => l.mode === 'accorpa' && l.parentProjectId === projectId).map((l) => l.projectId)),
     [families, projectId],
   );
+  useEffect(() => { mergedRef.current = mergedChildren; }, [mergedChildren]);
 
   // Ghost card of what the composer is about to create (card 058ea722), held until the real one arrives.
   const { draft, setDraft, holdCreated } = useHeldDraft(tasks);
@@ -474,14 +477,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
         triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
         lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
+      // The rows of a `task:*` frame are written by the feed (`useBoardFeed`,
+      // `useGlobalBoard`): nothing is read here.
       if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
-        // In 'all' mode the rows come from `boardTasksStore`, and a
-        // `task:updated` the store can absorb is already the whole answer:
-        // `useGlobalBoard` writes the frame's row in and wakes this pane with
-        // it. Asking for a read here would land in the same coalescer and pay
-        // the feed anyway, which is the traffic this skips.
-        const absorbed = mode === 'all' && m.type === 'task:updated' && canAbsorbBoardTaskFrame(m.task);
-        if (!absorbed && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) refetch();
         // Il lampo è il segnale «è nato un task», e non ha un autore
         // privilegiato: qui passano anche le creazioni remote (agent, MCP, un
         // altro device), che sono proprio quelle che altrimenti comparirebbero
@@ -898,6 +896,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   const groupSource = useMemo(() => shownColumns.flatMap((c) => byColumn.get(c.id) ?? []), [shownColumns, byColumn]);
   const doneUnloaded = unloadedInDoneColumn({ olderDone, doneShown: showDone, detail, grouped, single, filtersNarrow: filtersNarrowDone(filters), doneColumns: shownColumns.filter((c) => c.base === 'done').length });
+  // Done on screen where no column can ask for the next page: the view needs them all.
+  const needAllDone = showDone && olderDone > 0 && doneUnloaded === 0;
+  useEffect(() => { if (needAllDone) requireAllDone(true); }, [needAllDone, requireAllDone]);
+  useEffect(() => { if (!showDone) requireAllDone(false); }, [showDone, requireAllDone]);
   // The family label needs the PARENT's name too, and a parent with no task
   // of its own in this view never shows up in `tasks` — so the id set to
   // resolve is every known project (the index), not just the visible ones.
@@ -1034,6 +1036,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onOpenTopic={onOpenTopic}
       onShowAll={filters.forYou ? showAll : undefined}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
+      onLoadMore={status === 'done' && !merged ? loadOlderDone : undefined}
       paneBoardId={projectId}
       paneSettings={settings}
       resolveSession={resolveSession}

@@ -14,6 +14,7 @@ pub mod etag;
 mod events;
 pub mod js;
 mod off_loop;
+pub mod page;
 mod recent;
 mod reply;
 pub mod other_base;

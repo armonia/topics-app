@@ -542,6 +542,12 @@ fn messages(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
         None => Some(fallback),
     };
     let (rows, total) = ports.thread_messages(js::text(&topic, "sessionKey").unwrap_or_default(), number("limit", 200), number("offset", 0));
+    // `?fit=1`: the newest rows that fit one page (FEEDCOST-06).
+    let rows = json!(rows);
+    let rows = match rows.as_array() {
+        Some(all) if req.param("fit") == Some("1") => json!(topics_server_core::page::fit_newest(all)),
+        _ => rows,
+    };
     Answer::ok(json!({ "messages": rows, "total": total, "topicName": topic["name"] }))
 }
 

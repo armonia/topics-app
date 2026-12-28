@@ -139,18 +139,18 @@ impl Probe for HttpProbe {
         self.get(&format!("/api/topics/{topic}/live-work"), true)
     }
     fn messages(&self, topic: &str) -> Result<Value, String> {
-        self.get(&format!("/api/topics/{topic}/messages?limit={MESSAGES_LIMIT}"), true)
+        self.get(&format!("/api/topics/{topic}/messages?limit={MESSAGES_LIMIT}&fit=1"), true)
     }
     fn agent_reply(&self, agent: &str) -> Result<Option<String>, String> {
         // le ultime righe bastano: l'esito è l'ultima risposta dell'assistente
-        self.get(&format!("/api/topics/{agent}/messages?limit=5"), true).map(|v| last_reply(&v))
+        self.get(&format!("/api/topics/{agent}/messages?limit=5&fit=1"), true).map(|v| last_reply(&v))
     }
     fn agent_last_activity(&self, agent: &str) -> Result<Option<i64>, String> {
         // un comando della sua chat ancora in corso: è vivo adesso, anche se l'ultimo messaggio è di ore fa
         if self.get("/api/scripts", false).is_ok_and(|v| running_in(&v, agent)) {
             return Ok(Some(crate::store::now_ms()));
         }
-        self.get(&format!("/api/topics/{agent}/messages?limit=1"), true).map(|v| last_activity(&v))
+        self.get(&format!("/api/topics/{agent}/messages?limit=1&fit=1"), true).map(|v| last_activity(&v))
     }
     fn script_output(&self, process_id: &str) -> Result<String, String> {
         let v = self.get(&format!("/api/scripts/{process_id}/output"), false)?;
