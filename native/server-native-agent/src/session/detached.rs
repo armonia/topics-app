@@ -532,7 +532,8 @@ impl Detached {
     /// A steered message to the turn's process.
     pub async fn steer(&self, session_key: &str, mut item: Value) {
         // `prompt` is what the model reads; the row is still written from `text`.
-        if let Some(prompt) = item["text"].as_str().map(topics_server_shared::shared::mention::with_mention_note) {
+        let worked_out = item["meta"]["prompt"].as_str().map(str::to_string);
+        if let Some(prompt) = worked_out.or_else(|| item["text"].as_str().map(topics_server_shared::shared::mention::with_mention_note)) {
             item["prompt"] = prompt.into();
         }
         self.send_control(&broker_id_for(session_key), &HostControl::Steer { item }, false).await;

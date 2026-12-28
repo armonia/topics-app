@@ -300,7 +300,7 @@ export async function runDetachedTurn(
 /** A steered message to the turn's process; one that cannot be sent stays queued and is handed back at the end. */
 export function steerDetachedTurn(sessionKey: string, item: SteerItem): void {
   // `prompt` is what the model reads; the row is still written from `text`.
-  void sendControl(brokerIdFor(sessionKey), { t: "steer", item: { ...item, prompt: withMentionNote(item.text) } });
+  void sendControl(brokerIdFor(sessionKey), { t: "steer", item: { ...item, prompt: item.meta.prompt ?? withMentionNote(item.text) } });
 }
 
 /**

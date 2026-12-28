@@ -1,7 +1,7 @@
 /** @covers MENTION-02 */
 import { describe, expect, test } from "bun:test";
 import {
-  decodeMentions, encodeMentions, mentionHref, mentionNote, parseMentionHref, plainMentions, withMentionNote, type MentionRef,
+  decodeMentions, encodeMentions, mentionHref, mentionNote, parseMentionHref, plainMentions, withMentionNote, type MentionFacts, type MentionRef,
 } from "./mention";
 import cases from "./mention-cases.json";
 
@@ -10,9 +10,10 @@ const short: MentionRef = { kind: "chat", id: "c2", name: "pulizia" };
 
 describe("mentions", () => {
   // The same cases run in `native/server-shared/src/shared/mention.rs`.
-  test.each(cases)("$name", ({ text, plain, note }) => {
+  test.each(cases)("$name", (one) => {
+    const { text, plain, note, facts } = one as { text: string; plain: string; note: string | null; facts?: MentionFacts };
     expect(plainMentions(text)).toBe(plain);
-    expect(mentionNote(text)).toBe(note);
+    expect(mentionNote(text, facts)).toBe(note);
   });
 
   test("the longest name is written first, and only as a whole token", () => {

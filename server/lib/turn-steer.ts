@@ -40,6 +40,8 @@ export interface SteerMeta {
   replay?: Record<string, unknown>;
   /** Who wrote it and to whom, worked out when it arrived; kept off `replay`, which travels as a request body. */
   route?: MessageRoute;
+  /** What the model reads: the text with what its mentions refer to, worked out when it arrived. */
+  prompt?: string;
 }
 
 export interface SteerItem {
@@ -196,7 +198,7 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
       const list = queues.get(sessionKey) ?? [];
       queues.delete(sessionKey);
       settle(sessionKey, list.map(strip), "taken");
-      return list.map((it) => withMentionNote(it.text));
+      return list.map((it) => it.meta.prompt ?? withMentionNote(it.text));
     },
     close(how = {}) {
       if (targets.get(sessionKey) !== target) return;

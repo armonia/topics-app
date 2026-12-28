@@ -83,7 +83,7 @@ pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: b
     Value::Object(out)
 }
 
-pub(crate) struct SteerRequest {
+pub(crate) struct SteerRequest<'a> {
     pub key: Option<String>,
     pub slot: Option<String>,
     pub dispatched: bool,
@@ -91,11 +91,13 @@ pub(crate) struct SteerRequest {
     pub live_message_id: Option<Value>,
     pub sent_by_agent: bool,
     pub route: Option<Value>,
+    /// The text with what its mentions refer to, for this writer.
+    pub told: &'a dyn Fn(&str) -> String,
 }
 
 /// `None` when the turn takes no messages: the caller answers the usual 409.
 /// The row is written when the loop takes the message, not now.
-pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeState, req: &ChatRequest, body: &Value, session_key: &str, m: SteerRequest) -> Option<Answer> {
+pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeState, req: &ChatRequest, body: &Value, session_key: &str, m: SteerRequest<'_>) -> Option<Answer> {
     let last = body["messages"].as_array().and_then(|a| a.last())?;
     let text = if last["role"] == "user" { last["content"].as_str().unwrap_or("") } else { "" };
     // A slash command is a command to the route, not words for the model.
@@ -106,7 +108,10 @@ pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeStat
         key: m.key, dispatched: m.dispatched, dispatched_for: m.dispatched_for, author: req.author(port),
         into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false), route: m.route,
     };
-    let id = port.offer_steer(session_key, text, meta.json())?;
+    let mut queued = meta.json();
+    // What the model reads, worked out now that the writer is known.
+    queued["prompt"] = (m.told)(text).into();
+    let id = port.offer_steer(session_key, text, queued)?;
     if let Some(slot) = m.slot {
         state.pending().insert(slot, id.clone());
     }

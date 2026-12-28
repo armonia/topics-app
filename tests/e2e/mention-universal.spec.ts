@@ -30,12 +30,19 @@ const STAMP = Date.now();
 const WRITER = `E2E mention writer ${STAMP}`;
 const CLEANER = `pulizia dello spazio ${STAMP}`;
 const CARD = `Riordino del magazzino ${STAMP}`;
+// Names as the database holds them: brackets, a double space, accents.
+const BRACKETS = `[claude] Porto al  verde però ${STAMP}`;
+const AS_WRITTEN = `(claude) Porto al verde però ${STAMP}`;
+const ELSEWHERE_CARD = `[mac] Spazio su disco ${STAMP}`;
+const ELSEWHERE_WORDS = `Liberare le cartelle di build ${STAMP}`;
 
 let project = "";
 let cliLog = "";
 let writerId = "";
 let cleanerId = "";
 let cardId = "";
+let bracketsId = "";
+let elsewhereCardId = "";
 let removeCli: (() => void) | null = null;
 
 test.beforeAll(async ({ request }) => {
@@ -48,6 +55,12 @@ test.beforeAll(async ({ request }) => {
   expect(made.ok()).toBe(true);
   const body = await made.json();
   cardId = (body.task ?? body).id;
+  bracketsId = (await createTopic(request, BRACKETS, { projectPath: project, provider: "claude-code" })).id;
+  // The board of the cards with no project: another board than this chat's.
+  const other = await request.post(`${E2E_BASE}/api/boards/_none/tasks`, { data: { text: ELSEWHERE_CARD, description: ELSEWHERE_WORDS, status: "backlog" } });
+  expect(other.status(), await other.text()).toBeLessThan(300);
+  const otherBody = await other.json();
+  elsewhereCardId = (otherBody.task ?? otherBody).id;
   cliLog = join(project, "cli.ndjson");
   removeCli = installFakeCli(resolve(__dirname, "helpers/fake-claude-record-input.ts"), { FAKE_CLI_LOG: cliLog });
 });
@@ -63,7 +76,8 @@ test.afterAll(async ({ request }) => {
   removeCli?.();
   await resetPaneStore(request, []);
   await deleteTask(request, projectIdForPath(project), cardId);
-  for (const id of [writerId, cleanerId]) await deleteTopic(request, id).catch(() => {});
+  await deleteTask(request, "_none", elsewhereCardId);
+  for (const id of [writerId, cleanerId, bracketsId]) await deleteTopic(request, id).catch(() => {});
   removeTmpDir(project);
 });
 
@@ -77,7 +91,7 @@ const engineRead = (): string =>
     .map((l) => JSON.stringify(JSON.parse((JSON.parse(l) as { line: string }).line))).join("\n");
 
 /** Types `@query`, takes the row with Enter, writes the rest, sends. */
-async function citeAndSend(page: Page, query: string, name: string, kind: string, rest: string) {
+async function citeAndSend(page: Page, query: string, name: string, kind: string, rest: string, written = name) {
   await goToApp(page);
   const field = composer(page, WRITER);
   await field.waitFor({ state: "visible", timeout: 20_000 });
@@ -87,7 +101,7 @@ async function citeAndSend(page: Page, query: string, name: string, kind: string
   await expect(row, "the menu offers the thing by a part of its name").toBeVisible({ timeout: 10_000 });
   await expect(row).toHaveAttribute("aria-selected", "true");
   await field.press("Enter");
-  await expect(field, "Enter picks it, and does not send").toHaveValue(`${rest} @${name} `);
+  await expect(field, "Enter picks it, and does not send").toHaveValue(`${rest} @${written} `);
   const area = page.getByTestId("chat-input-area").first();
   await expect(area.getByTestId("mention-chip"), "a label in the composer").toContainText(name);
   await field.press("Enter");
@@ -112,6 +126,20 @@ test("a card is cited the same way, and its label opens it", async ({ page }, te
   await expect.poll(engineRead, { timeout: 15_000 }).toContain(`(task_id: ${cardId}): read it with get_task`);
   await chip.getByRole("button").click();
   await expect(page.getByTestId("task-detail-drawer")).toBeVisible({ timeout: 10_000 });
+});
+
+test("a name with brackets and double spaces is sent as a label, not as words", async ({ page }, testInfo) => {
+  testInfo.annotations.push({ type: "spec", description: "MENTION-02" });
+  await citeAndSend(page, "porto al verde", "Porto al", "chat", `le quadre ${STAMP}`, AS_WRITTEN);
+  await expect.poll(engineRead, { timeout: 15_000 }).toContain(`(topic_id: ${bracketsId})`);
+});
+
+test("a card of another project reaches the engine with its title, status and description", async ({ page }, testInfo) => {
+  testInfo.annotations.push({ type: "spec", description: "MENTION-02" });
+  await citeAndSend(page, "spazio su disco", "Spazio su disco", "task", `quella di là ${STAMP}`, `(mac) Spazio su disco ${STAMP}`);
+  await expect.poll(engineRead, { timeout: 15_000 }).toContain(`(task_id: ${elsewhereCardId}): it is on another project's board`);
+  expect(engineRead()).toContain("Its status is backlog.");
+  expect(engineRead()).toContain(ELSEWHERE_WORDS);
 });
 
 test("a file is cited the same way, and its label opens it", async ({ page }, testInfo) => {

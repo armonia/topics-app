@@ -13,7 +13,7 @@ import { useTerminalSessions, useTopics } from '../../contexts/TopicsContext';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
 import { familyLabelForId, familyLabelForPath } from '../../lib/boardProjectsStore';
-import { useNewTabProjects, useProjectFiles } from '../../hooks/useNewTabIndex';
+import { useNewTabProjects, useProjectFiles, useProjectFilesCut } from '../../hooks/useNewTabIndex';
 import { useProjectRoots } from '../../state/projectRoots';
 import { resolveProjectRoot } from '../../lib/projectRoot';
 import { useAgentRegistry } from '../../state/agentRegistry';
@@ -122,6 +122,7 @@ function useMentionCandidates(topicId: string, projectPath: string | undefined):
 export function MentionMenu({ query, topicId, projectPath, onSelect, onClose, inputRef, ref }: MentionMenuProps) {
   const tr = useT();
   const all = useMentionCandidates(topicId, projectPath);
+  const cut = useProjectFilesCut(projectPath);
   const found = useMemo(() => searchMentions(all, query), [all, query]);
   // The row picked for one query: a new query starts from its first row.
   const [picking, setPicking] = useState({ query, index: 0 });
@@ -161,6 +162,7 @@ export function MentionMenu({ query, topicId, projectPath, onSelect, onClose, in
       headerLabel={tr('mention.header')}
       hint={tr('mention.hint')}
       emptyLabel={tr('mention.empty')}
+      footer={cut ? <div data-testid="mention-files-cut" className="px-3 py-1 text-mini text-app-text-muted">{tr('mention.filesCut')}</div> : undefined}
       // Above the composer, which stands on the on-screen keyboard: a share of what is left in view.
       maxHeightClass="max-h-[min(20rem,calc(var(--visible-h,100dvh)*0.45))]"
       rootAttrs={{ 'data-mention-menu': true }}
@@ -171,13 +173,11 @@ export function MentionMenu({ query, topicId, projectPath, onSelect, onClose, in
             <NewTabOption
               id={`mention-option-${idx}`}
               active={active}
-              enterLabel="↵"
-              modLabel=""
               forgetLabel=""
               onHover={() => setIndex(idx)}
               row={{
                 key: `${thing.kind}:${thing.id}`, icon: <Icon size={16} />, text: thing.name, detail: thing.detail,
-                kind: thing.kind, value: thing.id, mark: query, run: () => pick(thing),
+                kind: thing.kind, value: thing.id, mark: query, enter: tr('mention.insert'), run: () => pick(thing),
               }}
             />
           </div>

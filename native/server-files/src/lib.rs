@@ -15,6 +15,7 @@
 pub mod commit;
 pub mod exec;
 mod files;
+mod flat;
 mod git;
 pub mod home;
 pub mod host;
