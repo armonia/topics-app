@@ -69,4 +69,18 @@ describe("big cards", () => {
     expect((await call(plan, "GET", `/api/plan/forecast?projectId=${BOARD}&title=none`))!.status).toBe(404);
     expect((await call(plan, "GET", "/api/plan/forecast"))!.status).toBe(400);
   });
+
+  test("a version of cards with no area takes a date and closes like the others", async () => {
+    const put = async (body: Record<string, unknown>) => (await call(plan, "PUT", "/api/plan/big-cards", { projectId: BOARD, ...body }))!;
+    const shown = async (body: Record<string, unknown>) => ((await (await put(body)).json()) as { bigCard: Record<string, unknown> | null }).bigCard;
+    await put({ title: "Loose", branches: [{ area: null, cards: ["aaaaaaaa-1"] }] });
+    expect(await shown({ title: "loose", targetDate: "2026-07-01", closed: true })).toMatchObject({ targetDate: "2026-07-01", closed: true });
+    // They follow a new name, and go with the card when it is dropped.
+    const renamed = await shown({ title: "Loose", newTitle: "Free", closed: false });
+    expect(renamed).toMatchObject({ targetDate: "2026-07-01" });
+    expect(renamed).not.toHaveProperty("closed");
+    expect((await put({ title: "Free", targetDate: "soon" })).status).toBe(400);
+    await put({ title: "Free", closed: true, branches: [{ area: null, remove: true }] });
+    expect(db.query(`SELECT (SELECT COUNT(*) FROM plan_closed_versions) + (SELECT COUNT(*) FROM plan_version_dates) AS n`).get()).toEqual({ n: 0 });
+  });
 });

@@ -12,6 +12,7 @@ import { deliveryNotesInFlight } from "./tasks/shared";
 import { AGENT_WAIT_WINDOW_MINUTES } from "../../shared/agent-wait-cap";
 import { PARKED_WAITED_OUT, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, parseQuestionBlock, pendingQuestion } from "../../shared/board";
 import { freshDb, svc, PID } from "./tasks-test-db";
+import { PLAN_TRIAGE_DDL } from "../db/test-schema";
 
 describe("reserved action labels", () => {
   test("isLandActionLabel matches its label tolerantly, and NOT the publish one", () => {
@@ -723,6 +724,34 @@ describe("taskForTopic / taskByIdPrefix (task-owned browser fork)", () => {
 describe("moveToProject", () => {
   let db: Database; let s: TaskService;
   beforeEach(() => { db = freshDb(); s = svc(db); });
+
+  test("a card that changes board leaves the versions of the old one", () => {
+    db.run(PLAN_TRIAGE_DDL);
+    const root = s.create({ projectId: "pA", text: "root" });
+    const step = s.create({ projectId: "pA", text: "step", parentTaskId: root.id });
+    const stays = s.create({ projectId: "pA", text: "stays" });
+    const at = new Date().toISOString();
+    db.run(`INSERT INTO plan_areas (id, project_id, name, position, created_at, updated_at) VALUES ('x', 'pA', 'X', 0, '${at}', '${at}')`);
+    db.run(`INSERT INTO plan_milestones (id, area_id, title, created_at, updated_at) VALUES ('m', 'x', 'Next', '${at}', '${at}')`);
+    for (const id of [root.id, stays.id]) db.query("INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?, 'm', ?)").run(id, at);
+    db.query("INSERT INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES (?, 'pA', 'Next', ?)").run(step.id, at);
+    const decision = db.query(`INSERT INTO triage_decisions (id, project_id, task_id, kind, subject, value, reason, state, created_at)
+      VALUES (?, 'pA', ?, ?, ?, ?, 'why', 'proposed', '${at}')`);
+    decision.run("d", step.id, "version", "s1", JSON.stringify({ version: "Next" }));
+    decision.run("n", null, "new_version", "s2", JSON.stringify({ name: "Later", branches: [{ cards: [{ id: root.id }, { id: stays.id }] }] }));
+    decision.run("o", null, "new_version", "s3", JSON.stringify({ name: "Gone", branches: [{ cards: [{ id: step.id }] }] }));
+
+    s.moveToProject({ taskId: root.id, toProjectId: "pB" });
+
+    expect(db.query("SELECT task_id FROM plan_task_links").all()).toEqual([{ task_id: stays.id }]);
+    expect(db.query("SELECT task_id FROM plan_loose_cards").all()).toEqual([]);
+    expect(db.query("SELECT id, state FROM triage_decisions ORDER BY id").all()).toEqual([
+      { id: "d", state: "stale" }, { id: "n", state: "proposed" }, { id: "o", state: "stale" },
+    ]);
+    const { value } = db.query("SELECT value FROM triage_decisions WHERE id = 'n'").get() as { value: string };
+    expect(value).not.toContain(root.id);
+    expect(value).toContain(stays.id);
+  });
 
   test("moves the whole subtree; the root re-appends on the target board", () => {
     const root = s.create({ projectId: "pA", text: "root" });

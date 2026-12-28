@@ -555,6 +555,8 @@ function planPorts(db: Database, projectNames: Record<string, never> = {}): Port
 function planDb(): Database {
   const db = freshDb();
   db.run(PLAN_HIERARCHY_DDL);
+  // The list of a card's blockers, which the Rust forecast reads.
+  db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261226160000-task-blockers.sql"), "utf8"));
   return db;
 }
 

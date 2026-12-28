@@ -7,7 +7,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::compaction::{clip_tool_result, compact, CompactOptions, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS};
+use super::user_words::{person_words_of_rows, PersonWord};
+use super::compaction::{clip_tool_result, compact_with_words, CompactOptions, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS};
 use super::deps::ImageNotes;
 use super::text::{byte_at, len16};
 use super::wire::text_block;
@@ -26,6 +27,9 @@ pub struct PersistedTurn {
     pub id: Option<String>,
     /// A person's row that the turn of this assistant row read mid-turn.
     pub steered_into: Option<String>,
+    /// The row's marks (who wrote it) and its date: what `person_words_of_rows` reads.
+    pub blocks: Option<Value>,
+    pub timestamp: Option<String>,
 }
 
 impl PersistedTurn {
@@ -39,6 +43,8 @@ impl PersistedTurn {
             tool_calls: row["toolCalls"].as_array().cloned(),
             id: text("id"),
             steered_into: text("steeredInto"),
+            blocks: row.get("blocks").filter(|b| b.is_array()).cloned(),
+            timestamp: text("timestamp"),
         }
     }
 }
@@ -51,6 +57,23 @@ const NO_RESULT_RECORDED: &str =
 /// runs before a model is chosen, and a tool-heavy history is far denser than
 /// the estimate.
 pub const REHYDRATE_WINDOW_TOKENS: u64 = 110_000;
+
+/// The person's words among the rows of a thread.
+fn person_words_of(thread: &[PersistedTurn]) -> Vec<PersonWord> {
+    person_words_of_rows(thread.iter().map(|r| (r.role.as_str(), r.content.as_str(), r.blocks.as_ref(), r.timestamp.as_deref())))
+}
+
+/// The thread without the rows of the message about to be sent: it is not quoted as removed.
+fn before_message(thread: &[PersistedTurn], message_rows: usize) -> &[PersistedTurn] {
+    let mut end = thread.len();
+    for _ in 0..message_rows.max(1) {
+        if end == 0 || thread[end - 1].role != "user" {
+            break;
+        }
+        end -= 1;
+    }
+    &thread[..end]
+}
 
 /// Steered rows go back before the turn that read them.
 pub fn place_steered_rows(thread: &[PersistedTurn]) -> Vec<&PersistedTurn> {
@@ -117,7 +140,8 @@ pub fn history_from_persisted_thread(
         None => merged,
         Some(window) => {
             let options = CompactOptions { window_tokens: Some(window as f64), ..CompactOptions::default() };
-            compact(&merged, options, notes).messages
+            let words = person_words_of(before_message(thread, message_rows));
+            compact_with_words(&merged, options, Some(&words), notes).messages
         }
     }
 }
