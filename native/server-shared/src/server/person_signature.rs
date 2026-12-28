@@ -253,7 +253,22 @@ pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<
     port.current_person_key(ctx.home).await.is_none() && !port.person_key_awaits_confirmation()
 }
 
-/// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
+/// `installationInviteUrl` (`shared/installation-invite.ts`): the address that opens
+/// this installation from a phone, the relay's `/i/<relayId>` door. The bare relay
+/// address answers 404 to a phone that never came in, so without both parts there is
+/// no link at all.
+pub fn installation_invite_url(base_url: Option<&str>, relay_id: Option<&str>) -> Option<String> {
+    let (base, id) = (base_url.filter(|b| !b.is_empty())?, relay_id.filter(|id| !id.is_empty())?);
+    Some(format!("{}/i/{}", base.strip_suffix('/').unwrap_or(base), encode_component(id)))
+}
+
+/// `encodeURIComponent`.
+fn encode_component(text: &str) -> String {
+    let kept = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+    text.bytes().map(|b| if kept(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// `personOnlyBody`: `relay_url` is [`installation_invite_url`] of the relay in use.
 pub fn person_only_body(what: &str, relay_url: Option<&str>) -> Value {
     let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
     match relay_url.filter(|l| !l.is_empty()) {

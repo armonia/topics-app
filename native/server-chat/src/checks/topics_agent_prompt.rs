@@ -34,6 +34,8 @@ fn chat_waits(cmd: bool) -> Vec<&'static str> {
         "conversation. Otherwise, or for short waits, or when you need the outcome to keep",
         "working right now, use `mcp__topics__wait_for_process`.",
         "Never sleep-and-poll in a shell loop: it burns a turn per check and tells the user nothing.",
+        "To wait for a file (to exist, to contain a text, to change) or for a process or launchd job to finish,",
+        "call `mcp__topics__wait_for_local` with a deadline and end your turn: the server wakes this chat once.",
         "A background shell can also end your turn and report back when it finishes: the CLI",
         "reopens the conversation with its output. But that is its behaviour, not a guarantee",
         "you control: a command that never terminates never reports, AND it dies with the CLI.",

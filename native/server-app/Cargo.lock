@@ -3955,6 +3955,7 @@ dependencies = [
 name = "topics-server-app"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "ed25519-dalek",
