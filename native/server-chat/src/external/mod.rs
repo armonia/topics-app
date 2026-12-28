@@ -27,5 +27,6 @@ pub mod topic_changes;
 pub mod transcript_fork;
 pub mod transcript_keeper;
 pub mod transcript_retention;
+pub mod verbatim_asks;
 pub mod watched_chat;
 pub(crate) mod util;

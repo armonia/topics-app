@@ -7,14 +7,13 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::request_audit::{build_chat_audit, fit_exchanges, quote_under_mandate, squeeze_with, Exchange, RequestSources, LINE_CUT};
+use topics_server_shared::shared::request_audit::{build_chat_audit, fit_exchanges, squeeze_with, Exchange, RequestSources, LINE_CUT};
 
 use super::util::js_trim;
 use crate::close_state::tail::is_person_row;
 use crate::turn::shared_message_blob::decode_col;
 
 const MAX_CARDS: usize = 40;
-const LAST_USER_ROWS: u32 = 100;
 /// Past this many answers that could not be read, the chat is archived as before: an archive can be undone.
 const MAX_UNREAD: u32 = 3;
 const MAX_LINE: usize = 600;
@@ -107,23 +106,6 @@ pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<
     let later: Vec<Said> = db.prepare(&sql)?.query_map(params![session_key, position], said)?.collect::<rusqlite::Result<_>>()?;
     let other_cards = cards_of(db, &[format!("message:{id}")], task_id)?;
     Ok(Some(RequestSources { requests: format!("{}{requests}", dated(at.as_deref())), other_cards, later: person_words(&later).join("\n\n") }))
-}
-
-/// What the person wrote behind a session's work: the message its card was born
-/// from, else their last one in the chat.
-fn words_behind(db: &Connection, session_key: &str, task_id: Option<&str>) -> rusqlite::Result<String> {
-    // A card's chat holds the board's words: only the message the card was born from is the person's.
-    if let Some(task_id) = task_id {
-        return Ok(card_request_sources(db, task_id)?.map(|s| s.requests).unwrap_or_default());
-    }
-    let sql = format!("SELECT id, role, content, {MARKS}, timestamp FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT {LAST_USER_ROWS}");
-    let rows: Vec<Said> = db.prepare(&sql)?.query_map([session_key], said)?.collect::<rusqlite::Result<_>>()?;
-    Ok(rows.iter().find_map(|row| person_words(std::slice::from_ref(row)).pop()).unwrap_or_default())
-}
-
-/// A sub-agent's mandate with the person's message quoted under it (SUBAGENT-43).
-pub fn with_person_words(db: &Connection, mandate: &str, session_key: &str, task_id: Option<&str>) -> rusqlite::Result<String> {
-    Ok(quote_under_mandate(mandate, &words_behind(db, session_key, task_id)?))
 }
 
 fn parsed(row: &Row, at: usize) -> rusqlite::Result<Vec<Value>> {

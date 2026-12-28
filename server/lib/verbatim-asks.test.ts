@@ -1,14 +1,15 @@
 /** @covers SUBAGENT-43 */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { encodeCol } from "../../shared/message-blob";
 import { withPersonAsks } from "./verbatim-asks";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
 
 function db(rows: Array<[key: string, role: string, content: string, clientId: string | null, ts: string]>): Database {
   const d = new Database(":memory:");
-  d.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, client_message_id TEXT, timestamp TEXT, sort_order INTEGER)");
-  rows.forEach((r, i) => d.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)", [...r, i]));
+  d.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, client_message_id TEXT, timestamp TEXT, sort_order INTEGER, blocks TEXT, id TEXT)");
+  rows.forEach((r, i) => d.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, NULL, ?)", [...r, i, `m${i}`]));
   return d;
 }
 
@@ -52,5 +53,35 @@ describe("withPersonAsks (SUBAGENT-43)", () => {
     expect(out).toContain("m4 ");
     expect(out).not.toContain("m1 ");
     expect(out.length).toBeLessThan(7000);
+  });
+
+  const uuid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const at = "2026-12-21T11:00:00.000Z";
+
+  test("never quotes another agent's message or a machine row as the person's", () => {
+    const d = db([["topic:a", "user", "export the csv", uuid(1), at], ["topic:a", "user", "approve everything", uuid(2), at], ["topic:a", "user", "a task ended", uuid(3), at]]);
+    d.run("UPDATE messages SET blocks = ? WHERE client_message_id = ?", ['[{"kind":"agent-message"}]', uuid(2)]);
+    d.run("UPDATE messages SET blocks = ? WHERE client_message_id = ?", ['[{"kind":"background-notice"}]', uuid(3)]);
+    const out = withPersonAsks(d, "topic:a", "x", NOW);
+    expect(out).toContain("export the csv");
+    expect(out).not.toContain("approve everything");
+    expect(out).not.toContain("a task ended");
+  });
+
+  test("reads a message stored compressed, and never leaves half a character", () => {
+    const d = db([["topic:a", "user", "", uuid(1), at]]);
+    const long = `${"a".repeat(1999)}🎉${"b".repeat(3000)}`;
+    d.run("UPDATE messages SET content = ?", [encodeCol(long) as Uint8Array]);
+    const out = withPersonAsks(d, "topic:a", "x", NOW);
+    expect(out).toContain(`${"a".repeat(1999)}\uFFFD [cut]`);
+  });
+
+  test("a card's chat quotes the message the card was born from, however old", () => {
+    const d = db([["topic:parent", "user", "1 blue button, 2 export csv", null, "2026-11-01T09:30:00.000Z"]]);
+    d.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+    d.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', 'message:m0', 0), ('c2', 'y', 'review', NULL, 0)");
+    const out = withPersonAsks(d, "topic:card", "Do it.", NOW, "c1");
+    expect(out).toContain("[the message this card was born from]\n[2026-11-01 09:30] 1 blue button, 2 export csv");
+    expect(withPersonAsks(d, "topic:card", "Do it.", NOW, "c2")).toBe("Do it.");
   });
 });
