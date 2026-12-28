@@ -240,3 +240,17 @@ async fn a_cli_session_that_dies_under_a_message_has_the_whole_context_ready() {
     chat.app.ctx.db.write(move |db| db.execute_batch(&row)).await.expect("session");
     assert!(carried(&chat.say("three").await));
 }
+
+/// A card resumed lean on a CLI whose session is gone worked with no rules at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lean_resume_on_a_new_cli_session_brings_the_whole_context() {
+    let chat = Chat::on("claude-code", "context-lean-cli").await;
+    let row = "INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES ('topic:t', 's1', 1, 1)";
+    chat.app.ctx.db.write(move |db| db.execute_batch(row)).await.expect("session");
+    assert!(carried(&chat.say("one").await));
+    assert!(!carried(&chat.say_in("carry on", "lean").await), "the session still holds it");
+
+    chat.app.ctx.db.write(|db| db.execute_batch("DELETE FROM claude_code_sessions")).await.expect("gone");
+    let resumed = chat.say_in("carry on", "lean").await;
+    assert!(carried(&resumed), "{resumed:?}");
+}
