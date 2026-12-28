@@ -8,7 +8,6 @@ import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
-import { NewTabButton } from '../Shared/NewTabButton';
 import { ChatPanel } from './ChatPanel';
 import { LazyPane } from './LazyPane';
 import { useShallow } from 'zustand/react/shallow';
@@ -804,7 +803,7 @@ export function StandaloneChatGroup({
   // Split-cell "+ New Chat": app-level creation appends the draft to the MAIN
   // standalone pool, so when this group is a solo cell re-target the fresh
   // draft into the cell, the same routing as terminals/browsers in
-  // usePaneLifecycle.handleAddPane. Shared by the strip's "+" and the title's.
+  // usePaneLifecycle.handleAddPane. For the strip's "+".
   const newChatInCell = onNewChat ? () => {
     const res = onNewChat();
     const targetPrimary = primaryFromSoloCellKey(gridItemKey);
@@ -1190,16 +1189,14 @@ export function StandaloneChatGroup({
             >
               {surfaceInFront && renderTabBar(true)}
               {projectInTitle && <div ref={setTitleTabSlot} className={`flex items-center min-w-0 empty:hidden ${groupFocused ? 'text-app-text' : 'text-app-text-secondary'}`} data-testid="title-inner-tab" />}
-              {/* The strip's "+", kept where the strip went: it adds INTO this
-                  cell, which the header's "+" cannot. */}
-              {(inSplit || projectInTitle || newChatInCell || availableTypes.length > 0) && (
+              {/* No "+" here, split or not: with the tabs at the side the only
+                  one is at the top of the column (PLUS-01). */}
+              {(inSplit || projectInTitle) && (
                 <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
                   {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
                   {inSplit && activePaneId && (
                     <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                   )}
-                  {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
                 </div>
               )}
             </div>

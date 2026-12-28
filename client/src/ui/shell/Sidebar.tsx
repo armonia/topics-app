@@ -7,7 +7,7 @@ import type { UiCopy } from '../copy/types';
 import { IconButton } from '../primitives/Button';
 import { SectionLabel } from '../primitives/Panel';
 import { Avatar, ChatGroupHeading, ChatRow, FilterRow, NavRow, OrgRow, PinnedChatRow } from './SidebarRows';
-import { FOCUS_RING, pressable } from './pressable';
+import { pressable } from './pressable';
 
 /** Width of the product's sidebar, measured on the live app (256px). */
 export const SIDEBAR_WIDTH = 256;
@@ -27,7 +27,7 @@ function PinnedTile({ tile, onClick }: { tile: PinnedTileModel; onClick?: () => 
   const look = clsx(TILE_CLASS, tile.color && TILE_COLOR, isNamed(tile) ? 'truncate px-2 text-prose font-semibold' : 'text-prose font-bold');
   if (onClick) {
     return (
-      <button type="button" data-tip={tile.label} aria-label={tile.label} onClick={onClick} className={clsx(look, 'w-full', FOCUS_RING)} style={style}>
+      <button type="button" data-tip={tile.label} aria-label={tile.label} onClick={onClick} className={clsx(look, 'w-full')} style={style}>
         {content}
       </button>
     );
@@ -90,7 +90,7 @@ export function Sidebar({ model, copy, onSelect, onToggleOrg, onOrgMenu, onNotif
           <div
             role={onSelect ? 'treeitem' : undefined}
             {...pressable(select('board'))}
-            className={clsx(`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer select-none`, sidebarRowCard({ open: true }), model.activeId === 'board' ? `edge-lit ${TAB_SELECTED_SURFACE}` : 'bg-black/[0.05] dark:bg-white/[0.06]', onSelect && FOCUS_RING)}
+            className={clsx(`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer select-none`, sidebarRowCard({ open: true }), model.activeId === 'board' ? `edge-lit ${TAB_SELECTED_SURFACE}` : 'bg-black/[0.05] dark:bg-white/[0.06]')}
           >
             <span className={ROW_GLYPH_SLOT}><Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" /></span>
             <span className="flex-1 text-app-text">{s.board}</span>
@@ -165,7 +165,7 @@ export function Sidebar({ model, copy, onSelect, onToggleOrg, onOrgMenu, onNotif
             aria-expanded={identityOpen ?? false}
             data-sidebar-identity="true"
             data-tip={model.identity.tip ?? model.identity.name}
-            className={clsx('flex min-h-8.5 w-full items-center gap-2 rounded-lg bg-black/[0.05] px-2 py-1 text-left text-mini hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.10]', FOCUS_RING)}
+            className={clsx('flex min-h-8.5 w-full items-center gap-2 rounded-lg bg-black/[0.05] px-2 py-1 text-left text-mini hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.10]')}
           >
             <Avatar text={model.identity.monogram} color={model.identity.color} />
             <span className="min-w-0 flex-1">

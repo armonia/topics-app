@@ -1,7 +1,6 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusOnMount, focusSurface } from './overlay';
 import { NATIVE_LOCALE, NATIVE_TEXT, type ControlLanguage } from './nativeText';
 import { placeFloat, isCoarse, type FloatBox } from './placement';
@@ -65,11 +64,9 @@ function gridOf(shownMonth: Day): Day[] {
 const CELL = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-compact tabular-nums transition-colors coarse:h-10 coarse:w-10 coarse:text-body-lg';
 const NAV = clsx(
   'inline-flex h-7 w-7 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text coarse:h-10 coarse:w-10 dark:hover:bg-white/[0.08]',
-  FOCUS_RING,
 );
 const TEXT_BUTTON = clsx(
   'inline-flex h-7 items-center rounded-lg px-2 text-compact font-medium text-primary transition-colors hover:bg-primary/10 coarse:h-10 coarse:px-3 coarse:text-body-lg',
-  FOCUS_RING,
 );
 
 const CONTROL_SIZE = {
@@ -214,7 +211,6 @@ export function DatePicker({
         className={clsx(
           'relative flex w-full min-w-0 items-center rounded-lg border bg-surface text-left transition-colors',
           'disabled:cursor-default disabled:bg-black/[0.03] disabled:text-app-text-tertiary dark:disabled:bg-white/[0.04]',
-          FOCUS_RING,
           CONTROL_SIZE[size],
           invalid ? 'border-rose-500/70 dark:border-rose-400/70' : 'border-app-border-input hover:border-black/20 dark:hover:border-white/20',
           current ? 'tabular-nums text-app-text' : 'text-app-placeholder',
@@ -284,7 +280,6 @@ export function DatePicker({
                           onClick={() => pick(day)}
                           className={clsx(
                             CELL,
-                            FOCUS_RING,
                             chosen
                               ? 'bg-primary font-semibold text-white hover:bg-primary-hover'
                               : clsx(

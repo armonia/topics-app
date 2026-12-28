@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -45,7 +46,8 @@ test.describe("La finestra del piano sulla fascia di stato", () => {
     );
     // The two numbers a person acts on: how full, and until when.
     await expect(notice).toContainText("92");
-    await expect(notice).toContainText(expected);
+    await expect(await openNotices(page), "the whole date is in the explanation").toContainText(expected);
+    await page.keyboard.press("Escape");
 
     // At the wall the hold takes over and the reading steps aside.
     await request.post("/api/test/plan-usage", { data: { fiveHour: { utilization: 100, resetsAtMs } } });

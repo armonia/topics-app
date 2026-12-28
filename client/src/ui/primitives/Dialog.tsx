@@ -1,7 +1,6 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import { LAYER_MODAL, MODAL_VEIL, focusOnMount, focusSurface } from './overlay';
 
 const WIDTH = {
@@ -53,7 +52,6 @@ export function DialogCloseButton({ label, title, onClick }: {
       data-dialog-close=""
       className={clsx(
         'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text coarse:h-11 coarse:w-11 dark:hover:bg-white/[0.08]',
-        FOCUS_RING,
       )}
     >
       <X size={15} aria-hidden="true" />
@@ -99,7 +97,6 @@ const CONFIRM_TONE = {
 
 const DIALOG_BUTTON = clsx(
   'inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg px-4 text-prose font-medium transition-colors sm:h-7 sm:px-3',
-  FOCUS_RING,
 );
 
 /**

@@ -12,11 +12,12 @@
  * vanishing.
  */
 import { useState } from 'react';
-import { AlarmClock, ChevronDown, ChevronRight, ListChecks, MessageCircle } from 'lucide-react';
+import { AlarmClock, ListChecks, MessageCircle } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { calendarDays, type CalendarEntry, type CalendarKind } from '../../lib/automationsCalendar';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import type { Clock } from './automationsUi';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 text-mini @max-2xl:h-8';
 
@@ -103,13 +104,13 @@ export function AutomationsCalendar({ items, now, clock, who = {}, onOpenDetail 
                     onClick={() => { setOpen(expanded ? null : i.key); setPromptOpen(null); }}
                     className="flex h-9 w-full items-center gap-2 rounded px-3 text-left hover:bg-app-hover @max-2xl:h-11"
                   >
+                    <FoldArrow open={expanded} className="text-app-text-muted" />
                     <span className={`w-11 flex-none tabular-nums ${late ? WARNING_TEXT : 'text-app-text-secondary'}`}>{i.next !== null ? clock.time(i.next) : ''}</span>
                     <I size={13} className="flex-none text-app-text-tertiary" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{i.title}</span>
                     {late && <span data-testid="automations-calendar-late" className={`flex-none rounded-xs bg-amber-500/15 px-1 text-mini font-semibold ${WARNING_TEXT}`}>{tr('auto.cal.late')}</span>}
                     {i.kind === 'compito' && i.when && <span className="flex-none truncate text-mini text-app-text-muted">{tr('auto.cal.checks', { when: i.when })}</span>}
                     <span className="flex flex-none items-center gap-1 truncate text-mini text-app-text-muted"><MessageCircle size={11} aria-hidden="true" />{says}</span>
-                    {expanded ? <ChevronDown size={13} className="flex-none text-app-text-muted" aria-hidden="true" /> : <ChevronRight size={13} className="flex-none text-app-text-muted" aria-hidden="true" />}
                   </button>
                   {expanded && (
                     <div data-testid="automations-calendar-detail" className="border-t border-app-border-subtle px-3 pb-2.5 pt-2 text-compact">
@@ -140,7 +141,7 @@ export function AutomationsCalendar({ items, now, clock, who = {}, onOpenDetail 
                             onClick={() => setPromptOpen(promptOpen === i.key ? null : i.key)}
                             className="inline-flex items-center gap-1 text-mini text-app-text-secondary hover:text-app-text"
                           >
-                            {promptOpen === i.key ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+                            <FoldArrow open={promptOpen === i.key} />
                             {tr('auto.cal.prompt')}
                           </button>
                           {promptOpen === i.key && (

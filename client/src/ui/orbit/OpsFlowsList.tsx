@@ -9,7 +9,6 @@ import { Table } from '../primitives/Table';
 import { FilterBar } from '../filters/FilterBar';
 import type { FilterBarModel } from '../filters/model';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CrumbModel } from '../types';
 import { FlowStateChip, StepStrip } from './WorkParts';
 import type { FlowRowModel, FlowStatModel } from './work-model';
@@ -31,7 +30,7 @@ function FlowCard({ row, copy }: { row: FlowRowModel; copy: UiCopy }) {
   const f = copy.orbitWork.flows;
   return (
     <li>
-      <button type="button" onClick={row.onOpen} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-3 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+      <button type="button" onClick={row.onOpen} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-3 text-left transition-colors hover:bg-app-hover')}>
         <span className="flex items-start gap-2">
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-prose font-semibold text-app-text">

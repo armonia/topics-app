@@ -67,7 +67,7 @@ export function FilePathPreview({ path, inline = false, children }: { path: stri
     <span
       ref={anchor}
       data-testid="file-path-preview"
-      className="tap-expand-y min-w-0 flex items-baseline"
+      className="tap-expand-y min-w-0 pointer-coarse:min-w-11 flex items-baseline"
       tabIndex={0}
       {...hover.handlers}
       {...(inline ? { className: IN_TEXT } : null)}

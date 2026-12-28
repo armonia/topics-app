@@ -11,7 +11,6 @@ import { TextArea, TextField } from '../primitives/Field';
 import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
 import { Source } from '../primitives/Source';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { ProcedureModel, ProcedureStepModel } from './model';
 import { PanelColumn } from './PanelColumn';
 
@@ -196,7 +195,7 @@ export function ProcedureScreen({
                 key={s.label}
                 label={s.label}
                 value={s.id ? (
-                  <button type="button" onClick={() => onOpenSource({ id: s.id, label: s.label })} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}>{s.value}</button>
+                  <button type="button" onClick={() => onOpenSource({ id: s.id, label: s.label })} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark')}>{s.value}</button>
                 ) : <span className="font-semibold">{s.value}</span>}
               />
             ))}

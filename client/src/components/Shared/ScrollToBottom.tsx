@@ -1,4 +1,4 @@
-import { aboveChatNotice } from '../../lib/selectionStyles';
+import { aboveChatRow } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 
@@ -35,7 +35,7 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
       // out of its box would take taps from the rows behind it. The shift keeps the disc
       // where it was, inside the band the transcript fades in (`JUMP_BUTTON_BAND_PX`).
       className="group absolute left-1/2 -translate-x-1/2 coarse:translate-y-1.5 z-10 flex h-8 items-center justify-center rounded-full coarse:h-11 coarse:min-w-11"
-      style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
+      style={{ bottom: aboveChatRow(bottomOffset + 12) }}
       title={tr('names.scrollToBottom')}
       aria-label={tr('names.scrollToBottom')}
     >
