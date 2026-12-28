@@ -107,6 +107,9 @@ async function stopPainted(page: Page): Promise<Painted[]> {
   });
 }
 
+/** Two paints: a hand on the trackpad never sends its next step before the last one is on the screen. */
+const twoPaints = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /**
  * The steps of a series that go the wrong way, with where and by how much. One whole pixel is not a step: WebKit rounds
  * `scrollTop` and `scrollHeight` to it, and a last row 0.65 px shorter reads as 1.
@@ -233,9 +236,11 @@ test.describe("the transcript holds still while commands run", () => {
       await startPainted(page);
       for (let i = 0; i < 40; i++) {
         await page.mouse.wheel(0, -step);
-        await page.waitForTimeout(25);
+        await twoPaints(page);
       }
-      await page.waitForTimeout(2_500); // two more commands under a reader who has stopped
+      // Two more commands under a reader who has stopped.
+      const round = Math.max(...fake!.requests.filter((r) => r.at > sentAt && r.scen === "steady").map((r) => r.round));
+      await expect.poll(() => fake!.requests.some((r) => r.at > sentAt && r.scen === "steady" && r.round >= round + 2), { timeout: 30_000 }).toBe(true);
       const frames = await stopPainted(page);
       keep(`${info.project.name}-climb-${step}`, frames);
       // Two pixels are not a pull: WebKit rounds the offset, and one of a step is what the defect gave back.
@@ -264,9 +269,11 @@ test.describe("the transcript holds still while commands run", () => {
     await startPainted(page, "middle");
     for (let i = 0; i < 60; i++) {
       await page.mouse.wheel(0, -2);
-      await page.waitForTimeout(25);
+      await twoPaints(page);
     }
-    await page.waitForTimeout(600);
+    // The answer goes on under a reader who has stopped.
+    const stopped = await height();
+    await expect.poll(height, { timeout: 30_000 }).toBeGreaterThan(stopped + 300);
     const all = await stopPainted(page);
     keep(`${info.project.name}-climb-flow-${info.repeatEachIndex}`, all);
     // What the reader sees: the row they had in the middle comes down by as much as they climb. The offset says less: rows
@@ -303,8 +310,11 @@ test.describe("the transcript holds still while commands run", () => {
     expect(posed.status()).toBe(201);
     const other = page.getByTestId("open-question-other").first();
     await expect(other).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(1_500);
     await other.fill("SCEN:short go");
+    // The question has finished pushing the transcript: two readings in a row find the last row in the same place.
+    const lastRow = () => page.getByTestId("chat-message-list").evaluate((el) => Math.round(el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild?.getBoundingClientRect().bottom ?? 0));
+    let was = -1;
+    await expect.poll(async () => { const now = await lastRow(); const still = now === was; was = now; return still; }, { intervals: [300], timeout: 10_000 }).toBe(true);
     // Every painted frame: how much of the view, from its top, still has a row in it.
     await page.evaluate(() => {
       const w = window as unknown as { __filled: number[]; __stop: boolean };
@@ -321,7 +331,9 @@ test.describe("the transcript holds still while commands run", () => {
       requestAnimationFrame(() => channel.port2.postMessage(0));
     });
     await other.press("Enter");
-    await page.waitForTimeout(2_500);
+    // The whole of the next turn: its commands, its answer, its end.
+    await expect(page.getByText("SHORT-ANSWER")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid="message-meta-row"][data-live="true"]')).toHaveCount(0, { timeout: 30_000 });
     await page.screenshot({ path: info.outputPath("after-answer.png") });
     const { filled, view } = await page.evaluate(() => {
       const w = window as unknown as { __filled: number[]; __stop: boolean };

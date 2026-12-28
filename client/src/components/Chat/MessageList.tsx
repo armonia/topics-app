@@ -876,9 +876,7 @@ export function MessageList({
     if (owed && d > 1) pinToBottom({ now: true });
   }, [dispatchScroll, pinToBottom]);
   /** Down at the end the list cannot move, so no `scroll` says the reader is back: their hand does. */
-  const onPastEnd = useCallback(() => {
-    if (authorityRef.current.userHeld) dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 });
-  }, [dispatchScroll]);
+  const onPastEnd = useCallback(() => { if (authorityRef.current.userHeld) dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 }); }, [dispatchScroll]);
   const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled, onPastEnd });
   useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
   /** The view follows the bottom of a running turn, or of one that has just ended (`settling`). */
@@ -1913,8 +1911,7 @@ export function MessageList({
       // nessun `reached-bottom` a chiudere il giro — e la chat sarebbe rimasta
       // senza aggancio per il resto della sessione.
       // Only by ARRIVING there: a `scroll` event of a view that has not moved
-      // yet (ours, sent to make Virtuoso render) let go of a wheel just turned,
-      // and so did the first pixels of a climb (`arrivesAtBottom`).
+      // yet (ours, to make Virtuoso render), or the first pixels of a climb, let go of the reader's hold.
       if (
         authorityRef.current.userHeld &&
         !isJumpSettling(el) && // A jump passes by the bottom, it does not arrive there.
