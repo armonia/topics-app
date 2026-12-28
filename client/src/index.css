@@ -2545,7 +2545,13 @@ input[type="range"]::-webkit-slider-thumb {
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
-@media (hover: none) { .nav-tile > .row-actions { --row-action-box: 44px; } }
+/* Under a finger the circle is always drawn: it has a place of its own after the figure that asks for you. */
+@media (hover: none) {
+  .nav-tile > .row-actions { --row-action-box: 44px; }
+  .nav-tile > .row-actions button { justify-content: flex-end; padding-right: 6px; }
+  .nav-tile:has(> .row-actions) { padding-right: 30px; }
+  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+}
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
@@ -2595,6 +2601,9 @@ input[type="range"]::-webkit-slider-thumb {
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
 }
+
+/* A finger on a wide screen: the row's step is 44 there too. */
+@media (min-width: 768px) and (pointer: coarse) { .project-rows { --row-gap: 4px; --row-hair: 2px; } }
 
 /* The arrow of a native fold (`FoldArrow` with no `open`): its own `<details>`, never one around it. */
 [data-fold-arrow="details"] { transition: rotate 150ms ease; }

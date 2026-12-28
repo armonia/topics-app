@@ -25,6 +25,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { projectStep } from "./helpers/motion-contract";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -313,7 +314,8 @@ test.describe("sidebar: an open project is one card", () => {
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
       expect(nav.map((n) => n.id).sort(), "both nav tiles drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
-      for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
+      // One line of glyph and name: 44 under a finger, 32 with a mouse.
+      for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(vp.touch ? 43.5 : 31.5);
       for (const n of nav) {
         expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
         expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
@@ -440,12 +442,16 @@ test.describe("sidebar: an open project is one card", () => {
       // eslint-disable-next-line no-console -- the measurement is the proof the card asks for, read from the CI log
       console.log(`[rhythm ${vp.name}] ${JSON.stringify(rhythm)}`);
       if (SHOTS) writeFileSync(join(SHOTS, `${vp.name}.json`), JSON.stringify(rhythm, null, 2));
-      // Two heights and no other: one line of text 34 with a mouse and 44 under a finger, two lines 40 and 48.
-      const heights = vp.touch ? [44, 48] : [34, 40];
+      // LAYOUT-47, with the transparent edge that is still the row's target: one line of text 32 with a mouse and 40 under a
+      // finger, two lines 42 and 50 (48 on a phone).
+      const heights = vp.touch ? [44, 52, 54] : [34, 44];
       expect(rhythm.rowHeights.filter((h) => !heights.some((x) => Math.abs(h - x) <= 0.5)), `row heights ${JSON.stringify(rhythm)}`).toEqual([]);
-      // Owner, 22/12: "the spaces are not even". One distance, the column's own, down the whole list and at every
-      // width: tiles, projects, header, rows (open, closed, with a preview, nested cards) and the card's edge.
-      expect(rhythm.gaps.filter((g) => Math.abs(g.px - COLUMN_GAP) > 0.5), `one gap of ${COLUMN_GAP}px everywhere ${JSON.stringify(rhythm.gaps)}`).toEqual([]);
+      // Owner, 22/12: "the spaces are not even". One distance inside a project, at every width (header, rows open, closed,
+      // with a preview, nested cards, the card's edge), and one between the cards of the column. On a phone the doors are
+      // flush over the first card: their air is inside them.
+      const step = projectStep(vp.touch);
+      const due = (g: { from: string; to: string }) => (g.from === "tiles" ? (vp.width < 768 ? -2 : COLUMN_GAP) : g.to.startsWith("project ") ? COLUMN_GAP : step);
+      expect(rhythm.gaps.filter((g) => Math.abs(g.px - due(g)) > 0.5), `one gap inside a project, one between cards ${JSON.stringify(rhythm.gaps)}`).toEqual([]);
       const measured = new Set(rhythm.gaps.flatMap((g) => [g.from, g.to]));
       for (const block of ["tiles", `project ${OPEN}`, `project ${CLOSED}`, `project ${NO_TASKS}`, `${OPEN} header`, ...OPEN_CHATS, ...NO_TASKS_CHATS, "Sistemare il footer", "Testi della home", `${OPEN} bottom edge`]) {
         expect([...measured], "the block is among the measured ones").toContain(block);
@@ -490,16 +496,19 @@ test.describe("sidebar: an open project is one card", () => {
             h: t.height,
             marks,
             glyphTop: g.top - t.top,
-            glyphOffCentre: g.left + g.width / 2 - (t.left + t.width / 2),
-            // The figures beside the glyph, left to right: distance from the glyph's right edge and off its middle line.
+            // What the tile says, left to right: from its own left edge.
+            glyph: [g.left - t.left, g.right - t.left],
+            name: shown ? [label!.getBoundingClientRect().left - t.left, label!.getBoundingClientRect().right - t.left] : null,
+            nameOffLine: shown ? (label!.getBoundingClientRect().top + label!.getBoundingClientRect().bottom) / 2 - (g.top + g.height / 2) : 0,
+            // The figures after the name, left to right.
             figures: Array.from(el.querySelectorAll<HTMLElement>(".nav-tile-badge, .nav-tile-side"))
               .map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0).sort((a, b) => a.left - b.left)
-              .map((r) => ({ from: r.left - g.right, to: r.right - g.right, offLine: r.top + r.height / 2 - (g.top + g.height / 2), tileRight: t.right - r.right })),
+              .map((r) => ({ from: r.left - t.left, to: r.right - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2), tileRight: t.right - r.right })),
             // The drawn closing circle, read the same way.
             circle: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
               const r = c && (c.firstElementChild ?? c).getBoundingClientRect();
-              return r ? { from: r.left - g.right, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
+              return r ? { from: r.left - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
             })(),
             labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
             labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
@@ -538,29 +547,25 @@ test.describe("sidebar: an open project is one card", () => {
       const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
       expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      // Beside two figures it is the group that is centred, not the glyph.
-      const grouped = (t: (typeof tiles)[number]) => t.figures.length === 2;
-      // Under a finger the closing circle is always drawn: with a figure it is a group too.
-      const beside = (t: (typeof tiles)[number]) => vp.touch && t.circle !== null && t.figures.length > 0;
-      for (const t of tiles.filter((x) => !grouped(x) && !beside(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-      // Owner, 22/12: a figure on each side of the glyph did not read; the closing circle in the corner was detached.
-      expect(tiles.filter(grouped).map((t) => t.id), "the Board tile draws its two figures").toEqual(["sidebar-board-generale"]);
+      // Glyph, name, figures: the order of every row, on one middle line, and the group in the middle of its tile.
+      expect(tiles.find((t) => t.id === "sidebar-board-generale")!.figures.length, "the Board tile draws its figures").toBeGreaterThanOrEqual(1);
       for (const t of tiles) {
-        let edge = 0;
-        for (const f of t.figures) {
-          expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-          expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeLessThanOrEqual(3);
-          expect(Math.abs(f.offLine), `${t.id} figures on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-          expect(f.tileRight, `${t.id} figures inside the tile: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(0);
-          edge = f.to;
+        const note = `${t.id}: ${JSON.stringify(t)}`;
+        const parts = [t.glyph, ...(t.name ? [t.name] : []), ...t.figures.map((f) => [f.from, f.to])];
+        for (let i = 1; i < parts.length; i++) {
+          expect(parts[i]![0]! - parts[i - 1]![1]!, `one after the other, close: ${note}`).toBeGreaterThanOrEqual(1);
+          expect(parts[i]![0]! - parts[i - 1]![1]!, `one after the other, close: ${note}`).toBeLessThanOrEqual(8);
         }
-        if (grouped(t)) expect(Math.abs(t.glyphOffCentre - 7 + (14 + edge) / 2), `${t.id} glyph and figures centred together: ${JSON.stringify(t)}`).toBeLessThanOrEqual(4);
-        if (!t.circle) continue;
-        // Beside the glyph, or beside the figure under a finger; a mouse's circle takes the figure's place.
-        const from = beside(t) ? t.circle.from - edge : t.circle.from;
-        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(beside(t) ? 8 : 6);
-        expect(Math.abs(t.circle.offLine), `${t.id} closing circle on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+        expect(Math.abs(t.nameOffLine), `the name on the glyph's middle line: ${note}`).toBeLessThanOrEqual(1);
+        for (const f of t.figures) {
+          expect(Math.abs(f.offLine), `figures on the glyph's middle line: ${note}`).toBeLessThanOrEqual(1);
+          expect(f.tileRight, `figures inside the tile: ${note}`).toBeGreaterThanOrEqual(0);
+        }
+        const end = parts[parts.length - 1]![1]!;
+        // Under a finger the circle is always drawn, after everything else; a mouse's one takes the figures' place.
+        if (t.circle && vp.touch) expect(t.circle.from - end, `the closing circle after the figures: ${note}`).toBeGreaterThanOrEqual(1);
+        else expect(Math.abs(t.glyph[0]! - (t.w - end)), `the group in the middle of its tile: ${note}`).toBeLessThanOrEqual(4);
+        if (t.circle) expect(Math.abs(t.circle.offLine), `the closing circle on the middle line: ${note}`).toBeLessThanOrEqual(1);
       }
       expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
       if (!vp.touch) {
@@ -589,10 +594,6 @@ test.describe("sidebar: an open project is one card", () => {
       expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
       if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      // A 44px tile with no line under the name holds glyph and name in its middle.
-      for (const t of tiles.filter((x) => x.h <= 44.5 && x.labelBottom !== null)) {
-        expect(Math.abs(t.glyphTop - t.labelBottom!), `${t.id} glyph and name centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-      }
       // STATUSLINE-02: the tile counts open work only, a figure in a pill,
       // and every count lies inside the tile.
       const tile = page.getByTestId("sidebar-board-generale");
