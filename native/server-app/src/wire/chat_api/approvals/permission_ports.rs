@@ -36,9 +36,11 @@ use topics_server_prompt::service::PromptService;
 use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
+use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ENDED_LINE};
 use topics_server_tasks::AddCommentArgs;
 
 use super::super::topics::host::{Codec, Host};
+use crate::wire::chat_around::outbound::{off_runtime, route_on_card};
 use crate::wire::chat_around::person::Person;
 use crate::wire::tasks::Board;
 use crate::App;
@@ -123,6 +125,14 @@ impl Ports {
         let found = self.app.services.find::<Board>();
         if found.is_none() {
             self.host.not_wired("server-tasks::TaskService");
+        }
+        found
+    }
+
+    fn routed_asks(&self) -> Option<Arc<RoutedAsks>> {
+        let found = self.app.services.find::<RoutedAsks>();
+        if found.is_none() {
+            self.host.not_wired("server-tasks::RoutedAsks");
         }
         found
     }
@@ -392,23 +402,28 @@ impl PermissionPorts for Ports {
         outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64)
     }
 
-    /// A question of a card's session is routed to its thread by the board, which no crate has:
-    /// the panel in the chat stays, as in Bun when the thread refuses it.
-    fn route_ask_to_task_thread(&self, session_key: &str, _questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
-        let card = self.read(|db| db.query_row("SELECT 1 FROM tasks t JOIN topics p ON p.id = t.topic_id WHERE p.session_key = ?", [session_key], |_| Ok(())).is_ok());
-        if card {
-            self.host.skipped("server-shared::routeAskToTaskThread");
-        }
-        Ok(None)
+    /// The question also goes out in the thread of the session's card. The board
+    /// writes it itself, so `comment` is not used.
+    fn route_ask_to_task_thread(&self, session_key: &str, questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return Ok(None) };
+        let questions = questions.as_array().cloned().unwrap_or_default();
+        let routed = route_on_card(&self.host.ctx, &board, &asks, session_key, questions)?;
+        Ok(routed.map(|r| RoutedAsk { created: r.created == Some(true), ask_id: r.ask_id, busy_session: r.busy.map(|b| b.session_key) }))
     }
 
-    /// Never reached: no question is routed to a card here.
-    fn clear_routed_ask(&self, _ask_id: &str) {}
+    fn clear_routed_ask(&self, ask_id: &str) {
+        if let Some(asks) = self.routed_asks() {
+            asks.clear(ask_id);
+        }
+    }
 
-    fn close_routed_ask(&self, _ask_id: &str, _comment: &CardComment<'_>) {}
+    fn close_routed_ask(&self, ask_id: &str, _comment: &CardComment<'_>) {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return };
+        off_runtime(move || asks.close(&*board, Some(ask_id), ENDED_LINE));
+    }
 
-    fn is_path_allowed(&self, _path: &str) -> bool {
-        false
+    fn is_path_allowed(&self, path: &str) -> bool {
+        self.board().is_some_and(|board| board.allows_media(path))
     }
 
     fn add_task_comment(&self, comment: Value) -> Result<Option<Value>, String> {

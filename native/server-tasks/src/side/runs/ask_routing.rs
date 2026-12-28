@@ -33,6 +33,8 @@ struct RoutedAsk {
     is_child: bool,
     asked_at: i64,
     touched_at: i64,
+    /// Its turn was closed (`releaseRoutedAsks`): nobody waits for the reply.
+    asker_gone: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -231,6 +233,7 @@ impl RoutedAsks {
             is_child: owner.is_child,
             asked_at: now,
             touched_at: now,
+            asker_gone: false,
         });
         drop(open);
         Some(outcome(true, Some(ask_id), Some(true), None))
@@ -249,6 +252,11 @@ impl RoutedAsks {
     pub fn answer(&self, ports: &dyn RunPorts, task_id: &str, answer: &str, ask_id: Option<&str>) -> RoutedAnswer {
         let nothing = RoutedAnswer { delivered: false, stale: None };
         let Some(open) = self.of(task_id) else { return nothing };
+        // Nobody waits any more: the reply is an ordinary comment, which reaches the card.
+        if open.asker_gone {
+            self.take(|r| r.task_id == task_id);
+            return nothing;
+        }
         let named = text::trim(ask_id.unwrap_or(""));
         if !named.is_empty() && named != open.ask_id {
             return RoutedAnswer { delivered: false, stale: Some(Stale { ask_id: named.into(), open: open.ask_id }) };
@@ -263,6 +271,20 @@ impl RoutedAsks {
         RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, Value::Object(answers)).unwrap_or(false), stale: None }
     }
 
+    /// `releaseRoutedAsks`: the session's turn is being closed with its question
+    /// unanswered. The thread keeps the question and its buttons; a send
+    /// confirmation is dropped, being answered from its register row.
+    pub fn release(&self, session_key: &str) {
+        let mut open = self.lock();
+        open.retain_mut(|r| {
+            if r.session_key != session_key {
+                return true;
+            }
+            r.asker_gone = true;
+            !r.options.iter().any(|o| o == "Conferma")
+        });
+    }
+
     /// My question is over: drop it, writing nothing.
     pub fn clear(&self, ask_id: &str) {
         if !ask_id.is_empty() {
@@ -273,6 +295,10 @@ impl RoutedAsks {
     /// My question is over and nobody answered it in the thread: say so there.
     pub fn close(&self, ports: &dyn RunPorts, ask_id: Option<&str>, line: &str) -> bool {
         let Some(ask_id) = ask_id.filter(|a| !a.is_empty()) else { return false };
+        // Left open on purpose ([`Self::release`]): its cancelled leg ends nothing.
+        if self.lock().iter().any(|r| r.ask_id == ask_id && r.asker_gone) {
+            return false;
+        }
         let Some(open) = self.take(|r| r.ask_id == ask_id) else { return false };
         comment(ports, &open.task_id, &open.project_id, line, &[], &[], &open.session_key);
         true

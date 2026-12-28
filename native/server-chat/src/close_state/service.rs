@@ -24,8 +24,9 @@ const FOLLOW_UP_GRACE_MS: i64 = 120_000;
 const CARD_FIELDS: [&str; 7] = ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId"];
 /// The frames after which the last words of a chat may be others.
 const MESSAGE_FRAMES: [&str; 4] = ["message:new", "stream:end", "stream:error", "topic:created"];
-const FACT_FRAMES: [&str; 8] =
-    ["goal:updated", "open-questions:updated", "mail-wait:changed", "background:changed", "turn:queued", "topic:archived", "topic:updated", "cron:updated"];
+/// `local-wait:changed` stands for the `schedule()` Bun calls beside that frame.
+const FACT_FRAMES: [&str; 9] =
+    ["goal:updated", "open-questions:updated", "mail-wait:changed", "local-wait:changed", "background:changed", "turn:queued", "topic:archived", "topic:updated", "cron:updated"];
 
 /// Does a `turn-end` hook of the install run on a chat's turns, and is one of
 /// them declared as the end-of-work turn?
