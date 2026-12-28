@@ -2,7 +2,10 @@ import { spawnCapped } from "./ci-evidence";
 import type { GithubJob } from "./ci-evidence";
 import { classifyEjection } from "./merge-queue-ejection";
 
-/** What GitHub says about the CI workflow of one exact commit. */
+/**
+ * What GitHub says about the CI of one exact commit: the CI workflow, and the «Rust server» one when the
+ * commit has a run of it (its path filters decide). Green asks both.
+ */
 export type CommitCi =
   | { state: "green" }
   | { state: "red"; failed: string[]; url: string | null }
@@ -21,8 +24,10 @@ const FULL_SHA = /^[0-9a-f]{40}$/i;
 /** Runs in the list shared by every waiting delivery: one page of GitHub's API. */
 const SHARED_RUNS = 100;
 const RUN_FIELDS = "databaseId,attempt,headSha,status,conclusion,url";
+/** `name:` of server-rs.yml, whose build and tests ci.yml does not run. */
+const RUST_WORKFLOW = "Rust server";
 
-type CiRun = { databaseId?: number; attempt?: number; headSha?: string; status?: string; conclusion?: string; url?: string };
+type CiRun = { databaseId?: number; attempt?: number; headSha?: string; status?: string; conclusion?: string; url?: string; workflowName?: string; headBranch?: string };
 type ViewJob = Omit<GithubJob, "id"> & { databaseId?: number };
 
 function parsed<T>(out: string): T | null {
@@ -30,8 +35,8 @@ function parsed<T>(out: string): T | null {
 }
 
 /** The CI runs of the repository matching `filter`, newest first; null = GitHub did not answer. */
-async function listRuns(repo: string, filter: string[]): Promise<CiRun[] | null> {
-  const list = await spawnCapped(["gh", "run", "list", ...filter, "--json", RUN_FIELDS], repo);
+async function listRuns(repo: string, filter: string[], fields = RUN_FIELDS): Promise<CiRun[] | null> {
+  const list = await spawnCapped(["gh", "run", "list", ...filter, "--json", fields], repo);
   if (list.code !== 0) return null;
   const runs = parsed<unknown>(list.out);
   return Array.isArray(runs) ? runs as CiRun[] : null;
@@ -82,10 +87,44 @@ async function judgeListed(repo: string, commit: string, runs: CiRun[] | null, r
   return isRunOf(run, commit) ? read(repo, run) : { state: "absent" };
 }
 
-/** The latest CI workflow run of `commit`, read once. Never throws. */
+/** Cancelled runs GitHub accepted to run again: it can keep listing the old attempt for a while. */
+const rerunAsked = new Set<string>();
+
+/**
+ * Asks GitHub once to run a cancelled run again, and says whether a new attempt is coming. Never for a commit
+ * its branch has moved past: the rerun would enter the concurrency group of the newer run and cancel it.
+ */
+async function rerunCancelled(repo: string, commit: string, run: CiRun): Promise<boolean> {
+  if (run.attempt !== 1 || !run.headBranch) return false;
+  const key = `${repo}:${run.databaseId}`;
+  if (rerunAsked.has(key)) return true;
+  const newest = await listRuns(repo, ["--workflow", "server-rs.yml", "--branch", run.headBranch, "--limit", "1"]);
+  if (!newest?.[0] || !isRunOf(newest[0], commit)) return false;
+  if ((await spawnCapped(["gh", "run", "rerun", String(run.databaseId)], repo)).code !== 0) return false;
+  rerunAsked.add(key);
+  return true;
+}
+
+/**
+ * A green of ci.yml stands only when the «Rust server» run of the commit, if there is one, passed too.
+ * Every workflow is listed and filtered here: asking for one by file fails on a repository that lacks it.
+ */
+async function withRust(repo: string, commit: string, ci: CommitCi, read: Judge): Promise<CommitCi> {
+  if (ci.state !== "green") return ci;
+  const runs = await listRuns(repo, ["--commit", commit, "--limit", String(SHARED_RUNS)], `${RUN_FIELDS},workflowName,headBranch`);
+  if (!runs) return { state: "unread" };
+  const rust = runs.find((r) => r.workflowName === RUST_WORKFLOW && isRunOf(r, commit));
+  if (!rust) return ci;
+  // Waited for like a run in progress: "no verdict" would send the card to a local measure without Rust tests.
+  if (rust.status === "completed" && rust.conclusion === "cancelled" && await rerunCancelled(repo, commit, rust)) return { state: "running" };
+  return read(repo, rust);
+}
+
+/** The latest CI of `commit`, read once. Never throws. */
 export async function commitCi(repo: string, commit: string, read: Judge = judge): Promise<CommitCi> {
   if (!repo || !commit) return { state: "absent" };
-  return judgeListed(repo, commit, await listCommitRuns(repo, commit), read);
+  const ci = await judgeListed(repo, commit, await listCommitRuns(repo, commit), read);
+  return withRust(repo, commit, ci, read);
 }
 
 /**
@@ -121,7 +160,7 @@ export function createSharedCommitCi(shareMs: number) {
     const run = runs.find((r) => isRunOf(r, commit));
     const key = `${repo}:${commit}`;
     // Listed once, it can also fall off the list again: then it is asked on its own.
-    if (run) { unlisted.delete(key); return read(repo, run); }
+    if (run) { unlisted.delete(key); return withRust(repo, commit, await read(repo, run), read); }
     if (unlisted.has(key)) return { state: "unlisted" };
     const own = await commitCi(repo, commit, read);
     if (own.state === "unlisted") unlisted.add(key);
@@ -129,7 +168,7 @@ export function createSharedCommitCi(shareMs: number) {
   };
 }
 
-/** True when the latest CI workflow run of a commit has completed with success. */
+/** True when the CI of a commit is green. */
 export async function commitCiGreen(repo: string, commit: string): Promise<boolean> {
   return (await commitCi(repo, commit)).state === "green";
 }

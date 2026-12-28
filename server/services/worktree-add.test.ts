@@ -12,12 +12,12 @@
  * macOS leg of the `process-groups` job of ci.yml runs it.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dlopen, FFIType, ptr } from "bun:ffi";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, symlinkSync, copyFileSync, constants } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, symlinkSync, copyFileSync, constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import { worktreeBirthBinary } from "./worktree-add";
+import { filesUnder, privateSizeMeter } from "../../tests/helpers/owned-bytes";
 
 const BIN = turnHostBinary();
 const TREE = join(import.meta.dir, "../..");
@@ -88,40 +88,6 @@ function birth(root: string, args: (path: string) => string[], env: Record<strin
   const res = run(root, [BIN, "--worktree-add", "--repo", root, "--path", path, "--", ...args(path)], env);
   const report = res.code === 0 ? (JSON.parse(res.out.trim().split("\n").pop()!) as { mode: string; cloned: number; files: number }) : null;
   return { ...res, path, report };
-}
-
-/**
- * The bytes of a file that no other file shares (APFS `ATTR_CMNEXT_PRIVATESIZE`):
- * 0 for an untouched clone, its whole allocation for a file written anew. `du`
- * and `stat` cannot tell the two apart.
- */
-function privateSizeMeter(): (path: string) => number {
-  const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", {
-    getattrlist: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
-  });
-  // struct attrlist: bitmapcount 5, then five groups; the private size is in the last (forkattr).
-  const wanted = new Uint8Array(24);
-  const view = new DataView(wanted.buffer);
-  view.setUint16(0, 5, true);
-  view.setUint32(20, 0x00000008, true); // ATTR_CMNEXT_PRIVATESIZE
-  const options = 0x01 | 0x20; // FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED
-  const answer = new Uint8Array(12); // u32 length, then off_t
-  return (path) => {
-    const name = Buffer.from(`${path}\0`);
-    if (symbols.getattrlist(ptr(name), ptr(wanted), ptr(answer), answer.length, options) !== 0) throw new Error(`getattrlist failed: ${path}`);
-    const out = new DataView(answer.buffer);
-    if (out.getUint32(0, true) !== answer.length) throw new Error(`no private size for ${path}`);
-    return Number(out.getBigInt64(4, true));
-  };
-}
-
-/** Every regular file under `dir`. */
-function filesUnder(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return filesUnder(path);
-    return entry.isFile() ? [path] : [];
-  });
 }
 
 beforeAll(() => {
@@ -215,6 +181,26 @@ describe("turn-host --worktree-add", () => {
     expect(readFileSync(join(gitDir, "git-crypt/keys/default"), "utf8")).toBe("key");
     expect(git(born.path, "status", "--porcelain")).toBe("");
   });
+
+  // git-crypt takes the no-checkout road on every disk; a slow smudge filter holds the checkout open.
+  test.skipIf(process.platform === "win32")("a stop while the checkout is filled leaves nothing", async () => {
+    const root = makeRepo("stopped");
+    write(root, ".git/git-crypt/keys/default", "key");
+    const started = join(base, "smudge.started");
+    git(root, "config", "filter.upper.smudge", `touch '${started}'; sleep 30; cat`);
+    const path = join(base, `w${++seq}`);
+    const child = Bun.spawn([BIN, "--worktree-add", "--repo", root, "--path", path, "--", "-b", "cut", path, "main"], {
+      cwd: root, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore",
+    });
+    for (let i = 0; i < 500 && !existsSync(started); i++) await Bun.sleep(20);
+    expect(existsSync(join(path, ".git"))).toBe(true);
+    // The whole group, as `spawnBounded` does at its deadline and at the server's exit.
+    process.kill(-child.pid, "SIGTERM");
+    expect(await child.exited).not.toBe(0);
+    expect(existsSync(path)).toBe(false);
+    expect(git(root, "worktree", "list").trim().split("\n")).toHaveLength(1);
+    expect(git(root, "branch", "--list", "cut")).toBe("");
+  }, 40_000);
 
   test("git's refusal comes through, and nothing is left", () => {
     const born = birth(repo, (path) => ["-b", "main", path, "main"]);

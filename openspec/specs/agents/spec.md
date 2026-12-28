@@ -1079,7 +1079,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). This sweep SHALL NOT archive a chat whose tab is open in a saved layout (a live pane of the app store, or an open chat of a project window), nor any chat while the layouts cannot be read; once the tab is closed, the rule above applies again. Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1095,6 +1095,12 @@ A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) S
 - **GIVEN** a native child retired 30 hours ago whose chat has a turn running
 - **WHEN** the sweep runs
 - **THEN** its chat is left as it is
+
+#### Scenario: A tab open on an ended child
+- **GIVEN** an ended native child whose parent's chat is archived, and a saved layout with the child's chat open in a tab
+- **WHEN** the sweep runs
+- **THEN** the child's chat is left as it is
+- **AND** once the tab is closed, the next sweep archives it
 
 #### Scenario: A running child under an archived parent
 - **GIVEN** a `running` native child whose parent's chat is archived

@@ -15,7 +15,7 @@ use super::etag::conditional_api;
 use super::evidence::CI_CONFIG_PATH;
 use super::github::GithubPort;
 use super::js;
-use super::quarantine::{quarantine_alarms, quarantine_entries, DAY_MS, MAX_AGE_DAYS, RELEASE_AFTER_GREENS};
+use super::quarantine::{quarantine_alarms, quarantine_entries, queue_alarms, queue_reds, QueueRed, DAY_MS, MAX_AGE_DAYS, MAX_HOLD_HOURS, RELEASE_AFTER_GREENS};
 use super::spawn::{argv, Spawn, CALL_TIMEOUT_MS};
 use super::temp::TempDir;
 use crate::ports::ci::{Git, GitOutput, Got};
@@ -197,9 +197,50 @@ pub struct QuarantineCard {
     pub title: String,
     pub description: String,
     pub bar: String,
+    /// What dedupes it across entries; the key when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
-/// One card per entry, and one per day while the cap is crossed. An error when
+/// The repair card of a red the merge queue saw on independent pull requests: one per test.
+fn queue_red_card(project_id: &str, q: &QueueRed) -> Got<QuarantineCard> {
+    let missing = |what: &str| format!("no {what} in the queue red {}", q.id);
+    let log = js::trim(q.log.as_deref().ok_or_else(|| missing("log"))?);
+    let prs = q.prs.as_deref().ok_or_else(|| missing("pull requests"))?.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ");
+    let runners = q.runners.as_deref().ok_or_else(|| missing("runners"))?.join(", ");
+    let only = match q.only_on.as_deref() {
+        None => "È rosso su tipi di runner diversi.".to_string(),
+        Some(kind) => {
+            let where_ = match kind {
+                "self-hosted" => "sui runner nostri",
+                "github-hosted" => "sui runner di GitHub",
+                "pc" => "sui runner del PC",
+                _ => return Err(format!("unknown runner kind in the queue red {}: {kind}", q.id)),
+            };
+            format!("**Cade solo su un tipo di runner:** nei gruppi letti è rosso solo {where_}.")
+        }
+    };
+    let parts = [
+        format!("`{}` è rosso nella merge queue su PR indipendenti che non lo toccano. PR colpite: {prs}.", q.id),
+        only,
+        format!("Runner: {runners}."),
+        "Non è ripetuto né risparmiato: blocca ancora. Le card colpite restano approvate e le loro PR rientrano in coda quando questa card è chiusa con la cura su main.".into(),
+        format!("Run: {}", q.url.as_deref().unwrap_or("undefined")),
+        "Log del rosso:".into(),
+        "```".into(),
+        log.into(),
+        "```".into(),
+    ];
+    Ok(QuarantineCard {
+        key: format!("ci-queue-red:{project_id}:{}:{}", q.id, q.since),
+        fingerprint: Some(format!("ci-queue-red:{project_id}:{}", q.id)),
+        title: format!("Riparare il rosso della merge queue: {}", q.id.rsplit('/').next().unwrap_or_default()),
+        description: parts.join("\n\n"),
+        bar: format!("La causa del rosso di `{}` è rimossa (non ripetuta né saltata) e la cura è su main.", q.id),
+    })
+}
+
+/// One card per entry, one per red of the merge queue, and one per day while the cap is crossed. An error when
 /// an entry is not whole: no card is opened from half a state.
 pub fn quarantine_cards(project_id: &str, state: Option<&str>, now: i64) -> Got<Vec<QuarantineCard>> {
     let entries = quarantine_entries(state);
@@ -232,6 +273,20 @@ pub fn quarantine_cards(project_id: &str, state: Option<&str>, now: i64) -> Got<
             title: format!("Riparare il rosso messo in quarantena: {} (entro il {deadline})", e.id.rsplit('/').next().unwrap_or_default()),
             description: parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n"),
             bar: format!("`{}` verde in modo stabile: la causa del rosso è rimossa e il file esce dalla quarantena.", e.id),
+            fingerprint: None,
+        });
+    }
+    let reds = queue_reds(state);
+    for q in &reds {
+        cards.push(queue_red_card(project_id, q)?);
+    }
+    for (q, text) in queue_alarms(&reds, now) {
+        cards.push(QuarantineCard {
+            key: format!("ci-queue-red-stuck:{project_id}:{}:{}", q.id, q.since),
+            title: format!("Merge queue ferma da oltre {MAX_HOLD_HOURS} ore: {}", q.id.rsplit('/').next().unwrap_or_default()),
+            description: format!("{text}. Le PR che hanno aspettato {MAX_HOLD_HOURS} ore tornano giudicate come le altre. Guarda perché la cura non avanza: la sua card, la sua PR, il suo gruppo di merge."),
+            bar: format!("La cura di `{}` è su main, o una persona ha deciso cosa fare del rosso.", q.id),
+            fingerprint: None,
         });
     }
     let alarms = quarantine_alarms(&entries, now);
@@ -241,6 +296,7 @@ pub fn quarantine_cards(project_id: &str, state: Option<&str>, now: i64) -> Got<
             title: "Quarantena della CI oltre il tetto: riparare i rossi nascosti".into(),
             description: alarms.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n"),
             bar: "Nessun allarme da `bun run scripts/ci-quarantine.ts alarms` sullo stato del ramo ci-state.".into(),
+            fingerprint: None,
         });
     }
     Ok(cards)
@@ -349,10 +405,28 @@ impl MainCiPort for RealMainCi {
     }
 
     async fn quarantine(&self) -> Got<Option<String>> {
-        if self.git(&["fetch", "--quiet", "origin", "ci-state"]).await.code != 0 {
+        // By its own ref, never `FETCH_HEAD`: another fetch of the checkout in between rewrites that one.
+        if self.git(&["fetch", "--quiet", "origin", "+refs/heads/ci-state:refs/remotes/origin/ci-state"]).await.code != 0 {
             return Ok(None);
         }
-        let r = self.git(&["show", "FETCH_HEAD:quarantine.json"]).await;
+        let r = self.git(&["show", "origin/ci-state:quarantine.json"]).await;
         Ok((r.code == 0).then_some(r.stdout))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_red_of_the_merge_queue_has_one_repair_card_deduped_by_test() {
+        let state = r#"{"queue":[{"id":"scripts/a.test.ts","since":"2026-12-26T11:00:00.000Z","url":"u","log":" boom\n","prs":[5745,5753],"runners":["mac-1"],"onlyOn":"self-hosted"}]}"#;
+        let cards = quarantine_cards("p", Some(state), 0).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].key, "ci-queue-red:p:scripts/a.test.ts:2026-12-26T11:00:00.000Z");
+        assert_eq!(cards[0].fingerprint.as_deref(), Some("ci-queue-red:p:scripts/a.test.ts"));
+        assert!(cards[0].description.contains("#5745, #5753"));
+        assert!(cards[0].description.contains("rosso solo sui runner nostri"));
+        assert!(cards[0].description.contains("```\n\nboom\n\n```"));
     }
 }

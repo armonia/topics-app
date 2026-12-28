@@ -23,6 +23,11 @@
 #
 # Shard 0 (the touched specs, two minutes, pull requests only) goes last: the
 # self-hosted slots are worth more on the long shards.
+#
+# Shard 1 is the LAST the PC takes. It holds `chat-tail-first.spec.ts`, which wants the curtain up
+# within 1200 ms: on the PC it measured 872-2473 ms, on GitHub 351-969 (22 merge-group runs, 27 and
+# 28/12). The shard passed 3 times out of 8 there and 14 out of 14 on GitHub, and each red cost the
+# merge queue a run. The PC keeps as many shards as before, from 2 on.
 set -euo pipefail
 
 shards=${1:?shards JSON}
@@ -41,9 +46,8 @@ jq -cn --argjson shards "$shards" \
   --arg pl "$pc_label" --argjson pn "$pc_n" \
   --arg hl "$hz_label" --argjson hn "$hz_n" --arg prep "$prep" '
   ([$shards[] | select(. != 0)] + [$shards[] | select(. == 0)]) as $order
-  | reduce range(0; $order | length) as $i ({};
-      if $i < $pn then . + {("s\($order[$i])"): $pl}
-      elif $i < $pn + $hn then . + {("s\($order[$i])"): $hl}
-      else . end)
+  | ([$order[] | select(. > 1)] + [$order[] | select(. == 1)] + [$order[] | select(. == 0)])[:$pn] as $pc
+  | ($order - $pc)[:$hn] as $hz
+  | ([$pc[] | {("s\(.)"): $pl}] + [$hz[] | {("s\(.)"): $hl}] | add // {})
   | if $hn > 0 then . + {bundle: $hl} else . end
   | if $prep != "" then . + {prep: $prep} else . end'

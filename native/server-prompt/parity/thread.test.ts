@@ -360,6 +360,7 @@ describe("thread, Rust against Bun on the same rows", () => {
       { id: "p", name: "Bash", args: {}, status: "awaiting_permission" },
       { id: "q", name: "Ask", args: {}, status: "waiting_for_input" },
       { id: "plan", name: "Plan", args: {}, status: "waiting_for_input" },
+      { id: "google", name: "mcp__topics__google_call", args: {}, status: "waiting_for_input" },
       { id: "ok", name: "Bash", args: {}, status: "success" },
     ];
     const blocks = [...toolCalls.map((toolCall) => ({ kind: "tool", toolCall })), { kind: "tool", toolCall: { id: "only-block", name: "B", args: {}, status: "pending" } }, { kind: "text", text: long }];

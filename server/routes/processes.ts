@@ -464,7 +464,7 @@ export function createProcessesRouter(ctx: AppContext, options: { productionRoot
         // guard's reason, a rewrite (`updatedInput.command`) is what runs.
         const verdict = await defaultLifecycleHooks().run("pre-tool", {
           hook_event_name: "pre-tool", session_id: sessionKey, cwd,
-          tool_name: "run_command", tool_input: { command },
+          tool_name: "run_command", tool_input: { command, description: body?.description ?? "" },
         });
         if (!verdict.ok) return json({ error: verdict.reason }, 403);
         const replacement = verdict.updatedInput?.command;

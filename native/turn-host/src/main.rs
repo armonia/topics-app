@@ -7,6 +7,7 @@
 mod auth;
 mod bash;
 mod cache;
+mod chat_procs;
 mod command_text;
 mod find_guard;
 mod git_guard;
@@ -56,6 +57,7 @@ mod thinking;
 mod tools;
 mod turn;
 mod usage;
+mod user_words;
 mod web;
 mod worktree_add;
 mod write_roots;

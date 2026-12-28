@@ -22,6 +22,7 @@ use topics_server_landing::github::land_via_pull_request::{land_via_pull_request
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_group_verdict::{classify_merge_group, group_red_report, log_tail, GroupVerdict, MERGE_GROUP_RED_INSTRUCTION};
 use topics_server_landing::github::merge_queue::{gh_merge_queue_query, MergeQueue, QUEUE_UNKNOWN_REASON};
+use topics_server_landing::github::queue_red_hold::{judge_queue_red, QueueRedVerdict};
 use topics_server_landing::github::merge_queue_ejection::{
     classify_ejection, decide_ejection, failed_test_files, is_setup_step, EjectionRetry, EnqueueRefusal, GhEjection,
 };
@@ -446,8 +447,30 @@ fn answer(input: &Value) -> Value {
             let enqueue = |_: u64, _: &str| script.done("enqueue", json!("enqueue")).map_err(|error| EnqueueRefusal { error, later: read(input, "later") });
             let earlier: Option<bool> = read(input, "earlierRed");
             let retry = earlier.map(|earlier_red| EjectionRetry { earlier_red, enqueue: &enqueue });
-            let decision = decide_ejection(&evidence, &reads, 7, &head, "o/r", retry.as_ref());
+            let known = input.get("known").filter(|k| !k.is_null()).map(|k| {
+                let tests = || read::<Vec<String>>(k, "tests");
+                match k["kind"].as_str() {
+                    Some("unread") => QueueRedVerdict::Unread,
+                    Some("hold") => QueueRedVerdict::Hold { tests: tests() },
+                    Some("cured") => QueueRedVerdict::Cured { tests: tests() },
+                    Some("expired") => QueueRedVerdict::Expired { tests: tests() },
+                    _ => QueueRedVerdict::None,
+                }
+            });
+            let gate = known.map(|known| move |_: u64| known.clone());
+            let decision = decide_ejection(&evidence, &reads, 7, &head, "o/r", retry.as_ref(), gate.as_ref().map(|g| g as &dyn Fn(u64) -> QueueRedVerdict));
             json!({ "decision": decision, "calls": script.calls() })
+        }
+        "queueRed" => {
+            let repaired: Option<String> = read(input, "repaired");
+            let asked = Mutex::new(Vec::new());
+            let repaired_at = |test: &str, since: &str| {
+                asked.lock().unwrap().push(json!([test, since]));
+                repaired.clone()
+            };
+            let ejected_at = maybe("ejectedAt");
+            let verdict = judge_queue_red(&text("state"), read(input, "runId"), ejected_at.as_deref(), &repaired_at, read(input, "now"), read::<Option<bool>>(input, "repair") == Some(true));
+            json!({ "verdict": verdict, "asked": *asked.lock().unwrap() })
         }
         "approval" => {
             let facts = read_approval_ci(&*script, &|_| Ok("o/r".into()), "/r", "topics/a", maybe("commit").as_deref());

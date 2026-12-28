@@ -136,9 +136,9 @@ impl HandoffSource for Plugs {
         }
     }
 
-    fn compact_to_budget(&self, messages: &[Value], budget_tokens: f64) -> Compacted {
+    fn compact_to_budget(&self, session_key: &str, messages: &[Value], budget_tokens: f64) -> Compacted {
         match read(&self.handoff) {
-            Some(source) => source.compact_to_budget(messages, budget_tokens),
+            Some(source) => source.compact_to_budget(session_key, messages, budget_tokens),
             None => Compacted { messages: messages.to_vec(), dropped_messages: 0 },
         }
     }
