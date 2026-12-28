@@ -38,6 +38,68 @@ pub trait LedgerIo {
     /// Atomic: tmp, fsync, rename.
     fn write(&self, text: &str) -> Result<(), String>;
     fn log(&self, line: &str);
+    /// Guards a tree against a freezer that dies or stalls (`thaw-guard.sh`).
+    /// Called before its first SIGSTOP.
+    fn watch(&self, _tree_id: &str, _refs: &[LedgerPidRef]) {}
+    /// Adds processes to a watched tree, before they are stopped.
+    fn guard_add(&self, _tree_id: &str, _refs: &[LedgerPidRef]) {}
+    /// The tree was continued: its guard leaves.
+    fn unwatch(&self, _tree_id: &str) {}
+}
+
+/// The guard both servers run, one detached shell per frozen tree.
+const GUARD_SCRIPT: &str = include_str!("../../../../server/lib/thaw-guard.sh");
+/// `FREEZE_MAX_MS`: nothing stays stopped longer.
+const GUARD_MAX_SECONDS: u64 = 600;
+
+/// A dot never appears in a safe id, so `<id>.` names the records of one tree only.
+fn record_prefix(tree_id: &str) -> String {
+    let safe: String = tree_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).take(120).collect();
+    format!("{safe}.")
+}
+
+fn record_lines(refs: &[LedgerPidRef]) -> String {
+    refs.iter().map(|r| format!("{} {}\n", r.pid, r.lstart)).collect()
+}
+
+/// Writes the record of a tree and starts its guard, in a process group of its
+/// own so that a supervisor killing the server's group spares it.
+#[cfg(unix)]
+pub fn start_thaw_guard(dir: &std::path::Path, tree_id: &str, refs: &[LedgerPidRef], owner: u32, max_seconds: u64) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    drop_thaw_guard(dir, tree_id);
+    std::fs::create_dir_all(dir)?;
+    // A new file per freeze: a guard of an earlier one must not act on this.
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let record = dir.join(format!("{}{owner}-{since}-{}", record_prefix(tree_id), SERIAL.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&record, record_lines(refs))?;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", GUARD_SCRIPT, "thaw-guard"])
+        .arg(&record)
+        .args([owner.to_string(), max_seconds.to_string()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    // Reaped when it leaves, or it would stay a zombie of the server.
+    std::thread::Builder::new().name("thaw-guard".into()).spawn(move || drop(child.wait()))?;
+    Ok(())
+}
+
+fn guard_records(dir: &std::path::Path, tree_id: &str) -> Vec<PathBuf> {
+    let prefix = record_prefix(tree_id);
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).map(|e| e.path()).collect()
+}
+
+pub fn drop_thaw_guard(dir: &std::path::Path, tree_id: &str) {
+    for record in guard_records(dir, tree_id) {
+        // Already gone is what a guard that acted leaves behind.
+        let _ = std::fs::remove_file(record);
+    }
 }
 
 /// The production IO: one file under the data dir.
@@ -71,6 +133,31 @@ impl<L: Fn(&str)> LedgerIo for FileLedgerIo<L> {
     }
     fn log(&self, line: &str) {
         (self.log)(line);
+    }
+    #[cfg(unix)]
+    fn watch(&self, tree_id: &str, refs: &[LedgerPidRef]) {
+        if let Err(e) = start_thaw_guard(&self.guard_dir(), tree_id, refs, std::process::id(), GUARD_MAX_SECONDS) {
+            (self.log)(&format!("[freeze] no guard for {tree_id}: {e}"));
+        }
+    }
+    fn guard_add(&self, tree_id: &str, refs: &[LedgerPidRef]) {
+        for record in guard_records(&self.guard_dir(), tree_id) {
+            let written = std::fs::OpenOptions::new().append(true).open(record).and_then(|mut file| file.write_all(record_lines(refs).as_bytes()));
+            if let Err(e) = written {
+                (self.log)(&format!("[freeze] guard record of {tree_id} not written: {e}"));
+            }
+        }
+    }
+    fn unwatch(&self, tree_id: &str) {
+        drop_thaw_guard(&self.guard_dir(), tree_id);
+    }
+}
+
+impl<L: Fn(&str)> FileLedgerIo<L> {
+    fn guard_dir(&self) -> PathBuf {
+        let mut dir = self.path.clone().into_os_string();
+        dir.push(".guard");
+        dir.into()
     }
 }
 
@@ -131,6 +218,7 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         active.retain(|t| t["treeId"].as_str() != Some(&id));
         active.push(json!({ "treeId": id, "sessionKey": tree.session_key, "frozenAt": num(tree.frozen_at), "root": ref_json(&tree.root), "batches": [] }));
         self.flush();
+        self.io.watch(&id, std::slice::from_ref(&tree.root));
     }
 
     /// Records a batch and flushes it. The caller signals only after this returns `Ok`.
@@ -143,12 +231,15 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         let tree = self.list("active").iter_mut().find(|t| t["treeId"].as_str() == Some(tree_id)).ok_or_else(unopened)?;
         tree.get_mut("batches").and_then(Value::as_array_mut).ok_or_else(unopened)?.push(entry);
         self.flush();
+        let leaders = batch.groups.iter().map(|(pgid, lstart)| LedgerPidRef { pid: *pgid, lstart: lstart.clone() });
+        self.io.guard_add(tree_id, &batch.pids.iter().cloned().chain(leaders).collect::<Vec<_>>());
         Ok(())
     }
 
     pub fn release(&mut self, tree_id: &str) {
         self.list("active").retain(|t| t["treeId"].as_str() != Some(tree_id));
         self.flush();
+        self.io.unwatch(tree_id);
     }
 
     pub fn freeze_count(&self, root: &LedgerPidRef) -> f64 {
@@ -219,8 +310,11 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
     /// Empties `active` without signalling: the boot thaw has already acted.
     pub fn clear_active(&mut self) {
         if !self.list("active").is_empty() {
-            self.list("active").clear();
+            let cleared = std::mem::take(self.list("active"));
             self.flush();
+            for id in cleared.iter().filter_map(|t| t["treeId"].as_str()) {
+                self.io.unwatch(id);
+            }
         }
     }
 
@@ -420,5 +514,56 @@ mod tests {
         io.write("hello").unwrap();
         assert_eq!(io.read().unwrap().as_deref(), Some("hello"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Real processes: only a child this test spawned is ever signalled.
+    #[cfg(unix)]
+    #[test]
+    fn the_guard_continues_a_stopped_tree_when_its_owner_dies_and_at_the_cap() {
+        use std::os::unix::process::CommandExt;
+        use std::process::Command;
+
+        fn ps(column: &str, pid: u32) -> String {
+            let out = Command::new("ps").args(["-o", &format!("{column}="), "-p", &pid.to_string()]).env("LC_ALL", "C").output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        }
+        fn until(what: impl Fn() -> bool) -> bool {
+            (0..400).any(|_| what() || { std::thread::sleep(std::time::Duration::from_millis(50)); false })
+        }
+        fn stop(pid: u32) {
+            assert!(Command::new("kill").args(["-STOP", &format!("{pid}")]).status().unwrap().success());
+            assert!(until(|| ps("stat", pid).starts_with('T')));
+        }
+
+        let dir = std::env::temp_dir().join(format!("thaw-guard-{}", std::process::id()));
+        let mut child = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let mut owner = Command::new("sleep").arg("60").spawn().unwrap();
+        let target = [LedgerPidRef { pid: i64::from(child.id()), lstart: ps("lstart", child.id()) }];
+        let other = [LedgerPidRef { pid: i64::from(child.id()), lstart: "Thu Jan  1 00:00:00 1970".into() }];
+
+        // Another start time is another process: left stopped.
+        start_thaw_guard(&dir, "other", &other, std::process::id(), 0).unwrap();
+        stop(child.id());
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(ps("stat", child.id()).starts_with('T'));
+
+        // The owner is killed.
+        start_thaw_guard(&dir, "owner", &target, owner.id(), 600).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(ps("stat", child.id()).starts_with('T'));
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        let woken = until(|| !ps("stat", child.id()).starts_with('T'));
+
+        // The owner is alive and never continues it.
+        stop(child.id());
+        start_thaw_guard(&dir, "cap", &target, std::process::id(), 1).unwrap();
+        let capped = until(|| !ps("stat", child.id()).starts_with('T'));
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(woken, "still stopped after its owner died");
+        assert!(capped, "still stopped after the cap");
     }
 }
