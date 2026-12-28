@@ -8,6 +8,7 @@ import type { Topic } from '../types';
 import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
+import { flushPaneStoreNow } from '../state/pane/middleware';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
@@ -279,6 +280,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
         } else {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
+        // At once: the window that asked is saving too, and its copy would
+        // undo a move still waiting for the debounce.
+        void flushPaneStoreNow();
         const stray = usePaneStore.getState().panes[paneId];
         if (!isWindowSpace(own) && isProjectTabOut(stray)) {
           askInFront(paneIdInProject(stray));
