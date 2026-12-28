@@ -88,7 +88,7 @@ export function ChainEditor({ task, iconOnly = false }: {
     <span onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Button
         buttonRef={anchor} testId="card-chain-edit" variant="ghost" size="compact"
-        {...(iconOnly ? { className: 'h-5 w-6 px-0! tap-expand', label: tr('board.chain.edit'), title: tr('board.chain.edit') } : { icon: Pencil, className: 'coarse:min-h-11' })}
+        {...(iconOnly ? { className: 'h-5 w-6 px-0! tap-expand-y coarse:h-11 coarse:w-11', label: tr('board.chain.edit'), title: tr('board.chain.edit') } : { icon: Pencil, className: 'coarse:min-h-11' })}
         hasPopup="menu" expanded={open}
         onClick={() => { setOpen((v) => !v); setError(null); setQuery(''); if (!open) void load(); }}
       >{iconOnly ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" /> : tr('board.chain.edit')}</Button>
