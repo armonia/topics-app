@@ -9,7 +9,8 @@ import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { WaitOnPerson } from '../../../shared/waits-on-person';
-import { waitsOnPerson, type CardReviewPlace } from './reviewPlace';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
+import { waitsOnPerson } from './waitsOnPerson';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {

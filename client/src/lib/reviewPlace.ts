@@ -3,7 +3,9 @@
  * `reviewPlace` (`shared/review-place-field.ts`): here it is only read, so the column, the badge and the bell cannot
  * tell three stories.
  */
-import { cardWaitsOnPerson, type CardReviewPlace } from '../../../shared/review-place-field';
+import './i18n-board-words';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
+import type { Placed } from './waitsOnPerson';
 
 export type { CardReviewPlace } from '../../../shared/review-place-field';
 
@@ -13,17 +15,10 @@ export type { CardReviewPlace } from '../../../shared/review-place-field';
  */
 const PLACE_UNKNOWN: CardReviewPlace = { section: 'you', reason: { key: 'board.review.ask.approve', vars: {} }, lands: false };
 
-interface Placed { status?: string; archived?: boolean | null; reviewPlace?: CardReviewPlace | null }
-
 /** The place of a card in review, or null for one that is not there (or is archived). */
 export function reviewPlaceOf(card: Placed): CardReviewPlace | null {
   if (card.status !== 'review' || card.archived) return null;
   return card.reviewPlace ?? PLACE_UNKNOWN;
-}
-
-/** Does this card wait for the person? Every count of the client asks here. */
-export function waitsOnPerson(card: Placed & { waitOnPerson?: unknown }): boolean {
-  return cardWaitsOnPerson({ reviewPlace: reviewPlaceOf(card), waitOnPerson: card.waitOnPerson });
 }
 
 /** What the place says, in the reader's language: the asker's own words when there are some, else the phrase of its key. */

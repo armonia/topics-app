@@ -112,7 +112,7 @@ test("a server older than the field: the card is up to the person, with the gene
 test("in one project, «when do you want to decide?» writes that project's own merge switch", async ({ page, request }) => {
   const board = scene.board.form!;
   const settings = `/api/boards/${board}/settings`;
-  await ok(await request.patch(settings, { data: { dispatchUseWorktree: true, dispatchAutoMerge: true } }), "settings");
+  await ok(await request.patch(settings, { data: { dispatchUseWorktree: true } }), "settings");
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedProjectPane(request, scene.pathOf("sito-vetrina"));
   await page.goto("/");
@@ -120,9 +120,10 @@ test("in one project, «when do you want to decide?» writes that project's own 
   await expect(page.getByTestId("project-window")).toBeVisible();
   await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
   await yours(page).getByTestId("review-when-open").click();
-  await expect(page.getByTestId("review-when-needed")).toHaveAttribute("aria-checked", "true");
-  await page.getByTestId("review-when-always").click();
-  await expect.poll(async () => ((await (await request.get(settings)).json()) as { dispatchAutoMerge: boolean }).dispatchAutoMerge).toBe(false);
-  await yours(page).getByTestId("review-when-open").click();
+  // A new board merges nothing by itself.
   await expect(page.getByTestId("review-when-always")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("review-when-needed").click();
+  await expect.poll(async () => ((await (await request.get(settings)).json()) as { dispatchAutoMerge: boolean }).dispatchAutoMerge).toBe(true);
+  await yours(page).getByTestId("review-when-open").click();
+  await expect(page.getByTestId("review-when-needed")).toHaveAttribute("aria-checked", "true");
 });
