@@ -12,6 +12,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { forgetHubItems } from "./helpers/forget-hub-items";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -23,6 +24,8 @@ test.use({ video: VIDEO_ON });
 test.describe.configure({ timeout: 90_000 });
 
 test("the bell lists what /api/needs-you lists, and the pill counts it", async ({ page, request }, testInfo) => {
+  // Five rows are on top: the card must not depend on what an earlier spec left waiting.
+  await forgetHubItems();
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-needs-you-bell`);
   await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
