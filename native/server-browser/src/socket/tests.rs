@@ -400,7 +400,8 @@ async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
             "CREATE TABLE devices (id TEXT, person_id TEXT, revoked_at INTEGER);
              CREATE TABLE people (id TEXT, revoked_at INTEGER);
              CREATE TABLE installation_owners (person_id TEXT);
-             INSERT INTO devices VALUES ('phone', NULL, NULL), ('tablet', NULL, NULL);",
+             INSERT INTO installation_owners VALUES ('me');
+             INSERT INTO devices VALUES ('phone', 'me', NULL), ('tablet', 'me', NULL);",
         )
         .expect("the schema");
     let (hub, _) = setup();
@@ -413,6 +414,13 @@ async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
     pass(2_100).await;
     assert!(phone.take().iter().any(|f| f["code"] == 4003));
     assert!(tablet.take().iter().all(|f| f["type"] != "closed") && tablet.socket.is_open());
+    // Revoked between the gate and the hub: the revocation found no socket, and
+    // this one is closed as it opens, before anything of the page is said to it.
+    hub.close_device("phone", 4003, "device revoked");
+    let mut late = viewer(&hub, "phone");
+    assert!(!late.socket.is_open());
+    let heard = late.take();
+    assert!(heard.iter().all(|f| f["code"] == 4003), "{heard:?}");
     let _ = std::fs::remove_file(path);
 }
 

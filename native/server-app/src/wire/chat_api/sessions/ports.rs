@@ -1,5 +1,8 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use super::child_weight::ChildWeights;
+use crate::wire::review::ChatWiring;
+use crate::wire::chat_api::topics::refresh_and_say_change;
 use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
@@ -13,7 +16,7 @@ use topics_server_prompt::{adapt_envelope, assemble_topic_context, AdaptOptions,
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, TopicChoice};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
-use topics_server_providers::{BrokerTurnState as ProviderTurnState, ChatMessage, CompletionOptions, ConfigRefresh, HttpStream, Provider};
+use topics_server_providers::{BrokerTurnState as ProviderTurnState, ChatMessage, CompletionOptions, HttpStream, Provider};
 use topics_server_review::checks::api::{regeneration_prompt_block, EvidenceLimits};
 
 use super::super::turn::gateway;
@@ -321,7 +324,7 @@ impl MovePorts for Ports<'_> {
         Person::new(&self.host.app, &self.host.ctx).verified(self.method, self.target, headers, self.body)
     }
     fn person_only_body(&self, action: &str) -> Value {
-        json!({ "error": format!("{action} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
+        crate::wire::chat_around::person::Person::only_body(action)
     }
     fn client_project_path_refusal(&self, headers: &HeaderMap, path: &str) -> Option<String> {
         if self.host.ctx.caller.device.is_none() || self.headers_auth(headers) {
@@ -489,13 +492,11 @@ impl SideHost for Ports<'_> {
     }
     /// `stopTopicProcessesAndPreview`.
     fn stop_processes(&self, topic_id: &str) {
-        match self.host.app.services.find::<Commands>() {
-            // TERM is out before the call returns; dropping the handles lets the rest run.
-            Some(commands) => drop(commands.stop_topic_command_processes(topic_id)),
-            None => self.host.skipped("server-fleet::Commands::stop_topic_command_processes"),
+        match self.host.app.services.find::<ChatWiring>() {
+            // TERM is out before the call returns; the preview comes down on its own.
+            Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
+            None => self.host.skipped("server-review::ChatPreviewWiring"),
         }
-        // The preview manager is inside the review wiring, which puts nothing to reach it.
-        self.host.skipped("server-review::ChatWiring::stop_topic_preview");
     }
     fn topic(&self, db: &Connection, id: &str) -> Option<SideTopic> {
         db.query_row("SELECT id, session_key, created_at FROM topics WHERE id = ?", [id], |r| {
@@ -724,18 +725,13 @@ impl CommandPorts for Ports<'_> {
     }
     fn refresh_and_say(&self, topic: &Value, what: &str) -> Map<String, Value> {
         let mut pending = Map::new();
-        let key = topic["sessionKey"].as_str().unwrap_or_default();
-        let outcome = match self.resolve(Some(topic)) {
-            Ok(provider) => provider.refresh_session_config(key, &[what.to_string()]),
-            Err(why) => {
-                eprintln!("[topics] refreshSessionConfig failed for {key}: {why}");
-                None
+        match self.resolve(Some(topic)) {
+            Ok(provider) => {
+                if let Some(waits) = tokio::task::block_in_place(|| refresh_and_say_change(&self.host.app, topic, &*provider, what)) {
+                    pending.insert("pending".into(), waits.into());
+                }
             }
-        };
-        if outcome == Some(ConfigRefresh::DeferredBackground) {
-            pending.insert("pending".into(), "background-work".into());
-            // Nobody puts `BackgroundNotices`: the line in the chat is not written.
-            self.host.skipped("server-shared::BackgroundNotices::notice_owed_changes");
+            Err(why) => eprintln!("[topics] refreshSessionConfig failed for {}: {why}", topic["sessionKey"].as_str().unwrap_or_default()),
         }
         pending
     }
@@ -1310,15 +1306,13 @@ impl LiveWorkHost for Strip<'_> {
             }
         }
     }
-    // Weight needs a `UsagePort` over the transcripts, which no wiring
-    // implements: a row with nothing measured carries no field.
-    fn native_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn native_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.native(&self.0.host.app, &self.0.host.ctx, child))
     }
-    fn cli_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn cli_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.cli(&self.0.host.app, &self.0.host.ctx, child))
     }
     fn subagent_plan(&self, id: &str) -> Option<Value> {
         self.0.host.read(|db| {

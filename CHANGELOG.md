@@ -2,10 +2,43 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.178 — 2026-12-27
+
+### Correzioni
+- **worktrees** · the nightly sweep removes finished worktrees Topics had locked (#6079)
+
+### Sotto il cofano
+- **server-on-rust** · a pull request builds the Rust server on Linux only (#6108)
+
+## 2.5.177 — 2026-12-27
+
+### Novità
+- **server-on-rust** · an answer between chats stays after a reload, and the server says who wrote it (#6086)
+
+### Correzioni
+- **server-on-rust** · the owner's choice to do without the key holds, as with Bun (#6075)
+- **newtab** · the letter after ⌘T is in the new field, always (#6067)
+- **sidebar** · a folder created elsewhere shows up without a reload (#6084)
+
+### Sotto il cofano
+- Agents, Automations and Usage tell reading, failed and empty apart (#6027)
+- **server-on-rust** · the test of a server that hangs fits its limit on a loaded node (#6091)
+- claude/card-73778a5b-51b8-z8j7s6 (card 73778a5b) (#6078)
+- a job closed without a wake is still followed when its agent comes back (#6030)
+
 ## 2.5.176 — 2026-12-27
+
+### Novità
+- **server-on-rust** · the Rust server on main, switched off (#6053)
 
 ### Correzioni
 - **mobile** · the on-screen keyboard never covers the field you type in (#6029)
+
+### Sotto il cofano
+- ⌘K: no focus ring around its only field (#6026)
+- eleven approved changes land together, after the Rust server (#6066)
+- claude/card-197ed276-ee42 (card 197ed276) (#6068)
+- claude/card-5d46ee3e-f8c4-9uia4g (card 5d46ee3e) (#6069)
 
 ## 2.5.175 — 2026-12-27
 

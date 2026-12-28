@@ -433,7 +433,7 @@ pub struct OutcomeRecord {
 pub trait ScheduledDoors {
     fn files(&self) -> Result<Option<Vec<String>>, String>;
     fn person_paths(&self) -> Result<Vec<PersonPath>, String>;
-    fn inspect(&self, files: &[String]) -> Result<Value, String>;
+    fn inspect(&self, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String>;
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String>;
     fn on_main(&self) -> Result<Option<bool>, String>;
     fn bounced_before(&self) -> Option<String>;
@@ -461,7 +461,7 @@ pub trait FlowScheduled: Send + Sync {
     /// The outcome word of `ScheduledReviewOutcome`.
     fn review(&self, card: &ScheduledCard, doors: &dyn ScheduledDoors) -> Result<String, String>;
     fn in_ci_phase(&self, card: &Value) -> bool;
-    fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String]) -> Result<Value, String>;
+    fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String>;
     fn false_main_claims(&self, repo: &str, thread: &[Value]) -> Result<Option<Vec<String>>, String>;
     /// `earlierSendBack`: what a send-back of this commit still says, the PR body read only when it matters.
     fn earlier_send_back(&self, thread: &[Value], marker: &str, repo: &str, branch: &str) -> Option<String>;

@@ -63,6 +63,20 @@ describe("healthz", () => {
     expect(deps.clock()).toBe(L.bootMs + 20_000);
   });
 
+  test("a server already found healthy has no second boot window: silent from the first probe, Bun is back after three", async () => {
+    const deps = world({ unhealthy: async () => "no answer" });
+    expect(await sentinel(7, deps, L, true)).toEqual({ reason: "healthz failed 3 times in a row: no answer", drain: false });
+    expect(deps.clock()).toBe(2 * L.everyMs);
+  });
+
+  test("a server never found healthy is left alone for the whole boot window", async () => {
+    expect(await sentinel(7, world({ unhealthy: async () => "no answer", until: L.bootMs }), L, false)).toBeNull();
+  });
+
+  test("one miss right after the server was found healthy changes nothing", async () => {
+    expect(await sentinel(7, world({ unhealthy: probes(["no answer", null]), until: 10 * MINUTE }), L, true)).toBeNull();
+  });
+
   test("nothing to watch once the server ended or Bun was selected", async () => {
     expect(await sentinel(7, world({ until: 0 }), L)).toBeNull();
     expect(await sentinel(7, world({ selected: () => "bun", unhealthy: async () => "x" }), L)).toBeNull();

@@ -443,16 +443,18 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         return if deps.land(card) { verdict(Outcome::Landed, "the land was asked again") } else { verdict(Outcome::Held, "the land verdict still refuses") };
     }
 
-    match deps.0.pr_ci(card) {
+    let ci = deps.0.pr_ci(card);
+    let unit_ran = matches!(ci, Some(PrCi::UnitRan));
+    match ci {
         Some(PrCi::Red(name)) => {
             let message = format!("{}. The pull request CI is red on `{}`: check `{name}`.\n\nFix it on your branch, commit, push and put the card back in review.", "Rimandata dal ripasso a orario", short(commit)); // allow-italian: the mark the bounce cap counts
             return if deps.bounce(card, &message) { verdict(Outcome::Bounced, format!("pull request CI red: {name}")) } else { skipped() };
         }
         Some(PrCi::Held(why)) => return verdict(Outcome::Held, format!("pull request CI: {why}")),
-        None => {}
+        Some(PrCi::UnitRan) | None => {}
     }
 
-    let report = deps.0.inspect(card, &files).unwrap_or_else(|why| InspectionReport::Unmeasured { why });
+    let report = deps.0.inspect(card, &files, unit_ran).unwrap_or_else(|why| InspectionReport::Unmeasured { why });
     let id = js::head(&card.id, 8);
     match &report {
         InspectionReport::Unmeasured { why } => {

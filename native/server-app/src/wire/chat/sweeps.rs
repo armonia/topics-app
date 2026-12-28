@@ -281,7 +281,7 @@ struct NativeChatGate(wt::CleanupGate);
 impl NativeChatGate {
     fn folder(path: &Path, repo: &Path, branch: Option<&str>) -> wt::CleanupFolder {
         let text = |p: &Path| p.to_string_lossy().into_owned();
-        wt::CleanupFolder { path: text(path), repo: text(repo), branch: branch.map(str::to_owned), id: None }
+        wt::CleanupFolder { path: text(path), repo: text(repo), branch: branch.map(str::to_owned), id: None, closed_card: None }
     }
 }
 

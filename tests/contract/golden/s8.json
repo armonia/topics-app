@@ -1392,6 +1392,28 @@
    "threads": []
   }
  },
+ "GET the channels under no project": {
+  "request": "GET /api/agent-channels/column",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": []
+  }
+ },
+ "GET a channel whose service keeps too little to be read": {
+  "request": "GET /api/agent-channels/conversation",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "the channel service's data cannot be read"
+  }
+ },
  "GET permissions of an agent": {
   "request": "GET /api/agent-permissions",
   "status": 200,
