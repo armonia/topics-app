@@ -159,6 +159,30 @@ test("all four numbers sit beside a whole name, each with its hover text", async
   }
 });
 
+test("a project never opened in this page shows what the server already knows", async ({ page, request }) => {
+  const started = await request.post(`${E2E_BASE}/api/scripts/run`, { data: { projectPath: dir, scriptName: "dev" }, ignoreHTTPSErrors: true });
+  expect(started.ok()).toBe(true);
+  const { processId } = await started.json();
+  const bar = await open(page, [chats[0]!, project]);
+  const tab = bar.locator(`[data-pane-id="${project}"]`);
+  await tab.getByTestId("pane-tab-label").click();
+  await tab.getByTestId("tab-project-number-git").click();
+  await page.getByTestId("project-sidebar-git-section").getByText("note.md").dblclick();
+  await expect(tab.getByTestId("tab-project-number-files")).toBeVisible({ timeout: 15_000 });
+  await bar.locator(`[data-pane-id="${chats[0]}"]`).click();
+
+  // A new load with the chat in front: the project's window never mounts.
+  const reads: string[] = [];
+  page.on("request", (r) => { const u = new URL(r.url()); if (/\/api\/(git|scripts)\b/.test(u.pathname)) reads.push(u.pathname + u.search); });
+  await page.reload();
+  for (const kind of ["git", "processes", "files"]) {
+    await expect(tab.getByTestId(`tab-project-number-${kind}`)).toBeVisible({ timeout: 15_000 });
+  }
+  await expect(page.getByTestId("project-sidebar-git-section")).toHaveCount(0);
+  expect(reads.sort()).toEqual(["/api/git/known", "/api/scripts"]);
+  await request.post(`${E2E_BASE}/api/scripts/${processId}/stop`, { ignoreHTTPSErrors: true });
+});
+
 test("a name too long for the widest tab takes no numbers", async ({ page }) => {
   const long = canonicalTmpDir("e2e-tabs-un-progetto-dal-nome-molto-molto-lungo");
   mkdirSync(long, { recursive: true });
@@ -179,12 +203,17 @@ test("a name too long for the widest tab takes no numbers", async ({ page }) => 
 
 test("screenshots at four widths, light and dark", async ({ page }) => {
   const bar = await open(page, [...chats.slice(0, 3), project]);
-  // At 768 the strip is short: the long names give the room, the short ones stay whole.
-  await page.setViewportSize({ width: 768, height: 900 });
-  await expect.poll(() => bar.getByTestId("pane-tab-label").evaluateAll((labels) =>
+  // At 768 the strip is short: the long names give the room, the short ones stay
+  // whole, both when the window shrinks and when the page loads at that size.
+  const shortCut = () => bar.getByTestId("pane-tab-label").evaluateAll((labels) =>
     labels.filter((l) => ["Ok", "Revisione prezzi"].includes(l.textContent ?? "") && l.scrollWidth > l.clientWidth + 1)
       .map((l) => l.textContent),
-  )).toEqual([]);
+  );
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect.poll(shortCut).toEqual([]);
+  await page.reload();
+  await expect(bar.getByTestId("pane-tab-label")).toHaveCount(4);
+  await expect.poll(shortCut).toEqual([]);
   for (const width of [375, 768, 1440, 3440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ["light", "dark"] as const) {
