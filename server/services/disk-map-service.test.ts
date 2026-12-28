@@ -377,7 +377,11 @@ describe("a round on a real Mac", () => {
         waits.push(ms);
         // Hot from the second breath to the end.
         if (waits.length === 2) hot = true;
-        if (ms > 1000) seen.push((await map.state()).paused);
+        if (ms > 1000) {
+          const { paused, progress } = await map.state();
+          expect(progress).toEqual({ read: expect.any(Number), total: expect.any(Number) });
+          seen.push(paused);
+        }
       },
     });
     await map.measure();
