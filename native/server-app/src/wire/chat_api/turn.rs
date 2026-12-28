@@ -257,7 +257,11 @@ async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendP
             Ok(_) => DriveEnd::Done { run_id: None, not_sent: false },
             Err(error) => DriveEnd::Failed(error.to_string()),
         },
-        SendMode::Woken => DriveEnd::Failed("WOKEN_TURN_GONE".into()),
+        // The engine already holds the events: they reach the handler before this returns.
+        SendMode::Woken => match provider.adopt_woken_turn(&session_key, handler, Some(&row_id)) {
+            true => DriveEnd::Done { run_id: Some("woken".into()), not_sent: false },
+            false => DriveEnd::Failed("WOKEN_TURN_GONE".into()),
+        },
         SendMode::Send => {
             let text = plan.user_content.as_str().unwrap_or_default().to_string();
             let options: SendOptions = serde_json::from_str(&plan.options.to_string()).unwrap_or_else(|error| {
