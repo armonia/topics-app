@@ -130,7 +130,7 @@ describe("a delivery on a board that declares the CI e2e row", () => {
     expect(d.calls.ci).toBe(1);
     expect(d.gate().runningCount()).toBe(0);
     expect(d.gate().isRunning(d.id)).toBe(true);
-    expect((await d.read()).checksProgress).toEqual({ done: 1, total: 2, steps: [expect.objectContaining({ state: "pass" }), { name: E2E_CI_CHECK.name, state: "running", since: expect.any(Number) }] });
+    expect((await d.read()).checksProgress).toEqual({ done: 1, total: 2, steps: [{ name: "true", state: "pass", ms: expect.any(Number) }, { name: E2E_CI_CHECK.cmd, state: "running", since: expect.any(Number) }] });
     settle(greenCi);
     const done = (await d.deliver())!;
     expect(done.status).toBe(200);

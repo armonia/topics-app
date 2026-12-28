@@ -94,10 +94,10 @@ describe("tool command throttle", () => {
     try {
       setSystemTime(new Date(now));
       feed(se({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_w", name: "Bash", input: {} } }));
-      const json = '{"command":"cat > f <<EOF\\n' + "x".repeat(900);
+      const written = ['{"command":"cat > f <<EOF\\n', ...Array.from({ length: 225 }, () => "xxxx")];
       let pieces = 0;
-      for (let i = 0; i < json.length; i += 4) {
-        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i, i + 4) } }));
+      for (const partial_json of written) {
+        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json } }));
         pieces++;
         setSystemTime(new Date((now += step)));
       }

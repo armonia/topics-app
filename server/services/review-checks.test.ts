@@ -360,7 +360,7 @@ describe("runReviewChecks", () => {
   // @covers KANBAN-CHECKLIVE-01
   test("onStep says when a check starts, waits for its slot and goes on, before it is over", async () => {
     const seen: string[] = [];
-    const waiting = "[slot] waiting: gate is taken by another run";
+    const waiting = "[slot] waiting gate: queued behind another run, the command has not started";
     const acquired = "[slot] acquired gate: 3 s in the queue, the command starts now (run 0a1b2c)";
     await runReviewChecks([{ name: "a", cmd: "true" }, { name: "b", cmd: `echo '${waiting}' 1>&2; sleep 0.3; echo '${acquired}' 1>&2; sleep 0.1` }], {
       cwd,
