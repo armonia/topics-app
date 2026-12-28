@@ -1,0 +1,6 @@
+all 218 {'redundant_clone': 160, 'perf': 29, 'await_holding_lock': 19, 'large_futures': 6, 'suspicious': 4}
+production 149 {'redundant_clone': 116, 'perf': 24, 'large_futures': 6, 'suspicious': 3}
+per lint (production): [('redundant_clone', 'redundant_clone', 116), ('perf', 'result_large_err', 11), ('large_futures', 'large_futures', 6), ('perf', 'manual_memcpy', 3), ('perf', 'double_ended_iterator_last', 2), ('perf', 'large_enum_variant', 2), ('perf', 'collapsible_str_replace', 2), ('suspicious', 'empty_line_after_doc_comments', 2), ('perf', 'manual_contains', 2), ('perf', 'drain_collect', 1), ('perf', 'manual_ignore_case_cmp', 1), ('suspicious', 'suspicious_map', 1)]
+per crate (production): [('services/hub', 21), ('native/server-app', 19), ('services/channels', 13), ('native/server-chat-api', 12), ('desktop-tauri/src-tauri', 11), ('native/server-tasks', 8), ('native/server-chat', 7), ('native/server-mcp', 7)]
+rustc warnings: 146 [('dead_code', 84), ('unused_imports', 46), ('deprecated', 8), ('dropping_copy_types', 4), ('unused_mut', 2), ('unreachable_code', 1)]
+services/channels/vendor/serenity 101

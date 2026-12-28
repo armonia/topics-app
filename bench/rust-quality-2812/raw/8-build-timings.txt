@@ -1,0 +1,16 @@
+units 510 cpu-seconds 2120 own crates 50 own cpu-seconds 1363
+   175s start   470  topics-server-app 
+   112s start   153  topics-server-shared 
+    93s start   341  tikv-jemalloc-sys  build-script (run)
+    78s start   355  topics-server-native-agent 
+    68s start   267  topics-server-tasks 
+    65s start   202  topics-server-system-around 
+    62s start    51  libsqlite3-sys  build-script (run)
+    62s start   267  topics-server-fleet 
+    62s start   179  topics-server-chat 
+    59s start    87  aws-lc-sys  build-script (run)
+    54s start   240  topics-server-metering 
+    41s start    89  zstd-sys  build-script (run)
+    41s start   526  topics-server-rs 
+    39s start   201  topics-server-claude-code 
+end 649 topics-server-rs

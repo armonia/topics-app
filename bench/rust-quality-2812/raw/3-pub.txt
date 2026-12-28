@@ -1,0 +1,4 @@
+pub/pub(crate) fn in production 12406
+never named anywhere else 78 [('native/server-fleet', 11), ('native/server-metering', 8), ('native/server-landing/bun-glob', 7), ('native/server-shared', 7), ('native/server-chat-around', 4), ('native/server-landing', 4)]
+named only by tests 40 [('native/server-chat', 5), ('native/server-dispatcher', 4), ('native/server-landing', 4), ('native/server-providers', 4), ('native/server-attention', 3), ('native/server-claude-code', 3)]
+`pub` but named only inside its crate 2945

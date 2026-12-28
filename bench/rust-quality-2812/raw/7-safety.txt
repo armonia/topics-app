@@ -1,0 +1,6 @@
+production .rs files 2720
+unwrap 689 [('services/channels', 625), ('native/turn-host', 21), ('desktop-tauri/webrtc-bridge', 17), ('services/hub', 13), ('desktop-tauri/src-tauri', 11), ('desktop-tauri/pty-bridge', 1)]
+expect 235 [('native/server-system-around', 39), ('services/hub', 38), ('native/server-review', 31), ('native/server-shared', 17), ('services/channels', 16), ('native/server-agents-around', 13)]
+panic 25 [('native/server-app', 11), ('services/channels', 4), ('native/turn-host', 2), ('native/server-agents-around', 1), ('native/server-chat-around', 1), ('native/server-chat', 1)]
+unsafe 515 [('desktop-tauri/src-tauri', 258), ('native/server-fleet', 39), ('desktop-tauri/pty-bridge', 31), ('services/hub', 29), ('services/channels', 26), ('desktop-tauri/webrtc-bridge', 14)]
+unwrap/expect/panic near external-input words: 182

@@ -1,0 +1,48 @@
+rs files 3301 lines 819736
+== top 20 commits(21d) x lines
+   94688 =  22 x  4304  services/channels/src/turn.rs
+   72630 =  18 x  4035  services/channels/src/engine.rs
+   45976 =  14 x  3284  desktop-tauri/src-tauri/src/sidecar_boot.rs
+   29925 =   5 x  5985  desktop-tauri/src-tauri/src/browser_panes.rs
+   25170 =   6 x  4195  services/channels/tests/wake.rs
+   19576 =   8 x  2447  services/channels/src/tick.rs
+   15180 =  11 x  1380  services/channels/src/main.rs
+   14664 =  12 x  1222  services/channels/src/outbox.rs
+   13614 =   6 x  2269  services/channels/tests/tick.rs
+    9120 =  12 x   760  desktop-tauri/src-tauri/src/lib.rs
+    8490 =   6 x  1415  services/channels/tests/riavvio.rs
+    8280 =  12 x   690  native/turn-host/src/turn.rs
+    8103 =   3 x  2701  native/server-app/src/wire/review.rs
+    6882 =   3 x  2294  desktop-tauri/src-tauri/src/window_chrome.rs
+    5944 =   8 x   743  services/channels/src/launch.rs
+    5645 =   1 x  5645  native/server-landing/bun-glob/src/matcher.rs
+    5345 =   5 x  1069  services/channels/src/compat.rs
+    5232 =   4 x  1308  services/channels/src/wake.rs
+    5232 =   4 x  1308  services/channels/tests/handoff.rs
+    5110 =  10 x   511  services/channels/src/store.rs
+== files over 800 lines: 103 of which non-test 95
+== production functions over 120 lines: 181
+ 1077 services/channels/src/voice/call.rs:349 run
+  806 desktop-tauri/src-tauri/src/sidecar_boot.rs:1648 app_setup
+  609 native/server-tasks/src/service/status/update.rs:173 update
+  544 services/hub/rust/hub-service/src/reads/census.rs:330 build
+  541 services/hub/rust/hub-service/src/sb/proxy.rs:854 proxy_core
+  494 native/server-landing/bun-glob/src/matcher.rs:1444 run
+  483 services/channels/src/turn.rs:2678 run_with
+  437 native/server-system-around/src/bin/parity_integrations.rs:571 run
+  418 services/channels/vendor/serenity/src/client/dispatch.rs:95 update_cache_with_event
+  407 native/server-dispatcher/src/claim.rs:55 claim_pass
+  378 native/server-system-around/src/bin/parity_security.rs:143 run
+  372 native/server-dispatcher/src/launch.rs:282 launch_body
+  367 native/server-chat-api/src/intake/gate.rs:102 route_chat
+  362 native/server-dispatcher/src/tick.rs:121 prepare_pass
+  353 native/server-chat-api/src/stream/finalize.rs:51 finalize
+== server only (native + server-rs), top 8
+8280 12 690 native/turn-host/src/turn.rs
+8103 3 2701 native/server-app/src/wire/review.rs
+5645 1 5645 native/server-landing/bun-glob/src/matcher.rs
+4389 3 1463 native/server-tasks-api/src/routes.rs
+4332 6 722 native/turn-host/src/rm_guard.rs
+4248 3 1416 native/server-chat-api/src/ports.rs
+3615 5 723 native/turn-host/src/bash.rs
+3419 13 263 native/turn-host/src/main.rs

@@ -1,0 +1,70 @@
+Analyzing dependencies of crates in '.'...
+cargo-machete found the following unused dependencies in this directory:
+topics-server-rs -- ./server-rs/Cargo.toml:
+	http-body-util
+	regex
+	topics-server-context
+serenity -- ./services/channels/vendor/serenity/Cargo.toml:
+	bytes
+pty-bridge -- ./desktop-tauri/pty-bridge/Cargo.toml:
+	serde
+topics-server-terminals -- ./native/server-terminals/Cargo.toml:
+	md-5
+topics-server-core -- ./native/server-core/Cargo.toml:
+	hyper
+topics-server-prefs -- ./native/server-prefs/Cargo.toml:
+	topics-server-core
+topics-server-attention -- ./native/server-attention/Cargo.toml:
+	hkdf
+	hyper
+	hyper-util
+topics-server-agents-around -- ./native/server-agents-around/Cargo.toml:
+	md-5
+	topics-server-chat
+	topics-server-claude-code
+	uuid
+topics-server-free-router -- ./native/server-free-router/Cargo.toml:
+	topics-server-core
+topics-server-system-around -- ./native/server-system-around/Cargo.toml:
+	md-5
+	rustls
+topics-server-browser -- ./native/server-browser/Cargo.toml:
+	reqwest
+topics-server-native-agent -- ./native/server-native-agent/Cargo.toml:
+	topics-server-files
+	topics-server-review
+topics-server-mcp -- ./native/server-mcp/Cargo.toml:
+	topics-server-agents-around
+	topics-server-chat-around
+	topics-server-files
+	topics-server-fleet
+	topics-server-metering
+	topics-server-relay
+	topics-server-review
+	topics-server-system-around
+	topics-server-tasks
+topics-server-claude-code -- ./native/server-claude-code/Cargo.toml:
+	md-5
+	sha2
+topics-server-usage -- ./native/server-usage/Cargo.toml:
+	tokio
+topics-server-subagents -- ./native/server-subagents/Cargo.toml:
+	topics-gate
+	topics-server-files
+topics-server-metering -- ./native/server-metering/Cargo.toml:
+	axum
+	base64
+topics-server-relay -- ./native/server-relay/Cargo.toml:
+	topics-server-core
+topics-server-review -- ./native/server-review/Cargo.toml:
+	md-5
+
+If you believe cargo-machete has detected an unused dependency incorrectly, you can add the dependency to the list of dependencies to ignore in the `[package.metadata.cargo-machete]` section of the appropriate Cargo.toml.
+
+For example:
+
+[package.metadata.cargo-machete]
+ignored = ["prost"]
+
+You can also try running it with the `--with-metadata` flag for better accuracy, though this may modify your Cargo.lock files.
+Done!

@@ -1,0 +1,8 @@
+{'prepare': 445, 'prepare_cached': 44, 'query_row': 742, 'async fn': 2439}
+== prepare/prepare_cached per crate
+[('native/server-app', 86, 2), ('native/server-chat', 24, 12), ('native/server-system-around', 35, 0), ('native/server-metering', 26, 5), ('native/server-tasks', 28, 3), ('native/server-worktrees', 23, 0), ('native/server-attention', 22, 0), ('native/server-db', 22, 0), ('native/server-chat-around', 16, 5), ('native/server-shared', 17, 1)]
+== same count, excluding only spawn_blocking / block_in_place / threads: 178
+== blocking calls textually inside async fn, outside spawn_blocking: 123 {'sqlite': 69, 'fs': 54}
+[('native/server-app', 26), ('native/server-fleet', 22), ('native/server-review', 15), ('native/server-providers', 9), ('native/server-claude-code', 8), ('native/turn-host', 7), ('native/server-browser', 6), ('native/server-native-agent', 6), ('native/server-terminals', 6), ('native/server-attention', 5)]
+== statements inside a loop body: 161
+[('native/server-app', 28), ('native/server-system-around', 18), ('native/server-db', 17), ('native/server-chat-around', 14), ('native/server-chat', 13), ('native/server-tasks', 12), ('native/server-attention', 9), ('native/server-fleet', 8), ('native/server-projects', 7), ('native/server-review', 5)]

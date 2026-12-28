@@ -1,0 +1,420 @@
+desktop-tauri/pty-bridge/src/bridge.rs:503: thread::sleep(Duration::from_millis(25));
+desktop-tauri/pty-bridge/src/bridge.rs:524: thread::sleep(Duration::from_millis(25));
+desktop-tauri/pty-bridge/src/bridge.rs:912: thread::sleep(Duration::from_millis(20));
+desktop-tauri/pty-bridge/src/bridge.rs:943: thread::sleep(Duration::from_millis(25));
+desktop-tauri/pty-bridge/src/bridge.rs:1003: thread::sleep(tick);
+desktop-tauri/pty-bridge/src/bridge.rs:1086: thread::sleep(tick);
+desktop-tauri/pty-bridge/src/bridge.rs:1203: thread::sleep(Duration::from_millis(50));
+desktop-tauri/src-tauri/src/browser_background.rs:228: std::thread::sleep(Duration::from_secs(if connected { 2 } else { 15 }));
+desktop-tauri/src-tauri/src/browser_linux.rs:83: std::thread::sleep(POLL_INTERVAL);
+desktop-tauri/src-tauri/src/browser_win.rs:108: std::thread::sleep(POLL_INTERVAL);
+desktop-tauri/src-tauri/src/child_reaper.rs:61: std::thread::sleep(POLL);
+desktop-tauri/src-tauri/src/os_integration.rs:154: std::thread::sleep(std::time::Duration::from_secs(2));
+desktop-tauri/src-tauri/src/sidecar_boot.rs:314: tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+desktop-tauri/src-tauri/src/sidecar_boot.rs:405: tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+desktop-tauri/src-tauri/src/sidecar_boot.rs:986: tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+desktop-tauri/src-tauri/src/sidecar_boot.rs:1061: tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+desktop-tauri/src-tauri/src/sidecar_boot.rs:1076: tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+desktop-tauri/src-tauri/src/sidecar_boot.rs:1544: std::thread::sleep(std::time::Duration::from_secs(1));
+desktop-tauri/src-tauri/src/sidecar_boot.rs:1557: std::thread::sleep(std::time::Duration::from_millis(500));
+desktop-tauri/src-tauri/src/sidecar_boot.rs:2277: std::thread::sleep(delay);
+desktop-tauri/src-tauri/src/sidecar_boot.rs:2434: std::thread::sleep(std::time::Duration::from_secs(tray_quota::POLL_SECS));
+desktop-tauri/src-tauri/src/tray_poller.rs:182: std::thread::sleep(Duration::from_secs(POLL_SECS));
+desktop-tauri/src-tauri/src/tray_poller.rs:189: std::thread::sleep(Duration::from_secs(NODES_POLL_SECS));
+desktop-tauri/src-tauri/src/tray_poller.rs:212: std::thread::sleep(Duration::from_millis(hold));
+desktop-tauri/src-tauri/src/window_recompose.rs:86: std::thread::sleep(std::time::Duration::from_millis(wake_at - now));
+desktop-tauri/src-tauri/src/window_tear_off.rs:345: std::thread::sleep(std::time::Duration::from_millis(16));
+desktop-tauri/src-tauri/src/windows_repaint.rs:482: std::thread::sleep(Duration::from_millis(300));
+desktop-tauri/webrtc-bridge/src/cdp.rs:148: tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+desktop-tauri/webrtc-bridge/src/daemon.rs:272: tokio::time::sleep(backoff).await;
+desktop-tauri/webrtc-bridge/src/daemon.rs:526: tokio::time::sleep(Duration::from_secs(30)).await;
+native/server-agents-around/src/agents/wake_breaker.rs:232: self.state.get(machine).is_none_or(|s| (self.clock)() - s.last_at >= interval(s.fails))
+native/server-agents-around/src/agents/wake_breaker.rs:265: self.state.get(machine).map(|s| s.last_at + interval(s.fails))
+native/server-agents-around/src/machine/mod.rs:98: std::thread::sleep(Duration::from_millis(20));
+native/server-agents-around/src/services/main_on_origin.rs:147: std::thread::sleep(pause);
+native/server-agents-around/src/terminals/pty_bridge_platform.rs:37: std::thread::sleep(std::time::Duration::from_millis(10));
+native/server-agents-around/src/terminals/sse_ping.rs:36: tokio::time::sleep(every).await;
+native/server-agents-around/src/terminals/sse_ping.rs:66: tokio::time::sleep(Duration::from_millis(at.saturating_sub(elapsed))).await;
+native/server-agents-around/src/terminals/terminal_bridge_socket.rs:410: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-agents-around/src/terminals/terminal_bridge_socket.rs:515: tokio::time::sleep(Duration::from_secs(30)).await;
+native/server-agents-around/src/terminals/terminal_bridge_socket.rs:524: tokio::time::sleep(Duration::from_secs(5)).await;
+native/server-app/src/wire/agents.rs:159: let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + INTERVAL, INTERVAL);
+native/server-app/src/wire/agents_around/remote_children.rs:685: tokio::time::sleep(every).await;
+native/server-app/src/wire/attention/boot.rs:292: tokio::time::sleep(WAITS_EVERY).await;
+native/server-app/src/wire/attention/digest.rs:339: tokio::time::sleep(Duration::from_millis(TICK_MS)).await;
+native/server-app/src/wire/attention/mail.rs:292: tokio::time::sleep(std::time::Duration::from_millis(every_ms)).await;
+native/server-app/src/wire/attention/notices.rs:592: tokio::time::sleep(TIMER_TICK).await;
+native/server-app/src/wire/attention/notices.rs:611: let mut every = tokio::time::interval(AGING_EVERY);
+native/server-app/src/wire/capacity.rs:119: let mut beat = tokio::time::interval(MEMORY_BEAT);
+native/server-app/src/wire/chat.rs:84: tokio::time::sleep(Duration::from_millis(25)).await;
+native/server-app/src/wire/chat/keepers.rs:90: std::thread::sleep(TRANSCRIPT_KEEP_EVERY);
+native/server-app/src/wire/chat/reattach.rs:132: std::thread::sleep(std::time::Duration::from_secs(1));
+native/server-app/src/wire/chat/resume.rs:212: tokio::time::sleep(Duration::from_millis(250)).await;
+native/server-app/src/wire/chat/stale.rs:289: std::thread::sleep(std::time::Duration::from_millis(stale_tick_ms(STALE_CHECK_MS).max(1) as u64));
+native/server-app/src/wire/chat/stall.rs:59: tokio::time::sleep(Duration::from_millis(wait.max(1) as u64)).await;
+native/server-app/src/wire/chat/sweeps.rs:226: std::thread::sleep(FINISHED_EVERY);
+native/server-app/src/wire/chat/sweeps.rs:254: std::thread::sleep(CHECKOUTS_TICK);
+native/server-app/src/wire/chat_api/approvals.rs:179: tokio::time::sleep(Duration::from_millis(500)).await;
+native/server-app/src/wire/chat_api/approvals/permission_ports.rs:389: () = tokio::time::sleep(Duration::from_millis(leg.max(0) as u64 + 5)) => {
+native/server-app/src/wire/chat_api/approvals/relay.rs:147: tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)).await;
+native/server-app/src/wire/chat_api/approvals/relay.rs:250: tokio::time::sleep(Duration::from_millis(500)).await;
+native/server-app/src/wire/chat_api/topics/respawn.rs:106: tokio::time::sleep(Duration::from_millis((due - now_ms()).max(0) as u64 + 1)).await;
+native/server-app/src/wire/chat_api/turn.rs:326: let mut every = tokio::time::interval(Duration::from_millis(topics_server_agents_around::terminals::sse_ping::SSE_PING_MS));
+native/server-app/src/wire/chat_api/turn/intake.rs:580: tokio::time::sleep(Duration::from_millis(250)).await;
+native/server-app/src/wire/chat_around/backfill.rs:69: tokio::time::sleep(Duration::from_millis(delay)).await;
+native/server-app/src/wire/chat_around/close_state.rs:321: std::thread::sleep(Duration::from_millis(COALESCE_MS));
+native/server-app/src/wire/chat_around/outbound.rs:234: () = tokio::time::sleep(Duration::from_millis(100)) => asks.run_due(),
+native/server-app/src/wire/chat_around/turn_services.rs:282: tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)).await;
+native/server-app/src/wire/chat_around/wakes.rs:422: fn sleep(&self, ms: i64) -> PortFuture<'_, ()> {
+native/server-app/src/wire/chat_around/wakes.rs:423: Box::pin(tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)))
+native/server-app/src/wire/chat_around/wakes.rs:625: tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)).await;
+native/server-app/src/wire/claude_code.rs:850: () = tokio::time::sleep(wait) => {}
+native/server-app/src/wire/db.rs:100: tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+native/server-app/src/wire/db.rs:106: tokio::time::sleep(ui_state::BACKUP_EVERY).await;
+native/server-app/src/wire/dispatcher.rs:174: let mut beat = tokio::time::interval(RECONCILE_BEAT);
+native/server-app/src/wire/fleet/machines/dependency_audit.rs:272: let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + first, EVERY);
+native/server-app/src/wire/fleet/machines/memory.rs:82: let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + first, STEP);
+native/server-app/src/wire/fleet/machines/timers.rs:29: let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + first, step);
+native/server-app/src/wire/fleet/processes/host.rs:140: std::thread::sleep(Duration::from_secs(1));
+native/server-app/src/wire/fleet/processes/loops.rs:158: _ = tokio::time::sleep(Duration::from_millis(ms)) => {}
+native/server-app/src/wire/fleet/processes/loops.rs:162: tokio::time::sleep(SERVICE_WATCH_MIN).await;
+native/server-app/src/wire/fleet/processes/loops.rs:169: tokio::time::sleep(SERVICE_WATCH_MIN).await;
+native/server-app/src/wire/fleet/processes/loops.rs:228: _ = tokio::time::sleep(Duration::from_millis(wait)) => {}
+native/server-app/src/wire/fleet/processes/loops.rs:274: let mut every = tokio::time::interval_at(tokio::time::Instant::now() + NICE_EVERY, NICE_EVERY);
+native/server-app/src/wire/fleet/processes/loops.rs:349: let mut every = tokio::time::interval_at(tokio::time::Instant::now() + CENSUS_FIRST, CENSUS_EVERY);
+native/server-app/src/wire/fleet/processes/wake.rs:102: tokio::time::sleep(Duration::from_secs(5)).await;
+native/server-app/src/wire/landing/flow.rs:416: tokio::time::sleep(delay).await;
+native/server-app/src/wire/landing/sweeps.rs:394: tokio::time::sleep(timer.every).await;
+native/server-app/src/wire/landing/sweeps.rs:422: tokio::time::sleep(timer.every).await;
+native/server-app/src/wire/landing/sweeps.rs:429: tokio::time::sleep_until(next).await;
+native/server-app/src/wire/landing/sweeps.rs:462: tokio::time::sleep_until(next).await;
+native/server-app/src/wire/machine/self_check.rs:122: let mut beat = tokio::time::interval_at(start, period);
+native/server-app/src/wire/machine/self_check.rs:160: Some(_) => tokio::time::sleep(LEASE_LOOK).await,
+native/server-app/src/wire/metering/money/heat.rs:454: let mut beat = tokio::time::interval(BEAT);
+native/server-app/src/wire/metering/money/machine.rs:351: let mut beat = tokio::time::interval(Duration::from_secs(60));
+native/server-app/src/wire/metering/money/machine.rs:396: let mut beat = tokio::time::interval(BEAT);
+native/server-app/src/wire/metering/money/services.rs:117: let mut beat = tokio::time::interval(Duration::from_millis(QUOTA_SAMPLE_EVERY_MS as u64));
+native/server-app/src/wire/metering/schedule/timers.rs:31: let mut every = interval(CRON_EVERY);
+native/server-app/src/wire/metering/schedule/timers.rs:43: let mut every = interval(WAKE_EVERY);
+native/server-app/src/wire/metering/schedule/timers.rs:70: let mut every = interval(Duration::from_millis(TICK_INTERVAL_MS as u64));
+native/server-app/src/wire/metering/schedule/timers.rs:140: std::thread::sleep(Duration::from_millis(50));
+native/server-app/src/wire/native_agent/subagents.rs:185: tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+native/server-app/src/wire/native_agent/subagents.rs:227: tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+native/server-app/src/wire/native_agent/subagents.rs:506: tokio::time::sleep(SWEEP).await;
+native/server-app/src/wire/nodes.rs:97: tokio::time::sleep(RETRY_EVERY).await;
+native/server-app/src/wire/people.rs:532: let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+native/server-app/src/wire/prefs/connections.rs:157: let mut every = tokio::time::interval_at(began + period, period);
+native/server-app/src/wire/projects.rs:148: tokio::time::sleep(ICON_CHECK).await;
+native/server-app/src/wire/providers/holds.rs:100: tokio::time::sleep(RECHECK).await;
+native/server-app/src/wire/relay.rs:110: let mut beat = tokio::time::interval(RECONCILE_EVERY);
+native/server-app/src/wire/remote_agents.rs:598: let mut tick = tokio::time::interval(HEARTBEAT);
+native/server-app/src/wire/restart.rs:122: tokio::time::sleep(beat).await;
+native/server-app/src/wire/restart.rs:136: tokio::time::sleep(beat).await;
+native/server-app/src/wire/review.rs:1595: tokio::time::sleep(Duration::from_millis(20)).await;
+native/server-app/src/wire/review.rs:1607: tokio::time::sleep(Duration::from_millis(50)).await;
+native/server-app/src/wire/review.rs:1996: tokio::time::sleep(every).await;
+native/server-app/src/wire/review.rs:2020: let mut beat = tokio::time::interval(every);
+native/server-app/src/wire/review.rs:2037: let mut beat = tokio::time::interval(IDLE_SWEEP_EVERY);
+native/server-app/src/wire/review/orphans.rs:63: tokio::time::sleep(REREAD_EVERY).await;
+native/server-app/src/wire/system_around/forecast.rs:79: tokio::time::sleep(EVERY).await;
+native/server-app/src/wire/system_around/hub_live.rs:103: let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+native/server-app/src/wire/system_around/jobs/freezer.rs:580: let mut beat = tokio::time::interval(BEAT);
+native/server-app/src/wire/system_around/jobs/leftovers.rs:139: let mut beat = tokio::time::interval(EVERY);
+native/server-app/src/wire/system_around/jobs/timers.rs:43: tokio::time::sleep(period).await;
+native/server-app/src/wire/system_around/jobs/timers.rs:112: tokio::time::sleep(Duration::from_millis(TICK_MS as u64)).await;
+native/server-app/src/wire/system_around/jobs/translation.rs:144: let mut tick = tokio::time::interval(IDLE_EXIT.min(Duration::from_secs(60)));
+native/server-app/src/wire/tasks/reconciler.rs:227: let mut every = tokio::time::interval(EVERY);
+native/server-app/src/wire/tasks/runs.rs:68: None => std::thread::sleep(Duration::from_millis(5)),
+native/server-app/src/wire/tasks_api/board/entry_ci.rs:95: std::thread::sleep(end.saturating_duration_since(std::time::Instant::now()).min(NAP));
+native/server-app/src/wire/usage.rs:157: let mut beat = tokio::time::interval(WEIGHT_BEAT);
+native/server-app/src/wire/voice_call/bridge.rs:269: Ok(None) if started.elapsed() < Duration::from_secs(120) => std::thread::sleep(Duration::from_millis(100)),
+native/server-app/src/wire/voice_call/bridge.rs:537: let mut checks = tokio::time::interval(Duration::from_millis(DEVICE_CHECK_MS));
+native/server-app/src/wire/voice_call/bridge.rs:582: _ = tokio::time::sleep(Duration::from_secs_f64(wait / 1000.0)), if ticking => {
+native/server-attention/src/inbox/gmail.rs:169: options.abort.sleep(options.idle_ms).await;
+native/server-attention/src/inbox/imap_watch.rs:63: () = options.abort.sleep(options.poll_ms) => {}
+native/server-attention/src/inbox/imap_watch.rs:88: options.abort.sleep(wait).await;
+native/server-attention/src/inbox/imap_watch.rs:256: let renew = tokio::time::sleep(Duration::from_millis(IMAP_IDLE_RENEW_MS));
+native/server-attention/src/inbox/inbox.rs:339: stop.sleep(BEAT_MS).await;
+native/server-attention/src/local_waits/service.rs:348: tokio::time::sleep(BEAT).await;
+native/server-attention/src/post/digest/wiring.rs:25: tokio::time::sleep(Duration::from_millis(TICK_MS)).await;
+native/server-attention/src/post/fakes.rs:90: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-attention/src/post/waits/service.rs:135: tokio::time::sleep(Duration::from_millis(BEAT_MS)).await;
+native/server-attention/src/post/waits/wake.rs:118: () = tokio::time::sleep(Duration::from_millis(timing.poll_ms)) => {}
+native/server-browser-api/src/dispatch.rs:501: tokio::time::sleep(Duration::from_millis(50)).await;
+native/server-browser/src/launch.rs:209: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-browser/src/page.rs:299: tokio::time::sleep(Duration::from_millis(waits.next().unwrap_or(500))).await;
+native/server-browser/src/page.rs:398: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-browser/src/page.rs:412: tokio::time::sleep(Duration::from_millis(10)).await;
+native/server-browser/src/remote_pc.rs:139: tokio::time::sleep(Duration::from_millis(200)).await;
+native/server-browser/src/service.rs:975: tokio::time::sleep(Duration::from_millis(50)).await;
+native/server-browser/src/service.rs:1096: let mut tick = tokio::time::interval(every);
+native/server-browser/src/service.rs:1110: let mut tick = tokio::time::interval(Duration::from_secs(30));
+native/server-browser/src/sidecar.rs:408: tokio::time::sleep(Duration::from_millis(150)).await;
+native/server-browser/src/socket/background.rs:317: tokio::time::sleep(POLL).await;
+native/server-browser/src/socket/message.rs:239: tokio::time::sleep(Duration::from_millis(250)).await;
+native/server-browser/src/socket/mod.rs:617: let mut tick = tokio::time::interval_at(Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
+native/server-browser/src/socket/standing.rs:63: let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + STANDING_EVERY, STANDING_EVERY);
+native/server-capacity/src/capacity/memory.rs:159: Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+native/server-chat-api/src/intake/steering.rs:240: () = tokio::time::sleep(Duration::from_millis(wait)) => {}
+native/server-chat-api/src/intake/steering.rs:253: Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => tokio::time::sleep(HELD_CHAT_RETRY).await,
+native/server-chat-api/src/terminal/session_create.rs:244: tokio::time::sleep(wait).await;
+native/server-chat-api/src/terminal/session_create.rs:352: let mut every = tokio::time::interval_at(start + AUTO_NAME_SWEEP, AUTO_NAME_SWEEP);
+native/server-chat-around/src/browser_bridge.rs:69: tokio::time::sleep(left.min(Duration::from_millis(PANE_POLL_MS))).await;
+native/server-chat-around/src/gateway_sse_consumer.rs:227: _ = tokio::time::sleep_until(silent_since + INACTIVITY_TIMEOUT) => {
+native/server-chat-around/src/subagent_wake.rs:379: self.host.sleep(left.min(1_000)).await;
+native/server-chat-around/src/subagent_wake.rs:384: self.host.sleep(self.poll_ms).await;
+native/server-chat-around/src/subagent_wake.rs:420: self.host.sleep(self.poll_ms).await;
+native/server-chat-around/src/subagent_wake.rs:455: self.host.sleep(self.poll_ms).await;
+native/server-chat-around/src/subagent_watch.rs:198: tokio::time::sleep(every).await;
+native/server-claude-code/src/bridge/client/connection.rs:116: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-claude-code/src/bridge/client/connection.rs:302: tokio::time::sleep(every).await;
+native/server-claude-code/src/bridge/client/mod.rs:301: () = tokio::time::sleep(config.stall_tick) => {}
+native/server-claude-code/src/bridge/client/mod.rs:390: tokio::time::sleep(std::time::Duration::from_millis(RETRY_BACKOFF_MS * u64::from(attempt + 1))).await;
+native/server-claude-code/src/bridge/daemon/startup.rs:215: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-claude-code/src/bridge/daemon/startup.rs:232: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-claude-code/src/bridge/daemon/startup.rs:252: tokio::time::sleep(period).await;
+native/server-claude-code/src/bridge/platform.rs:55: Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+native/server-claude-code/src/engine/process.rs:904: tokio::time::sleep(every).await;
+native/server-claude-code/src/engine/send.rs:367: tokio::time::sleep_until(next).await;
+native/server-claude-code/src/engine/settings.rs:51: tokio::time::sleep(every).await;
+native/server-claude-code/src/provider/claude_api.rs:529: () = tokio::time::sleep(delay) => {}
+native/server-claude-code/src/session/tracker.rs:48: tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+native/server-claude-code/src/session/tracker.rs:970: let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+native/server-claude-code/src/turn/persistent_process.rs:145: tokio::time::sleep(Duration::from_millis(KILL_GRACE_MS)).await;
+native/server-dispatcher/src/engine.rs:95: tokio::time::sleep(Duration::from_millis(ms.max(1))).await;
+native/server-files/src/exec.rs:118: std::thread::sleep(pause);
+native/server-files/src/exec.rs:130: std::thread::sleep(Duration::from_millis(10));
+native/server-fleet/src/commands/groups.rs:265: std::thread::sleep(POLL);
+native/server-fleet/src/commands/hooks.rs:110: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-fleet/src/commands/mod.rs:163: std::thread::sleep(SERVICE_FORGET_AFTER);
+native/server-fleet/src/commands/output.rs:129: std::thread::sleep(Duration::from_secs(1));
+native/server-fleet/src/commands/persist.rs:22: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-fleet/src/machine/health.rs:429: tokio::time::sleep(Duration::from_secs(STEP_S as u64)).await;
+native/server-fleet/src/nodes/boot_sweeps.rs:55: Err(_) => tokio::time::sleep(LIST_RETRY).await,
+native/server-fleet/src/nodes/client.rs:510: tokio::time::sleep(self.options.poll_interval).await;
+native/server-fleet/src/nodes/disk_service.rs:372: let mut beat = tokio::time::interval(TICK);
+native/server-fleet/src/ports/commands/fake.rs:163: std::thread::sleep(Duration::from_millis(100));
+native/server-fleet/src/primary/lease.rs:335: let mut every = tokio::time::interval(Duration::from_millis(TICK_MS));
+native/server-fleet/src/primary/replica.rs:35: std::thread::sleep(Duration::from_millis(10));
+native/server-fleet/src/processes/exit_wake.rs:219: tokio::time::sleep(self.poll).await;
+native/server-fleet/src/processes/exit_wake.rs:234: tokio::time::sleep(self.poll).await;
+native/server-fleet/src/processes/exit_wake.rs:242: tokio::time::sleep(self.poll).await;
+native/server-fleet/src/processes/exit_wake.rs:286: tokio::time::sleep(self.poll).await;
+native/server-fleet/src/processes/liveness.rs:179: tokio::time::sleep(every).await;
+native/server-fleet/src/processes/reaper.rs:297: async fn sleep(&self, time: Duration) {
+native/server-fleet/src/processes/reaper.rs:298: tokio::time::sleep(time).await;
+native/server-fleet/src/processes/reaper.rs:320: let mut every = tokio::time::interval_at(tokio::time::Instant::now() + EVERY, EVERY);
+native/server-fleet/src/processes/wait.rs:160: clock.sleep(poll_ms).await;
+native/server-fleet/src/processes/wait.rs:167: clock.sleep(poll_ms).await;
+native/server-free-router/src/keychain_import.rs:60: std::thread::sleep(Duration::from_millis(10));
+native/server-hub/src/hub.rs:321: Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+native/server-hub/src/transport.rs:101: let mut heartbeat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
+native/server-hub/src/transport.rs:153: _ = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+native/server-landing/src/auto_merge/auto_land.rs:278: std::thread::sleep(self.0.options.poll);
+native/server-landing/src/flow/auto.rs:222: std::thread::sleep(Duration::from_millis(50));
+native/server-landing/src/github/land_via_pull_request.rs:183: fn sleep(&self, time: Duration) {
+native/server-landing/src/github/land_via_pull_request.rs:184: std::thread::sleep(time);
+native/server-landing/src/github/land_via_pull_request.rs:326: pace.sleep(pace.poll());
+native/server-landing/src/github/node_delivery_meter_ci.rs:122: std::thread::sleep(left.min(NAP));
+native/server-landing/src/github/node_delivery_proof.rs:215: std::thread::sleep(self.limits.floor_poll);
+native/server-mcp/src/gateway/mod.rs:129: tokio::time::sleep(Duration::from_millis(every as u64)).await;
+native/server-mcp/src/held.rs:85: let mut clock = tokio::time::interval_at(tokio::time::Instant::now() + ping, ping);
+native/server-mcp/src/tools/chat.rs:244: tokio::time::sleep(t.cut_send_poll).await;
+native/server-mcp/src/tools/login.rs:42: tokio::time::sleep(interval).await;
+native/server-metering/src/machine/limit_resume.rs:232: std::thread::sleep(Duration::from_millis(500));
+native/server-metering/src/machine/limit_resume.rs:250: std::thread::sleep(EVERY);
+native/server-metering/src/machine/quota_sweep.rs:161: std::thread::sleep(SWEEP_EVERY);
+native/server-metering/src/money/cloud_quota.rs:65: Ok(None) if started.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(20)),
+native/server-metering/src/review/driver.rs:245: Ok(None) if started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(5)),
+native/server-metering/src/schedule/deliver/adapter.rs:217: std::thread::sleep(Duration::from_millis(10));
+native/server-native-agent/src/access/auth.rs:617: tokio::time::sleep(self.inner.timing.lock_retry).await;
+native/server-native-agent/src/guard/review/leased_push.rs:35: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-native-agent/src/host/access.rs:194: Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-native-agent/src/host/tools.rs:213: Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+native/server-native-agent/src/session/detached.rs:552: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-native-agent/src/session/provider.rs:519: () = tokio::time::sleep(SESSION_SWEEP) => {}
+native/server-native-agent/src/session/provider.rs:1287: () = tokio::time::sleep(Duration::from_millis((due - now).max(0) as u64)) => {}
+native/server-native-agent/src/subagent/clock.rs:38: fn sleep(&self, ms: u64) -> Sleep {
+native/server-native-agent/src/subagent/clock.rs:39: Box::pin(tokio::time::sleep(Duration::from_millis(ms)))
+native/server-native-agent/src/subagent/native.rs:653: clock.sleep(ms).await;
+native/server-native-agent/src/subagent/native.rs:774: self.sleep(250).await;
+native/server-native-agent/src/subagent/native.rs:1057: clock.sleep(ms).await;
+native/server-native-agent/src/subagent/native.rs:1236: me.sleep(250).await;
+native/server-native-agent/src/subagent/native.rs:1308: self.sleep(poll_ms).await;
+native/server-native-agent/src/subagent/native.rs:1314: self.sleep(poll_ms).await;
+native/server-native-agent/src/subagent/runtime.rs:544: clock.sleep(CHILD_WATCH_MS).await;
+native/server-native-agent/src/subagent/runtime.rs:631: runtime.inner.clock.sleep(if attempt == 0 { 800 } else { 700 }).await;
+native/server-native-agent/src/tools/bash.rs:255: _ = sleep_until(tail.due), if on_output.is_some() => {
+native/server-native-agent/src/tools/bash.rs:286: _ = sleep_until(deadline) => {
+native/server-native-agent/src/tools/bash.rs:314: _ = sleep_until(finish_at), if finish_at.is_some() => break,
+native/server-nodes/src/repo.rs:80: Ok(None) if Instant::now() < deadline => std::thread::sleep(pause),
+native/server-people/src/install.rs:32: None => std::thread::sleep(Duration::from_millis(10)),
+native/server-prompt/src/memory_gate/watch.rs:199: std::thread::sleep(MEMORY_WATCH_EVERY);
+native/server-providers/src/codex/drive.rs:51: tokio::time::sleep(Duration::from_millis(10)).await;
+native/server-providers/src/codex/drive.rs:80: tokio::time::sleep(Duration::from_millis(ms)).await;
+native/server-providers/src/codex/fake.rs:107: tokio::time::sleep(Duration::from_millis(ms)).await;
+native/server-providers/src/core/procs.rs:107: tokio::time::sleep(grace).await;
+native/server-providers/src/host/turns.rs:36: tokio::time::sleep(wait).await;
+native/server-providers/src/muse/drive.rs:35: Some(after) => tokio::time::sleep(after).await,
+native/server-providers/src/muse/drive.rs:165: tokio::time::sleep(Duration::from_millis(input["lingerMs"].as_u64().unwrap_or(0))).await;
+native/server-providers/src/muse/provider.rs:260: let mut step_watch = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+native/server-providers/src/muse/provider.rs:330: () = async { match kill_at { Some(at) => tokio::time::sleep_until(at).await, None => std::future::pending().await } }, if code.is_
+native/server-providers/src/openai/compatible.rs:324: () = tokio::time::sleep(self.timeout()) => None,
+native/server-providers/src/registry/drive.rs:343: tokio::time::sleep(Duration::from_millis(20)).await;
+native/server-relay/src/phone/inspector.rs:268: std::thread::sleep(wait);
+native/server-relay/src/phone/real.rs:76: std::thread::sleep(Duration::from_millis(10));
+native/server-relay/src/phone/real.rs:170: fn sleep(&self, seconds: f64) {
+native/server-relay/src/phone/real.rs:172: std::thread::sleep(Duration::from_secs_f64(seconds.min(86_400.0)));
+native/server-remote-agents/src/acp/process.rs:262: _ = tokio::time::sleep_until(deadline), if hard_kill.is_some() => {
+native/server-remote-agents/src/cloud/session.rs:233: o.abort.sleep(poll).await;
+native/server-review/src/checks/parse.rs:149: Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+native/server-review/src/checks/runner.rs:247: _ = tokio::time::sleep(Duration::from_millis(ms)) => {}
+native/server-review/src/checks/runner.rs:512: let mut beat = tokio::time::interval(every);
+native/server-review/src/checks/runner.rs:544: let mut watch = tokio::time::interval(QUEUE_AGAIN_WATCH);
+native/server-review/src/ci/gate.rs:47: std::thread::sleep(Duration::from_millis(ms));
+native/server-review/src/ci/pr_waits.rs:399: tokio::time::sleep(Duration::from_millis(BEAT_MS)).await;
+native/server-review/src/ci/wait.rs:47: async fn sleep(&self, ms: i64) {
+native/server-review/src/ci/wait.rs:48: tokio::time::sleep(Duration::from_millis(ms.max(0) as u64)).await;
+native/server-review/src/ci/wait.rs:158: self.deps.clock.sleep(left.min(1_000)).await;
+native/server-review/src/preview/boot.rs:91: self.0.host.sleep(self.0.ready_poll_ms).await;
+native/server-review/src/preview/boot.rs:333: host.sleep(self.0.ready_poll_ms).await;
+native/server-review/src/preview/browser.rs:92: tokio::time::sleep(this.0.options.idle).await;
+native/server-review/src/preview/idle.rs:60: tokio::time::sleep(Duration::from_millis(100)).await;
+native/server-review/src/preview/idle.rs:146: self.sleep(source_id).await;
+native/server-shared/src/driver/g3.rs:278: async fn sleep(&self, ms: u64) {
+native/server-shared/src/server/low_priority.rs:111: std::thread::sleep(Duration::from_millis(5));
+native/server-shared/src/server/native_parity.rs:135: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+native/server-shared/src/server/outbound_gate.rs:336: port.sleep(ROW_POLL_MS).await;
+native/server-shared/src/server/sqlite_busy.rs:55: std::thread::sleep(Duration::from_millis(delay));
+native/server-shared/src/server/turn_ceiling.rs:368: () = tokio::time::sleep(poll) => None,
+native/server-shared/src/services/daemon_state.rs:307: std::thread::sleep(std::time::Duration::from_millis(50));
+native/server-shared/src/utils/path_env.rs:86: Ok(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+native/server-subagents/src/routes.rs:853: tokio::time::sleep(HELD_SEND_RETRY).await;
+native/server-subagents/src/seed.rs:60: sleep(500).await;
+native/server-subagents/src/seed.rs:66: sleep(500).await;
+native/server-subagents/src/seed.rs:78: sleep(200).await;
+native/server-subagents/src/seed.rs:121: sleep(300).await;
+native/server-subagents/src/seed.rs:142: sleep(500).await;
+native/server-subagents/src/seed.rs:159: sleep(1000).await;
+native/server-system-around/src/housekeeping/loop_health.rs:289: host.sleep(cfg.poll_ms);
+native/server-system-around/src/integrations/mac_bridge_relay.rs:239: std::thread::sleep(Duration::from_millis(20).min(backoff));
+native/server-system-around/src/integrations/project_pause.rs:65: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+native/server-system-around/src/integrations/reasoning_translation.rs:161: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+native/server-system-around/src/integrations/webrtc_bridge.rs:257: std::thread::sleep(Duration::from_millis(50));
+native/server-system-around/src/processes/bridge.rs:262: let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+native/server-system-around/src/processes/lifecycle_losses.rs:283: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+native/server-system-around/src/processes/live_terminals.rs:78: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-system-around/src/processes/probes.rs:52: Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+native/server-system-around/src/security/connections.rs:216: std::thread::sleep(Duration::from_millis(5));
+native/server-system-around/src/security/outbound_cli.rs:111: std::thread::sleep(left.min(Duration::from_millis(5)));
+native/server-system-around/src/security/outbound_cli.rs:129: std::thread::sleep(Duration::from_millis(5));
+native/server-system-around/src/security/person_key.rs:94: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+native/server-system-around/src/security/secrets.rs:108: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+native/server-tasks/src/side/cards/worktree_discard.rs:69: std::thread::sleep(Duration::from_millis(5));
+native/server-terminals/src/live/mod.rs:298: () = tokio::time::sleep(wait) => {}
+native/server-terminals/src/live/reconcile.rs:133: tokio::time::sleep(Duration::from_secs(1)).await;
+native/server-terminals/src/live/reconcile.rs:232: tokio::time::sleep(Duration::from_secs(60)).await;
+native/server-terminals/src/live/routes.rs:485: tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+native/server-terminals/src/live/socket.rs:148: let mut standing = tokio::time::interval_at(tokio::time::Instant::now() + STANDING_EVERY, STANDING_EVERY);
+native/server-terminals/src/live/socket.rs:150: let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
+native/server-voice-call/src/socket.rs:73: let mut ping = tokio::time::interval(PING_EVERY);
+native/server-worktrees/src/branches/finished.rs:231: std::thread::sleep(pause);
+native/server-worktrees/src/branches/node_checkout.rs:150: Some(until) => std::thread::sleep(until.saturating_duration_since(Instant::now())),
+native/server-worktrees/src/cleanup/process_cwds.rs:139: std::thread::sleep(std::time::Duration::from_millis(100));
+native/server-worktrees/src/git/watcher.rs:207: std::thread::sleep(left);
+native/server-worktrees/src/lifecycle/manager.rs:420: Some(_) => std::thread::sleep(Duration::from_millis(50)),
+native/server-worktrees/src/lifecycle/manager.rs:469: std::thread::sleep(RM_RETRY);
+native/turn-host/src/auth.rs:317: tokio::time::sleep(Duration::from_millis(LOCK_RETRY_MS)).await;
+native/turn-host/src/bash.rs:446: Some(d) => tokio::time::sleep_until(d).await,
+native/turn-host/src/bash.rs:452: Some(d) => tokio::time::sleep_until(d).await,
+native/turn-host/src/bash.rs:458: Some(d) => tokio::time::sleep_until(d).await,
+native/turn-host/src/keychain.rs:60: Ok(None) if start.elapsed() < DEADLINE => std::thread::sleep(Duration::from_millis(10)),
+native/turn-host/src/live_checkout.rs:22: Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+server-rs/src/listen.rs:75: Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => tokio::time::sleep(Duration::from_millis(100)).await,
+server-rs/src/listen.rs:145: tokio::time::sleep(Duration::from_millis(100)).await;
+server-rs/src/memory.rs:45: std::thread::sleep(EVERY);
+server-rs/src/upstream.rs:75: tokio::time::sleep(Duration::from_millis(50)).await;
+server-rs/src/upstream.rs:127: tokio::time::sleep(Duration::from_secs(1)).await;
+server-rs/src/upstream.rs:137: tokio::time::sleep(Duration::from_millis(100)).await;
+server-rs/src/watchdog.rs:85: tokio::time::sleep(every).await;
+services/channels/src/channel.rs:71: std::thread::sleep(std::time::Duration::from_millis(5));
+services/channels/src/channels/discord.rs:666: tokio::time::sleep(*wait).await;
+services/channels/src/channels/discord.rs:1091: tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+services/channels/src/channels/discord.rs:1112: tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+services/channels/src/channels/telegram.rs:241: std::thread::sleep(Duration::from_secs(2));
+services/channels/src/channels/whatsapp.rs:526: tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+services/channels/src/cron.rs:300: tokio::time::sleep(left.min(Duration::from_secs(30))).await;
+services/channels/src/cron.rs:319: tokio::time::sleep(left.min(Duration::from_secs(30))).await;
+services/channels/src/cron.rs:690: tokio::time::sleep(Duration::from_secs(60)).await;
+services/channels/src/cron.rs:731: _ => tokio::time::sleep(poll).await,
+services/channels/src/detach_run.rs:208: tokio::time::sleep(Duration::from_millis(100)).await;
+services/channels/src/detach_run.rs:338: std::thread::sleep(Duration::from_millis(100));
+services/channels/src/detach_run.rs:421: std::thread::sleep(Duration::from_millis(100));
+services/channels/src/detach_run.rs:443: std::thread::sleep(Duration::from_millis(20));
+services/channels/src/detach_run.rs:547: tokio::time::sleep(Duration::from_millis(500)).await;
+services/channels/src/detach_run.rs:554: tokio::time::sleep(Duration::from_millis(500)).await;
+services/channels/src/detach_run.rs:664: std::thread::sleep(Duration::from_millis(100));
+services/channels/src/detach_run.rs:728: std::thread::sleep(Duration::from_millis(500));
+services/channels/src/engine.rs:673: Err(e) if e.starts_with("Topics non risponde") && start.elapsed() < TOPICS_DOWN_MAX => tokio::time::sleep(Duration::from_secs(10))
+services/channels/src/engine.rs:1160: std::thread::sleep(Duration::from_secs(3));
+services/channels/src/engine.rs:1646: std::thread::sleep(Duration::from_secs(5));
+services/channels/src/engine.rs:2125: std::thread::sleep(Duration::from_secs(3));
+services/channels/src/engine.rs:2151: std::thread::sleep(Duration::from_secs(3));
+services/channels/src/launch.rs:614: tokio::time::sleep(pause).await;
+services/channels/src/main.rs:563: std::thread::sleep(Duration::from_millis(500));
+services/channels/src/main.rs:1184: tokio::time::sleep(jarvis_channels::relay::HEARTBEAT_EVERY).await;
+services/channels/src/main.rs:1208: tokio::time::sleep(Duration::from_secs(5)).await;
+services/channels/src/main.rs:1230: tokio::time::sleep(Duration::from_secs(30)).await;
+services/channels/src/main.rs:1238: tokio::time::sleep(Duration::from_secs(60)).await;
+services/channels/src/main.rs:1252: tokio::time::sleep(Duration::from_secs(jarvis_channels::tick::TICK_SECS)).await;
+services/channels/src/main.rs:1269: tokio::time::sleep(Duration::from_secs(5)).await;
+services/channels/src/main.rs:1277: tokio::time::sleep(Duration::from_secs(jarvis_channels::tick::TYPING_SECS)).await;
+services/channels/src/main.rs:1293: tokio::time::sleep(Duration::from_secs(86_400)).await;
+services/channels/src/main.rs:1302: tokio::time::sleep(jarvis_channels::retro::EVERY).await;
+services/channels/src/main.rs:1314: tokio::time::sleep(Duration::from_secs(30)).await;
+services/channels/src/primary_lease.rs:334: tokio::time::sleep(POLL_EVERY).await;
+services/channels/src/primary_lease.rs:343: tokio::time::sleep(Duration::from_secs(1)).await;
+services/channels/src/primary_lease.rs:363: tokio::time::sleep(POLL_EVERY).await;
+services/channels/src/probe.rs:313: tokio::time::sleep(Duration::from_millis(100)).await;
+services/channels/src/probe.rs:383: tokio::time::sleep(Duration::from_secs(5)).await;
+services/channels/src/status_dots.rs:528: tokio::time::sleep(Duration::from_secs(5)).await;
+services/channels/src/turn.rs:1098: tokio::time::sleep(Duration::from_millis(20)).await;
+services/channels/src/turn.rs:2072: tokio::time::sleep(STEER_SETTLE_GAP).await;
+services/channels/src/turn.rs:2734: _ = tokio::time::sleep(Duration::from_secs(if stream { 3 } else { 8 })) => {}
+services/channels/src/voice/bridge.rs:139: let mut tick = tokio::time::interval(Duration::from_millis(20));
+services/channels/src/voice/call.rs:403: let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
+services/channels/src/voice/gemini.rs:323: tokio::time::sleep(std::time::Duration::from_millis(300 * failures as u64)).await;
+services/channels/src/wall_reap.rs:77: std::thread::sleep(std::time::Duration::from_millis(20));
+services/hub/rust/hub-service/src/bridge.rs:149: tokio::time::sleep(Duration::from_millis(200)).await;
+services/hub/rust/hub-service/src/handover.rs:58: tokio::time::sleep(Duration::from_millis(100)).await;
+services/hub/rust/hub-service/src/handover.rs:86: tokio::time::sleep(Duration::from_millis(20)).await;
+services/hub/rust/hub-service/src/handover.rs:135: tokio::time::sleep(Duration::from_millis(200)).await;
+services/hub/rust/hub-service/src/handover.rs:244: std::thread::sleep(Duration::from_secs(1));
+services/hub/rust/hub-service/src/hub.rs:262: tokio::time::sleep(SAMPLE_EVERY).await;
+services/hub/rust/hub-service/src/main.rs:218: Err(_) => std::thread::sleep(Duration::from_millis(200)),
+services/hub/rust/hub-service/src/main.rs:482: tokio::time::sleep(Duration::from_millis(50)).await;
+services/hub/rust/hub-service/src/main.rs:515: tokio::time::sleep(Duration::from_secs(2)).await;
+services/hub/rust/hub-service/src/procclose.rs:110: std::thread::sleep(Duration::from_millis(50));
+services/hub/rust/hub-service/src/procclose.rs:125: std::thread::sleep(Duration::from_millis(50));
+services/hub/rust/hub-service/src/reads/hetzner.rs:166: std::thread::sleep(Duration::from_millis(50));
+services/hub/rust/hub-service/src/sb/cred.rs:51: Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+services/hub/rust/hub-service/src/sb/cred.rs:84: None if attempt == 0 => std::thread::sleep(Duration::from_millis(50)),
+services/hub/rust/hub-service/src/sb/epoch.rs:61: std::thread::sleep(std::time::Duration::from_millis(5));
+services/hub/rust/hub-service/src/sb/gate.rs:213: tokio::time::sleep(delay).await;
+services/hub/rust/hub-service/src/sb/heir.rs:145: tokio::time::sleep(Duration::from_millis(500)).await;
+services/hub/rust/hub-service/src/sb/oauth.rs:170: tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+services/hub/rust/hub-service/src/sb/proxy.rs:932: tokio::time::sleep(Duration::from_millis(slice.min(left) as u64)).await;
+services/hub/rust/hub-service/src/sb/proxy.rs:1053: tokio::time::sleep(Duration::from_millis(500)).await;
+services/hub/rust/hub-service/src/sb/proxy.rs:1343: tokio::time::sleep(Duration::from_millis(wait)).await;
+services/hub/rust/hub-service/src/sb/proxy.rs:1362: tokio::time::sleep(Duration::from_millis(wait)).await;
+services/hub/rust/hub-service/src/sb/sweep.rs:69: tokio::time::sleep(REFRESH_CHECK_INTERVAL).await;
+services/hub/rust/hub-service/src/sb/sweep.rs:85: _ = tokio::time::sleep(super::label::SWEEP_EVERY) => {}
+services/hub/rust/hub-service/src/sb/sweep.rs:92: tokio::time::sleep(UNBLOCK_SWEEP_INTERVAL).await;
+services/hub/rust/hub-service/src/sb/sweep.rs:99: tokio::time::sleep(TOKEN_AUTO_PERSIST_INTERVAL).await;
+services/hub/rust/hub-service/src/shed_live.rs:37: Ok(None) if t0.elapsed() < timeout => std::thread::sleep(Duration::from_millis(20)),
+services/hub/rust/hub-service/src/shed_live.rs:471: tokio::time::sleep(Duration::from_secs(30)).await;
+services/hub/rust/hub-service/src/shed_live.rs:479: tokio::time::sleep(Duration::from_secs(5)).await;
+services/hub/rust/hub-service/src/shed_live.rs:497: tokio::time::sleep(Duration::from_secs(120)).await;
+services/hub/rust/hub-service/src/supervise.rs:65: _ = tokio::time::sleep_until(end) => return Err(format!("il worker {} non risponde da {} s", self.pid, max.as_secs())),
+services/hub/rust/hub-service/src/supervise.rs:213: _ = tokio::time::sleep(backoff) => {}
+services/hub/rust/hub-service/src/supervise.rs:238: _ = tokio::time::sleep(backoff) => {}

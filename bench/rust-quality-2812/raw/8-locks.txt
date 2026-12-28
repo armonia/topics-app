@@ -1,0 +1,7 @@
+all locks: 52 lock files, 859 external crates, 1418 name@version, 356 names in more than one version
+    [(8, 'rand'), (7, 'syn'), (7, 'cc'), (6, 'windows-sys'), (6, 'smallvec'), (6, 'rustls'), (6, 'hashbrown'), (5, 'tungstenite'), (5, 'tokio-tungstenite'), (5, 'thiserror-impl')]
+server-rs + native: 46 lock files, 430 external crates, 603 name@version, 142 names in more than one version
+    [(4, 'windows-sys'), (4, 'hashbrown'), (4, 'getrandom'), (4, 'defmt'), (3, 'windows-link'), (3, 'tungstenite'), (3, 'tokio-tungstenite'), (3, 'syn'), (3, 'sha2'), (3, 'rand_core')]
+server-rs alone: 1 lock files, 411 external crates, 459 name@version, 42 names in more than one version
+    [(3, 'windows-sys'), (3, 'tungstenite'), (3, 'tokio-tungstenite'), (3, 'rand_core'), (3, 'hashbrown'), (3, 'getrandom'), (2, 'zstd-safe'), (2, 'zstd'), (2, 'windows_x86_64_msvc'), (2, 'windows_x86_64_gnullvm')]
+direct deps declared with different requirements: {'serde': ['1', '1.0'], 'serde_json': ['1', '1.0'], 'tokio': ['1', '1.55.0'], 'unicode-normalization': ['0.1', '0.1.25'], 'rusqlite': ['0.40', '0.44'], 'sha2': ['0.10', '0.11'], 'getrandom': ['0.2', '0.3'], 'hmac': ['0.12', '0.13'], 'reqwest': ['0.12', '0.13.5'], 'futures-util': ['0.3', '0.3.34'], 'rustls': ['0.22', '0.23'], 'tokio-tungstenite': ['0.21', '0.27', '0.28'], 'regress': ['0.10', '0.12'], 'tao': ['0.34', '=0.35.3'], 'wry': ['0.55', '=0.55.1']}
