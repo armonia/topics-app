@@ -65,7 +65,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             depth={depth}
             onOpen={() => openCardWithChat(c.id, topicId)}
             openLabel={tr('objectMenu.openTask')}
-            link={buildTaskLink(c.id, c.text)}
+            linkOf={() => buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
             // The line lies under the name without moving it: this row has one line of words, at work or not.

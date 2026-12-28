@@ -10,7 +10,7 @@ import { ROW_CARD, ROW_GAP, ROW_H, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_L
  * icon in the arrow's column, name, end. A press opens what it names; the
  * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, link, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, linkOf, under, beside, end, ...rest }: {
   icon: LucideIcon;
   name: string;
   title?: string;
@@ -18,7 +18,8 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
   onOpen: () => void;
   /** «Open» in the menu, in the words of what it opens. */
   openLabel: string;
-  link: string;
+  /** Its address, asked for when it is copied. */
+  linkOf: () => string;
   under?: ReactNode;
   beside?: ReactNode;
   end?: ReactNode;
@@ -29,7 +30,7 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
     label: name,
     items: [
       { id: 'open', label: openLabel, icon: ExternalLink, run: onOpen },
-      { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(link) },
+      { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(linkOf()) },
     ],
   });
   return (

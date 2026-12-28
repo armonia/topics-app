@@ -39,7 +39,7 @@ export function TopicPageRows({ pages, depth, topicId }: { pages: readonly Topic
             depth={depth}
             onOpen={() => void openPage(topicId, p.contextId)}
             openLabel={tr('objectMenu.open')}
-            link={p.url}
+            linkOf={() => p.url}
             data-testid="topic-page-row"
             data-context-id={p.contextId}
           />
