@@ -108,5 +108,25 @@
       "3440": "after-palette-3440.jpg"
     },
     "reference": "before-palette-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ChatOpening.tsx",
+    "widths": {
+      "375": "chat-late-after-375.jpg",
+      "768": "chat-late-after-768.jpg",
+      "1440": "chat-late-after-1440.jpg",
+      "3440": "chat-late-after-3440.jpg"
+    },
+    "reference": "chat-late-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ChatPanel.tsx",
+    "widths": {
+      "375": "chat-late-after-375.jpg",
+      "768": "chat-late-after-768.jpg",
+      "1440": "chat-late-after-1440.jpg",
+      "3440": "chat-late-after-3440.jpg"
+    },
+    "reference": "chat-late-before-1440.jpg"
   }
 ]
