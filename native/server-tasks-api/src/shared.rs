@@ -13,7 +13,7 @@ pub fn error_status(code: &str) -> u16 {
     match code {
         "not_found" => 404,
         "invalid_input" | "invalid_transition" => 400,
-        "agent_cannot_complete" | "open_subtasks" | "blocks_live_dependent" | "review_needs_summary" | "review_unanswered_feedback"
+        "agent_cannot_complete" | "open_subtasks" | "blocks_live_dependent" | "archive_needs_owner_quote" | "review_needs_summary" | "review_unanswered_feedback"
         | "review_zone_changed" | "review_needs_preview" | "task_not_yours" | "reopen_needs_human" => 409,
         "label_forbidden" => 403,
         _ => 400,

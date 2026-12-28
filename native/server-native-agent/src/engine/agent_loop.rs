@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use topics_server_core::{js, paths};
 
+use super::user_words::{PersonWord, MAX_TOKENS_RESUME_PROMPT};
 use super::compaction::{clip_tool_result, enforce_image_history_budget, estimate_chars, window_for, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS};
 use super::context_window::{
     calibrate_from, compact_if_needed, overhead_chars_for, recover_from_full_context, recover_from_image_failure,
@@ -29,9 +30,6 @@ use crate::ports::{DelegationTracker, HookOutcome, HookRunner};
 
 /// Resumes after a round cut by the output cap, per turn.
 pub const MAX_TOKENS_RETRIES: u32 = 3;
-const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. \
-     Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
-
 fn rounds_from(value: Option<&str>) -> f64 {
     let number = value.map(trim).and_then(|v| match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
         Some(hex) => u64::from_str_radix(hex, 16).ok().map(|n| n as f64),
@@ -83,6 +81,8 @@ pub struct AgentTurnOptions {
     /// Appended to the person's message and to every round of results.
     pub reminder: Option<String>,
     pub take_steer: Option<TakeSteer>,
+    /// What the person wrote in this chat (`person_words_of_rows`).
+    pub person_words: Option<Vec<PersonWord>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -495,6 +495,7 @@ pub async fn run_agent_turn(
             window_tokens,
             overhead_chars: overhead,
             session_id: options.session_id.as_deref(),
+            person_words: options.person_words.as_deref(),
             notes: engine,
             handler: handler.as_ref(),
         };

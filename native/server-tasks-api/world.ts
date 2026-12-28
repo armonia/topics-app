@@ -9,6 +9,7 @@ import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 import { createTaskService, commentAsksHuman, isLandActionLabel, isPublishActionLabel, projectIdForPath, AUTO_PROJECT_ID, UNASSIGNED_PROJECT_ID } from "../../server/services/tasks";
+import { assertArchiveQuote } from "../../server/services/owner-request";
 import { createTaskAttemptStore } from "../../server/services/task-attempts";
 import { makeSheetWriter } from "../../server/services/delivery-sheet";
 import { branchAheadOfMain } from "../../server/services/own-branch";
@@ -149,6 +150,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
+    stopSessionProcesses: (key: string) => note("stopSessionProcesses", key),
     closeDelivery: async (i: { branch: string; closePr: boolean }) => {
       note("closeDelivery", i.branch, i.closePr);
       return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
@@ -203,6 +205,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_merge: (input) => svc.merge(input),
     svc_review_decision: (input) => svc.reviewDecision(input),
     svc_assert_archivable: (input) => svc.assertArchivable(input),
+    svc_check_archive_owner_quote: ({ taskId, withChildren, note }) => assertArchiveQuote(world.db, taskId, { withChildren: withChildren === true, note: typeof note === "string" ? note : "" }),
     svc_detach_open_children: (input) => svc.detachOpenChildren(input),
     svc_archive: (input) => svc.archive(input),
     svc_bound_root_of: (id) => svc.boundRootOf(id),
@@ -237,6 +240,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     worktree_ready: () => null,
     step_timeout_ms: () => null,
     stop_card_processes: (id) => opts.stopCardProcesses(id),
+    stop_session_processes: (key) => opts.stopSessionProcesses(key),
     teardown_task_browser_state: () => null,
     teardown_preview: (id) => opts.teardownPreview(id),
     prepare_preview: (id, o) => opts.preparePreview(id, o ?? undefined),

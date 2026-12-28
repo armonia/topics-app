@@ -27,6 +27,29 @@ export function dropAdditions(got: unknown, want: unknown, added: string[], at =
   return got;
 }
 
+/**
+ * What a card waits for, and the chain around it, only the Rust server computes (it reads the
+ * several blockers of a card; Bun keeps the first). Declared here, so a port answering these
+ * beyond the recording passes, and any other added field still fails.
+ */
+export const RUST_ONLY = new Set(["waitsOn", "blockers", "blocking"]);
+
+/** `got` without the Rust-only fields the recording does not have. */
+export function withoutRustOnly(got: unknown, want: unknown): unknown {
+  if (Array.isArray(got)) {
+    // The body of a `keys` case is the sorted list of its keys.
+    const listed = Array.isArray(want) ? want : [];
+    const kept = got.filter((v) => !(typeof v === "string" && RUST_ONLY.has(v) && !listed.includes(v)));
+    return kept.map((v, i) => withoutRustOnly(v, listed[i]));
+  }
+  if (!isObject(got) || !isObject(want)) return got;
+  return Object.fromEntries(
+    Object.entries(got)
+      .filter(([key]) => key in want || !RUST_ONLY.has(key))
+      .map(([key, value]) => [key, withoutRustOnly(value, want[key])]),
+  );
+}
+
 /** One recorded answer. Only the body may grow: a new header or another status is a change. */
 export function withoutAdditions(got: unknown, want: unknown, match: Case["match"], added: string[]): unknown {
   if (!isObject(got) || !isObject(want)) return got;

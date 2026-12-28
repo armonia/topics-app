@@ -648,3 +648,51 @@ async fn a_command_of_the_bar_waits_while_the_machine_is_in_swap() {
     // The round is let go, so that nothing waits after the test.
     app.services.get::<super::super::super::review::ChecksGate>().cancel("t1").await;
 }
+
+/// Cards for the dependency tests, all on one board; `extra` are the blockers
+/// beyond the one on the row.
+fn cards_waiting(app: &Arc<App>, rows: &str, extra: &str) {
+    sql(app, format!("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, blocked_by_task_id) VALUES {rows}; INSERT INTO task_blockers (task_id, blocker_id) VALUES {extra};"));
+}
+
+async fn on_records<T: Send + 'static>(app: &Arc<App>, ask: impl FnOnce(&topics_server_landing::records::Records) -> T + Send + 'static) -> T {
+    let board = app.services.get::<Board>();
+    tokio::task::spawn_blocking(move || records::run_on(&board, &records::own_readers(&board), |r| Ok(ask(r)))).await.unwrap().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_releases_a_wait_only_when_the_last_blocker_closed() {
+    let folder = Folder::new("release");
+    let app = app(&folder);
+    cards_waiting(&app, "('a','p','a','done','x','x',NULL), ('b','p','b','review','x','x',NULL), ('w','p','w','todo','x','x','a')", "('w','b')");
+    sql(&app, "UPDATE tasks SET wait_source = 'card', wait_reason = 'held' WHERE id = 'w';".into());
+    let reason = "SELECT wait_reason FROM tasks WHERE id = 'w'";
+
+    on_records(&app, |r| r.board.release_waits_on("a", "x")).await;
+    assert_eq!(value(&app, reason).as_deref(), Some("held"), "b is still open");
+
+    sql(&app, "UPDATE tasks SET status = 'done' WHERE id = 'b';".into());
+    on_records(&app, |r| r.board.release_waits_on("b", "x")).await;
+    assert_eq!(value(&app, reason), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_moves_every_wait_to_the_survivor_without_closing_a_ring() {
+    let folder = Folder::new("merge");
+    let app = app(&folder);
+    // `w` waits for the absorbed card as its second blocker; the survivor
+    // already waits for `up`, which also waits for the absorbed one.
+    cards_waiting(
+        &app,
+        "('k','p','k','todo','x','x',NULL), ('old','p','old','todo','x','x',NULL), ('new','p','new','todo','x','x','k'), \
+         ('up','p','up','todo','x','x',NULL), ('w','p','w','todo','x','x','k')",
+        "('w','old'), ('new','up'), ('up','old')",
+    );
+
+    let merged = on_records(&app, |r| r.merge_cards("old", "new", "attilio", None).map(|_| ()).map_err(|e| e.to_string())).await;
+    merged.unwrap();
+
+    let blockers = |id: &str| value(&app, &format!("SELECT group_concat(blocker_id, ',') FROM (SELECT blocker_id FROM task_dependencies WHERE task_id = '{id}' ORDER BY blocker_id)"));
+    assert_eq!(blockers("w").as_deref(), Some("k,new"), "the wait follows the survivor");
+    assert_eq!(blockers("up").as_deref(), Some("old"), "repointed it would ring with the survivor");
+}

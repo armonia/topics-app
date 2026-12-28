@@ -459,8 +459,8 @@ queste regole.
    commento** (incidente 17-24/11: una card madre chiusa `done` con 11 figlie
    aperte mai collegate come subtask veri, una figlia archiviata "unita in" una
    card già archiviata, e i passi successivi che aspettavano una frase in un
-   commento invece di un legame strutturale — persi tutti). Il server tiene due
-   cancelli, entrambi con un codice proprio e una frase che dice cosa fare:
+   commento invece di un legame strutturale — persi tutti). Il server tiene tre
+   cancelli, ognuno con un codice proprio e una frase che dice cosa fare:
    - `open_subtasks` (409) — una card non va in `done` mentre ha sottotask
      diretti aperti (`parent_task_id`, non chiusi né archiviati).
    - `blocks_live_dependent` (409) — una card non-`done` non si archivia mentre
@@ -471,6 +471,13 @@ queste regole.
      o azzerando `blockedByTaskId` sulla card dipendente, o chiudendola prima.
      Una card già `done` si archivia comunque: i suoi dipendenti erano già
      sbloccati da quello, non dall'archiviazione.
+   - `archive_needs_owner_quote` (409) — un agente non archivia senza consegna una
+     card nata da una richiesta del proprietario se la nota non cita le sue parole.
+     La nota viaggia nella stessa `DELETE /api/boards/:projectId/tasks/:taskId`,
+     come corpo JSON `{"note": "..."}` o come `?note=`, e contiene fra «...» almeno
+     4 parole di fila di ciò che ha chiesto (il rifiuto ne propone un esempio). Se
+     l'archiviazione passa, la nota resta come commento sulla card. Vale anche per
+     la fusione (`POST .../merge`) e per «Archivia i sottotask», con `note` nel corpo.
 
 Regola di prodotto (non numerata: è una riga di kickoff, non una regola di consegna).
 Topics è un prodotto per chiunque: niente nomi, percorsi, IP, account o server di una
@@ -764,7 +771,7 @@ avere regole piu' vecchie.
   `human`, per il `agent:api` anonimo, per `done`, per NULL: una card senza chip
   resta alta com'era). Serve a una cosa: sapere chi deve chiuderla
   (`created_by_topic_id` resta il legame col topic).
-- **Conferma della card nata da una chat**: quando la card nasce dalla sessione di un progetto o dal coordinatore globale (`agent:session`, `agent:coordinator`) con una chat d'origine, quella chat riceve una riga d'assistente «È diventata una card: «titolo». [Apri la card](/task/<id>)» (`services/card-origin-notice.ts`). La riga non sveglia nessun turno. Il coordinatore la legge nel log attività (`category=board`, «card aperta da una chat»). L'avviso dopo 10 minuti in backlog è quello sotto, invariato.
+- **Conferma della card nata da una chat**: quando la card nasce dalla sessione di un progetto o dal coordinatore globale (`agent:session`, `agent:coordinator`) con una chat d'origine, quella chat riceve una riga d'assistente «È diventata una card: «titolo». [Apri la card](/task/<id>)» (`services/card-origin-notice.ts`). La riga non sveglia nessun turno. È una riga di servizio (marcatore `card-born`): nasce a turno aperto, quindi resta sotto il resoconto e chi legge l'ultima parola della chat la salta. Il coordinatore la legge nel log attività (`category=board`, «card aperta da una chat»). L'avviso dopo 10 minuti in backlog è quello sotto, invariato.
 - **`task:unowned`**: una card in backlog da oltre 10 minuti (`UNOWNED_BACKLOG_MS`)
   senza assegnatario, senza topic dell'agente, senza padre, senza bloccante e
   senza chip di dispatch, aperta da un agente o da una pianificazione (le card
