@@ -47,7 +47,7 @@ export function addUsage(a: SessionUsage, b: SessionUsage): SessionUsage {
 
 export interface DispatchUsageDeps {
   db: Database;
-  /** Il lettore incrementale vero (`createTranscriptUsageReader().tryRead`): `null` = non si sa. */
+  /** The real incremental reader (`createTranscriptUsageReader().tryRead`): `null` when unknown. */
   read: (path: string) => SessionUsage | null;
   /** Sovrascrivibile nei test: dove sta il .jsonl di una figlia. */
   transcriptPath?: (cwd: string, claudeSessionId: string) => string;
