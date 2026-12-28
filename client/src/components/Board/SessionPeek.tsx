@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { DISPATCH_CHIP, type LiveUsage } from './constants';
 import { useUsageText } from '../../state/quotaRate';
 import { fmtLive, fmtTok } from './format';
@@ -21,6 +21,18 @@ export function SessionPeek({ taskId, open, live, anchorRef, onClose }: SessionP
   const usageText = useUsageText();
   const [peek, setPeek] = useState<TaskSessionPeek | null>(null);
   const [now, setNow] = useState<number | null>(null);
+  // As wide as the card it hangs from, in a column of the board and on the phone alike.
+  const [cardWidth, setCardWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const card = anchorRef?.current;
+    if (!open || !card) return;
+    const measure = () => setCardWidth(card.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [open, anchorRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +84,7 @@ export function SessionPeek({ taskId, open, live, anchorRef, onClose }: SessionP
       exclusive={false}
       sheet="none"
       bare
-      width="list"
+      width={{ card: cardWidth }}
       testId="task-session-peek"
       dataAttrs={{ 'data-session-peek-anchor': taskId }}
       className="max-h-55 overflow-y-auto p-2.5 text-compact leading-4"

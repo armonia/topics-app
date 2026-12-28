@@ -1062,7 +1062,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       value={commitMessage}
                       onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                       rows={1}
-                      placeholder="Message"
+                      placeholder={tr('surface.git.message')}
                       className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                       onKeyDown={e => {
                         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -1424,7 +1424,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                   <div className="flex items-center gap-1.5 px-2 py-1 select-none">
                     <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
                     <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                      Conflitti ({fullConflictedFiles.length})
+                      {tr('surface.git.conflicts', { n: fullConflictedFiles.length })}
                     </span>
                   </div>
                   {fullConflictedFiles.map(file => renderFullModeFileRow(file, 'unstaged'))}
@@ -1440,7 +1440,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
                       <FoldArrow open={stagedExpanded} />
-                      Staged ({fullStagedFiles.length})
+                      {tr('surface.git.staged', { n: fullStagedFiles.length })}
                     </button>
                     <button
                       onClick={handleUnstageAll}
@@ -1463,7 +1463,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
                       <FoldArrow open={unstagedExpanded} />
-                      Changes ({fullUnstagedFiles.length})
+                      {tr('surface.git.changes', { n: fullUnstagedFiles.length })}
                     </button>
                     <button
                       onClick={handleStageAll}
@@ -1751,7 +1751,7 @@ function CompactFileList({
             <div className="flex items-center gap-1.5 px-3 py-1 select-none">
               <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
               <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                Conflitti ({conflictedFiles.length})
+                {tr('surface.git.conflicts', { n: conflictedFiles.length })}
               </span>
             </div>
           </div>
@@ -1765,7 +1765,7 @@ function CompactFileList({
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
                 <FoldArrow open={stagedExpanded} />
-                Staged ({stagedFiles.length})
+                {tr('surface.git.staged', { n: stagedFiles.length })}
               </button>
               <button
                 onClick={onUnstageAll}
@@ -1786,7 +1786,7 @@ function CompactFileList({
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
                 <FoldArrow open={unstagedExpanded} />
-                Changes ({unstagedFiles.length})
+                {tr('surface.git.changes', { n: unstagedFiles.length })}
               </button>
               <button
                 onClick={onStageAll}

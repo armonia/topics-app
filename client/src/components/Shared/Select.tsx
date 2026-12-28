@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu } from './Menu';
+import { LevelBack } from './LevelBack';
+import { useMobile } from '../../hooks/useMobile';
 // Import RELATIVO e non `@/lib/...`: l'alias lo risolve Vite, non `bun test`, e
 // questo file finisce nel grafo di componenti che i test unitari importano
 // davvero (`Settings/IdentitySection.test.tsx`) — con l'alias quei test
@@ -99,6 +101,9 @@ export function Select<T extends string>({
   autoFocus = false,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
+  // On the phone the panel is a sheet over whatever asked for the choice: it
+  // says what is being chosen and how to go back.
+  const { isMobile } = useMobile();
   const [open, setOpen] = useState(false);
   // La larghezza del pannello segue il grilletto, come fa un `<select>`: si
   // misura all'APERTURA, non a ogni render, perché fra un'apertura e l'altra il
@@ -172,17 +177,15 @@ export function Select<T extends string>({
         anchorRef={anchorRef}
         onClose={() => setOpen(false)}
         align={align}
-        role={footer ? 'dialog' : 'listbox'}
+        // With a back row or commands the panel is more than its list.
+        role={footer || isMobile ? 'dialog' : 'listbox'}
         ariaLabel={ariaLabel}
         // A command can carry a name of any length: at the trigger's width it broke letter by letter.
         width={footer ? 'list' : { anchor: anchorWidth }}
       >
-        {footer ? (
-          <>
-            <div role="listbox" aria-label={ariaLabel}>{rows}</div>
-            {footer(() => setOpen(false))}
-          </>
-        ) : rows}
+        {isMobile && <LevelBack title={ariaLabel} onBack={() => setOpen(false)} />}
+        {footer || isMobile ? <div role="listbox" aria-label={ariaLabel}>{rows}</div> : rows}
+        {footer?.(() => setOpen(false))}
       </Menu>
     </>
   );

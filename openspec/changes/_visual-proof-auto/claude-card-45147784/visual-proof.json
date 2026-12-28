@@ -67,6 +67,36 @@
       "1440": "session-peek-1440.jpg",
       "3440": "session-peek-3440.jpg"
     },
-    "reference": "The peek now hangs from its card through the app's Menu. Light and dark are shot by tests/e2e/board-session-peek.spec.ts."
+    "reference": "The peek hangs from its card through the app's Menu, exactly as wide as the card. Light and dark are shot by tests/e2e/board-session-peek.spec.ts."
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
+    "widths": {
+      "375": "git-375.jpg",
+      "768": "git-768.jpg",
+      "1440": "git-1440.jpg",
+      "3440": "git-3440.jpg"
+    },
+    "reference": "Before: «Message», «Staged», «Changes» and a fixed «Conflitti». After: the four read from the catalogues. Light and dark are shot by tests/e2e/menu-kit.spec.ts."
+  },
+  {
+    "component": "client/src/components/Shared/Select.tsx",
+    "widths": {
+      "375": "permissions-375.jpg",
+      "768": "permissions-768.jpg",
+      "1440": "permissions-1440.jpg",
+      "3440": "permissions-3440.jpg"
+    },
+    "reference": "On the phone the choice now has a header with its title and the way back; wider screens draw as before. Light and dark are shot by tests/e2e/menu-kit.spec.ts."
+  },
+  {
+    "component": "client/src/components/Shared/LevelBack.tsx",
+    "widths": {
+      "375": "permissions-375.jpg",
+      "768": "permissions-768.jpg",
+      "1440": "permissions-1440.jpg",
+      "3440": "permissions-3440.jpg"
+    },
+    "reference": "The one «back + title» row, shared by the levels of a menu and by Select on the phone."
   }
 ]

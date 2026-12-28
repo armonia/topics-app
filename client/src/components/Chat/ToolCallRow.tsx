@@ -274,8 +274,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isQueued = toolCall.status === 'pending';
   // A shell call with no command yet is not waiting for its turn: it is being
   // written, even before the first piece of the command has arrived.
-  // Claude Code announces its calls `running`, clock included, while the model
-  // still writes them: the row says the same words there.
+  // Claude Code announces a call `running` while the model still writes it: same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
   const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
   const held = heldCommandOf(toolCall);

@@ -110,6 +110,18 @@ test("D5e: la sbirciata segue l'ultimo messaggio senza aprire la sessione", asyn
     await card.press("Escape");
     await expect(peek).toBeHidden();
 
+    // As wide as its card, on the phone and in a column of a wide board.
+    for (const viewport of [{ width: 375, height: 812 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.mouse.move(0, 0);
+      await expect(peek).toBeHidden();
+      await card.hover();
+      await expect(peek).toBeVisible();
+      await expect.poll(async () => Math.abs((await peek.boundingBox())!.width - (await card.boundingBox())!.width), {
+        message: `the peek is as wide as its card at ${viewport.width}`,
+      }).toBeLessThanOrEqual(1);
+    }
+
     // The screens of the design-system gate: four widths, light and dark.
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });

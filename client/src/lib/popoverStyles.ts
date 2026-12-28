@@ -79,8 +79,9 @@ export const MENU_WIDTH = {
 } as const;
 
 /** A role of the scale; the trigger's own width, inside bounds (`Select`, as a
- *  native one does); or the width of the field a list is typed into. */
-export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number } | { field: number };
+ *  native one does); the width of the field a list is typed into; or of the
+ *  card a panel describes (`SessionPeek`: as wide as it, column or phone). */
+export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number } | { field: number } | { card: number };
 
 /** How far a list may follow its trigger. */
 const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
@@ -89,6 +90,7 @@ const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
 export function menuWidthPx(width: MenuWidth): number {
   if (typeof width === 'string') return MENU_WIDTH[width];
   if ('field' in width) return Math.round(width.field);
+  if ('card' in width) return Math.round(width.card);
   return Math.round(Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, width.anchor)));
 }
 

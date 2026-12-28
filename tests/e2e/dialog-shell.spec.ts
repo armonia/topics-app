@@ -9,6 +9,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
+import { openNotices } from "./helpers/system-notice";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { reachVersionChip } from "./helpers/open-version-chip";
 
@@ -39,7 +40,7 @@ interface Case {
   /** Opened by a chord: the field that had the focus is the message box. */
   chord?: boolean;
   /** Where the focus is once it closes: what the person opened it from. */
-  back: (page: Page) => Locator;
+  back?: (page: Page) => Locator;
   before?: (page: Page) => Promise<void>;
 }
 
@@ -98,12 +99,12 @@ const CASES: Case[] = [
       await expect(async () => {
         // Marked as the person's own act: the offer never follows a write the app sends by itself.
         await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}", personGesture: true } as RequestInit));
-        await expect(page.getByTestId("person-key-action")).toBeVisible({ timeout: 1_000 });
+        await expect(page.getByTestId("person-key-notice")).toBeVisible({ timeout: 1_000 });
       }).toPass({ timeout: 15_000 });
+      await openNotices(page);
       await page.getByTestId("person-key-action").click();
     },
-    // The offer leaves with its answer: the focus is where it was before the offer.
-    back: composer,
+    // Opened from the line of the system notices, which leaves with the offer: no opener to give the focus back to.
   },
 ];
 
@@ -137,6 +138,7 @@ for (const c of CASES) {
     expect(await focusInside(dialog)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+    if (!c.back) return;
     const back = c.back(page);
     await expect.poll(() => back.evaluate((el) => el.contains(document.activeElement) || !!document.activeElement?.contains(el) && document.activeElement !== document.body), {
       message: "the focus is back where the dialog was opened from",

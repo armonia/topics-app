@@ -27,6 +27,9 @@ const LIST = join(import.meta.dir, "ui-text-remaining.json");
 const NOT_TEXT = /Math\.|[[\]|]|^\)|^(?:DELETE|GET|POST|PATCH|PUT)$/;
 /** One capitalised word alone between two tags. */
 const LONE_WORD = /<(\w+)(?:\s[^<>{}]*|\s[^<>]*\})?>\s*([A-Z][a-z]{2,})\s*<\/\1>/g;
+/** A word with its count («Changes ({n})»), and a one-word placeholder. */
+const COUNTED_WORD = />\s*([A-Z][a-z]{2,}) \(\{[^{}]*\}\)\s*</g;
+const ONE_WORD_HINT = /placeholder="([A-Z][a-z]{2,})"/g;
 /** Names of things, the same in every language. */
 const NAMES = new Set(["Topics", "Git", "Markdown", "Worktree", "Chat", "Codex", "Claude"]);
 
@@ -35,7 +38,8 @@ export function visibleTexts(file: string, source: string): string[] {
     .filter((h) => h.where === "jsx" || h.where === "jsx-expr" || h.where.startsWith("field:"))
     .map((h) => h.text);
   const lone = [...source.matchAll(LONE_WORD)].map((m) => m[2]!).filter((w) => !NAMES.has(w));
-  return [...new Set([...read, ...lone])].filter((t) => !NOT_TEXT.test(t)).sort();
+  const more = [...source.matchAll(COUNTED_WORD), ...source.matchAll(ONE_WORD_HINT)].map((m) => m[1]!).filter((w) => !NAMES.has(w));
+  return [...new Set([...read, ...lone, ...more])].filter((t) => !NOT_TEXT.test(t)).sort();
 }
 
 test("every visible text is keyed, or is on the list of what remains", () => {
@@ -63,4 +67,9 @@ test("every visible text is keyed, or is on the list of what remains", () => {
 test("a lone word between two tags is a text, a component and a product name are not", () => {
   const source = '<label className="block">\n  Name\n</label><b>Topics</b><Foo>{tr("x")}</Foo>';
   expect(visibleTexts("client/src/no-such-file.tsx", source)).toEqual(["Name"]);
+});
+
+test("a counted word and a one-word placeholder are texts too", () => {
+  const source = '<button>\n  <Arrow />\n  Changes ({files.length})\n</button><textarea placeholder="Message" />';
+  expect(visibleTexts("client/src/no-such-file.tsx", source)).toEqual(["Changes", "Message"]);
 });

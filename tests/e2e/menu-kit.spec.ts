@@ -17,6 +17,7 @@ import { FileExplorerPage } from "./fixtures/file-explorer.fixture";
 import { canonicalTmpRoot, cleanupFileProject, removeTmpDir, seedFileProject, type FileProject } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -55,10 +56,12 @@ async function settledComposer(page: Page): Promise<Locator> {
  * One surface at the four widths, light and dark. A new width can remount the
  * pane and close it: `open` opens it again, as a person would.
  */
-async function screens(page: Page, name: string, surface: Locator, open: () => Promise<void>) {
+async function screens(page: Page, name: string, surface: Locator, open: () => Promise<void>, { reopen = false } = {}) {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     for (const [width, height] of WIDTHS) {
+      // A list inside another panel does not follow that panel when the window changes: open it at this width.
+      if (reopen && (await surface.isVisible())) await page.keyboard.press("Escape");
       await page.setViewportSize({ width, height });
       await expect(async () => {
         if (!(await surface.isVisible())) await open();
@@ -133,6 +136,7 @@ test("MENU-04d: whose device it is, picked from the house's select", async ({ pa
 });
 
 test("MENU-04e: the level of an access, picked inside the share panel", async ({ page, request }) => {
+  test.setTimeout(180_000);
   const created = await request.post(`${E2E_BASE}/api/boards/_none/tasks`, { data: { text: "Rivedere il preventivo" } });
   expect(created.ok(), await created.text()).toBeTruthy();
   const task = (await created.json()) as { id: string; projectId?: string };
@@ -157,6 +161,26 @@ test("MENU-04e: the level of an access, picked inside the share panel", async ({
     await list.getByRole("option").last().click();
     await expect.poll(() => saved.at(-1)?.level).toBe("edit");
     await expect(panel, "choosing a level does not close the panel").toBeVisible();
+
+    const open = async () => {
+      if (!(await panel.isVisible())) await page.getByTestId("share-control").locator("visible=true").first().click({ timeout: 5_000 });
+      await panel.getByRole("combobox", { name: "Livello di accesso per Anna Verdi" }).click({ timeout: 5_000 });
+    };
+    await screens(page, "permessi", list, open, { reopen: true });
+
+    // On the phone the choice covers the share sheet: it names itself and goes back.
+    // Closed first: a list left open over the resize goes away with the panel that is drawn again.
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(async () => {
+      if (!(await list.isVisible())) await open();
+      await expect(list).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
+    const back = page.getByTestId("level-back");
+    await expect(back).toContainText("Livello di accesso per Anna Verdi");
+    await back.click();
+    await expect(list).toHaveCount(0);
+    await expect(panel, "back returns to the share sheet").toBeVisible();
   } finally {
     await request.delete(`${E2E_BASE}/api/boards/_none/tasks/${task.id}`).catch(() => {});
   }
@@ -177,6 +201,26 @@ test.describe("MENU-04f: git's branches", () => {
     if ((await head.getAttribute("aria-expanded", { timeout: 5_000 })) !== "true") await head.getByText("Git", { exact: true }).click();
     await git.getByTestId("git-branch-button").click({ timeout: 5_000 });
   }
+
+  test("the git panel speaks the app's language, at the four widths", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const explorer = new FileExplorerPage(page);
+    await explorer.gotoProject(project!.tmpDir, project!.topicName);
+    await expect(explorer.fileTree).toBeVisible({ timeout: 15_000 });
+    const panel = page.getByTestId("git-changes").locator("visible=true").first();
+    const open = async () => {
+      if (!(await panel.isVisible())) {
+        const rail = page.getByTestId("project-rail-button");
+        await rail.and(page.getByLabel(/git/i)).or(rail.and(page.getByTitle(/git/i))).locator("visible=true").first().click({ timeout: 5_000 });
+      }
+      const head = panel.getByTestId("project-sidebar-git");
+      if ((await head.getAttribute("aria-expanded", { timeout: 5_000 })) !== "true") await head.getByText("Git", { exact: true }).click();
+    };
+    await open();
+    await expect(panel.getByRole("button", { name: /^Modifiche \(\d+\)/ })).toBeVisible();
+    await expect(panel.getByRole("textbox").first()).toHaveAttribute("placeholder", /^Messaggio/);
+    await screens(page, "git", panel, open);
+  });
 
   for (const width of [1440, 375]) {
     test(`the branches open from the kit, at ${width}`, async ({ page }) => {
@@ -235,8 +279,11 @@ test.describe("MENU-04g: the group of a new goal, proposed by the app's own list
   async function openList(page: Page) {
     const field = page.getByTestId("goal-new-group");
     if (!(await field.isVisible())) {
+      await openBoardSheet(page);
       await page.getByTestId("board-group-by").click({ timeout: 5_000 });
       await page.getByTestId("goal-menu-new").click({ timeout: 5_000 });
+      // On a phone the sheet of the board's controls stays up over the form it opened.
+      await closeBoardSheet(page);
     }
     await field.click({ timeout: 5_000 });
   }
