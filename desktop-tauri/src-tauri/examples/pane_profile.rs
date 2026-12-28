@@ -62,7 +62,9 @@ fn main() {
                     ok &= good;
                 };
                 let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-                // The cookie a pane sends to a page asked for the first time.
+                // The cookie a pane sends to a page asked for the first time. The page has to
+                // arrive too: WebKit can drop a navigation that starts while another is on
+                // its way to a new site.
                 let mut turn = 0;
                 let mut sends = |id: &str, host: &str, path: &str| {
                     turn += 1;
@@ -70,12 +72,14 @@ fn main() {
                     let url = format!("http://{host}:{port}{path}");
                     panes::open(&app, id, "about:blank").and_then(|()| panes::navigate(&app, id, &url)).expect("the pane");
                     for _ in 0..200 {
-                        if let Some(r) = seen.lock().unwrap().iter().rev().find(|r| r.0 == path) {
-                            return r.1.clone();
+                        let asked = seen.lock().unwrap().iter().rev().find(|r| r.0 == path).map(|r| r.1.clone());
+                        match asked {
+                            Some(cookie) if panes::shown(&app, id) == url => return cookie,
+                            _ => pause(100),
                         }
-                        pause(100);
                     }
-                    "never asked".to_string()
+                    println!("RED {id} never showed {url}");
+                    std::process::exit(1);
                 };
                 let (root, old) = panes::store("new-old").expect("the folder of the stores");
                 let old_file = root.join(&old).join("Cookies/Cookies.binarycookies");

@@ -11,6 +11,12 @@ pub fn navigate(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
     panes::browser_navigate(app.clone(), id.into(), url.into())
 }
 
+/// The address of the page a pane has finished loading; empty while it is on its way.
+pub fn shown(app: &AppHandle, id: &str) -> String {
+    let js = "document.readyState==='complete'?location.href:''";
+    tauri::async_runtime::block_on(panes::browser_eval_js(app.clone(), id.into(), js.into(), None)).unwrap_or_default()
+}
+
 /// What a tab does when it closes: empties its cache, then goes.
 pub fn close(app: &AppHandle, id: &str) -> Result<(), String> {
     panes::browser_purge_cache(app.clone(), id.into())?;
