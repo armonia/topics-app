@@ -9,9 +9,7 @@
 import type { Dict } from './i18n-types';
 
 const BROWSER_TAB_EN: Dict = {
-  'browser.nav.empty': 'No entries',
   'browser.spawner.title': 'Back to the chat that opened this browser',
-  'browser.spawner.aria': 'Back to the spawner chat',
   'browser.url.placeholder': 'Search or enter an address',
   'topicBrowser.add': 'New sheet',
   'topicBrowser.newSheet': 'Blank sheet',
@@ -40,7 +38,6 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.forward': 'Forward',
   'browser.tab.copyAddress': 'Copy address',
   'browser.tab.copied': 'Copied',
-  'browser.tab.editAddress': 'Edit address',
   'browser.tab.console': 'Console',
   'browser.tab.consoleErrors': '{n} console errors on this page',
   'browser.tab.downloadsCue': '{n} downloads in this tab',
