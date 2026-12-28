@@ -592,17 +592,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       const arr = subAgentsByParent.get(ts.parentSessionKey) || [];
       arr.push(ts);
       subAgentsByParent.set(ts.parentSessionKey, arr);
-    } else if (hasChat(ts.parentSessionKey)) {
+    } else if (!chatHasNoRow(ts.parentSessionKey)) {
       const arr = subAgentsByChatParent.get(ts.parentSessionKey) || [];
       arr.push(ts);
       subAgentsByChatParent.set(ts.parentSessionKey, arr);
     }
   }
   // A child nested under EITHER a terminal or a chat parent must not ALSO be
-  // emitted as its own flat row.
+  // emitted as its own flat row. An archived chat draws no row, so its terminal
+  // is a flat one: nested there it was nowhere, tab open or not (TOPIC-LISTED-02).
   const isNestedSubAgent = (ts: TerminalSessionInfo) =>
     !!ts.parentSessionKey &&
-    (terminalById.has(ts.parentSessionKey) || hasChat(ts.parentSessionKey));
+    (terminalById.has(ts.parentSessionKey) || !chatHasNoRow(ts.parentSessionKey));
 
   // Map one child terminal → a nested SidebarItem, recursing into its OWN
   // sub-agents (a sub-agent can spawn its own; those are always terminal→terminal).
