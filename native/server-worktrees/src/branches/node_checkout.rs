@@ -12,6 +12,7 @@ use topics_server_files::exec::WRITE;
 
 use super::support::{head_of, unique};
 use super::{commit_is_ancestor, resolve_commit};
+use topics_server_core::worktree_birth;
 use crate::api::run_git;
 use crate::ports::BranchPorts;
 
@@ -189,7 +190,11 @@ impl Pool {
         let added = [Some(commit), branch].into_iter().flatten().any(|reference| {
             // Also after a failed try: half a checkout may be left there.
             self.ports.discard_worktree(Some(repo), path);
-            git_ok(repo, &["worktree", "add", "--detach", &target, reference])
+            let add = ["--detach", &target, reference];
+            match worktree_birth::by_turn_host(repo, path, &add) {
+                Some(born) => born.code == 0,
+                None => git_ok(repo, &["worktree", "add", "--detach", &target, reference]),
+            }
         });
         if !added {
             self.discard(repo, path);

@@ -1,3 +1,4 @@
+import { getProjectLabel } from '../../lib/projectLabel';
 import type { Topic } from '../../types';
 import { projectRootOf } from '../../state/projectRoots';
 
@@ -30,7 +31,7 @@ export function contextBits(
   const bits: string[] = [];
   if (topic.projectPath) {
     // The project, not the worktree folder the chat happens to work in.
-    const nome = projectRootOf(topic.projectPath).split('/').filter(Boolean).pop();
+    const nome = getProjectLabel(projectRootOf(topic.projectPath));
     if (nome) bits.push(t('chat.empty.project', { name: nome }));
   }
   // IL MODELLO VERO, non solo quello scritto sul topic.
