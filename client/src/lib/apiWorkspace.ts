@@ -42,6 +42,16 @@ export const filesApi = {
     return { text: await response.text(), file: realPathOf(response, path) };
   },
 
+  /** What a hover card shows of a file; the server keeps it out of protected folders. */
+  async peek(path: string): Promise<{ state: 'text'; text: string } | { state: 'picture' | 'missing' | 'protected' | 'large' | 'unavailable' }> {
+    const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}&preview=1`);
+    if (response.status === 204) return { state: 'picture' };
+    if (response.ok) return { state: 'text', text: await response.text() };
+    // 400 is a path outside every project: not read either.
+    const state = response.status === 404 ? 'missing' : response.status === 403 || response.status === 400 ? 'protected' : response.status === 413 ? 'large' : 'unavailable';
+    return { state };
+  },
+
   /** The same through `/preview/`, which has no 100KB limit: the source of an HTML page. */
   async readPreview(path: string): Promise<{ text: string; file: string }> {
     const response = await apiFetch(`/preview${path}`);
