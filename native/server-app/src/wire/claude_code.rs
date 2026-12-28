@@ -47,6 +47,7 @@ use topics_server_chat::checks::{topics_hook_script as scripts, topics_hook_scri
 use topics_server_chat::external::claude_transcript_path::claude_project_dir_name;
 use topics_server_chat::external::transcript_fork::{find_fork_continuation, FindForkOptions};
 use topics_server_chat::ports::HookScriptHost;
+use topics_server_claude_code::bridge::daemon_argv::AI_BRIDGE_DAEMON_FLAG;
 use topics_server_claude_code::api::{Error, IngestResult, SessionState, SessionTracker};
 use topics_server_claude_code::bridge::client::{AiBridgeClient, ClientConfig};
 use topics_server_claude_code::bridge::daemon_argv::Launch;
@@ -71,7 +72,6 @@ use topics_server_system_around::security::small::{bearer_matches, is_loopback_h
 
 use topics_server_agents_around::agents::delegation_policy::delegation_policy;
 use topics_server_agents_around::machine::agent_env::agent_base_env;
-use topics_server_agents_around::machine::cli_bin::which;
 use topics_server_chat::checks::global_orchestrator_session::is_global_orchestrator_session;
 use topics_server_chat::checks::topics_agent_prompt::{resolve_claude_effort, resolve_mcp_output_tokens, topics_agent_system_prompt, PromptFor};
 use topics_server_chat::checks::topics_hooks;
@@ -89,7 +89,7 @@ use topics_server_claude_code::provider::events;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_fleet::processes::executable::probe_binary_path;
 use topics_server_mcp::gateway::gateway_server_spec;
-use topics_server_mcp::topics_mcp_bridge_launch;
+use topics_server_mcp::own_program_bridge_launch;
 use topics_server_metering::machine::session_token::issue_session_token_file;
 use topics_server_metering::money::pricing::model_price;
 use topics_server_native_agent::access::usage_window::{Usage, Window};
@@ -408,20 +408,39 @@ impl BridgeHost for ServerBridge {
 
 struct BrokerSocket(String);
 
-/// Where the daemon can be: our binary next to the server, or Bun's script
-/// under `node` in the checkout (`root`: `TOPICS_FRONT_ROOT`, else the folder
-/// the server was started in). An installed server has only the first.
+/// Where the daemon can be besides the server's own program: a binary next to
+/// the server, or Bun's script in the checkout (`root`: `TOPICS_FRONT_ROOT`,
+/// else the folder the server was started in).
 fn daemon_places(root: &Path) -> (Option<PathBuf>, PathBuf) {
     let name = if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" };
     (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("server").join("ai-bridge.mjs"))
 }
 
-/// Never the server binary itself: it does not take the daemon flag, and would
-/// start a second server.
-fn daemon_launch(root: &Path) -> Option<Launch> {
+/// The program that answers [`AI_BRIDGE_DAEMON_FLAG`]: set by a `main` that asked for the
+/// entry, so a test harness or another host of this library is never started.
+static OWN_PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// For `main`, before anything else: `Some(exit code)` when this process was
+/// started as the daemon and has run it to its end.
+pub(crate) fn daemon_entry(mut args: impl Iterator<Item = String>) -> Option<i32> {
+    if args.next().as_deref() == Some(AI_BRIDGE_DAEMON_FLAG) {
+        return Some(topics_server_claude_code::bridge::daemon::run(args.collect()));
+    }
+    if let Ok(own) = std::env::current_exe() {
+        let _ = OWN_PROGRAM.set(own);
+    }
+    None
+}
+
+/// Our binary next to the server, else the server's own program, else Bun's
+/// script under `node` (a host of this library that takes no flag).
+fn daemon_launch(root: &Path, own: Option<&Path>) -> Option<Launch> {
     let (sibling, script) = daemon_places(root);
     if let Some(sibling) = sibling.filter(|s| s.is_file()) {
         return Some(Launch { cmd: sibling.to_string_lossy().into_owned(), args: Vec::new() });
+    }
+    if let Some(own) = own {
+        return Some(Launch { cmd: own.to_string_lossy().into_owned(), args: vec![AI_BRIDGE_DAEMON_FLAG.to_owned()] });
     }
     script.is_file().then(|| Launch { cmd: "node".into(), args: vec![script.to_string_lossy().into_owned()] })
 }
@@ -437,7 +456,7 @@ struct Wired {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(HookBashRecords(Mutex::default())));
     app.services.put(Arc::new(ClaudeCodeEngine::default()));
-    match daemon_launch(&app.root) {
+    match daemon_launch(&app.root, OWN_PROGRAM.get().map(PathBuf::as_path)) {
         Some(launch) => {
             let host = ServerBridge { state_dir: dirs::state_dir(&app.root), socket: Default::default() };
             app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::for_server(&host, launch))));
@@ -1096,17 +1115,11 @@ impl McpHost for Around {
         issue_session_token_file(Path::new(home), session_key).map_err(|e| e.to_string())
     }
     fn bridge_launch(&self, flags: &[String]) -> (String, Vec<String>) {
-        let env = |name: &str| std::env::var(name).ok();
-        let root = &self.server.ctx.root;
-        if let Some(bun) = which("bun", &env) {
-            let (command, args) = topics_mcp_bridge_launch(flags, &root.join("server").join("lib"), &bun, |p| p.exists());
-            if args.first().map(String::as_str) == Some("run") {
-                return (command, args);
-            }
-        }
-        // The CLI reports a server that does not start: better than a second Topics server.
-        not_wired("the Topics MCP bridge without bun: server-rs/src/main.rs must answer --topics-mcp-bridge with topics_server_mcp::run_stdio");
-        ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
+        own_program_bridge_launch(flags, &self.server.ctx.root).unwrap_or_else(|_| {
+            // The CLI reports a server that does not start: better than a second Topics server.
+            not_wired("the Topics MCP bridge: the host of this library does not answer --topics-mcp-bridge");
+            ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
+        })
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let found = Inheritance.resolve();
@@ -1275,11 +1288,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_daemon_of_a_checkout_runs_under_node_and_a_bare_folder_has_none() {
+    fn the_server_is_its_own_daemon_and_a_host_without_the_flag_needs_the_script() {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let launch = daemon_launch(&checkout).expect("a checkout has the script");
+        let own = Path::new("/opt/topics/topics-server");
+        let launch = daemon_launch(&checkout, Some(own)).expect("the server's own program");
+        assert_eq!((launch.cmd.as_str(), launch.args), ("/opt/topics/topics-server", vec![AI_BRIDGE_DAEMON_FLAG.to_owned()]));
+        let launch = daemon_launch(&checkout, None).expect("a checkout has the script");
         assert_eq!(launch.cmd, "node");
         assert!(launch.args[0].ends_with("ai-bridge.mjs"));
-        assert!(daemon_launch(Path::new("/nonexistent")).is_none());
+        assert!(daemon_launch(Path::new("/nonexistent"), None).is_none());
     }
 }

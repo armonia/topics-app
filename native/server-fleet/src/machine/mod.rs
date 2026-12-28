@@ -27,7 +27,7 @@ pub mod store;
 
 /// `String.prototype.trim`: Unicode white space and the byte order mark.
 pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// A regex literal compiled once. The patterns are constants of this crate.

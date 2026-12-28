@@ -385,3 +385,17 @@ fn the_catalog_built_into_the_binary_reads() {
     let spawn = tools.iter().find(|t| t["name"] == "spawn_agent").unwrap();
     assert_eq!(spawn["inputSchema"]["properties"]["agent_type"]["description"], "d");
 }
+
+/// A tool that waits keeps its answer open with a space every ping, so nothing
+/// on the way cuts it for being silent. The clock is the test's own.
+#[tokio::test(start_paused = true)]
+async fn a_held_tool_call_writes_a_space_while_it_waits() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let response = topics_server_mcp::held::call_topics_tool(Arc::new(bridge(url)), "list_tasks".into(), serde_json::json!({}));
+    let started = tokio::time::Instant::now();
+    let mut body = response.into_body().into_data_stream();
+    let first = std::future::poll_fn(|cx| futures_core::Stream::poll_next(std::pin::Pin::new(&mut body), cx)).await.unwrap().unwrap();
+    assert_eq!(&first[..], b" ");
+    assert!(started.elapsed() >= Duration::from_secs(20), "{:?}", started.elapsed());
+}

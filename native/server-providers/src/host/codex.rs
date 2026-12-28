@@ -207,12 +207,7 @@ impl Server {
             flags.push(format!("--profile={profile}"));
         }
         flags.push(format!("--topics-home={}", home.to_string_lossy()));
-        // The bridge of a checkout is a script Bun runs; without either there is none.
-        let bun = topics_server_agents_around::machine::cli_bin::which("bun", &env).ok_or("no bun on PATH to run the bridge script")?;
-        let (command, args) = topics_server_mcp::topics_mcp_bridge_launch(&flags, &self.ctx.root.join("server").join("lib"), &bun, |p| p.exists());
-        if args.first().map(String::as_str) != Some("run") {
-            return Err("not wired: the server binary cannot be the MCP bridge".into());
-        }
+        let (command, args) = topics_server_mcp::own_program_bridge_launch(&flags, &self.ctx.root)?;
         Ok(McpBridge { command, args })
     }
 

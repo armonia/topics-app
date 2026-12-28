@@ -102,9 +102,7 @@ pub fn tail(s: &str, n: usize) -> String {
 }
 
 /// What `String.prototype.trim` removes.
-pub fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_core::js::is_space as is_space;
 
 pub fn trim(s: &str) -> &str {
     s.trim_matches(is_space)

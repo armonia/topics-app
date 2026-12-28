@@ -9,9 +9,7 @@ pub fn trim(s: &str) -> &str {
 }
 
 /// `\s` of a regular expression, and what `trim` drops.
-pub fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_core::js::is_space as is_space;
 
 /// JS truthiness of a JSON value.
 pub fn truthy(v: &Value) -> bool {

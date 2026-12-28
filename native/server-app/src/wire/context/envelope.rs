@@ -292,7 +292,7 @@ pub(super) async fn preview(app: Arc<App>, id: String, query: Option<String>) ->
 }
 
 fn js_trim(text: &str) -> String {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').to_string()
+    text.trim_matches(topics_server_core::js::is_space).to_string()
 }
 
 pub(super) async fn snapshots(app: Arc<App>, id: String) -> Response {

@@ -134,6 +134,20 @@ fn the_clock_runs_one_nudge_and_chains_the_periodic_sweep() {
     clock.stop();
 }
 
+/// The registered sweep is the one a cut row nudges, from anywhere in the server.
+#[test]
+fn a_nudge_from_anywhere_reaches_the_registered_sweep() {
+    use super::resume_sweep_clock::{nudge_resume_soon, register_resume_nudge};
+    let (sent, swept) = std::sync::mpsc::channel();
+    let period = std::time::Duration::from_secs(3600);
+    let clock = ResumeSweepClock::new(period, std::time::Duration::from_millis(5), move || { let _ = sent.send(()); });
+    register_resume_nudge(Some(clock.clone()));
+    nudge_resume_soon();
+    swept.recv_timeout(std::time::Duration::from_secs(5)).expect("nudged");
+    register_resume_nudge(None);
+    clock.stop();
+}
+
 #[test]
 fn a_key_approval_is_used_once() {
     let approvals = PersonKeyApprovals::default();

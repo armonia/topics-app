@@ -7,6 +7,7 @@
 //! transcript import is put there by `wire/chat_api/topics.rs`. The refusals
 //! here are for a server where an area was not installed.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -28,11 +29,48 @@ use topics_server_mcp::gateway::config as gateway_config;
 use topics_server_mcp::held;
 use topics_server_native_agent::mcp_host::{HostPorts, HostRoutes, MessageWriter, TopicsTable};
 use topics_server_mcp::inventory;
-use topics_server_mcp::{Bridge, BridgeArgs};
+use topics_server_mcp::{run_stdio, set_own_program, Bridge, BridgeArgs, TOPICS_MCP_BRIDGE_FLAG, TOPICS_ROOT_ARG};
 use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
 use topics_server_prompt::agents::{filter_by_name, parse_agent_tool_filter, resolve_agent_tool_filter, AgentFilters};
 
 use crate::App;
+
+/// The bridge process of one agent session (`runTopicsMcpServer`), until stdin closes.
+/// `Some(exit code)` when `args` asked for it; otherwise this program is noted as the
+/// one the sessions start.
+pub(crate) fn bridge_entry(mut args: impl Iterator<Item = String>) -> Option<i32> {
+    if args.next().as_deref() != Some(TOPICS_MCP_BRIDGE_FLAG) {
+        if let Ok(own) = std::env::current_exe() {
+            set_own_program(own);
+        }
+        return None;
+    }
+    let args: Vec<String> = args.collect();
+    // Said by the server that starts it; by hand, as the server itself finds its folder.
+    let root = args
+        .iter()
+        .find_map(|a| a.strip_prefix(TOPICS_ROOT_ARG))
+        .map(str::to_string)
+        .or_else(|| std::env::var("TOPICS_FRONT_ROOT").ok())
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let ports = Arc::new(HostPorts { root, home: dirs::home() });
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|e| e.to_string());
+    let served = runtime.and_then(|runtime| {
+        let served = runtime.block_on(run_stdio(&args, ports));
+        // As Bun, which exits when stdin closes: nothing still running is waited for.
+        runtime.shutdown_background();
+        served
+    });
+    Some(match served {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("[topics-mcp-server] fatal: {error}");
+            1
+        }
+    })
+}
 
 /// Who writes `messages` for the transcript import (`saveLocalMessages`): the
 /// owner of the message thread.

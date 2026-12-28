@@ -5,9 +5,7 @@ use serde_json::Value;
 /// What `\s` and `String.prototype.trim` call white space.
 pub const JS_WS: &str = r"[\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}]";
 
-pub fn is_js_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\x0B' | '\x0C' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 pub fn js_trim(text: &str) -> &str {
     text.trim_matches(is_js_space)

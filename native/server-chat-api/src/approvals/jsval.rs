@@ -27,7 +27,7 @@ pub fn string(v: &Value) -> String {
 
 /// `s.trim()`: the white space and line terminators of ECMAScript.
 pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    s.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `s.slice(0, units)`, counted in UTF-16 units. A split surrogate pair becomes U+FFFD.

@@ -969,3 +969,25 @@ fn mark_listed(db: &topics_server_core::rusqlite::Connection, others: &Snapshot,
         list_if_only_project_chat(db, others, topic)
     }
 }
+
+#[cfg(test)]
+mod purge_tests {
+    use crate::wire::switch_on_tests::{ask, built};
+    use serde_json::{json, Value};
+
+    /// Archiving a chat takes it out of what the windows remember as open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_archived_chat_leaves_the_saved_tabs() {
+        let (_at, app) = built("purge").await;
+        app.ctx
+            .db
+            .write(|db| db.execute(r#"INSERT INTO ui_state (key, value, updated_at) VALUES ('tabs', '{"openChatTopicIds":["t","other"],"activeChatTopicId":"t"}', 'x')"#, []).map(drop))
+            .await
+            .unwrap();
+        let (status, body) = ask(&app, "DELETE", "/api/topics/t", json!({ "archived": true }), false).await;
+        assert_eq!(status, 200, "{body}");
+        let kept: String = app.ctx.db.read_blocking(|db| db.query_row("SELECT value FROM ui_state WHERE key = 'tabs'", [], |r| r.get(0))).unwrap();
+        let kept: Value = serde_json::from_str(&kept).unwrap();
+        assert_eq!((&kept["openChatTopicIds"], kept.get("activeChatTopicId")), (&json!(["other"]), None), "{kept}");
+    }
+}

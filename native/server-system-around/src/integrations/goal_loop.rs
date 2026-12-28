@@ -107,7 +107,7 @@ fn clip_tail(text: &str, max: usize) -> String {
         Some(at) if (jsx::len16(&cut[..at]) as f64) < max as f64 * 0.5 => &cut[at + 1..],
         _ => &cut,
     };
-    format!("[...]\n{}", body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
+    format!("[...]\n{}", body.trim_start_matches(topics_server_core::js::is_space))
 }
 
 pub fn goal_judge_model(provider: &str) -> Option<&'static str> {

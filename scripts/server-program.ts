@@ -4,14 +4,20 @@
  * from, server-program-key.sh), says its own (`topics-server-rs --program`), and is kept in
  * `~/.topics/server-rs/<key>/`, past the seven days CI keeps an artifact.
  *
+ * `~/.topics/server-rs/versions.json` remembers the programs that passed the health check and
+ * the ones that failed it: a program that fails gives way to the one that worked before.
+ *
  *   ensure <repo> <rev>       the program of <rev>, downloaded from a «Rust server» run of the
  *                             same key with green jobs for this system, when it is not here yet. Never compiles.
  *   path <tree>               the program the supervisor may run on <tree>
+ *   pick <tree>               the program to launch now and the tree to launch it on (two
+ *                             lines): that of <tree>, or else the previous one that worked
+ *   roots                     the folders of the versions that worked (release.sh keeps them)
  *   prune <repo> <releases>   forgets the programs no release folder needs
  *
- * `ensure` and `path` print the program and exit 0, or print what is missing and exit 1.
+ * `ensure`, `path` and `pick` print the program and exit 0, or print what is missing and exit 1.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { topicsHome } from "../server/services/daemon-state";
@@ -68,6 +74,23 @@ function refuseOther(binary: string, key: string): void {
   if (said !== key) throw new Error(`the Rust program was built for key ${said?.slice(0, 10) ?? "unknown"}, the release needs ${key.slice(0, 10)}`);
 }
 
+function sync(path: string): void {
+  const fd = openSync(path, "r");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function writeAtomic(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const fresh = `${path}.${process.pid}.tmp`;
+  writeFileSync(fresh, JSON.stringify(value));
+  sync(fresh);
+  renameSync(fresh, path);
+}
+
 /** Keeps `binary` as the program of `key`, once it has said that key itself. */
 export function install(binary: string, key: string): string {
   if (!existsSync(binary)) throw new Error(`no binary at ${binary}`);
@@ -79,6 +102,8 @@ export function install(binary: string, key: string): string {
     copyFileSync(binary, fresh);
     chmodSync(fresh, 0o755);
     refuseOther(fresh, key);
+    // On the disk before it takes the name: a power cut must not leave an empty program.
+    sync(fresh);
     renameSync(fresh, target);
   } finally {
     rmSync(fresh, { force: true });
@@ -93,6 +118,117 @@ function programOf(tree: string): string {
   if (!existsSync(program)) throw new Error(`no Rust program for key ${key.slice(0, 10)}`);
   refuseOther(program, key);
   return program;
+}
+
+// ---- the versions that worked, to go back to ----
+
+/** A program and the tree it ran on; `migrations` are the ones that tree held then. */
+export interface Version { key: string; root: string; migrations: string[] }
+interface Failed { key: string; root: string; reason: string; at: string }
+interface Versions { good: Version[]; failed: Failed[] }
+
+const versionsPath = () => join(programsDir(), "versions.json");
+const runningPath = () => join(programsDir(), "running.json");
+const GOOD_KEPT = 3;
+
+function readJson<T>(path: string): T | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function versions(): Versions {
+  const read = readJson<Partial<Versions>>(versionsPath());
+  return { good: read?.good ?? [], failed: read?.failed ?? [] };
+}
+
+const same = (a: { key: string; root: string }, b: { key: string; root: string }) => a.key === b.key && a.root === b.root;
+
+/**
+ * A program that never worked anywhere is broken on every tree. One that did is only
+ * refused on the tree it failed on (a release with a broken bundle, say).
+ */
+const isBad = (all: Versions, version: { key: string; root: string }) =>
+  all.failed.some((f) => f.key === version.key && (f.root === version.root || !all.good.some((g) => g.key === f.key)));
+
+const migrationsOf = (root: string) => readdirSync(join(root, "server/db/migrations")).filter((name) => name.endsWith(".sql"));
+
+/**
+ * Still launchable: the program is here, and so is its tree, with no migration it did not
+ * hold then. The program refuses such a tree (server-rs `refuse_newer_checkout`); a
+ * database that is ahead of it does not stop it.
+ */
+function usable(version: Version): boolean {
+  try {
+    const program = programAt(version.key);
+    return existsSync(program) && migrationsOf(version.root).every((name) => version.migrations.includes(name)) && keyOf(program) === version.key;
+  } catch {
+    return false; // The tree is gone.
+  }
+}
+
+/** The newest version that worked, is not `bad` and can still be launched. */
+function previousOf(all: Versions, bad: { key: string; root: string }): Version | null {
+  return all.good.find((v) => !same(v, bad) && !isBad(all, v) && usable(v)) ?? null;
+}
+
+export const fallbackFor = (bad: Version): Version | null => previousOf(versions(), bad);
+
+/** What the supervisor launched last. */
+export const lastLaunched = (): Version | null => readJson<Version>(runningPath());
+
+export const isFailed = (version: Version): boolean => versions().failed.some((f) => same(f, version));
+
+/** It passed the health check. */
+export function markGood(version: Version): void {
+  const all = versions();
+  writeAtomic(versionsPath(), {
+    good: [version, ...all.good.filter((g) => !same(g, version))].slice(0, GOOD_KEPT),
+    failed: all.failed.filter((f) => !same(f, version)),
+  });
+}
+
+export function markFailed(version: Version, reason: string): void {
+  const all = versions();
+  if (all.failed.some((f) => same(f, version))) return;
+  const failed = { key: version.key, root: version.root, reason, at: new Date().toISOString() };
+  writeAtomic(versionsPath(), { ...all, failed: [failed, ...all.failed].slice(0, 20) });
+}
+
+/** A switch asked by hand tries every program again. */
+export function forgetFailures(): boolean {
+  const all = versions();
+  if (all.failed.length === 0) return false;
+  writeAtomic(versionsPath(), { ...all, failed: [] });
+  return true;
+}
+
+/**
+ * The program to launch on `tree`: its own, or the previous one that worked, on the tree it
+ * worked on. Throws when there is neither, which is when Bun is the last resort.
+ */
+export function pick(tree: string, note: (line: string) => void = () => {}): { program: string; root: string } {
+  const all = versions();
+  let why: string;
+  let wanted = { key: "", root: tree };
+  try {
+    wanted = { key: treeKey(tree), root: tree };
+    if (!isBad(all, wanted)) {
+      const program = programOf(tree);
+      writeAtomic(runningPath(), { ...wanted, migrations: migrationsOf(tree) });
+      return { program, root: tree };
+    }
+    why = `the Rust program of key ${wanted.key.slice(0, 10)} failed: ${all.failed.find((f) => f.key === wanted.key)!.reason}`;
+  } catch (error) {
+    why = (error as Error).message;
+  }
+  const previous = previousOf(all, wanted);
+  if (!previous) throw new Error(why);
+  writeAtomic(runningPath(), previous);
+  note(`previous Rust program ${previous.key.slice(0, 10)} on ${previous.root} (${why})`);
+  return { program: programAt(previous.key), root: previous.root };
 }
 
 interface Run { id: number; head_sha: string; status: string; conclusion: string | null }
@@ -186,6 +322,8 @@ export function ensure(repo: string, rev: string): string {
 function prune(repo: string, releases: string): void {
   if (!existsSync(programsDir())) return;
   const needed = new Set(readdirSync(releases).filter((name) => KEY.test(name)).map((sha) => treeKey(repo, sha)));
+  // The way back, also when its release folder is gone.
+  for (const version of [...versions().good, lastLaunched()]) if (version) needed.add(version.key);
   for (const key of readdirSync(programsDir())) {
     if (!KEY.test(key) || needed.has(key)) continue;
     rmSync(join(programsDir(), key), { recursive: true, force: true });
@@ -198,8 +336,14 @@ if (import.meta.main) {
   try {
     if (command === "ensure" && tree && extra) console.log(ensure(tree, extra));
     else if (command === "path" && tree) console.log(programOf(tree));
-    else if (command === "prune" && tree && extra) prune(tree, extra);
-    else throw new Error("usage: server-program.ts ensure <repo> <rev> | path <tree> | prune <repo> <releases>");
+    else if (command === "pick" && tree) {
+      // Two lines on stdout for the supervisor; what it should log goes to stderr.
+      const picked = pick(tree, (line) => console.error(`[server-program] ${line}`));
+      console.log(`${picked.program}\n${picked.root}`);
+    } else if (command === "roots") {
+      for (const version of versions().good) console.log(version.root);
+    } else if (command === "prune" && tree && extra) prune(tree, extra);
+    else throw new Error("usage: server-program.ts ensure <repo> <rev> | path <tree> | pick <tree> | roots | prune <repo> <releases>");
   } catch (error) {
     // On stdout: the caller writes it in its own log.
     console.log(error instanceof Error ? error.message : String(error));

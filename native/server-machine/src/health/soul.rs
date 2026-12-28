@@ -6,9 +6,7 @@ use std::collections::HashMap;
 use crate::js;
 
 /// The white space of a JavaScript `\s`.
-fn space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_core::js::is_space as space;
 
 /// `^##\s+`: the rest of a section heading.
 fn heading(line: &str) -> Option<&str> {

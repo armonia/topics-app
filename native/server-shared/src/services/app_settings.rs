@@ -315,9 +315,7 @@ pub fn update_app_settings(db: &Connection, patch: &Map<String, Value>) -> Resul
 }
 
 /// The white space `String.prototype.trim` strips (no U+0085, with the BOM).
-pub(crate) fn js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub(crate) use topics_server_core::js::is_space as js_space;
 
 pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(js_space)

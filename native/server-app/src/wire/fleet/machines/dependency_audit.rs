@@ -290,3 +290,44 @@ pub(super) fn start(app: &Arc<App>) {
     }
     arm(app, Arc::new(Github), Duration::from_millis(boot_timer_delay(FIRST_TICK.as_millis() as f64, &env) as u64));
 }
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+
+    struct Red;
+    impl Runs for Red {
+        fn latest<'a>(&'a self, _: &'a AuditSource) -> Read<'a> {
+            Box::pin(async { Some(AuditRun { id: 7, conclusion: "failure".into(), url: "u".into() }) })
+        }
+    }
+
+    /// The two armed timers: each reads its own workflow and tells the board once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_red_run_of_either_workflow_opens_its_card() {
+        let (_at, app) = crate::wire::switch_on_tests::built("audit").await;
+        let path: String = app.ctx.db.read_blocking(|db| db.query_row("SELECT path FROM projects WHERE id = 'p'", [], |r| r.get(0))).unwrap();
+        let workflows = Path::new(&path).join(".github/workflows");
+        std::fs::create_dir_all(&workflows).unwrap();
+        std::fs::write(workflows.join("channels.yml"), "").unwrap();
+        std::fs::write(workflows.join("dependency-audit.yml"), "").unwrap();
+        for args in [&["init", "-q"][..], &["remote", "add", "origin", "git@github.com:o/n.git"]] {
+            assert!(std::process::Command::new("git").arg("-C").arg(&path).args(args).status().unwrap().success());
+        }
+        app.ctx.db.write(|db| db.execute("INSERT INTO app_settings (id, security_alerts_project_id) VALUES (1, 'p') ON CONFLICT(id) DO UPDATE SET security_alerts_project_id = 'p'", []).map(drop)).await.unwrap();
+        arm(&app, Arc::new(Red), Duration::ZERO);
+        let opened = || {
+            app.ctx
+                .db
+                .read_blocking(|db| db.prepare("SELECT claude_task_id FROM tasks ORDER BY 1")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>())
+                .unwrap()
+        };
+        for _ in 0..200 {
+            if opened().len() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(opened(), [format!("{ALERT_KEY_PREFIX}channels-ci@7"), format!("{ALERT_KEY_PREFIX}dependency-audit@7")]);
+    }
+}

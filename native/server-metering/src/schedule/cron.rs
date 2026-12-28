@@ -46,7 +46,7 @@ fn digits(text: &str) -> Option<u64> {
 }
 
 fn fields_of(expression: &str) -> Vec<&str> {
-    js_trim(expression).split(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}').filter(|p| !p.is_empty()).collect()
+    js_trim(expression).split(topics_server_core::js::is_space).filter(|p| !p.is_empty()).collect()
 }
 
 fn parse_cron(expression: &str) -> Result<Vec<BTreeSet<u32>>, ScheduleError> {

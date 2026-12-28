@@ -55,9 +55,7 @@ pub fn js_number(text: &str) -> f64 {
 }
 
 /// The white space `String.prototype.trim` removes.
-pub fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 pub fn js_trim(text: &str) -> &str {
     text.trim_matches(is_js_space)

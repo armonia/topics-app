@@ -19,14 +19,17 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{dirs, js};
 use topics_server_providers::api::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_providers::registry::registry::Registry;
-use topics_server_system_around::integrations::backlog_triage::cheap_model;
+use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_shared::server::boot_timer_delay::boot_timer_delay;
+use topics_server_system_around::integrations::backlog_triage::{cheap_model, run_backlog_triage, CHECK_EVERY_MS};
 use topics_server_system_around::integrations::jsx;
 use topics_server_system_around::integrations::ports::{PrReviewDeps, Triage};
 use topics_server_system_around::integrations::revisione_pr::{self as pr, commands, CardRequest, OpenPr, PrReviewConfig};
 use topics_server_system_around::processes::probes::capture_with_deadline;
 use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput, UpdateArgs};
 
-use super::quiet_skip;
+use super::follow::own_connection;
+use super::{e2e, quiet_skip};
 use super::timers::every;
 use crate::wire::tasks::{date_ms, Board};
 use crate::App;
@@ -244,6 +247,90 @@ fn pr_review(app: &Arc<App>) {
     });
 }
 
+/// `startBacklogTriage`: look every ten minutes whether one of the two slots of
+/// the day is due for a board that switched the sorting on. Only the server that
+/// may resume asks the model.
+fn backlog_slots(app: &Arc<App>, first: Duration, svc: impl Triage + Send + 'static) {
+    let weak = Arc::downgrade(app);
+    every(first, Duration::from_millis(CHECK_EVERY_MS), move || {
+        let Some(app) = weak.upgrade() else { return };
+        let allowed = app.services.find::<PrimaryRole>().is_none_or(|role| !role.lease_attached() || (!role.is_boot_hold_active() && role.is_primary()));
+        if !allowed {
+            return;
+        }
+        if let Err(error) = own_connection(&app).and_then(|db| run_backlog_triage(&db, &svc).map(drop)) {
+            eprintln!("[backlog-triage] round failed: {error}");
+        }
+    });
+}
+
 pub(super) fn start(app: &Arc<App>) {
     pr_review(app);
+    // The e2e server asks no model by itself.
+    if !e2e() && !quiet_skip("backlog triage (model call)") {
+        let first = boot_timer_delay(90_000.0, &topics_server_shared::api::process_env());
+        backlog_slots(app, Duration::from_millis(first as u64), Cards { app: app.clone(), runtime: tokio::runtime::Handle::current() });
+    }
+}
+
+#[cfg(test)]
+mod backlog_tests {
+    use super::*;
+    use serde_json::Value;
+
+    /// The real ports at eight in the morning, with a model that always says «todo».
+    struct Morning(Cards);
+
+    impl Triage for Morning {
+        fn now_ms(&self) -> i64 {
+            self.0.now_ms()
+        }
+        fn date_ms(&self, date: &str) -> Option<i64> {
+            self.0.date_ms(date)
+        }
+        fn local_day_and_hour(&self, _: i64) -> (String, i64) {
+            ("2026-01-01".into(), 8)
+        }
+        fn ask(&self, _: &str, _: &str) -> Result<String, String> {
+            Ok(r#"[{"id":"a","action":"todo","reason":"ready"}]"#.into())
+        }
+        fn commit_on_main(&self, board: &str, sha: &str) -> Result<bool, String> {
+            self.0.commit_on_main(board, sha)
+        }
+        fn has_second_model(&self) -> bool {
+            false
+        }
+        fn update(&self, change: &Value) -> Result<(), String> {
+            self.0.update(change)
+        }
+        fn add_comment(&self, comment: &Value) -> Result<(), String> {
+            self.0.add_comment(comment)
+        }
+        fn archive(&self, task_id: &str) -> Result<(), String> {
+            self.0.archive(task_id)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_armed_slot_round_sorts_the_backlog_of_a_board_that_asked_once() {
+        let (_at, app) = crate::wire::switch_on_tests::built("backlog").await;
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute("INSERT INTO board_settings (project_id, backlog_triage) VALUES ('p', 1)", [])?;
+                db.execute("INSERT INTO tasks (id, text, project_id, status, created_at, updated_at) VALUES ('a', 't', 'p', 'backlog', '2025-12-31T00:00:00.000Z', '2025-12-31T00:00:00.000Z')", []).map(drop)
+            })
+            .await
+            .unwrap();
+        backlog_slots(&app, Duration::ZERO, Morning(Cards { app: app.clone(), runtime: tokio::runtime::Handle::current() }));
+        let read = |sql: &'static str| app.ctx.db.read_blocking(|db| db.query_row(sql, [], |r| r.get::<_, Option<String>>(0))).unwrap_or_default();
+        for _ in 0..200 {
+            if read("SELECT summary FROM backlog_triage_runs").is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(read("SELECT slot FROM backlog_triage_runs").as_deref(), Some("2026-01-01@07"));
+        assert_eq!(read("SELECT status FROM tasks WHERE id = 'a'").as_deref(), Some("todo"));
+    }
 }

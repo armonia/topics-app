@@ -87,9 +87,7 @@ pub(crate) fn js_string(value: &Value) -> String {
     }
 }
 
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub(crate) fn js_trim(text: &str) -> &str {

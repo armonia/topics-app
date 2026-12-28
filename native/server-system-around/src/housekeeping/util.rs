@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 
 /// `Number(text)` for a string: trimmed, empty is 0, `0x`/`0o`/`0b`, `Infinity`.
 pub fn js_number(text: &str) -> f64 {
-    let t = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let t = text.trim_matches(topics_server_core::js::is_space);
     if t.is_empty() {
         return 0.0;
     }

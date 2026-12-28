@@ -397,6 +397,25 @@ mod tests {
     }
 
     #[test]
+    fn a_running_card_is_told_live_every_tick_until_its_turn_ends() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            tokio::time::pause();
+            fake.add_card("c1", "p", json!({ "status": "in_progress" }));
+            let live = |fake: &Fake| fake.state().broadcasts.iter().filter(|f| f["type"] == "task:usage-live").count();
+            engine.start_live_turn(&json!({ "id": "c1", "projectId": "p" }), "topic:one", 0, None, None, false);
+            assert_eq!(live(&fake), 1, "painted at once");
+            for tick in 1..=2 {
+                tokio::time::sleep(std::time::Duration::from_millis(4001)).await;
+                assert_eq!(live(&fake), 1 + tick, "one frame every four seconds");
+            }
+            engine.end_live_turn("c1");
+            let ended = live(&fake);
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            assert_eq!(live(&fake), ended, "no card running, no tick");
+        });
+    }
+
+    #[test]
     fn the_clock_goes_on_only_when_the_last_hold_is_gone() {
         with_engine(Fake::new(), |engine, fake| async move {
             fake.add_card("c1", "p", json!({ "status": "in_progress" }));

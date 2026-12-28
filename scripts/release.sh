@@ -335,9 +335,13 @@ cmd_prune() {
   local keep=${1:-${RELEASE_KEEP:-2}} cur prev n=0 s
   cur=$(link_target current); prev=$(link_target previous)
   # Newest ready first; unfinished folders older than an hour are leftovers of a killed build.
+  # The releases the Rust server can go back to (server-program.ts) stay too.
+  local back=""
+  rust_on && back=$(server_program roots 2>>"$LOG" | sed 's|.*/||')
   for s in $(ls -1t "$RELEASES" 2>/dev/null); do
     [ -d "$RELEASES/$s" ] && [ ! -L "$RELEASES/$s" ] || continue
     [ "$s" = "$cur" ] || [ "$s" = "$prev" ] && continue
+    /usr/bin/grep -qx "$s" <<<"$back" && continue
     in_use "$s" && { say "tengo ${s:0:10}: un processo vivo gira da li'"; continue; }
     if ready "$s"; then
       n=$((n + 1)); [ "$n" -le "$keep" ] && continue

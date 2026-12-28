@@ -24,9 +24,7 @@ pub(crate) fn head(s: &str, units: usize) -> String {
     out
 }
 
-fn is_space(c: char) -> bool {
-    c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as is_space;
 
 pub(crate) fn trim(s: &str) -> &str {
     s.trim_matches(is_space)

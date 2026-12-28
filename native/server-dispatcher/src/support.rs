@@ -13,9 +13,7 @@ use crate::api::MIRROR_KEY_PREFIX;
 use crate::ports_helpers::SupportHost;
 
 /// A character of the JavaScript `\s` class (and of `String.prototype.trim`).
-pub fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub fn js_trim(s: &str) -> &str {

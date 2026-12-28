@@ -63,9 +63,7 @@ pub fn stringify_pretty(value: &Value) -> String {
     out
 }
 
-fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_core::js::is_space as is_space;
 
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)

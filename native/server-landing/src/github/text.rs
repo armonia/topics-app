@@ -8,9 +8,7 @@ pub fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern of this crate")
 }
 
-fn is_space(c: char) -> bool {
-    c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as is_space;
 
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)

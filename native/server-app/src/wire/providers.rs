@@ -579,7 +579,7 @@ struct ApiConfig {
 /// `parseApiConfig`.
 fn parse_api_config(body: &Value) -> Result<ApiConfig, &'static str> {
     let body = body.as_object().ok_or("Invalid provider configuration.")?;
-    let spaced = |s: &str| s.chars().any(|c| c.is_whitespace() || c == '\u{feff}');
+    let spaced = |s: &str| s.chars().any(topics_server_core::js::is_space);
     let key = body.get("apiKey").and_then(Value::as_str).filter(|k| {
         !trim(k).is_empty() && k.encode_utf16().count() <= 8192 && !spaced(trim(k))
     });

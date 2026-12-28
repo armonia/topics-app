@@ -1,8 +1,6 @@
 //! Strings as JavaScript cuts them: trimming and slicing by UTF-16 units.
 
-fn js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_core::js::is_space as js_space;
 
 pub fn trim(s: &str) -> &str {
     s.trim_matches(js_space)

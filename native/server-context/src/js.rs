@@ -44,7 +44,7 @@ pub fn cmp(a: &str, b: &str) -> Ordering {
 
 /// `String.prototype.trim`, which also strips the byte order mark.
 pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `new Date().toISOString()`.

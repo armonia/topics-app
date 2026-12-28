@@ -1,0 +1,110 @@
+{
+ "startup: armStaleStreamTimer": {
+  "rust": "native/server-app/src/wire/chat/stale.rs#std::thread::spawn(move ||",
+  "proof": "native/server-chat/parity/resume.test.ts#stale.sweepStaleStreams({"
+ },
+ "startup: bootStaleStreams": {
+  "rust": "native/server-app/src/wire/chat.rs#stale::start(app.clone()",
+  "proof": "native/server-chat/parity/resume.test.ts#stale.sweepStaleStreams({"
+ },
+ "startup: bootExternalProxy": {
+  "rust": "native/server-app/src/wire/system_around.rs#start_external_proxy(app);",
+  "proof": "server-rs/tests/solo_external_proxy.rs#fn the_server_opens_the_proxy_and_takes_its_state_away_when_it_goes"
+ },
+ "startup: bootPostListen": {
+  "rust": "server-rs/src/boot.rs#solo_app.start();",
+  "proof": "native/server-app/src/wire/machine/self_check/tests.rs#fn the_start_of_the_server_arms_the_round"
+ },
+ "startup: initUsageStore": {
+  "rust": "native/server-app/src/wire/metering/money/services.rs#UsageStore::new(&dirs::state_dir",
+  "proof": "native/server-metering/parity_money.test.ts#initUsageStore(bunBase);"
+ },
+ "startup: loadCardPeaksFile": {
+  "rust": "native/server-app/src/wire/capacity/peaks.rs#CardPeaks::new(",
+  "proof": "server-rs/tests/delivery_to_main.rs#fn the_measured_weight_of_the_cards_outlives_a_restart"
+ },
+ "startup: loadProcessRegistry": {
+  "rust": "native/server-app/src/wire/fleet/processes.rs#attach.commands.settle_loaded_runs();",
+  "proof": "native/server-fleet/tests/commands_registry.rs#fn a_restart_loads_the_registry_the_previous_server_wrote"
+ },
+ "startup: purgeTopicFromUiState": {
+  "rust": "native/server-app/src/wire/chat_api/topics/ports.rs#ui_state::purge_topic_from_ui_state",
+  "proof": "native/server-app/src/wire/chat_api/topics/ports.rs#async fn an_archived_chat_leaves_the_saved_tabs"
+ },
+ "startup: registerFleetProjectSource": {
+  "rust": "native/server-app/src/wire/metering/money/machine.rs#fleet.register_project_source",
+  "proof": "native/server-metering/parity_machine.test.ts#samples, instant CPU, ended children, machine floor and load"
+ },
+ "startup: registerResumeNudge": {
+  "rust": "native/server-app/src/wire/chat/resume.rs#register_resume_nudge(Some(clock.clone()));",
+  "proof": "native/server-chat/src/resume/tests.rs#fn a_nudge_from_anywhere_reaches_the_registered_sweep"
+ },
+ "startup: restoreSweptTranscript": {
+  "rust": "native/server-app/src/wire/claude_code.rs#restore_swept_transcript(&self.ctx.home",
+  "proof": "native/server-chat/parity/external.test.ts#the keeper links, drops and puts back"
+ },
+ "startup: scheduleHoldRecheck": {
+  "rust": "native/server-app/src/wire/providers/holds.rs#self::recheck(&app).await;",
+  "proof": "native/server-app/src/wire/providers/holds.rs#fn the_recheck_lifts_a_plan_hold_the_engine_can_serve"
+ },
+ "startup: startBootHold": {
+  "rust": "native/server-app/src/wire/fleet/machines/services.rs#m.hold.start(HoldDeps {",
+  "proof": "native/server-fleet/tests/primary_lease.rs#fn a_boot_with_paired_nodes_holds_its_writes_until_they_answer"
+ },
+ "startup: startChatLeftoverSweep": {
+  "rust": "native/server-app/src/wire/system_around/jobs/boot.rs#super::leftovers::start(app);",
+  "proof": "native/server-system-around/src/processes/leftover_previews.rs#fn a_listener_left_by_a_still_chat_is_closed_after_twelve_unused_hours"
+ },
+ "startup: sweepLeftoverPreviews": {
+  "rust": "native/server-app/src/wire/system_around/jobs/leftovers.rs#let (next, _) = sweep(",
+  "proof": "native/server-system-around/src/processes/leftover_previews.rs#fn a_listener_left_by_a_still_chat_is_closed_after_twelve_unused_hours"
+ },
+ "startup: startExternalLimitResume": {
+  "rust": "native/server-app/src/wire/metering/money/machine.rs#start_external_limit_resume(dirs::app_data_dir()",
+  "proof": "native/server-metering/parity_machine.test.ts#found, resumed once, also across a restart"
+ },
+ "startup: startMediaCleanup": {
+  "rust": "native/server-app/src/wire/system_around/jobs/timers.rs#media_cleanup_job(app);",
+  "proof": "native/server-system-around/parity_housekeeping.test.ts#a round moves only what it must, records it, and a broken database stops it"
+ },
+ "startup: startMemoryWatch": {
+  "rust": "native/server-app/src/wire/prompt.rs#memory_watch::start(app);",
+  "proof": "native/server-prompt/parity/memory_gate.test.ts#footprint watch: groups, log line and the single card"
+ },
+ "startup: startProcessDetection": {
+  "rust": "native/server-app/src/wire/fleet/processes/loops.rs#detect(app.clone(), fleet.clone());",
+  "proof": "native/server-fleet/tests/commands_registry.rs#fn a_server_started_in_a_terminal_is_listed_while_it_listens"
+ },
+ "startup: startReconciler": {
+  "rust": "native/server-app/src/wire/tasks/reconciler.rs#pass.run();",
+  "proof": "native/server-app/src/wire/landing/tests/reconciler.rs#fn a_card_whose_delivery_is_on_main_closes_with_the_proof_on_its_thread"
+ },
+ "startup: startTempHygiene": {
+  "rust": "native/server-app/src/wire/system_around/jobs/timers.rs#temp_hygiene_job(app);",
+  "proof": "native/server-system-around/parity_housekeeping.test.ts#rules, listing and removal of old, prefixed, closed folders"
+ },
+ "startup: sweepFinishedBranchesAcross": {
+  "rust": "native/server-app/src/wire/landing/sweeps.rs#trees::sweep_finished_branches_across",
+  "proof": "native/server-worktrees/tests/branches.rs#fn the_pass_over_the_repositories_reaches_each_of_them"
+ },
+ "startup: sweepFleetNice": {
+  "rust": "native/server-app/src/wire/fleet/processes/loops.rs#machine::sweep_fleet_nice(",
+  "proof": "native/server-fleet/tests/processes_wake.rs#async fn the_nice_sweep_demotes_an_agent_tree_that_runs_at_normal_priority"
+ },
+ "startup: sweepOffload": {
+  "rust": "native/server-app/src/wire/fleet/machines/timers.rs#sweep_offload(&machines).await;",
+  "proof": "native/server-fleet/tests/nodes_rules.rs#let swept = sweep_offload_orphans(Some(\"/o\")"
+ },
+ "startup: sweepStaleChecksLights": {
+  "rust": "native/server-app/src/wire/review.rs#checks_api::sweep_stale_checks_lights",
+  "proof": "native/server-app/src/wire/review.rs#fn a_light_nobody_runs_is_switched_off_again_and_not_on_a_quiet_copy"
+ },
+ "startup: sweepStaleChecksLightsOf": {
+  "rust": "native/server-review/src/checks/lights.rs#pub fn sweep_stale_checks_lights",
+  "proof": "native/server-app/src/wire/review.rs#fn a_light_nobody_runs_is_switched_off_again_and_not_on_a_quiet_copy"
+ },
+ "startup: sweepUnpushedLands": {
+  "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::UnpushedLands =>",
+  "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn an_unpushed_land_goes_to_origin_and_closes_its_card"
+ }
+}

@@ -372,6 +372,25 @@ mod tests {
         Database::open(&OpenOptions { data_dir: dir, ..Default::default() }, &SystemEnv).unwrap()
     }
 
+    /// The armed timer itself, on a clock of the test.
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_planner_statistics_are_taken_a_minute_after_the_start_and_not_before() {
+        let (_at, app) = crate::wire::switch_on_tests::built("analyze").await;
+        app.ctx.db.write(|db| db.execute("INSERT INTO tasks (id, text, project_id, created_at, updated_at) VALUES ('a', 't', 'p', 'x', 'x')", []).map(drop)).await.unwrap();
+        let analyzed = || {
+            app.ctx
+                .db
+                .read_blocking(|db| db.query_row("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'tasks'", [], |r| r.get::<_, i64>(0)))
+                .unwrap_or(0)
+        };
+        tokio::time::pause();
+        start(&app);
+        tokio::time::sleep(std::time::Duration::from_secs(59)).await;
+        assert_eq!(analyzed(), 0);
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        assert!(analyzed() > 0);
+    }
+
     #[test]
     fn a_migrated_database_passes_the_check_and_the_repairs_run_on_it_empty() {
         let database = opened("repairs");

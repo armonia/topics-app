@@ -2,9 +2,7 @@
 //! and the small JavaScript text rules the routes of this crate share.
 
 /// Is `c` white space or a line terminator for JavaScript (`\s`, `trim`)?
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub(crate) fn js_trim(text: &str) -> &str {

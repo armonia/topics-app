@@ -11,8 +11,8 @@ use topics_server_core::rusqlite::Connection;
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
-use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
+use crate::schedule::ports::{Board, CronCli, CronCliError, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
 
@@ -553,4 +553,35 @@ fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
     assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
     assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
     drop(path);
+}
+
+/// `POST /api/cron/jobs/:id/run`: a start the scheduler does not confirm is a
+/// 409 with its reason, a confirmed one tells the windows.
+#[test]
+fn a_cron_job_runs_only_when_the_scheduler_confirms_it() {
+    struct Cli(Mutex<Vec<String>>);
+    impl CronCli for Cli {
+        fn call(&self, args: &[&str]) -> Result<String, CronCliError> {
+            self.0.lock().unwrap().push(args.join(" "));
+            Ok(match args {
+                ["run", "--id", "y", ..] => r#"{"ok":false,"reason":"disabled"}"#.into(),
+                ["run", ..] => r#"{"ok":true}"#.into(),
+                _ => r#"{"jobs":[]}"#.into(),
+            })
+        }
+    }
+    let (_path, db) = database("cron-run");
+    let cli = Cli(Mutex::default());
+    let frames = Mutex::new(Vec::new());
+    let publish = |frame: Value| frames.lock().unwrap().push(frame);
+    let router = CronRouter { cli: &cli, publish: &publish };
+    let run = |id: &str| {
+        let path = format!("/api/cron/jobs/{id}/run");
+        router.handle(&db, &RouteRequest { method: "POST", path: &path, query: &[], body: b"" }).unwrap().unwrap()
+    };
+    assert_eq!(run("y"), (409, json!({ "error": "Not run: disabled" })));
+    assert!(frames.lock().unwrap().is_empty());
+    assert_eq!(run("x"), (200, json!({ "ok": true })));
+    assert_eq!(cli.0.lock().unwrap()[1], "run --id x --json");
+    assert_eq!(frames.lock().unwrap()[0]["type"], "cron:updated");
 }

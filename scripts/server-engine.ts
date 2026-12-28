@@ -7,9 +7,12 @@
  *   bun run server:bun [--now]    back to Bun, after the turns in flight
  *   bun run server:engine         what is selected and what is running
  *
+ * A Rust server that fails gives way to the PREVIOUS Rust program that passed the
+ * check (server-program.ts). Bun is only the last resort, when there is none.
+ *
  * The health check does not live in the command: start-prod.sh runs
  * `check --pid N` beside EVERY Rust server it starts, so a server that does not
- * come up, or stops answering in its first minute, goes back to Bun even with
+ * come up, or stops answering in its first minute, is replaced even with
  * the terminal closed or after a reboot. The same process then stays as the
  * sentinel (server-sentinel.ts) until the server ends, and start-prod.sh tells
  * `exited --code N` how each one ended.
@@ -29,7 +32,7 @@ import { fetchLocal } from "../cli/topics";
 import { topicsHome } from "../server/services/daemon-state";
 import { LIVE_DB_NAME, resolveDataDir, resolveStateDir } from "../server/lib/data-dir";
 import { integrity } from "./rust-port/db-check";
-import { BINARY_NAME, ensure, install, treeKey } from "./server-program";
+import { BINARY_NAME, ensure, fallbackFor, forgetFailures, install, isFailed, markFailed, markGood, lastLaunched, treeKey, type Version } from "./server-program";
 import { forgetSignals, limits, notPortedRoutes, readPs, sentinel, unaskedExit, type Signal } from "./server-sentinel";
 
 const ROOT = join(import.meta.dir, "..");
@@ -178,11 +181,18 @@ function writeVerdict(verdict: Verdict): void {
   renameSync(`${verdictPath()}.tmp`, verdictPath());
 }
 
-/** Selects Bun again and says why. */
-function revert(pid: number, reason: string): void {
-  selectEngine("bun");
+/**
+ * `failed` gives way to the previous Rust program; with none (or no program to blame) Bun
+ * is selected. The supervisor's next launch picks what runs.
+ */
+function revert(failed: Version | null, pid: number, reason: string): void {
+  if (failed) markFailed(failed, reason);
+  const back = failed && fallbackFor(failed);
+  // Selecting Rust again also starts its counts over: they were the failed program's.
+  selectEngine(back ? "rust" : "bun");
   writeVerdict({ pid, ok: false, reason, at: new Date().toISOString() });
-  console.log(`[server-engine] the Rust server failed (${reason}): back to Bun`);
+  const to = back ? `the previous Rust program (${back.key.slice(0, 10)})` : "Bun";
+  console.log(`[server-engine] the Rust server failed (${reason}): back to ${to}`);
 }
 
 /**
@@ -205,12 +215,13 @@ async function drain(pid: number, state: DaemonState, waitMs: number): Promise<"
 }
 
 /** The sentinel's way back: the switch first, then the server goes. */
-async function fallBack(pid: number, signal: Signal): Promise<void> {
+async function fallBack(pid: number, signal: Signal, program: Version | null): Promise<void> {
   const copy = signal.reason.startsWith("integrity_check") ? ` (the database copy taken before Rust is ${backupPath()}, restore it by hand)` : "";
-  revert(pid, signal.reason + copy);
+  const grace = program && fallbackFor(program) ? 5 : 30;
+  revert(program, pid, signal.reason + copy);
   const state = readState();
   if (signal.drain && state?.pid === pid) await drain(pid, state, seconds("TOPICS_SENTINEL_DRAIN_S", 1800));
-  await stop(pid, seconds("TOPICS_SENTINEL_STOP_S", 30));
+  await stop(pid, seconds("TOPICS_SENTINEL_STOP_S", grace));
 }
 
 const databasePath = () => join(resolveDataDir(resolveStateDir(ROOT)), LIVE_DB_NAME);
@@ -244,7 +255,7 @@ async function integrityInChild(): Promise<string[]> {
  * Runs until the server ends, Bun is selected, or a threshold brings Bun back.
  * Only for a server the boot check found healthy: it has had its boot window.
  */
-async function watchHealthy(pid: number): Promise<void> {
+async function watchHealthy(pid: number, program: Version | null): Promise<void> {
   const l = limits();
   const since = () => statSync(enginePath(), { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
   const signal = await sentinel(
@@ -271,10 +282,15 @@ async function watchHealthy(pid: number): Promise<void> {
     l,
     true,
   );
-  if (signal) await fallBack(pid, signal);
+  if (signal) await fallBack(pid, signal, program);
 }
 
 async function check(pid: number): Promise<void> {
+  // Read now: after a failure the supervisor launches, and records, another one.
+  const program = lastLaunched();
+  // With a program to go back to, a broken one must be gone within a minute of its launch:
+  // this window, the stop and the next boot. Without one, a slow boot is waited for.
+  const quick = program !== null && fallbackFor(program) !== null;
   const verdict = await judge(
     pid,
     {
@@ -287,7 +303,7 @@ async function check(pid: number): Promise<void> {
       now: Date.now,
     },
     {
-      bootMs: seconds("TOPICS_ENGINE_BOOT_S", 120),
+      bootMs: seconds("TOPICS_ENGINE_BOOT_S", quick ? 35 : 120),
       stableMs: seconds("TOPICS_ENGINE_STABLE_S", 60),
       everyMs: seconds("TOPICS_ENGINE_EVERY_S", 2),
       strikes: 3,
@@ -295,11 +311,12 @@ async function check(pid: number): Promise<void> {
   );
   if (!verdict) return;
   if (verdict.ok) {
+    if (program) markGood(program);
     writeVerdict({ pid, ...verdict, at: new Date().toISOString() });
-    return watchHealthy(pid);
+    return watchHealthy(pid, program);
   }
-  revert(pid, verdict.reason);
-  await stop(pid);
+  revert(program, pid, verdict.reason);
+  await stop(pid, quick ? 5_000 : 30_000);
 }
 
 const backupPath = () => join(topicsHome(), "backups", "before-rust.db");
@@ -349,7 +366,9 @@ async function switchToRust(now: boolean): Promise<void> {
   const old = readState();
   const problem = old ? await healthProblem(old) : "no daemon-state.json";
   if (!old || problem) throw new Error(`the running server is not healthy (${problem}): fix that before switching`);
-  if (selectedEngine() === "rust" && isRust(old.pid)) return console.log(`already on Rust (pid ${old.pid})`);
+  const onRust = selectedEngine() === "rust" && isRust(old.pid);
+  // A switch asked by hand tries a program that failed before once more.
+  if (!forgetFailures() && onRust) return console.log(`already on Rust (pid ${old.pid})`);
   installProgram();
   rmSync(verdictPath(), { force: true });
   // The copy of the last switch is kept aside: this one takes its own.
@@ -359,7 +378,7 @@ async function switchToRust(now: boolean): Promise<void> {
   // `zeroTurns`: Rust is not proven to take over a turn Bun would leave running.
   const asked = await call(old, now ? "/__daemon/shutdown" : "/__daemon/restart-when-idle?zeroTurns=1", "POST");
   if (asked.status !== 202) {
-    selectEngine("bun");
+    if (!onRust) selectEngine("bun");
     throw new Error(`the running server refused the restart (${asked.status}): nothing was switched`);
   }
   console.log(now ? "restarting..." : "waiting for the turns in flight to finish, then restarting...");
@@ -367,7 +386,10 @@ async function switchToRust(now: boolean): Promise<void> {
   while (Date.now() < end) {
     const verdict = readJson<Verdict>(verdictPath());
     if (verdict?.ok) return console.log(`on Rust (pid ${verdict.pid}). Back with: bun run server:bun`);
-    if (verdict) throw new Error(`the health check failed, Bun is selected again: ${verdict.reason}`);
+    if (verdict) {
+      const back = selectedEngine() === "rust" ? "the previous Rust program takes over" : "Bun is selected again";
+      throw new Error(`the health check failed, ${back}: ${verdict.reason}`);
+    }
     await sleep(1000);
   }
   selectEngine("bun");
@@ -411,6 +433,9 @@ async function status(): Promise<void> {
   const running = state && alive(state.pid) ? `${isRust(state.pid) ? "rust" : "bun"} (pid ${state.pid}, port ${state.port})` : "nothing";
   console.log(`selected: ${selectedEngine()}\nrunning:  ${running}`);
   if (running !== "nothing") console.log(`health:   ${(await healthProblem(state!)) ?? "ok"}`);
+  const program = lastLaunched();
+  const back = program && fallbackFor(program);
+  console.log(`go back to: ${back ? `Rust program ${back.key.slice(0, 10)} on ${back.root}` : "Bun (no previous Rust program)"}`);
   const verdict = readJson<Verdict>(verdictPath());
   if (verdict) console.log(`last check: ${verdict.ok ? "passed" : "FAILED"} at ${verdict.at} (${verdict.reason})`);
 }
@@ -423,11 +448,15 @@ async function main(argv: string[]): Promise<void> {
   if (command === "check" && rest[0] === "--pid") return check(Number(rest[1]));
   if (command === "exited" && rest[0] === "--code") {
     if (selectedEngine() !== "rust") return;
+    const program = lastLaunched();
+    // The check already replaced it: this end is its own doing, not the next program's.
+    if (program && isFailed(program)) return;
     const reason = unaskedExit(topicsHome(), Number(rest[1]), Date.now(), limits());
-    return reason ? revert(0, reason) : undefined;
+    return reason ? revert(program, 0, reason) : undefined;
   }
   if (command === "integrity" && rest[0]) return console.log(JSON.stringify(integrityFindings(rest[0])));
-  if (command === "revert") return revert(0, rest.join(" ") || "asked");
+  // From the supervisor, when no program at all can be launched: only Bun is left.
+  if (command === "revert") return revert(null, 0, rest.join(" ") || "asked");
   if (command === "backup") return console.log(`[server-engine] database copy: ${backupDatabase() ?? "no database yet"}`);
   throw new Error("usage: server-engine.ts rust [--now] | bun [--now] | status");
 }

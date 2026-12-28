@@ -2,9 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
-}
+use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub fn trim(text: &str) -> &str {

@@ -10,7 +10,7 @@ use serde_json::Value;
 const MAX_ENABLE_JOB_IDS: usize = 20;
 
 fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// The ids of an option, trimmed and once each.

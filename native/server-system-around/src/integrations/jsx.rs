@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 /// `String.prototype.trim`: Unicode whitespace plus the BOM.
 pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    s.trim_matches(topics_server_core::js::is_space)
 }
 
 pub fn len16(s: &str) -> usize {

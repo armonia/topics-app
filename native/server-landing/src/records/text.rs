@@ -3,9 +3,7 @@
 /// `\s` of a JavaScript regular expression, as the inside of a class.
 pub const JS_SPACE: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
 
-pub fn is_js_space(c: char) -> bool {
-    c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_core::js::is_space as is_js_space;
 
 /// `text.trim()`.
 pub fn js_trim(text: &str) -> &str {

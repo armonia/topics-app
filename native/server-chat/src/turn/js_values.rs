@@ -16,7 +16,7 @@ pub fn truthy(value: &Value) -> bool {
 /// `String.prototype.trim`: Unicode white space plus the byte order mark,
 /// without U+0085.
 pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `value.length` of a JavaScript string.

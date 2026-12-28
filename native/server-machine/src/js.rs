@@ -33,7 +33,7 @@ pub fn fixed1(value: f64) -> String {
 }
 
 pub fn trim(value: &str) -> &str {
-    value.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    value.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `Number(string)`: `NaN` for anything that is not a number as a whole.

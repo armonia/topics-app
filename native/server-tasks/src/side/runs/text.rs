@@ -2,9 +2,7 @@
 
 use serde_json::Value;
 
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_core::js::is_space as is_js_space;
 
 /// `s.trim()`.
 pub(crate) fn trim(s: &str) -> &str {

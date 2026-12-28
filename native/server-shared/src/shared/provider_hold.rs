@@ -130,9 +130,7 @@ fn utc_instant_prefix(s: &str) -> Option<&str> {
 // ── JavaScript semantics shared by the modules of group g6 ────────────────
 
 /// What `\s` and `String.prototype.trim` call white space.
-pub(crate) fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub(crate) use topics_server_core::js::is_space as is_js_space;
 
 pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)

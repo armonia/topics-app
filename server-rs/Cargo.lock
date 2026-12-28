@@ -4188,6 +4188,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "topics-server-core",
  "tower-service",
  "url",
 ]
@@ -4284,6 +4285,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "topics-server-core",
  "ureq",
  "url",
  "zstd 0.13.6",
@@ -4431,6 +4433,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "topics-server-agents",
+ "topics-server-core",
  "topics-server-prompt",
  "topics-server-shared",
  "ureq",

@@ -8,9 +8,7 @@ pub const INPUT_ECHO_WINDOW_MS: f64 = 150.0;
 pub const RESIZE_REPAINT_WINDOW_MS: f64 = 500.0;
 
 /// `\s` of a JavaScript regular expression, which is also what `trim` removes.
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_core::js::is_space as is_js_space;
 
 /// The characters a JavaScript `.` does not match.
 pub(crate) fn is_js_newline(c: char) -> bool {

@@ -24,7 +24,7 @@ pub fn is_urgent_result(result: &Value) -> bool {
         return true;
     }
     let text = result["text"].as_str().unwrap_or_default();
-    let text = text.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let text = text.trim_end_matches(topics_server_core::js::is_space);
     text.trim_end_matches(['"', '\'', ')', ']']).ends_with('?')
 }
 

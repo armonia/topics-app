@@ -10,9 +10,7 @@ const MAX_LIST: usize = 8;
 /// The body of a regex class matching what JavaScript's `\s` matches.
 pub(crate) const JS_SPACE: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
 
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_core::js::is_space as is_js_space;
 
 /// `String.prototype.trim`.
 pub(crate) fn js_trim(s: &str) -> &str {

@@ -42,7 +42,7 @@ pub fn read_git_common_dir(dir: &str) -> Option<String> {
                 if at > 0 && !content[..at].ends_with(['\n', '\r']) {
                     return None;
                 }
-                let rest = content.get(at + tag.len()..)?.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+                let rest = content.get(at + tag.len()..)?.trim_start_matches(topics_server_core::js::is_space);
                 rest.split(['\n', '\r']).next().filter(|line| !line.is_empty())
             })?;
             let git_dir = resolve(&cur, js_trim(named));

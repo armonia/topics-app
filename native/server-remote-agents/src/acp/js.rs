@@ -137,7 +137,7 @@ pub fn string(value: &Value) -> String {
 
 /// `text.trim()`.
 pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    text.trim_matches(topics_server_core::js::is_space)
 }
 
 /// `text.slice(0, units)`, counted in UTF-16 units. A pair is never cut.

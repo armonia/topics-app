@@ -19,7 +19,7 @@ fn replaced(text: &str, dot: bool, keep: usize) -> String {
 
 /// A handle as one safe path segment.
 pub fn safe_handle(handle: &str) -> Result<String, String> {
-    let trimmed = handle.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let trimmed = handle.trim_matches(topics_server_core::js::is_space);
     let safe = replaced(trimmed, true, usize::MAX);
     if safe.is_empty() || safe == "." || safe == ".." {
         return Err("invalid state handle".into());

@@ -69,6 +69,7 @@ describe("the inventory of the Bun server", () => {
   test("a single test-only item does not end the code of a file", () => {
     expect(testModuleStart(["#[cfg(test)]", "fn only_for_tests() {}", "fn served() {}", "#[cfg(test)]", '#[path = "t.rs"]', "mod tests;"])).toBe(3);
     expect(testModuleStart(["fn served() {}"])).toBe(-1);
+    expect(testModuleStart(["#[cfg(test)]", "mod tests;", "", "pub fn served() {}"])).toBe(-1);
   });
 
   test("a pair read by hand is found again by its anchor, and a lost one is said", () => {
