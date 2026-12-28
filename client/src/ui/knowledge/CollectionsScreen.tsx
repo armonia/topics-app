@@ -11,7 +11,6 @@ import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
 import { ProgressBar } from '../primitives/Progress';
 import { Table } from '../primitives/Table';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { AnswerCard } from './AnswerCard';
 import { AskBox } from './AskBox';
 import type { AnswerModel, CollectionPanelModel, CollectionRowModel, PassageModel, RecentModel } from './model';
@@ -32,7 +31,7 @@ function RowCard({ title, icon, children, empty }: { title: string; icon: typeof
 function OpenRow({ label, detail, trailing, onOpen }: { label: string; detail?: string; trailing?: ReactNode; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}>
+      <button type="button" onClick={onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-prose font-medium text-app-text">{label}</span>
           {detail && <span className="block truncate text-compact text-app-text-tertiary">{detail}</span>}
@@ -178,7 +177,7 @@ export function CollectionsScreen({
               {panel.review.length > 0 && (
                 <PanelSection label={p.review}>
                   {panel.review.map((r) => (
-                    <button key={r.id} type="button" onClick={() => onOpenReview(r.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded py-0.5 text-left text-prose text-app-text hover:text-primary', FOCUS_RING)}>
+                    <button key={r.id} type="button" onClick={() => onOpenReview(r.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded py-0.5 text-left text-prose text-app-text hover:text-primary')}>
                       <span className="min-w-0 flex-1 truncate">{r.label}</span>
                       <Chip tone="pink" icon={Sparkles}>{copy.common.ai}</Chip>
                     </button>
@@ -187,7 +186,7 @@ export function CollectionsScreen({
               )}
               <PanelSection label={p.documents}>
                 {panel.items.length ? panel.items.map((it) => (
-                  <button key={it.id} type="button" onClick={() => onOpenPanelItem(it.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded py-0.5 text-left text-prose text-app-text hover:text-primary', FOCUS_RING)}>
+                  <button key={it.id} type="button" onClick={() => onOpenPanelItem(it.id)} className={clsx('flex min-h-7 w-full items-center gap-2 rounded py-0.5 text-left text-prose text-app-text hover:text-primary')}>
                     <span className="min-w-0 flex-1 truncate">{it.label}</span>
                     {it.chip && <Chip tone={it.chip.tone}>{it.chip.text}</Chip>}
                     <ChevronRight size={13} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
@@ -200,7 +199,7 @@ export function CollectionsScreen({
                     key={r.label}
                     label={r.label}
                     value={r.action ? (
-                      <button type="button" onClick={() => onPanelAction(r.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}>{r.value}</button>
+                      <button type="button" onClick={() => onPanelAction(r.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark')}>{r.value}</button>
                     ) : <span className="font-semibold">{r.value}</span>}
                   />
                 ))}
@@ -211,7 +210,7 @@ export function CollectionsScreen({
                     key={u.label}
                     label={u.label}
                     value={u.action ? (
-                      <button type="button" onClick={() => onPanelAction(u.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}>{u.value}</button>
+                      <button type="button" onClick={() => onPanelAction(u.action as string)} className={clsx('rounded font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-dark')}>{u.value}</button>
                     ) : <span className="font-semibold">{u.value}</span>}
                   />
                 ))}

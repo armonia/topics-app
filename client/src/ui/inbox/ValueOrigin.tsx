@@ -42,7 +42,7 @@ export function ValueOrigin({ origin, copy, onUse, onEdit, applied, onOpenDocume
             onClick={onClose}
             aria-label={copy.common.close}
             data-tip={copy.common.close}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]"
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -87,7 +87,7 @@ export function OriginUnknown({ value, copy, onClose }: { value: string; copy: U
             onClick={onClose}
             aria-label={copy.common.close}
             data-tip={copy.common.close}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]"
           >
             <X size={14} aria-hidden="true" />
           </button>

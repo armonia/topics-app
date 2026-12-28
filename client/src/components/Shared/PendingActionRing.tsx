@@ -101,7 +101,7 @@ interface Props {
 // mobile è già alta 44) e non ruba un pixel ai vicini del binario. È la stessa
 // ricetta dei «…» e della X delle tab: il glifo resta piccolo, il bersaglio no.
 const baseBtn =
-  'tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full';
+  'tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 rounded-full';
 
 export function PendingActionRing({
   status,

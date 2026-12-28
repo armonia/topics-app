@@ -137,7 +137,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
         onChange={e => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         onBlur={() => { if (value.trim()) onSubmit(value.trim()); else onCancel(); }}
-        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
       />
     </div>
   );
@@ -309,7 +309,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             onKeyDown={handleRenameKeyDown}
             onBlur={handleRenameBlur}
             onClick={e => e.stopPropagation()}
-            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
           />
         ) : (
           <>

@@ -3,7 +3,6 @@ import { Database, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { SectionLabel } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import type { TableNavItem } from './model';
 
 export interface NavLinkModel {
@@ -34,7 +33,6 @@ function Entry({ item, selected, icon: Icon, onSelect, onRemove, removeLabel }: 
           'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-prose leading-5 transition-colors',
           selected ? 'bg-black/[0.07] font-medium text-app-text dark:bg-white/[0.12]' : 'bg-black/[0.03] text-app-text hover:bg-black/[0.06] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]',
           onRemove && 'pr-7',
-          FOCUS_RING,
         )}
       >
         {Icon && <Icon size={14} className="shrink-0 text-app-text-secondary" aria-hidden="true" />}
@@ -47,7 +45,7 @@ function Entry({ item, selected, icon: Icon, onSelect, onRemove, removeLabel }: 
           aria-label={removeLabel}
           data-tip={removeLabel}
           onClick={() => onRemove(item.id)}
-          className={clsx('absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-app-text-tertiary opacity-0 transition-opacity hover:bg-black/[0.07] hover:text-app-text focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100 dark:hover:bg-white/[0.12]', FOCUS_RING)}
+          className={clsx('absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-app-text-tertiary opacity-0 transition-opacity hover:bg-black/[0.07] hover:text-app-text focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100 dark:hover:bg-white/[0.12]')}
         >
           <X size={12} aria-hidden="true" />
         </button>
@@ -78,7 +76,7 @@ export function TablesNav({ tables, selectedTableId, onSelectTable, views, selec
 }) {
   const t = copy.dataMore.nav;
   if (phone) {
-    const chip = (on: boolean) => clsx('inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-prose transition-colors', on ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.04] text-app-text-secondary dark:bg-white/[0.06]', FOCUS_RING);
+    const chip = (on: boolean) => clsx('inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-prose transition-colors', on ? 'bg-black/[0.08] font-medium text-app-text dark:bg-white/[0.14]' : 'bg-black/[0.04] text-app-text-secondary dark:bg-white/[0.06]');
     return (
       <nav aria-label={t.tables} className="scrollbar-none flex shrink-0 gap-1.5 overflow-x-auto border-b border-app-border px-3 py-2">
         {tables.map((x) => <button key={x.id} type="button" aria-current={x.id === selectedTableId && !selectedViewId ? true : undefined} onClick={() => onSelectTable(x.id)} className={chip(x.id === selectedTableId && !selectedViewId)}>{x.label}</button>)}
@@ -114,7 +112,7 @@ export function TablesNav({ tables, selectedTableId, onSelectTable, views, selec
               type="button"
               aria-current={l.current || undefined}
               onClick={() => onLink(l.id)}
-              className={clsx('flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-prose leading-5 transition-colors', l.current ? 'bg-black/[0.07] font-medium text-app-text dark:bg-white/[0.12]' : 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}
+              className={clsx('flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-prose leading-5 transition-colors', l.current ? 'bg-black/[0.07] font-medium text-app-text dark:bg-white/[0.12]' : 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}
             >
               <l.icon size={14} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">{l.label}</span>

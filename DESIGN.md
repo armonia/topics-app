@@ -148,6 +148,22 @@ Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide
 non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
 «+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
 
+**Il contorno di ciò che ha il fuoco.** Tre casi, uno per elemento, un colore solo (`--focus`:
+`#0066ff` in chiaro, `#4d94ff` in scuro, sempre pieno: al 60% non arrivava a 3:1).
+
+- *L'unico campo della sua superficie* (⌘K, nuova tab, ricerca dentro un menu, messaggio della chat,
+  task nuovo): nessun contorno, basta il cursore. Col contrasto forzato del sistema torna la linea.
+- *Campo in un modulo o in una barra* (anche la risposta dentro un task): una linea blu sopra il suo
+  bordo, più un alone di 3 px al 22%. Uguale con mouse e tastiera, segue il raggio, non sposta niente.
+  Scelto da Attilio il 28/12/2026 sulle foto affiancate, contro «solo linea» e «nessun segno». Chi
+  taglia l'alone ha torto: si dà aria al contenitore, non si toglie l'alone.
+- *Pulsante, riga, tab*: anello di 2 px, solo da tastiera, disegnato dentro la sua forma: così segue
+  il raggio e nessun contenitore lo taglia.
+
+La regola è scritta una volta in `client/src/index.css`; nessun componente ne disegna una sua
+(`client/src/lib/focusRule.test.ts`). Se la scatola attorno al campo è ciò che si vede come campo,
+il contorno lo porta lei (`focus-box`).
+
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 

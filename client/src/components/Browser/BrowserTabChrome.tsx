@@ -100,7 +100,7 @@ export function BrowserTabIcon({ paneId, url }: { paneId: string; url: string })
           onClick={act}
           onPointerDown={swallow}
           onDoubleClick={swallow}
-          className="tap-expand absolute inset-0 flex items-center justify-center rounded-sm opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none text-app-text-secondary hover:text-app-text"
+          className="tap-expand absolute inset-0 flex items-center justify-center rounded-sm opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 text-app-text-secondary hover:text-app-text"
           title={t('browser.tab.reload')}
           aria-label={t('browser.tab.reload')}
           data-testid="browser-tab-reload"

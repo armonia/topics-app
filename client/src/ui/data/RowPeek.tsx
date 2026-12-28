@@ -3,7 +3,6 @@ import type { UiCopy } from '../copy/types';
 import { Button } from '../primitives/Button';
 import { Chip, FieldChip } from '../primitives/Chip';
 import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import { Avatar } from '../shell/SidebarRows';
 import { TONE_TEXT } from '../tone';
 import type { Action } from '../types';
@@ -44,7 +43,7 @@ export function RowPeek({ row, copy, phone, onOpen, onOpenLinked }: {
                 key={l.id}
                 type="button"
                 onClick={() => onOpenLinked?.(l.id)}
-                className={clsx('-mx-1 flex w-[calc(100%+8px)] items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}
+                className={clsx('-mx-1 flex w-[calc(100%+8px)] items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
               >
                 {/* Both sides may be long (a card's title, a town's name): they share the line and end in an ellipsis instead of pushing the panel wider. */}
                 <span className="flex min-w-0 shrink" data-tip={l.field.name}><FieldChip field={l.field} className="max-w-full" /></span>

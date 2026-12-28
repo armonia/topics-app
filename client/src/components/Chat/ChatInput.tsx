@@ -1704,6 +1704,7 @@ export function ChatInput({
               <textarea
                 ref={textareaRef}
                 data-testid="chat-message-input"
+                data-sole-field=""
                 value={message}
                 onChange={handleMessageChange}
                 onKeyDown={handleKeyDown}

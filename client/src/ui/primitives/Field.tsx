@@ -2,7 +2,6 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref }
 import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import { DatePicker } from './DatePicker';
 import { NATIVE_TEXT, type ControlLanguage } from './nativeText';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusOnMount, revealOnMount } from './overlay';
@@ -25,7 +24,6 @@ const CONTROL_SIZE = {
 const CONTROL = clsx(
   'w-full min-w-0 rounded-lg border bg-surface text-app-text placeholder:text-app-placeholder transition-colors',
   'disabled:cursor-default disabled:bg-app-inset disabled:text-app-text-tertiary',
-  FOCUS_RING,
 );
 
 const BORDER_OK = 'border-app-border-input hover:border-black/20 dark:hover:border-white/20';
@@ -43,7 +41,7 @@ const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-t
  * from the tokens. Size and padding stay with the caller. Exported for the
  * native inputs of those panels, so the surface is written here only.
  */
-export const FIELD_FILL = 'rounded-sm border border-app-border-input bg-app-inset text-app-text outline-none placeholder:text-app-placeholder focus:border-primary disabled:text-app-text-tertiary';
+export const FIELD_FILL = 'rounded-sm border border-app-border-input bg-app-inset text-app-text placeholder:text-app-placeholder disabled:text-app-text-tertiary';
 
 /** A full-width text field on that box, at the dropdown's text size. */
 const FILLED = clsx('w-full min-w-0 resize-none px-1.5 py-1 text-mini coarse:min-h-11', FIELD_FILL);
@@ -439,7 +437,7 @@ export function Select({ label, value, options, onChange, disabled, title, size 
                     setQuery(e.target.value);
                     setActive(0);
                   }}
-                  className={clsx('h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder coarse:h-11 coarse:text-body-lg', FOCUS_RING)}
+                  className={clsx('h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder coarse:h-11 coarse:text-body-lg')}
                 />
               </div>
             )}
@@ -513,7 +511,7 @@ export function Toggle({ checked, onChange, label, description, disabled, title 
       disabled={disabled}
       data-tip={title}
       onClick={() => onChange(!checked)}
-      className={clsx('flex h-6 shrink-0 items-center rounded-full disabled:cursor-default disabled:opacity-40', FOCUS_RING)}
+      className={clsx('flex h-6 shrink-0 items-center rounded-full disabled:cursor-default disabled:opacity-40')}
     >
       <span className={clsx('relative block h-5 w-9 rounded-full transition-colors duration-fast', checked ? 'bg-primary' : 'bg-black/25 dark:bg-white/25')}>
         <span className={clsx('control-slide absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm ring-1 ring-black/10', checked ? 'translate-x-4' : 'translate-x-0')} />
@@ -561,7 +559,7 @@ export function Checkbox({ checked, onChange, label, disabled, title }: {
         aria-hidden="true"
         className={clsx(
           'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors',
-          'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60',
+          'peer-focus-visible:focus-mark',
           checked ? 'border-primary bg-primary text-white' : 'border-black/25 bg-surface dark:border-white/25',
           !checked && !disabled && 'group-hover:border-primary',
           disabled && 'opacity-45',
