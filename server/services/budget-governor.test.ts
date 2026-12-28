@@ -16,6 +16,7 @@ import {
   BUDGET_FREEZE_MAX_MS,
   freezableRuns,
   registerFreezableRun,
+  setActiveBudgetGovernor,
   type FreezableRun,
 } from "./budget-governor";
 
