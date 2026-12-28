@@ -1392,6 +1392,14 @@ pub enum ContentBlock {
         #[serde(flatten)]
         extra: Map<String, Value>,
     },
+    #[serde(rename = "card-born")]
+    CardBorn {
+        #[serde(rename = "taskId")]
+        task_id: String,
+        title: String,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
+    },
     #[serde(rename = "goal-stop")]
     GoalStop {
         reason: GoalStopReason,
