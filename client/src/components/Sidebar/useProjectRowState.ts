@@ -13,10 +13,10 @@ export interface ProjectRowSignals {
   ringing: number;
 }
 
-/** Folded, a project says the most urgent state of what it hides; open, only the questions that have no row there. */
+/** The most urgent state inside a project. Open, its rows say what works: the header keeps only what waits for the person. */
 export function useProjectRowState({ projectPath, folded, tier, here, ringing }: ProjectRowSignals): RowState {
   const loader = useProjectLoaderState(projectPath);
   return folded
     ? rowState({ tier, working: loader !== null && loader !== 'waiting', asks: here.length > 0, news: ringing })
-    : rowState({ tier: null, asks: here.length > 0 });
+    : rowState({ tier, asks: here.length > 0, news: ringing });
 }

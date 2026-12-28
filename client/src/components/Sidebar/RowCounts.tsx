@@ -21,19 +21,18 @@ export interface RowSegment {
   testId: string;
 }
 
-/** The pixels of a segment: glyph, gap, figures at the small size. */
-const segmentPx = (n: number) => 14 + 6.5 * String(n).length;
-/** Between two segments, and at the sides of the capsule. */
-const BETWEEN = 8;
-const SIDES = 12;
-/** What a row spends besides name and capsule: the two gaps and the end (`.row-end`). */
-const FIXED = 8 + 8 + 52;
+/** The pixels of a pill: its sides, glyph, gap, figures at the small size. */
+const segmentPx = (n: number) => 28 + 6.5 * String(n).length;
+/** Between two pills. */
+const BETWEEN = 4;
+/** What a row spends besides name and pills: its sides, the two gaps and the sign. The time is not here: it is the first to leave. */
+const FIXED = 16 + 8 + 8 + 22;
 /** The letters a name keeps whatever the row has to count. */
 export const NAME_LETTERS = 16;
 
 /**
- * THE COUNTS OF A ROW IN ONE CAPSULE: same glyphs, one height, one type, on a
- * chat, a project and a tile.
+ * THE COUNTS OF A ROW, each in a round pill with its glyph: one height and one
+ * type on a chat, a project and a tile. The full pill is the state's (`StateSign`).
  *
  * WHO GIVES WAY. The name keeps its first sixteen letters; the segments that do
  * not fit beside them leave whole, the least urgent first, and the first one
@@ -46,7 +45,7 @@ export function RowCounts({ segments, name, lead = 0 }: { segments: readonly Row
   if (shown.length === 0) return null;
   const ordered = [...shown].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
   const letters = Math.min(NAME_LETTERS, name.length);
-  const upTo = (i: number) => SIDES + ordered.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s.n) + (at ? BETWEEN : 0), 0);
+  const upTo = (i: number) => ordered.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s.n) + (at ? BETWEEN : 0), 0);
   const all = ordered.map((s) => s.label).join(' · ');
   return (
     <span className="row-counts" data-testid="row-counts" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>

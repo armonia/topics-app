@@ -286,7 +286,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       // `items-stretch` (the default, and it is the point): every slab is as
       // tall as the strip minus the air above it, and it is `marginBottom` that
       // lifts the two ends by however much the arc eats there.
-      className="fixed bottom-0 left-0 right-0 flex"
+      className="phone-bar fixed bottom-0 left-0 right-0 flex"
       style={{
         zIndex: 60,
         // ONE STEP FROM THE EDGE, the same as between the buttons (asked on

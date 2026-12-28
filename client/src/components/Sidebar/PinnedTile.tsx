@@ -12,7 +12,7 @@ import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers } from './rowNumbers';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
-import { rowState } from '../../lib/rowState';
+import { fillsRow, rowState } from '../../lib/rowState';
 import { useProjectLoaderState, useTopicLoaderState } from '../../state/agentActionHooks';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
@@ -356,6 +356,7 @@ export function PinnedTile({
       aria-expanded={expanded}
       data-pinned="true"
       data-pinned-tile={item.id}
+      data-tile-fill={fillsRow(state) ? state : undefined}
       data-testid="pinned-tile"
       // A pinned calendar page is the calendar's home (SETHOME-01): the
       // calendar form opens beside it, from its menu or from the palette.
@@ -715,7 +716,6 @@ export function PinnedTile({
         {item.name}
       </span>
 
-      {state === 'needs-you' && <span aria-hidden="true" className="ask-ground" />}
       {/* IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW: in the middle of a row the sign is one more thing on
           the line, in a grid it would push the identity off its axis, so it climbs into the corner like the badge of an
           icon. It goes under the pointer, where the «+» lands. */}

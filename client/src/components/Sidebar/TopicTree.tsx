@@ -58,7 +58,7 @@ import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLastActivity } from '@/state/signals';
 import { useTerminalLoaderState } from '@/state/agentActionHooks';
-import { wantsPerson, mostUrgent, rowState } from '@/lib/rowState';
+import { fillsRow, wantsPerson, mostUrgent, rowState } from '@/lib/rowState';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
@@ -77,7 +77,7 @@ import { ElsewhereGlyph } from './ElsewhereGlyph';
 import { isStrayProjectPane } from '@/lib/projectPanes';
 import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
-import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_H_TWO, ROW_LEAD_SLOT, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_ONE, ROW_TWO, ROW_HEAD, ROW_LEAD_SLOT, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { TerminalStatusLine } from '@/components/Shared/SessionActivity';
@@ -1120,7 +1120,7 @@ export function TopicTree({
         // La card di ogni altra riga, CHIAMATA invece che ricopiata. `gap-2` e
         // glifo nello slot condiviso: stessa colonna del nome della riga board,
         // dei terminali e dei browser (vedi ROW_GLYPH_SLOT).
-        className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center gap-2 ${ROW_PX} ${ROW_H} select-none ${
+        className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center gap-2 ${ROW_PX} ${ROW_ONE} select-none ${
           sidebarRowCard({ focused: isFocused, tab: isOpen ? 'open' : 'closed' })
         }`}
         style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
@@ -1617,7 +1617,7 @@ export function TopicTree({
           // `pl-1 pr-2` che il codice non porta più da tempo: un'asimmetria
           // documentata e non applicata è peggio di nessun commento, perché il
           // prossimo che legge crede di sapere dove comincia la riga.
-          className={`group/proj ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
+          className={`group/proj ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
             // "Ho guardato un progetto" vuol dire: ho guardato ciò che stava
             // segnalando — guardarne l'INTESTAZIONE non è aver letto le chat che ci
             // stanno dentro. Quel pezzo ora sta dentro `projectAttentionTier`, che
@@ -2749,7 +2749,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   const counts = useChatCounts({ here, state, subagents, onAsk: openChatWithQuestions });
   const wants = wantsPerson(state);
   /** Something is written under the name. */
-  const second = wants || !!activity || !!work?.clock.plan;
+  const second = fillsRow(state);
 
   return (
     // Tieni premuto = tasto destro, come ogni altra riga della sidebar. Era
@@ -2768,7 +2768,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       // `select-none`: chi monta un long-press lo vuole, o iOS ci mette sopra il
       // proprio callout di selezione mentre tieni premuto.
       className={[
-        `group/terminal ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_H_TWO : ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
+        `group/terminal ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_TWO : ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
       style={{ marginLeft: rowIndent(depth) }}
@@ -2805,8 +2805,8 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             `truncate-tight` usa il margine verticale, e un `mt` sul figlio glielo
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-          <span data-row-name="terminal" className={`truncate-tight ${isFocused ? '' : state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : state === 'still' ? 'text-app-text-secondary' : ''}`}>{s.name}</span>
-          {wants ? <WantedLine state={state} attention={attention} /> : <TerminalStatusLine subjectId={s.id} />}
+          <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
+          {wants ? <WantedLine state={state} attention={attention} /> : second && <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>}
         </span>
         {projectName && (
           <span className={WIDE_ROW_ONLY}><span className="text-mini truncate max-w-20 text-app-text-tertiary" title={s.cwd}>{projectName}</span></span>
