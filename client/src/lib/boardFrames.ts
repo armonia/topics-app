@@ -40,7 +40,35 @@ export function isTaskFrame(type: string | undefined): boolean {
   return type === 'task:created' || type === 'task:updated' || type === 'task:deleted';
 }
 
+/**
+ * A row carries a copy of the card it waits on (`blockedBy`), and that card may
+ * have no row of its own (a step, another board): its frame rewrites the copy,
+ * so the «waiting on» chip goes out at once.
+ */
+function withBlocker(rows: readonly BoardTask[], card: BoardTask): readonly BoardTask[] {
+  const ref = { id: card.id, text: card.text, status: card.status, archived: !!card.archived };
+  let next: BoardTask[] | null = null;
+  rows.forEach((row, i) => {
+    if (row.blockedByTaskId !== card.id || sameJsonValue(row.blockedBy, ref)) return;
+    next ??= rows.slice();
+    next[i] = { ...row, blockedBy: ref };
+  });
+  return next ?? rows;
+}
+
 export function applyTaskFrame(
+  rows: readonly BoardTask[],
+  frame: TaskFrame,
+  scope: FrameScope,
+): { rows: readonly BoardTask[]; effect: FrameEffect } {
+  const card = frame.type === 'task:deleted' ? null : frame.task;
+  const held = card && typeof card.id === 'string' ? withBlocker(rows, card) : rows;
+  const out = applyToRows(held, frame, scope);
+  if (held === rows) return out;
+  return { rows: out.rows, effect: out.effect === 'read' ? 'read' : 'moved' };
+}
+
+function applyToRows(
   rows: readonly BoardTask[],
   frame: TaskFrame,
   scope: FrameScope,
@@ -52,6 +80,8 @@ export function applyTaskFrame(
     // A card leaving the board enters the archive, and the frame does not carry it.
     if (scope.archived) return same(scope.onBoard(frame.projectId) ? 'read' : 'none');
     const left = rows.filter((row) => !gone.has(row.id));
+    // Deleted or archived, the frame does not say which: a card waiting on it reads.
+    if (left.some((row) => row.blockedByTaskId && gone.has(row.blockedByTaskId))) return { rows: left, effect: 'read' };
     if (left.length !== rows.length) return { rows: left, effect: 'moved' };
     return same(scope.onBoard(frame.projectId) ? 'moved' : 'none');
   }
