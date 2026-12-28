@@ -443,6 +443,8 @@
   /* The width of the user card from which it draws the frame-rate curve
      (UserBarFigures): the 256 column has 228 inside, the 248 one 220. */
   --container-userbar-curve: 224px;
+  /* A bar with room for the names of the board's views beside their icons. */
+  --container-wide-bar: 112rem;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,
@@ -4578,7 +4580,13 @@ html.native-frost:not(.dark) .chrome-glass {
   .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 99%, transparent); }
   .under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
   .under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
-  .under-chrome-aside > * { --chat-gutter: 0px; }
+  .under-chrome-aside > *, .under-chrome-clear { --chat-gutter: 0px; }
+  /* A terminal's history: from the top of the pane to the first row of the grid. */
+  .terminal-history {
+    top: calc(-1 * var(--chrome-bar-h, 0px));
+    height: calc(var(--chrome-bar-h, 0px) + var(--terminal-pad));
+    inset-inline: var(--terminal-pad);
+  }
   /* An editor gives the room inside its own text: CodeMirror reads this padding
    * for its line numbers and its clicks, and stops a jump at the same line
    * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */
