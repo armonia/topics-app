@@ -21,7 +21,7 @@ import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
 import { conditionalJson } from "../lib/conditional-json";
-import { isInProtectedArea, isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
+import { isInProtectedArea, protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
 // il watcher doveva importare una ROUTE — chiudendo il ciclo
