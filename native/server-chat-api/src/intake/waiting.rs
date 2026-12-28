@@ -21,7 +21,7 @@ pub struct Waiting {
     pub key: String,
     pub text: String,
     pub author: Option<Value>,
-    /// Who sent it (`route`, `cards`), as worked out when it arrived.
+    /// Who sent it (`route`, `cards`, `byPerson`), as worked out when it arrived.
     pub sender: Value,
     /// The fields of its request: the row's marks and the turn's options.
     pub body: Value,
