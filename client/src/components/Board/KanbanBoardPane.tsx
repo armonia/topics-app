@@ -58,8 +58,10 @@ import { BoardColumn } from './BoardColumn';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
 import { GoalCard, GoalsLoadError } from './GoalCard';
-import { areaByTask, gatheredIds, isLive, looksForCards } from './goals';
+import { areaByTask, gatheredIds, isLive, looksForCards, unversionedIds, versionByTask } from './goals';
+import { ChainChangedContext, VersionContext } from './versionContext';
 import { useGoals } from './useGoals';
+import { useTriage } from './useTriage';
 import { useGoalGathering } from './useGoalGathering';
 import { GoalMenuCommands, GoalToolbar, type GoalCommands } from './GoalToolbar';
 import { effectiveLevels, firstLevelFor, groupTasks, leavesOf, NO_VALUE, type GroupKey, type GroupNode } from './boardGrouping';
@@ -96,6 +98,10 @@ import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
 const GoalPanel = lazy(async () => {
   const { GoalPanel } = await import('./GoalPanel');
   return { default: GoalPanel };
+});
+const TriagePanel = lazy(async () => {
+  const { TriagePanel } = await import('./TriagePanel');
+  return { default: TriagePanel };
 });
 const NewGoalPanel = lazy(async () => {
   const { NewGoalPanel } = await import('./GoalPanel');
@@ -280,7 +286,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // hand (see `useRowSnapHold`).
   const columnsSnap = useRowSnapHold(columnsScrollRef, activeId !== null);
   const holdColumnsSnap = columnsSnap.hold;
-  // Mobile-only affordance: the toolbar strip below scrolls horizontally with
+  // Touch-only affordance: the toolbar strip below scrolls horizontally with
   // a hidden scrollbar, so without a visible cue the actions past the right
   // edge are only discoverable by swiping blind. Tracks live scroll position
   // to fade out once the strip reaches its end.
@@ -584,8 +590,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return m;
   }, [tasks]);
   // The open goals of the Plan: their cards, and the linked ones they stand for.
-  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
+  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals, reloadAll: reloadPlacements } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
   const areaOf = useMemo(() => areaByTask(planTree), [planTree]);
+  const triageBoards = useMemo(() => (mode === 'all' ? (planTree?.projects ?? []).map((p) => p.projectId) : [projectId]), [mode, planTree, projectId]);
+  const triage = useTriage(triageBoards, onMessage, reloadPlacements);
+  const [proposalsOpen, setProposalsOpen] = useState(false);
   const [gathering, setGathering] = useGoalGathering(mode === 'all' ? 'all' : projectId);
   const [openGoal, setOpenGoal] = useState<{ key: string } | 'new' | null>(null);
   const goalsShown = viewHasColumns(detail) && !showArchived;
@@ -599,14 +608,21 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => (goalsShown && gathering && !groupLevels.includes('area') ? gatheredIds(liveGoals, tasksById) : new Set<string>()),
     [goalsShown, gathering, groupLevels, liveGoals, tasksById],
   );
+  // The cards no version holds: counted in the filter row, and shown alone on a tap.
+  const unversioned = useMemo(() => unversionedIds(goals, tasks), [goals, tasks]);
+  const [unversionedChosen, setUnversionedOnly] = useState(false);
+  // Its button shows only where versions exist: elsewhere the choice waits, unapplied.
+  const unversionedOnly = unversionedChosen && goals.length > 0;
+  const versionOf = useMemo(() => (mode === 'all' ? versionByTask(goals) : new Map<string, string>()), [mode, goals]);
   const visibleTasks = useMemo(
     () => {
+      if (unversionedOnly) return tasks.filter((task) => unversioned.has(task.id) && taskMatchesFilters(task, filters, { personName }));
       const matched = tasks.filter((task) => pinnedIds.has(task.id) || taskMatchesFilters(task, filters, { personName }));
       // A search or a filter looks for cards: the ones inside a goal show too. The
       // «for you» and whose-work presets are a way of reading the board, not a search.
       return looksForCards(filters) || hidden.size === 0 ? matched : matched.filter((task) => !hidden.has(task.id));
     },
-    [tasks, filters, pinnedIds, personName, hidden],
+    [tasks, filters, pinnedIds, personName, hidden, unversionedOnly, unversioned],
   );
   useEffect(() => { clearPinned(); }, [filters, clearPinned]);
   const byStatus = useMemo(() => groupByStatus(visibleTasks, orderScope), [visibleTasks, orderScope]);
@@ -1259,6 +1275,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     // le colonne mentre appaiono le farebbe leggere come se stessero arrivando
     // da qualche parte, e non arrivano da nessuna parte.
     <MergedBoardsContext.Provider value={mergedChildren}>
+    <VersionContext.Provider value={versionOf}>
+    <ChainChangedContext.Provider value={refetch}>
     <div className="reveal-in relative flex h-full flex-col overflow-hidden" data-testid="kanban-board">
       {/* Header: a project/all toggle inside a project, a static label globally.
           On phone the toolbar is too dense to fit — it becomes a single
@@ -1415,7 +1433,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       </div>
       {toolbarOverflowRight && (
         <div
-          className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-app-bg to-transparent sm:hidden"
+          className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-app-bg to-transparent sm:not-pointer-coarse:hidden"
           data-testid="toolbar-overflow-affordance"
         >
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-app-text-muted" />
@@ -1488,7 +1506,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} />}
+          {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName}
+            unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
+            proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
@@ -1634,7 +1654,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             onCreated={onCreatedHere}
             onError={setError}
             hidden={typingElsewhere || (mode === 'all' && planVisible)}
-            hiddenBelowLg={!!selected || openGoal !== null}
+            hiddenBelowLg={!!selected || openGoal !== null || proposalsOpen}
             onDraft={setDraft}
             paneSettings={settings}
           />
@@ -1652,6 +1672,14 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         )}
         {/* Stays mounted under the task drawer: back from a card, the goal is as it was left. */}
         <Suspense fallback={null}>
+        {proposalsOpen && openGoal === null && (
+          <Suspense fallback={null}>
+            <TriagePanel
+              triage={triage} versions={goals} hidden={!!drawerTask} onClose={() => setProposalsOpen(false)} onOpenTask={openTask}
+              projectName={mode === 'all' ? (id) => planTree?.projects.find((p) => p.projectId === id)?.name : undefined}
+            />
+          </Suspense>
+        )}
         {openGoal === 'new' && (
           <NewGoalPanel
             tree={planTree} projectId={mode === 'all' ? undefined : projectId} actions={goalActions} hidden={!!drawerTask}
@@ -1660,7 +1688,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         )}
         {shownGoal && (
           <GoalPanel
-            key={shownGoal.key} goal={shownGoal} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
+            key={shownGoal.key} goal={shownGoal} versions={goals} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
             hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
             onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />
@@ -1694,6 +1722,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         )}
       </div>
     </div>
+    </ChainChangedContext.Provider>
+    </VersionContext.Provider>
     </MergedBoardsContext.Provider>
   );
 }

@@ -34,6 +34,7 @@ CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NU
 CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, cost_cents REAL,
   usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
 CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
+CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE app_settings (id INTEGER PRIMARY KEY, subagent_cap_unit TEXT, subagent_child_cap REAL, subagent_chain_cap REAL, subagent_parent_cap REAL);
 INSERT INTO app_settings (id) VALUES (1);
 CREATE TABLE usage_records (timestamp INTEGER, session_key TEXT, topic_id TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER,
@@ -123,6 +124,9 @@ impl SubagentStore for SqlStore {
     }
     fn ended_native(&self) -> Vec<SubagentRow> {
         self.rows("WHERE runtime = 'topics' AND state != 'running' AND session_key IS NOT NULL", &[])
+    }
+    fn open_chat_tabs(&self) -> Option<HashSet<String>> {
+        topics_server_shared::server::subagent_store::open_chat_tab_topic_ids(&lock(&self.db))
     }
     fn insert(&self, r: &NewSubagent) {
         let tools = r.tools.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default());

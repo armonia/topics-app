@@ -193,5 +193,11 @@
     "value": "short name of a goal or of a group, not a sentence",
     "title": "short name of a goal or of a group, not a sentence",
     "group": "short name of a goal or of a group, not a sentence"
+  },
+  "client/src/components/Board/ChainEditor.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Board/TriagePanel.tsx": {
+    "String(value[key] ?? '')": "correction of one proposed name, pre-filled from the proposal: retyped in a second"
   }
 }
