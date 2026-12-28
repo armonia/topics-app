@@ -133,6 +133,7 @@ describe("saved in full", () => {
     ["a running agent", "agente in corso", () => { db.run("INSERT INTO subagents VALUES ('s', ?, 'running', 'k', NULL)", [wt]); }],
     ["an agent that can still be resumed", "agente in corso o riprendibile", () => { db.run("INSERT INTO subagents VALUES ('s', ?, 'retired', 'k', ?)", [join(wt, "sub"), new Date(Date.now() - 23 * HOUR).toISOString()]); }],
     ["an open chat", "chat non archiviata", () => { db.run("INSERT INTO topics VALUES ('t', 'wt-1', NULL, 0, 'k')"); }],
+    ["a chat that does not say whether it is archived", "chat non archiviata", () => { db.run("INSERT INTO topics VALUES ('t', 'wt-1', NULL, NULL, 'k')"); }],
     ["an open card on the second chat of the folder", "card non chiusa: review", () => {
       db.run("INSERT INTO topics VALUES ('t1', 'wt-1', NULL, 1, 'k1'), ('t2', 'wt-1', NULL, 1, 'k2')");
       db.run("INSERT INTO tasks VALUES ('c1', 'done', 0, 't1', NULL), ('c2', 'review', 0, 't2', NULL)");
@@ -174,6 +175,21 @@ describe("saved in full", () => {
     db.run("INSERT INTO subagents VALUES ('s', ?, 'retired', 'k', ?)", [wt, new Date(Date.now() - 48 * HOUR).toISOString()]);
     git(repo, "worktree", "lock", "--reason", "topics:wt", wt);
     expect(await ask()).toBeNull();
+  });
+
+  test("the open chats are read from their index, and are the ones COALESCE found", async () => {
+    db.run("CREATE INDEX idx_topics_archived ON topics(archived)");
+    db.run("INSERT INTO topics VALUES ('open', 'wt-9', NULL, 0, 'a'), ('path', NULL, '/p', 0, 'b'), ('unsaid', 'wt-9', '/p', NULL, 'c'), ('archived', 'wt-9', '/p', 1, 'd'), ('nowhere', NULL, NULL, 0, 'e'), ('unsaid-nowhere', NULL, NULL, NULL, 'f')");
+    const seen: string[] = [];
+    const noting = { prepare: (sql: string) => { seen.push(sql); return db.prepare(sql); } };
+    expect(await ask({ db: noting as unknown as Database })).toBeNull();
+    const [sql] = seen.filter((s) => s.includes("project_path AS path FROM topics"));
+    const ids = (rows: unknown[]) => (rows as Array<{ id: string }>).map((r) => JSON.stringify(r)).sort();
+    const before = "SELECT id, worktree_id AS worktreeId, project_path AS path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)";
+    expect(ids(db.prepare(sql).all())).toEqual(ids(db.prepare(before).all()));
+    expect(db.prepare(sql).all()).toHaveLength(3);
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).filter((d) => d.includes("topics"));
+    expect(plan).toEqual(["SEARCH topics USING INDEX idx_topics_archived (archived=?)", "SEARCH topics USING INDEX idx_topics_archived (archived=?)"]);
   });
 
   test("the mode is read again at every question, and only `remove` skips the rule", async () => {
