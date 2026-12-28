@@ -3982,15 +3982,12 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-native",
- "topics-server-chat",
- "topics-server-claude-code",
  "topics-server-core",
  "topics-server-files",
  "topics-server-shared",
  "unicode-normalization",
  "ureq",
  "url",
- "uuid",
  "vte",
 ]
 
@@ -4061,11 +4058,8 @@ dependencies = [
  "base64 0.22.1",
  "encoding_rs",
  "getrandom 0.3.4",
- "hkdf",
  "hmac",
  "http-body-util",
- "hyper",
- "hyper-util",
  "libc",
  "p256",
  "regex",
@@ -4094,7 +4088,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "libc",
- "reqwest",
  "serde",
  "serde_json",
  "tokio",
@@ -4208,7 +4201,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "topics-server-chat",
  "topics-server-core",
@@ -4234,7 +4226,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "hyper",
  "hyper-util",
  "indexmap",
  "libc",
@@ -4326,7 +4317,6 @@ dependencies = [
  "ryu-js",
  "serde_json",
  "tokio",
- "topics-server-core",
 ]
 
 [[package]]
@@ -4388,17 +4378,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "topics-server-agents-around",
- "topics-server-chat-around",
  "topics-server-core",
- "topics-server-files",
- "topics-server-fleet",
- "topics-server-metering",
  "topics-server-prompt",
- "topics-server-relay",
- "topics-server-review",
- "topics-server-system-around",
- "topics-server-tasks",
  "url",
 ]
 
@@ -4406,8 +4387,6 @@ dependencies = [
 name = "topics-server-metering"
 version = "0.1.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "getrandom 0.3.4",
@@ -4458,7 +4437,6 @@ dependencies = [
  "topics-server-prompt",
  "topics-server-providers",
  "topics-server-relay",
- "topics-server-review",
  "topics-server-shared",
  "topics-server-system-around",
  "topics-server-tasks",
@@ -4513,7 +4491,6 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
- "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4595,7 +4572,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.28.0",
- "topics-server-core",
  "url",
 ]
 
@@ -4646,11 +4622,9 @@ dependencies = [
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
- "http-body-util",
  "hyper",
  "hyper-util",
  "libc",
- "regex",
  "rustls",
  "rustls-pki-types",
  "serde_json",
@@ -4668,7 +4642,6 @@ dependencies = [
  "topics-server-chat",
  "topics-server-chat-api",
  "topics-server-chat-around",
- "topics-server-context",
  "topics-server-core",
  "topics-server-db",
  "topics-server-files",
@@ -4726,12 +4699,10 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tokio",
- "topics-gate",
  "topics-server-agents-around",
  "topics-server-chat",
  "topics-server-claude-code",
  "topics-server-core",
- "topics-server-files",
  "topics-server-native-agent",
  "topics-server-shared",
  "topics-server-tasks",
@@ -4761,7 +4732,6 @@ dependencies = [
  "p256",
  "regex",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha1",
@@ -4830,7 +4800,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tokio",
  "topics-server-core",
  "url",
 ]
