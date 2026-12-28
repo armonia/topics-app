@@ -59,7 +59,7 @@ import {
 import { laneDropId } from './boardLanes';
 import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector } from './BoardViewControls';
 import { BoardColumn } from './BoardColumn';
-import { reviewPlaceOf } from '../../lib/reviewPlace';
+import { columnOfCard, reviewPlaceOf } from '../../lib/reviewPlace';
 import { decideWhenOf, type DecideWhen } from '../../../../shared/review-place';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
@@ -642,7 +642,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     const out = new Map<string, BoardTask[]>(boardColumns.map((c) => [c.id, []]));
     for (const s of TASK_STATUSES) {
       for (const t of byStatus[s]) {
-        const col = columnOfTask(boardColumns, t);
+        const col = columnOfCard(boardColumns, t);
         if (col) out.get(col.id)?.push(t);
       }
     }
