@@ -47,6 +47,7 @@ import { GoalBar, GoalBarHiddenChip } from './GoalBar';
 import { useGoalBarPrefs } from './goalBarPrefs';
 import { QuestionsDeck } from './QuestionsDeck';
 import { DeckAskContext } from './deckAskContext';
+import { RowSendContext } from './rowSendContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
@@ -1266,7 +1267,9 @@ function ChatPaneComponent({
       <ChatTopicContext.Provider value={topic.id}>
       <ChatRootContext.Provider value={chatRoot}>
       <DeckAskContext.Provider value={deckAsk?.toolCallId ?? null}>
+      <RowSendContext.Provider value={sendMessageRef}>
       <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
+      </RowSendContext.Provider>
       </DeckAskContext.Provider>
       </ChatRootContext.Provider>
       </ChatTopicContext.Provider>
