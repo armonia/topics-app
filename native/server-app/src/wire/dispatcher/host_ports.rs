@@ -417,15 +417,14 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    /// Only a commit that main contains is a proof; anything else is unknown.
-    fn delivery_landed(&self, repo_path: &str, commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
-        let (repo, commit) = (PathBuf::from(repo_path), commit.to_string());
-        Some(on_thread(move || {
-            let landed = ["main", "origin/main"].iter().any(|main| worktrees::commit_is_ancestor(&repo, &commit, main) == Some(true));
-            if !landed {
-                not_wired("server-worktrees::commit_status_from_repo (squash lands are not recognised)");
-            }
-            Ok(landed.then_some(true))
+    /// `deliveryIsOnMain`, squash lands included, and with a branch every tip of it
+    /// too. Anything git cannot tell is unknown, which closes no card.
+    fn delivery_landed(&self, repo_path: &str, commit: &str, branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        let app = self.app.clone();
+        let (repo, commit, branch) = (PathBuf::from(repo_path), commit.to_string(), branch.map(str::to_string));
+        Some(on_main(async move {
+            let asked = tokio::task::spawn_blocking(move || crate::wire::worktrees::delivery_landed(&app, &repo, &commit, branch.as_deref()));
+            asked.await.map_err(|e| PortError::new(e.to_string()))
         }))
     }
 
