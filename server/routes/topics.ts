@@ -295,9 +295,10 @@ export function createTopicsRouter(
   const projects = createProjectBinding(ctx);
   const { isExistingDir, registerAdoptedWorktree, canonicalProjectOf, lastTranscriptModel, resolveProjectRef, knownProjectPaths, bindTopicToProject, autoBindProject, getProjectIdForTopic, WORKSPACE_DIR, getWorkspaceProjects, detectProjectPathFromMessages, moveTerminalPaneToProject } = projects;
 
-  function matchHistoryRoute(pathname: string): string | null {
+  function matchHistoryRoute(pathname: string, method: string): string | null {
     const prefix = "/api/history/";
-    if (pathname.startsWith(prefix)) return decodeURIComponent(pathname.slice(prefix.length));
+    // The methods stand next to the address so the list of Bun's routes keeps only them.
+    if ((method === "GET" || method === "POST") && pathname.startsWith(prefix)) return decodeURIComponent(pathname.slice(prefix.length));
     return null;
   }
 
