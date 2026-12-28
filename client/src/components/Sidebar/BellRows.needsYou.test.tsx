@@ -18,6 +18,7 @@ describe('a row of the needs-you list', () => {
     ['a card', row({ taskId: '1', link: '#task=1' }), 'data-target="task"'],
     ['a chat', row({ key: 'topic:abc', source: 'chat', reason: 'chat' }), 'data-target="chat"'],
     ['an agent in a terminal', row({ key: 'terminal:abc', source: 'chat', reason: 'chat' }), 'data-target="chat"'],
+    ['an entry about an automation', row({ key: 'entry:3', source: 'entry', reason: 'decision', link: '#automations/job:nightly' }), 'data-target="automation"'],
     ['an entry with an address', row({ key: 'entry:1', source: 'entry', reason: 'decision', link: 'https://example.com/x' }), 'href="https://example.com/x"'],
   ] as const)('%s has its «Open»', (_what, r, how) => {
     const html = drawn(r);
