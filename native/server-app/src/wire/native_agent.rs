@@ -22,11 +22,12 @@ use axum::Router;
 use topics_server_agents::{Env, Request, Routes};
 use topics_server_chat::api::{StrayAnswers, TurnSteer};
 use topics_server_claude_code::bridge::client::AiBridgeClient;
-use topics_server_core::{Ctx, Reply, Role};
+use topics_server_core::{worktree_birth, Ctx, Reply, Role};
 use topics_server_native_agent::access::Access;
 use topics_server_native_agent::host::adapter::Contract;
 use topics_server_native_agent::host::{NativeAgent, Neighbours};
 use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
+use topics_server_native_agent::session::host_binary::{turn_host_binary, Lookup};
 use topics_server_native_agent::session::ProviderConfig as NativeConfig;
 use topics_server_providers::api::Provider;
 use topics_server_providers::registry::config::ProviderConfig;
@@ -107,6 +108,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// `bootTurnHost`. The eviction of idle sessions, the keep-alive and the MCP
 /// warm-up belong to the provider and start with it, as in Bun.
 pub fn start(app: &Arc<App>) {
+    // Worktrees are born through the turn host too: the same lookup as the turns.
+    let env = std::env::vars().collect();
+    worktree_birth::set_turn_host(Some(turn_host_binary(&env, &Lookup::here(app.root.clone())).into()));
     if let Some(agent) = app.services.find::<NativeAgent>() {
         agent.boot_turn_host();
     }

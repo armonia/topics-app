@@ -35,6 +35,7 @@ fn main() {
             std::process::exit(1);
         }
     };
+    topics_server_rs::sign_of_life::start(runtime.handle().clone());
     if let Err(error) = runtime.block_on(topics_server_rs::run()) {
         eprintln!("[front] {error}");
         std::process::exit(1);

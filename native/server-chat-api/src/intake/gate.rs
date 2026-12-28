@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 use topics_server_core::js::stringify;
+use topics_server_shared::server::mention_facts::MentionWriter;
 
 use super::own_words::drop_server_fields;
 use super::steering::{replay_fields, steer_into_running_turn, SteerItem, SteerMeta, SteerRequest};
@@ -279,6 +280,15 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         return refuse(Answer::error(409, &format!("this chat belongs to sub-agent {id}: its parent writes to it with send_to_agent(agent_id=\"{id}\")"), "subagent_chat"));
     }
 
+    // Who wrote the words, and so what a `@` mention may tell the engine about.
+    let writer = match port.guest_device() {
+        Some(device) => MentionWriter::Guest(device),
+        None if sender_trusted && sender.as_ref().is_none_or(|s| s["owner"] != Value::Bool(true)) => MentionWriter::Outsider,
+        None if sent_by_person => MentionWriter::Person,
+        None => MentionWriter::Machine,
+    };
+    let told = |words: &str| port.told_with_mentions(words, &writer, matched_topic.as_ref());
+
     // Project quota: a turn that is not a person's does not start in a paused project.
     if !adotta {
         let origin = port.chat_turn_origin(json!({
@@ -378,7 +388,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             if body["steer"] == Value::Bool(true) {
                 let steer = SteerRequest {
                     key: idempotency_key.clone(), slot: slot.clone(), dispatched, dispatched_for: dispatched_for.clone(),
-                    live_message_id: live_message.clone(), sent_by_agent, route: message_sender.get("route").cloned(),
+                    live_message_id: live_message.clone(), sent_by_agent, route: message_sender.get("route").cloned(), told: &told,
                     by_person: message_sender["byPerson"] == true,
                 };
                 if let Some(answer) = steer_into_running_turn(port, state, req, &body, &session_key, steer) {
@@ -451,6 +461,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
     }
+    // Under the words, what a `@` mention refers to and how to reach it: read, never stored.
     let turn_user_content = if carried.is_empty() {
         match &last["content"] {
             Value::Null => Value::from(""),
@@ -460,6 +471,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         let mut parts: Vec<String> = carried.iter().map(|c| c.1.clone()).collect();
         parts.push(js::display(&last["content"]));
         Value::from(parts.join("\n\n"))
+    };
+    let turn_user_content = match turn_user_content {
+        Value::String(text) => Value::from(told(&text)),
+        other => other,
     };
     let mut scope = TurnScope {
         body, session_key, matched_topic, messages, last_user_msg: last, turn_user_content,
