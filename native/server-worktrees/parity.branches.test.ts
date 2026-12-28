@@ -11,7 +11,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import * as origin from "../../server/services/branch-on-origin";
 import * as baseRef from "../../server/services/worktree-base-ref";
 import { buildBranchInventory, scanBranchesOutsideBase, summarizeInventory } from "../../server/services/branch-inventory";
@@ -280,6 +280,46 @@ describe("what is on main, and what is the branch's own", () => {
       await same("publishMainDisabled", { repoPath: work }, status.publishMainDisabled(work));
     }
     for (const repoPath of bad) await same("publishedMainRef", { repoPath }, status.publishedMainRef(repoPath));
+  }, SLOW);
+
+  // The wrapper is a shell script: Windows would not start it.
+  test.skipIf(process.platform === "win32")("the branches outside the trunk are counted by one git, or by an old one", async () => {
+    const { work, root } = shapes();
+    // A name shared with a tag or a remote: git prints it longer, and both sides must print the same.
+    sh(work, "tag", "topics/own", "main");
+    sh(work, "update-ref", "refs/remotes/topics/edits", "main");
+    const expected = sh(work, "for-each-ref", "--format=%(refname:short)", "--no-merged=main", "refs/heads").split("\n")
+      .map((name) => ({ name, ahead: Number(sh(work, "rev-list", "--count", `main..${name}`)) }));
+    expect(expected.map((b) => b.name)).toContain("heads/topics/own");
+
+    const bin = join(root, "bin");
+    const log = join(root, "git.log");
+    mkdirSync(bin);
+    const wrapper = (refusal: string) => {
+      writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$*" >> '${log}'\n${refusal}\nexec '${Bun.which("git")}' "$@"\n`);
+      chmodSync(join(bin, "git"), 0o755);
+    };
+    const old = `case "$*" in *ahead-behind*) echo 'fatal: unknown field name: ahead-behind:main' >&2; exit 128;; esac`;
+    const path = process.env.PATH;
+    const outer = driver;
+    process.env.PATH = `${bin}${delimiter}${path}`;
+    driver = start();
+    try {
+      for (const [refusal, counters] of [["", 0], [old, expected.length]] as const) {
+        wrapper(refusal);
+        for (const scan of [() => scanBranchesOutsideBase(work), () => driver.call("scanBranchesOutsideBase", { repoPath: work })]) {
+          writeFileSync(log, "");
+          expect(shape(await scan())).toEqual({ kind: "ok", base: "main", branches: expected });
+          const ran = readFileSync(log, "utf8");
+          expect(ran.match(/for-each-ref/g)).toHaveLength(counters ? 2 : 1);
+          expect(ran.match(/rev-list --count/g) ?? []).toHaveLength(counters);
+        }
+      }
+    } finally {
+      driver.stop();
+      driver = outer;
+      process.env.PATH = path;
+    }
   }, SLOW);
 });
 
