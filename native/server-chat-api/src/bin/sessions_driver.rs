@@ -301,6 +301,10 @@ impl AbortPorts for Fake {
     fn stop_cause(&self, _: &HeaderMap, cause: &Value) -> String {
         cause.as_str().unwrap_or("user").into()
     }
+    // Every request of the driver comes from outside.
+    fn is_internal_request(&self, _: &HeaderMap) -> bool {
+        false
+    }
     fn is_machine_stop(&self, cause: &str) -> bool {
         cause != "user" && cause != "send-now"
     }
