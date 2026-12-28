@@ -382,9 +382,9 @@ describe("il caso Japan: un dispositivo dormiente non resuscita piu' nulla", () 
   });
 
   test("marcatore LEGACY (senza seq): vince il marcatore, che e' la direzione sicura", () => {
-    // Un numero nudo prende il seq dello snapshot che lo porta (999): batte ogni
-    // pane aperta fin li'. Al massimo si richiude una pane davvero riaperta,
-    // l'utente la riapre e resta (vedi "a close without a seq" in fondo).
+    // A bare number takes the seq of the snapshot that carries it (999): it beats
+    // every pane opened until then. At worst a reopened pane closes once more, and
+    // the next reopen stays (see "a close without a seq" at the end).
     const s = blank();
     openPane(s, "topic-X", { openedAt: T_REOPEN, openedSeq: S_REOPEN });
 

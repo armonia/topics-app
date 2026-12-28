@@ -430,8 +430,8 @@ export function sanitizeSnapshot(raw: unknown, { keepDrafts = false }: { keepDra
     const tb = sanitizeTombstones(raw.tombstones);
     if (tb) {
       // La chiave parallela `tombstoneSeqs` porta la grandezza causale accanto
-      // alla mappa di numeri retrocompatibile (vedi selectors.ts). Un client
-      // vecchio non la scrive: allora il seq lo mette `dateUndatedCloses`, in fondo.
+      // alla mappa di numeri retrocompatibile (vedi selectors.ts).
+      // An old client does not write it: `dateUndatedCloses` gives the seq, below.
       if (isPlainObject(raw.tombstoneSeqs)) {
         for (const [id, v] of Object.entries(raw.tombstoneSeqs)) {
           if (tb[id] && typeof v === 'number' && Number.isFinite(v) && v > 0) tb[id].seq = v;
