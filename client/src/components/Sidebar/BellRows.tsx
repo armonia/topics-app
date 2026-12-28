@@ -31,13 +31,15 @@ import { bellTimeLabel } from '../../lib/bellTime';
 import { ageText } from '../../../../shared/duration';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
 import { formatProjectFamilyLabel } from '../../../../shared/project-family';
-import { jarvisHref, type DiaryEntry, type WaitingKind } from '../../lib/hubSystem';
+import { automationKeyOfLink, hubPlaceOfLink, jarvisHref, type DiaryEntry, type WaitingKind } from '../../lib/hubSystem';
 import { openHubPlace } from '../../lib/hubPlaces';
+import { TOPIC_SUBJECT_PREFIX } from '../../../../shared/attention';
 import { openAutomation } from '../../state/automationTarget';
 import { healthSentence } from '../System/healthSentence';
 import { healthTarget } from '../System/systemNav';
 import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
+import { openChatSubject } from '../../lib/openSubject';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
@@ -70,7 +72,10 @@ type HubEntry = Exclude<BellEntry, { source: 'topics' }>;
 const WAITING_ICON: Record<WaitingKind, LucideIcon> = { decisione: Scale, spesa: CreditCard, pubblico: Megaphone, vista: Eye }; // allow-italian: the hub's wire values
 
 const BUTTON = 'inline-flex items-center gap-1.25 font-medium whitespace-nowrap border transition-colors disabled:opacity-60';
-const PRIMARY = `${BUTTON} bg-primary border-primary text-on-primary hover:bg-primary-hover`;
+// Outlined at rest, filled on the row under the pointer or the keyboard: five
+// rows that ask are five names to read, not five blue blocks. A mouse press is
+// not the keyboard's focus, so opening the bell fills nothing.
+const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-primary group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
 const SECONDARY = `${BUTTON} border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover`;
 
 /**
@@ -195,7 +200,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   const text = `flex-1 min-w-0 flex items-center gap-2.5 text-left outline-none${isMobile ? ' min-h-11' : ''}`;
   return (
     <li
-      className={`flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
+      className={`group/bellrow flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
       data-unfolded={unfolded ? 'true' : undefined}
       {...attrs}
       {...rowMenu.target}
@@ -278,6 +283,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
   const error = failure && <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span>;
   // The menu's copies of the row's buttons: same handlers, same labels.
   const openVerb = (go: () => void): ObjectMenuEntry => ({ id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => { onNavigate?.(); go(); } });
+  const openAccounts = () => { onNavigate?.(); window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'accounts' } })); };
   const utilityVerb = (type: 'processes' | 'accounts'): ObjectMenuEntry => ({
     id: `open-${type}`,
     label: tr(type === 'processes' ? 'bell.openProcesses' : 'bell.openAccounts'),
@@ -329,7 +335,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               ) : item.link && (
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
               )}
-{!isMobile && jarvisLink && (
+              {!isMobile && jarvisLink && (
                 <a href={jarvisLink} target="_blank" rel="noopener noreferrer" className={button.secondary} data-testid="bell-jarvis" title={tr('bell.jarvis')} aria-label={tr('bell.jarvis')}>
                   <MessageCircle size={12} aria-hidden="true" />
                 </a>
@@ -355,10 +361,18 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={question.question}
           at={Date.parse(question.createdAt)}
           full={question.question}
+          verbs={[openVerb(() => openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName))]}
           second={(
             <>
               <AskClassChip askClass={question.class} />
-              <span className="min-w-0 truncate" data-testid="bell-open-question-chat">{tr('openQuestion.inChat', { chat: chatName })}</span>
+              <button
+                type="button"
+                onClick={() => { onNavigate?.(); openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName); }}
+                className="tap-expand min-w-0 truncate hover:text-app-text hover:underline"
+                data-testid="bell-open-question-chat"
+              >
+                {tr('openQuestion.inChat', { chat: chatName })}
+              </button>
             </>
           )}
           below
@@ -408,6 +422,14 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     case 'needs-you': {
       // One row of the list `/api/needs-you`: a card, a registry entry or a chat, once.
       const r = entry.row;
+      const web = !!r.link && /^https?:\/\//.test(r.link) ? r.link : null;
+      // A chat has no card and no address of its own: without this its row was the one that opened nothing.
+      const automationKey = automationKeyOfLink(r.link);
+      const place = hubPlaceOfLink(r.link);
+      const inApp = r.taskId ? () => openTaskInApp({ taskId: r.taskId! })
+        : r.source === 'chat' ? () => openChatSubject(r.key, r.title)
+          : automationKey ? () => openAutomation(automationKey)
+            : place && (() => openHubPlace(place));
       return (
         <RowShell
           attrs={{ ...attrs, 'data-needs-you-source': r.source }}
@@ -418,8 +440,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           at={r.since}
           full={r.title}
           verbs={[
-            r.taskId ? openVerb(() => openTaskInApp({ taskId: r.taskId! }))
-              : !!r.link && /^https?:\/\//.test(r.link) && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(r.link!) },
+            inApp ? openVerb(inApp) : !!web && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(web) },
           ]}
           second={(
             <>
@@ -432,10 +453,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.reason.${r.reason}`)}</span>
             </>
           )}
-          actions={r.taskId ? (
-            <OpenButton onOpen={() => { onNavigate?.(); openTaskInApp({ taskId: r.taskId! }); }} target="task" label={tr('bell.open')} className={button.primary} />
-          ) : r.link && /^https?:\/\//.test(r.link) ? (
-            <a href={r.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
+          actions={inApp ? (
+            <OpenButton onOpen={() => { onNavigate?.(); inApp(); }} target={r.taskId ? 'task' : r.source === 'chat' ? 'chat' : automationKey ? 'automation' : place!.kind} label={tr('bell.open')} className={button.primary} />
+          ) : web ? (
+            <a href={web} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
           ) : undefined}
         />
       );
@@ -485,7 +506,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={job.title}
           at={job.at}
           full={joined([job.title, job.reason ?? tr('bell.failed')])}
-          verbs={[!done && { id: 'fix', label: tr('bell.fix'), icon: Wrench, disabled: busy, run: () => run(() => fix(job.key)) }]}
+          verbs={[openVerb(() => openAutomation(job.key)), !done && { id: 'fix', label: tr('bell.fix'), icon: Wrench, disabled: busy, run: () => run(() => fix(job.key)) }]}
           second={error || <span className="truncate">{job.reason ?? tr('bell.failed')}</span>}
           actions={done
             ? <span className="text-compact text-app-text-secondary" data-testid="bell-fix-queued">{tr('bell.fixQueued')}</span>
@@ -495,6 +516,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 {tr('bell.fix')}
               </button>
             )}
+          onOpen={() => { onNavigate?.(); openAutomation(job.key); }}
         />
       );
     }
@@ -540,6 +562,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           first={first}
           title={tr(`bell.quota.${fiveHourFull ? 'fiveHour' : 'week'}${pct >= 100 ? 'Spent' : ''}`, { provider: providerName(q.provider) })}
           at={null}
+          onOpen={openAccounts}
           second={<span className="truncate">{tr(fiveHourFull ? 'bell.quota.fiveHourHint' : 'bell.quota.weekHint')}</span>}
           aside={(
             <span className="flex flex-col items-end gap-0.75 w-16" data-testid="bell-quota" data-pct={pct}>
@@ -555,7 +578,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     case 'alert':
       return (
         <RowShell attrs={attrs} icon={entry.alert.source === 'soglia-progetto' ? PieChart : Gauge} tint="text-app-text-tertiary" first={first} // allow-italian: the hub's wire value
-          title={entry.alert.subject || entry.alert.message} at={null} full={entry.alert.message}
+          title={entry.alert.subject || entry.alert.message} at={null} full={entry.alert.message} onOpen={openAccounts}
           second={<span className="truncate" data-testid="bell-alert-message">{entry.alert.message}</span>} />
       );
     case 'account': {

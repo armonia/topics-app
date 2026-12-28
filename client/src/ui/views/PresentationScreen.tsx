@@ -10,7 +10,6 @@ import { EmptyState } from '../primitives/EmptyState';
 import { ProgressBar } from '../primitives/Progress';
 import { KeyValue, PanelHeading, PanelSection, SidePanel } from '../primitives/Panel';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { focusOnMount } from '../primitives/overlay';
 import { SlideView } from './SlideView';
 import type { SlideModel } from './model';
@@ -107,14 +106,14 @@ export function PresentationScreen({
           <div className="w-full max-w-275">{view(slide, index, true)}</div>
         </div>
         <div className="flex shrink-0 items-center justify-center gap-3 border-t border-white/10 px-4 py-3 text-[#e6e8ec]">
-          <button type="button" onClick={() => onSelect((index - 1 + shown.length) % shown.length)} aria-label={d.prev} className={clsx('inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15 disabled:opacity-40', FOCUS_RING)}>
+          <button type="button" onClick={() => onSelect((index - 1 + shown.length) % shown.length)} aria-label={d.prev} className={clsx('inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15 disabled:opacity-40')}>
             <ChevronLeft size={15} aria-hidden="true" />{d.prev}
           </button>
           <span className="min-w-18 text-center text-prose tabular-nums">{d.slideOf(index + 1, shown.length)}</span>
-          <button type="button" onClick={() => onSelect((index + 1) % shown.length)} aria-label={d.next} className={clsx('inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15 disabled:opacity-40', FOCUS_RING)}>
+          <button type="button" onClick={() => onSelect((index + 1) % shown.length)} aria-label={d.next} className={clsx('inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15 disabled:opacity-40')}>
             {d.next}<ChevronRight size={15} aria-hidden="true" />
           </button>
-          <button type="button" onClick={onExitPresent} className={clsx('ml-4 inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15', FOCUS_RING)}>
+          <button type="button" onClick={onExitPresent} className={clsx('ml-4 inline-flex h-8 items-center gap-1 rounded-lg bg-white/10 px-3 text-prose hover:bg-white/15')}>
             <X size={15} aria-hidden="true" />{d.exit}
           </button>
         </div>
@@ -133,7 +132,7 @@ export function PresentationScreen({
             role="listitem"
             aria-current={on ? 'true' : undefined}
             onClick={() => onSelect(i)}
-            className={clsx('relative shrink-0 rounded-md text-left transition-shadow', phone ? 'w-35' : 'w-full', FOCUS_RING, on ? 'ring-2 ring-primary' : 'ring-1 ring-app-border hover:ring-app-border-light')}
+            className={clsx('relative shrink-0 rounded-md text-left transition-shadow', phone ? 'w-35' : 'w-full', on ? 'ring-2 ring-primary' : 'ring-1 ring-app-border hover:ring-app-border-light')}
             data-tip={s.name}
           >
             <span className="pointer-events-none block">{view(s, i, false)}</span>

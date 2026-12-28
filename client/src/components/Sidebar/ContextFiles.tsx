@@ -13,12 +13,13 @@
  * level's frame.
  */
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FileText, Layers } from 'lucide-react';
+import { FileText, Layers } from 'lucide-react';
 import type { useT } from '../../hooks/useT';
 import { hubFetch } from '../../state/hubLive';
 import { STALE_FILE_DAYS, fileAgeDays, fileGroups, type ContextFile, type ContextView } from '../../lib/hubContext';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { shortTokens } from '../../lib/formatTokens';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export type Tr = ReturnType<typeof useT>;
 
@@ -61,7 +62,7 @@ export function Files({ view, tr, locale, pad, isMobile, now }: FilesProps) {
             onClick={() => setShowDemand((v) => !v)}
             className="mt-1 flex w-full items-center gap-1.5 py-1 text-left text-mini text-app-text-secondary hover:text-app-text"
           >
-            {showDemand ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+            <FoldArrow open={showDemand} />
             <span className="font-semibold uppercase tracking-wide">{tr('hubContext.onDemand')}</span>
             <span className="tabular-nums">{view.onDemand.length}</span>
             <span className="ml-auto truncate text-app-text-muted">{tr('hubContext.onDemand.hint')} · {tr('hubContext.tok', { n: shortTokens(demandTokens, locale) })}</span>
@@ -87,6 +88,7 @@ function Skills({ skills, tr, locale, isMobile }: { skills: NonNullable<ContextV
         onClick={() => setOpen((v) => !v)}
         className={`mt-1 flex w-full items-start gap-2 rounded-sm text-left enabled:hover:bg-app-hover disabled:cursor-default ${isMobile ? 'py-2.5' : 'py-1.5'}`}
       >
+        {canOpen && <FoldArrow open={open} className="mt-0.5 -mr-0.5 text-app-text-secondary" />}
         <Layers size={13} className="mt-0.5 flex-none text-app-text-secondary" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`}>{tr('hubContext.skills')}</span>
@@ -94,7 +96,6 @@ function Skills({ skills, tr, locale, isMobile }: { skills: NonNullable<ContextV
         </span>
         <span className="mt-0.5 flex flex-none items-center gap-1 text-mini tabular-nums text-app-text-secondary">
           {tr('hubContext.tok', { n: shortTokens(skills.tokens, locale) })}
-          {canOpen && <ChevronDown size={12} className={open ? 'rotate-180' : ''} aria-hidden="true" />}
         </span>
       </button>
       {open && (

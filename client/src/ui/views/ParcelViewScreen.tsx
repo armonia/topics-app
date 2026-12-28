@@ -13,7 +13,7 @@ import type { MapDecisionModel, MapPart, ParcelViewModel } from './model';
 
 const FLOATING = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-app-border bg-surface/95 px-2.5 text-compact text-app-text shadow-sm';
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60';
+const FOCUS = '';
 const OPEN_CHIP = 'inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-mini leading-4 transition-colors hover:bg-sky-500/20';
 
 /**

@@ -4,10 +4,11 @@
  * `useTopicsCheck`.
  */
 import { useState } from 'react';
-import { ChevronRight, HeartPulse } from 'lucide-react';
+import { HeartPulse } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import type { TopicsCheck } from './useTopicsCheck';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
   const tr = useT();
@@ -36,7 +37,7 @@ export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
         onClick={() => setOpen((v) => !v)}
         data-testid="topics-check-toggle"
       >
-        <ChevronRight size={12} className={`flex-none ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+        <FoldArrow open={open} />
         <span className="block min-w-0 first-letter:uppercase">{voices.map((v) => v.detail).join(' · ')}</span>
       </button>
       {daily && (

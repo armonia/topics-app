@@ -3,19 +3,15 @@
  *
  * @covers KANBAN-68, KANBAN-69
  *
- * THE DEFECT, reported on 29/08: focusing the priority field draws a border
- * that sprouts off the control. The app has exactly one focus rule
- * (`index.css`, `@layer base`): `outline: 2px solid var(--primary)` with
- * `outline-offset: 2px` on every button and input. The input itself is exempt
- * (`filterInputClass` carries `outline-none`, which sits in `@layer utilities`
- * and beats `base`), so what collects it is the 12px remove button inside a
- * token pill - and an offset ring around a 12px button inside a 24px shell is
- * painted outside the rounded rectangle.
+ * THE DEFECT, reported on 29/08: focusing the priority field drew a border
+ * that sprouted off the control, because every outline sat 2px outside. The
+ * app's one rule (`index.css`, «WHAT HAS THE FOCUS») now draws inside: a line
+ * on the shell (`focus-box`), a ring inside the 12px remove button.
  *
  * WHY THIS MEASURES TWO THINGS. Removing an outline is easy and a test that
  * only checked its absence would pass on a control with NO focus affordance at
- * all - which is worse than the border. So the ring must also be PAINTED, and
- * be `inset`, which is what forbids it from sticking out.
+ * all - which is worse than the border. So the line must also be PAINTED, with
+ * a negative offset, which is what forbids it from sticking out.
  */
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -26,6 +22,8 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { haloFaults } from "./helpers/halo-room";
+import { openThisBoard } from "./helpers/open-this-board";
 import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
@@ -106,27 +104,49 @@ test.describe("il fuoco su un filtro della board", () => {
         const cs = getComputedStyle(c);
         return cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0;
       }).length;
-      return { boxShadow: s.boxShadow, outlineStyle: s.outlineStyle, withOutline };
+      return { width: s.outlineWidth, style: s.outlineStyle, offset: s.outlineOffset, withOutline };
     });
-    expect(focused.withOutline, "un discendente del campo raccoglie ancora l'outline globale").toBe(0);
-    expect(focused.outlineStyle, "il guscio stesso non deve disegnare un outline").toBe("none");
+    expect(focused.withOutline, "un discendente del campo disegna un contorno suo").toBe(0);
 
-    // (b) And the ring IS painted, and is `inset` — the half that stops this
-    // from passing on a control with no focus affordance at all.
-    expect(focused.boxShadow, "nessun anello: il campo a fuoco sarebbe muto").not.toBe("none");
-    expect(focused.boxShadow, `l'anello deve essere inset (${focused.boxShadow})`).toContain("inset");
+    // (b) And the line IS painted, on the shell and inside its edge — the half that
+    // stops this from passing on a control with no focus affordance at all.
+    expect(focused, "one line, on the shell, inside it").toMatchObject({ style: "solid", width: "1px", offset: "-1px" });
+
+    // The halo around the shell is whole too, with the token in it (LAYOUT-FOCUS-01).
+    expect((await haloFaults(page, '[data-testid="kanban-board"]')).faults).toEqual([]);
 
     // (c) The affordance is still REACHABLE: the remove button takes focus,
-    // carries its own inset ring and no outline. A fix by subtraction
+    // and its ring is inside its own shape. A fix by subtraction
     // (tabIndex=-1 on everything) would pass (a) and (b) and fail here.
     const x = shell.locator("button[aria-label]").first();
     await x.focus();
     const suX = await x.evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { outlineStyle: cs.outlineStyle, boxShadow: cs.boxShadow };
+      return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
     });
-    expect(suX.outlineStyle, "la X del token disegna ancora l'outline globale").toBe("none");
-    expect(suX.boxShadow, "la X a fuoco deve avere il suo anello").toContain("inset");
+    expect(suX, "the ring of the X is painted, inside it").toEqual({ style: "solid", width: "2px", offset: "-2px" });
+  });
+
+  test("LAYOUT-FOCUS-01: in the settings of a board every field has room for its halo", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
+    await page.goto("/");
+    await openProjectBoard(page);
+    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await openThisBoard(page);
+    const { read, faults } = await haloFaults(page);
+    expect(faults).toEqual([]);
+    expect(read).toBeGreaterThan(3);
+  });
+
+  test("LAYOUT-FOCUS-01b: in an open task the reply and the title have room for their halo", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
+    await page.goto("/");
+    await openProjectBoard(page);
+    await page.getByText("un task da filtrare").first().click();
+    await expect(page.getByTestId("task-reply-input")).toBeVisible({ timeout: 15000 });
+    const { read, faults } = await haloFaults(page);
+    expect(faults).toEqual([]);
+    expect(read).toBeGreaterThan(0);
   });
 
   test("KANBAN-69: il catalogo si apre al volo, e non contraddice mai la board", async ({ page }) => {

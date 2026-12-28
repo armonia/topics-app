@@ -221,7 +221,7 @@ test.describe("Object menus (CTXMENU-02)", () => {
       await page.getByTestId("board-view-table").click();
       const row = page.locator(`[data-testid="board-table-row"][data-task-id="${taskId}"]`);
       await expect(row).toBeVisible({ timeout: 20_000 });
-      await openObjectMenu(page, row, "board-table-row-menu");
+      await openObjectMenu(page, row, "card-menu");
       await photo(page, testInfo, "menu-board-card");
     });
 

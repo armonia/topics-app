@@ -3,7 +3,7 @@
  * and who does it, how the last round went, the last 24 hours, the next round
  * and the switch. It opens in place on everything else.
  */
-import { Bot, ChevronDown, ChevronRight, CircleX, Copy, Hand, ListChecks, Monitor, PanelRight, Play, Power, PowerOff, SquareKanban, Terminal, Trash2, type LucideIcon } from 'lucide-react';
+import { Bot, CircleX, Copy, Hand, ListChecks, Monitor, PanelRight, Play, Power, PowerOff, SquareKanban, Terminal, Trash2, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { AutomationItem, ItemKind } from '../../lib/automationList';
 import { failStreak } from '../../lib/automations';
@@ -20,6 +20,7 @@ import { useItemWhen } from './itemWords';
 import { RunStatus } from './JobPanel';
 import type { ItemActions } from './useItemActions';
 import { lastRunWords, nextRunWords, type Clock } from './automationsUi';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const KIND_ICON: Record<ItemKind, LucideIcon> = { agent: Bot, card: SquareKanban, command: Terminal, workflow: ListChecks, app: Monitor };
 
@@ -66,7 +67,6 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
       blocked !== 'readOnly' && { id: 'remove', label: tr('auto.cmd.remove'), icon: Trash2, danger: true, disabled: blocked === 'off', run: () => actions.remove(item), separated: true },
     ],
   });
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <li
       {...menu.target}
@@ -77,8 +77,9 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
         <RowButton
           data-automation-head aria-expanded={open} aria-keyshortcuts="p" onClick={onToggle}
           onKeyDown={(e) => { if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onToggle(); } }}
-          className="grid min-h-13 min-w-0 flex-1 hover:bg-transparent! grid-cols-[auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto]"
+          className="grid min-h-13 min-w-0 flex-1 hover:bg-transparent! grid-cols-[auto_auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact @max-3xl:grid-cols-[auto_auto_minmax(0,1fr)_auto]"
         >
+          <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
           <Lead size={16} className={tone} aria-hidden="true" />
           <span className="min-w-0">
             <span className="flex min-w-0 items-center gap-1.5 font-medium text-app-text" data-testid="automation-name"><ProjectMark project={item.hub?.project ?? null} /><span className="truncate">{item.title}</span></span>
@@ -96,7 +97,6 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
         {blocked === 'readOnly'
           ? <span className="w-8 flex-none text-center text-app-text-muted" data-testid="automation-readonly" title={tr('auto.readOnly')}>·<span className="sr-only">{tr('auto.readOnly')}</span></span>
           : <Switch checked={item.enabled} disabled={blocked === 'off'} label={tr('auto.cmd.toggle', { title: item.title })} testId="automation-toggle" onChange={(on) => actions.enable(item, on)} />}
-        <Chevron size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
       </div>
       {open && <div className="px-3 pb-3 pl-10 pt-2 @max-3xl:pl-3" data-testid="automation-open">{children}</div>}
       {menu.menu}

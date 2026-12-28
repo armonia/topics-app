@@ -21,6 +21,7 @@ import { hermetic } from "./fixtures/hermetic";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { KEYS, NO_KEYS, mockSnapshot, snapshotOf } from "./fixtures/model-panels-fleet";
 import { VIDEO_ON } from "./video-evidence";
+import { clickModel, expectModelDoorFocused, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 // On WebKit a page the service worker controls (from its second load on) sends
@@ -72,7 +73,7 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
   const picker = page.getByTestId("session-profile-pill");
-  await picker.waitFor({ state: "visible", timeout: 10_000 });
+  await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
   return { picker, writes };
 }
 
@@ -83,7 +84,7 @@ const card = (page: Page, name: string) => level(page).getByTestId(`provider-car
 const rect = (el: Locator) => el.evaluate((node) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
 
 async function openProvidersLevel(page: Page, picker: Locator) {
-  await picker.click();
+  await clickModel(page);
   await expect(models(page)).toBeVisible();
   await models(page).getByTestId("ai-selector-providers").click();
   await expect(level(page)).toBeVisible();
@@ -112,7 +113,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
 
     test("the level takes the panel's place, goes back intact, and a second Escape closes (AC-20, AC-21, AC-22)", async ({ page, request }) => {
       const { picker } = await openChat(page, request, KEYS);
-      await picker.click();
+      await clickModel(page);
       await expect(models(page)).toBeVisible();
       // The models as somebody left them: a search typed, a section opened, the list scrolled.
       await models(page).getByTestId("model-section-anthropic").getByTestId("model-section-older").click();
@@ -173,12 +174,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       await models(page).getByTestId("ai-selector-providers").focus();
       await page.keyboard.press("Escape");
       await expect(popover(page)).toHaveCount(0);
-      await expect(picker).toBeFocused();
+      await expectModelDoorFocused(page);
     });
 
     test("every engine the selector names has one card, in view, with the company of its column (AC-07)", async ({ page, request }) => {
       const { picker } = await openChat(page, request, KEYS);
-      await picker.click();
+      await clickModel(page);
       // Every engine name the selector writes: headings, «via X», the ⌄ choices.
       const named = await models(page).evaluate((panel) => {
         const out: Array<{ engine: string; maker: string }> = [];
@@ -234,7 +235,7 @@ test.describe("desktop 1440 × 900, the list and the detail", () => {
 
   test("the whole gesture: open, «Provider e chiavi», ‹ back with the models as they were, pick a model (AC-20)", async ({ page, request }) => {
     const { picker } = await openChat(page, request, KEYS);
-    await picker.click();
+    await clickModel(page);
     await expect(models(page)).toBeVisible();
     const search = models(page).getByTestId("model-selector-search");
     const openAiGroup = models(page).getByTestId("model-section-openai");
@@ -385,7 +386,7 @@ test.describe("desktop 1440 × 900, the list and the detail", () => {
     await expect(models(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(popover(page)).toHaveCount(0);
-    await expect(picker).toBeFocused();
+    await expectModelDoorFocused(page);
     // The plan-limit notice asks for Claude Code's detail.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-home", { detail: { home: "providers", account: "claude-code" } })));
     await expect(page.getByTestId("provider-detail-claude-code")).toBeVisible();
@@ -407,7 +408,7 @@ test.describe("without keys, 1440 × 900", () => {
     });
     const { picker } = await openChat(page, request, NO_KEYS);
     // AC-19: the connect box of OpenAI is hidden, the card is still there with its action.
-    await picker.click();
+    await clickModel(page);
     await expect(models(page).getByTestId("model-section-openai")).toHaveCount(0);
     await models(page).getByTestId("ai-selector-providers").click();
     const codex = card(page, "codex");
@@ -428,7 +429,7 @@ test.describe("without keys, 1440 × 900", () => {
     await expect(popover(page)).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __terminal: unknown[] }).__terminal)).toEqual([{ command: "codex login" }]);
     // «Configura ›» from the connect box opens Gemini CLI's detail.
-    await picker.click();
+    await clickModel(page);
     await models(page).getByTestId("model-section-google").getByTestId("model-connect-action").click();
     await expect(page.getByTestId("provider-detail-gemini")).toBeVisible();
     await expect(page.getByTestId("provider-detail-gemini").getByTestId("provider-detail-action")).toBeVisible();
