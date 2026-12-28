@@ -217,3 +217,37 @@ fn a_cancelled_walk_says_so() {
     let options = glob_files::GlobOptions { signal: Some(signal), ..Default::default() };
     assert_eq!(glob_files::glob_files(&Open, &s.ws(), "*", &options), Err("search cancelled".into()));
 }
+
+/// What `bash` hands to the registry: `(pid, keep)` of each process left running.
+#[cfg(unix)]
+struct Left(Arc<Mutex<Vec<(u32, bool)>>>);
+
+#[cfg(unix)]
+impl CommandRegistry for Left {
+    fn register(&self, _: NativeCommand) -> Box<dyn FnOnce() + Send> {
+        Box::new(|| {})
+    }
+    fn record_processes(&self, _: &str, list: &[topics_server_native_agent::chat_procs::ChatProcess]) {
+        self.0.lock().unwrap().extend(list.iter().map(|p| (p.pid, p.keep)));
+    }
+}
+
+/// Where the system hides a program's environment (macOS), only the command's
+/// process group says it is the chat's. `env -i` shows the same blindness here.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_whose_environment_shows_nothing_is_still_recorded() {
+    let s = Scratch::new("left");
+    let mut ctx = s.ctx();
+    ctx.session_key = Some("topic:left".into());
+    let left: Arc<Mutex<Vec<(u32, bool)>>> = Arc::default();
+    let deps = ToolDeps { commands: Arc::new(Left(left.clone())), ..open() };
+    for (prefix, keep) in [("", false), ("TOPICS_KEEP=1; ", true)] {
+        let command = format!("{prefix}nohup env -i /bin/sleep 300 >/dev/null 2>&1 & echo $!");
+        let got = run(&deps, "bash", json!({"command": command}), &ctx).await;
+        let pid: u32 = got.content.trim().parse().unwrap();
+        let listed = left.lock().unwrap().clone();
+        let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+        assert!(listed.contains(&(pid, keep)), "{pid} {keep} {listed:?}");
+    }
+}

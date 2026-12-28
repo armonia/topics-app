@@ -504,3 +504,6 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   scelta, su un asse solo, senza riquadri.
 - 27/12 «quando mi dice "crea chat con.." nel cmd k e n potrebbe esserci selettore direttamente anche
   lì» → dove una riga dice con chi si apre una chat, lì si cambia, senza passare dalla chat.
+- 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
+  ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
+  comunque, senza di lei (TOPIC-LISTED-02).

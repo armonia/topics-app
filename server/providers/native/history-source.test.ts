@@ -18,7 +18,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { closeDatabase } from "../../db";
 import { createAppContext } from "../../utils";
-import { nativeHistorySource } from "./history-source";
+import { nativeHistorySource, nativePersonRows } from "./history-source";
+import { personWordsOfThread } from "./compaction-user-words";
 import type { AppContext, ContentBlock, Topic, ToolCall } from "../../types";
 
 const DATA_DIR_BEFORE = process.env.DATA_DIR;
@@ -81,5 +82,20 @@ describe("nativeHistorySource — what server.ts hands to the resumed session", 
     expect(assistantTurn?.toolCalls?.length).toBe(1);
     expect(assistantTurn?.toolCalls?.[0]?.id).toBe("t1");
     expect(assistantTurn?.toolCalls?.[0]?.result).toBe("const x = 1");
+  });
+
+  test("the person's words are read at every turn with their date, the machine's rows left out", () => {
+    const sk = "topic:personwords01";
+    const at = (i: number) => new Date(Date.UTC(2026, 11, 25, 18, i)).toISOString();
+    ctx.saveSingleTopic({
+      id: "nathist2-aaaa-bbbb-cccc-000000000002", name: "Words", slug: "words", parentId: null, links: [], sessionKey: sk,
+      color: "#aabbcc", icon: "chat", createdAt: at(0), updatedAt: at(0), archived: false,
+    });
+    ctx.saveLocalMessages(sk, [
+      { id: "w1", role: "user", content: "wow", timestamp: at(1) },
+      { id: "w2", role: "user", content: "sub-agent done", timestamp: at(2), blocks: [{ kind: "subagent-result", results: [] }] as ContentBlock[] },
+      { id: "w3", role: "user", content: "top", timestamp: at(3) },
+    ]);
+    expect(personWordsOfThread(nativePersonRows(ctx, sk))).toEqual([{ at: at(1), text: "wow" }, { at: at(3), text: "top" }]);
   });
 });

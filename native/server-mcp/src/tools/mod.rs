@@ -6,6 +6,7 @@ mod board;
 mod browser;
 mod chat;
 mod close_state;
+mod disk;
 mod goal;
 mod process;
 mod project;

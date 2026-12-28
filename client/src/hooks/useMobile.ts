@@ -68,6 +68,9 @@ const STANDALONE_QUERY = '(display-mode: standalone)';
  */
 export const LAYOUT_MOBILE_WIDTH = 768;
 
+/** Below this a screen under a finger is a phone or an upright tablet. */
+export const TOUCH_NARROW_WIDTH = 1024;
+
 /**
  * ONE ANSWER TO «how many columns fit on this screen», and it is a width, not a
  * finger. Every layout branch of the shell reads this one: the sidebar
@@ -193,7 +196,7 @@ function getInitialState(): MobileState {
   const hasHover = typeof window.matchMedia === 'function'
     ? mediaQueryMatches(HOVER_QUERY)
     : true;
-  const isMobile = window.innerWidth < 768 || (isTouch && window.innerWidth < 1024);
+  const isMobile = window.innerWidth < 768 || (isTouch && window.innerWidth < TOUCH_NARROW_WIDTH);
   const isStandalone = mediaQueryMatches(STANDALONE_QUERY) ||
     // `navigator.standalone` is a non-standard iOS Safari flag (PWA installed to home screen).
     (navigator as Navigator & { standalone?: boolean }).standalone === true;

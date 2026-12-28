@@ -251,6 +251,11 @@ impl RemoteNodeLane {
     }
 
     /// Cards whose delivery is being measured before review.
+    #[cfg(test)]
+    pub(crate) fn hold_as_measuring(&self, task_id: &str) {
+        self.measuring.borrow_mut().insert(task_id.into());
+    }
+
     pub fn measuring_ids(&self) -> Vec<String> {
         self.measuring.borrow().iter().cloned().collect()
     }

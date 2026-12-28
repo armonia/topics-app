@@ -607,6 +607,22 @@ describe("turn host pool protocol, compaction", () => {
     expect(names).toContain("done");
   }, 40_000);
 
+  test("a cut in the host quotes the person's words the spec carries, as the server's would", async () => {
+    // Prose only: lightening frees nothing, so the oldest turns are cut.
+    const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
+    for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
+    const cap = 4_000;
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
+    const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
+    expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");
+
+    const ev = await run({ sessionKey: "topic:compact01", history, personWords, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
+    const req = fake.requests.filter((r) => r.scen === "compact-cap").at(-1)!;
+    expect(unmarked(req.messages)).toEqual(unmarked(want.messages));
+    expect(ev.at(-1)!.e).toBe("end");
+  });
+
   test("images weigh what the API charges for them: they fill the ceiling, old ones become their placeholder, and the text ratio leaves them out", async () => {
     // A PNG header of 2000x1500: its size is all the estimate reads. The unmeasurable one weighs the flat guess.
     const header = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from([0, 0, 7, 0xd0, 0, 0, 5, 0xdc, 8, 6, 0, 0, 0]), Buffer.alloc(200)]).toString("base64");

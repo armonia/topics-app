@@ -44,6 +44,7 @@ pub fn is_node_allowed(pathname: &str, method: &str) -> bool {
             | ("GET", "/api/system/machine-metrics")
             | ("GET", "/api/system/machine-security")
             | ("GET", "/api/system/machine-readout")
+            | ("GET", "/api/disk-space/map")
             | ("GET", "/api/nodes/worktrees")
             | ("PUT", "/api/nodes/worktree-policy")
             | ("POST", "/api/nodes/worktrees/gc")
