@@ -1435,6 +1435,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                   {task.status === 'review' && (<>
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
+                        taskId={task.id}
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
