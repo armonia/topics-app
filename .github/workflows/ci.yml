@@ -1092,7 +1092,7 @@ jobs:
           # step runs main may already hold a NEWER merge, and diffing an older tree against it
           # reports the names that newer merge removed as "added" (bbff9377e, acd7ff8a4).
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            bun x -y @armonia-io/spec-flow@0.10.0 check-names --base HEAD^1
+            node_modules/.bin/spec-flow check-names --base HEAD^1
           else
             bun run check:names
           fi
@@ -1129,6 +1129,17 @@ jobs:
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
           fi
+
+      # spec-flow D28 (stack) and D29 (readable folders), warnings only: both exit 0 in "warn"
+      # mode, and continue-on-error covers the "could not measure" exit too. The two baselines hold
+      # the debt of 2026-12-28, so the output lists what got worse since then, plus the standing
+      # gaps of the Rust CI (clippy, cargo deny). About 7 seconds.
+      - name: Stack and folder warnings (spec-flow D28, D29)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: |
+          node_modules/.bin/spec-flow check-stack
+          node_modules/.bin/spec-flow check-structure
 
       # `check:spec-coverage` chiude la fila e misura il legame fra i requisiti di
       # `openspec/specs/` e i test che dicono di provarli. Non l'ha inventato:
