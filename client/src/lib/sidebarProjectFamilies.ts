@@ -11,8 +11,9 @@
  * it becomes a project row INSIDE the parent's, listed even with nothing open.
  *
  * What stays as it was: `separa` links (the caller only passes merging ones), a
- * merged project the person pinned (they asked for its own row), and every row
- * whose parent has no entry and no known path (nothing to fold into).
+ * merged checkout the person pinned (they asked for its own row), and every row
+ * whose parent has no entry and no known path (nothing to fold into). A pinned
+ * project of a folder keeps its pin AND its place inside: the pin is a shortcut.
  */
 import { projectIdForPath } from '../../../shared/board';
 import { byAttentionThenActivity, type SidebarItem } from './buildSidebarItems';
@@ -29,7 +30,8 @@ export interface FoldDeps {
   orphans?: readonly string[];
 }
 
-const emptyProject = (path: string, archived: boolean): SidebarItem => ({
+/** The row of a project with nothing open. */
+export const emptyProject = (path: string, archived: boolean): SidebarItem => ({
   id: `project:${path}`,
   type: 'project',
   name: getProjectLabel(path),
@@ -66,14 +68,15 @@ export function foldMergedProjects(
   for (const item of items) {
     const board = boardOf(item);
     const parentBoard = board ? parentOf.get(board) : undefined;
-    const canFold = parentBoard !== undefined && !item.pinned && (entryOfBoard.has(parentBoard) || deps.pathOfBoard?.(parentBoard) !== undefined);
+    const member = !!board && !!deps.isFolderMember?.(board);
+    const canFold = parentBoard !== undefined && (!item.pinned || member) && (entryOfBoard.has(parentBoard) || deps.pathOfBoard?.(parentBoard) !== undefined);
     if (canFold) {
       const list = folded.get(parentBoard!) ?? [];
-      list.push(item);
+      list.push(item.pinned ? { ...item, pinOnly: undefined } : item);
       folded.set(parentBoard!, list);
-    } else {
-      kept.push(item);
     }
+    // The pinned one stays on the first level too, for the pinned block.
+    if (!canFold || item.pinned) kept.push(item);
   }
   // A folder lists every member, also the ones with no row of their own to move.
   for (const [childBoard, parentBoard] of parentOf) {

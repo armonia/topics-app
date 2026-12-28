@@ -18,6 +18,7 @@ import { BreadcrumbSegment, BreadcrumbSeparator, LevelChoices, type LevelMenu } 
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FolderChoices } from '../Editor/FolderChoices';
 import { projectRootOf } from '../../state/projectRoots';
+import { useProjectNames } from '../../lib/boardProjectsStore';
 
 /** The pieces before the last give way first, down to a few letters. */
 const PIECE = `${TAB_LABEL_TYPE} ${TAB_BUTTON_H} ${ROW_PX} flex min-w-10 items-center rounded-lg text-app-text-secondary transition-colors hover:bg-[var(--tab-bg-sel)] hover:text-app-text aria-expanded:bg-[var(--tab-bg-sel)]`;
@@ -46,6 +47,7 @@ function ChatChoices({ topicId, close }: { topicId: string; close: () => void })
 export function ProjectChoices({ projectPath, close }: { projectPath: string; close: () => void }) {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
+  useProjectNames();
   const used = Object.values(topics).flatMap((t) => (t.projectPath && !t.archived && !isTaskWorkspacePath(t.projectPath) ? [projectRootOf(t.projectPath)] : []));
   const paths = [...new Set([projectPath, ...workspace, ...used])];
   return (

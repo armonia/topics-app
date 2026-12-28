@@ -17,7 +17,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  AppWindow, Bot, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
+  AppWindow, Bot, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, FolderTree, Globe, History, MessageSquare, MessageSquarePlus, Play,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
@@ -42,6 +42,7 @@ import { launchNewTab, type NewTabSeat, type NewTabTarget } from '../../lib/newT
 import { ApiError, filesApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
+import { revealSidebarFolder } from '../../lib/sidebarFoldersStore';
 import { isDesktop } from '../../lib/shell';
 import { openHome } from '../../lib/openHome';
 import { MOD, shortcut } from '../../lib/shortcutLabel';
@@ -375,7 +376,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         };
       }
       case 'project':
-        return { ...base, enter: tr('newTab.does.openProject'), icon: <Folder size={ICON} />, aside: tr('newTab.kind.project'), mark: text, text: c.name, value: c.path, run: () => openProject(c.path) };
+        return { ...base, enter: tr('newTab.does.openProject'), icon: <Folder size={ICON} />, aside: tr('newTab.kind.project'), mark: text, text: c.name, detail: c.folder ? tr('folders.in', { folder: c.folder }) : undefined, value: c.path, run: () => openProject(c.path) };
+      case 'folder':
+        return { ...base, enter: tr('folders.show'), icon: <FolderTree size={ICON} />, aside: tr('newTab.kind.folder'), mark: text, text: c.name, detail: c.inside ? tr('folders.in', { folder: c.inside }) : undefined, value: c.id, run: () => goTo(() => { void revealSidebarFolder(c.id); }) };
       case 'projects':
         return { ...base, enter: tr('newTab.does.lookProjects'), icon: <Folder size={ICON} />, keys: shortcut('P', { shift: true }), verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
       case 'create-project':

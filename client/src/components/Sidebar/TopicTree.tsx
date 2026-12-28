@@ -112,6 +112,13 @@ import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectUsageLevel } from './ProjectUsageLevel';
 import { RowTail } from './RowTail';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
+import { useProjectNames } from '../../lib/boardProjectsStore';
+import { useSidebarFolderRows } from './useSidebarFolderRows';
+import { useSidebarFolderDrag } from './useSidebarFolderDrag';
+import { SidebarFolders } from './SidebarFolders';
+import { MoveToFolderEntries } from './MoveToFolderEntries';
+import { FolderDialogHost } from './FolderDialogHost';
+import { withoutFiled } from '../../lib/sidebarFolderRows';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
@@ -740,6 +747,7 @@ export function TopicTree({
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
+  const namesVersion = useProjectNames();
   const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
     topics,
     channels,
@@ -760,7 +768,7 @@ export function TopicTree({
     closedRecords,
     closedProjectChatIds: closedProjectChats,
     archivedProjects,
-  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev]));
+  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev, namesVersion]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -813,6 +821,8 @@ export function TopicTree({
       return next;
     });
   }, []);
+
+  const personFolderDrag = useSidebarFolderDrag(topics);
 
   // ── Fissati partition (render-side; the builder's sort stays untouched) ──
   // The pinned block lists EVERY pinned item — top-level rows AND project
@@ -954,10 +964,13 @@ export function TopicTree({
   }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds]);
   // The closed rows of no project close the list as one block of their own,
   // so none of them lands under a project row it has nothing to do with.
-  const unpinnedItems = useMemo(() => {
+  const unpinnedAll = useMemo(() => {
     const { rows, closedAppRows } = closedAppRowsLast(filteredItems.filter(i => !i.pinned && !stripPaneIds?.has(sidebarItemPaneId(i))));
     return [...rows, ...closedAppRows];
   }, [filteredItems, stripPaneIds]);
+  // The person's folders take their rows out of the list; a pinned one is in both.
+  const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention });
+  const unpinnedItems = useMemo(() => withoutFiled(unpinnedAll, folderRows.filed), [unpinnedAll, folderRows.filed]);
 
   /**
    * Sfissare, con la rete quando serve.
@@ -1011,8 +1024,10 @@ export function TopicTree({
   // own background work is never under «Ti aspetta» (BG-4).
   const stateGroups = useMemo(() => {
     if (viewMode !== 'state') return null;
-    return groupSidebarItemsByState(unpinnedItems, attention);
-  }, [unpinnedItems, viewMode, attention]);
+    // A filed chat that waits or works still shows under its state; at rest it stays in its folder.
+    const groups = groupSidebarItemsByState(unpinnedAll, attention);
+    return { ...groups, rest: withoutFiled(groups.rest, folderRows.filed) };
+  }, [unpinnedAll, viewMode, attention, folderRows.filed]);
 
   // ── ⌘J: the next row waiting for your answer (CHAT-WAIT-03) ──────────────
   // The queue is built from `allItems` in every view, not from the rows drawn:
@@ -2096,6 +2111,15 @@ export function TopicTree({
     return out;
   };
 
+  const renderFolders = () => (
+    <SidebarFolders
+      nodes={folderRows.roots}
+      countsOf={folderRows.countsOf}
+      searching={!!searchQuery.trim()}
+      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1))}
+    />
+  );
+
   const renderPinnedTiles = () => (
     <PinnedTiles
       expanded={openTiles}
@@ -2356,7 +2380,10 @@ export function TopicTree({
         // blocco dei fissati non conta — lì il drop è un riordino, e servirlo
         // due volte vorrebbe dire riordinare e sfissare nello stesso gesto.
         // A project row dragged in or out of a folder (capture: it wins over the rows' own targets).
-        {...folderDrag}
+        onDragStartCapture={personFolderDrag.onDragStartCapture}
+        onDragOverCapture={e => { if (personFolderDrag.onDragOver(e)) folderDrag.onDragEndCapture(); else folderDrag.onDragOverCapture(e); }}
+        onDropCapture={e => { if (!personFolderDrag.onDrop(e)) folderDrag.onDropCapture(e); }}
+        onDragEndCapture={() => { personFolderDrag.onDragEnd(); folderDrag.onDragEndCapture(); }}
         onDragOver={e => {
           if (!(onUnpinToList ?? onTogglePin) || !e.dataTransfer.types.includes(DND_TYPES.PINNED_TILE)) return;
           // Sopra i fissati l'anteprima si SPEGNE, e lo decide questo stesso
@@ -2464,6 +2491,7 @@ export function TopicTree({
                 sarebbe una seconda linea sopra la prima. I blocchi qui sono già
                 delimitati; a mancare è il confine fra le RIGHE dentro la card,
                 ed è lì che il separatore va (vedi sotto). */}
+            {renderFolders()}
             <div data-testid="sidebar-groups">
             {spaceCards.map(card => {
               const rows = bySpace.get(card.id) ?? [];
@@ -2502,6 +2530,7 @@ export function TopicTree({
                 {unpinnedItems.length > 0 && <div data-testid="pinned-divider" className="h-px bg-app-border mx-1.5 mt-1.5 mb-0.75" />}
               </>
             )}
+            {renderFolders()}
             <SidebarRowList data-testid="sidebar-timeline" className="relative" {...orderListProps('timeline', unpinnedItems)}>
               {pagedRows('timeline', unpinnedItems, withUnpinPreview)}
               {orderLine('timeline')}
@@ -2530,6 +2559,7 @@ export function TopicTree({
                 di attivo, e ti compare un'intestazione che sembra un gruppo.
                 Zero chrome quando non c'è niente da distinguere, come per il
                 gruppo unico. */}
+            {renderFolders()}
             {(() => {
               const soloIlResto = STATE_SECTIONS.every(({ key }) => key === 'rest' || stateGroups[key].length === 0);
               if (soloIlResto) {
@@ -2572,7 +2602,7 @@ export function TopicTree({
           </div>
         )}
 
-        {filteredItems.length === 0 && (
+        {filteredItems.length === 0 && folderRows.roots.length === 0 && (
           <div className="px-4 py-8 text-center text-compact text-app-text-muted">
             {tr(searchQuery ? 'sidebar.noResults' : 'sidebar.empty')}
           </div>
@@ -2640,6 +2670,7 @@ export function TopicTree({
       )}
 
       {/* Project context menu */}
+      <FolderDialogHost />
       {projectContextMenu && (
         <ContextMenuPortal
           open
@@ -2735,6 +2766,7 @@ export function TopicTree({
             </button>
           )}
           {onArchiveProject && !projectContextMenu.allArchived && <FolderArchiveHint projectPath={projectContextMenu.projectPath} />}
+          <MoveToFolderEntries key={`folders:${projectContextMenu.projectPath}`} entry={{ item: `project:${projectContextMenu.projectPath}` }} onDone={() => setProjectContextMenu(null)} />
           <ProjectUsageLevel key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} hub={hubSection} />
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
