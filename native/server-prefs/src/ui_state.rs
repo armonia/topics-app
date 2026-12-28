@@ -7,6 +7,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
+use topics_server_core::pane_marks;
 
 use crate::{db, js};
 
@@ -153,11 +154,9 @@ fn canonical_snapshot(value: Value, home: &Path, now: i64) -> (Value, Vec<(Strin
         }
     }
 
-    let mut tombstones = out.get("tombstones").and_then(Value::as_object).cloned().unwrap_or_default();
     for (raw, _) in &pairs {
-        tombstones.entry(pane_id(raw)).or_insert_with(|| json!({ "at": now, "seq": 0 }));
+        pane_marks::mark_closed(&mut out, &pane_id(raw), now);
     }
-    out.insert("tombstones".into(), Value::Object(tombstones));
 
     let mut renames: Vec<(String, String)> = Vec::new();
     for (raw, canon) in &pairs {
@@ -301,7 +300,7 @@ mod tests {
         let (got, renames) = canonical_snapshot(store, Path::new("/nowhere"), 7);
         assert_eq!(got["panes"].as_object().map(Map::len), Some(1));
         assert_eq!(got["groups"]["b"]["paneIds"], json!(["x"]));
-        assert_eq!(got["tombstones"][pane_id(&raw)], json!({ "at": 7, "seq": 0 }));
+        assert_eq!(got["tombstones"][pane_id(&raw)], 7);
         assert_eq!(renames.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
