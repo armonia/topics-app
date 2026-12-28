@@ -6,6 +6,7 @@
 // `ts.nonce.credentialId.authenticatorData.clientDataJSON.signature` (all base64url) and the
 // assertion challenge is base64url(sha256(payload)), payload = `v2\nMETHOD\npath\nbodyHash\nts\nnonce`.
 
+import type { AdminConfirm } from '../../../../shared/command-runs';
 import { isTauri } from './index';
 import type { GestureInit } from './personGesture';
 import { newNonce, requestBodyBytes, sha256Hex } from './personKey';
@@ -123,6 +124,38 @@ export async function registerPasskey(send: Send, onWaiting?: (fingerprint: stri
     return res.status === 403 ? 'refused' : 'failed';
   } catch (e) {
     return e instanceof DOMException && e.name === 'NotAllowedError' ? 'cancelled' : 'failed';
+  }
+}
+
+/** What a passkey signs to run one command as administrator: the Mac service builds the same text. */
+export function adminChallengeText({ nonce, cwd, command }: Pick<AdminConfirm, 'nonce' | 'cwd' | 'command'>): string {
+  return `topics-admin-run\nv1\n${nonce}\n${cwd}\n${command}`;
+}
+
+/** The signature of this device over that command, or null when the person did not give it. */
+export async function signAdminRun(asked: AdminConfirm): Promise<{ credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string } | null> {
+  if (!hasCredentials()) return null;
+  try {
+    const challenge = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(adminChallengeText(asked)));
+    const got = (await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        rpId: location.hostname,
+        userVerification: 'required',
+        allowCredentials: asked.credentialIds.map((id) => ({ type: 'public-key' as const, id: fromBase64url(id), transports: ['internal' as const] })),
+        timeout: asked.expiresInMs,
+      },
+    })) as PublicKeyCredential | null;
+    if (!got) return null;
+    const r = got.response as AuthenticatorAssertionResponse;
+    return {
+      credentialId: toBase64url(got.rawId),
+      authenticatorData: toBase64url(r.authenticatorData),
+      clientDataJSON: toBase64url(r.clientDataJSON),
+      signature: toBase64url(r.signature),
+    };
+  } catch {
+    return null;
   }
 }
 

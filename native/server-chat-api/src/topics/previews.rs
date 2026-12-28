@@ -23,7 +23,7 @@ const MAX_CHARS: usize = 120;
 const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
 
 /// `MACHINE_ROW_KINDS` (`shared/prompt-number.ts`).
-const MACHINE_ROW_KINDS: [&str; 9] = [
+const MACHINE_ROW_KINDS: [&str; 10] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -33,6 +33,7 @@ const MACHINE_ROW_KINDS: [&str; 9] = [
     "process-exit",
     "subagent-result",
     "scheduled-job",
+    "card-born",
 ];
 
 /// `MACHINE_ROW_SQL` over `column`. The `typeof` guard keeps the `LIKE`s off the

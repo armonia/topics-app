@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360" viewBox="0 0 900 360" font-family="sans-serif" font-size="14">
+<rect width="900" height="360" fill="#fff"/>
+<text x="20" y="28" font-weight="bold">Tablet layout, under a finger (diagram, not a screenshot)</text>
+<text x="20" y="60">Before: column edge out of reach, file panel squeezes the chat</text>
+<rect x="20" y="75" width="90" height="220" fill="#eee" stroke="#888"/><text x="34" y="190">column</text>
+<rect x="111" y="75" width="190" height="220" fill="#def" stroke="#38a"/><text x="185" y="190">chat</text>
+<rect x="301" y="75" width="110" height="220" fill="#ffe" stroke="#a83"/><text x="340" y="190">File</text>
+<text x="480" y="60">After: the edge has a mark and follows the finger</text>
+<rect x="480" y="75" width="90" height="220" fill="#eee" stroke="#888"/><text x="494" y="190">column</text>
+<rect x="571" y="75" width="300" height="220" fill="#def" stroke="#38a"/><text x="800" y="190">chat</text>
+<rect x="567" y="165" width="7" height="40" rx="3" fill="#333"/>
+<rect x="571" y="75" width="150" height="220" fill="#ffe" stroke="#a83"/><text x="590" y="120">File, over the chat</text>
+<text x="20" y="325">Strips at the end of the chat use the width. The button that reopens the browser gets a 44 px touch area.</text>
+<text x="20" y="347">At 375 and 1440 nothing changes. Real pictures: tests/e2e/tablet-bar.spec.ts in CI.</text>
+</svg>

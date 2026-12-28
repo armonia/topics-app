@@ -2,8 +2,8 @@
  * Usage store and the Claude session tracker, with the observers that keep chats and attention in step with the CLI.
  */
 import { configureSessionParkingForTracker } from "../lib/session-parking";
-import { configureNativeHistorySource } from "../providers/native/history-rehydrate";
-import { nativeHistorySource } from "../providers/native/history-source";
+import { configureNativeHistorySource, configureNativePersonRowsSource } from "../providers/native/history-rehydrate";
+import { nativeHistorySource, nativePersonRows } from "../providers/native/history-source";
 import { getAgentPtyCliPids, getClaudeSessionPtyIdleMs } from "../routes/terminal";
 import { initUsageStore, rebuildSummary } from "../usage/store";
 import { configureSideCallLedger } from "../usage/side-calls";
@@ -197,6 +197,7 @@ export function bootTracker(scope: AfterBrowser) {
   // `historyFromPersistedThread` caps the token cost of that history on its own
   // (`REHYDRATE_WINDOW_TOKENS`), so this file only has to supply it whole.
   configureNativeHistorySource((sessionKey) => nativeHistorySource(ctx, sessionKey));
+  configureNativePersonRowsSource((sessionKey) => nativePersonRows(ctx, sessionKey));
 
   return { claudeSessionTracker };
 }

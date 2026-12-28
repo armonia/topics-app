@@ -348,7 +348,7 @@ async fn review_reads_the_delivery_the_queue_mode_and_github_through_a_fake_gh()
         r#"case "$1 $2" in
   "api graphql") echo '{"data":{"repository":{"mergeQueue":{"url":"u"}}}}' ;;
   "pr list") echo '[{"mergeable":"CONFLICTING"}]' ;;
-  "run list") echo 'completed:success' ;;
+  "run list") echo '[{"databaseId":1,"headSha":"abc","status":"completed","conclusion":"success"}]' ;;
   *) exit 1 ;;
 esac"#,
     );
@@ -473,3 +473,47 @@ mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;
+
+/// The wiring of `queue_red_hold`: the state from `origin/ci-state`, the repair card from the board.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_red_of_the_queue_holds_until_its_repair_card_is_closed() {
+    use topics_server_landing::github::queue_red_hold::QueueRedVerdict;
+
+    let folder = Folder::new("queue-red");
+    let app = app(&folder);
+    let origin = folder.0.join("origin");
+    repository(&origin);
+    git(&origin, &["switch", "-qc", "ci-state"]);
+    commit(
+        &origin,
+        "quarantine.json",
+        r#"{"queue":[{"id":"tests/a.test.ts","since":"2026-12-26T09:00:00.000Z"}],
+            "queueRuns":[{"id":"7","members":[1],"own":[],"reds":[{"test":"tests/a.test.ts"}]}]}"#,
+    );
+    git(&origin, &["switch", "-q", "main"]);
+    let repo = folder.0.join("repo");
+    git(&folder.0, &["clone", "-q", &origin.to_string_lossy(), &repo.to_string_lossy()]);
+    let desk = app.services.get::<LandingDesk>();
+    // Ejected a minute ago, so the hold cap is not the subject here; the repair closes after it.
+    let now = topics_server_core::js::now_ms();
+    let (left, closed) = (topics_server_core::js::iso_time(now - 60_000), topics_server_core::js::iso_time(now));
+    let asked = || {
+        let (desk, dir) = (desk.clone(), repo.to_string_lossy().into_owned());
+        let left = left.clone();
+        tokio::task::spawn_blocking(move || desk.host.queue_red(&dir, 7, Some(&left), "topics/cure"))
+    };
+    let tests = vec!["tests/a.test.ts".to_string()];
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Hold { tests: tests.clone() });
+    // The repair card itself is never held: it would wait for another repair that may be waiting for it.
+    sql(
+        &app,
+        "INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, claude_task_id, delivery_branch)
+           VALUES ('cure','p','x','x','x','review','ci-queue-red:p:tests/a.test.ts:2026-12-26T09:00:00.000Z','topics/cure');"
+            .to_string(),
+    );
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::None);
+    sql(&app, "UPDATE tasks SET delivery_branch = 'topics/other' WHERE id = 'cure';".to_string());
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Hold { tests: tests.clone() });
+    sql(&app, format!("UPDATE tasks SET status = 'done', completed_at = '{closed}' WHERE id = 'cure';"));
+    assert_eq!(asked().await.unwrap(), QueueRedVerdict::Cured { tests });
+}

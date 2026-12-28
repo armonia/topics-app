@@ -28,5 +28,5 @@ export function wakeCardFromWait(
         wait_since = NULL, updated_at = ?
       WHERE id = ? AND status = 'todo' AND wait_reason = ?`,
   ).run(now.toISOString(), wait.ownerId, reason);
-  return { requeued: res.changes === 1 ? { taskId: wait.ownerId, projectId: row.project_id } : null };
+  return { requeued: res.changes > 0 ? { taskId: wait.ownerId, projectId: row.project_id } : null };
 }

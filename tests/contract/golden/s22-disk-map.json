@@ -1,0 +1,62 @@
+{
+ "GET the maps of every machine": {
+  "request": "GET /api/disk-space/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "map",
+   "peers"
+  ]
+ },
+ "GET the map of this machine": {
+  "request": "GET /api/disk-space/map",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "growth",
+   "measuredAt",
+   "measuring",
+   "paused",
+   "scanner",
+   "volumes"
+  ]
+ },
+ "POST a measure is asked": {
+  "request": "POST /api/disk-space/map/measure",
+  "status": 202,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "map",
+   "peers"
+  ]
+ },
+ "POST a measure is stopped": {
+  "request": "POST /api/disk-space/map/stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "map",
+   "peers"
+  ]
+ },
+ "GET a measure is not read": {
+  "request": "GET /api/disk-space/map/measure",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "<text>"
+ }
+}

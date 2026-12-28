@@ -93,6 +93,7 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let query = parsed!(ListTasksInput, input(&first, &[]));
             read(env, |s| s.project_list_json(&query).map(Value::String))
         }
+        "chain_check" => read(env, |s| shaped!(s.chain_check()?)),
         "count_done" => {
             let query = parsed!(ListTasksInput, input(&first, &[]));
             read(env, |s| Ok(json!(s.count_done(&query)?)))
@@ -163,6 +164,12 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let (task, project) = (field("taskId"), project());
             let detaching = first["detachingOpenChildren"] == json!(true);
             read(env, |s| s.assert_archivable(&task, project.as_deref(), detaching).map(|()| Value::Null))
+        }
+        "check_archive_owner_quote" => {
+            let task = field("taskId");
+            let with_children = first["withChildren"] == json!(true);
+            let note = field("note");
+            read(env, |s| s.check_archive_owner_quote(&task, with_children, &note).map(|()| Value::Null))
         }
         "detach_open_children" => {
             let (task, project) = (field("taskId"), project());

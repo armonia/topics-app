@@ -90,6 +90,7 @@ ports! {
     /// `JSON.stringify(svc.list(input).map(toProjectListTask))`, as a string.
     fn svc_project_list_json(input);
     fn svc_count_done(input);
+    fn svc_chain_check();
     fn svc_create(input);
     fn svc_update(input);
     fn svc_add_comment(input);
@@ -122,6 +123,7 @@ ports! {
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);
+    fn svc_check_archive_owner_quote(input);
     fn svc_detach_open_children(input);
     fn svc_archive(input);
     fn svc_bound_root_of(task_id);
@@ -190,6 +192,8 @@ ports! {
     /// `prepare_preview` of a fan-out pick are started by the port, which returns at once.
     fn stop_card_processes(card_id);
     fn stop_topic_processes(topic_id);
+    /// `stopChatProcesses`: what a chat's commands left running. Started, not awaited.
+    fn stop_session_processes(session_key);
     fn teardown_task_browser_state(task_id);
     fn teardown_preview(task_id);
     /// `opts.stepTimeoutMs`, `null` for the default.

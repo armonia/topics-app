@@ -114,7 +114,7 @@ export function goalsView(tree: PlanTree, openOnly = false): PlanTree {
       areas: p.areas.map((a) => ({
         id: a.id, projectId: a.projectId, name: a.name, position: a.position,
         milestones: a.milestones.filter((m) => !openOnly || m.status === "open").map((m) => ({
-          id: m.id, areaId: m.areaId, title: m.title, status: m.status, progress: m.progress,
+          id: m.id, areaId: m.areaId, title: m.title, status: m.status, targetDate: m.targetDate, progress: m.progress,
           tasks: m.tasks.map(m.status === "open" ? slim : stub),
         })),
       })),
