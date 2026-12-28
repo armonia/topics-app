@@ -228,6 +228,21 @@ const ACCOUNTS_IT: Dict = {
   'accounts.probes.title': 'Le sonde che il proxy manda per leggere le finestre degli account a riposo, e i token che costano.',
   'accounts.queue.balance': 'Balance: {running} in corso, {waiting} in attesa di uno slot',
   'accounts.queue.line': 'Coda: {running} in corso, {waiting} in fila',
+  'accounts.resets.count': 'Reset disponibili: {n}',
+  'accounts.resets.ends': 'scade il {date}',
+  'accounts.resets.firstEnds': 'il primo scade il {date}',
+  'accounts.resets.next': 'Primo reset in scadenza: {name}, il {date} (disponibili: {n}).',
+  'accounts.resets.use': 'Usa un reset',
+  'accounts.resets.ask.title': 'Usare un reset su {name}?',
+  'accounts.resets.ask.body': "Azzera subito i limiti d'uso di questo account e consuma uno dei reset (ora sono {n}). Non si può annullare.",
+  'accounts.resets.outcome.used': 'Reset usato. Il numero si aggiorna alla prossima lettura.',
+  'accounts.resets.outcome.none': 'Non restano reset: non ne è stato usato nessuno.',
+  'accounts.resets.outcome.unsupported': 'Questo account non ha reset: non ne è stato usato nessuno.',
+  'accounts.resets.outcome.busy': 'Un reset è già in corso su questo account.',
+  'accounts.resets.outcome.hub-cannot': "L'hub dei consumi non sa ancora usare un reset: non ne è stato usato nessuno.",
+  'accounts.resets.outcome.failed': 'Il reset non è riuscito.',
+  'accounts.resets.outcome.unknown': "L'hub non ha risposto: il reset potrebbe essere stato usato. Controlla il numero prima di riprovare.",
+  'accounts.resets.outcome.person': "Serve la tua conferma dall'app: non è stato usato nessun reset.",
 };
 
 export default ACCOUNTS_IT;
