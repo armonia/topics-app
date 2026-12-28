@@ -82,7 +82,7 @@ export function WorkCopies() {
       />
       <Count app={app} id="idleBranch" field="worktreeAbandonDays" initial={DEFAULT_WORKTREE_ABANDON_DAYS} range={WORKTREE_ABANDON_DAYS_RANGE} say={(n) => days(tr, n)} hint={tr('worktrees.page.abandon.hint')} />
       {/* Always open: a fold here put six settings three presses away. */}
-      <h4 data-testid="work-copies-more" className="px-3.5 pb-2 pt-4 text-compact font-semibold text-app-text-secondary">{tr('worktrees.page.more')}</h4>
+      <h3 data-testid="work-copies-more" className="px-3.5 pb-2 pt-4 text-compact font-semibold text-app-text-secondary">{tr('worktrees.page.more')}</h3>
       <div className="divide-y divide-app-border">
           <RootFolder app={app} inUse={here?.root ?? null} />
           <Count app={app} id="quarantineDays" field="worktreeQuarantineDays" initial={DEFAULT_WORKTREE_QUARANTINE_DAYS} range={WORKTREE_QUARANTINE_DAYS_RANGE} say={(n) => days(tr, n)} hint={tr('worktrees.page.quarantine.hint')} />

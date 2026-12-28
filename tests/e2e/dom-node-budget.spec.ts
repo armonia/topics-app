@@ -179,15 +179,10 @@ test.describe.serial("DOM node budget @nightly", () => {
     }
 
     await request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
-      data: { viewMode: "timeline", showArchived: false, expandedNodes: [] },
+      data: { viewMode: "timeline", showArchived: true, expandedNodes: [] },
     });
+    // Already on: flipping it on the Settings tab would leave that page mounted and counted.
     await goToApp(page);
-    await openColumnViewMenu(page);
-    const archivedToggle = page.getByTestId("settings-archived");
-    await expect(archivedToggle).toHaveAttribute("aria-checked", "false");
-    await archivedToggle.click();
-    await expect(archivedToggle).toHaveAttribute("aria-checked", "true");
-    await closeProfileMenu(page);
 
     const rows = (group: string) => page.getByRole("treeitem", { name: new RegExp(`^D2g-${group}-`) });
     const allRows = page.getByRole("treeitem", { name: /^D2g-/ });
@@ -214,6 +209,7 @@ test.describe.serial("DOM node budget @nightly", () => {
 
     // Off and on again: every group starts over at 25.
     await openColumnViewMenu(page);
+    const archivedToggle = page.getByTestId("settings-archived");
     await archivedToggle.click();
     await expect(allRows).toHaveCount(0);
     await archivedToggle.click();

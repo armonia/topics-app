@@ -54,7 +54,7 @@ export function PreviewColumn({ theme, rows, words, board = true, width = '24em'
   const p = PREVIEW_PALETTE[theme];
   const doors = [{ icon: Bot, label: words.agents }, ...(board ? [{ icon: Kanban, label: words.board }] : [])];
   return (
-    <div className="flex h-full flex-none flex-col gap-4 overflow-hidden p-6" style={{ ...PREVIEW_SCALE, width, background: p.chrome, color: p.text }}>
+    <div aria-hidden="true" data-testid="app-picture" className="flex h-full flex-none flex-col gap-4 overflow-hidden p-6" style={{ ...PREVIEW_SCALE, width, background: p.chrome, color: p.text }}>
       <div className="flex justify-around py-6" style={{ color: p.soft }}>
         {doors.map((d) => (
           <span key={d.label} className="flex flex-col items-center gap-3">
@@ -108,7 +108,7 @@ function PreviewChat({ theme, words, fontSize, compact, chatWidth, title, topTab
     </div>
   );
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col" style={{ ...PREVIEW_SCALE, background: p.page, color: p.text }}>
+    <div data-testid="app-picture" className="flex h-full min-w-0 flex-1 flex-col" style={{ ...PREVIEW_SCALE, background: p.page, color: p.text }}>
       {topTabs && (
         <div className="flex flex-none gap-5 p-6" style={{ background: p.chrome }}>
           {topTabs.map((t, i) => (
