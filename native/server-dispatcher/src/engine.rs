@@ -263,6 +263,12 @@ impl Handle {
         topics_server_core::off_the_loop(|| wait.recv()).ok()
     }
 
+    /// Posts `f` and does not wait: order is the order of the calls. For whoever may
+    /// hold what the engine is waiting for.
+    fn tell(&self, f: impl FnOnce(&Rc<Engine>) + Send + 'static) {
+        let _ = self.jobs.send(Box::new(move |engine| f(&engine)));
+    }
+
     /// Posts an async job now (order is the order of the calls) and hands back its answer.
     pub fn run<T, F, Fut>(&self, f: F) -> impl std::future::Future<Output = Option<T>> + Send
     where
@@ -287,16 +293,18 @@ impl Handle {
     }
 
     /// A command of this card was frozen: its work clock stops while any
-    /// `source` (`cpu:<pid>`, `swap:<pid>`) holds it.
+    /// `source` (`cpu:<pid>`, `swap:<pid>`) holds it. Told, not asked: the freezer
+    /// says it holding its state, which a parked sub-agent waits for with the turn
+    /// the engine may be waiting for.
     pub fn work_frozen(&self, task_id: &str, source: &str) {
         let (id, source) = (task_id.to_string(), source.to_string());
-        self.call(move |e| e.hold_work(&id, &source, "load"));
+        self.tell(move |e| e.hold_work(&id, &source, "load"));
     }
 
     /// The command was let go.
     pub fn work_thawed(&self, task_id: &str, source: &str) {
         let (id, source) = (task_id.to_string(), source.to_string());
-        self.call(move |e| e.release_work(&id, &source));
+        self.tell(move |e| e.release_work(&id, &source));
     }
 
     /// `cancelRemoteRun` of a card a person took; `None` = no run on another computer.

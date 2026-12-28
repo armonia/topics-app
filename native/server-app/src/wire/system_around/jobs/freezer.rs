@@ -760,6 +760,44 @@ mod tests {
         assert!(lock(&freezer.views).is_empty());
     }
 
+    /// A beat holds the freezer's state, and a sub-agent being parked waits for it
+    /// with the turn the dispatcher may be waiting for: the beat tells the
+    /// dispatcher what it stopped and ends, however busy the dispatcher is.
+    ///
+    /// @covers RUSTSRV-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_beat_does_not_wait_for_a_busy_dispatcher() {
+        let (_at, app) = built("busy-dispatcher");
+        let dispatcher = Arc::new(Dispatcher::spawn(Arc::new(crate::wire::dispatcher::DispatcherHost { app: app.clone() })).unwrap());
+        app.services.put(dispatcher.clone());
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        // Gives up by itself: the old wait fails here instead of hanging.
+        let busy = dispatcher.run(move |_| async move { wait.recv_timeout(Duration::from_secs(5)).is_ok() });
+        let root = ToolRoot {
+            kind: ToolRootKind::Native,
+            pid: -1,
+            pgid: -1,
+            session_key: "topic:t".into(),
+            command: "x".into(),
+            topic_id: None,
+            terminal_id: None,
+            task_id: Some("c".into()),
+            recorded_at: None,
+        };
+        let freezer = Arc::new(Freezer::new(&app, probes()));
+        let beat = freezer.clone();
+        let ended = tokio::task::spawn_blocking(move || {
+            beat.with(|_, world| {
+                world.on_freeze_tree(&root);
+                world.on_thaw_tree(&root, 1);
+            })
+        });
+        assert!(ended.await.unwrap().is_some());
+        assert!(freezer.state.try_lock().is_ok(), "the beat still holds the state");
+        let _ = go_on.send(());
+        assert_eq!(busy.await, Some(true), "the beat waited for the dispatcher");
+    }
+
     /// Under sustained swap the beat interrupts the heavy round of checks: the
     /// tree is killed, the delivery counts one interruption, the card says why.
     #[tokio::test(flavor = "multi_thread")]
