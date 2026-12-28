@@ -9,6 +9,7 @@ use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::slash_command_source::is_known_slash_command;
 use topics_server_shared::server::subagent_store;
 use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
 use topics_server_chat_api::api::{next_of, TurnMessage};
@@ -23,7 +24,7 @@ use topics_server_db::auto_model;
 use topics_server_native_agent::access::{newest_claude_id, Access};
 use topics_server_native_agent::host::facts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
-use topics_server_prompt::{adapt_envelope, AdaptOptions, CeilingOutcome, ContextEnvelope};
+use topics_server_prompt::{adapt_envelope, inline_scope, AdaptOptions, CeilingOutcome, ContextEnvelope, InlineSlot};
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, ResolveError as RouteError, TopicChoice};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, ContextStrategy, Provider};
@@ -815,8 +816,7 @@ impl IntakePort for Ports {
     }
 
     fn inline_dedup_off(&self) -> bool {
-        // The whole context goes every time: nothing is ever missing from it.
-        true
+        std::env::var("TOPICS_INLINE_CONTEXT_DEDUP").is_ok_and(|v| v == "0")
     }
 
     fn claude_session_id(&self, key: &str) -> Option<String> {
@@ -828,20 +828,29 @@ impl IntakePort for Ports {
     }
 
     fn inline_scope(&self, claude_session_id: Option<&str>, compactions: i64, epoch: Option<i64>) -> String {
-        format!("{}#{compactions}#{}", claude_session_id.unwrap_or("(none)"), epoch.unwrap_or(0))
+        inline_scope(claude_session_id, compactions, epoch)
     }
 
-    fn adapt_envelope(&self, envelope: &Value, _dedup: Option<&str>, _slash_cwd: Option<&str>, _cli_session_key: Option<&str>) -> Value {
+    fn adapt_envelope(&self, envelope: &Value, dedup: Option<&str>, slash_cwd: Option<&str>, cli_session_key: Option<&str>) -> Value {
         let content = envelope["userMessage"]["content"].clone();
         match serde_json::from_str::<ContextEnvelope>(&envelope.to_string()) {
             Ok(envelope) => {
-                let payload = adapt_envelope(&envelope, &AdaptOptions::default());
+                let home = self.app.ctx.home.to_string_lossy();
+                let known = |name: &str| is_known_slash_command(name, &home, slash_cwd, cli_session_key);
+                let held = &self.prompt.inline_sent;
+                let sent = dedup.map(|scope| held.sent(&envelope.session_key, scope));
+                let pinned = dedup.and_then(|scope| held.pinned(&envelope.session_key, scope));
+                let options = AdaptOptions { already_sent: sent.as_deref(), is_slash_command: Some(&known), pinned_context: pinned.as_deref() };
+                let payload = adapt_envelope(&envelope, &options);
                 let mut out = json!({ "userContent": payload.user_content });
                 if let Some(value) = payload.slash_context {
                     out["slashContext"] = value.into();
                 }
                 if let Some(value) = payload.stable_context {
                     out["stableContext"] = value.into();
+                }
+                if let Some(slots) = payload.inline_slots {
+                    out["inlineSlots"] = slots.iter().map(|s| json!({ "slot": s.slot, "hash": s.hash })).collect();
                 }
                 if let Some(history) = payload.history {
                     out["history"] = history.iter().map(|m| json!({ "role": m.role, "content": m.content })).collect();
@@ -855,11 +864,17 @@ impl IntakePort for Ports {
         }
     }
 
-    fn mark_inline_sent(&self, _key: &str, _scope: &str, _payload: &Value) -> bool {
-        false
+    fn mark_inline_sent(&self, key: &str, scope: &str, payload: &Value) -> bool {
+        let slot = |s: &Value| Some(InlineSlot { slot: s["slot"].as_str()?.into(), hash: s["hash"].as_str()?.into() });
+        let slots: Vec<InlineSlot> = payload["inlineSlots"].as_array().into_iter().flatten().filter_map(slot).collect();
+        let rollback = self.prompt.inline_sent.mark(key, scope, &slots, payload["stableContext"].as_str());
+        lock(&self.live).inline_mark = Some(rollback);
+        true
     }
 
-    fn rekey_inline_sent(&self, _key: &str, _from: &str, _to: &str) {}
+    fn rekey_inline_sent(&self, key: &str, from: &str, to: &str) {
+        self.prompt.inline_sent.rekey(key, from, to);
+    }
 
     fn is_passthrough_provider(&self, provider: &str) -> bool {
         passthrough(provider)
