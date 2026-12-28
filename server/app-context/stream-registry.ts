@@ -10,6 +10,7 @@ import type { TurnLedger } from "../lib/turn-ledger";
 import type { ActiveStream, ToolCall } from "../types";
 import type { DbRow } from "./app-statements";
 import { redactDeep } from "../lib/secret-redaction";
+import { expireGoogleConfirm } from "../../shared/outbound-confirm";
 
 export function createStreamRegistry({ db, activeStreams, turnLedger }: { db: Database; activeStreams: Map<string, ActiveStream>; turnLedger: TurnLedger }) {
   // --- Streams (in-memory, unchanged) ---
@@ -106,6 +107,11 @@ export function createStreamRegistry({ db, activeStreams, turnLedger }: { db: Da
           // decision could only unblock this turn), a question survives (see
           // the docstring). One predicate for both, so they cannot drift apart
           // about what "awaiting a human" means.
+          // A Google confirmation dies with its turn: nothing can execute a late yes.
+          if (tc && !keepAwaiting.has(tc.id) && expireGoogleConfirm(tc, endedAt)) {
+            releaseHumanHold(sessionKey, 'the turn holding the confirmation has ended');
+            return true;
+          }
           if (tc && isAwaitingHuman(tc.status)) {
             // An ask that outlives the turn on purpose: leave it exactly as it
             // is, panel included.

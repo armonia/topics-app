@@ -3,14 +3,72 @@
  * (scripts/ci-quarantine.ts) need and the server never calls. Kept out of shared/ so production
  * ships only the rules the board reads.
  */
-import { RELEASE_AFTER_GREENS, type Cause, type State, type Suspect } from "../shared/ci-quarantine.ts";
+import { independent, RELEASE_AFTER_GREENS, type Cause, type QueueRed, type QueueRun, type State, type Suspect } from "../shared/ci-quarantine.ts";
 
 /** What one run saw. `pass`/`fail` are about ids quarantined or suspect; `suspect` is a main red not yet proven. */
 export type Event =
   | { id: string; kind: "quarantine"; cause: Cause; log: string }
   | { id: string; kind: "suspect"; log: string }
   | { id: string; kind: "pass" }
-  | { id: string; kind: "fail"; log: string };
+  | { id: string; kind: "fail"; log: string }
+  | QueueEvent;
+
+/** What the merge queue showed: a group's run, or a commit on main that touches a queue red. */
+export type QueueEvent = ({ kind: "group" } & QueueRun) | { kind: "queue-changed"; id: string; at: string };
+
+const isQueueEvent = (e: Event): e is QueueEvent => e.kind === "group" || e.kind === "queue-changed";
+
+const RUNS_KEPT = 200;
+
+/**
+ * The queue's half of the state. A test enters when it is red in two independent groups whose members'
+ * diffs do not reach it. It leaves when main changed what it reaches and RELEASE_AFTER_GREENS groups
+ * were green after that; two new independent reds after such a change restart it with a new `since`.
+ */
+export function applyQueueEvents(state: State, events: QueueEvent[], now: Date): Pick<State, "queue" | "queueRuns" | "queueCured"> {
+  if (!events.length && !state.queueRuns && !state.queue) return {};
+  const runs = new Map((state.queueRuns ?? []).map((r) => [r.id, r]));
+  const queue = new Map((state.queue ?? []).map((q) => [q.id, { ...q }]));
+  const cured = [...(state.queueCured ?? [])];
+  for (const ev of events) {
+    if (ev.kind === "group") {
+      const { kind: _, ...run } = ev;
+      runs.set(run.id, run);
+    } else {
+      const q = queue.get(ev.id);
+      if (q && ev.at > q.since && (!q.changedAt || ev.at < q.changedAt)) q.changedAt = ev.at;
+    }
+  }
+  const sorted = [...runs.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  const redOn = (id: string, after: string): QueueRun[] => sorted.filter((r) => r.at > after && r.reds.some((x) => x.test === id));
+  const tests = new Set(sorted.flatMap((r) => r.reds.map((x) => x.test)));
+  for (const id of tests) {
+    const cur = queue.get(id);
+    const after = cur ? cur.changedAt : cured.find((c) => c.id === id)?.at ?? "";
+    if (after === undefined) continue;
+    const clean = redOn(id, after).filter((r) => !r.reached.includes(id));
+    const second = clean.find((r, i) => clean.slice(0, i).some((o) => independent(o, r)));
+    if (!second) continue;
+    const sighting = second.reds.find((x) => x.test === id)!;
+    queue.set(id, { id, since: now.toISOString(), url: second.url, log: trimLog(sighting.log), prs: [], runners: [], onlyOn: null });
+  }
+  for (const q of queue.values()) {
+    const hit = redOn(q.id, "");
+    if (hit.length) {
+      const seen = hit.flatMap((r) => r.reds.filter((x) => x.test === q.id));
+      q.prs = [...new Set([...q.prs, ...hit.map((r) => r.pr)])].sort((a, b) => a - b);
+      q.runners = [...new Set([...q.runners, ...seen.map((x) => x.runner)])].sort();
+      const kinds = new Set(seen.map((x) => x.runnerKind));
+      q.onlyOn = kinds.size === 1 ? [...kinds][0]! : null;
+    }
+    if (q.changedAt && sorted.filter((r) => r.green && r.at > q.changedAt!).length >= RELEASE_AFTER_GREENS) {
+      queue.delete(q.id);
+      cured.unshift({ id: q.id, since: q.since, at: now.toISOString() });
+    }
+  }
+  const list: QueueRed[] = [...queue.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return { queue: list, queueRuns: sorted.slice(-RUNS_KEPT), queueCured: cured.slice(0, 50) };
+}
 
 /** How many times a red file runs in all (the first run plus the retries). */
 export const MAX_ATTEMPTS = 3;
@@ -46,6 +104,7 @@ export function applyEvents(state: State, events: Event[], ctx: UpdateCtx): Stat
     entries.set(id, { id, cause, since: ctx.now.toISOString(), sha: ctx.sha, run: ctx.run, log: trimLog(log), greens: 0, owner: ctx.ownerOf?.(id) ?? null });
   };
   for (const ev of events) {
+    if (isQueueEvent(ev)) continue;
     const cur = entries.get(ev.id);
     const sus = suspects.get(ev.id);
     if (ev.kind === "quarantine") {
@@ -69,7 +128,8 @@ export function applyEvents(state: State, events: Event[], ctx: UpdateCtx): Stat
     }
   }
   const byId = <T extends { id: string }>(m: Map<string, T>): T[] => [...m.values()].sort((a, b) => a.id.localeCompare(b.id));
-  return { entries: byId(entries), released: released.slice(0, 50), suspects: byId(suspects).slice(-50) };
+  const queued = applyQueueEvents(state, events.filter(isQueueEvent), ctx.now);
+  return { entries: byId(entries), released: released.slice(0, 50), suspects: byId(suspects).slice(-50), ...queued };
 }
 
 /** One red file of this run: `passed` = green on one of its retries (up to MAX_ATTEMPTS runs in all). */

@@ -379,6 +379,9 @@ impl TopicsPorts for Fake {
     fn stop_topic_processes(&self, id: &str) {
         self.record(json!({ "stopProcesses": id }));
     }
+    fn stop_session_processes(&self, key: &str) {
+        self.record(json!({ "stopSessionProcesses": key }));
+    }
     fn park_topic_session(&self, key: &str) {
         self.record(json!({ "park": key }));
     }
