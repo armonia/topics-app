@@ -11,6 +11,7 @@ import { STATUS_INK } from '@/lib/statusVisual';
 import { Spinner } from '../Shared/Spinner';
 import { useElapsedMs } from '../Chat/useElapsedMs';
 import { formatDurationMs } from '../Chat/toolGrouping';
+import { formatTurnElapsed } from '../../state/turnClock';
 import type { CheckStep, CheckStepState } from '../../../../shared/check-steps';
 import '../../lib/i18n-live-words';
 
@@ -27,7 +28,7 @@ const LOOK: Record<Exclude<CheckStepState, 'running'>, { icon: LucideIcon; ink: 
 function CheckStepRow({ step }: { step: CheckStep }) {
   const tr = useT();
   const locale = useLocale();
-  const elapsed = formatDurationMs(useElapsedMs(step.since), locale);
+  const elapsed = formatTurnElapsed(useElapsedMs(step.since));
   const under = step.state === 'running' || step.state === 'queued' || step.state === 'frozen';
   const said = under
     ? tr(`board.task.checks.step.${step.state}`, { elapsed })

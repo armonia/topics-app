@@ -75,16 +75,38 @@ test.describe("a file being written", () => {
         await reader.setViewportSize(size);
         await open(reader, topic.name);
         await open(page, topic.name);
+        // Every frame of the card from its first line on: where the row is, how tall, how many lines it says.
+        await page.evaluate(() => {
+          const seen: Array<{ at: number; lines: number; bottom: number; tail: number }> = [];
+          (window as unknown as { __file: typeof seen }).__file = seen;
+          const look = () => {
+            const row = document.querySelector('[data-testid^="tool-call-row-"]');
+            const tail = row?.querySelector('[data-testid="file-writing-tail"]');
+            const lines = Number(/\d+/.exec(row?.querySelector('[data-testid="file-writing-status"]')?.textContent ?? "")?.[0] ?? 0);
+            if (row && tail && lines) seen.push({ at: performance.now(), lines, bottom: Math.round(row.getBoundingClientRect().bottom), tail: Math.round(tail.getBoundingClientRect().height) });
+            requestAnimationFrame(look);
+          };
+          look();
+        });
         await chatPage.sendMessage("SCEN:slowfile go");
 
         const row = page.locator('[data-testid^="tool-call-row-"]');
         await expect(row).toHaveCount(1, { timeout: 20_000 });
         await photos.at("file-name", expect(row).toContainText("rows.ts", { timeout: 5_000 }));
         const lines = row.getByTestId("file-writing-tail-line");
+        await photos.at("file-first-lines", expect(lines.nth(2)).toBeVisible({ timeout: 5_000 }));
         await photos.at("file-writing", expect(lines).toHaveCount(8, { timeout: 5_000 }));
+        // From the first line to past the eighth nothing under the card moves: it opened at its full height.
+        const frames = await page.evaluate(() => (window as unknown as { __file: Array<{ at: number; lines: number; bottom: number; tail: number }> }).__file);
+        const opened = frames.filter((f) => f.at > frames[0]!.at + 700);
+        expect(opened[0]!.lines, "the reading starts before the box is full").toBeLessThan(8);
+        expect(new Set(frames.map((f) => f.tail)).size).toBe(1);
+        expect(new Set(opened.map((f) => f.bottom)).size).toBe(1);
+        // The name is in the title and nowhere else.
+        expect((await row.innerText()).match(/rows\.ts/g)).toHaveLength(1);
         await expect(row.getByTestId("tool-queued")).toHaveText("sta scrivendo il file…");
         const status = row.getByTestId("file-writing-status");
-        const arrived = async () => Number(/righe arrivate: (\d+)/.exec(await status.innerText())?.[1] ?? 0);
+        const arrived = async () => Number(/^(\d+) righe finora$/.exec(await status.innerText())?.[1] ?? 0);
         const height = async () => (await row.boundingBox())!.height;
 
         // The other window opens on it halfway: the tail is there once, and goes on.

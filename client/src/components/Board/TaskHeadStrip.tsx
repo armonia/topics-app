@@ -1,6 +1,5 @@
 import { FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
 import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { Spinner } from '../Shared/Spinner';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { type BoardTask, type UpdateTaskBody } from '../../lib/board';
 import { machineLabel } from '../../state/machinesStore';
@@ -8,6 +7,7 @@ import type { Machine } from '../../types';
 import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
+import { ChecksSection } from './TaskChecks';
 import { BarLine } from './TaskMandate';
 import { forcesChecksGate } from './taskActionWords';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
@@ -28,13 +28,10 @@ function MoreToggle({ open, onClick, testId, label }: { open: boolean; onClick: 
   );
 }
 
-/** Checks state as one chip: the full verdict (runs, tail) opens in the delivery panel. */
+/** Checks outcome as one chip: the full verdict (runs, tail) opens in the delivery panel. Under way they are the list, not a chip. */
 function ChecksChip({ task, tr }: { task: BoardTask; tr: Tr }) {
   const state = task.checksState;
-  if (!state) return null;
-  if (state === 'running') {
-    return <span data-testid="task-head-checks" className={`${CHIP} ${STATUS_CHIP.working}`}><Spinner size="sm" tone="current" className="shrink-0" />{tr('board.task.checks.running')}</span>;
-  }
+  if (!state || state === 'running') return null;
   if (state === 'pass') {
     return <span data-testid="task-head-checks" className={`${CHIP} ${STATUS_CHIP.ok}`}><ShieldCheck className="h-3 w-3 shrink-0" />{tr('board.task.checks.pass')}</span>;
   }
@@ -81,6 +78,9 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
   };
   const files = task.deliveryFilesChanged;
   const deliveryToggle = <MoreToggle open={deliveryOpen} onClick={() => toggle('delivery')} testId="task-delivery-toggle" label={tr('board.task.deliveryBand')} />;
+  const checking = task.checksState === 'running';
+  // With nothing else to say, the delivery row would hold its opener alone.
+  const onlyChecking = checking && !outcome && !files;
   return (
     <div className="shrink-0 border-b border-app-border" data-testid="task-head-strip">
       <div className="flex items-center gap-1.5 px-3 py-1.5" data-testid="task-head-details">
@@ -96,11 +96,18 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
           </span>
           </>}
         </div>
-        {(!hasDelivery || !!phoneLead) && deliveryToggle}
+        {(!hasDelivery || !!phoneLead || onlyChecking) && deliveryToggle}
         <MoreToggle open={detailsOpen} onClick={() => toggle('details')} testId="task-details-toggle" label={tr('board.task.moreLabel')} />
       </div>
       {expandedDetails}
-      {hasDelivery && !phoneLead && (
+      {/* The checks under way, one row each. In the head because the round runs
+          while the card is still in progress, where no decision zone is shown (KANBAN-CHECKLIVE-01). */}
+      {checking && (
+        <div data-testid="task-checks-live" className="max-h-48 overflow-y-auto border-t border-app-border-subtle px-3 py-1.5">
+          <ChecksSection task={task} />
+        </div>
+      )}
+      {hasDelivery && !phoneLead && !onlyChecking && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-app-border-subtle px-3 py-1.5" data-testid="task-head-delivery">
           {outcome && <p data-testid="task-head-outcome" className="min-w-0 flex-1 basis-40 truncate text-compact leading-4 text-app-text-heading">{outcome}</p>}
           <ChecksChip task={task} tr={tr} />

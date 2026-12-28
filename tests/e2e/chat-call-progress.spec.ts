@@ -1,6 +1,6 @@
 /**
- * AN MCP TOOL AND A PAGE BEING READ SAY HOW THEY GO, or for how long they have
- * been going when they say nothing.
+ * AN MCP TOOL AND A PAGE BEING READ SAY HOW THEY GO, or that no answer has come
+ * yet. For how long is said once, on the row, in whole seconds.
  *
  * The page is a real turn on the native runtime, against a page that arrives in
  * pieces. The progress of an MCP server is driven from the wire: that the engine
@@ -77,9 +77,14 @@ test.describe("a call at work", () => {
         await chatPage.sendMessage("SCEN:slowpage go");
         const fetchRow = page.locator('[data-testid^="tool-call-row-"]').first();
         const going = fetchRow.getByTestId("call-running-status");
-        await photos.at("page-silent", expect(going).toHaveText(/^Sta girando( da \d[.,]\d s)?, non ha ancora risposto$/, { timeout: 2_000 }));
-        await expect(going).toHaveText(/ricevuti \d+ KB$/, { timeout: 10_000 });
-        const received = async () => Number(/ricevuti (\d+) KB/.exec(await going.innerText())?.[1] ?? 0);
+        await photos.at("page-silent", expect(going).toHaveText("Non ha ancora risposto", { timeout: 2_000 }));
+        await expect(fetchRow.getByTestId("tool-elapsed")).toHaveText(/^\d s$/, { timeout: 2_000 });
+        await expect(going).toHaveText(/^Ricevuti \d+ KB$/, { timeout: 10_000 });
+        // The address once, as the link; one clock.
+        expect((await fetchRow.innerText()).match(/\/guide/g)).toHaveLength(1);
+        await expect(fetchRow.getByRole("link", { name: /\/guide$/ })).toBeVisible();
+        expect((await fetchRow.innerText()).match(/\d s\b/g)).toHaveLength(1);
+        const received = async () => Number(/Ricevuti (\d+) KB/.exec(await going.innerText())?.[1] ?? 0);
         const first = await received();
         await photos.at("page-arriving", expect.poll(received, { timeout: 6_000 }).toBeGreaterThan(first));
         await expect(fetchRow).not.toContainText("[topics:");
@@ -119,11 +124,13 @@ test.describe("a call at work", () => {
         } });
         const row = page.getByTestId(`tool-call-row-${id}`);
         const status = row.getByTestId("call-running-status");
-        await photos.at("mcp-silent", expect(status).toHaveText(/^Sta girando da 4\d s, non ha ancora risposto$/, { timeout: 5_000 }));
+        await photos.at("mcp-silent", expect(status).toHaveText("Non ha ancora risposto", { timeout: 5_000 }));
+        await expect(row.getByTestId("tool-elapsed")).toHaveText(/^4\d s$/);
         const partial = row.getByTestId("tool-call-partial");
         wire({ type: "stream:tool_update", toolCallId: id, partialResult: "Exporting invoices (120/480)" });
         await expect(partial).toHaveText("Exporting invoices (120/480)");
-        await expect(status).toHaveText(/^Sta girando da 4\d s$/);
+        await expect(status).toHaveCount(0);
+        expect((await row.innerText()).match(/\d s\b/g)).toHaveLength(1);
         const height = async () => (await row.boundingBox())!.height;
         const before = await height();
         wire({ type: "stream:tool_update", toolCallId: id, partialResult: "Exporting invoices (260/480)" });

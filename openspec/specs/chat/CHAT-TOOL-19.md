@@ -2,9 +2,11 @@
 
 While a call that writes a file is being written, on every engine that announces
 it early (`write_file`, `edit_file`, Claude Code's `Write` and `Edit`), its card
-SHALL show the name of the file as soon as it is known, how many lines have
-arrived, and the last 8 of them (`file-writing-tail`), one row each, so past the
-eighth line the card keeps its height.
+SHALL show how many lines have arrived («8 righe finora») and the last 8 of them
+(`file-writing-tail`), one row each. The name of the file is in the title of the
+row, as soon as it is known, and SHALL NOT be repeated under it. The card SHALL
+take the room of the 8 lines when it opens, so nothing under it moves while the
+text arrives.
 
 - A partial update SHALL carry the END of the text being written, 2,000 characters
   at most and whole lines of it, with `lines_above`: how many lines come before.
@@ -22,7 +24,7 @@ eighth line the card keeps its height.
 
 - **GIVEN** a native turn whose model takes 10 s to write a file of 60 lines
 - **WHEN** 5 s have passed
-- **THEN** the card names the file and shows the last 8 lines written so far
+- **THEN** the title names the file, once, and the card shows the last 8 lines written so far
 - **AND** the number of lines arrived goes up, and the height of the card does not
 
 #### Scenario: the connection drops and comes back

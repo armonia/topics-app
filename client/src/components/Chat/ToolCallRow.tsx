@@ -26,6 +26,7 @@ import { TurnHeaderContext } from './turnHeaderContext';
 import { useUsageText } from '../../state/quotaRate';
 import { shortTokens } from '../../lib/formatTokens';
 import { formatDurationMs, toolNameLabel } from './toolGrouping';
+import { formatTurnElapsed } from '../../state/turnClock';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
 import { SendOutcomeLine } from './SendOutcomeLine';
@@ -92,14 +93,14 @@ export function ElapsedTimer({ since, tone, title }: { since: number; tone?: str
     update();
     return startVisibleInterval(update, 1000);
   }, [since]);
-  if (ms < 900) return null;
+  if (ms < 1000) return null;
   return (
     <span
       className={`text-mini tabular-nums ${tone ?? 'text-app-text-muted'}`}
       data-testid="tool-elapsed"
       title={title}
     >
-      {formatDurationMs(ms)}
+      {formatTurnElapsed(ms)}
     </span>
   );
 }
@@ -540,7 +541,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               <span ref={summaryRef} className="min-w-0 truncate">{display.summary}</span>
             </span>
           )}
-          {beside && !isSubAgent && (
+          {/* An open page has its address as the link in the card, and once is enough. */}
+          {beside && !isSubAgent && !(detail.type === 'fetch' && effectiveOpen) && (
             <RowSummary detail={detail} text={beside} tooltip={display.tooltip} plain={!!sentence} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
         </span>
@@ -772,8 +774,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             {detail.type === 'shell' && shellPhase && (
               <SilentShellStatus phase={shellPhase} since={held?.since ?? toolCall.startedAt} command={detail.command} />
             )}
-            {/* CHAT-TOOL-20: any other call says for how long it has been running. */}
-            {saysItRuns && <RunningCallStatus since={toolCall.startedAt} received={receivedBytesOf(toolCall)} hasProgress={!!runningShellOutput(toolCall)} />}
+            {/* CHAT-TOOL-20: any other call says what has arrived, unless it says it itself (the partial above). */}
+            {saysItRuns && !runningShellOutput(toolCall) && <RunningCallStatus received={receivedBytesOf(toolCall)} />}
             {/* A tool that asked something mid-work (the plan on a `Write`, an
                 MCP elicitation) keeps its card, with the answer and the options
                 it was chosen from underneath. */}

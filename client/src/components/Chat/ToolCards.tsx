@@ -18,7 +18,7 @@ import { startVisibleInterval } from '../../state/documentVisibility';
 
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, CircleDot, Circle, Check, X } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { TaskToolCard } from './TaskToolCard';
 import type { Components } from 'react-markdown';
 import { AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
@@ -129,7 +129,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
   linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
   if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
-    return <FileBeingWritten filePath={filePath} text={newString ?? oldString} linesAbove={linesAbove} side={newString ? 'after' : 'before'} />;
+    return <FileBeingWritten text={newString ?? oldString} linesAbove={linesAbove} side={newString ? 'after' : 'before'} />;
   }
   return (
     <div className="space-y-1">
@@ -183,7 +183,7 @@ export function WriteCard({ filePath, content, linesAbove, isWriting, preview }:
   filePath: string; content?: string; linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
   if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
-    return <FileBeingWritten filePath={filePath} text={content} linesAbove={linesAbove} />;
+    return <FileBeingWritten text={content} linesAbove={linesAbove} />;
   }
   return (
     <div className="space-y-1">
@@ -238,6 +238,7 @@ export function SearchCard({ query, content, mode, numFiles, numMatches }: {
 export function FetchCard({ url, prompt, result, statusCode, bytes }: {
   url: string; prompt?: string; result?: string; statusCode?: number; bytes?: number;
 }) {
+  const locale = useLocale();
   return (
     <div className="space-y-1">
       <div className="flex items-baseline gap-2 min-w-0">
@@ -255,7 +256,7 @@ export function FetchCard({ url, prompt, result, statusCode, bytes }: {
           <span className={`text-mini font-mono flex-shrink-0 ${statusCode >= 400 ? 'text-red-500' : 'text-green-500'}`}>{statusCode}</span>
         )}
         {typeof bytes === 'number' && (
-          <span className="text-mini text-app-text-muted flex-shrink-0">{(bytes / 1024).toFixed(1)} KB</span>
+          <span className="text-mini text-app-text-muted flex-shrink-0">{formatBytes(bytes, locale)}</span>
         )}
       </div>
       {prompt && (
@@ -443,6 +444,7 @@ export function ClampedPre({ text: raw, testId = 'tool-call-result', maxH = 'max
   text: string; testId?: string; maxH?: string;
 }) {
   const tr = useT();
+  const locale = useLocale();
   const disclose = useDisclosureToggle();
   const [expanded, setExpanded] = useState(false);
   // I messaggi VECCHI portano il risultato ancora nella forma grezza del filo —
@@ -474,7 +476,7 @@ export function ClampedPre({ text: raw, testId = 'tool-call-result', maxH = 'max
       {oversized && (
         <button type="button" aria-expanded={expanded} data-testid={`${testId}-toggle`} className="text-mini text-blue-500 hover:underline"
           onClick={(e) => { disclose(e.currentTarget); setExpanded((v) => !v); }}>
-          {expanded ? tr('tool.result.showLess') : tr('tool.result.showAll', { size: formatBytes(length) })}
+          {expanded ? tr('tool.result.showLess') : tr('tool.result.showAll', { size: formatBytes(length, locale) })}
         </button>
       )}
     </div>

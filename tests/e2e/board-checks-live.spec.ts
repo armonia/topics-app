@@ -122,6 +122,13 @@ test.describe("Board · the checks while they run", () => {
       await expect(rows.nth(0)).toHaveText(/^typecheckgira da (\d+ s|1 min( \d+ s)?)$/);
       await expect(rows.nth(1)).toHaveText("lintin attesa");
       const height = (await list.boundingBox())!.height;
+      // Under the title, in the place of the chip that said the same, and in the person's words.
+      const live = drawer.getByTestId("task-checks-live");
+      await expect(live).toContainText("Controlli prima della revisione, 0 di 3");
+      await expect(drawer).not.toContainText("pre-review");
+      await expect(drawer.getByTestId("task-head-checks")).toHaveCount(0);
+      const title = (await drawer.getByTestId("task-brief-header").boundingBox())!;
+      expect((await live.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height);
 
       steps = [{ name: "typecheck", state: "pass", ms: 73_000 }, { name: "lint", state: "queued", since: now - 40_000 }, { name: "e2e", state: "waiting" }];
       await say();
