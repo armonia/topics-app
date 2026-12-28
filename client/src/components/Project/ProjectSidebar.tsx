@@ -1,3 +1,4 @@
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNode, type Ref, type RefObject } from 'react';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
@@ -523,7 +524,8 @@ export function ProjectSidebar({
   // (`touch: 'shown'`) invece di restare bersagli invisibili sull'header.
   const filesHeaderReveal = useHoverReveal('files', { touch: 'shown' });
   // Project name = the display override (task title) or the path's folder name.
-  const projectName = displayName || projectPath.split('/').filter(Boolean).pop() || tr('common.project');
+  useProjectNames();
+  const projectName = displayName || getProjectLabel(projectPath) || tr('common.project');
   // Auto-collapse on mobile
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {

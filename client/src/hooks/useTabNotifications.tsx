@@ -1,3 +1,4 @@
+import { useProjectNames } from '../lib/projectLabel';
 import { channelName, channelsWithNews } from '../lib/channelColumn';
 import { useProjectChannels } from '../state/channelColumn';
 import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
@@ -162,7 +163,9 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);
   // The agents' health problems: Topics' own, so they are listed with or without the hub.
   const { problems } = useSystemHealth();
+  const projectNames = useProjectNames();
   const bell = useMemo((): BellLedger => {
+    void projectNames;
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
     const layout = bellLayout({
       model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
@@ -174,7 +177,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, problems]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, problems, projectNames]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.
