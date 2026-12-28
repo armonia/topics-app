@@ -5,7 +5,7 @@
  * list that grew at each start would push down what is under it. A row lights up
  * the moment its check starts and changes again when it ends.
  */
-import { Check, CircleDashed, CircleHelp, Hourglass, X, type LucideIcon } from 'lucide-react';
+import { Check, CircleDashed, CircleHelp, CirclePause, Clock, X, type LucideIcon } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { STATUS_INK } from '@/lib/statusVisual';
 import { Spinner } from '../Shared/Spinner';
@@ -16,8 +16,8 @@ import '../../lib/i18n-live-words';
 
 const LOOK: Record<Exclude<CheckStepState, 'running'>, { icon: LucideIcon; ink: string }> = {
   waiting: { icon: CircleDashed, ink: 'text-app-text-muted' },
-  queued: { icon: Hourglass, ink: 'text-app-text-secondary' },
-  frozen: { icon: Hourglass, ink: 'text-app-text-secondary' },
+  queued: { icon: Clock, ink: 'text-app-text-secondary' },
+  frozen: { icon: CirclePause, ink: 'text-app-text-secondary' },
   pass: { icon: Check, ink: STATUS_INK.ok },
   fail: { icon: X, ink: STATUS_INK.danger },
   unknown: { icon: CircleHelp, ink: STATUS_INK.wait },

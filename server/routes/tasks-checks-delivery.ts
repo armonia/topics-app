@@ -639,11 +639,12 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         settledRows = [...runs];
         for (const c of ciChecks) setStep(c, { state: "running", since: Date.now() });
         lamp();
+        const onCiWait = (links: { prUrl: string; runUrl?: string }) => lamp(links);
         // A row that describes another head is checked HERE, before the
         // remeasure loop below: as a transient NOT MEASURED it is read again
         // on this head instead of closing the round.
         const readCi = () => ref.commit && opts?.ciEvidence
-          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait: lamp, signal: lane.signal })
+          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait, signal: lane.signal })
             .then((rows) => rows.map((row) => {
               const check = ciChecks.find((c) => c.cmd === row.cmd);
               return check ? ciRowOfThisHead(row, check, ref.commit) : row;
