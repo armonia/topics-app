@@ -181,6 +181,23 @@ describe("the commands the agents run in their own tree", () => {
     expect(h.governor.frozenIds()).toEqual(["cmd:20"]);
   });
 
+  it("a frozen command of a chat does not hold the queue of the cards, a frozen check does", async () => {
+    const live = [command(10, 1000), command(20, 2000)];
+    const h = harness({ used: 12, budget: 9.6 }, async () => live);
+    setActiveBudgetGovernor(h.governor);
+    try {
+      await h.governor.sampleOnce();
+      await h.governor.sampleOnce();
+      expect(activeFrozenCount()).toBe(1);
+      expect(activeFrozenCheckCount()).toBe(0);
+      addRun("typecheck", 5, 1000);
+      await h.governor.sampleOnce();
+      await h.governor.sampleOnce();
+      expect(h.governor.frozenIds()).toContain("typecheck");
+      expect(activeFrozenCheckCount()).toBe(1);
+    } finally { setActiveBudgetGovernor(null); }
+  });
+
   it("a server check goes before an agent command, even a newer command", async () => {
     addRun("typecheck", 5, 1000);
     const h = harness({ used: 12, budget: 9.6 }, async () => [command(30, 9000)]);
