@@ -42,6 +42,8 @@ import { hoverRevealClass } from '../../lib/hoverReveal';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
+import { useLiveFloor } from './useLiveFloor';
+import { wasWatchedLive } from './turnFold';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -265,6 +267,8 @@ export const MessageBubble = memo(function MessageBubble({
   // (lib/popoverRegistry), quindi tenere premuto un ALTRO messaggio spegne
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
+  // Kept past the end too, while this is the last answer: `useLiveFloor` says why.
+  const contentRef = useLiveFloor(liveTurn, msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id));
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due
@@ -572,7 +576,7 @@ export const MessageBubble = memo(function MessageBubble({
             }`}
             style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
           >
-            <div className="message-content">
+            <div ref={contentRef} className="message-content">
               {/* In a task chat the machine work of the turn goes behind ONE
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
@@ -710,9 +714,9 @@ export const MessageBubble = memo(function MessageBubble({
             <div
               data-testid="message-meta-row"
               data-live="true"
-              // The loader inside has 8px padding above and below (27px tall); this
-              // box keeps the finished row's 14px footprint and lets it overflow,
-              // so the end of the turn moves nothing (chat-scroll-at-rest).
+              // This box and the loader inside it have the finished row's 14px, so
+              // the end of the turn moves nothing (chat-turn-end-still) and nothing
+              // spills over the row below (chat-turn-row-clear).
               // Parked on a question, the closing strip (tokens, cache, cost)
               // joins this row and wraps wherever the PANE is narrow (a phone,
               // or a desktop pane resized thin): inside a 14px box those lines
@@ -727,6 +731,7 @@ export const MessageBubble = memo(function MessageBubble({
               }`}
             >
               <TurnActivityIndicator
+                inMetaLine
                 since={Date.parse(msg.timestamp)}
                 sessionKey={topic.sessionKey}
                 topicId={topic.id}

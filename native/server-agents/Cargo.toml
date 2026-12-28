@@ -16,6 +16,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "sync"] }
 topics-server-core = { path = "../server-core" }
+# The projects and who sees them: a channel belongs to a project.
+topics-server-shared = { path = "../server-shared" }
 unicode-normalization = "0.1"
 url = "2"
 
