@@ -1,2 +1,0 @@
-# ⌘K and the new tab share one layout: short rows, no boxes, three columns.
-visual-phone/search.png
