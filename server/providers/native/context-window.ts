@@ -21,6 +21,7 @@
  */
 
 import type { AgentMessage } from "./agent-loop";
+import type { PersonWord } from "./compaction-user-words";
 import type { StreamHandler } from "../types";
 import {
   COMPACT_AT, COMPACT_AT_UNMEASURED, COMPACT_TO,
@@ -85,6 +86,7 @@ export function compactIfNeeded(ctx: {
   calibration: Calibration;
   /** The chat's absolute ceiling in tokens (`compactionThresholds`); absent = the window's own. */
   capTokens?: number | null;
+  personWords?: readonly PersonWord[];
   sessionId?: string;
   handler: Pick<StreamHandler, "onCompaction">;
 }): boolean {
@@ -97,7 +99,7 @@ export function compactIfNeeded(ctx: {
   // the window would have made anyway (a chat already past its own trigger).
   // Read before the history is replaced: afterwards it is under both.
   const capped = compactAt < windowAt && !needsCompaction(history, windowTokens, overheadChars, calibration.charsPerToken, windowAt);
-  const c = compact(history, { windowTokens, overheadChars, charsPerToken: calibration.charsPerToken, compactAt, compactTo, clipAt: windowAt });
+  const c = compact(history, { windowTokens, overheadChars, charsPerToken: calibration.charsPerToken, compactAt, compactTo, clipAt: windowAt, personWords: ctx.personWords });
   if (c.after >= c.before) return false;
   history.length = 0;
   history.push(...c.messages);
@@ -131,6 +133,7 @@ export function recoverFromFullContext(err: unknown, ctx: {
   /** The characters we had sent: half of the ratio the API just completed. */
   sentChars: number;
   calibration: Calibration;
+  personWords?: readonly PersonWord[];
   sessionId?: string;
   state: RecoveryState;
   aborted: boolean;
@@ -152,6 +155,7 @@ export function recoverFromFullContext(err: unknown, ctx: {
     charsPerToken: ctx.calibration.charsPerToken,
     compactAt: ctx.calibration.calibrated ? COMPACT_AT : COMPACT_AT_UNMEASURED,
     compactTo: COMPACT_TO,
+    personWords: ctx.personWords,
   });
   // Nothing was freed: insisting is spinning, and whoever is reading has a
   // right to know the road has ended and what they can do about it.

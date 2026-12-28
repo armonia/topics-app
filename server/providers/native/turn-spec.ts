@@ -4,6 +4,7 @@
  * `provider.ts` and `detached-turn.ts` hands it to the broker.
  */
 
+import type { PersonWord } from "./compaction-user-words";
 import type { AgentMessage } from "./agent-loop";
 import type { Calibration } from "./context-window";
 import type { ToolSpec } from "./tools";
@@ -24,6 +25,8 @@ export interface TurnSpec {
   calibration?: Calibration;
   /** The agent's compaction ceiling in tokens (`agent-engine.json`); absent = the window's own. */
   compactAtTokens?: number | null;
+  /** What the person wrote in this chat (`personWordsOfThread`): the host's compaction quotes it. */
+  personWords?: PersonWord[];
   /** The session's delegation counter; absent = this chat gets no nudge (`lib/delegation-policy.ts`). */
   delegation?: DelegationState;
   /** `oneShot`: sent once, never continued, so no cache is written on its last message. Absent = a conversation. */

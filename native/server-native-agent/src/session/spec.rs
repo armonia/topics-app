@@ -1,6 +1,7 @@
 //! `turn-spec.ts`: the first stdin line the turn host reads. The fields are in
 //! the order the provider writes them.
 
+use crate::engine::PersonWord;
 use serde::Serialize;
 use serde_json::Value;
 use topics_server_core::js;
@@ -46,6 +47,9 @@ pub struct TurnSpec {
     /// The agent's compaction ceiling in tokens; absent = the window's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compact_at_tokens: Option<f64>,
+    /// What the person wrote in this chat: the host's compaction quotes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_words: Option<Vec<PersonWord>>,
     /// The session's delegation counter; absent = this chat gets no nudge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delegation: Option<Value>,
