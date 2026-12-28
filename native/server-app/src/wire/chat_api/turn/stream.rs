@@ -91,7 +91,7 @@ impl StreamPorts for Ports {
 
     fn end_stream(&self, session_key: &str, row_id: &str, keep_awaiting: &[String]) -> Vec<Value> {
         let opts = EndStreamOpts { keep_awaiting: keep_awaiting.to_vec(), row_id: Some(row_id.to_string()), ..EndStreamOpts::default() };
-        self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
+        self.thread("end stream", |t| Ok(self.prompt.end_stream(t, session_key, &opts))).unwrap_or_default()
     }
 
     fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {

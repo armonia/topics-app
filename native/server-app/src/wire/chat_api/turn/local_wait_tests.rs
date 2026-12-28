@@ -120,7 +120,7 @@ async fn turn_in_flight(app: &App, on: bool) {
         let thread = prompt.thread(db);
         match on {
             true => prompt.streams().start_stream(&thread, "topic:b", "row-in-flight", None, false, false),
-            false => drop(prompt.streams().end_stream(&thread, "topic:b", &Default::default())),
+            false => drop(prompt.end_stream(&thread, "topic:b", &Default::default())),
         }
         Ok(())
     });
