@@ -4571,11 +4571,11 @@ html.native-frost:not(.dark) .chrome-glass {
     border-radius: 7px 7px 0 0;
     /* Closer than the bar's veil, and with no saturation: a full green button
      * going by must not tint the column's name. */
-    background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #000) 97%, transparent);
+    background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #000) 99%, transparent);
     -webkit-backdrop-filter: blur(14px) saturate(40%);
     backdrop-filter: blur(14px) saturate(40%);
   }
-  .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 97%, transparent); }
+  .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 99%, transparent); }
   .under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
   .under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
   .under-chrome-aside > * { --chat-gutter: 0px; }
