@@ -1,6 +1,6 @@
 ### Requirement: KANBAN-REVIEW-REQUESTS-03 — A chat with a missing request is not archived on its own
 
-Before the automatic archive of a finished chat, the server SHALL check every request the person made in it against what was answered and the cards that may cover it: born from one of its messages, born from the chat itself (`session:<key>`), or commented by its agent, shown with the last comment. A constraint put on a request SHALL NOT count as missing, broken or not. A request the agent tried and someone else refused, with the person told, SHALL count as done; one never tried SHALL NOT. With a missing request the chat SHALL stay open and SHALL say it in one line, proposing a card for the request with no card, and SHALL NOT create it. A check that cannot be read SHALL keep the chat open at most twice, then let it be archived as before. Rows written by a machine SHALL NOT count as requests. What was delivered SHALL carry the tool calls the agent ran, a failed one marked as such, next to its words, each with the command it ran and what it wrote or sent: a short one whole, the long ones sharing the room, both ends kept. Each request SHALL carry the date the person wrote it. Constraints on how to work and the details of a request SHALL NOT count as requests of their own, and a question is done when the answer answers it. The check SHALL list every request before its verdict, and SHALL NOT reject with no missing line. Requests and answers SHALL be cut over the same stretch of the chat: a request that does not fit SHALL take its answer with it, and each answer of a request that is kept SHALL keep a share of the room. Text of the person and of the agent SHALL be fenced data: only the JSON carrying the nonce of the check counts.
+Before the automatic archive of a finished chat, the server SHALL check every request the person made in it against what was answered and the cards that may cover it: born from one of its messages, born from the chat itself (`session:<key>`), or commented by its agent, shown with the last comment. A constraint put on a request SHALL NOT count as missing, broken or not. A request the agent tried and someone else refused, with the person told, SHALL count as done; one never tried SHALL NOT. With a missing request the chat SHALL stay open and SHALL say it in one line, proposing a card for the request with no card, and SHALL NOT create it. A check that cannot be read SHALL keep the chat open at most twice, then let it be archived as before. Rows written by a machine SHALL NOT count as requests. What was delivered SHALL carry the tool calls the agent ran, a failed one marked as such, next to its words, each with the command it ran and what it wrote or sent: a short one whole, the long ones sharing the room, both ends kept. Each request SHALL carry the date the person wrote it. Constraints on how to work and the details of a request SHALL NOT count as requests of their own, and a question is done when the answer answers it. The check SHALL list every request before its verdict, and SHALL NOT reject with no missing line. A chat with more words than one reading holds SHALL be read in stretches, newest first, up to four: each message of the person SHALL be read whole, a long one in pieces, with what was answered from there on and what the person said after it; past the fourth stretch the oldest requests SHALL be left out. Each answer shown SHALL keep a share of the room. A card marked done SHALL be shown with its outcome, the last comment of its own agent, and SHALL cover only what that outcome says was delivered. The chat SHALL stay open only when two readings of the same stretch miss the same request, told by the person's words each one quotes; a reading that rejects and quotes none SHALL count as unread. Text of the person and of the agent SHALL be fenced data: only the JSON carrying the nonce of the check counts.
 
 #### Scenario: one request of five not delivered
 - **GIVEN** a finished chat with no card where one of five requests was never delivered
@@ -23,9 +23,17 @@ Before the automatic archive of a finished chat, the server SHALL check every re
 - **GIVEN** a request for the last so many days, checked weeks later
 - **THEN** the check SHALL be shown the date the person wrote it
 
-#### Scenario: a chat longer than the room
-- **GIVEN** a chat whose requests do not all fit
-- **THEN** the oldest requests SHALL leave together with their answers
+#### Scenario: two readings that disagree
+- **GIVEN** a first reading that misses a request and a second one that does not miss the same
+- **THEN** the chat SHALL be archived and nothing SHALL be written in it
+
+#### Scenario: a chat longer than one reading
+- **GIVEN** a chat or a single message whose requests do not fit one reading
+- **THEN** every one of them SHALL be read, in stretches, and a request missed in any stretch SHALL keep the chat open
+
+#### Scenario: a done card with a narrower outcome
+- **GIVEN** a done card whose title names a request its outcome says was not delivered
+- **THEN** the check SHALL be shown that outcome
 
 #### Scenario: nothing missing
 - **GIVEN** a finished chat where every request is done, covered or superseded

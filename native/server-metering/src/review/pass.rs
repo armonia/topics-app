@@ -105,6 +105,9 @@ pub enum SenseVerdict {
         why: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark: Option<String>,
+        /// The person's words of each request a reading found unanswered (request-audit.ts).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
     },
     Answer { text: String },
     Person {
@@ -497,7 +500,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
                 None => why,
             });
         }
-        SenseVerdict::Reject { why, mark } => {
+        SenseVerdict::Reject { why, mark, .. } => {
             let mark = mark.map(|m| format!("\n\n{m}")).unwrap_or_default();
             let message = format!("Ripasso a orario su `{}`: {why}{mark}", short(commit));
             return if deps.bounce(card, &message) { verdict(Outcome::Bounced, why) } else { skipped() };

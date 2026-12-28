@@ -1,7 +1,7 @@
 //! Parity operations of the `external` modules. The ports are faked from the
 //! arguments of each call.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -573,21 +573,21 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             let card = card_request_sources(&db, s(a, "taskId")).map_err(say)?;
             let mut audit = ChatRequestAudit::default();
             let (prompts, said) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
-            let held: Vec<bool> = strings(&a["answers"])
-                .iter()
-                .map(|answer| {
-                    let verdict = match answer.split_once(':') {
-                        Some(("missing", why)) => Judged::Missing(why.to_string()),
-                        _ if answer == "ok" => Judged::Ok,
-                        _ => Judged::Unmeasured(answer.clone()),
-                    };
-                    let judge = |prompt: &str, _: &str| {
-                        prompts.borrow_mut().push(prompt.to_string());
-                        verdict.clone()
-                    };
-                    let key = s(a, "sessionKey").to_string();
-                    audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key)
-                })
+            let answers = strings(&a["answers"]);
+            let turn = Cell::new(0);
+            let judge = |prompt: &str, _: &str| {
+                prompts.borrow_mut().push(prompt.to_string());
+                let answer = answers[turn.replace(turn.get() + 1) % answers.len()].as_str();
+                // `missing:<quote>|<quote>:<line>`
+                match answer.strip_prefix("missing:").and_then(|rest| rest.split_once(':')) {
+                    Some((quotes, why)) => Judged::Missing { why: why.to_string(), missing: quotes.split('|').filter(|q| !q.is_empty()).map(str::to_string).collect() },
+                    None if answer == "ok" => Judged::Ok,
+                    None => Judged::Unmeasured(answer.to_string()),
+                }
+            };
+            let key = s(a, "sessionKey").to_string();
+            let held: Vec<bool> = (0..a["passes"].as_u64().unwrap_or(0))
+                .map(|_| audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key))
                 .collect();
             let asks: Vec<(String, Option<String>)> = serde_json::from_value(a["asks"].clone()).map_err(|e| e.to_string())?;
             let quoted: Vec<String> = asks

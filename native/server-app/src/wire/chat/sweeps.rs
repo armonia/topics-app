@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
 use topics_server_chat::external::finished_session_archive::{finished_session_keys, has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
@@ -149,7 +149,10 @@ fn judge_chat(app: &Arc<App>, handle: &Handle, prompt: &str, nonce: &str) -> Jud
         let _ = std::fs::remove_dir_all(&dir);
         Ok(match serde_json::to_value(verdict).map_err(|e| e.to_string())? {
             v if v["kind"] == "ok" => Judged::Ok,
-            v if v["kind"] == "reject" => Judged::Missing(v["why"].as_str().unwrap_or_default().to_string()),
+            v if v["kind"] == "reject" => Judged::Missing {
+                why: v["why"].as_str().unwrap_or_default().to_string(),
+                missing: v["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            },
             v => Judged::Unmeasured(v["why"].as_str().unwrap_or("no verdict").to_string()),
         })
     };

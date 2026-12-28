@@ -121,7 +121,8 @@ export type InspectionReport =
  */
 export type SenseVerdict =
   | { kind: "ok"; note: string }
-  | { kind: "reject"; why: string; mark?: string }
+  /** `missing` quotes the person's words of each request a reading found unanswered (request-audit.ts). */
+  | { kind: "reject"; why: string; mark?: string; missing?: string[] }
   /** A technical question the agent put to a person, answered by the reviewer. */
   | { kind: "answer"; text: string }
   /** What only a person can judge (spend, public, irreversible, real people, a UI to look at); `class` is the one the reviewer names. */

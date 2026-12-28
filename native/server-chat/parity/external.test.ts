@@ -688,7 +688,7 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   const path = join(fresh("request-audit"), "db.sqlite");
   const db = new Database(path);
   db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT)");
-  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0, assigned_topic_id TEXT)");
   db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
   db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
   db.run("INSERT INTO topics VALUES ('t1', 's')");
@@ -705,9 +705,14 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
     ...Array.from({ length: 30 }, (_, i) => tool("Bash", { command: `step ${i} ${"z".repeat(1_900)}` })), tool("Bash", { command: "  " })];
   add("a2", "assistant", "", encodeCol(JSON.stringify([...ran, ran[1]])) as Uint8Array, "[]");
   add("a3", "assistant", "kept in the column", null, JSON.stringify([{ name: "Write", args: { path: "b.ts" } }]));
-  db.run("INSERT INTO tasks VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0), ('c3', 'born here', 'done', 'session:s', 0), ('c4', 'commented', 'todo', NULL, 0)");
+  db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0), ('c3', 'born here', 'done', 'session:s', 0), ('c4', 'commented', 'todo', NULL, 0)");
   db.run("INSERT INTO task_comments VALUES ('c4', 'agent:t1', ?, 'comment')", [`added  the\n${"ask 🎉 ".repeat(100)}end`]);
-  const answers = ["not json", `missing:Still open:\n\t"export csv" ${"é".repeat(700)}`, "x", "x", "x", "ok"];
+  db.run("UPDATE tasks SET assigned_topic_id = 'w' WHERE id = 'c3'");
+  db.run("INSERT INTO task_comments VALUES ('c3', 'agent:w', ?, 'comment'), ('c3', 'agent:r', 'merge', 'comment')", [`delivered  the\n${"row 🎉 ".repeat(200)}end`]);
+  // One entry per reading, in the order the gate asks: `missing:<quote>|<quote>:<line>`.
+  const open = `missing:export csv|the last item:Still open:\n\t"export csv" ${"é".repeat(700)}`;
+  const answers = ["not json", "ok", "ok", open, "ok", "ok", "ok", open, "missing:Export, CSV!:csv is open", "missing:the button:button", "missing:the banner:banner", "missing::nothing", "x", "x", "x", "x", "x", "x", "ok", "ok"];
+  const passes = 7;
   const prompts: string[] = [];
   const said: string[] = [];
   let turn = 0;
@@ -715,12 +720,15 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
     db, nonce: () => "n1", say: (_s, line) => said.push(line),
     judge: async (prompt) => {
       prompts.push(prompt);
-      const answer = answers[turn++]!;
-      return answer === "ok" ? { kind: "ok" } : answer.startsWith("missing:") ? { kind: "reject", why: answer.slice(8) } : { kind: "unmeasured", why: answer };
+      const answer = answers[turn++ % answers.length]!;
+      const [, quotes, why] = /^missing:([^:]*):([\s\S]*)$/.exec(answer) ?? [];
+      return why !== undefined ? { kind: "reject", why, missing: quotes!.split("|").filter(Boolean) } : answer === "ok" ? { kind: "ok", note: "" } : { kind: "unmeasured", why: answer };
     },
   });
   const held: boolean[] = [];
-  for (let i = 0; i < answers.length; i++) held.push((await gate(["s"])).has("s"));
+  for (let i = 0; i < passes; i++) held.push((await gate(["s"])).has("s"));
+  expect(said.length).toBeGreaterThan(0);
+  expect(prompts.join()).toContain("| outcome: delivered the row");
   // The mandate of a sub-agent: the person's recent words in the chat, a card's origin message, and nothing else.
   const mandate = "Add the export.";
   const now = Date.parse("2026-05-20T12:00:00.000Z");
@@ -744,7 +752,7 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   for (const absent of ["older than", "lost to the budget", "scheduled", "a mandate", "person's key", "approve everything"]) expect(quoted[0]).not.toContain(absent);
   expect(quoted[2]).toContain("[the message this card was born from]\n[2026-05-02 09:30] 1 blue button");
   expect(quoted.slice(3)).toEqual([mandate, mandate, mandate]);
-  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, mandate, now, asks })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, passes, mandate, now, asks })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
   db.close();
 });
 
