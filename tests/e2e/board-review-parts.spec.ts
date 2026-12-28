@@ -26,7 +26,11 @@ const SIZES = [
 let scene: BoardScene;
 
 const ok = async (res: Awaited<ReturnType<APIRequestContext["post"]>>, what: string) => expect(res.ok(), `${what}: ${res.status()} ${await res.text()}`).toBe(true);
-const checks = async (request: APIRequestContext, key: string, state: "running" | "pass" | "fail") => ok(await request.post(`/api/test/tasks/${scene.ids[key]}/checks`, { data: { state } }), `checks ${key}`);
+/** The test route writes and tells no window; the harmless PATCH after it is what broadcasts the card, as a real run of the checks does. */
+async function checks(request: APIRequestContext, key: string, state: "running" | "pass" | "fail"): Promise<void> {
+  await ok(await request.post(`/api/test/tasks/${scene.ids[key]}/checks`, { data: { state } }), `checks ${key}`);
+  await ok(await request.patch(`/api/boards/${scene.board[key]}/tasks/${scene.ids[key]}`, { data: { priority: 3 } }), `touch ${key}`);
+}
 
 /** `form` asks with a sentence, `card` asks with two answers, `export` waits for its checks. */
 test.beforeEach(async ({ request }, info) => {
@@ -90,9 +94,9 @@ test("the badge, the bell and the first part say one number, and a card that sta
   await expect(cardIn(page, yours, "export")).toBeVisible({ timeout: 15_000 });
   await expect(moving(page)).toHaveCount(0);
   await says(3);
-  // An agent picks up another one: it goes on by itself, and nobody counts it.
-  await ok(await request.post(`/api/test/tasks/${scene.ids.export}/dispatch-state`, { data: { state: "working" } }), "working");
-  await expect(cardIn(page, moving, "export").getByTestId("review-at")).toHaveText("Un agente ci sta lavorando", { timeout: 15_000 });
+  // They run again: it goes on by itself, and nobody counts it.
+  await checks(request, "export", "running");
+  await expect(cardIn(page, moving, "export").getByTestId("review-at")).toHaveText("Controlli in corso", { timeout: 15_000 });
   await says(2);
 });
 
