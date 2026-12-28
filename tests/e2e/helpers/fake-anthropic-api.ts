@@ -42,6 +42,12 @@ export interface FakeRound {
   /** Pause after the last block, before the round ends: the turn live with all its rows. */
   holdMs?: number;
   /**
+   * Which pause ends as soon as the test calls `release(scen)` instead of
+   * running its full length: the pause stays as the cap. The test goes on the
+   * moment it has seen what it needed, so it pays no fixed wait.
+   */
+  releasable?: "afterThinking" | "hold";
+  /**
    * Stream `text` in this many deltas instead of one, `pieceMs` apart: an
    * answer that is half on screen when something happens to the server.
    * Piece `i` (1-based) is `«i»` followed by its slice, so a test can tell
@@ -120,6 +126,8 @@ export interface FakeAnthropic {
   oauth: FakeOAuth;
   /** The address of that endpoint, for `OAUTH_TOKEN_URL_OVERRIDE`. */
   tokenUrl: string;
+  /** Ends the releasable pause of the latest round of `scen` (`FakeRound.releasable`). */
+  release(scen: string): void;
   /** When the last piece of each tool input went out, by tool name and scenario. */
   inputDoneAt: Map<string, number>;
   close(): Promise<void>;
@@ -167,6 +175,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   const tokenRequests: FakeAnthropic["tokenRequests"] = [];
   const oauth: FakeOAuth = { status: 200, body: null };
   const pages: FakeAnthropic["pages"] = {};
+  const gates = new Map<string, { opened: Promise<void>; open: () => void }>();
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -214,6 +223,12 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
           return;
         }
       }
+      // Made before the first byte goes out: whoever releases has seen this round's output.
+      let open = () => {};
+      const opened = new Promise<void>((r) => { open = r; });
+      gates.set(scen, { opened, open });
+      const pause = (which: FakeRound["releasable"], ms: number) =>
+        spec.releasable === which ? Promise.race([opened, sleep(ms)]) : sleep(ms);
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       const write = (s: string) => { try { res.write(s); } catch { /* the client went away */ } };
       write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: spec.inputTokens ?? 10, output_tokens: 0, ...cacheUsage(spec.cache) } } }));
@@ -231,7 +246,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         write(sse("content_block_stop", { index }));
         index++;
       }
-      if (spec.afterThinkingMs) await sleep(spec.afterThinkingMs);
+      if (spec.afterThinkingMs) await pause("afterThinking", spec.afterThinkingMs);
       if (spec.textPieces) {
         write(sse("content_block_start", { index, content_block: { type: "text", text: "" } }));
         for (const piece of pieceTexts(spec.textPieces)) {
@@ -267,7 +282,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         write(sse("content_block_stop", { index }));
         index++;
       }
-      if (spec.holdMs) await sleep(spec.holdMs);
+      if (spec.holdMs) await pause("hold", spec.holdMs);
       write(sse("message_delta", { delta: { stop_reason: cut ? "max_tokens" : spec.tools?.length ? "tool_use" : "end_turn" }, usage: { output_tokens: 20 } }));
       write(sse("message_stop", {}));
       res.end();
@@ -286,6 +301,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
     oauth,
     tokenUrl: `http://127.0.0.1:${port}/v1/oauth/token`,
     inputDoneAt,
+    release: (scen) => gates.get(scen)?.open(),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

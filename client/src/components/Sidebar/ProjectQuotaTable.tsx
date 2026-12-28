@@ -8,6 +8,7 @@
  * chats and board, this one is the share of the account's weekly quota, read
  * from the quota history. Two units, two tables.
  */
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState } from 'react';
 import { FolderGit2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -23,11 +24,10 @@ const TONE_INK: Record<QuotaTone, string> = { ok: 'text-app-text', warn: WARNING
 
 const points = (v: number | null) => (v === null ? '-' : formatPoints(v));
 
-/** The folder's last segment: what a person calls the project. */
+/** The project's name, else the folder's last segment. */
 function projectName(row: ProjectQuotaRow, outside: string): string {
   if (row.projectId === null) return outside;
-  const parts = (row.projectPath ?? row.projectId).replace(/[\\/]+$/, '').split(/[\\/]/);
-  return parts[parts.length - 1] || row.projectId;
+  return getProjectLabel(row.projectPath ?? row.projectId) || row.projectId;
 }
 
 /** "in pausa" next to the points of a paused project (red, same word as the sidebar meter). */
@@ -39,6 +39,7 @@ function PausedTag({ projectId }: { projectId: string | null }) {
 }
 
 export function ProjectQuotaTable() {
+  useProjectNames();
   const tr = useT();
   const { quota, error } = useProjectQuota();
   const [open, setOpen] = useState<string | null>(null);

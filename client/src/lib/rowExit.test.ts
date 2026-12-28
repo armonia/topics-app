@@ -1,5 +1,5 @@
 /**
- * @covers MEMGROW-03
+ * @covers MEMGROW-03, REFRESH-01
  * A ROW'S EXIT COPY IS LET GO WITH ITS ANIMATION.
  *
  * The copy fades with a `forwards` fill and is removed when the fade ends. In
@@ -12,9 +12,10 @@ import { resetReducedMotionCache } from './reducedMotion';
 import { markRowLeaving, playLeftRows } from './rowExit';
 
 const g = globalThis as Record<string, unknown>;
-const saved = { document: g.document, CSS: g.CSS };
+const saved = { window: g.window, document: g.document, CSS: g.CSS };
 
 afterEach(() => {
+  g.window = saved.window;
   g.document = saved.document;
   g.CSS = saved.CSS;
   resetReducedMotionCache();
@@ -62,5 +63,19 @@ describe('playLeftRows', () => {
     await Promise.resolve();
     expect(copyRemoved).toBe(true);
     expect(fade.cancels).toBe(1);
+  });
+});
+
+describe('markRowLeaving', () => {
+  test('marks nothing under reduced motion, so no exit can play', () => {
+    resetReducedMotionCache();
+    g.window = { matchMedia: () => ({ matches: true }) };
+    let looked = 0;
+    g.document = { querySelectorAll: () => { looked += 1; return []; } };
+    g.CSS = { escape: (s: string) => s };
+
+    markRowLeaving('topic:t1');
+    expect(looked).toBe(0);
+    expect(playLeftRows({} as HTMLElement)).toBe(false);
   });
 });

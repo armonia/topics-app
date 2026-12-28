@@ -18,7 +18,7 @@ import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { apiFetch } from '../../lib/shell/net';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { channelById, channelReadAt, markChannelRead, useChannelInFront, useProjectChannels } from '../../state/channelColumn';
-import { getProjectLabel } from '../../lib/projectLabel';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { Button } from '../../ui/primitives/Button';
 import { ChannelMark } from '../Agents/ChannelMark';
 import { setAgentsPlace } from '../Agents/agentsNav';
@@ -52,6 +52,7 @@ export function ChannelPane() {
 type Channel = NonNullable<ReturnType<typeof channelById>>;
 
 function Reading({ channel }: { channel: Channel }) {
+  useProjectNames();
   const tr = useT();
   const { chat, last, state, down } = channel;
   const [talk, setTalk] = useState<ChannelConversation | null>(null);
