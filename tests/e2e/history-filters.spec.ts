@@ -150,8 +150,11 @@ test.describe("full history: filters on top of the panel", () => {
       // The address with a code in it, saved by an older version, is gone.
       await expect(rows).toHaveCount(2);
       expect(await page.evaluate((key) => localStorage.getItem(key), PAGES_KEY)).not.toContain("s3cret");
-      const byAgent = /Aperta da un agente|Opened by an agent/;
-      await expect(rows.filter({ hasText: "Coverage report" })).toContainText(byAgent);
+      const byAgent = /Agente? · /;
+      const said = rows.filter({ hasText: "Coverage report" }).getByText(byAgent);
+      await expect(said).toBeInViewport({ ratio: 1 });
+      // Read whole, not cut: a phone has the least room for it.
+      expect(await said.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       await expect(rows.filter({ hasText: "Train times" })).not.toContainText(byAgent);
       await page.screenshot({ path: `test-results/visual-proof/history-agents-${width}.png` });
 
