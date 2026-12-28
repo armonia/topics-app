@@ -268,7 +268,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
       // La stessa forma in una colonna di LAVORO e in REVIEW: sono le due
       // larghezze fra cui il vecchio tetto fisso divergeva di più.
       await seedTask(request, `forma: ${s.key} (todo)`, "todo", file);
-      await seedTask(request, `forma: ${s.key} (review)`, "review", file);
+      await seedTask(request, `forma: ${s.key} (backlog)`, "backlog", file);
     }
   });
 
@@ -385,7 +385,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
           `${phase} · ${b.status} · ${b.shape}: ${Math.round(b.boxW)}×${Math.round(b.boxH)} = ${(b.boxH / b.boxW).toFixed(2)}`,
         );
       }
-      for (const col of ["todo", "review"] as const) {
+      for (const col of ["todo", "backlog"] as const) {
         shots[phase][col] = {};
         for (const s of SHAPES) {
           const card = page.locator("[data-task-card]", { hasText: `forma: ${s.key} (${col})` }).first();
