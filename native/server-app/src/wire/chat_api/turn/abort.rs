@@ -216,7 +216,7 @@ impl AbortPorts for Ports {
 
     fn end_stream(&self, session_key: &str, closed_because: Option<&str>, cancel_questions: bool) -> Vec<Value> {
         let opts = EndStreamOpts { closed_because: closed_because.map(str::to_string), cancel_questions, ..EndStreamOpts::default() };
-        self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
+        self.thread("end stream", |t| Ok(self.prompt.end_stream(t, session_key, &opts))).unwrap_or_default()
     }
 
     /// `leaveMachineStopNotice`: under a machine's own envelope, a chat that
