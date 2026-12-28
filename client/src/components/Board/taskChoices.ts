@@ -251,6 +251,22 @@ export function taskChoices(
  * so the face and the menu cannot drift from the real choices of the card.
  */
 const MENU_ONLY_CHOICES: TaskChoiceId[] = ['drop'];
+
+/**
+ * THE CARD THAT ASKS has two decisions, «Approve» and «Correct» (which opens the field), and every other exit in its
+ * menu. One of the two is filled: the approval, except where the table says the normal gesture is to send it back (red
+ * checks, nobody delivered). The send-back with no words stays in the menu; `drop` is a row of its own there, `redo` is
+ * what the field does.
+ */
+export function reviewDecisions(task: ChoiceTask, t?: Translate): { approve: TaskChoice | null; correctFirst: boolean; others: TaskChoice[] } {
+  const choices = taskChoices(task, { t });
+  return {
+    approve: choices.find((c) => c.id === 'accept') ?? null,
+    correctFirst: choices.some((c) => c.id === 'send-back' && c.tone === 'primary'),
+    others: choices.filter((c) => !['accept', 'redo', 'drop'].includes(c.id)),
+  };
+}
+
 const NEITHER_PLACE_CHOICES: TaskChoiceId[] = ['redo'];
 
 export function reviewFaceExclude(_task?: ChoiceTask, _t?: Translate): TaskChoiceId[] {

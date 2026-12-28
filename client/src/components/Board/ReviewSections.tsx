@@ -10,7 +10,7 @@ import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
 
 /** One answer to a question. The recommended one is filled; it does what it says. */
-export interface ReviewAnswer { id: string; label: string; recommended?: boolean; onPick: () => void }
+export interface ReviewAnswer { id: string; label: string; title?: string; recommended?: boolean; testId?: string; onPick: () => void }
 
 type Entry = Pick<BoardTask, 'id' | 'text' | 'status' | 'reviewPlace'>;
 
@@ -61,7 +61,7 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
                   {renderMenu(card, (target) => (
                     <button
                       {...target} type="button" data-testid="review-moving-row" onClick={() => onOpen(card.id)}
-                      className="block w-full px-2.5 py-2 text-left hover:bg-app-hover focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11"
+                      className="block w-full px-2.5 py-2 text-left hover:bg-app-hover coarse:min-h-11"
                     >
                       <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
                       {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
@@ -96,7 +96,7 @@ export function ReviewAsk({ question, answers, busy = false }: { question: strin
         <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
           {answers.map((a) => (
             <Button
-              key={a.id} testId={`review-answer-${a.id}`} variant={a.recommended ? 'confirm' : 'outline'}
+              key={a.id} testId={a.testId ?? `review-answer-${a.id}`} title={a.title} variant={a.recommended ? 'confirm' : 'outline'}
               onClick={busy ? false : a.onPick} className="coarse:h-11 coarse:px-4"
             >{a.label}</Button>
           ))}

@@ -3271,6 +3271,8 @@ const EN = {
   'board.review.yours': "Up to you",
   'board.review.moving': "Going on by themselves",
   'board.review.nothing': "Nothing to decide",
+  'board.review.correct': "Correct",
+  'board.review.reply': "Reply",
   'board.review.when': "When do you want to decide?",
   'board.review.when.needed': "Only when it matters",
   'board.review.when.neededWhy': "Money, public things, people, looks, what cannot be undone.",
