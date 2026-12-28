@@ -1,12 +1,13 @@
 /**
  * The goals of a board: the plan tree and each goal's forecast, re-read when a
- * card or a forecast changes, plus the writes the panel makes on `/api/plan`.
+ * card moves or a forecast changes, plus the writes the panel makes on `/api/plan`.
  * The previous data stays on screen while a read is in flight.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanTree } from '../../../../shared/plan';
 import { req, type BoardTask } from '../../lib/board';
 import { recallGoals, rememberGoals } from './goalsCache';
+import { writeGoalFrame } from './goalsFrame';
 import { createGoalsRefresh } from './goalsRefresh';
 import { goalsFromPlan, type BigCard, type Goal, type GoalForecast, type GoalGroup } from './goals';
 
@@ -38,6 +39,16 @@ export function useGoals({ projectId, tasksById, onMessage }: {
       if (mine === round.current) setLoadFailed(true);
     }
   }, [projectId]);
+
+  // The tree as the frames see it: several can land before the next render.
+  const treeRef = useRef(tree);
+  useEffect(() => { treeRef.current = tree; }, [tree]);
+  const writeFrame = useCallback((task: BoardTask) => {
+    const next = treeRef.current && writeGoalFrame(treeRef.current, task);
+    if (!next) return false;
+    if (next !== treeRef.current) { treeRef.current = next; setTree(next); }
+    return true;
+  }, []);
 
   const [bigCards, setBigCards] = useState<ReadonlyMap<string, BigCard[]>>(new Map());
   const goals = useMemo(() => goalsFromPlan(tree, tasksById, bigCards), [tree, tasksById, bigCards]);
@@ -90,11 +101,12 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     const refresh = createGoalsRefresh({
       projectId,
       reload: () => void reload(),
+      write: writeFrame,
       reforecast: (ids) => { void readForecasts(ids); void readBigCards(ids); },
     });
     const off = onMessage((msg) => refresh.handle(msg));
     return () => { refresh.dispose(); off?.(); };
-  }, [onMessage, projectId, reload, readForecasts, readBigCards]);
+  }, [onMessage, projectId, reload, readForecasts, readBigCards, writeFrame]);
 
   /** The tree and the cards with no area: a card can be placed in either. */
   const reloadAll = useCallback(async () => { await Promise.all([reload(), readBigCards()]); }, [reload, readBigCards]);
