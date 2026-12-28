@@ -13,6 +13,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 const BASE = E2E_BASE;
@@ -149,7 +150,7 @@ test.describe("Chat — superfici e affordance, misurate", () => {
     // (`QueuedTurns`), quindi non è più una striscia e non ha più questo
     // allineamento da rispettare. La regola che questo test difende è però
     // della FAMIGLIA, non di quel membro: si misura la barra dell'obiettivo,
-    // che prende la stessa `CHAT_STRIP_NEUTRAL` e sta nello stesso posto.
+    // oggi la riga sola che sta sopra il campo (CHAT-WORK-02).
     await request.put(`${BASE}/api/topics/${topicId}/goal`, {
       data: { content: "Misurare l'allineamento delle strisce" },
     });
@@ -161,13 +162,13 @@ test.describe("Chat — superfici e affordance, misurate", () => {
     const input = page.getByRole("textbox", { name: /Campo del messaggio/ });
     await input.waitFor({ state: "visible", timeout: 15_000 });
 
-    const striscia = page.getByTestId("goal-bar");
-    await expect(striscia, "la striscia dell'obiettivo deve montare").toBeVisible({ timeout: 15_000 });
+    const striscia = page.locator(WORK_LINE);
+    await expect(striscia, "la riga del lavoro deve montare").toBeVisible({ timeout: 15_000 });
 
     const bordi = await page.evaluate((nome) => {
       const pane = document.querySelector(`[aria-label="Messages for ${nome}"]`)?.parentElement;
       const form = pane?.querySelector("form");
-      const strip = document.querySelector('[data-testid="goal-bar"]');
+      const strip = document.querySelector('[data-testid="chat-work-row"]:not([data-empty])');
       if (!form || !strip) return null;
       const f = form.getBoundingClientRect(), s = strip.getBoundingClientRect();
       return { formL: Math.round(f.left), formR: Math.round(f.right), stripL: Math.round(s.left), stripR: Math.round(s.right) };

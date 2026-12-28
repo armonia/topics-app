@@ -141,6 +141,13 @@ icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la 
 nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
 stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
 
+**La chat al lavoro.** Fra l'ultimo messaggio e il campo ci sono solo le domande e una riga. La riga
+dice che cosa succede o che cosa serve, mai un titolo; il resto (piano, agenti, attese, file) è in un
+pannello a destra se la chat è larga almeno 1.120 punti, in un foglio dal basso se è più stretta.
+Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide con un filo. Un nome
+non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
+«+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
+
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
 
