@@ -8,6 +8,8 @@
 mod abort;
 mod around;
 mod background;
+#[cfg(test)]
+mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
@@ -258,7 +260,10 @@ async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendP
         SendMode::Woken => DriveEnd::Failed("WOKEN_TURN_GONE".into()),
         SendMode::Send => {
             let text = plan.user_content.as_str().unwrap_or_default().to_string();
-            let options: SendOptions = serde_json::from_str(&plan.options.to_string()).unwrap_or_default();
+            let options: SendOptions = serde_json::from_str(&plan.options.to_string()).unwrap_or_else(|error| {
+                eprintln!("[chat] {session_key}: the options of the send do not read back, the message goes alone: {error}");
+                SendOptions::default()
+            });
             match provider.send_chat(&session_key, &text, handler, options).await {
                 Ok(sent) => DriveEnd::Done { run_id: sent.run_id, not_sent: sent.not_sent == Some(true) },
                 Err(error) => DriveEnd::Failed(error.to_string()),
