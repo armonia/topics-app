@@ -73,3 +73,10 @@ pub(super) fn add_external(work: &Value, waits: &Value) -> Value {
     Value::Object(with_external_waits(&tasks(work), &tasks(waits)))
 }
 
+/// `0` sends the inline context whole on every turn.
+pub(super) fn dedup_off() -> bool {
+    std::env::var("TOPICS_INLINE_CONTEXT_DEDUP").is_ok_and(|v| v == "0")
+}
+
+#[cfg(test)]
+mod env_tests;
