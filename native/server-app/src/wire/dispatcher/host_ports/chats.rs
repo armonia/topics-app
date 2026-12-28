@@ -17,13 +17,14 @@ use topics_server_dispatcher::ports::{CreatedTopic, PortError, PortResult};
 use topics_server_metering::api::{DispatchUsageReader, HubBudget, SessionUsage, TranscriptUsageReader};
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::LoadOpts;
+use topics_server_providers::registry::small::NATIVE_USAGE;
 use topics_server_shared::server::delegated_agent_start::{append_delegated_run_audit, delegated_policy_for_task, Appended, AuditEntry};
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::pure::board_parking::TURN_ERROR_PREFIX;
 use topics_server_tasks::pure::task_coding_models as models;
 
 use super::super::DispatcherHost;
-use super::projects::Ids;
+use crate::wire::project_reads::Ids;
 use super::{machine, not_wired, wait};
 
 pub(super) fn provider_error(error: models::ProviderError) -> PortError {
@@ -263,20 +264,19 @@ impl DispatcherHost {
         [row, streamed].into_iter().flatten().filter_map(|t| super::super::super::tasks::date_ms(&t)).map(|ms| ms.round() as i64).max()
     }
 
-    /// Claude Code transcripts. The native runtime's totals have no Rust home:
-    /// such a session is unknown, not zero.
+    /// The native runtime first, the transcripts as the fallback: it writes none,
+    /// so for it their reader answers zero. That zero is the right anchor of a
+    /// session's first turn: without a reading the turn would not be counted.
     pub(super) fn session_usage(&self, session_key: &str) -> Option<PortResult<Value>> {
+        if let Some(usage) = NATIVE_USAGE.read(session_key) {
+            return Some(serde_json::to_value(usage).map_err(|e| PortError::new(e.to_string())));
+        }
         let transcripts = self.app.services.find::<Mutex<TranscriptUsageReader>>();
         let reader = self.app.services.find::<Mutex<DispatchUsageReader>>();
         let (Some(transcripts), Some(reader)) = (transcripts, reader) else {
             not_wired("server-metering::DispatchUsageReader");
             return None;
         };
-        let has_transcript = self.cell("SELECT jsonl_path FROM claude_code_sessions WHERE session_key = ?", session_key).is_some();
-        if !has_transcript {
-            not_wired("native usage registry (server/providers/native-usage-registry.ts): spend of native sessions is not counted");
-            return None;
-        }
         let workspace = Transcripts { home: self.app.ctx.home.clone(), worktrees: machine::worktrees_root(&self.prefs()) };
         let read = self.app.ctx.db.read_blocking(|db| {
             let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);

@@ -307,10 +307,10 @@ test.describe("Command Palette", () => {
 
     // Verify both results appear (assistant and user)
     await expect(
-      commandPalettePage.overlay.getByText("Agente", { exact: true })
+      commandPalettePage.overlay.getByText("Agente:", { exact: true })
     ).toBeVisible();
     await expect(
-      commandPalettePage.overlay.getByText("Tu", { exact: true })
+      commandPalettePage.overlay.getByText("Tu:", { exact: true })
     ).toBeVisible();
 
     // Select a message result and verify palette closes

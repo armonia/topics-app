@@ -132,6 +132,13 @@ impl Provider for Metered {
     async fn reattach(&self, session_key: &str, handler: Handler, row_id: Option<&str>) -> Result<ReattachState, ProviderError> {
         self.inner().reattach(session_key, handler, row_id).await
     }
+    fn adopts_woken_turns(&self) -> bool {
+        self.inner().adopts_woken_turns()
+    }
+    fn adopt_woken_turn(&self, session_key: &str, handler: Handler, row_id: Option<&str>) -> bool {
+        // The turn may be of a child a replaced instance still runs.
+        self.all().iter().any(|p| p.adopt_woken_turn(session_key, handler.clone(), row_id))
+    }
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
         // A replaced instance still runs its own turns.
         self.all().iter().filter_map(|p| p.is_turn_process_alive(session_key)).max()

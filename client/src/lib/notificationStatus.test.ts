@@ -21,7 +21,8 @@
  * @covers NOTIF-PERM-01
  */
 import { describe, test, expect } from 'bun:test';
-import { describeNativeNotifications, notificationPermissionAction } from './notificationStatus';
+import { describeNativeNotifications } from './notificationStatus';
+import { notificationPermissionAction } from './notificationPermission';
 import type { NativeNotificationStatus } from './shell/app';
 
 const mac = (over: Partial<NativeNotificationStatus> = {}): NativeNotificationStatus => ({

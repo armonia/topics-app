@@ -22,6 +22,7 @@ pub struct World {
     pub eligible: Vec<String>,
     pub goals: HashMap<String, String>,
     pub goals_fail: bool,
+    pub open_questions: HashMap<String, String>,
     pub goal_hint: String,
     pub language: String,
     pub native_cwd: String,
@@ -61,6 +62,9 @@ impl ContextPorts for World {
             return Err("no such table: topic_goals".into());
         }
         Ok(self.goals.get(topic_id).cloned())
+    }
+    fn open_questions_context(&self, topic_id: &str) -> Result<Option<String>, String> {
+        Ok(self.open_questions.get(topic_id).cloned())
     }
     fn goal_tools_hint(&self) -> String {
         self.goal_hint.clone()
