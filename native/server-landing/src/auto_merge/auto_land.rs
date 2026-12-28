@@ -323,6 +323,11 @@ impl AutoLander {
         round
     }
 
+    /// The commit of this card already offered to the land.
+    pub fn offered_commit(&self, task_id: &str) -> Option<String> {
+        self.memory().offered.get(task_id).cloned()
+    }
+
     pub fn is_waiting(&self, task_id: &str) -> bool {
         self.memory().waiting.contains(task_id)
     }
