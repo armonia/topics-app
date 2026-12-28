@@ -261,22 +261,29 @@ test.describe("the transcript holds still while commands run", () => {
     const start = await height();
     await expect.poll(height, { timeout: 30_000 }).toBeGreaterThan(start + 300);
     await list.hover();
-    await startPainted(page);
+    await startPainted(page, "middle");
     for (let i = 0; i < 60; i++) {
       await page.mouse.wheel(0, -2);
       await page.waitForTimeout(25);
     }
     await page.waitForTimeout(600);
-    const frames = await stopPainted(page);
-    keep(`${info.project.name}-climb-flow`, frames);
-    const back = backwards(frames, (f) => f.top, 1, 2);
-    const up = frames[0]!.top - frames.at(-1)!.top;
+    const all = await stopPainted(page);
+    keep(`${info.project.name}-climb-flow-${info.repeatEachIndex}`, all);
+    // What the reader sees: the row they had in the middle comes down by as much as they climb. The offset says less: rows
+    // measured above the view change it and nothing moves. From the first step on: until then the view follows the answer.
+    const first = all.findIndex((f, i) => i > 0 && f.anchor !== null && all[i - 1]!.anchor !== null && f.anchor - all[i - 1]!.anchor! >= 1);
+    const frames = all.slice(Math.max(first, 0));
+    const back = backwards(frames, (f) => f.anchor, -1, 2);
+    const seen = frames.map((f) => f.anchor).filter((v): v is number => v !== null);
+    const up = seen.at(-1)! - seen[0]!;
     const grown = frames.at(-1)!.height - frames[0]!.height;
-    const report = `STEADY ${info.project.name} climb in an answer: ${frames.length} frames, answer ${Math.round(grown)} px longer, up ${Math.round(up)} of 120 px, pulled back ${back.length} times (${sum(back)} px)`;
+    const report = `STEADY ${info.project.name} climb in an answer: ${frames.length} of ${all.length} frames, answer ${Math.round(grown)} px longer, row down ${Math.round(up)} of 120 px, offset ${Math.round(frames[0]!.top)} to ${Math.round(frames.at(-1)!.top)}, pulled back ${back.length} times (${sum(back)} px)`;
     console.log(report, JSON.stringify(back.slice(0, 8)));
+    expect(first, report).toBeGreaterThan(0);
     expect(grown, "the answer was being written").toBeGreaterThan(100);
     expect(back, report).toEqual([]);
     expect(up, report).toBeGreaterThanOrEqual(100);
+    expect(up, report).toBeLessThanOrEqual(140);
     await deleteTopic(request, topic.id).catch(() => {});
   });
 
