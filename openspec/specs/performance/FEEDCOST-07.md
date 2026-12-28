@@ -11,3 +11,8 @@ is read. A frame that cannot answer SHALL cause a read at once.
 - **GIVEN** a board on screen
 - **WHEN** a frame says a card moved to another column
 - **THEN** the card SHALL be in that column with no read, and one read SHALL follow two minutes after the last one
+
+#### Scenario: the card another one waits on closes
+- **GIVEN** a board holding a card that waits on a step with no card of its own
+- **WHEN** a frame says that step is done
+- **THEN** the «waiting on» chip SHALL go out with no read
