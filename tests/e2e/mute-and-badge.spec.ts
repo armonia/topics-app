@@ -7,9 +7,10 @@
  * announce, MUTE-01 being one of its gates, ATTN-11):
  *   1. Two topics finish. One is muted (Topic.muted, migration 073). → EXACTLY
  *      ONE native banner fires.
- *   2. The app badge counts BOTH completions even though one is muted — the
- *      badge rides the mute-blind attention rollup, not the mute gate.
- *   3. Foregrounding the muted topic drops its share of the badge.
+ *   2. BOTH tabs are marked even though one is muted: the mark rides the
+ *      mute-blind attention state, not the mute gate. The app badge counts what
+ *      waits for the person, and a finished chat does not (NOTIF-ONE-02).
+ *   3. Foregrounding the muted topic drops its mark, and only its own.
  *
  * The native banner and the OS dock badge aren't rendered in a browser, so we
  * stub `window.Notification` and `navigator.setAppBadge` in an init script and
@@ -129,16 +130,20 @@ test.describe("Mute gate + app badge", () => {
     expect(bannerTitles.some((t) => t.includes(loudTopic.name))).toBe(true);
     expect(bannerTitles.some((t) => t.includes(mutedTopic.name))).toBe(false);
 
-    // (2) Badge counts BOTH topics though one is muted: muting hides the
-    // banner and the sound, never the count.
-    await expect.poll(badge, { timeout: 10_000 }).toBe(base + 2);
+    // (2) BOTH are marked though one is muted: muting hides the banner and the
+    // sound, never the mark. The app badge does not move for a finished chat.
+    const tab = (id: string) => page.locator(`[data-pane-id="${id}"]`);
+    await expect(tab(mutedTopic.id)).toHaveAttribute("data-attention", "done", { timeout: 10_000 });
+    await expect(tab(loudTopic.id)).toHaveAttribute("data-attention", "done", { timeout: 10_000 });
+    expect(await badge()).toBe(base);
     const mutedTabBadge = page.locator(`[data-pane-id="${mutedTopic.id}"]`).locator("[data-notification-count]");
     await expect(mutedTabBadge).toBeVisible({ timeout: 5000 });
 
-    // (3) Foreground the muted topic → seen after the dwell → the badge drops
-    // back by one. The still-backgrounded Loud topic keeps it at base+1.
-    await page.locator(`[data-pane-id="${mutedTopic.id}"]`).click();
-    await expect.poll(badge, { timeout: 10_000 }).toBe(base + 1);
+    // (3) Foreground the muted topic → seen after the dwell → its mark goes.
+    // The still-backgrounded Loud topic keeps its own.
+    await tab(mutedTopic.id).click();
+    await expect(tab(mutedTopic.id)).not.toHaveAttribute("data-attention", /.+/, { timeout: 10_000 });
+    await expect(tab(loudTopic.id)).toHaveAttribute("data-attention", "done");
   });
 
   // REGRESSION: the focus that LEAVES a chat must reach the server.
@@ -155,9 +160,9 @@ test.describe("Mute gate + app badge", () => {
   // After: 1 and 1, and the `focus{topicId: null}` frame that was missing shows
   // up between the frames.
   //
-  // The test watches the COUNT, not the frame: the wrong badge is the thing the
-  // user actually sees.
-  test("MUTE-02: una chat non guardata conta sul badge anche col fuoco altrove", async ({ page }) => {
+  // The test watches the MARK on the tab, not the frame: the missing mark is the
+  // thing the user actually sees.
+  test("MUTE-02: una chat non guardata si segna anche col fuoco altrove", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "MUTE-02" });
     await page.addInitScript(() => {
       const w = window as unknown as { __badge: number | null };
@@ -198,19 +203,14 @@ test.describe("Mute gate + app badge", () => {
     const base = await badge();
 
     // The chat the window USED to hold finishes: had the focus not left it on
-    // the server, its epoch would be born seen and never count.
+    // the server, its epoch would be born seen and never be marked.
+    const tab = (id: string) => page.locator(`[data-pane-id="${id}"]`);
     await runChatTurn(page.request, mutedTopic.id, "finish after the blur");
-    await expect
-      .poll(badge, {
-        message: "la chat in secondo piano deve contare: era delta 0 prima del blur",
-        timeout: 10_000,
-      })
-      .toBe(base + 1);
+    await expect(tab(mutedTopic.id), "the chat in the background is marked").toHaveAttribute("data-attention", "done", { timeout: 10_000 });
 
     await runChatTurn(page.request, loudTopic.id, "and the other");
-    await expect
-      .poll(badge, { message: "e la seconda pure", timeout: 10_000 })
-      .toBe(base + 2);
+    await expect(tab(loudTopic.id), "and the other too").toHaveAttribute("data-attention", "done", { timeout: 10_000 });
+    expect(await badge(), "a finished chat stays out of the app badge").toBe(base);
   });
 
 });

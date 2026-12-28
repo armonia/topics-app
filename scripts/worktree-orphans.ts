@@ -39,6 +39,7 @@
  *
  * Only the folder goes (`trash`, never `rm`): the branch stays, and so does every commit on it.
  */
+import { Database } from "bun:sqlite";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -265,17 +266,22 @@ if (import.meta.main && process.argv.includes("--check")) {
   // clean published worktrees after N days, unpublished commits are only reported.
   // Destructured on purpose: an `import()` kept whole is opaque to knip, which
   // would then call every export of the module used (check:deadcode-blindspots).
-  const { idlePolicyFrom, listWorktrees, activeCardLookup, runIdleSweep, openPathsProbe, summarizeSweep, writeSweepReport } = await import(
+  const { idlePolicyFrom, listWorktrees, activeCardLookup, openPathsProbe, summarizeSweep, writeSweepReport } = await import(
     "../server/services/worktree-idle-sweep"
   );
+  const { runNightSweep } = await import("../server/services/worktree-session-reap");
   const { readRootInputs } = await import("../server/services/worktree-root-check");
   const policy = idlePolicyFrom(process.argv);
   const projectRepos = dbPath ? readRootInputs(dbPath).projects.map((p) => p.path) : [];
   const repos = [...new Set([repo, ...projectRepos.filter((p) => existsSync(join(p, ".git")) && statSync(join(p, ".git")).isDirectory())])];
   const entries = repos.flatMap((r) => listWorktrees(r));
   const cards = activeCardLookup(dbPath);
+  // Who owns a locked checkout. Written only when one is removed (its row, or the ref a reopened chat restores).
+  const owners = dbPath ? new Database(dbPath, apply ? { readwrite: true } : { readonly: true }) : new Database(":memory:");
+  owners.run("PRAGMA busy_timeout = 10000");
+  owners.run("PRAGMA foreign_keys = ON");
   try {
-    const report = await runIdleSweep(entries, {
+    const report = await runNightSweep(entries, {
       apply,
       listOnly,
       gate: asked ? gate : undefined,
@@ -285,7 +291,7 @@ if (import.meta.main && process.argv.includes("--check")) {
       activeCardFor: cards.activeCardFor,
       landedByPr: (branch, tip, r) => mergedPrHeads(branch, r).includes(tip),
       log: (line) => console.log(line.replace(homedir(), "~")),
-    });
+    }, { db: owners, roots: boardRoots });
     console.log(`\n${summarizeSweep(report).replaceAll(homedir(), "~")}`);
     if (asked) console.log(`report: ${short(writeSweepReport(report))}`);
     if (asked) {
@@ -293,6 +299,7 @@ if (import.meta.main && process.argv.includes("--check")) {
       console.log(`cleanup (${gate.mode()}): ${removed.length} folders removed, ${(inTrashBytes / 1e9).toFixed(1)} GB in the Trash (free only once it is emptied), trace in ${short(join(sweepReportDir(), "removals.jsonl"))}`);
     }
   } finally {
+    owners.close();
     cards.close();
     registry?.close();
   }
