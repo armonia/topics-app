@@ -95,6 +95,9 @@ const PLACE = 'yields-to-keyboard relative mx-2 h-2 coarse:h-3';
 const IN_FLOW = 'yields-to-keyboard relative mx-2 mb-1 h-8 coarse:h-11';
 /** Something to open and nothing to say: the way in alone, with no row drawn around it. */
 const QUIET: { tone?: StatusTone; ground: string } = { ground: 'border-transparent' };
+/** The pointer on the way in lights the whole row, so the row never shows two grounds. */
+const LIT = 'pointer-fine:has-[>[data-row-way]:hover]:bg-app-hover';
+const LIT_ASKING = 'pointer-fine:has-[>[data-row-way]:hover]:bg-amber-500/20';
 
 /** Tells what floats at the transcript's foot how far the row rises over its place, while it is drawn. */
 function useRowRise(drawn: boolean) {
@@ -144,7 +147,7 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
     <div ref={place} data-testid="chat-work-place" className={inFlow ? IN_FLOW : PLACE}>
     {/* Opaque: it stands over the last lines of whoever reads further up. */}
     <div data-testid="chat-work-row" data-standing={standing?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 rounded-lg bg-surface ${said ? 'left-0' : ''}`}>
-    <div className={`flex h-8 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground}`}>
+    <div className={`flex h-8 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground} ${standing?.kind === 'needsYou' ? LIT_ASKING : LIT}`}>
       {busy && standing?.kind !== 'needsYou'
         ? <span data-loader-state={counts.atWork ? 'working' : 'pending'} className="mr-1 flex shrink-0"><SparkLoader size={13} state={counts.atWork ? 'working' : 'pending'} /></span>
         : standing && Icon && look.tone && <Icon size={13} aria-hidden="true" className={`mr-1 shrink-0 ${STATUS_INK[look.tone]}`} />}
@@ -154,8 +157,8 @@ export function ChatWorkRow({ topicId, counts, hasContent, inFlow = false, open,
       </span>
       {counts.silentMs > 0 && <span data-testid="chat-work-silent" className={`shrink-0 text-mini tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(counts.silentMs) })}</span>}
       {/* The rest of the row is the way in, apart from the words: those can hold links. */}
-      {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle}
-        className="flex h-full min-w-11 flex-1 items-center justify-end gap-3 rounded-md pl-2 text-app-text-secondary">
+      {hasContent && <RowButton data-testid="chat-work-toggle" data-row-way="" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle}
+        className="flex h-full min-w-11 flex-1 items-center justify-end gap-3 rounded-md pl-2 text-app-text-secondary hover:bg-transparent!">
         {chips.map((c) => (
           <span key={c.id} data-testid={`chat-work-${c.id}`} className="flex shrink-0 items-center gap-1 tabular-nums"><c.icon size={12} aria-hidden="true" /><span className="text-app-text">{c.text}</span></span>
         ))}
