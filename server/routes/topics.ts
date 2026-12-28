@@ -78,7 +78,8 @@ import { slashMenuEntries } from "../lib/slash-command-menu";
 import { listResumableClaudeSessions } from "../lib/resumable-claude-sessions";
 import { decodeCol } from "../../shared/message-blob";
 import { splitStoredToolOutputs } from "../lib/tool-output-store";
-import { clearProjectFromUiState, purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state";
+import { purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state";
+import { clearProjectFromUiState, noteProjectArchive, projectArchiveNotes, restoreProjectArchive } from "./topics-project-archive";
 import { createTopicPreviews } from "./topics-preview";
 import { createProjectBinding } from "./topics-projects";
 import { createTopicUpdateRoutes } from "./topics-update";
@@ -992,26 +993,37 @@ export function createTopicsRouter(
       // table was built (archive included, relations included) to keep these.
       // A project with no chats (just created, or a folder of other projects)
       // is not an error: it answers 200 with nothing done, so it can be archived.
-      const projectTopicIds = topicIdsInProject(projectPath);
       const unread: UnreadData = {};
       const updatedTopics: Topic[] = [];
+      const inProject: string[] = [];
+      const closing: string[] = [];
       const now = new Date().toISOString();
-      for (const id of projectTopicIds) {
+      // «Restore project» reopens what «Archive project» closed, never the chats
+      // that were archived before it: the note says which ones those are.
+      const notes = archived ? [] : projectArchiveNotes(db, projectPath);
+      const noted = !archived && body.restoreGesture === true ? new Set(notes.flatMap((note) => note.topicIds)) : null;
+      for (const id of noted ?? topicIdsInProject(projectPath)) {
         const topic = getTopicById(id);
         if (!topic) continue;
         // A globally registered coordinator stays durable even if a manual DB
         // corruption gave it a matching project path. Bulk archive is project
         // lifecycle control, not a path around the coordinator invariant.
         if (isGlobalOrchestratorTopic(db, topic.id)) continue;
-        if (topic.projectPath === projectPath) {
-          topic.archived = archived;
+        if (!noted && topic.projectPath !== projectPath) continue;
+        inProject.push(topic.id);
+        // Archiving sweeps the already archived too (a process or a tab may
+        // still hang on one), and dates only what it closes.
+        if (!archived && !topic.archived) continue;
+        if (!!topic.archived !== archived) {
           topic.updatedAt = now;
-          updatedTopics.push(topic);
-          if (archived) {
-            unread[topic.id] = { lastReadAt: now, unreadCount: 0 };
-          }
+          if (archived) closing.push(topic.id);
         }
+        topic.archived = archived;
+        updatedTopics.push(topic);
+        if (archived) unread[topic.id] = { lastReadAt: now, unreadCount: 0 };
       }
+      const paneIds = Array.isArray(body.unpinPaneIds) ? body.unpinPaneIds.filter((id: unknown): id is string => typeof id === "string" && id.startsWith("browser:")) : [];
+      const unpinContents = body.unpinContents === true ? { topicIds: inProject, paneIds } : undefined;
       if (!archived) {
         try {
           for (const topic of updatedTopics) {
@@ -1036,6 +1048,13 @@ export function createTopicsRouter(
         if (archived) ctx.saveUnreadEntries(unread);
       })();
       const purgeFailures: { topicId: string; error: string }[] = [];
+      // Before the purge, which already takes tabs and windows away.
+      if (archived) {
+        noteProjectArchive(db, projectPath, {
+          topicIds: closing, windowIds: inProject, unpinContents, remember: body.remember,
+          root: typeof body.root === "string" ? body.root : undefined,
+        });
+      }
       for (const topic of updatedTopics) {
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
@@ -1069,10 +1088,10 @@ export function createTopicsRouter(
       }
       // The project's own tabs and pin, after the chats' purge (PROJECT-16).
       if (archived) {
-        const paneIds = Array.isArray(body.unpinPaneIds) ? body.unpinPaneIds.filter((id: unknown): id is string => typeof id === "string" && id.startsWith("browser:")) : [];
-        const unpinContents = body.unpinContents === true ? { topicIds: updatedTopics.map((t) => t.id), paneIds } : undefined;
         const cleared = clearProjectFromUiState(ctx.db, broadcastToAll, projectPath, unpinContents);
         if (!cleared.ok) purgeFailures.push({ topicId: projectPath, error: cleared.error });
+      } else {
+        restoreProjectArchive(ctx.db, broadcastToAll, notes);
       }
       // Bug #12: surface any purge failure in the response body (partial-fail
       // semantics — topics are archived but some ui_state records may be stale).
@@ -1085,7 +1104,8 @@ export function createTopicsRouter(
           purgeFailures,
         }, 500);
       }
-      return json({ ok: true, count: updatedTopics.length, topics: updatedTopics });
+      const remember = notes.find((note) => note.path === projectPath)?.remember;
+      return json({ ok: true, count: updatedTopics.length, topics: updatedTopics, ...(remember ? { remember } : {}) });
     }
 
     // POST /api/topics/:id/link

@@ -345,15 +345,19 @@ export function useTopics() {
     }
   }, []);
 
-  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = []): Promise<boolean> => {
-    const flipProject = (prev: TopicBuckets, to: boolean): TopicBuckets => {
+  /** `false` when refused; a restore answers with what the archive had been told to `remember`. */
+  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = [], remember?: unknown): Promise<false | { remember?: unknown }> => {
+    const flip = (prev: TopicBuckets, ids: ReadonlySet<string>, to: boolean): TopicBuckets => {
       const now = new Date().toISOString();
-      const changed: Topic[] = [];
-      for (const topic of [...Object.values(prev.live), ...Object.values(prev.archived)]) {
-        if (isInProject(topic.projectPath, projectPath)) changed.push({ ...topic, archived: to, updatedAt: now });
-      }
+      const changed = [...Object.values(prev.live), ...Object.values(prev.archived)]
+        .filter((topic) => ids.has(topic.id))
+        .map((topic) => ({ ...topic, archived: to, updatedAt: now }));
       return upsertTopics(prev, changed);
     };
+    // Only the chats this gesture closes: a refused archive must not reopen the others.
+    const closing = new Set(archived
+      ? Object.values(bucketsRef.current.live).filter((t) => !t.archived && isInProject(t.projectPath, projectPath)).map((t) => t.id)
+      : []);
     // Restoring the row puts it back, archiving removes it: the same call, undone.
     let undoRow: (() => Promise<void>) | null = null;
     let noRow = false;
@@ -369,32 +373,36 @@ export function useTopics() {
       };
     };
     try {
-      // The worktree folders of an archived project are only known from its archived chats.
-      if (!archived) await ensureArchivedTopics();
+      // The server knows what the archive closed, working copies included: one request.
+      if (!archived) {
+        const result = await topicsApi.bulkArchive(projectPath, false, { restoreGesture: true });
+        setBuckets(prev => upsertTopics(prev, result.topics));
+        await setRow();
+        return { remember: result.remember };
+      }
       // Archiving marks the row first: it is the step that can be refused.
-      if (archived) await setRow();
-      // Optimistic update: immediately set archived flag on all matching topics
-      setBuckets(prev => flipProject(prev, archived));
+      await setRow();
+      // Optimistic update: immediately set archived flag on the chats being closed
+      setBuckets(prev => flip(prev, closing, true));
       // The server matches the folder exactly: the project's worktrees are asked for one by one.
       const known = bucketsRef.current;
       const folders = projectFolders(projectPath, [...Object.values(known.live), ...Object.values(known.archived)]);
       // With no row to mark, a pinned browser closed long ago would keep the entry up.
-      const unpin = noRow && archived ? { unpinContents: true, unpinPaneIds: browserPaneIdsOfFolders(folders, closedTabs) } : undefined;
+      const unpin = noRow ? { unpinContents: true, unpinPaneIds: browserPaneIdsOfFolders(folders, closedTabs) } : undefined;
       for (const folder of folders) {
-        const result = await topicsApi.bulkArchive(folder, archived, unpin);
+        const result = await topicsApi.bulkArchive(folder, true, { ...unpin, root: projectPath, ...(folder === projectPath ? { remember } : {}) });
         // Reconcile with server response
         setBuckets(prev => upsertTopics(prev, result.topics));
       }
-      if (!archived) await setRow();
-      return true;
+      return {};
     } catch (err) {
       console.error('Failed to archive project:', err);
       // Rollback optimistic update
-      setBuckets(prev => flipProject(prev, !archived));
+      setBuckets(prev => flip(prev, closing, false));
       await (undoRow as (() => Promise<void>) | null)?.().catch((e) => console.error('Failed to put the project row back:', e));
       return false;
     }
-  }, [bucketsRef, ensureArchivedTopics]);
+  }, [bucketsRef]);
 
   const linkTopics = useCallback(async (id: string, targetId: string): Promise<boolean> => {
     try {

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use topics_server_chat::checks::session_defaults as defaults;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::ports::DefaultsHost;
-use topics_server_chat_api::api::remove_project_pin_from_ui_state_value;
+use topics_server_chat_api::api::{note_of_project_pin, remove_project_pin_from_ui_state_value};
 use topics_server_files::paths;
 use topics_server_shared::services::permission_policy::{self, PolicyWorld, MAX_PERMISSION_RULES_CHARS};
 use topics_server_shared::services::project_store;
@@ -121,6 +121,32 @@ fn channels_patch(body: &Value) -> Result<Option<Vec<String>>, (u16, &'static st
 /// sends it window by window (`Outcome::project`).
 fn told(reply: Reply, frames: Vec<Value>, kind: &'static str, project: &Value) -> Outcome {
     Outcome { frames, project: Some((kind, project.clone())), ..reply.into() }
+}
+
+/// `unpinArchivedProject`: the pin goes, and «Restore project» reads where it was.
+/// The gesture archives the row before it asks for the chats, so the pin is read
+/// before it goes; the note takes its `server_seq` after the records clients see.
+fn unpin_archived(db: &Connection, project_path: &str) -> rusqlite::Result<Vec<Value>> {
+    let has_table = db.query_row("SELECT 1 FROM sqlite_master WHERE name = 'ui_state'", [], |_| Ok(())).optional()?;
+    if has_table.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut statement = db.prepare("SELECT key, value FROM ui_state")?;
+    let rows = statement
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+        .filter_map(|row| row.map(|(key, raw)| raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()).map(|value| (key, value))).transpose())
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let noted = note_of_project_pin(&rows, project_path);
+    let frames = unpin(db, project_path)?;
+    if let Some((key, note)) = noted {
+        db.execute(
+            "INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
+             VALUES (?, ?, 2, (SELECT COALESCE(MAX(server_seq), 0) + 1 FROM ui_state), datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, payload_version = 2, server_seq = excluded.server_seq, updated_at = datetime('now')",
+            params![key, topics_server_core::js::stringify(&note)],
+        )?;
+    }
+    Ok(frames)
 }
 
 /// `unpinProjectFromUiState`: every record loses the pin, with a new `server_seq`.
@@ -581,7 +607,7 @@ fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool, ga
     let mut frames = Vec::new();
     if archived {
         // An archived project must leave the sidebar: its pin would keep the row alive.
-        frames = unpin(db, text(&project, "path")).unwrap_or_else(|error| {
+        frames = unpin_archived(db, text(&project, "path")).unwrap_or_else(|error| {
             eprintln!("[projects] unpin of an archived project failed: {error}");
             Vec::new()
         });

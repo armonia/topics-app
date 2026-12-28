@@ -402,7 +402,12 @@ pub trait TopicsPorts: Send + Sync {
     fn reopen_topic_fully(&self, id: &str) -> Option<serde_json::Value>;
     /// Runs `rewrite` on every ui_state record in one immediate transaction,
     /// stores the changed ones with fresh `server_seq`, and returns them.
-    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;
+    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;
+    /// Every ui_state record, as `(key, value)`.
+    fn ui_state_rows(&self) -> Result<Vec<(String, String)>, String>;
+    /// Upserts one record with a fresh `server_seq`, which it returns.
+    fn ui_state_put(&self, key: &str, value: &str) -> Result<i64, String>;
+    fn ui_state_delete(&self, key: &str) -> Result<(), String>;
     fn purge_topic_browser_state(&self, topic_id: &str);
     fn load_unread(&self) -> serde_json::Value;
     fn update_unread_count(&self, topic_id: &str);

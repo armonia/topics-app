@@ -119,6 +119,7 @@ import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { FolderArchiveHint } from './FolderArchiveHint';
 import { MissingFolderHint } from './MissingFolderHint';
+import { useAskBeforeArchiveProject } from './useAskBeforeArchiveProject';
 import { useArchivedProjects, useRegisteredProjects } from '../../state/archivedProjects';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { ProjectRowName } from './ProjectRowFacts';
@@ -545,7 +546,7 @@ export function TopicTree({
   onTopicDoubleClick,
   onTopicContextMenu,
   onArchiveTopic,
-  onArchiveProject,
+  onArchiveProject: archiveProject,
   onNewTopicInProject,
   onAddProjectPane,
   onProjectClick,
@@ -738,6 +739,7 @@ export function TopicTree({
   // buildSidebarItems reads each project's tab record from localStorage; a
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
+  const onArchiveProject = useAskBeforeArchiveProject(archiveProject, terminalSessions);
   const archivedProjects = useArchivedProjects();
   const registeredProjects = useRegisteredProjects();
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);

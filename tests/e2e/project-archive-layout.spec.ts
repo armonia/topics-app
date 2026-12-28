@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectPanesKey } from "../../shared/project-keys";
+import { boardIdForPath } from "../../client/src/lib/board";
 import { addPaneInProject, openProjectFromSidebar, projectWindow } from "./helpers/project-window";
 import { randomUUID } from "crypto";
 import { execFileSync } from "child_process";
@@ -519,6 +520,94 @@ test.describe("Project archive: the project, not only its chats", () => {
     await open(page, anchor);
     await expect(projectRow(page, exactly(name))).toHaveCount(0);
     await shot(page, testInfo, "pinned-browser-gone");
+  });
+
+  test("PROJECT-16m: open work is said before archiving, and restoring gives back exactly what the archive closed", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-whole", "e2e-shelf-whole-keeper"];
+    await register(request, name);
+    await register(request, anchor);
+    const [old, live] = await twoChats(request, name);
+    const card = await request.post(`${E2E_BASE}/api/boards/${boardIdForPath(pathOf(name))}/tasks`, { data: { text: `Still to do ${STAMP}` } });
+    expect(card.ok(), await card.text()).toBe(true);
+    const shell = await request.post(`${E2E_BASE}/api/terminal/sessions`, { data: { cwd: pathOf(name), cols: 80, rows: 24 } });
+    expect(shell.ok(), await shell.text()).toBe(true);
+    const terminalId = ((await shell.json()) as { id: string }).id;
+    const panesKey = projectPanesKey(pathOf(name));
+    const pinned = [`project:${pathOf(name)}`];
+    await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: pinned, pinnedLayout: [] },
+    });
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await seedProjectPane(page.request, pathOf(name));
+    const tabs = await request.put(`${E2E_BASE}/api/ui-state/${panesKey}`, {
+      data: {
+        nonChatPanes: [{ id: `terminal:${terminalId}`, type: "terminal", title: "Shell" }, { id: `browser:${name}`, type: "browser", title: "Left behind" }],
+        openChatTopicIds: [],
+      },
+    });
+    expect(tabs.ok()).toBe(true);
+
+    const stored = async <T>(key: string) => ((await (await request.get(`${E2E_BASE}/api/ui-state/${key}`)).json()) as { value: T }).value;
+    const archivedChat = async (id: string) =>
+      ((await (await request.get(`${E2E_BASE}/api/topics/${id}`)).json()) as { topic?: { archived?: boolean }; archived?: boolean });
+    const isArchived = async (id: string) => { const b = await archivedChat(id); return !!(b.topic ?? b).archived; };
+    const state = async () => ({
+      tabs: ((await stored<{ nonChatPanes?: { id: string }[] }>(panesKey))?.nonChatPanes ?? []).map((p) => p.id).sort(),
+      pins: (await stored<{ pinnedItems?: string[] }>("sidebar-state")).pinnedItems,
+      chats: [await isArchived(old!), await isArchived(live!)],
+    });
+
+    // Pinned, the project is a tile of the «Fissati» group and not a row.
+    const tile = page.getByRole("treeitem", { name: exactly(name) });
+    const chooseOnTile = async (entry: "Archivia il progetto" | "Ripristina il progetto") => {
+      await tile.click({ button: "right" });
+      await page.getByRole("button", { name: entry, exact: true }).click();
+    };
+
+    await open(page, anchor);
+    await archiveEach(page, [old!]);
+    await expect(tile).toBeVisible();
+    const before = await state();
+    expect(before.chats).toEqual([true, false]);
+    expect(before.tabs).toContain(`browser:${name}`);
+
+    const ask = page.getByTestId("archive-project-open-work");
+    await chooseOnTile("Archivia il progetto");
+    await expect(ask).toContainText("Ha 1 card aperta.");
+    await expect(ask).toContainText("Ha 1 terminale aperto");
+    await shot(page, testInfo, "open-work-asked");
+    await page.getByRole("button", { name: "Annulla", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    expect(await rowArchived(request, name)).toBe(false);
+    expect(await state()).toEqual(before);
+
+    await chooseOnTile("Archivia il progetto");
+    await page.getByRole("dialog").getByRole("button", { name: "Archivia il progetto", exact: true }).click();
+    await committed(request, name, true);
+    await expect.poll(state, { timeout: 15_000 }).toEqual({ tabs: [], pins: [], chats: [true, true] });
+
+    await expect(tile).toHaveCount(0);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    // Restored from the archived rows, after a reload: nothing comes from the page's memory.
+    await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: true, expandedNodes: [], pinnedItems: [], pinnedLayout: [] },
+    });
+    await page.reload();
+    await open(page, anchor);
+    await choose(page, name, "Ripristina il progetto");
+    await committed(request, name, false);
+    await expect.poll(state, { timeout: 15_000 }).toEqual(before);
+    await page.reload();
+    await open(page, anchor);
+    await expect(tile).toBeVisible();
+    expect(await state()).toEqual(before);
+    const sessions = (await (await request.get(`${E2E_BASE}/api/terminal/sessions`)).json()) as { id: string }[];
+    expect(sessions.map((s) => s.id)).toContain(terminalId);
+    await tile.click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+    await shot(page, testInfo, "whole-restored");
+    await request.delete(`${E2E_BASE}/api/terminal/sessions/${terminalId}`);
   });
 
   async function folderWithOneProject(request: APIRequestContext, box: string, kid: string) {
