@@ -28,6 +28,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createTopicsRouter } from "./topics";
+import { recordProcesses, startedOf } from "../lib/chat-processes";
 import type { Topic, TopicsFilter } from "../types";
 
 const ROOT = testTmpDir("topics-list-loop-cost");
@@ -169,11 +170,16 @@ describe("the routes that only needed a count or one project", () => {
 
   test("bulk-archive archives one project's topics, reading only those", async () => {
     const h = await rig();
+    // A fake process of one archived chat: archiving the project stops it too.
+    const left = process.platform === "win32" ? null : Bun.spawn(["sleep", "300"]);
+    if (left) recordProcesses("topic:count-p1-a", [{ pid: left.pid, started: (await startedOf(left.pid))!, keep: false }]);
     const res = await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: "/work/p1", archived: true });
     expect(res.status).toBe(200);
     expect(h.ctx.getTopicById("count-p1-a")?.archived).toBe(true);
     expect(h.ctx.getTopicById("count-p1-b")?.archived).toBe(true);
     expect(h.ctx.getTopicById("count-p2-a")?.archived).toBe(false);
+    if (left) expect(await Promise.race([left.exited.then(() => "stopped"), Bun.sleep(5_000).then(() => "running")])).toBe("stopped");
+    left?.kill("SIGKILL");
     expect(h.broadcasts.filter((m) => m.type === "topic:archived").map((m) => m.topic?.id).sort()).toEqual(["count-p1-a", "count-p1-b"]);
     // An unknown project, or a projectPath that is not a string, is still a 404.
     expect((await call(h.router, "POST", "/api/topics/bulk-archive", { projectPath: "/work/none", archived: true })).status).toBe(404);

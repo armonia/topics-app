@@ -12,7 +12,8 @@ ricevere il rifiuto, e il server di Topics con ciò che esegue SHALL NOT diventa
 di nessuna chat per questa via. Il rifiuto SHALL dire come si spegne ciò che la
 chat ha acceso.
 
-Archiviando la chat i suoi processi registrati, coi discendenti, SHALL essere
+Archiviando la chat (da sola, con tutto il suo progetto, o come tentativo
+scartato di una card) i suoi processi registrati, coi discendenti, SHALL essere
 spenti (TERM, poi KILL). Uno avviato con `TOPICS_KEEP=1` è un servizio voluto:
 SHALL restare acceso, con ciò che ha sotto. Vale sui due server. Su Windows non
 si registra nulla.
@@ -36,6 +37,11 @@ si registra nulla.
 - **GIVEN** un processo lasciato dalla chat e uno avviato con `TOPICS_KEEP=1`
 - **WHEN** la chat viene archiviata
 - **THEN** il primo termina e il secondo resta acceso
+
+#### Scenario: archiviare il progetto o scartare un tentativo
+- **GIVEN** un processo lasciato da una chat
+- **WHEN** si archivia in blocco il suo progetto, o il suo tentativo viene scartato
+- **THEN** il processo viene spento come nell'archiviazione della singola chat
 
 #### Scenario: un programma di cui non si legge l'ambiente
 - **GIVEN** un comando che lascia in background un programma il cui ambiente non mostra il segno (su macOS `ssh`, `sleep`, `bash`)

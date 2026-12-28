@@ -422,6 +422,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }));
         if archived {
             ports.stop_topic_processes(&id);
+            ports.stop_session_processes(js::text(topic, "sessionKey").unwrap_or_default());
             ports.park_topic_session(js::text(topic, "sessionKey").unwrap_or_default());
             if let Err(error) = ui_state::purge_topic_from_ui_state(ports, &id) {
                 failures.push(json!({ "topicId": id, "error": error }));
