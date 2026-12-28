@@ -97,7 +97,7 @@ impl PreviewProbes for Probes<'_> {
         self.engine.drain_block()
     }
     fn frozen_count(&self) -> u32 {
-        self.engine.ports.active_frozen_count()
+        self.engine.ports.active_frozen_check_count()
     }
     fn floor_verdict(&self) -> Value {
         let Some(child) = &self.child else {
@@ -379,7 +379,7 @@ impl Engine {
             return (false, true);
         }
         // Frozen checks restart before any new card.
-        if self.ports.active_frozen_count() > 0 {
+        if self.ports.active_frozen_check_count() > 0 {
             return (false, false);
         }
         let sample = self.ports.budget_sample();
@@ -437,7 +437,7 @@ impl Engine {
         if !self.ports.cap_in_resources_mode(&cap) {
             return true;
         }
-        if self.ports.active_frozen_count() > 0 {
+        if self.ports.active_frozen_check_count() > 0 {
             return false;
         }
         self.budget_read(&cap, None, None, project_id, false)
@@ -454,7 +454,7 @@ impl Engine {
             return None;
         }
         let read = self.budget_read(&cap, None, None, None, false)?;
-        let frozen = self.ports.active_frozen_count() > 0;
+        let frozen = self.ports.active_frozen_check_count() > 0;
         let verdict = &read.verdict;
         let admit = verdict.get("admit").and_then(Value::as_bool) == Some(true);
         let frozen_hold = admit && frozen;

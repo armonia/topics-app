@@ -75,6 +75,7 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "card", label: "open a card", answer: "the card's title in the drawer" },
   { key: "tab", label: "switch tab", answer: "the other chat's message" },
   { key: "send", label: "send a message", answer: "the sent message in the list" },
+  { key: "chat-long", label: "open a long chat nobody opened yet (1,300 messages, 3 MB of steps)", answer: "that chat's last message" },
   { key: "topic-open", label: "switch to an open topic (1000-topic seed)", answer: "that chat's last message" },
   { key: "topic-fresh", label: "switch to a never-opened topic (1000-topic seed)", answer: "that chat's last message" },
   { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },

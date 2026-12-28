@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde::Serialize;
+use topics_server_core::Recent;
 
 use super::num;
 use crate::js_compat::SPACE;
@@ -24,6 +25,10 @@ pub const VM_STAT_BIN: &str = "/usr/bin/vm_stat";
 pub const SYSCTL_BIN: &str = "/usr/sbin/sysctl";
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long one synchronous reading answers everybody. Every agent waiting for a
+/// heavy slot asks again every 400 ms, each with a `vm_stat` of its own.
+const SHARED_READING: Duration = Duration::from_secs(2);
 
 /// One `vm_stat` answer. `None` = the line is missing.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -80,6 +85,11 @@ pub fn available_mem_gb(machine: &dyn CapacityMachine) -> Option<f64> {
         }
         _ => None,
     }
+}
+
+/// [`available_mem_gb`] for the doors many callers knock on at once.
+pub fn shared_available_mem_gb(last: &Recent<f64>, machine: &dyn CapacityMachine) -> Option<f64> {
+    last.get(SHARED_READING, || available_mem_gb(machine))
 }
 
 /// Platforms whose local memory the dispatcher measures.
@@ -213,6 +223,16 @@ mod tests {
         assert!(available_mem_gb(&machine("darwin")).unwrap() > 13.0);
         assert_eq!(available_mem_gb(&machine("win32")), None);
         assert!(local_memory_measurable("darwin") && local_memory_measurable("linux") && !local_memory_measurable("win32"));
+    }
+
+    #[test]
+    fn a_burst_of_askers_starts_one_vm_stat() {
+        let machine = Machine { platform: "darwin", vm_stat: Some(format!("{HEADER}{HEALTHY}")), ..Machine::default() };
+        let last = Recent::new();
+        let read: Vec<_> = (0..20).map(|_| shared_available_mem_gb(&last, &machine)).collect();
+        assert!(read.iter().all(|gb| gb.is_some() && *gb == available_mem_gb(&machine)));
+        // One for the burst, twenty for the line above.
+        assert_eq!(machine.asked.lock().unwrap().len(), 1 + 20);
     }
 
     #[tokio::test]

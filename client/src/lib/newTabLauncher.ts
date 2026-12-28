@@ -18,6 +18,7 @@ import { holdArrivals } from '../state/tabArrivals';
 import { draftTextKey, registerProjectNewChat, setDraftDirty } from '../state/draftPane';
 import { DEFAULT_TOPIC_ICON } from './topicIcons';
 import { markTabPermanent } from './previewTabs';
+import { bornWith, safeStore, writeDraftPicks } from './composerMemory';
 import { basename } from './path-utils';
 import { writeTypedText } from './typedTextStorage';
 import { buildTerminalSessionBody, TERMINAL_AGENT_LABELS } from './terminalAgents';
@@ -75,7 +76,7 @@ const seedComposer = (id: string, text: string) => {
 };
 
 async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: NewTabSeat): Promise<boolean> {
-  const { projectPath, draft, images = [], filePath } = target;
+  const { projectPath, draft, images = [], filePath, picks } = target;
   let text = target.text?.trim() ?? '';
   const options: SendMessageOptions = {};
   if (images.length > 0) {
@@ -91,7 +92,11 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
   if (!projectPath) {
     let draftId: string;
     if (!fits(seat, undefined)) {
-      const opened = await at().openNewChat();
+      const opened = await at().openNewChat(picks && ((id) => {
+        writeDraftPicks(safeStore(), id, picks);
+        // An empty chat already open read its memory at birth: this one tells it.
+        window.dispatchEvent(new CustomEvent('topics:draft-picks', { detail: { topicId: id } }));
+      }));
       if (typeof opened !== 'string') return false;
       draftId = opened;
       vacate(seat);
@@ -100,6 +105,7 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
       at().settleOtherEmptyChats(draftId);
       at().setDraftMeta((prev) => ({ ...prev, [draftId]: { createdAt: new Date().toISOString() } }));
       if (draft) seedComposer(draftId, draft);
+      if (picks) writeDraftPicks(safeStore(), draftId, picks);
       settle(seat, { id: draftId, type: 'chat', title: '' });
     }
     if (draft && !fits(seat, undefined)) {
@@ -111,7 +117,7 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
 
   const release = holdArrivals();
   try {
-    const topic = await at().createTopic({ name: provisionalName(target.text ?? '') || UNNAMED_CHAT, nameSource: 'auto', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
+    const topic = await at().createTopic({ name: provisionalName(target.text ?? '') || UNNAMED_CHAT, nameSource: 'auto', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath, ...(picks && bornWith(picks)) });
     if (!topic) { at().toast.error(at().tr('newTab.chatFailed')); return false; }
     if (!text) {
       registerProjectNewChat(topic.id, projectPath);

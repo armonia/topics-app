@@ -15,7 +15,7 @@ use crate::core::Delegation;
 use crate::delegated::{run_with_delegated_deadline, DelegatedPolicy};
 use crate::engine::Engine;
 use crate::overflow::OverflowRound;
-use crate::ports::{PortError, PortResult, Ports};
+use crate::ports::{LiveWorktree, PortError, PortResult, Ports};
 use crate::ports_helpers::{BoxFut, DelegatedHost};
 use crate::resume_rules::*;
 use crate::state::{HeldWrite, SlotWait};
@@ -33,8 +33,19 @@ pub struct ResumeState {
     person_wrote: RefCell<HashSet<String>>,
     /// When each resume was first seen held by memory, pressure or the local cap.
     held_since: RefCell<HashMap<String, i64>>,
+    /// The last reading of each held card's worktree.
+    probed: RefCell<HashMap<String, Probed>>,
     /// `dispose()`: the project-resumed subscription is gone.
     disposed: Cell<bool>,
+}
+
+/// A held resume asks again every few seconds, and reading its worktree is four
+/// `git` processes: with thirty held cards, eighteen of them a second.
+struct Probed {
+    at: i64,
+    topic: Option<String>,
+    /// `None`: the card has no worktree here.
+    live: Option<LiveWorktree>,
 }
 
 /// A call that nobody awaits (`void promise`): it runs up to its first await
@@ -312,7 +323,7 @@ impl Engine {
         // window: a free seat elsewhere, from the pushed branch.
         let movable = !ramp_wait && if blocked { matches!(kind, Some("resources" | "pressure")) } else { cap_full };
         if !movable {
-            self.resume.held_since.borrow_mut().remove(task_id);
+            self.forget_hold(task_id);
         } else {
             let now = self.clock();
             let since = *self.resume.held_since.borrow_mut().entry(task_id.to_string()).or_insert(now);
@@ -320,7 +331,7 @@ impl Engine {
                 match self.move_held_resume(&t).await {
                     Ok(None) => return Ok(()),
                     Ok(Some(true)) => {
-                        self.resume.held_since.borrow_mut().remove(task_id);
+                        self.forget_hold(task_id);
                         self.clear_slot_wait(task_id, false);
                         forget_person();
                         self.ports.set_held_resume_block(task_id, None);
@@ -405,27 +416,66 @@ impl Engine {
     ///
     /// BUN DEFECT, reproduced: with dirty work those checks are skipped, so the
     /// hold can be written on a card another resume has just started.
+    ///
+    /// Within [`HELD_RESUME_REFRESH_MS`] the last reading of the worktree answers
+    /// "it stays here". It never answers "it leaves": a seat found with it has the
+    /// worktree read again before the card moves.
     async fn move_held_resume(self: &Rc<Self>, t: &Task) -> PortResult<Option<bool>> {
         let task_id = t.id();
+        let mut round = None;
+        if let Some(live) = self.recent_worktree(t) {
+            if live.as_ref().is_some_and(|w| w.dirty != Some(false)) {
+                return Ok(Some(false));
+            }
+            match self.seat_for_held(t, live, &mut round, false)? {
+                Some(true) => {}
+                stays => return Ok(stays),
+            }
+        }
         // The worktree stays here: dirty (or unreadable) work keeps the card here.
         let live = match self.ports.live_worktree(task_id) {
             Some(probe) => probe.await?,
             None => None,
         };
+        let topic = t.assigned_topic_id().map(str::to_string);
+        self.resume.probed.borrow_mut().insert(task_id.to_string(), Probed { at: self.clock(), topic, live: live.clone() });
         if live.as_ref().is_some_and(|w| w.dirty != Some(false)) {
             return Ok(Some(false));
         }
+        self.seat_for_held(t, live, &mut round, true)
+    }
+
+    /// `None`: the card is no longer the one that was held.
+    fn seat_for_held(self: &Rc<Self>, t: &Task, live: Option<LiveWorktree>, round: &mut Option<OverflowRound>, take: bool) -> PortResult<Option<bool>> {
         let settings = self.ports.get_board_settings(t.project_id())?;
-        let fresh = self.card_of(task_id)?;
-        if self.core.in_flight.borrow().contains_key(task_id) {
+        let fresh = self.card_of(t.id())?;
+        if self.core.in_flight.borrow().contains_key(t.id()) {
             return Ok(None);
         }
         let Some(fresh) = fresh.filter(|f| f.status() == "in_progress" && f.assigned_topic_id().is_some() && f.assigned_topic_id() == t.assigned_topic_id()) else {
             return Ok(None);
         };
-        let mut round = OverflowRound { no: self.begin_overflow_round(t.project_id()), moved: 0, by_machine: Default::default() };
+        let round = round.get_or_insert_with(|| OverflowRound { no: self.begin_overflow_round(t.project_id()), moved: 0, by_machine: Default::default() });
         let branch = live.and_then(|w| w.branch);
-        Ok(Some(self.overflow_card_to_free_seat(&fresh, &settings, &mut round, branch.as_deref())))
+        Ok(Some(self.seat_elsewhere(&fresh, &settings, round, branch.as_deref(), take)))
+    }
+
+    fn recent_worktree(self: &Rc<Self>, t: &Task) -> Option<Option<LiveWorktree>> {
+        let probed = self.resume.probed.borrow();
+        let last = probed.get(t.id())?;
+        let recent = self.clock() - last.at < HELD_RESUME_REFRESH_MS && last.topic.as_deref() == t.assigned_topic_id();
+        recent.then(|| last.live.clone())
+    }
+
+    /// A resume that waits for this machine to have room.
+    pub(crate) fn resume_is_held(&self, task_id: &str) -> bool {
+        self.resume.held_since.borrow().contains_key(task_id)
+    }
+
+    /// The wait is over, or it is another wait: nothing read during it is kept.
+    fn forget_hold(&self, task_id: &str) {
+        self.resume.held_since.borrow_mut().remove(task_id);
+        self.resume.probed.borrow_mut().remove(task_id);
     }
 
     /// Minutes of the turn timeout and of the idle wait, as `runTurn` takes them.
@@ -484,7 +534,7 @@ impl Engine {
     async fn run_resume_turn(self: &Rc<Self>, t: &Task, topic_id: &str, policy: Delegation, human_message: &str, opts: ResumeOpts) -> PortResult<()> {
         let task_id = t.id().to_string();
         self.clear_slot_wait(&task_id, true);
-        self.resume.held_since.borrow_mut().remove(&task_id);
+        self.forget_hold(&task_id);
         self.resume.person_wrote.borrow_mut().remove(&task_id);
         let session_key = topic_session_key(topic_id);
         let mut deadline_at = None;

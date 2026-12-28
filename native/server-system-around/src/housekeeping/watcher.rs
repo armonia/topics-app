@@ -18,6 +18,12 @@ pub const DEBOUNCE_MS: u64 = 300;
 /// A memory cap: past it a slot is freed.
 pub const MAX_WATCHERS: usize = 24;
 
+/// After a status round the tree rests this many times what the round took: a tree
+/// that never stops changing keeps at most a fifth of one core busy.
+const REST_TIMES: u32 = 4;
+/// ...and never longer than this: the panel must still follow.
+const MAX_REST: Duration = Duration::from_secs(15);
+
 const NOISY: [&str; 15] = [
     ".git", "node_modules", "dist", "build", ".next", "target", "coverage", ".turbo", ".vercel", ".output", ".cache", ".nyc_output", ".parcel-cache",
     "__pycache__", ".DS_Store",
@@ -111,7 +117,35 @@ enum Signal {
     Change(u64),
 }
 
-fn debounce_thread<H: ProjectWatchHost>(path: String, host: Arc<H>, signals: mpsc::Receiver<Signal>) {
+/// The status rounds of one tree, apart from its `files:changed` frames, which are
+/// never late. Bun runs a round in git's own processes; here it is this server's work,
+/// and on a big tree under constant change one round started as the last one ended.
+/// What changes during a round or its rest is one round, for the latest generation.
+fn status_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, wanted: mpsc::Receiver<u64>) {
+    let mut next = None;
+    loop {
+        let Some(mut generation) = next.take().or_else(|| wanted.recv().ok()) else { return };
+        while let Ok(later) = wanted.try_recv() {
+            generation = later;
+        }
+        let began = Instant::now();
+        host.refresh_git_status(&path, generation);
+        let rested = Instant::now() + (began.elapsed() * REST_TIMES).min(MAX_REST);
+        loop {
+            match wanted.recv_timeout(rested.saturating_duration_since(Instant::now())) {
+                Ok(later) => next = Some(later),
+                Err(RecvTimeoutError::Timeout) => break,
+                // Closed: a pending round is cancelled.
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+}
+
+fn debounce_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, signals: mpsc::Receiver<Signal>) {
+    let (rounds, wanted) = mpsc::channel();
+    let (tree, teller) = (path.clone(), host.clone());
+    std::thread::spawn(move || status_thread(tree, teller, wanted));
     let start = Instant::now();
     let now = move || start.elapsed().as_millis() as u64;
     let mut debouncer = Debouncer::new(SETTLE_MS, DEBOUNCE_MS);
@@ -129,7 +163,7 @@ fn debounce_thread<H: ProjectWatchHost>(path: String, host: Arc<H>, signals: mps
         }
         for generation in debouncer.fire(now()) {
             host.broadcast(json!({ "type": "files:changed", "projectPath": path }));
-            host.refresh_git_status(&path, generation);
+            let _ = rounds.send(generation);
         }
     }
 }

@@ -17,7 +17,7 @@ use topics_server_metering::machine::budget::{
 };
 use topics_server_metering::machine::budget_message::{machine_budget_message, memory_clause, MemoryNumbers};
 use topics_server_metering::machine::card_price::{CardPriceBoard, CardPriceTask, CardPrices, LiveMemory};
-use topics_server_metering::machine::governor::active_frozen_count;
+use topics_server_metering::machine::governor::active_frozen_check_count;
 use topics_server_metering::machine::ports::CardPriceHost;
 use topics_server_review::api::evidence::build_dispatch_admission_preview;
 use topics_server_review::ports::evidence::{self as review, AdmissionReadings, PortResult as ReviewResult};
@@ -219,8 +219,8 @@ impl DispatcherHost {
 }
 
 impl AdmissionPorts for DispatcherHost {
-    fn active_frozen_count(&self) -> u32 {
-        u32::try_from(active_frozen_count()).unwrap_or(u32::MAX)
+    fn active_frozen_check_count(&self) -> u32 {
+        u32::try_from(active_frozen_check_count()).unwrap_or(u32::MAX)
     }
     fn cap_in_resources_mode(&self, cap: &Value) -> bool {
         in_resources_mode(cap)
