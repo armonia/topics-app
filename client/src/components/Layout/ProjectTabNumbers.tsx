@@ -2,16 +2,18 @@
  * The numbers on a project's tab (LAYOUT-TABS-02): files changed in git, live
  * processes, files open in the window and the quota used today over its limit.
  * Each says what it counts on hover and opens its place on click. Every source
- * is a store already shared per project, never a fetch per tab.
+ * is read as the app already knows it: a tab, open window or not, starts no
+ * git read, no `git fetch` and no poll of its own. The quota reading is the one
+ * the whole app shares, once a minute whatever the number of tabs.
  *
  * It stays mounted with no room, so the bar knows what it would take.
  */
 import { useLayoutEffect } from 'react';
 import { CirclePlay, FileText, GitBranch, type LucideIcon } from 'lucide-react';
-import { useGitStatus } from '@/hooks/useGitStatus';
-import { useScripts } from '@/hooks/useScripts';
+import { useGitStatusPeek } from '@/hooks/useGitStatus';
+import { useRunningCountPeek } from '@/hooks/useScripts';
 import { useProjectQuota } from '@/hooks/useProjectQuota';
-import { useProjectPause } from '@/hooks/useProjectPause';
+import { useProjectPausePeek } from '@/hooks/useProjectPause';
 import { useActiveLocale, useT } from '@/hooks/useT';
 import { TextButton } from '@/ui/primitives/Button';
 import { boardIdForPath } from '@/lib/board';
@@ -84,12 +86,12 @@ export function ProjectTabNumbers({ paneId, projectPath, roomPx, onWant, onActiv
 }) {
   const tr = useT();
   const locale = useActiveLocale();
-  const { gitStatus, notGit } = useGitStatus({ projectPath });
-  const { runningCount } = useScripts({ projectPath });
+  const { gitStatus, notGit } = useGitStatusPeek(projectPath);
+  const runningCount = useRunningCountPeek(projectPath);
   const openFiles = useProjectOpenFiles(projectPath);
   const projectId = boardIdForPath(projectPath);
   const row = useProjectQuota().quota?.projects.find((p) => p.projectId === projectId);
-  const pause = useProjectPause(projectId);
+  const pause = useProjectPausePeek(projectId);
 
   const entries = new Map<ProjectTabKind, Entry>();
   // A zero is not written: a "0" beside a name reads as something to look at.

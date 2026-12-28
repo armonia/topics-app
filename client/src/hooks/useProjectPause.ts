@@ -109,6 +109,12 @@ export function useProjectPause(projectId: string): ProjectPause {
   return pause;
 }
 
+/** The pause as already known: no read of its own, for a surface drawn once per tab. */
+export function useProjectPausePeek(projectId: string): ProjectPause {
+  const read = () => (projectId ? getProjectPause(projectId) : IDLE);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** "Continua" / "Allunga" (with the new share) / "Pausa fino a domani": the returning frame updates every window, this one included. */
 export async function answerProjectPause(projectId: string, action: 'continue' | 'extend' | 'hold', pct?: number): Promise<boolean> {
   try {
