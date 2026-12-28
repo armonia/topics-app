@@ -40,7 +40,7 @@ use topics_server_subagents::Subagents;
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
-use crate::wire::chat_api::turn::ServerBuilt;
+use crate::wire::chat_api::turn::{OwnWords, ServerBuilt};
 use crate::App;
 
 /// `ENDED_CHILD_SWEEP_MS`.
@@ -126,6 +126,11 @@ fn host_error(message: String) -> HostError {
 
 /// A request the server makes to itself (`internalRequest`).
 async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result<axum::http::Response<Body>, String> {
+    call_as(app, method, path, body, None).await
+}
+
+/// The same with the sender the server declares for a message.
+async fn call_as(app: Arc<App>, method: Method, path: &str, body: String, sender: Option<Value>) -> Result<axum::http::Response<Body>, String> {
     let router = app.router().with_state(app.ctx.clone());
     let mut request = Request::builder()
         .method(method)
@@ -135,6 +140,7 @@ async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result
         .map_err(|e| e.to_string())?;
     request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
     request.extensions_mut().insert(ServerBuilt);
+    request.extensions_mut().insert(OwnWords(sender));
     Ok(Handler::call(any_service(router), request, ()).await)
 }
 
@@ -184,7 +190,7 @@ impl MovingChildren {
 /// `sendInLine` (`native-subagent-line.ts`): a child's task waits its place
 /// under the machine ceiling, and a chat somebody wrote in meanwhile is waited
 /// out instead of failing the task.
-async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool, place: Option<PlaceInLine>) -> Result<axum::http::Response<Body>, String> {
+async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool, place: Option<PlaceInLine>, sender: Option<Value>) -> Result<axum::http::Response<Body>, String> {
     let child = || {
         let key = session_key.to_string();
         app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten()
@@ -204,7 +210,7 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
         }
     }
     loop {
-        let response = call(app.clone(), Method::POST, "/api/chat", body.clone()).await?;
+        let response = call_as(app.clone(), Method::POST, "/api/chat", body.clone(), sender.clone()).await?;
         if response.status() != StatusCode::CONFLICT || !(waited || retry_busy) {
             return Ok(response);
         }
@@ -227,14 +233,14 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
 }
 
 impl Host {
-    fn send(&self, session_key: &str, text: &str, client_message_id: &str, retry_busy: bool) -> PortFuture<Result<Option<RouteResponse>, String>> {
+    fn send(&self, session_key: &str, text: &str, client_message_id: &str, retry_busy: bool, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let host = self.clone();
-        let (key, id) = (session_key.to_owned(), client_message_id.to_owned());
+        let (key, id, sender) = (session_key.to_owned(), client_message_id.to_owned(), sender.cloned());
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
         let place = self.app().and_then(|app| tokio::task::block_in_place(|| place_in_line(&app, &key)));
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
-            let response = send_in_line(&app, &key, body, retry_busy, place).await?;
+            let response = send_in_line(&app, &key, body, retry_busy, place, sender).await?;
             let status: StatusCode = response.status();
             let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();
@@ -271,12 +277,12 @@ impl Host {
 }
 
 impl NativeHost for Host {
-    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send(session_key, text, client_message_id, false)
+    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
+        self.send(session_key, text, client_message_id, false, sender)
     }
 
     fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send(session_key, text, client_message_id, true)
+        self.send(session_key, text, client_message_id, true, None)
     }
 
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>> {
@@ -449,6 +455,11 @@ impl SpendHost for Host {
         let rows = reading.data["projects"].as_array()?;
         Some(rows.iter().map(|r| (r["points7d"].as_f64(), r["weighted7d"].as_f64().unwrap_or(0.0))).collect())
     }
+
+    fn points_per_usd(&self) -> Option<f64> {
+        let quota = self.app()?.services.find::<SharedProjectQuota>()?;
+        quota.shared(topics_server_core::js::now_ms() as f64)?.data["rates"]["pointsPerUsd"].as_f64()
+    }
 }
 
 /// Called from `start`: the runtime is the one the sub-agent routes made.
@@ -500,6 +511,31 @@ pub(super) fn adopt_children(app: &Arc<App>) {
 #[cfg(test)]
 mod archive_tests {
     use super::*;
+
+    /// The ceiling on the real host: no verdict before the first quota
+    /// reading, the verdict in quota points once it is there.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_ceiling_waits_for_the_shared_quota_reading() {
+        use topics_server_native_agent::subagent::{CapUnit, SpendCaps};
+        let app = crate::wire::nodes::test_app("subagent-ceiling");
+        let host = Host { app: Arc::downgrade(&app), handle: Handle::current() };
+        let spend = Spend::new(app.ctx.db.clone(), Arc::new(host.clone()), Arc::new(|_| None), Arc::new(TokioClock::default()));
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','mother','a','/tmp','running','topics','s','x');",
+                )
+            })
+            .await
+            .expect("child");
+        assert_eq!((host.quota_reading(), host.points_per_usd()), (None, None));
+        crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
+        assert!(host.points_per_usd().is_some_and(|rate| rate > 0.0));
+        let caps = SpendCaps { unit: Some(CapUnit::Pct), child: 0.001, chain: 0.0, parent: None };
+        let verdict = tokio::task::spawn_blocking(move || spend.verdict("s", Some(caps))).await.expect("thread").expect("verdict");
+        assert!(verdict.over && verdict.detail.contains("% of the week"), "{}", verdict.detail);
+    }
 
     /// A child that is over leaves through the archive of the system
     /// (`routers-first.ts`), which does not write a person's `archive`.

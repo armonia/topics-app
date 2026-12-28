@@ -204,3 +204,6 @@ pub use crate::post::waits::wake::{chat_wake, ChatWakeTarget, ChatWakeTiming, Wa
 pub use crate::post::waits::wiring::mail_waits;
 pub use crate::post::OWNED_TABLES as POST_OWNED_TABLES;
 // ---- post end ----
+
+pub use crate::local_waits::probe::SystemProbes as LocalSystemProbes;
+pub use crate::local_waits::service::{wait_state, LocalWaitError, LocalWaitPorts, LocalWaits, NewLocalWait};

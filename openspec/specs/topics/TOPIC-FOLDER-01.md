@@ -24,3 +24,11 @@ A folder's projects SHALL be listed by their project name, not their directory's
 - **GIVEN** a folder with a project that has no chat
 - **WHEN** the folder is archived
 - **THEN** that project SHALL still have a row
+
+A folder created, renamed or filled from elsewhere SHALL reach a page that is already open, without a reload.
+
+#### Scenario: A folder is created while the page is open
+- **GIVEN** an open page whose sidebar shows a project with a chat
+- **WHEN** a new project is created elsewhere and that project is merged under it
+- **THEN** the folder's row SHALL appear without a reload, with the project inside
+- **AND** a change announced while the projects are being read SHALL be read too

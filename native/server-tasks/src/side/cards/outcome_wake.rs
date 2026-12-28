@@ -214,6 +214,9 @@ impl ToldStore for Connection {
 /// One chat turn to start: the body of `POST /api/chat` and the outcomes in it.
 pub struct Batch {
     pub body: Value,
+    /// Who the server declares is speaking: the cards of the envelopes, whose text
+    /// is all that named them.
+    pub sender: Value,
     items: Vec<Queued>,
 }
 
@@ -363,7 +366,7 @@ impl CardOutcomeWake {
         match self.prepare(cx, session_key)? {
             Turn::Step(step) => Ok(step),
             Turn::Post(batch) => {
-                let status = cx.ports.post_chat(batch.body.clone());
+                let status = cx.ports.post_chat(batch.body.clone(), batch.sender.clone());
                 self.posted(cx, session_key, batch, status)
             }
         }
@@ -414,7 +417,9 @@ impl CardOutcomeWake {
         }
         let content = batch.iter().map(|b| card_outcome_text(&b.frame, b.outcome)).collect::<Vec<_>>().join("\n\n");
         let body: Value = json!({ "sessionKey": session_key, "messages": [{ "role": "user", "content": content }], "cardOutcome": true });
-        Ok(Turn::Post(Batch { body, items: batch }))
+        let card = |b: &Queued| json!({ "kind": "card", "id": b.frame.id, "name": text::head(&b.frame.text, 200) });
+        let sender = json!({ "cards": batch.iter().map(card).collect::<Vec<_>>() });
+        Ok(Turn::Post(Batch { body, sender, items: batch }))
     }
 
     /// What the chat route answered to a [`Batch`]; `None` when the call failed.

@@ -94,7 +94,7 @@ function call(state: DaemonState, path: string, method: "GET" | "POST" = "GET"):
   return fetchLocal(state.port, path, {
     method,
     headers: { authorization: `Bearer ${state.token}` },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(seconds("TOPICS_ENGINE_CALL_S", 10)),
   });
 }
 
@@ -240,8 +240,11 @@ async function integrityInChild(): Promise<string[]> {
   }
 }
 
-/** Runs until the server ends, Bun is selected, or a threshold brings Bun back. */
-async function watch(pid: number): Promise<void> {
+/**
+ * Runs until the server ends, Bun is selected, or a threshold brings Bun back.
+ * Only for a server the boot check found healthy: it has had its boot window.
+ */
+async function watchHealthy(pid: number): Promise<void> {
   const l = limits();
   const since = () => statSync(enginePath(), { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
   const signal = await sentinel(
@@ -266,6 +269,7 @@ async function watch(pid: number): Promise<void> {
       now: Date.now,
     },
     l,
+    true,
   );
   if (signal) await fallBack(pid, signal);
 }
@@ -292,7 +296,7 @@ async function check(pid: number): Promise<void> {
   if (!verdict) return;
   if (verdict.ok) {
     writeVerdict({ pid, ...verdict, at: new Date().toISOString() });
-    return watch(pid);
+    return watchHealthy(pid);
   }
   revert(pid, verdict.reason);
   await stop(pid);

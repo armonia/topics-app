@@ -26,6 +26,24 @@ fn a_new_cause_is_one_epoch_one_row_and_one_push() {
     assert_eq!((count(&trace, "record"), count(&trace, "push")), (1, 1));
 }
 
+/// NOTIF-ONE-02: what is lit is not all waiting for the person.
+#[test]
+fn the_push_badge_counts_only_what_waits_for_the_person() {
+    let trace = run(json!({}), json!([
+        done("topic:a", "m1"),
+        { "op": "lit" },
+        { "op": "setCard", "subject": "task:r", "card": { "status": "review", "since": "2026-12-21T08:00:00.000Z" } },
+        { "op": "setCard", "subject": "task:p", "card": { "status": "parked", "since": "2026-12-21T08:00:00.000Z" } },
+        { "op": "lit" },
+        { "op": "openHold", "subject": "topic:b", "source": "question", "hold": { "kind": "question", "id": "q", "since": "2026-12-21T08:00:00.000Z" } },
+        { "op": "setCard", "subject": "task:n", "card": { "status": "needs-input", "since": "2026-12-21T08:00:00.000Z" } },
+        { "op": "lit" },
+    ]));
+    assert_eq!(trace[1]["result"], json!([1, 0]), "a finished turn waits for nobody");
+    assert_eq!(trace[4]["result"], json!([3, 0]), "nor does a card in review or parked");
+    assert_eq!(trace[7]["result"], json!([5, 2]));
+}
+
 #[test]
 fn an_epoch_born_in_front_of_the_person_is_seen_and_pushes_nothing() {
     let trace = run(json!({}), json!([{ "op": "focus", "socket": "s", "focus": { "subject": "topic:a", "awake": true } }, done("topic:a", "m1"), { "op": "get", "subject": "topic:a" }]));
