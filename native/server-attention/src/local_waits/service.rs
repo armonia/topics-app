@@ -289,13 +289,24 @@ impl LocalWaits {
         self.change(id, sql, vec![Some(state.into()), Some(text), Some(id.into())]).await
     }
 
-    fn deliver(self: &Arc<Self>, wait: LocalWait) {
+    /// Unreadable counts as not owed: the row stays `pending` for the next round.
+    async fn still_owed(&self, id: &str) -> bool {
+        let id = id.to_string();
+        let sql = "SELECT COUNT(*) FROM local_waits WHERE id = ? AND wake_state = 'pending'";
+        self.db.read(move |db| db.query_row(sql, [id], |r| r.get::<_, i64>(0))).await.is_ok_and(|n| n > 0)
+    }
+
+    pub(super) fn deliver(self: &Arc<Self>, wait: LocalWait) {
         if !self.delivering.lock().unwrap_or_else(PoisonError::into_inner).insert(wait.id.clone()) {
             return;
         }
         let under_way = UnderWay(self.clone(), wait.id.clone());
         tokio::spawn(async move {
             let waits = &under_way.0;
+            // The round's list may predate the mark of a delivery that has just ended.
+            if !waits.still_owed(&wait.id).await {
+                return;
+            }
             let target = ChatWakeTarget { id: wait.id.clone(), owner_id: wait.session_key, wake_text: wait.wake_text };
             let mark = match waits.ports.wake_chat(target).await {
                 Wake::Retry => return,

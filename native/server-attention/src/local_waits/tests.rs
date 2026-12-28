@@ -117,6 +117,21 @@ fn of_file(path: &str) -> NewLocalWait {
     NewLocalWait { path: Some(path.into()), ..Default::default() }
 }
 
+/// A round reads the wakes owed, then starts them: one that was marked in between
+/// is still in its list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_round_that_read_the_list_before_a_wake_was_marked_does_not_send_it_again() {
+    let s = Setup::new(Arc::new(SystemProbes));
+    let file = s.path("late");
+    s.create(of_file(&file)).await.unwrap();
+    let stale = s.waits.open(None).await.unwrap().remove(0);
+    std::fs::write(&file, "x").unwrap();
+    assert_eq!(s.round().await.len(), 1);
+    s.waits.deliver(stale);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.world.wakes.lock().unwrap().len(), 1, "a delivered wake was sent again");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_that_appears_across_a_read_boundary_is_found_once() {
     let s = Setup::new(Arc::new(SystemProbes));
