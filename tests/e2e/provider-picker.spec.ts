@@ -10,6 +10,7 @@ import { goToApp, openTopic } from "./helpers";
 import { mockChatStream } from "./helpers/sse-helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -66,9 +67,8 @@ test.describe.serial("Provider/Model picker", () => {
     });
 
     // Open the picker
-    const pickerBtn = page.getByTestId("session-profile-pill");
-    await pickerBtn.waitFor({ state: "visible", timeout: 5_000 });
-    await pickerBtn.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 5_000 });
+    await clickModel(page);
 
     // Pick the first ENABLED model row INSIDE the popover. Rows carry the raw
     // model id in `data-model` and the engine that runs them in

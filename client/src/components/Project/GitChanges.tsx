@@ -38,6 +38,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { shortcut } from '../../lib/shortcutLabel';
 import { errMessage } from '../../lib/errMessage';
 import { isConflicted } from '../../../../shared/git-conflict';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 
 interface GitChangesProps {
@@ -838,9 +839,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 toglie forza a quelli che lo sono — e le icone sorelle, File e
                 Processi, non sono colorate. Muto resta solo il caso «non e un
                 repo», che e un'informazione vera. */}
+            <FoldArrow open={expanded} className="text-app-text-tertiary" />
             <GitBranch size={14} className={`flex-shrink-0 ${notGit ? 'text-app-text-muted' : ''}`} />
             <span className={`truncate ${notGit ? 'text-app-text-muted' : ''}`}>Git</span>
-            <ChevronRight size={12} className={`flex-shrink-0 transition-transform duration-fast text-app-text-tertiary ${expanded ? 'rotate-90' : ''}`} />
           </div>
           {/* Right: branch + badges + refresh */}
           {/* La propagazione si ferma solo sui CONTROLLI, non su tutto il
@@ -1061,7 +1062,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                       rows={1}
                       placeholder={tr('git.changes.message')}
-                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                       onKeyDown={e => {
                         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                           e.preventDefault();
@@ -1401,7 +1402,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                 rows={2}
                 placeholder={tr('git.changes.commitMessage')}
-                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
                 onKeyDown={e => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();
@@ -1480,7 +1481,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setStagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                      <FoldArrow open={stagedExpanded} />
                       {tr('git.changes.staged', { n: fullStagedFiles.length })}
                     </button>
                     <button
@@ -1503,7 +1504,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setUnstagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                      <FoldArrow open={unstagedExpanded} />
                       {tr('git.changes.changes', { n: fullUnstagedFiles.length })}
                     </button>
                     <button
@@ -1836,7 +1837,7 @@ function CompactFileList({
                 onClick={onToggleStaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                <FoldArrow open={stagedExpanded} />
                 {tr('git.changes.staged', { n: stagedFiles.length })}
               </button>
               <button
@@ -1857,7 +1858,7 @@ function CompactFileList({
                 onClick={onToggleUnstaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                <FoldArrow open={unstagedExpanded} />
                 {tr('git.changes.changes', { n: unstagedFiles.length })}
               </button>
               <button

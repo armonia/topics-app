@@ -105,14 +105,14 @@ export function ProjectPickerBody({
       <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{listLabel}</p>
       {headerNote}
       <div className="px-2.5 pb-1.5">
-        <input
+        <input data-sole-field=""
           ref={searchRef}
           autoFocus value={query} disabled={busy}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={onCreate ? tr('picker.searchOrCreate') : tr('picker.search')}
           aria-label={onCreate ? tr('picker.searchOrCreate.aria') : tr('picker.search.aria')}
-          className="w-full rounded bg-black/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder dark:bg-white/5"
+          className="w-full rounded bg-black/5 px-2 py-1 text-compact leading-4 text-app-text placeholder:text-app-placeholder dark:bg-white/5"
         />
       </div>
       <div className="max-h-60 overflow-y-auto">

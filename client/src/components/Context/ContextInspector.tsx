@@ -1,3 +1,4 @@
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useT } from '../../hooks/useT';
 import { X, Upload, Trash2, ChevronsDownUp, SquareArrowOutUpRight } from 'lucide-react';
@@ -307,10 +308,10 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
               would run for everyone who never opens the section.
             */}
             <details
-              className="border-t border-app-border"
+              className="group border-t border-app-border"
               onToggle={(e) => setAmbienteAperto((e.currentTarget as HTMLDetailsElement).open)}
             >
-              <summary className="px-4 py-2 text-mini text-app-text-tertiary cursor-pointer hover:text-app-text-secondary select-none">
+              <summary className="px-4 py-2 text-mini text-app-text-tertiary flex cursor-pointer list-none items-center gap-1 hover:text-app-text-secondary select-none"><FoldArrow />
                 {tr('sessionEnv.title')}
               </summary>
               {ambienteAperto && <SessionEnvironmentPanel topicId={topic.id} />}
@@ -318,10 +319,10 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
 
             <details
               data-testid="envelope-details"
-              className="border-t border-app-border"
+              className="group border-t border-app-border"
               onToggle={(e) => setEnvelopeAperto((e.currentTarget as HTMLDetailsElement).open)}
             >
-              <summary className="px-4 py-2 text-mini text-app-text-tertiary cursor-pointer hover:text-app-text-secondary select-none">
+              <summary className="px-4 py-2 text-mini text-app-text-tertiary flex cursor-pointer list-none items-center gap-1 hover:text-app-text-secondary select-none"><FoldArrow />
                 {tr('ctxInspector.envelope')}
               </summary>
               {envelopeAperto && (

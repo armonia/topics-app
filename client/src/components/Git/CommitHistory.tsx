@@ -1,12 +1,13 @@
 import '../../lib/i18n-code-words';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ChevronDown, ChevronRight, History, GitCommit } from 'lucide-react';
+import { History, GitCommit } from 'lucide-react';
 import { gitApi } from '../../lib/api';
 import { basename as pathBasename } from '../../lib/path-utils';
 import { Spinner } from '../Shared/Spinner';
 import type { GitLogEntry, GitCommitDetail, GitCommitFile } from '../../types';
 import { useT } from '../../hooks/useT';
 import { useLoadOnReach } from '../../hooks/useLoadOnReach';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * La cronologia dei commit.
@@ -195,7 +196,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
             aria-expanded={expanded}
             className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
           >
-            {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+            <FoldArrow open={expanded} />
             <History size={10} />
             {tr('git.history.heading')}
           </button>

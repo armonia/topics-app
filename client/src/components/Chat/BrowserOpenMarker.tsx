@@ -15,7 +15,7 @@
  * sheet in the window turns «in the window» into «closed» with no reload.
  */
 import { memo, useEffect, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import { focusBrowserContextLive, watchBrowserPlace } from '../../lib/focusBrowserContext';
@@ -35,6 +35,7 @@ import {
   type BrowserMarkerState,
   type BrowserPlaceKind,
 } from './browserOpens';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const STATE_LABEL: Record<BrowserMarkerState, string> = {
   window: 'chat.browserMarker.state.window',
@@ -116,7 +117,7 @@ export const BrowserOpenMarker = memo(function BrowserOpenMarker({ marker }: { m
             data-testid="browser-open-marker-pages"
             className="flex-shrink-0 inline-flex items-center gap-1 py-1 coarse:min-h-11 text-mini text-app-text-muted hover:text-app-text transition-colors"
           >
-            {listOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            <FoldArrow open={listOpen} />
             {tr('chat.browserMarker.pages', { n: marker.pages.length })}
           </button>
         )}

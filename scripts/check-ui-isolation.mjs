@@ -45,6 +45,9 @@ const PURE_MODULES = new Set([
   "client/src/lib/popoverStyles.ts",
   "client/src/lib/statusVisual.ts",
   "client/src/lib/isComposingKey.ts",
+  "client/src/lib/reducedMotion.ts",
+  "client/src/lib/motion.ts",
+  "client/src/lib/foldMotion.ts",
   "client/src/components/Shared/Segmented.tsx",
   "client/src/components/Shared/controlKeys.ts",
 ]);

@@ -216,7 +216,7 @@ export function AgentToolsPage({ agents, onLimit }: { agents?: { id: string; nam
             value={extra[kind]}
             onChange={(e) => setExtra((x) => ({ ...x, [kind]: e.target.value }))}
             placeholder={t('agentTools.pathPlaceholder')}
-            className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text outline-none focus:border-primary coarse:text-compact"
+            className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text coarse:text-compact"
           />
           <button type="submit" className={`${TEXT_BUTTON} text-app-text hover:bg-app-hover`}>{t(kind === 'mcp' ? 'agentTools.addMcp' : 'agentTools.addSkills')}</button>
         </form>

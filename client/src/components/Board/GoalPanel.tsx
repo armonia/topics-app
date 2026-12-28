@@ -6,7 +6,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -21,6 +21,7 @@ import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 import { cardWaitLine } from '../../lib/card-chain';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // A long waiting list would push the groups out of sight: the rest is one click away.
 const WAITING_PREVIEW = 5;
@@ -352,7 +353,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
                     onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, id)}
                   >
                     <RowButton aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
-                      <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
+                      <FoldArrow open={expanded} className="text-app-text-secondary" />
                       <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{groupName(group)}</span>
                       {counts && <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', counts)}</span>}
                     </RowButton>

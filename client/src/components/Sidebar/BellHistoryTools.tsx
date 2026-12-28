@@ -91,7 +91,7 @@ export function BellHistoryTools({ filter, onFilter, counts, kind, onKind, kindC
           ))}
         </div>
       )}
-      <label className={`flex items-center gap-1.5 mx-3 my-1.5 px-2 rounded-xs border border-app-border-strong focus-within:border-primary/60 ${isTouch ? 'h-9' : 'h-6'}`}>
+      <label className={`focus-box flex items-center gap-1.5 mx-3 my-1.5 px-2 rounded-xs border border-app-border-strong ${isTouch ? 'h-9' : 'h-6'}`}>
         <Search size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />
         <input
           type="search"
@@ -99,7 +99,7 @@ export function BellHistoryTools({ filter, onFilter, counts, kind, onKind, kindC
           onChange={(e) => onQuery(e.target.value)}
           placeholder={tr('bell.history.search')}
           aria-label={tr('bell.history.search')}
-          className={`min-w-0 flex-1 bg-transparent outline-none text-app-text placeholder:text-app-text-muted ${isTouch ? 'text-prose' : 'text-compact'}`}
+          className={`min-w-0 flex-1 bg-transparent text-app-text placeholder:text-app-text-muted ${isTouch ? 'text-prose' : 'text-compact'}`}
           data-testid="bell-history-search"
         />
         {fresh !== null && <span className="flex-shrink-0 text-mini text-app-text-muted tabular-nums" data-testid="bell-history-fresh">{fresh}</span>}

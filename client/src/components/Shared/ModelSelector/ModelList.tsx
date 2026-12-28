@@ -205,7 +205,7 @@ function ModelRow({ row, value, inUse, scope, variant, disabled, onPick, onFix }
         data-provider={row.engine?.name}
         data-route={row.viaTopics ? 'topics' : 'direct'}
         onClick={() => { if (usable && row.engine) onPick({ provider: row.engine.name, model: id }); }}
-        className={`${POPOVER_ITEM} !items-start flex-col !gap-0 leading-4 coarse:leading-5 outline-none focus-visible:bg-app-hover disabled:cursor-default ${
+        className={`${POPOVER_ITEM} !items-start flex-col !gap-0 leading-4 coarse:leading-5 focus-visible:bg-app-hover disabled:cursor-default ${
           selected ? 'bg-primary/5' : ''
         } ${!usable ? 'opacity-70' : ''}`}
       >
@@ -692,7 +692,7 @@ export function ModelList(props: ModelListProps) {
       <div className="mx-1 mb-1 flex shrink-0 items-center gap-1">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-app-inset px-2.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-app-text-secondary" aria-hidden="true" />
-          <input
+          <input data-sole-field=""
             ref={searchRef}
             type="search"
             value={query}
@@ -709,7 +709,7 @@ export function ModelList(props: ModelListProps) {
             placeholder={tr('ai.selector.search')}
             aria-label={tr('ai.selector.search')}
             data-testid="model-selector-search"
-            className="h-8 coarse:h-11 min-w-0 flex-1 bg-transparent text-compact text-app-text outline-none placeholder:text-app-text-faint"
+            className="h-8 coarse:h-11 min-w-0 flex-1 bg-transparent text-compact text-app-text placeholder:text-app-text-faint"
           />
         </label>
         {isColumns && automaticButton}

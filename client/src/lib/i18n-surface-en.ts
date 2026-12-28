@@ -51,7 +51,6 @@ const SURFACE_EN: Dict = {
   'ask.step': '{n} of {total}',
   'ask.questionNumber': 'Question {n}',
   'ask.multiSelect': '(multiple choice)',
-  'chat.turn.running': 'Running:',
   'context.envelope.loading': 'Loading the context…',
   'context.envelope.error': 'Context error: {error}',
   'context.envelope.title': 'Context sent',

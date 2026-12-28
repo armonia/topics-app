@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 
 /** One choice among a few, drawn as a card with a picture of the result: a radio, so only one is on. */
 export function ChoiceCard({ label, hint, checked, onSelect, children, disabled, title }: {
@@ -23,7 +22,6 @@ export function ChoiceCard({ label, hint, checked, onSelect, children, disabled,
       onClick={onSelect}
       className={clsx(
         'group flex min-w-0 flex-col gap-2 rounded-lg border p-2.5 text-left transition-colors',
-        FOCUS_RING,
         checked ? 'border-primary bg-primary/[0.05] ring-1 ring-primary' : 'border-app-border bg-surface hover:border-app-border-light hover:bg-app-hover',
         disabled && 'cursor-default opacity-50',
       )}

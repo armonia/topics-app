@@ -155,7 +155,7 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
                 variant="ghost"
                 testId="my-prompt-go"
                 title={tr('chat.prompts.goTo', { n: current.n })}
-                className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal! focus-visible:ring-inset"
+                className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal!"
                 onClick={() => goTo(current)}
               >
                 {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
@@ -202,7 +202,7 @@ function LineButton({ icon: Icon, label, testId, expanded, onClick }: { icon: Lu
       testId={testId}
       expanded={expanded}
       title={onClick && label}
-      className={`h-full! w-7 coarse:w-11 rounded-none! p-0! focus-visible:ring-inset ${onClick ? '' : 'bg-transparent! opacity-40'}`}
+      className={`h-full! w-7 coarse:w-11 rounded-none! p-0! ${onClick ? '' : 'bg-transparent! opacity-40'}`}
       onClick={onClick ?? false}
     >
       <Icon size={14} aria-hidden />

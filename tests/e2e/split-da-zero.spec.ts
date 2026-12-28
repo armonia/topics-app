@@ -732,8 +732,8 @@ test.describe("split, from zero", () => {
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
         // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
-        // in), so its name stays on the project name's column. Same 34px box as every other row.
-        tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
+        // in), so its name stays on the project name's column. A chat is 40 tall: two lines of text (LAYOUT-47).
+        tab: { h: 40, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
         board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },

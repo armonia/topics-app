@@ -203,7 +203,7 @@ export function ConsoleBadge({
         <div className="-my-1 flex flex-col" data-testid="browser-console-panel">
           <div className="px-2 py-1.5 border-b border-app-border flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
-              <div className="flex-1 min-w-0 flex items-center gap-1 px-1.5 h-6 rounded bg-surface border border-app-border-input focus-within:border-primary">
+              <div className="focus-box flex-1 min-w-0 flex items-center gap-1 px-1.5 h-6 rounded bg-surface border border-app-border-input">
                 <Search size={11} className="shrink-0 text-app-text-faint" aria-hidden />
                 <input
                   ref={searchRef}
@@ -213,7 +213,7 @@ export function ConsoleBadge({
                   placeholder={t('browser.dev.console.filterPlaceholder')}
                   aria-label={t('browser.dev.console.filterLabel')}
                   data-testid="browser-console-search"
-                  className="flex-1 min-w-0 bg-transparent text-mini text-app-text placeholder:text-app-text-faint focus:outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-mini text-app-text placeholder:text-app-text-faint"
                 />
               </div>
               <button

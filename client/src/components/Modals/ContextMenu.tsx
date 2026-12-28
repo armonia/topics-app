@@ -53,6 +53,8 @@ interface ContextMenuProps {
    *  command revealed by hover is a command that does not exist. This menu
    *  opens on a long press, so this is where the finger finds it. */
   onStopStreaming?: () => void;
+  /** Closes the chat's tab, the row's circle: with a finger this menu is where it is. Absent on a closed row. */
+  onCloseTab?: () => void;
   /** Opens the chat beside what is on screen, on that side (lib/splitCommands).
    *  Absent where no split is drawn (the phone). */
   onSplit?: (side: SplitSide) => void;
@@ -71,7 +73,7 @@ const OPEN_SIDES: Array<{ side: SplitSide; icon: LucideIcon; key: string }> = [
   { side: 'up', icon: PanelTop, key: 'tab.menu.openUp' },
 ];
 
-export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onSplit, moveTargets }: ContextMenuProps) {
+export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onCloseTab, onSplit, moveTargets }: ContextMenuProps) {
   const tr = useT();
   const streaming = useTopicLoading(topic.id);
   const confirm = useConfirm();
@@ -125,6 +127,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           onClick={() => { onStopStreaming(); onClose(); }}
         />
       )}
+      {onCloseTab && <MenuItem icon={X} label={tr('tab.menu.close')} onClick={() => { onClose(); onCloseTab(); }} />}
       <MenuItem icon={PenLine} label={tr('tab.menu.rename')} onClick={rename} />
       <SubmenuItem icon={Palette} label={tr('ctx.changeColour')} testId="topic-menu-colour">
         <ColorLevel topic={topic} onPick={(color) => { onClose(); void onUpdate(topic.id, { color }); }} />
