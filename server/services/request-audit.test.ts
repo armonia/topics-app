@@ -16,11 +16,11 @@ const ASK = "1 blue button, 2 export csv, 3 dark mode, 4 faster search, 5 remove
 
 function world() {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT)");
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
   let order = 0;
   const say = (id: string, role: string, content: string, blocks: unknown[] | null = null) =>
-    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
+    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
   say("m1", "user", ASK);
   say("a1", "assistant", "Done: button, csv, dark mode, search. You can close it.");
   return { db, say };
@@ -119,7 +119,7 @@ describe("the gate of the automatic archive", () => {
     expect(delivered).toContain("#2\nFIRST-LINE");
     expect(delivered).toContain("LAST-LINE");
     expect(delivered).toContain("#3\nSMALL ANSWER");
-    expect(delivered.length).toBeLessThanOrEqual(16_000);
+    expect(delivered.length).toBeLessThanOrEqual(32_000);
   });
 
   test("a judge that never answers does not keep the chat for ever", async () => {
@@ -128,5 +128,37 @@ describe("the gate of the automatic archive", () => {
     expect((await held(["s"])).size).toBe(1);
     expect((await held(["s"])).size).toBe(1);
     expect((await held(["s"])).size).toBe(0);
+  });
+});
+
+describe("what the judge needs to not stop a chat that is finished", () => {
+  const prompt = async (db: Database) => {
+    let seen = "";
+    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "" }; } });
+    await held(["s"]);
+    return seen;
+  };
+
+  test("each message carries the date the person wrote it", async () => {
+    const { db } = world();
+    db.run("UPDATE messages SET timestamp = '2026-11-29T14:02:11.000Z' WHERE id = 'm1'");
+    expect(await prompt(db)).toContain(`#1 [2026-11-29 14:02] ${ASK}`);
+    db.run("INSERT INTO tasks VALUES ('c1', 'x', 'review', 'message:m1', 0)");
+    expect(cardRequestSources(db, "c1")!.requests).toBe(`[2026-11-29 14:02] ${ASK}`);
+  });
+
+  test("a long script and a written file reach the judge to their end, beside many other commands", async () => {
+    const { db, say } = world();
+    const call = (name: string, args: unknown) => ({ kind: "tool", toolCall: { name, args } });
+    say("a2", "assistant", "", [
+      call("Bash", { command: `cat <<EOF\n${"line\n".repeat(150)}END-OF-SCRIPT` }),
+      call("Write", { file_path: "report.md", content: `# Report\n${"row\n".repeat(200)}LAST-ROW` }),
+      ...Array.from({ length: 40 }, (_, i) => call("Read", { file_path: `f${i}.ts` })),
+    ]);
+    const seen = await prompt(db);
+    expect(seen).toContain("END-OF-SCRIPT");
+    expect(seen).toContain("> Write report.md | # Report");
+    expect(seen).toContain("LAST-ROW");
+    expect(seen).toContain("> Read f39.ts");
   });
 });
