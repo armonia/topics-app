@@ -111,6 +111,36 @@ export function computeMenuPosition(
 }
 
 /**
+ * Place a panel that has to stay whole in what is visible: `computeMenuPosition`,
+ * plus what to do when `menu` (its natural size) fits on neither side.
+ *
+ * Above, it is cut to the room there and scrolls. Uncut, it stopped at the top
+ * margin and ran down over its own trigger, and on an iPad past the keyboard's
+ * edge, with its last rows under the keys. Below, it slides up into the window,
+ * and is cut only when the window itself is shorter than the panel.
+ * `maxHeight` is null when the panel needs no cut.
+ */
+export function placePanel(
+  anchor: AnchorRect,
+  menu: MenuSize,
+  opts: ComputeMenuPositionOpts = {},
+): { top: number; left: number; maxHeight: number | null } {
+  const margin = opts.margin ?? 8;
+  const vh = opts.viewportHeight ?? visibleBottom();
+  // The floor is two rows under a finger, not the picker's 160: between the
+  // composer and an iPad's keyboard 142 px are left, and 160 covered the button.
+  const next = computeMenuPosition(anchor, menu, { minHeight: 96, ...opts, viewportHeight: vh });
+  const beside = opts.side === 'right';
+  const ceiling = next.placement === 'above' && !beside ? next.maxHeight : vh - margin * 2;
+  const runsOffBottom = next.placement === 'below' && next.top + menu.height > vh - margin;
+  return {
+    top: runsOffBottom ? Math.max(margin, vh - margin - menu.height) : next.top,
+    left: next.left,
+    maxHeight: !beside && menu.height > ceiling ? ceiling : null,
+  };
+}
+
+/**
  * Is there room for a level `width` px wide on either side of `row`? The same
  * sum `placeBeside` makes, asked BEFORE opening: with no room the level steps
  * inside its host instead of being clamped over it.
