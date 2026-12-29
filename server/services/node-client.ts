@@ -216,11 +216,11 @@ export interface NodeRunReport {
   baseSha: string | null;
   stat: unknown;
   /**
-   * Why a run in review brings no branch, in words for the card. A paired node never sends
-   * it; the Claude cloud does (error, silence, refused origin), and without it the card
-   * would read «the node delivered no branch» over a session that failed.
+   * Why a run in review brings no branch (error, silence, refused origin), or what a `waiting`
+   * one waits for, in words for the card. Only the Claude cloud sends it.
    */
   reason?: string | null;
+  waitMinutes?: number | null; // the Claude cloud only: how long the declared wait asks for
   /** The Claude cloud only: the login that launched this session (a weekly limit belongs to it). */
   account?: string | null;
   /**

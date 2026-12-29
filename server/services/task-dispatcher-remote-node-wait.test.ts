@@ -3,7 +3,7 @@
  * `todo` + `waiting` report. The card must end in `todo` with a deferral and a closed node run,
  * the way a local turn's wait does, instead of sitting `in_progress` with nobody working on it.
  *
- * @covers KANBAN-117, MACHINE-50
+ * @covers KANBAN-117, MACHINE-50, KANBAN-CLOUD-WAIT-01
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { MACHINE, TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
@@ -24,6 +24,24 @@ describe("a node run closed with a declared wait", () => {
     expect(row.until).not.toBeNull();
     expect(new Date(row.until as string).getTime()).toBeGreaterThan(Date.now());
     expect(row.open).toBe(0);
+  });
+});
+
+describe("a cloud run closed with a declared wait", () => {
+  it("keeps the pushed branch on the card and waits the minutes asked, with the session's reason", async () => {
+    let answer = report({ status: "in_progress", dispatchState: "working" });
+    const h = harness({ baseUrl: "claude-cloud://", readRun: async () => answer });
+    h.seed();
+    await dispatch(h);
+    const before = Date.now();
+
+    answer = report({ status: "todo", dispatchState: "waiting", reason: "the other delivery is not on main yet", waitMinutes: 40, deliveryBranch: "claude/card-x" });
+    await poll(h, 3);
+
+    const row = h.db.query("SELECT status, delivery_branch AS branch, delivery_commit AS tip, dispatch_error AS why, dispatch_deferred_until AS until, node_run_open AS open FROM tasks WHERE id = ?").get(TASK) as { status: string; branch: string | null; tip: string | null; why: string; until: string; open: number };
+    expect(row).toMatchObject({ status: "todo", branch: "claude/card-x", tip: null, open: 0 });
+    expect(row.why).toContain("the other delivery is not on main yet");
+    expect(Math.round((Date.parse(row.until) - before) / 60_000)).toBe(40);
   });
 });
 

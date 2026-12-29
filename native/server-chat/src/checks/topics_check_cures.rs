@@ -27,6 +27,14 @@ pub struct Problem {
     pub key: String,
     pub cause: String,
     pub task_id: String,
+    /// The key of the investigation card when several problems share one: the steps of the same idle parent.
+    pub card_key: Option<String>,
+}
+
+impl Problem {
+    fn investigation_key(&self) -> &str {
+        self.card_key.as_deref().unwrap_or(&self.key)
+    }
 }
 
 /// One key per problem; a bounce counts only moves inside the window and after the last cure.
@@ -35,11 +43,11 @@ pub fn problems_of(sample: &Sample, t: &Thresholds, cured_at: &IndexMap<String, 
         .stuck
         .iter()
         .filter(|c| c.cause != "person")
-        .map(|c| Problem { key: format!("{}:{}", c.cause, c.id), cause: c.cause.clone(), task_id: c.id.clone() })
+        .map(|c| Problem { key: format!("{}:{}", c.cause, c.id), cause: c.cause.clone(), task_id: c.id.clone(), card_key: None })
         .collect();
     let from = sample.at as f64 - t.card_moves_window_min * 60_000.0;
     let recent: Vec<&Move> = sample.moves.iter().filter(|m| m.at.is_some_and(|at| at as f64 >= from && at > cured_at.get(&m.id).copied().unwrap_or(0))).collect();
-    out.extend(ping_pong_cards(recent, t).into_iter().map(|id| Problem { key: format!("bounce:{id}"), cause: "bounce".into(), task_id: id }));
+    out.extend(ping_pong_cards(recent, t).into_iter().map(|id| Problem { key: format!("bounce:{id}"), cause: "bounce".into(), task_id: id, card_key: None }));
     out
 }
 
@@ -287,7 +295,7 @@ fn investigated(db: &Connection, host: &dyn CureHost, p: &Problem, board_id: &st
     Ok(row(
         db,
         "SELECT 1 FROM tasks WHERE project_id = ? AND claude_task_id LIKE ? AND substr(claude_task_id, ?) = ? AND ((status != 'done' AND COALESCE(archived, 0) = 0) OR substr(created_at, 1, 10) = ?)",
-        params![board_id, format!("{INVESTIGATION_KEY}%"), key_at, p.key, today(host)],
+        params![board_id, format!("{INVESTIGATION_KEY}%"), key_at, p.investigation_key(), today(host)],
     )?
     .is_some())
 }
@@ -305,7 +313,7 @@ fn investigate(db: &Connection, host: &dyn CureHost, p: &Problem, inv: &Investig
     }
     // A closed investigation of a wait does not start an agent again: the recurrence is written on it.
     if RECURRING_WAITS.contains(&p.cause.as_str()) {
-        let closed = row(db, "SELECT id FROM tasks WHERE project_id = ? AND fingerprint = ? ORDER BY created_at DESC LIMIT 1", params![board, format!("{INVESTIGATION_KEY}{}", p.key)])?;
+        let closed = row(db, "SELECT id FROM tasks WHERE project_id = ? AND fingerprint = ? ORDER BY created_at DESC LIMIT 1", params![board, format!("{INVESTIGATION_KEY}{}", p.investigation_key())])?;
         if let Some(closed) = closed {
             host.add_comment(json!({
                 "taskId": task_text(&closed, "id"), "author": "topics-check", "kind": "service", "once": true, "replaces": "Ricomparso:", // allow-italian
@@ -319,9 +327,9 @@ fn investigate(db: &Connection, host: &dyn CureHost, p: &Problem, inv: &Investig
     }
     let what = if p.cause == "bounce" { "la card rimbalza fra i nodi" } else { cause_text(&p.cause) }; // allow-italian
     let title = format!("Verifica: {what}"); // allow-italian
-    let description = format!("Problema {}: la card {} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.", p.key, p.task_id); // allow-italian
-    let fingerprint = format!("{INVESTIGATION_KEY}{}", p.key);
-    let idempotency = format!("{INVESTIGATION_KEY}{day}:{}", p.key);
+    let description = format!("Problema {}: la card {} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.", p.investigation_key(), p.task_id); // allow-italian
+    let fingerprint = format!("{INVESTIGATION_KEY}{}", p.investigation_key());
+    let idempotency = format!("{INVESTIGATION_KEY}{day}:{}", p.investigation_key());
     let merged = host.gate_automation_card(json!({
         "projectId": board, "text": title, "description": description, "createdBy": INVESTIGATION_CREATOR, "fingerprint": fingerprint,
         "idempotencyKey": idempotency, "allowDuplicate": true,
@@ -444,7 +452,9 @@ impl Cures {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            problems.push((Problem { key, ..raw }, state));
+            let parent = (cause == "parent-idle").then(|| text(&state.task, "parentTaskId")).flatten().filter(|p| !p.is_empty());
+            let card_key = parent.map(|p| format!("parent-idle:{p}"));
+            problems.push((Problem { key, card_key, ..raw }, state));
         }
         self.cured.retain(|k| seen.contains(k));
         for (p, state) in &problems {

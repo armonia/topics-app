@@ -261,6 +261,9 @@ fn filled<'a>(r: &'a Value, key: &str) -> Option<&'a str> {
     text(r, key).filter(|s| !s.is_empty())
 }
 
+/// `INHERITED_RED_WAIT` of `services/red-bounce.ts`: the one declared wait with no date.
+const INHERITED_RED_WAIT: &str = "rosso ereditato da main: "; // allow-italian: the reason the board writes
+
 struct Round<'a> {
     db: &'a Connection,
     now: i64,
@@ -342,10 +345,31 @@ impl Round<'_> {
         Ok(Some(if self.no_seats { "seats" } else { "unknown" }))
     }
 
-    /// A parent that declared a wait, is held by a person or names an owner waits on purpose.
+    /// A parent in a declared wait, held by a person or naming an owner waits on purpose.
     fn parent_waits_on_purpose(&self, parent_id: &str) -> Result<bool, String> {
         let Some(p) = row(self.db, "SELECT * FROM tasks WHERE id = ?", params![parent_id])? else { return Ok(false) };
-        if matches!(text(&p, "dispatch_state"), Some("needs_input" | "waiting")) {
+        // A finished parent waits for nothing: an open blocker or a held clock keeps only one that is not done.
+        if text(&p, "status") != Some("done") {
+            if filled(&p, "work_hold_reason").is_some() {
+                return Ok(true);
+            }
+            if let Some(blocker) = filled(&p, "blocked_by_task_id") {
+                if row(self.db, "SELECT 1 AS open FROM tasks WHERE id = ? AND status != 'done' AND archived = 0", params![blocker])?.is_some() {
+                    return Ok(true);
+                }
+            }
+        }
+        // A declared wait lasts until its date; an inherited red has none and ends when main is green again.
+        let until = field_ms(&p, "dispatch_deferred_until");
+        let reason = filled(&p, "wait_reason");
+        if reason.is_some_and(|r| if until != 0 { until > self.now } else { r.starts_with(INHERITED_RED_WAIT) }) {
+            return Ok(true);
+        }
+        // Past its date, or with a reason and no window (a turn restarted since), the chip and the note a wait
+        // left behind say nothing any more.
+        let over = if until != 0 { until <= self.now } else { reason.is_some() };
+        let state = text(&p, "dispatch_state");
+        if state == Some("needs_input") || (state == Some("waiting") && !over) {
             return Ok(true);
         }
         if self.host.wait_on_person(&p, &self.owner_names).is_some_and(|reason| reason != "review") {
@@ -359,7 +383,7 @@ impl Round<'_> {
             return Ok(true);
         }
         let last = row(self.db, "SELECT content FROM task_comments WHERE task_id = ? AND kind != 'status' ORDER BY created_at DESC LIMIT 1", params![parent_id])?;
-        Ok(last.as_ref().and_then(|l| text(l, "content")).is_some_and(|c| c.trim().starts_with("In attesa:"))) // allow-italian: the wait note
+        Ok(!over && last.as_ref().and_then(|l| text(l, "content")).is_some_and(|c| c.trim().starts_with("In attesa:"))) // allow-italian: the wait note
     }
 
     /// Why a card past its threshold has not moved; `None` when its wait is chosen.

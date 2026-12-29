@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
+use topics_server_agents_around::agents::subagent_births::ChildRoom;
 use topics_server_core::rusqlite::{self, params_from_iter, Connection, OptionalExtension, Row};
 use topics_server_core::{js, Db};
 use topics_server_native_agent::api::{StopCause, TurnEnd, TurnEndInfo};
@@ -439,7 +440,10 @@ impl RuntimeHost for Fake {
         lock(&self.world).notices.push(serde_json::to_value(&info).map_err(|e| e.to_string())?);
         Ok(())
     }
-    fn admit_local_child(&self, _parent: &str, live_here: usize) -> Option<String> {
+    fn machine_room(&self) -> Option<ChildRoom> {
+        None
+    }
+    fn admit_local_child(&self, _parent: &str, live_here: usize, _room: Option<&ChildRoom>) -> Option<String> {
         lock(&self.world).refuse_memory.as_ref().map(|r| format!("{r} ({live_here})"))
     }
     fn dormant_child_rows(&self) -> Vec<(String, Option<String>)> {
