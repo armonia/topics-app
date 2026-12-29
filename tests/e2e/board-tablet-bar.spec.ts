@@ -19,6 +19,8 @@ hermetic(test);
 test.describe.configure({ timeout: 120_000 });
 
 const SHOTS = "test-results/board-tablet";
+/** The app as it comes: the name alone on the bar. A strip of tabs takes its own room from the commands. */
+const TABS_AT_THE_SIDE = { "app-settings": JSON.stringify({ tabsPosition: "side" }) };
 const SIZES = [{ width: 834, height: 1194 }, { width: 1024, height: 768 }, { width: 1200, height: 800 }];
 
 let scene: BoardScene;
@@ -63,7 +65,7 @@ for (const pointer of ["finger", "mouse"] as const) {
       test(`at ${size.width} the bar fits, the hint is whole, and one tap shows the rest`, async ({ page }) => {
         test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
         await page.setViewportSize(size);
-        await openSceneBoard(page, "all");
+        await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
         await expect(page.getByTestId("filter-token-input")).toBeVisible();
         await expect(page.locator("[data-task-card]").first()).toBeVisible();
         const m = await room(page);
@@ -107,7 +109,7 @@ for (const pointer of ["finger", "mouse"] as const) {
 test("a menu of the sheet opens and closes on its own, and tokens stay inside the field", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
   await page.setViewportSize(SIZES[0]!);
-  await openSceneBoard(page, "forYou");
+  await openSceneBoard(page, "forYou", TABS_AT_THE_SIDE);
   await expect(bar(page).getByTestId("board-preset-mine"), "the bar itself says that «For you» is on").toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
   await bar(page).getByTestId("board-preset-all").click();
@@ -136,4 +138,22 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   expect((await room(page)).over, "three tokens do not push the bar").toBeLessThanOrEqual(0);
   await page.getByTestId("filter-reset").click();
   await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
+});
+
+test("with the tabs in a strip the commands never cut a tab's name, at any width", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
+  await openSceneBoard(page, "all");
+  const seen: { width: number; tab: number; cut: number; over: number }[] = [];
+  for (let width = 834; width <= 1794; width += 40) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+    seen.push({ width, ...await page.locator('[data-tab-list] > [role="tab"][data-active="true"]').evaluate((tab) => {
+      const name = tab.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
+      const row = document.querySelector<HTMLElement>('[data-testid="board-toolbar"]')!;
+      return { tab: Math.round(tab.getBoundingClientRect().width), cut: name.scrollWidth - name.clientWidth, over: Math.max(0, Math.round(row.getBoundingClientRect().right - innerWidth)) };
+    }) });
+  }
+  console.log(`strip-name ${JSON.stringify(seen)}`);
+  expect(seen.filter((s) => s.cut > 0 || s.tab < 190), "widths where the tab is cut").toEqual([]);
+  expect(seen.filter((s) => s.over > 0), "widths where the bar runs past the edge").toEqual([]);
 });

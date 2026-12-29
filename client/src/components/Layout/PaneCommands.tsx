@@ -23,7 +23,7 @@ import { TitleCommandsSlot } from './titleCommandsSlot';
 const PROJECT_CRUMB = 150;
 const TAB_GAP = 6;
 /** What the steps leave to a title and its air, and what the strip's «+» keeps at the end of the tabs. */
-const TITLE_ROOM = 146;
+const TITLE_ROOM = 160;
 const PLUS_ROOM = 40;
 
 /** How many steps the bar reaches, and the pixels it has past the last of them. */

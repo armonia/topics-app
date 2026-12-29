@@ -785,6 +785,8 @@
  * Pure neutral darks read "warm/muddy" on most displays; a faint cool cast gives
  * the premium near-black look (Linear/Vercel/Raycast) and kills the brownish feel. */
 .dark {
+  /* Its accent already reads on the dark grounds. */
+  --primary-ink-chrome: var(--primary);
   /* Il gemello della dichiarazione su `:root`: barre di scorrimento, controlli
    * nativi, tela dietro la pagina e caret passano al tema scuro. Vedi il perché,
    * coi numeri, accanto a `color-scheme: light` sopra. */
