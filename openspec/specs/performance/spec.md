@@ -1770,6 +1770,10 @@ fondo, SENZA aspettare la risposta della prima pagina. La risposta conferma le
 righe a schermo, oppure aggiunge in fondo quelle arrivate nel frattempo, come un
 messaggio che arriva sotto gli occhi.
 
+Finché le righe non ci sono, l'anteprima dell'ultimo messaggio SHALL avere la
+stessa colonna e la stessa larghezza di testo della riga che ne prende il posto:
+aprire una chat NON SHALL far andare a capo in modo diverso le stesse parole.
+
 La risposta NON SHALL anteporre righe a una lista già scoperta: quando la copia è
 più corta della pagina (la fine di un turno la riscrive dimezzandola finché sta nel
 tetto in byte), le righe della pagina sopra la prima della copia restano fuori come
