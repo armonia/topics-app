@@ -319,5 +319,11 @@
   },
   "source files: server/services/worktree-gc-slim-task.ts": {
     "rust": "native/server-worktrees/src/cleanup/runner.rs#pub fn slim_worktree_of_task"
+  },
+  "source files: server/lib/thaw-guard.ts": {
+    "rust": "native/server-agents-around/src/terminals/swap_freeze_ledger.rs#pub fn start_thaw_guard"
+  },
+  "source files: server/browser-tools.ts": {
+    "rust": "native/server-chat-around/src/control_tools.rs#pub fn browser_tools"
   }
 }

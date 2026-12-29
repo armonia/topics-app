@@ -101,6 +101,11 @@ pub fn control_tools() -> Vec<Value> {
     control_tool_specs().into_iter().map(|s| json!({ "name": s["name"], "description": s["description"], "input_schema": s["schema"] })).collect()
 }
 
+/// The browser `Tool[]` of the SDK providers, recorded from `server/browser-tools.ts`.
+pub fn browser_tools() -> Vec<Value> {
+    serde_json::from_str(include_str!("browser_tools.json")).unwrap_or_default()
+}
+
 pub fn is_control_tool(name: &str) -> bool {
     control_tool_specs().iter().any(|s| s["name"] == name)
 }

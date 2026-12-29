@@ -14,9 +14,9 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | written tables | 133 | 0 | 0 | 0 |
 | environment variables | 304 | 10 | 0 | 0 |
 | settings columns | 20 | 0 | 0 | 0 |
-| periodic work | 59 | 3 | 1 | 1 |
-| startup | 33 | 0 | 1 | 0 |
-| source files | 1718 | 5 | 19 | n/a |
+| periodic work | 59 | 3 | 1 | 0 |
+| startup | 33 | 0 | 0 | 0 |
+| source files | 1718 | 5 | 18 | n/a |
 
 ## routes
 
@@ -1429,7 +1429,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/services/media-cleanup-service.ts:138 | server/services/media-cleanup-service.ts:138 | native/server-app/src/wire/system_around/jobs/timers.rs:172 | native/server-system-around/parity_housekeeping.test.ts:283 |
 | server/services/memory-footprint-watch.ts:199 | server/services/memory-footprint-watch.ts:199 | native/server-app/src/wire/prompt/memory_watch.rs:96 | native/server-prompt/parity/memory_gate.test.ts:492 |
 | server/services/model-follow-wiring.ts:93 | server/services/model-follow-wiring.ts:93 | native/server-app/src/wire/system_around/jobs/follow.rs:190 | native/server-system-around/parity_integrations.test.ts:284 |
-| server/services/orphan-thaw.ts:178 | server/services/orphan-thaw.ts:178 | native/server-system-around/src/processes/orphan_thaw.rs:1 | **missing** |
+| server/services/orphan-thaw.ts:178 | server/services/orphan-thaw.ts:178 | native/server-app/src/wire/system_around/jobs/orphans.rs:62 | native/server-system-around/src/processes/orphan_thaw.rs:298 |
 | server/services/process-reaper.ts:272 | server/services/process-reaper.ts:272 | native/server-app/src/wire/fleet/processes/loops.rs:420 | native/server-fleet/tests/processes_wake.rs:266 |
 | server/services/revisione-pr.ts:310 | server/services/revisione-pr.ts:310 | native/server-app/src/wire/system_around/jobs/cards.rs:275 | native/server-system-around/parity_integrations.test.ts:544 |
 | server/services/task-dispatcher-usage.ts:330 | server/services/task-dispatcher-usage.ts:330 | native/server-dispatcher/src/usage.rs:365 | native/server-dispatcher/src/usage.rs:400 |
@@ -1461,7 +1461,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | startExternalLimitResume | server/boot/post-listen.ts:271 | native/server-app/src/wire/metering/money/machine.rs:380 | native/server-metering/parity_machine.test.ts:488 |
 | startMediaCleanup | server/boot/post-listen.ts:264 | native/server-app/src/wire/system_around/jobs/timers.rs:209 | native/server-system-around/parity_housekeeping.test.ts:283 |
 | startMemoryWatch | server/boot/post-listen.ts:254 | native/server-app/src/wire/prompt.rs:38 | native/server-prompt/parity/memory_gate.test.ts:492 |
-| startOrphanThaw | server/boot/governor.ts:316 | **missing** | **missing** |
+| startOrphanThaw | server/boot/governor.ts:316 | native/server-app/src/wire/system_around/jobs/boot.rs:191 | native/server-system-around/src/processes/orphan_thaw.rs:298 |
 | startProcessDetection | server/boot/tasks-router.ts:486 | native/server-app/src/wire/fleet/processes/loops.rs:40 | native/server-fleet/tests/commands_registry.rs:174 |
 | startReconciler | server/boot/tasks-router.ts:470 | native/server-app/src/wire/tasks/reconciler.rs:214 | native/server-app/src/wire/landing/tests/reconciler.rs:108 |
 | startTempHygiene | server/boot/post-listen.ts:265 | native/server-app/src/wire/system_around/jobs/timers.rs:210 | native/server-system-around/parity_housekeeping.test.ts:317 |
@@ -2132,7 +2132,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/terminal-screen.ts | server/lib/terminal-screen.ts | native/server-agents-around/src/terminals/terminal_screen.rs:1 |  |
 | server/lib/terminal-suspend-key.ts | server/lib/terminal-suspend-key.ts | native/server-agents-around/src/terminals/terminal_suspend_key.rs:1 |  |
 | server/lib/test-node-bin.ts | server/lib/test-node-bin.ts | native/server-fleet |  |
-| server/lib/thaw-guard.ts | server/lib/thaw-guard.ts | **missing** |  |
+| server/lib/thaw-guard.ts | server/lib/thaw-guard.ts | native/server-agents-around/src/terminals/swap_freeze_ledger.rs:68 |  |
 | server/lib/thinking-generation.ts | server/lib/thinking-generation.ts | native/server-agents-around/src/agents/thinking_generation.rs:2 |  |
 | server/lib/thread-skeleton.ts | server/lib/thread-skeleton.ts | native/server-chat/src/external/thread_skeleton.rs:1 |  |
 | server/lib/tool-call-times.ts | server/lib/tool-call-times.ts | native/server-chat-around/src/tool_call_times.rs:3 |  |

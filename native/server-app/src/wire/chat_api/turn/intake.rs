@@ -18,6 +18,7 @@ use topics_server_chat_api::intake::TurnScope;
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
 use topics_server_chat_around::crashed_turn_notice::{self, CrashedTurnRow};
 use topics_server_chat_around::channel_recall::{ChannelRecall, RecallTarget};
+use topics_server_browser::socket::PaneHub;
 use topics_server_chat_around::control_tools;
 use topics_server_chat_around::user_row_marks;
 use topics_server_core::js::now_ms;
@@ -910,14 +911,14 @@ impl IntakePort for Ports {
         passthrough(provider)
     }
 
-    /// The browser tools need a browser service this turn does not have.
-    fn passthrough_tools(&self, _with_browser: bool) -> Vec<Value> {
-        skipped("server-browser::dispatch_browser_tool_call (the SDK providers get no browser tools)");
-        control_tools::control_tools()
+    fn passthrough_tools(&self, with_browser: bool) -> Vec<Value> {
+        let mut tools = if with_browser { control_tools::browser_tools() } else { Vec::new() };
+        tools.extend(control_tools::control_tools());
+        tools
     }
 
     fn has_browser_service(&self) -> bool {
-        false
+        self.app.services.find::<PaneHub>().is_some()
     }
 
     fn record_turn_tools(&self, topic_id: &Value, tools: &[Value]) {

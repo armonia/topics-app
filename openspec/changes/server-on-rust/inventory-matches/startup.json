@@ -106,5 +106,9 @@
  "startup: sweepUnpushedLands": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::UnpushedLands =>",
   "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn an_unpushed_land_goes_to_origin_and_closes_its_card"
+ },
+ "startup: startOrphanThaw": {
+  "rust": "native/server-app/src/wire/system_around/jobs/boot.rs#super::orphans::start(app);",
+  "proof": "native/server-system-around/src/processes/orphan_thaw.rs#fn a_restart_wakes_the_stopped_tree_of_topics_and_not_a_stranger"
  }
 }

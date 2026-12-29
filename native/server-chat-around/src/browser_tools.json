@@ -1,0 +1,402 @@
+[
+ {
+  "name": "browser_open",
+  "description": "Navigate the browser pane to a URL (opens/reuses the topic's pane). Returns the compact ref-based snapshot after load. Entry point for any browser interaction.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string",
+     "description": "Absolute URL including protocol (e.g. https://example.com)."
+    }
+   },
+   "required": [
+    "url"
+   ]
+  }
+ },
+ {
+  "name": "browser_observe",
+  "description": "Read the pane as a compact ref-based accessibility snapshot — lines like `[3] button \"Sign in\"`. Use those [ref] numbers with browser_act. INCREMENTAL by default (only what changed since the last observe — ~0 tokens when stable); pass full:true for the complete list. No screenshot by default (you already see the pane); pass screenshot:true to also get an image, which comes back as a FILE PATH (`screenshot_path`), never as pixels in your context.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "full": {
+     "type": "boolean",
+     "description": "Return the complete element list instead of an incremental diff."
+    },
+    "max": {
+     "type": "number",
+     "description": "Max interactive elements (default 200)."
+    },
+    "max_elements": {
+     "type": "number",
+     "description": "Deprecated alias for max."
+    },
+    "screenshot": {
+     "type": "boolean",
+     "description": "Also capture the pane to a file and return its path in `screenshot_path` (default off). `screenshot_boxes` tells you whether the numbered boxes are drawn on it."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_act",
+  "description": "Act on the element with the given [ref] from the latest browser_observe. action: click | dblclick | triple_click (select all text in a field) | hover | fill (clear+set text, works on React-controlled inputs) | clear (empty a field) | type (key-by-key) | select (option by value/label) | check | uncheck | press (a key, ref optional) | scroll (page, dy px) | get_text (read element/page). Returns an incremental snapshot diff so you see what changed. Refs reassign on every observe — observe, then act.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "ref": {
+     "type": "number",
+     "description": "Element [ref] from the latest browser_observe."
+    },
+    "element_id": {
+     "type": "number",
+     "description": "Deprecated alias for ref."
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "click",
+      "dblclick",
+      "triple_click",
+      "hover",
+      "fill",
+      "clear",
+      "type",
+      "select",
+      "check",
+      "uncheck",
+      "press",
+      "scroll",
+      "get_text"
+     ],
+     "description": "The interaction to perform."
+    },
+    "text": {
+     "type": "string",
+     "description": "Text for fill/type, or option label for select."
+    },
+    "value": {
+     "type": "string",
+     "description": "Option value for select."
+    },
+    "key": {
+     "type": "string",
+     "description": "Key for press (Enter, Tab, Escape, ArrowDown, …)."
+    },
+    "dy": {
+     "type": "number",
+     "description": "Pixels to scroll vertically (default 600; negative = up)."
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "browser_extract",
+  "description": "Deterministically scrape structured data with CSS selectors — 0 LLM tokens. fields example: {\"title\":\"h1\",\"prices\":{\"selector\":\".price\",\"all\":true},\"link\":{\"selector\":\"a.next\",\"attr\":\"href\"}}.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "fields": {
+     "type": "object",
+     "description": "CSS-selector map: value is a selector string, or {selector, attr?, all?}."
+    },
+    "schema": {
+     "type": "object",
+     "description": "Deprecated alias for fields (legacy stub shape)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_get_text",
+  "description": "Return readable page text (innerText, truncated). Pass a [ref] to read just that element. Use to READ content; use browser_observe to find actionable elements.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "ref": {
+     "type": "number",
+     "description": "Read only this element (from latest observe); omit for whole page."
+    },
+    "max": {
+     "type": "number",
+     "description": "Max characters (default 20000)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_screenshot",
+  "description": "Capture a screenshot of the pane and SAVE IT TO A FILE — returns { format, path, bytes, viewport }, never the raw image by default. `path` is an absolute file you can feed to the `moondream <path>` CLI or the Read tool. To just SEE/describe what's rendered, prefer browser_read_screen (one call, returns text — no file, no pixels to handle). Pass `inline: true` only when you genuinely need to look at the pixels yourself (fine layout judgment a caption cannot give you): it costs about 1600 tokens of context, on top of still writing and returning the file.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "full_page": {
+     "type": "boolean",
+     "description": "Capture the full scrollable page (default false)."
+    },
+    "inline": {
+     "type": "boolean",
+     "description": "Also attach the image to your context instead of only the file path (default false, native provider only)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_verify",
+  "description": "After changing code for a page open in this pane, reload it and verify the result. Pass checks for the changed text, visibility, or computed CSS. Returns a screenshot plus console errors and failed requests from this reload; each check reports pass/fail and the value found.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string",
+     "description": "Optional absolute URL to open instead of reloading the current page."
+    },
+    "checks": {
+     "type": "array",
+     "description": "Up to 30 checks. Text uses substring matching; style values must match exactly.",
+     "items": {
+      "type": "object",
+      "properties": {
+       "selector": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "visible": {
+        "type": "boolean"
+       },
+       "style": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "selector"
+      ]
+     }
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_read_screen",
+  "description": "The DEFAULT way to visually check a page: SEE the current pane via a vision model and get a TEXT description/answer back — WITHOUT loading any image into your context and WITHOUT any file to decode. Pass `question` for a specific query (e.g. \"is the layout correct?\", \"is there a captcha?\", \"what's the error?\"), else you get a caption. Prefer this over browser_screenshot for any \"does it look right / what's on screen\" check; reach for browser_screenshot only when you genuinely need the raw image file.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string",
+     "description": "Specific question about the screen; omit for a caption."
+    },
+    "full_page": {
+     "type": "boolean",
+     "description": "Capture the full scrollable page (default false)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_console",
+  "description": "Read recent page console output (logs, warnings, errors, uncaught exceptions) captured from the pane. Use to DEBUG: see a failed fetch, a thrown error, a framework warning — instead of guessing. Returns { entries:[{level,text}], errors, warnings, total }.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "level": {
+     "type": "string",
+     "enum": [
+      "all",
+      "errors",
+      "warnings"
+     ],
+     "description": "Filter: 'errors' only, 'warnings' (warn+error), or 'all' (default)."
+    },
+    "limit": {
+     "type": "number",
+     "description": "Max entries, most-recent kept (default 50)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_network",
+  "description": "Read the network requests the pane has made (method, url, type, status, duration, failure). Use when the UI 'does nothing': see the call that fired, the 401, the request that never came back — instead of guessing from pixels. Defaults to DATA requests only (xhr/fetch/document/websocket) and the 50 most recent: images and fonts are noise. Returns { entries:[…], shown, recorded, failures }.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "url_contains": {
+     "type": "string",
+     "description": "Keep only URLs containing this (case-insensitive)."
+    },
+    "types": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Resource types to keep (xhr, fetch, document, image, font, …). Omit for data requests only."
+    },
+    "only_failures": {
+     "type": "boolean",
+     "description": "Only what went wrong: status >= 400 or never answered."
+    },
+    "limit": {
+     "type": "number",
+     "description": "Max entries, most-recent kept (default 50)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_eval",
+  "description": "Run JavaScript in the page and return the result (escape hatch for what the other tools can't do). Runs in the page sandbox only — cannot reach the host.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "expression": {
+     "type": "string",
+     "description": "JavaScript to evaluate in the page; returns a JSON-serializable result."
+    }
+   },
+   "required": [
+    "expression"
+   ]
+  }
+ },
+ {
+  "name": "browser_save_state",
+  "description": "Export this pane's authenticated state (cookies + localStorage) under a handle — a PORTABLE login cache that browser_load_state and a configured external browser tool can reuse. Save right after a login while still ON the site; pass extra `origins` for token-in-localStorage SPAs (Firebase/Supabase/Auth0).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "handle": {
+     "type": "string",
+     "description": "Name to store the login under (reusable here and by an external browser tool)."
+    }
+   },
+   "required": [
+    "handle"
+   ]
+  }
+ },
+ {
+  "name": "browser_load_state",
+  "description": "Seed this pane from a saved login handle (injects cookies + localStorage, then returns to the page — now logged in). Reuse an existing local login cache without re-authenticating. Set from_external:true to load a handle saved by a configured external browser tool.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "handle": {
+     "type": "string",
+     "description": "A saved login handle to inject."
+    },
+    "from_external": {
+     "type": "boolean",
+     "description": "Load from an external browser tool's saved state of this handle."
+    }
+   },
+   "required": [
+    "handle"
+   ]
+  }
+ },
+ {
+  "name": "browser_point",
+  "description": "Vision fallback: locate an element by natural-language description (Moondream) and click it. Use ONLY when browser_observe returned too few elements (canvas, captcha, cross-origin iframe).",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "description": {
+     "type": "string",
+     "description": "Natural-language description of the target (e.g. 'the blue Submit button')."
+    }
+   },
+   "required": [
+    "description"
+   ]
+  }
+ },
+ {
+  "name": "browser_import_chrome",
+  "description": "Sign the pane into sites the user is ALREADY logged into in their real Chrome, by importing those cookies (macOS) — no per-site sign-in. Reads ONLY cookies, never saved passwords; the one-time Keychain prompt is consent. Open the pane first; call dry_run:true to list importable hosts, then pass domains.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "domains": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Hostnames to import, e.g. [\"youtube.com\"]. Required unless dry_run."
+    },
+    "dry_run": {
+     "type": "boolean",
+     "description": "Only list importable hosts + counts (no Keychain prompt, no values)."
+    },
+    "profile": {
+     "type": "string",
+     "description": "Chrome profile directory name (default 'Default')."
+    },
+    "browser": {
+     "type": "string",
+     "enum": [
+      "chrome",
+      "dia",
+      "arc",
+      "chromium",
+      "helium",
+      "brave",
+      "edge",
+      "vivaldi",
+      "opera",
+      "all"
+     ],
+     "description": "Which Chromium-family browser to read cookies from (default 'chrome'). 'all' scans every installed one and uses the store with the most live auth cookies for the domains (with dry_run, lists the candidates)."
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "browser_status",
+  "description": "Report the pane's current state: { url, title, viewport: {width,height}, loading, lastDialog? }. `lastDialog` appears when an alert/confirm/prompt showed up: it is auto-closed (an unhandled dialog freezes every later event on the page) but reported here, so 'nothing happens after I click' has an answer instead of a silence. Use to confirm where the pane is, read its REAL viewport size (e.g. before responsive checks), or poll whether a navigation has finished.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": []
+  }
+ },
+ {
+  "name": "browser_upload",
+  "description": "Upload a local file to a file input (<input type=file>) on the page — e.g. attach a CV/résumé or a document to a form. Pass the [ref] of the file input from browser_observe (omit to target the first file input on the page) and the server-accessible file PATH. The file is set on the input and change/input events fire, exactly as if the user had picked it in the OS file dialog. Use for uploads the user asked for; the file must already exist on disk.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "Absolute path to the local file to upload (must exist, server-accessible)."
+    },
+    "ref": {
+     "type": "number",
+     "description": "The file input's [ref] from the latest browser_observe. Omit to target the first <input type=file>."
+    }
+   },
+   "required": [
+    "path"
+   ]
+  }
+ }
+]

@@ -40,6 +40,7 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
 use super::{around, background};
 use super::ports::{lock, skipped, Ports};
+use crate::wire::browser::pages;
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_around::AskPictures;
 use crate::wire::fleet::processes;
@@ -727,8 +728,8 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::turn_survives_restart(self, provider_reattaches, board_card)
     }
 
-    fn runs_browser_tools_itself(&self, _provider: &str) -> bool {
-        true
+    fn runs_browser_tools_itself(&self, provider: &str) -> bool {
+        !super::intake::passthrough(provider)
     }
 
     fn is_passthrough_provider(&self, provider: &str) -> bool {
@@ -739,8 +740,15 @@ impl StreamPorts for Ports {
         control_tools::is_control_tool(name)
     }
 
-    fn dispatch_browser_tool(&self, _tool_call_id: &str, name: &str, _args: &Value, _topic: &Value) {
-        eprintln!("[chat] not wired: server-browser::dispatch_browser_tool_call, {name} is not run");
+    fn dispatch_browser_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
+        let Some(inbox) = lock(&self.live).inbox.clone() else { return };
+        let (app, id, name, args) = (self.app.clone(), tool_call_id.to_string(), name.to_string(), args.clone());
+        let context = self.browser_context_id(topic);
+        tokio::spawn(async move {
+            let outcome = pages::dispatch(&app, &name, args.clone(), &context).await.map(|result| opened_context(&name, result, &context));
+            // A closed inbox is a turn that is over.
+            let _ = inbox.send(TurnMessage::BrowserToolDone { id, name, args, outcome });
+        });
     }
 
     fn dispatch_control_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
@@ -752,7 +760,7 @@ impl StreamPorts for Ports {
     }
 
     fn browser_context_id(&self, topic: &Value) -> String {
-        topic["id"].as_str().unwrap_or_default().to_string()
+        context_of(topic)
     }
 
     fn mark_browser_navigated(&self, topic_id: &str) {
@@ -1272,5 +1280,51 @@ mod quota_tests {
         let pct = StreamPorts::quota_pct(&ports, &figures, Some("topics")).expect("a priced frame");
         assert!(pct > 0.0, "{pct}");
         assert_eq!(StreamPorts::quota_pct(&ports, &figures, Some("claude")), None, "billed on a key");
+    }
+}
+
+/// `resolveContextIdForTopic`: the pane the chat already has, or one named after it.
+fn context_of(topic: &Value) -> String {
+    topic["browserState"]["contextId"].as_str().or_else(|| topic["id"].as_str()).unwrap_or_default().to_string()
+}
+
+/// A `browser_open` that opened something says which context it moved (BROWSER-CHAT-05).
+fn opened_context(tool: &str, mut result: Value, context: &str) -> Value {
+    if let Some(fields) = result.as_object_mut().filter(|r| tool == "browser_open" && !r.contains_key("error")) {
+        fields.insert("contextId".into(), context.into());
+    }
+    result
+}
+
+#[cfg(test)]
+mod browser_tool_tests {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    /// The browser tool of an SDK provider runs on the pane of its chat and its end comes back to the turn.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_browser_tool_of_an_sdk_provider_runs_and_reports_to_its_turn() {
+        let app = crate::wire::nodes::test_app("sdk-browser-tool");
+        let ports = Ports::new(app, HeaderMap::new(), None, false, false).expect("ports");
+        let (inbox, mut turn) = tokio::sync::mpsc::unbounded_channel();
+        lock(&ports.live).inbox = Some(inbox);
+        assert!(!StreamPorts::runs_browser_tools_itself(&ports, "openai"));
+        assert!(StreamPorts::runs_browser_tools_itself(&ports, "claude-code"));
+        let offered = topics_server_chat_api::ports::IntakePort::passthrough_tools(&ports, true);
+        let names: Vec<&str> = offered.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"browser_open") && names.contains(&"browser_upload"), "{names:?}");
+        let topic = json!({ "id": "b", "browserState": { "contextId": "pane-7" } });
+        assert_eq!(StreamPorts::browser_context_id(&ports, &topic), "pane-7");
+        // Refused on its input: no browser is started.
+        StreamPorts::dispatch_browser_tool(&ports, "t1", "browser_act", &json!({}), &topic);
+        let message = tokio::time::timeout(std::time::Duration::from_secs(10), turn.recv()).await.expect("in time");
+        let Some(TurnMessage::BrowserToolDone { id, name, outcome, .. }) = message else { panic!("{message:?}") };
+        assert_eq!((id.as_str(), name.as_str()), ("t1", "browser_act"));
+        let said = match outcome {
+            Ok(result) => result["error"].to_string(),
+            Err(message) => message,
+        };
+        assert!(!said.is_empty() && !said.contains("not wired"), "{said}");
     }
 }

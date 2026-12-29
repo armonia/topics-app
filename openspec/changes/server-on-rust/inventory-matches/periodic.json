@@ -214,5 +214,9 @@
  "periodic work: server/usage/quota-sampler.ts:118": {
   "rust": "native/server-app/src/wire/metering/money/services.rs#locked(&services.sampler).round(",
   "proof": "native/server-metering/parity_money.test.ts#the sampler writes the same lines"
+ },
+ "periodic work: server/services/orphan-thaw.ts:178": {
+  "rust": "native/server-app/src/wire/system_around/jobs/orphans.rs#let mut beat = tokio::time::interval(EVERY);",
+  "proof": "native/server-system-around/src/processes/orphan_thaw.rs#fn a_restart_wakes_the_stopped_tree_of_topics_and_not_a_stranger"
  }
 }
