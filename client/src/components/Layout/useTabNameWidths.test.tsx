@@ -18,6 +18,8 @@ let tabs: Map<string, { px: number; text: string }>;
 let held: boolean;
 /** The tab with an address beside its name: the label is only as wide as its words. */
 let addressed: string | null = null;
+/** What a tab draws around its label, at each read. */
+let chromeAt: () => number;
 let harness: Harness | null = null;
 /** What the last render of the hook gave back. */
 const bar = () => harness!.last().hosts[0]!.props.value as ReturnType<typeof useTabNameWidths>;
@@ -30,7 +32,7 @@ const strip = {
     const label = { clientWidth: beside ? 30 : 100, px, textContent: text, closest: () => (beside ? { clientWidth: 100 } : null) };
     return {
       dataset: { paneId, tabDensity: 'full' },
-      offsetWidth: 100 + CHROME,
+      offsetWidth: 100 + chromeAt(),
       querySelector: (selector: string) => (selector.includes('pane-tab-label') ? label : null),
     };
   }),
@@ -53,6 +55,7 @@ const changeTitle = (id: string, px: number, text = `${id} ${px}`) => {
 beforeEach(() => {
   held = true;
   addressed = null;
+  chromeAt = () => CHROME;
   tabs = new Map([['a', 130], ['b', 260], ['c', 250], ['d', 100]].map(([id, px]) => [id as string, { px: px as number, text: id as string }]));
   (globalThis as { document: unknown }).document = {
     createRange: () => {
@@ -184,4 +187,24 @@ test('a chat takes the room of every name it gets, a page and a terminal keep th
   // Its session has not loaded: the title is a stand-in.
   expect(holds('terminal', 'Terminal', 's1')).toBe(false);
   expect(holds('terminal', 'zsh', 's2')).toBe(false);
+});
+
+test('two readings that alternate settle on the wider one instead of drawing forever', () => {
+  let reads = 0;
+  tabs = new Map([['a', { px: 130, text: 'a' }]]);
+  chromeAt = () => (reads++ % 2 === 0 ? 60 : 40);
+  // The bench throws after fifty draws in a row.
+  harness = mount(<Bar />);
+  const settled = widthOf('a');
+  expect(settled).toBe(191);
+  const drawn = harness.passes().length;
+  for (let i = 0; i < 6; i += 1) harness.rerender();
+  expect(widthOf('a')).toBe(settled);
+  expect(harness.passes().length - drawn).toBeLessThanOrEqual(7);
+  // New words are measured afresh.
+  chromeAt = () => 40;
+  held = false;
+  changeTitle('a', 100);
+  bar().remeasure();
+  expect(widthOf('a')).toBe(141);
 });
