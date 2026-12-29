@@ -13,7 +13,12 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 /// one. Off the async threads it only runs it.
 #[track_caller]
 pub fn off_the_loop<T>(work: impl FnOnce() -> T) -> T {
-    let _open = OpenPath::note(Location::caller());
+    off_the_loop_of(Location::caller(), work)
+}
+
+/// The same for work asked for at `at`, the line [`open_paths`] shows.
+pub(crate) fn off_the_loop_of<T>(at: Place, work: impl FnOnce() -> T) -> T {
+    let _open = OpenPath::note(at);
     // The one-thread runtime of a test has nobody to hand them to, and refuses.
     match Handle::try_current() {
         Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
