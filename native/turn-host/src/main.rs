@@ -89,6 +89,12 @@ fn unreadable_spec(e: &serde_json::Error) -> [Value; 2] {
     [serde_json::json!({"e":"error","msg":format!("turn host failed: unreadable spec: {e}")}), serde_json::json!({"e":"end"})]
 }
 
+/// The journal of a Stop that came with no turn under its id: its spec was lost
+/// on the way. Taken for a spec, it opened a turn with no model on the API.
+fn stopped_before_the_spec(cause: &str) -> [Value; 2] {
+    [serde_json::json!({"e":"aborted","m":{"result":"","turnEnd":{"end":"cancelled","cause":cause}}}), serde_json::json!({"e":"end"})]
+}
+
 /// A lock whose holder crashed is still good: what these guard is replaced whole, never half written.
 pub fn lock<T: ?Sized>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -137,6 +143,12 @@ async fn run_single() -> ! {
             continue;
         }
         match json_text::parse(&line) {
+            Ok(msg) if msg["t"].is_string() => {
+                if let Some(Control::Abort(cause)) = control_of(&msg) {
+                    stopped_before_the_spec(&cause).iter().for_each(|ev| print(&ev.to_string()));
+                    std::process::exit(0);
+                }
+            }
             Ok(spec) => break spec,
             Err(e) => {
                 unreadable_spec(&e).iter().for_each(|ev| print(&ev.to_string()));
@@ -233,6 +245,14 @@ async fn main() {
             continue;
         }
         if lock(&killed).contains(id) {
+            continue;
+        }
+        // A control line is never a spec.
+        if msg["t"].is_string() {
+            if let Some(Control::Abort(cause)) = control_of(&msg) {
+                stopped_before_the_spec(&cause).iter().for_each(|ev| write_line(id, &ev.to_string()));
+                write_line(id, &format!("{FRAME}exit 0"));
+            }
             continue;
         }
         let (tx, rx) = mpsc::unbounded_channel();

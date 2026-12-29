@@ -100,6 +100,21 @@ describe("turn host pool protocol", () => {
     expect(await h.child.exited).toBe(0);
   }, 40_000);
 
+  test("a control line with no turn under its id is never a spec: a Stop ends it as cancelled, a steer is dropped", async () => {
+    // 28/12: the spec was lost on the way, and the Stop opened a turn with no model on the API.
+    const h = startHost();
+    h.send(`s\t${JSON.stringify({ t: "steer", item: { id: "1", text: "x" } })}`);
+    h.send(`x\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    await h.until(() => h.of("x").includes("\x01exit 0"));
+    expect(events(h.of("x"))).toEqual([
+      { e: "aborted", m: { result: "", turnEnd: { end: "cancelled", cause: "user" } } },
+      { e: "end" },
+    ]);
+    expect(h.of("s")).toEqual([]);
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
+
   test("a kill frame for an id the host does not serve is ignored", async () => {
     const h = startHost();
     h.send("ghost\t\x01kill");
