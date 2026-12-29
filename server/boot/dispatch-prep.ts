@@ -768,7 +768,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     // La potatura scrive sulle card da un timer: senza questo filo la board
     // resterebbe ferma sulla versione di prima fino a un ricaricamento.
     broadcast: (msg) => ctx.broadcastToAll(msg as Parameters<typeof ctx.broadcastToAll>[0]),
-    isInFlight: (taskId) => late.taskDispatcher.isInFlight(taskId),
+    isInFlight: (taskId) => late.taskDispatcher.isInFlight(taskId), isChatBusy: (k) => activeStreams.has(k) || turnLedger.isOpen(k, { ignore: ["boot"] }),
     worktreeOfTask: (taskId) => worktreeOfTask(taskId),
     deliveryIsOnMain: (repoPath, commit) => deliveryIsOnMain(repoPath, commit),
     previewList: () => late.previewManager?.list() ?? [],
