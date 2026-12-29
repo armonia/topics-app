@@ -377,13 +377,15 @@ fn start_resume(app: &Arc<App>) {
     start_external_limit_resume(dirs::app_data_dir(), projects, Arc::new(Resume { tracker }));
 }
 
+fn sweep_host(app: &Arc<App>) -> Sweep {
+    let limits = PauseLimits { money: app.services.get::<MoneyServices>(), home: app.ctx.home.clone() };
+    let runtime = tokio::runtime::Handle::current();
+    Sweep { owner: Owner { app: Arc::downgrade(app), ctx: app.ctx.clone(), limits: Arc::new(limits), runtime } }
+}
+
 pub fn start(app: &Arc<App>) {
     if !quiet_skip("project quota sweep (owner alerts)") {
-        let limits = PauseLimits { money: app.services.get::<MoneyServices>(), home: app.ctx.home.clone() };
-        let runtime = tokio::runtime::Handle::current();
-        let owner = Owner { app: Arc::downgrade(app), ctx: app.ctx.clone(), limits: Arc::new(limits), runtime };
-        let sweep = Sweep { owner };
-        let sweep = Arc::new(QuotaSweep::new(Arc::new(sweep)));
+        let sweep = Arc::new(QuotaSweep::new(Arc::new(sweep_host(app))));
         app.services.put(sweep.clone());
         start_sweep(app.services.get::<MoneyServices>(), app.ctx.clone(), sweep);
     }
@@ -411,3 +413,7 @@ pub fn start(app: &Arc<App>) {
         }
     });
 }
+
+#[cfg(test)]
+#[path = "sweep_tests.rs"]
+mod tests;
