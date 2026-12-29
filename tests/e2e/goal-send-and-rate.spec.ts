@@ -2,6 +2,7 @@ import { test, expect } from "./fixtures/test-fixtures";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -69,19 +70,16 @@ test.describe("goal sent and readable, tok/s in line", () => {
     await page.keyboard.press("Escape");
     await input.press("Enter");
 
-    await expect(page.getByTestId("goal-bar")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(WORK_LINE)).toHaveCount(1, { timeout: 10_000 });
     await expect.poll(chatPosts, { timeout: 10_000 }).toEqual([LONG_GOAL]);
 
-    // Closed, the long goal is cut; a click opens it WHOLE, on more lines, in
-    // the panel above the line (the line itself stays put: CHAT-FOLD-01).
-    const text = page.getByTestId("goal-bar-text");
-    const closedHeight = (await text.boundingBox())!.height;
-    expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    await page.getByTestId("goal-bar-toggle").click();
-    const whole = page.getByTestId("goal-bar-full-text");
+    // In the panel the long goal is WHOLE, on as many lines as it takes: never cut to one.
+    const whole = (await openChatWork(page)).getByTestId("goal-bar-text");
     await expect(whole).toHaveText(LONG_GOAL);
-    await expect.poll(async () => (await whole.boundingBox())!.height).toBeGreaterThan(closedHeight * 1.5);
-    expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const line = await whole.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect((await whole.boundingBox())!.height).toBeGreaterThan(line * 1.5);
+    expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    await page.keyboard.press("Escape");
 
     // tok/s: in the meta row of the answer, never inside the composer.
     const rate = page.locator('[data-testid="message-meta-row"] [data-testid="stream-token-rate"]');

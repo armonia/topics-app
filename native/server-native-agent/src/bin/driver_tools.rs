@@ -230,6 +230,7 @@ async fn answer(request: Value) -> Value {
                 signal: Some(signal),
                 session_key: request["sessionKey"].as_str().map(str::to_string),
                 on_output: Some(Arc::new(move |t: &str| lock(&sink).push(json!(t)))),
+                image_views: None,
             };
             let result = tools::execute_tool_with(&deps, &text(&request["name"]), &object(&request["input"]), &ctx).await;
             let tails = lock(&tails).clone();
@@ -367,7 +368,7 @@ async fn answer(request: Value) -> Value {
             }
             for command in lock(&registered).iter() {
                 (command.on_freeze)();
-                (command.on_thaw)(1500);
+                (command.on_thaw)(1500, topics_server_shared::server::freeze_cause::FreezeCause::Cpu);
             }
             fx.close();
             let hold = lock(&memo.hold).clone().map(|h| json!({ "untilMs": h.until_ms, "window": h.window }));

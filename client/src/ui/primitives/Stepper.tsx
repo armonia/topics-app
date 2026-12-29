@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING } from '../shell/pressable';
 
 export type StepState = 'done' | 'current' | 'todo';
 
@@ -75,7 +74,7 @@ export function Stepper({ steps, onOpen, orientation = 'vertical', copy, ariaLab
             {s.detail && <span className={clsx('block text-mini leading-4 text-app-text-tertiary', horizontal && 'hyphens-auto [overflow-wrap:break-word]')}>{s.detail}</span>}
           </span>
         );
-        const pressableClass = onOpen && clsx('rounded-lg text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING);
+        const pressableClass = onOpen && clsx('rounded-lg text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]');
 
         if (horizontal) {
           return (

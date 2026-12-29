@@ -26,12 +26,3 @@ export function openCardsByTopic(tasks: readonly BoardTask[]): Map<string, Board
   for (const list of byTopic.values()) list.sort((x, y) => rank(x) - rank(y));
   return byTopic;
 }
-
-/** What the nest's header signals: work beats a review waiting, which beats a queue. */
-export function cardsNestSignal(cards: readonly BoardTask[]): 'working' | 'review' | 'todo' | null {
-  const phases = new Set(cards.map(taskCardPhase));
-  if (phases.has('working')) return 'working';
-  if (phases.has('review')) return 'review';
-  if (phases.has('todo')) return 'todo';
-  return null;
-}

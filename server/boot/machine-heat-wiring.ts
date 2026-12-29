@@ -10,13 +10,16 @@
  * paused too) are listed by folder in `<state>/machine-heat.json`:
  * `{ "pauseFirst": ["/path/to/project"] }`.
  */
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
-import { agentProcesses, createPersonalShells, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
+import { groupOf } from "../lib/process-group";
+import { agentProcesses, createPersonalShells, heaviestApp, type HeatProcess, type HeatRow, type PersonalShells } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
+import { parseOffloadGuardConfig } from "../lib/offload-guard";
 import { createHeatPriority } from "../lib/heat-priority";
 import { setBackground, setBackgroundTree } from "../lib/low-priority";
 import { machineCores } from "../lib/machine-cores";
@@ -27,8 +30,9 @@ import { listSessionCliPids } from "../providers/session-pids";
 import { getAgentPtyCliPids, listTerminalOwners } from "../routes/terminal";
 import type { FreezableRun } from "../services/budget-governor";
 import { createMachineHeat, setSharedMachineHeat, type DurationStore, type MachineHeat, type PausableJob } from "../services/machine-heat";
-import { machineNoun } from "../services/turn-ceiling";
+import { machineNoun, sharedTurnCeiling } from "../services/turn-ceiling";
 import { resolveHeatControlEnabled } from "../services/app-settings";
+import { topicsHome } from "../services/daemon-state";
 import type { SwapFreezeLedger } from "../services/swap-freeze-ledger";
 import { readStartTimes } from "../lib/process-snapshot";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -52,6 +56,20 @@ export function heatHistoryFile(path: string): DurationStore {
   };
 }
 
+/** The command this user routes work elsewhere with; empty when none is set. */
+export function offloadCommand(): string {
+  try {
+    return parseOffloadGuardConfig(JSON.parse(readFileSync(join(topicsHome(), "offload-guard.json"), "utf8"))).offloadCommand;
+  } catch {
+    return "";
+  }
+}
+
+/** The fleet's table as the brakes weigh it: each process with its CPU since the previous reading. */
+export function heatRows(table: NonNullable<ReturnType<typeof lastFleetTable>>): HeatRow[] {
+  return table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, pgid: groupOf(r.pid), command: r.command, cpuPct: table.instantCpu?.(r) ?? 0 }));
+}
+
 /** Session key → every pid Topics knows it owns. */
 function sessionPids(): Map<string, number[]> {
   const out = new Map<string, number[]>();
@@ -67,6 +85,20 @@ function sessionPids(): Map<string, number[]> {
   return out;
 }
 
+/** The shells of the person, remembered for as long as the server runs. */
+export function machinePersonalShells(): PersonalShells {
+  return createPersonalShells(() => {
+    const clis = getAgentPtyCliPids();
+    return {
+      terminals: listTerminalOwners(),
+      agents: clis.map((p) => p.sessionId),
+      agentPids: clis.map((p) => p.pid),
+      rows: lastFleetTable()?.rows ?? [],
+      detached: detachedSessionPids(),
+    };
+  });
+}
+
 export function wireMachineHeat(deps: {
   broadcast: (frame: OutboundMessage) => void;
   memoryPressure: () => boolean;
@@ -76,6 +108,8 @@ export function wireMachineHeat(deps: {
   commands: () => Promise<FreezableRun[]>;
   pause: (run: FreezableRun) => Promise<void>;
   resume: (run: FreezableRun) => Promise<void>;
+  /** The person's own shells, shared with the round for stopped orphans. */
+  personalShells: PersonalShells;
   /** The freezer's screen for a tree that is not one of its commands. */
   stoppable: (pid: number) => Promise<boolean>;
   /** Where a slowed process is written down, so a restart gives it back its speed. */
@@ -90,18 +124,14 @@ export function wireMachineHeat(deps: {
     return Array.isArray(raw?.pauseFirst) ? raw.pauseFirst.filter((p): p is string => typeof p === "string") : [];
   };
 
-  const personalShells = createPersonalShells(() => ({
-    terminals: listTerminalOwners(),
-    agents: getAgentPtyCliPids().map((p) => p.sessionId),
-  }));
+  const { personalShells } = deps;
   let rows: HeatRow[] = [];
   let processes: HeatProcess[] = [];
   function readProcesses(): HeatProcess[] {
     const table = lastFleetTable();
     if (!table) return [];
-    const cpuOf = table.instantCpu;
-    rows = table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, command: r.command, cpuPct: cpuOf?.(r) ?? 0 }));
-    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), roots: [...roots(), ...hobbyRoots()] });
+    rows = heatRows(table);
+    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), personalJobs: personalShells.jobs(), roots: [...roots(), ...hobbyRoots()] });
     return processes;
   }
 
@@ -113,6 +143,7 @@ export function wireMachineHeat(deps: {
       commands: await deps.commands(),
       detached: detachedSessionPids(),
       hobbies: hobbyRoots(),
+      launcher: offloadCommand(),
       stoppable: deps.stoppable,
     });
     return targets.map(({ run, ...job }) => ({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) }));
@@ -142,6 +173,8 @@ export function wireMachineHeat(deps: {
       personalShells();
       return resolveHeatControlEnabled();
     },
+    heaviestApp: () => heaviestApp(rows),
+    turnsWaiting: () => sharedTurnCeiling()?.queued().length ?? 0,
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),
     machine: machineNoun(),

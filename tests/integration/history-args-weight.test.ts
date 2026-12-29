@@ -34,6 +34,7 @@ import { join } from "node:path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 import type { AppContext, StoredMessage } from "../../server/types";
 import type { ToolCall, ContentBlock } from "../../shared/types";
+import { COMMAND_PREVIEW_CHARS } from "../../shared/command-preview";
 import { WIRE_STRING_PREVIEW_CHARS } from "../../shared/lean-tool-call";
 
 const ROOT = testTmpDir("history-args-weight");
@@ -143,13 +144,15 @@ function wireToolCalls(messages: StoredMessage[]): ToolCall[] {
 /**
  * The ceiling. A TYPED call keeps ONE preview of WIRE_STRING_PREVIEW_CHARS
  * (detail.command / detail.newString), its short fields and the two counters:
- * its `args` are gone. The untyped one keeps the preview of `args.command`
+ * its `args` are gone; the command of a shell keeps COMMAND_PREVIEW_CHARS of
+ * it, for the row to read into words. The untyped one keeps the preview of `args.command`
  * instead. Twenty typed calls plus that one plus the two messages around them:
  * 16.139 B measured on 2026-09-07 (it was ~30 KB while every typed call also
- * shipped its `args`). 24 KB leaves room for a field or two nobody has added
- * yet and none at all for a single 30 KB script.
+ * shipped its `args`), 32.016 B on 2026-12-27 with ten commands at 2,048. 40 KB
+ * leaves the same 8 KB for a field or two nobody has added yet and none at all
+ * for a single 30 KB script.
  */
-const CEILING_BYTES = 24 * 1024;
+const CEILING_BYTES = 40 * 1024;
 
 describe("weight of the tool ARGUMENTS on /api/history", () => {
   test("WEIGHT: 20 tool calls with 30 KB of args each stay under the ceiling", async () => {
@@ -174,7 +177,7 @@ describe("weight of the tool ARGUMENTS on /api/history", () => {
       expect(tc.args).toEqual({});
       if (i % 2 === 0) {
         expect(detail.command.startsWith(`echo head-${tc.id}`)).toBe(true);
-        expect(detail.command.length).toBe(WIRE_STRING_PREVIEW_CHARS);
+        expect(detail.command.length).toBe(COMMAND_PREVIEW_CHARS);
         expect(detail.command.includes("TAIL-")).toBe(false);
         expect(detail.cwd).toBe("/repo");
         expect(detail.output).toBe("");
@@ -189,7 +192,7 @@ describe("weight of the tool ARGUMENTS on /api/history", () => {
       const full = script(tc.id);
       expect(tc.argsBytes).toBe(full.length - WIRE_STRING_PREVIEW_CHARS);
       const textBlank = i % 2 === 0 ? "ok".length : 0;
-      expect(tc.detailBytes).toBe(full.length - WIRE_STRING_PREVIEW_CHARS + textBlank);
+      expect(tc.detailBytes).toBe(full.length - (i % 2 === 0 ? COMMAND_PREVIEW_CHARS : WIRE_STRING_PREVIEW_CHARS) + textBlank);
     }
 
     // The untyped call: `args` are the only source its row has, so the head of

@@ -223,10 +223,12 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     ));
     topicId = (await createTopic(request, "E2E-Motion-Board", { projectPath })).id;
     const res = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, {
-      data: { text: taskText, status: "review", description: "A description to fold and unfold." },
+      data: { text: taskText, status: "review", description: "A card with a cover." },
     });
     expect(res.ok(), `task refused: ${res.status()}`).toBe(true);
     taskId = ((await res.json()) as { id: string }).id;
+    const step = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "a step to fold and unfold", parentTaskId: taskId } });
+    expect(step.ok(), `step refused: ${step.status()}`).toBe(true);
     const cover = await request.patch(`${E2E_BASE}/api/boards/${boardId}/tasks/${taskId}`, {
       data: { previewImage: `${mediaDir}/cover.png` },
     });
@@ -354,13 +356,13 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await expect(drawer).toBeVisible({ timeout: 10_000 });
     const toggle = drawer.getByTestId("task-details-toggle");
     if (await toggle.isVisible().catch(() => false)) await toggle.click();
-    const header = drawer.getByTestId("task-section-desc");
+    const header = drawer.getByTestId("task-section-subtasks");
     await expect(header).toBeVisible({ timeout: 10_000 });
     // The section remembers its last state: start from closed.
     if ((await header.getAttribute("data-open")) === "1") await header.click();
     await expect(header).toHaveAttribute("data-open", "0");
     // The body is the block right after the header once it is open.
-    const body = '[data-testid="task-section-desc"] + div';
+    const body = '[data-testid="task-section-subtasks"] + div';
     await watch(page, body);
     await header.click();
     await expect(page.locator(body)).toBeVisible();

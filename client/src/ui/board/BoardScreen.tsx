@@ -10,7 +10,7 @@ import { TextField } from '../primitives/Field';
 import { MenuButton } from '../primitives/Menu';
 import { PaneHeader } from '../shell/PaneHeader';
 import { Monogram } from '../shell/SidebarRows';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import type { BoardCardModel, BoardColumnId, BoardColumnModel, BoardOrgChipModel } from './model';
 
 const COLUMN_GLYPH: Record<BoardColumnId, { icon: typeof Circle; className: string }> = {
@@ -47,7 +47,6 @@ export function BoardCard({ card, copy, columnLabels, canMove, moveDeniedTitle, 
       className={clsx(
         'group rounded-lg border border-app-border bg-surface px-3 py-2.5 text-left transition-[background-color,border-color,opacity]',
         onOpen && 'cursor-pointer hover:border-app-border-light hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
-        FOCUS_RING,
         dragging && 'opacity-40',
       )}
     >
@@ -256,7 +255,6 @@ function FilterChip({ pressed, tone = 'neutral', onClick, children }: { pressed:
         'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-compact font-medium transition-shadow',
         CHIP_TONE[tone],
         pressed ? 'ring-2 ring-primary/70' : 'hover:ring-1 hover:ring-black/15 dark:hover:ring-white/20',
-        FOCUS_RING,
       )}
     >
       {children}

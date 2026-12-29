@@ -9,7 +9,6 @@ import { MenuButton } from '../primitives/Menu';
 import { Timeline } from '../primitives/Timeline';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
 import { Avatar } from '../shell/SidebarRows';
-import { FOCUS_RING } from '../shell/pressable';
 import { SegmentedControl } from '../../components/Shared/Segmented';
 import { ClassificationField } from '../inbox/ClassificationField';
 import type { ClassificationFieldModel } from '../inbox/model';
@@ -105,7 +104,7 @@ function Fold({ id, title, hint, summary, open, onToggle, children }: {
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className={clsx('flex min-h-10 w-full min-w-0 items-center gap-2 rounded-md py-2 text-left', FOCUS_RING)}
+          className={clsx('flex min-h-10 w-full min-w-0 items-center gap-2 rounded-md py-2 text-left')}
         >
           <ChevronRight size={14} className={clsx('shrink-0 text-app-text-tertiary transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
           <span className="font-semibold text-app-text">{title}</span>
@@ -225,7 +224,6 @@ export function CardDetail({
                   className={clsx(
                     'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-mini font-medium transition-colors',
                     flow.open ? 'border-primary/60 bg-primary/10 text-primary dark:text-primary-dark' : 'border-app-border text-app-text hover:bg-app-hover',
-                    FOCUS_RING,
                   )}
                 >
                   <Workflow size={12} aria-hidden="true" />

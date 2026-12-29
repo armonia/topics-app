@@ -4,7 +4,6 @@ import type { UiCopy } from '../copy/types';
 import { Button } from '../primitives/Button';
 import { Dialog } from '../primitives/Dialog';
 import { Select, TextArea, TextField } from '../primitives/Field';
-import { FOCUS_RING } from '../shell/pressable';
 import type { BlockId } from './model';
 
 /**
@@ -65,7 +64,6 @@ export function CreateViewDialog({ copy, name, onName, description, onDescriptio
                   onClick={() => onToggleBlock(b.id)}
                   className={clsx(
                     'inline-flex h-7 items-center rounded-lg border px-2.5 text-compact transition-colors',
-                    FOCUS_RING,
                     on ? 'border-primary bg-primary/10 text-app-text' : 'border-app-border text-app-text-secondary hover:bg-app-hover',
                   )}
                 >

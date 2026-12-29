@@ -17,6 +17,8 @@ use crate::machine::governor::FreezableRun;
 pub struct HeatRow {
     pub pid: i64,
     pub ppid: i64,
+    /// Process group, 0 when the table's reader could not tell.
+    pub pgid: i64,
     pub command: String,
     pub cpu_pct: f64,
 }
@@ -31,6 +33,8 @@ pub struct HeatOwners {
     pub roots: Vec<String>,
     /// The sessions that are a person's own shell: nothing below them is an agent's.
     pub personal: HashSet<String>,
+    /// What the person left running in a shell that now runs an agent: still theirs, with all below it.
+    pub personal_jobs: HashSet<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +112,77 @@ pub fn tool_name(command: &str) -> String {
     name.to_string()
 }
 
+/// Percent of one core. Below it a process is waiting: it is not timed or named, and no brake stops its job.
+pub(super) const ON_CPU_PCT: f64 = 20.0;
+
+/// Whether stopping work of this weight would give this computer anything back.
+pub(super) fn loads_this_computer(local_cpu_pct: f64) -> bool {
+    local_cpu_pct >= ON_CPU_PCT
+}
+
+/// The pids of the launches to another machine and of everything they start.
+fn launched_elsewhere(rows: &[HeatRow], launcher: &str) -> HashSet<i64> {
+    let mut elsewhere = HashSet::new();
+    for row in rows {
+        if !elsewhere.contains(&row.pid) && is_remote_launch(&row.command, launcher) {
+            elsewhere.extend(tree_of(rows, row.pid));
+        }
+    }
+    elsewhere
+}
+
+/// What a tree loads THIS computer, in percent of one core.
+fn local_cpu_pct(rows: &[HeatRow], tree: &HashSet<i64>, elsewhere: &HashSet<i64>) -> f64 {
+    rows.iter().filter(|r| tree.contains(&r.pid) && !elsewhere.contains(&r.pid)).map(|r| r.cpu_pct).sum()
+}
+
+/// The one rule of who a brake may stop, asked by the budget governor as the
+/// heat ladder asks it of its jobs: a command that loads this computer. One in
+/// `stopped` stays listed, or nobody would continue it: stopped, it weighs nothing.
+pub fn weighing_commands(commands: Vec<FreezableRun>, rows: &[HeatRow], launcher: &str, stopped: &[String]) -> Vec<FreezableRun> {
+    let elsewhere = launched_elsewhere(rows, launcher);
+    let weighs = |run: &FreezableRun| loads_this_computer(local_cpu_pct(rows, &tree_of(rows, i64::from(run.pid)), &elsewhere));
+    commands.into_iter().filter(|run| stopped.contains(&run.id) || weighs(run)).collect()
+}
+
+/// The command that routes work to another machine; `offload-guard.json` may name one more.
+const LAUNCHER: &str = "offload";
+const SHELLS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+
+fn without_script_end(name: &str) -> &str {
+    [".sh", ".py", ".ts", ".cjs", ".mjs", ".js"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name)
+}
+
+fn is_python(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// A short option cluster with `c` in it: `-c`, `-lc`.
+fn takes_text(flag: &str) -> bool {
+    flag.strip_prefix('-').is_some_and(|letters| letters.chars().take_while(char::is_ascii_lowercase).any(|c| c == 'c'))
+}
+
+/// Whether a process is a launch to another machine, so it and what it starts do
+/// their work elsewhere. A shell given its text (`-c`) is not: that text may run
+/// anything beside the launch, which is then a process of its own.
+pub fn is_remote_launch(command: &str, launcher: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let mut name = base(words.first().unwrap_or(&""));
+    let shell = SHELLS.contains(&name);
+    if shell || RUNTIMES.contains(&name) || is_python(name) {
+        let Some(at) = (1..words.len()).find(|i| !words[*i].starts_with('-') && words[*i] != "run" && words[*i] != "x") else {
+            return false;
+        };
+        if shell && words[1..at].iter().any(|w| takes_text(w)) {
+            return false;
+        }
+        name = base(words[at]);
+    }
+    let name = without_script_end(name);
+    name == LAUNCHER || (!launcher.is_empty() && name == without_script_end(base(launcher)))
+}
+
 pub fn classify_command(command: &str) -> HeatKind {
     if TEST.as_ref().is_some_and(|test| test.is_match(command)) {
         return HeatKind::Test;
@@ -130,6 +205,30 @@ pub fn cause_kind_of(p: &HeatProcess) -> Option<CauseKind> {
     }
 }
 
+/// Below this share of a core an app is not what heats the computer.
+const APP_MIN_CPU_PCT: f64 = 50.0;
+
+static APP_BUNDLE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"/([^/]+)\.app/").ok());
+
+/// The app that weighs most, by the name a person knows it by, with every process
+/// of it counted together: a browser is thirty processes and none of them stands
+/// out alone. `None` when none does.
+pub fn heaviest_app(rows: &[HeatRow]) -> Option<String> {
+    let mut by_app: Vec<(&str, f64)> = Vec::new();
+    for row in rows {
+        let Some(app) = APP_BUNDLE.as_ref().and_then(|re| re.captures(&row.command)).and_then(|c| c.get(1)) else { continue };
+        match by_app.iter_mut().find(|(name, _)| *name == app.as_str()) {
+            Some((_, cpu)) => *cpu += row.cpu_pct,
+            None => by_app.push((app.as_str(), row.cpu_pct)),
+        }
+    }
+    // The first of the heaviest.
+    let (name, cpu) = by_app.into_iter().reduce(|best, app| if app.1 > best.1 { app } else { best })?;
+    // «Google Chrome» is Chrome to everybody.
+    let known = ["Google ", "Microsoft ", "Adobe "].iter().find_map(|maker| name.strip_prefix(maker)).unwrap_or(name);
+    (cpu >= APP_MIN_CPU_PCT).then(|| known.to_string())
+}
+
 /// The agent-owned processes of a table. A process below a test run is a test
 /// run too: the compiler `cargo test` spawned is inside its deadline.
 pub fn agent_processes(rows: &[HeatRow], owners: &HeatOwners) -> Vec<HeatProcess> {
@@ -141,10 +240,14 @@ pub fn agent_processes(rows: &[HeatRow], owners: &HeatOwners) -> Vec<HeatProcess
     let mut out = Vec::new();
     for row in rows.iter().filter(|r| r.pid != owners.server_pid) {
         let (mut session, mut root) = (None::<&str>, None::<&String>);
-        let (mut under_server, mut under_test) = (false, false);
+        let (mut under_server, mut under_test, mut theirs) = (false, false, false);
         let mut at = Some(row);
         for _ in 0..32 {
             let Some(here) = at else { break };
+            if owners.personal_jobs.contains(&here.pid) {
+                theirs = true;
+                break;
+            }
             session = session.or_else(|| session_of.get(&here.pid).copied());
             root = root.or_else(|| folders.iter().find(|(_, inside)| here.command.contains(inside.as_str())).map(|(r, _)| *r));
             if here.pid == owners.server_pid {
@@ -152,13 +255,15 @@ pub fn agent_processes(rows: &[HeatRow], owners: &HeatOwners) -> Vec<HeatProcess
                 break;
             }
             under_test = under_test || is_test.get(&here.pid).copied().unwrap_or(false);
-            at = if here.ppid > 1 { by_pid.get(&here.ppid).copied() } else { None };
+            // Reparented to init, it is still its group leader's work.
+            let parent = if here.ppid > 1 { Some(here.ppid) } else { Some(here.pgid).filter(|group| *group > 1 && *group != here.pid) };
+            at = parent.and_then(|pid| by_pid.get(&pid).copied());
         }
         let not_an_agents = match session {
             Some(key) => owners.personal.contains(key),
             None => !under_server,
         };
-        if not_an_agents {
+        if theirs || not_an_agents {
             continue;
         }
         out.push(HeatProcess {
@@ -178,17 +283,71 @@ pub fn agent_processes(rows: &[HeatRow], owners: &HeatOwners) -> Vec<HeatProcess
 /// agent CLI. Remembered after they close, because what was left in one with
 /// `nohup` stays on its account and is still the person's.
 #[derive(Default)]
-pub struct PersonalShells(HashSet<String>);
+pub struct PersonalShells {
+    seen: HashSet<String>,
+    /// Pid → command, which tells a recycled pid.
+    jobs: HashMap<i64, String>,
+}
+
+/// What a look at the person's shells reads besides the list of terminals.
+#[derive(Default)]
+pub struct ShellProcesses<'a> {
+    /// The process table: pid, parent, command.
+    pub rows: &'a [HeatRow],
+    /// The head pid of each open terminal.
+    pub terminals: &'a [(String, i64)],
+    /// The pid of each agent CLI running in a terminal.
+    pub agent_pids: &'a [i64],
+    /// Session key and what it left detached.
+    pub detached: &'a [(String, Vec<i64>)],
+}
+
+/// Every pid below the given ones.
+fn below(rows: &[HeatRow], roots: &[i64]) -> HashSet<i64> {
+    let mut seen: HashSet<i64> = roots.iter().copied().collect();
+    let mut out = HashSet::new();
+    loop {
+        let grown: Vec<i64> = rows.iter().filter(|r| seen.contains(&r.ppid) && !seen.contains(&r.pid)).map(|r| r.pid).collect();
+        if grown.is_empty() {
+            return out;
+        }
+        seen.extend(grown.iter().copied());
+        out.extend(grown);
+    }
+}
 
 impl PersonalShells {
     /// `terminals`: id, and whether an agent opened it. `agents`: those running a CLI.
     pub fn see(&mut self, terminals: &[(String, bool)], agents: &[String]) -> &HashSet<String> {
-        self.0.extend(terminals.iter().filter(|(id, of_agent)| !of_agent && !agents.contains(id)).map(|(id, _)| id.clone()));
+        self.seen.extend(terminals.iter().filter(|(id, of_agent)| !of_agent && !agents.contains(id)).map(|(id, _)| id.clone()));
         // Listed before its CLI was known: an agent's after all.
         for id in agents {
-            self.0.remove(id);
+            self.seen.remove(id);
         }
-        &self.0
+        &self.seen
+    }
+
+    /// Remembers, process by process, what runs in the shells seen so far: an
+    /// agent's CLI started there later takes the session, not the jobs the
+    /// person had already started. Answers with those still alive.
+    pub fn jobs(&mut self, now: &ShellProcesses<'_>) -> HashSet<i64> {
+        if !now.rows.is_empty() {
+            let by_pid: HashMap<i64, &str> = now.rows.iter().map(|r| (r.pid, r.command.as_str())).collect();
+            self.jobs.retain(|pid, command| by_pid.get(pid) == Some(&command.as_str()));
+            let shells: Vec<i64> = now.terminals.iter().filter(|(id, _)| self.seen.contains(id)).map(|(_, pid)| *pid).collect();
+            let mut found = below(now.rows, &shells);
+            found.extend(now.detached.iter().filter(|(key, _)| self.seen.contains(key)).flat_map(|(_, pids)| pids.iter().copied()));
+            for pid in found {
+                if let Some(command) = by_pid.get(&pid) {
+                    self.jobs.insert(pid, (*command).to_string());
+                }
+            }
+            // A CLI seen before it was known as one is nobody's job.
+            for pid in now.agent_pids.iter().copied().chain(below(now.rows, now.agent_pids)) {
+                self.jobs.remove(&pid);
+            }
+        }
+        self.jobs.keys().copied().collect()
     }
 }
 
@@ -216,10 +375,15 @@ pub struct TargetsInput<'a> {
     pub detached: Vec<Vec<i64>>,
     /// Folders of the `pauseFirst` projects.
     pub hobbies: &'a [String],
+    /// The command `offload-guard.json` routes work elsewhere with; empty when none.
+    pub launcher: &'a str,
 }
 
+/// A pid, everything below it, and the group it leads: a child left behind by a
+/// subshell is reparented to init, and a stop to the group still reaches it.
 fn tree_of(rows: &[HeatRow], root: i64) -> HashSet<i64> {
     let mut tree = HashSet::from([root]);
+    tree.extend(rows.iter().filter(|r| r.pgid == root).map(|r| r.pid));
     loop {
         let grown: Vec<i64> = rows.iter().filter(|r| tree.contains(&r.ppid) && !tree.contains(&r.pid)).map(|r| r.pid).collect();
         if grown.is_empty() {
@@ -237,7 +401,7 @@ pub(super) fn heaviest<'a>(processes: impl IntoIterator<Item = &'a HeatProcess>)
     })
 }
 
-fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> Option<PausableJob> {
+fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>, elsewhere: &HashSet<i64>) -> Option<PausableJob> {
     let inside: Vec<&HeatProcess> = input.processes.iter().filter(|p| tree.contains(&p.pid)).collect();
     if inside.iter().any(|p| p.kind == HeatKind::Test) {
         return None;
@@ -249,7 +413,7 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> O
         name: top.name.clone(),
         project: inside.iter().find_map(|p| p.root.as_deref()).map(|r| base(r).to_string()),
         session_key: top.session_key.clone(),
-        cpu_pct: inside.iter().map(|p| p.cpu_pct).sum(),
+        cpu_pct: local_cpu_pct(input.rows, tree, elsewhere),
         hobby,
         run,
     })
@@ -257,20 +421,22 @@ fn job_of(input: &TargetsInput<'_>, run: FreezableRun, tree: &HashSet<i64>) -> O
 
 /// What the ladder may stop: the agents' commands, and what a `pauseFirst`
 /// project left detached once `stoppable`, the freezer's own screen, passes it.
-/// Never a tree with a test run inside.
+/// Never a tree with a test run inside. A job weighs what it loads THIS machine:
+/// a launch to another one, and everything below it, weighs nothing.
 pub fn heat_targets(mut input: TargetsInput<'_>, stoppable: &mut dyn FnMut(i64) -> bool) -> Vec<PausableJob> {
     let mut out = Vec::new();
     let mut covered = HashSet::new();
+    let elsewhere = launched_elsewhere(input.rows, input.launcher);
     for run in std::mem::take(&mut input.commands) {
         let tree = tree_of(input.rows, i64::from(run.pid));
-        out.extend(job_of(&input, run, &tree));
+        out.extend(job_of(&input, run, &tree, &elsewhere));
         covered.extend(tree);
     }
     for pid in input.detached.iter().flatten().copied() {
         let Some(short) = i32::try_from(pid).ok().filter(|_| !covered.contains(&pid)) else { continue };
         let tree = tree_of(input.rows, pid);
         let run = FreezableRun { id: format!("detached:{pid}"), pid: short, name: "detached".into(), ..FreezableRun::default() };
-        let Some(mut job) = job_of(&input, run, &tree).filter(|job| job.hobby) else { continue };
+        let Some(mut job) = job_of(&input, run, &tree, &elsewhere).filter(|job| job.hobby) else { continue };
         if !stoppable(pid) {
             continue;
         }

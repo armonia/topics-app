@@ -4,6 +4,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot } from "../../shared/types";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -53,8 +54,8 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+    await clickModel(page);
 
     const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
@@ -119,8 +120,8 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+    await clickModel(page);
 
     const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible();
@@ -148,8 +149,8 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await openTopic(page, new RegExp(topicName));
 
     const picker = page.getByTestId("session-profile-pill");
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+    await clickModel(page);
     const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
 
@@ -197,7 +198,7 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
       .toLowerCase();
     // The effort badge left the composer row (card 2e4d42e3): the default tier
     // is read in the profile panel, on the button marked data-default and pressed.
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     await unfoldProfile(page);
     const def = page.getByTestId("session-profile-panel").getByTestId(`session-profile-effort-${expectedDefault}`);
     await expect(def).toHaveAttribute("data-default", "true", { timeout: 5_000 });

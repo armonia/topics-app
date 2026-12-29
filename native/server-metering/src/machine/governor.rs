@@ -4,7 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use topics_server_shared::server::freeze_cause::FreezeCause;
+
 use super::budget::{freeze_plan, FreezeKind, FreezeState, FreezeTarget};
+use super::heat::weighing_commands;
 use super::ports::{GovernorHost, ProcessTree};
 use super::util::{js_round, lock};
 
@@ -28,7 +31,6 @@ impl Signal {
 }
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
-
 #[derive(Clone, Default)]
 pub struct FreezableRun {
     pub id: String,
@@ -39,7 +41,8 @@ pub struct FreezableRun {
     pub tree_kb: Option<f64>,
     pub queued: bool,
     pub on_freeze: Option<Hook>,
-    pub on_thaw: Option<Hook>,
+    /// Told which brake let it go.
+    pub on_thaw: Option<Arc<dyn Fn(FreezeCause) + Send + Sync>>,
 }
 
 /// In registration order.
@@ -166,7 +169,14 @@ impl BudgetGovernor {
         // Only an agent's command is work time: a stopped check is not.
         let is_command = check.is_none();
         let run = check.or_else(|| state.commands.iter().find(|r| r.id == id).cloned());
-        let Some(run) = run else { return };
+        let Some(run) = run else {
+            // Gone from the registry: its root has exited, its children may still be stopped.
+            if signal == Signal::Continue {
+                state.frozen_since.remove(id);
+                self.host.release(id);
+            }
+            return;
+        };
         if signal == Signal::Stop && self.host.record(id, run.pid).is_err() {
             return;
         }
@@ -198,7 +208,7 @@ impl BudgetGovernor {
         } else {
             self.host.release(id);
             if let Some(hook) = &run.on_thaw {
-                hook();
+                hook(FreezeCause::Cpu);
             }
             if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
                 self.host.work_thawed(task, run.pid);
@@ -232,14 +242,32 @@ impl BudgetGovernor {
         for run in list {
             upsert(&mut fresh, run);
         }
+        // A frozen one stays as it was stopped: its thaw hook knows since when.
         for id in &state.freeze.frozen {
             if let Some(known) = state.commands.iter().find(|r| r.id == *id) {
-                if !fresh.iter().any(|r| r.id == *id) {
-                    fresh.push(known.clone());
-                }
+                upsert(&mut fresh, known.clone());
             }
         }
         state.commands = fresh;
+    }
+
+    /// Checks and commands under one rule of weight; a frozen one stays, or
+    /// nobody would continue it.
+    fn targets(&self, state: &State, over: bool) -> Vec<FreezeTarget> {
+        // Weighed only when something may be stopped.
+        let seen = if over { self.host.load_table() } else { None };
+        let frozen = &state.freeze.frozen;
+        let weighed = |list: Vec<FreezableRun>| match &seen {
+            Some((rows, launcher)) => weighing_commands(list, rows, launcher, frozen),
+            None => list.into_iter().filter(|r| frozen.contains(&r.id)).collect(),
+        };
+        let target = |kind| move |r: FreezableRun| FreezeTarget { id: r.id, kind, started_at: r.started_at };
+        let checks = freezable_runs().into_iter().filter(|r| (!r.queued && !state.immune.contains(&r.id)) || frozen.contains(&r.id));
+        // A frozen one stays in even when immune: the plan must still see it alive to thaw it.
+        let commands = state.commands.iter().filter(|r| !state.immune.contains(&r.id) || frozen.contains(&r.id)).cloned();
+        let mut targets: Vec<FreezeTarget> = weighed(checks.collect()).into_iter().map(target(FreezeKind::Check)).collect();
+        targets.extend(weighed(commands.collect()).into_iter().map(target(FreezeKind::AgentCommand)));
+        targets
     }
 
     pub fn sample_once(&self) {
@@ -248,27 +276,18 @@ impl BudgetGovernor {
         self.release_expired(&mut state);
         self.publish(&state);
         let Some((used, budget, at)) = reading else { return };
-        self.refresh_commands(&mut state, used > budget);
-        let all = freezable_runs();
-        let target = |r: &FreezableRun, kind| FreezeTarget { id: r.id.clone(), kind, started_at: r.started_at };
-        let mut targets: Vec<FreezeTarget> =
-            all.iter().filter(|r| !r.queued && !state.immune.contains(&r.id)).map(|r| target(r, FreezeKind::Check)).collect();
-        targets.extend(
-            state
-                .commands
-                .iter()
-                .filter(|r| !state.immune.contains(&r.id) || state.freeze.frozen.contains(&r.id))
-                .map(|r| target(r, FreezeKind::AgentCommand)),
-        );
-        targets.extend(
-            all.iter()
-                .filter(|r| state.freeze.frozen.contains(&r.id) && (r.queued || state.immune.contains(&r.id)))
-                .map(|r| target(r, FreezeKind::Check)),
-        );
+        let over = used > budget;
+        self.refresh_commands(&mut state, over);
+        let targets = self.targets(&state, over);
+        let held = state.freeze.frozen.clone();
         let plan = freeze_plan(used, budget, &targets, at, &state.freeze);
         state.freeze = plan.state;
         if let Some(id) = plan.freeze {
             self.apply(&mut state, &id, Signal::Stop);
+        }
+        // A run that ended while stopped: what it left stopped is continued from the ledger.
+        for id in held.iter().filter(|id| plan.thaw.as_ref() != Some(id) && !state.freeze.frozen.contains(id)).cloned().collect::<Vec<_>>() {
+            self.apply(&mut state, &id, Signal::Continue);
         }
         if let Some(id) = plan.thaw {
             self.apply(&mut state, &id, Signal::Continue);
@@ -288,6 +307,7 @@ impl BudgetGovernor {
 
 #[cfg(test)]
 mod work_clock_tests {
+    use super::super::heat::HeatRow;
     use super::*;
 
     #[derive(Default)]
@@ -295,6 +315,7 @@ mod work_clock_tests {
         over: std::sync::atomic::AtomicBool,
         at: std::sync::atomic::AtomicU64,
         said: Mutex<Vec<String>>,
+        causes: Arc<Mutex<Vec<FreezeCause>>>,
     }
 
     impl GovernorHost for Machine {
@@ -307,8 +328,15 @@ mod work_clock_tests {
             Ok(())
         }
         fn log(&self, _message: &str) {}
+        fn load_table(&self) -> Option<(Vec<HeatRow>, String)> {
+            // The command, and the two checks one test registers.
+            let busy = |pid| HeatRow { pid, ppid: 1, pgid: pid, command: "busy".into(), cpu_pct: 100.0 };
+            Some((vec![busy(4), busy(5), busy(41)], String::new()))
+        }
         fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
-            Some(Ok(vec![FreezableRun { id: "cmd:41".into(), pid: 41, task_id: Some("c1".into()), ..Default::default() }]))
+            let causes = self.causes.clone();
+            let on_thaw = Some(Arc::new(move |cause| lock(&causes).push(cause)) as Arc<dyn Fn(FreezeCause) + Send + Sync>);
+            Some(Ok(vec![FreezableRun { id: "cmd:41".into(), pid: 41, task_id: Some("c1".into()), on_thaw, ..Default::default() }]))
         }
         fn work_frozen(&self, task_id: &str, pid: i32) {
             lock(&self.said).push(format!("frozen {task_id} {pid}"));
@@ -330,6 +358,7 @@ mod work_clock_tests {
         machine.over.store(false, std::sync::atomic::Ordering::SeqCst);
         governor.thaw_all();
         assert_eq!(*lock(&machine.said), ["frozen c1 41", "thawed c1 41"]);
+        assert_eq!(*lock(&machine.causes), [FreezeCause::Cpu], "this brake is about the processor, not about swap");
     }
 
     #[test]

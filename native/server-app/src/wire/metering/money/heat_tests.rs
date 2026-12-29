@@ -5,8 +5,11 @@ use std::os::unix::process::CommandExt;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use topics_server_dispatcher::ports::HostPorts as _;
+use topics_server_metering::machine::governor::FreezableRun;
 use topics_server_metering::machine::heat::{HeatCause, HeatKind};
+use topics_server_metering::machine::ports::ProcessTree;
 use topics_server_native_agent::ports::{CommandRegistry, NativeCommand};
+use topics_server_shared::server::freeze_cause::FreezeCause;
 use topics_server_shared::server::turn_ceiling_door::TurnDoor;
 
 use super::*;
@@ -91,13 +94,11 @@ async fn a_hot_computer_is_seen_by_every_neighbour() {
     assert_eq!(ceiling.full().as_deref(), Some("the computer is too hot"));
     let waits = tokio::spawn(ceiling.admit("topic:woken"));
     let (_, body) = ask(&app, "GET", "/api/machine/heat", Value::Null, false).await;
-    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione"))); // allow-italian: the menu line
+    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione · 1 in attesa"))); // allow-italian: the menu line
     assert!(load_wait(&app, "topic:woken").unwrap().starts_with("waiting its turn because the computer is too hot"));
     assert!(load_wait(&app, "topic:t").unwrap().starts_with("its command is paused because the computer is too hot"));
     assert_eq!(load_wait(&app, "topic:other"), None);
-    for session in ["topic:woken", "topic:t"] {
-        assert_eq!(ask(&app, "POST", "/api/machine/heat/resume", json!({ "sessionKey": session }), false).await.0, 200);
-    }
+    assert_eq!(ask(&app, "POST", "/api/machine/heat/resume", json!({ "all": true }), false).await, (200, json!({ "ok": true })));
     tokio::time::timeout(Duration::from_secs(5), waits).await.expect("it starts").unwrap();
     assert!(heat.paused_ids().is_empty());
 }
@@ -131,13 +132,15 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     app.services.swap(Arc::new(Freezer::new(&app, Probes { footprint_kb: |_| None, outside_peers: |_| Some(Vec::new()) })));
     let spin = Spin(std::process::Command::new("/bin/sh").args(["-c", "while :; do :; done"]).process_group(0).spawn().unwrap());
     let pid = i64::from(spin.0.id());
+    let causes = Arc::new(Mutex::new(Vec::new()));
+    let told = causes.clone();
     let forget = app.services.get::<NativeAgent>().commands.register(NativeCommand {
         session_key: "topic:t".into(),
         pid: spin.0.id(),
         command: "spin".into(),
         started_at: now_ms(),
         on_freeze: Box::new(|| ()),
-        on_thaw: Box::new(|_| ()),
+        on_thaw: Box::new(move |_, cause| lock(&told).push(cause)),
     });
     // What the ladder holds stopped is not offered to another brake.
     let holding = Arc::new(MachineHeat::new(Arc::new(Hot(AtomicI64::new(1), pid))));
@@ -168,6 +171,7 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     let let_go = (cfg!(target_os = "macos") || state() != Some('T'), !on_the_books());
     forget();
     assert_eq!((stopped, let_go), ((true, true), (true, true)));
+    assert_eq!(*lock(&causes), [FreezeCause::Heat]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,4 +204,86 @@ async fn the_switch_and_the_past_durations_are_read_back() {
     let (status, body) = ask(&app, "PUT", "/api/app-settings", json!({ "heatControlEnabled": false }), false).await;
     assert_eq!(status, 200, "{body}");
     assert!(!host.enabled());
+}
+
+/// A child left in its command's group by a subshell, with real processes: it
+/// weighs on the command, and the ledger holds it, so it goes on even when the
+/// root died while the tree was stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_left_in_the_group_weighs_on_its_command_and_is_on_the_books() {
+    use topics_server_metering::machine::fleet::{FleetTable, PsRow};
+    use topics_server_metering::machine::heat::weighing_commands;
+
+    let (_at, app) = built("heat-group").await;
+    let mut shell = Spin(std::process::Command::new("/bin/sh").args(["-c", "(sh -c 'while :; do :; done' &); sleep 30"]).process_group(0).spawn().unwrap());
+    let group = i64::from(shell.0.id());
+    let table = || {
+        let out = std::process::Command::new("ps").args(["-axo", "pid=,ppid=,pgid=,command="]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let rows = text.lines().filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let mut number = || fields.next()?.parse::<i64>().ok();
+            let (pid, ppid, pgid) = (number()?, number()?, number()?);
+            Some((pid, ppid, pgid, fields.collect::<Vec<_>>().join(" ")))
+        });
+        rows.collect::<Vec<_>>()
+    };
+    // Reparented: its parent is no longer a process of the group.
+    let mut orphan = None;
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(20));
+        let now = table();
+        let of_group = |pid: i64| now.iter().any(|r| r.0 == pid && r.2 == group);
+        orphan = now.iter().find(|r| r.0 != group && r.2 == group && r.3.contains("while") && !of_group(r.1)).map(|r| r.0);
+        if orphan.is_some() {
+            break;
+        }
+    }
+    let orphan = orphan.expect("no child reparented");
+    // The real rows, groups included; only the CPU is stated.
+    let rows: Vec<PsRow> = table().into_iter().map(|(pid, ppid, _, command)| PsRow { pid, ppid, command, rss_kb: 0.0, cpu: 0.0, cpu_seconds: 0.0, footprint_kb: None }).collect();
+    let seen = FleetTable { at: 0.0, rows, instant_cpu: [(orphan, 100.0)].into(), probed: None };
+    let command = FreezableRun { id: format!("cmd:{group}"), pid: group as i32, ..Default::default() };
+    assert_eq!(weighing_commands(vec![command], &heat_rows(&seen), "", &[]).len(), 1);
+
+    let levers = Arc::new(Governed::new(&app));
+    let state = || std::fs::read_to_string(format!("/proc/{orphan}/stat")).unwrap_or_default().rsplit(") ").next().unwrap_or("").chars().next();
+    let tree = format!("heat:cmd:{group}");
+    let books = levers.clone();
+    let (name, pid) = (tree.clone(), group as i32);
+    tokio::task::spawn_blocking(move || books.record_tree(name, pid)).await.unwrap().unwrap();
+    let books = std::fs::read_to_string(dirs::state_dir(&app.root).join(".state/swap-freeze.json")).unwrap_or_default();
+    assert!(books.split(|c: char| !c.is_ascii_digit()).any(|n| n == orphan.to_string()), "not written down: {books}");
+    signal_process_tree(pid, Signal::Stop, &NoDescendants);
+    // A signal to a running process takes a moment to show.
+    let until = |stopped: bool| {
+        for _ in 0..100 {
+            if (state() == Some('T')) == stopped {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        state()
+    };
+    let stopped = until(true);
+    // The root dies while the tree is stopped.
+    let _ = shell.0.kill();
+    let _ = shell.0.wait();
+    levers.thaw_recorded(&tree).unwrap();
+    let let_go = until(false);
+    signal_process_tree(pid, Signal::Stop, &NoDescendants);
+    // SAFETY: the group this test made.
+    unsafe { libc::kill(-pid, libc::SIGKILL) };
+    if cfg!(target_os = "linux") {
+        assert_eq!(stopped, Some('T'));
+        assert_ne!(let_go, Some('T'), "still stopped");
+    }
+}
+
+struct NoDescendants;
+
+impl ProcessTree for NoDescendants {
+    fn descendants(&self, _pid: i32) -> Vec<i32> {
+        Vec::new()
+    }
 }

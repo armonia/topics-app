@@ -130,7 +130,6 @@
     ],
     "client/src/components/Board/format.ts": [
       "desc",
-      "descSummary",
       "fmtAttesa",
       "fmtTok"
     ],
@@ -698,7 +697,6 @@
       "ditoVersoIFissati",
       "dopo",
       "fissati",
-      "projOnFill",
       "projTier",
       "riga",
       "sfissa",
@@ -712,7 +710,6 @@
       "PALLINO_ATTESA",
       "PALLINO_OK",
       "SEGNALE_ATTESA",
-      "SEGNALE_GUASTO",
       "SEGNALE_OK"
     ],
     "client/src/components/Sidebar/identityLabel.test.ts": [
@@ -5517,8 +5514,7 @@
       "NOTA_RITIRO",
       "desc",
       "dopo",
-      "superstite",
-      "testo"
+      "superstite"
     ],
     "tests/e2e/board-feed-reads.spec.ts": [
       "FINESTRA_MS",
@@ -6356,7 +6352,6 @@
       "dopo",
       "larghezza2",
       "larghezzaColonna",
-      "manDesc",
       "maniglia",
       "partenza",
       "portaSezione",

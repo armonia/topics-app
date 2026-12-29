@@ -19,6 +19,7 @@
  *  · Topics: its models, the one-chat band, and "For every chat" the agents'
  *    engine and the checkpoint at every turn (SETHOME-01).
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import '../../lib/i18n-first-run-words';
 import '../../lib/i18n-settings-words';
 import { useState, type ReactNode } from 'react';
@@ -340,7 +341,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
         {apiProvider && hasKey && card.action !== 'addKey' && (
           <DetailRow label={tr('ai.providers.row.key')} testId="provider-detail-key">
             <details data-testid={`provider-key-details-${card.name}`}>
-              <summary className="cursor-pointer py-1 text-compact text-app-text coarse:min-h-11">{tr('ai.api.replaceKey')}</summary>
+              <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-compact text-app-text coarse:min-h-11"><FoldArrow />{tr('ai.api.replaceKey')}</summary>
               <div className="pt-2"><ApiKeyForm provider={apiProvider} replacing onSaved={props.onKeySaved} /></div>
             </details>
             <p data-testid="api-billing-note" className="text-mini text-app-text-secondary">{tr('ai.api.billing')}</p>

@@ -40,7 +40,8 @@ async function openChat(page: Page): Promise<Locator> {
   await stubTabletWork(page, scene);
   await goToApp(page);
   await page.getByRole("treeitem", { name: new RegExp(scene.topicName) }).first().click();
-  await expect(page.getByTestId("subagents-strip")).toBeVisible({ timeout: 20_000 });
+  // The goal, the sub-agents and the files are behind one row over the field.
+  await expect(page.getByTestId("chat-work-toggle")).toBeVisible({ timeout: 20_000 });
   await waitForLayoutSettled(page, COLUMN);
   return page.locator(`[data-chat-topic-id="${scene.topicId}"]`);
 }
@@ -108,14 +109,14 @@ for (const size of [
     test.use({ hasTouch: size.finger, isMobile: size.finger, viewport: { width: size.width, height: size.height } });
 
     for (const scheme of ["light", "dark"] as const) {
-      test(`the chat with its strips, ${scheme}`, async ({ page }) => {
+      test(`the chat with the row of its work, ${scheme}`, async ({ page }) => {
         mkdirSync(SHOTS, { recursive: true });
         await page.emulateMedia({ colorScheme: scheme });
         // The phone's drawer closed, or it covers the chat.
         await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
         await stubTabletWork(page, scene);
         await page.goto(`/topic/${scene.topicId}`);
-        await expect(page.getByTestId("subagents-strip")).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByTestId("chat-work-toggle")).toBeVisible({ timeout: 20_000 });
         await page.screenshot({ path: `${SHOTS}/tablet-chat-${size.width}-${scheme}.png`, animations: "disabled" });
       });
     }

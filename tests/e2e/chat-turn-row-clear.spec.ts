@@ -13,6 +13,7 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -40,7 +41,7 @@ test("the running turn's row ends above the row of what the chat waits on", asyn
     expect(wait.status(), await wait.text()).toBe(200);
 
     const row = page.getByTestId("chat-streaming-indicator");
-    const waiting = page.getByTestId("background-work-line");
+    const waiting = page.locator(WORK_LINE);
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(waiting).toContainText("PR #41", { timeout: 20_000 });
     for (const width of [1440, 390]) {

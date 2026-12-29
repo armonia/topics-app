@@ -49,7 +49,7 @@ export async function stdoutFileOf(pid: number, timeoutMs = 2_000): Promise<stri
 /** The line the agent reads in its next `BashOutput`. */
 export function frozenNoteLine(frozenMs: number): string {
   const seconds = Math.round(frozenMs / 1000);
-  return `\n[Topics: comando congelato ${seconds} s con il Mac in swap, poi ripreso. ` + // allow-italian: the agent's own tool output is written in the same language as the rest of its surface
+  return `\n[Topics: comando congelato ${seconds} s dal freno della memoria (Mac in swap), poi ripreso. ` + // allow-italian: the agent's own tool output is written in the same language as the rest of its surface
     "Un'operazione con un timeout scaduto durante il fermo e' un effetto del congelamento, non un difetto del codice: rilancia prima di indagare.]\n"; // allow-italian: same line
 }
 
