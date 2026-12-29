@@ -127,7 +127,9 @@ export function placePanel(
 ): { top: number; left: number; maxHeight: number | null } {
   const margin = opts.margin ?? 8;
   const vh = opts.viewportHeight ?? visibleBottom();
-  const next = computeMenuPosition(anchor, menu, { ...opts, viewportHeight: vh });
+  // The floor is two rows under a finger, not the picker's 160: between the
+  // composer and an iPad's keyboard 142 px are left, and 160 covered the button.
+  const next = computeMenuPosition(anchor, menu, { minHeight: 96, ...opts, viewportHeight: vh });
   const beside = opts.side === 'right';
   const ceiling = next.placement === 'above' && !beside ? next.maxHeight : vh - margin * 2;
   const runsOffBottom = next.placement === 'below' && next.top + menu.height > vh - margin;

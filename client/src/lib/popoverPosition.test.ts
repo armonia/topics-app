@@ -209,8 +209,8 @@ describe('fits on neither side: one side for placement, top and ceiling (AC-10)'
 });
 
 describe('placePanel, a panel taller than the room on both sides', () => {
-  // The composer's «+» on an iPad lying down: the button at 261-305, the
-  // keyboard's edge at 312, a menu of seven rows (336 px).
+  // The composer's «+» on an iPad lying down, the page scrolled and not yet
+  // laid out again: the button at 261-305, the keyboard's edge at 312, a menu of seven rows (336 px).
   const plus = { top: 261, bottom: 305, left: 323, right: 367 };
   const menu = { width: 240, height: 336 };
   const keyboardUp = { viewportWidth: 1180, viewportHeight: 312 };
@@ -220,6 +220,11 @@ describe('placePanel, a panel taller than the room on both sides', () => {
     const bottom = p.top + Math.min(menu.height, p.maxHeight ?? Infinity);
     expect(bottom).toBe(plus.top - 4);
     expect(p.top).toBe(8);
+  });
+
+  test('in the room an iPad really leaves, 142 px, it still does not cover its button', () => {
+    const p = placePanel({ ...plus, top: 154, bottom: 198 }, menu, keyboardUp);
+    expect(p).toEqual({ top: 8, left: 323, maxHeight: 142 });
   });
 
   test('with room it is placed like any menu, uncut', () => {
