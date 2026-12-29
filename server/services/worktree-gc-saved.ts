@@ -184,7 +184,9 @@ function usedBy(f: CleanupFolder, names: string[], branches: string[], db: Saved
     ? db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND state = 'running'").all()
     : db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR ended_at IS NULL OR ended_at > ?)").all(since)) as { cwd: string }[];
   if (agents.some((a) => inside(a.cwd))) return "agente in corso o riprendibile";
-  const chats = db.prepare("SELECT id, worktree_id AS worktreeId, project_path AS path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")
+  // Two reads, each on `idx_topics_archived`: COALESCE walked every chat ever made. No value still means open.
+  const openChats = (archived: string) => `SELECT id, worktree_id AS worktreeId, project_path AS path FROM topics WHERE archived ${archived} AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)`;
+  const chats = db.prepare(`${openChats("= 0")} UNION ALL ${openChats("IS NULL")}`)
     .all() as { id: string; worktreeId: string | null; path: string | null }[];
   return chats.some((c) => !own.has(c.id) && ((c.worktreeId && ids.includes(c.worktreeId)) || (c.path && inside(c.path)))) ? "chat non archiviata sulla cartella" : null;
 }

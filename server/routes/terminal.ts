@@ -25,6 +25,7 @@ import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { loadWaitOf } from "../lib/load-wait";
 import { machineFullReason } from "../services/turn-ceiling";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
+import { evidenceFolderOfChat, subagentEvidenceLine } from "../services/chat-evidence";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
 import { senderOfSession } from "../lib/message-route";
@@ -1011,7 +1012,10 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // immediately appears nested under its parent in the sidebar tree.
           broadcastTerminalSessions();
           // Seed the first prompt once the TUI is ready (async, non-blocking).
-          seedAgentPrompt(id, prompt)
+          // A CLI child of a chat has no Topics context: it is told the launcher's folder here, after the
+          // prompt, so the fingerprint above still matches.
+          const launcher = parentKey.startsWith("topic:") ? ctx.getTopicBySessionKey(parentKey) : null;
+          seedAgentPrompt(id, launcher ? `${prompt}\n\n${subagentEvidenceLine(evidenceFolderOfChat(getDatabase(), launcher))}` : prompt)
             .catch((err) => console.warn(`[Terminal] seedAgentPrompt failed for ${id}:`, err));
           // Discover + adopt the child's REAL transcript id shortly after start,
           // so the wake/read paths deliver its actual final result (not "senza

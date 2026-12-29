@@ -125,10 +125,10 @@ pub fn remove_project_pin_from_ui_state_value(parsed: &mut Value, project_path: 
 
 /// Applies `mutate` to every ui_state record; the owner of the table persists
 /// the changed ones in one transaction, then they are broadcast.
-fn mutate_all(ports: &dyn TopicsPorts, mutate: &mut dyn FnMut(&mut Value) -> bool) -> Result<(), String> {
-    let written = ports.rewrite_ui_state(&mut |raw| {
+pub(super) fn mutate_all(ports: &dyn TopicsPorts, mutate: &mut dyn FnMut(&str, &mut Value) -> bool) -> Result<(), String> {
+    let written = ports.rewrite_ui_state(&mut |key, raw| {
         let mut parsed: Value = serde_json::from_str(raw).ok()?;
-        mutate(&mut parsed).then(|| js::restringify(&parsed))
+        mutate(key, &mut parsed).then(|| js::restringify(&parsed))
     })?;
     for row in written {
         let value: Value = serde_json::from_str(&row.value).unwrap_or(Value::Null);
@@ -143,14 +143,14 @@ fn mutate_all(ports: &dyn TopicsPorts, mutate: &mut dyn FnMut(&mut Value) -> boo
 /// Archive and delete: strip the topic from every record and tombstone it.
 pub fn purge_topic_from_ui_state(ports: &dyn TopicsPorts, topic_id: &str) -> Result<(), String> {
     ports.purge_topic_browser_state(topic_id);
-    mutate_all(ports, &mut |v| remove_topic_from_ui_state_value(v, topic_id, ports.now_ms()))
+    mutate_all(ports, &mut |_, v| remove_topic_from_ui_state_value(v, topic_id, ports.now_ms()))
 }
 
 pub fn unpin_project_from_ui_state(ports: &dyn TopicsPorts, project_path: &str) -> Result<(), String> {
-    mutate_all(ports, &mut |v| remove_project_pin_from_ui_state_value(v, project_path))
+    mutate_all(ports, &mut |_, v| remove_project_pin_from_ui_state_value(v, project_path))
 }
 
 /// Unarchive: best effort, a failure must not fail the unarchive.
 pub fn restore_topic_in_ui_state(ports: &dyn TopicsPorts, topic_id: &str) {
-    let _ = mutate_all(ports, &mut |v| retract_topic_tombstone_from_ui_state_value(v, topic_id));
+    let _ = mutate_all(ports, &mut |_, v| retract_topic_tombstone_from_ui_state_value(v, topic_id));
 }

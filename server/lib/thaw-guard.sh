@@ -1,0 +1,72 @@
+# The guard of one freeze: a process of its own, so that a stopped tree is
+# continued even when whoever stopped it is dead or stuck. Both servers embed
+# this file and run it as `sh -c <text> thaw-guard <record> <owner> <seconds>`.
+#
+# <record> holds one `pid lstart` line per stopped process, written before the
+# signal. The guard ends quietly when the record is removed (the ordinary thaw).
+# When the owner is gone, or after <seconds>, it sends SIGCONT to every recorded
+# process whose start time still matches, to its group and to its descendants.
+# A pid whose start time differs belongs to somebody else and is never signalled.
+PATH=/bin:/usr/bin:$PATH
+LC_ALL=C
+export PATH LC_ALL
+record=$1
+owner=$2
+max=$3
+
+start_of() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+
+born=$(start_of "$owner")
+from=$(date +%s)
+tick=0
+while [ -f "$record" ]; do
+  kill -0 "$owner" 2>/dev/null || break
+  [ $(($(date +%s) - from)) -ge "$max" ] && break
+  tick=$((tick + 1))
+  if [ $((tick % 5)) -eq 0 ]; then
+    case $(ps -o stat= -p "$owner" 2>/dev/null) in *Z*) break ;; esac
+    now=$(start_of "$owner")
+    [ -n "$born" ] && [ -n "$now" ] && [ "$now" != "$born" ] && break
+  fi
+  sleep 1
+done
+
+tries=0
+while [ -f "$record" ]; do
+  unread=0
+  roots=
+  while read -r pid started; do
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    [ "$pid" -gt 1 ] || continue
+    now=$(start_of "$pid")
+    if [ -z "$now" ]; then
+      kill -0 "$pid" 2>/dev/null && unread=1
+      continue
+    fi
+    [ "$now" = "$started" ] && roots="$roots $pid"
+  done <"$record"
+  if [ -n "$roots" ]; then
+    targets=$(ps -axo pid=,ppid=,pgid= 2>/dev/null | awk -v roots="$roots" '
+      { parent[$1] = $2; group[$1] = $3 }
+      END {
+        n = split(roots, r, " ")
+        for (i = 1; i <= n; i++) want[r[i]] = 1
+        more = 1
+        while (more) {
+          more = 0
+          for (p in parent) if (!(p in want) && parent[p] + 0 > 1 && (parent[p] in want)) { want[p] = 1; more = 1 }
+        }
+        for (p in want) {
+          if (group[p] + 0 > 1) print "-" group[p]
+          print p
+        }
+      }')
+    for target in ${targets:-$roots}; do kill -s CONT -- "$target" 2>/dev/null; done
+  fi
+  # A live pid `ps` said nothing about is asked again; the record is kept for the
+  # next boot when it never answers.
+  [ "$unread" -eq 0 ] && { rm -f "$record"; break; }
+  tries=$((tries + 1))
+  [ "$tries" -ge 30 ] && break
+  sleep 1
+done
