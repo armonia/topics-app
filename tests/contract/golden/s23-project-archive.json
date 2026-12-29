@@ -1,0 +1,581 @@
+{
+ "POST a chat: open": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "projectPath",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "POST a chat: old": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "projectPath",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "DELETE one chat is archived long before": {
+  "request": "DELETE /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "autonomyLevel",
+   "color",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "projectPath",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "updatedAt"
+  ]
+ },
+ "PATCH nothing starts by itself": {
+  "request": "PATCH /api/all-boards/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCostCapCents": "number",
+   "agentCostCapCents24h": "number",
+   "agentCostLimit24h": {
+    "unit": "string",
+    "value": "number"
+   },
+   "autoDispatch": "boolean",
+   "budgetShare": "number",
+   "checksMemFloorGB": "number",
+   "dispatchFallbackOrder": "null",
+   "dispatchModel": "string",
+   "maxAgents": "number",
+   "maxAgentsAuto": "boolean",
+   "maxAgentsMode": "string"
+  }
+ },
+ "POST an open card of the project": {
+  "request": "POST /api/boards/project-archive-vfphz4/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "PUT the tabs of the project": {
+  "request": "PUT /api/ui-state/topics-project-panes-vfphz4",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "payload_version",
+   "server_seq"
+  ]
+ },
+ "PUT a pinned project": {
+  "request": "PUT /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "payload_version",
+   "server_seq"
+  ]
+ },
+ "POST archive the row": {
+  "request": "POST /api/projects/contract-archive/archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "channelChats",
+   "color",
+   "createdAt",
+   "icon",
+   "id",
+   "incognito",
+   "mergeMode",
+   "name",
+   "orgId",
+   "ownerPersonId",
+   "parentId",
+   "path",
+   "permissionPolicy",
+   "permissionRules",
+   "publishMode",
+   "slug",
+   "updatedAt"
+  ]
+ },
+ "GET the row took the pin": {
+  "request": "GET /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "pinnedItems": [
+     "topic-first",
+     "topic-last"
+    ]
+   }
+  }
+ },
+ "POST archive the project": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    "old:true",
+    "open:true"
+   ],
+   "count": 2,
+   "remember": null
+  }
+ },
+ "GET the tabs are gone": {
+  "request": "GET /api/ui-state/topics-project-panes-vfphz4",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "nonChatPanes": [],
+    "openChatTopicIds": []
+   }
+  }
+ },
+ "GET the pin is gone": {
+  "request": "GET /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "pinnedItems": [
+     "topic-first",
+     "topic-last"
+    ]
+   }
+  }
+ },
+ "POST archiving again keeps the note": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    "old:true",
+    "open:true"
+   ],
+   "count": 2,
+   "remember": null
+  }
+ },
+ "POST restore the project": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    "open:false"
+   ],
+   "count": 1,
+   "remember": {
+    "tabs": [
+     "a-tab"
+    ]
+   }
+  }
+ },
+ "GET the tabs are back": {
+  "request": "GET /api/ui-state/topics-project-panes-vfphz4",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "activeChatTopicId": "<open>",
+    "nonChatPanes": [
+     {
+      "id": "terminal:contract",
+      "title": "Shell",
+      "type": "terminal"
+     },
+     {
+      "id": "browser:contract",
+      "title": "Page",
+      "type": "browser"
+     }
+    ],
+    "openChatTopicIds": [
+     "<open>"
+    ]
+   }
+  }
+ },
+ "GET the pin is back where it was": {
+  "request": "GET /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "pinnedItems": [
+     "topic-first",
+     "project:/contract/project-archive",
+     "topic-last"
+    ]
+   }
+  }
+ },
+ "GET the chat open after the restore": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false
+  }
+ },
+ "GET the chat old after the restore": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": true
+  }
+ },
+ "GET the card is as it was": {
+  "request": "GET /api/boards/project-archive-vfphz4/tasks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cards": [
+    "Still to do:backlog"
+   ]
+  }
+ },
+ "POST a second restore reopens nothing": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [],
+   "count": 0,
+   "remember": null
+  }
+ },
+ "POST a chat: loose": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "projectPath",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "PUT the tabs of the folder": {
+  "request": "PUT /api/ui-state/topics-project-panes-parikx",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "payload_version",
+   "server_seq"
+  ]
+ },
+ "PUT pins that hold its row": {
+  "request": "PUT /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "payload_version",
+   "server_seq"
+  ]
+ },
+ "POST archive the folder": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    "loose:true"
+   ],
+   "count": 1,
+   "remember": null
+  }
+ },
+ "GET its pins are gone, the others stay": {
+  "request": "GET /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "pinnedItems": [
+     "kept-pin"
+    ]
+   }
+  }
+ },
+ "GET its tabs are gone": {
+  "request": "GET /api/ui-state/topics-project-panes-parikx",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "nonChatPanes": [],
+    "openChatTopicIds": []
+   }
+  }
+ },
+ "POST restore the folder": {
+  "request": "POST /api/topics/bulk-archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    "loose:false"
+   ],
+   "count": 1,
+   "remember": null
+  }
+ },
+ "GET its pins are back": {
+  "request": "GET /api/ui-state/sidebar-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "pinnedItems": [
+     "<loose>",
+     "browser:left",
+     "browser:closed",
+     "kept-pin"
+    ]
+   }
+  }
+ },
+ "GET its tabs are back": {
+  "request": "GET /api/ui-state/topics-project-panes-parikx",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "value": {
+    "nonChatPanes": [
+     {
+      "id": "browser:left",
+      "title": "Left",
+      "type": "browser"
+     }
+    ],
+    "openChatTopicIds": []
+   }
+  }
+ }
+}
