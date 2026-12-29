@@ -57,6 +57,7 @@ pub fn archive_topic_fully(host: &dyn ArchiveHost, topic_id: &str, now: &str) ->
     }
     host.set_attention_closed(topic_id, true);
     host.record_retirement(topic_id, now);
+    host.drop_evidence(topic_id);
 
     Ok(ArchiveResult {
         ok: true,

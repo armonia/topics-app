@@ -128,8 +128,8 @@ export const filesApi = {
     });
   },
 
-  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[] }> {
-    return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
+  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[]; truncated?: boolean }> {
+    return request<{ files: string[]; truncated?: boolean }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
   /** `open` shows what a folder contains; the default selects the item in its parent. */

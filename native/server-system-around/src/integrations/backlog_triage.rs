@@ -364,7 +364,8 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
                 let parked = card.blocked_by.is_none()
                     && !card.waits_for_person
                     && svc.date_ms(&card.quiet_since).is_some_and(|last| now - last >= PARK_LIMIT_DAYS * DAY_MS);
-                if action == "stay" && parked {
+                // What the owner asked for is never dropped here: this service has no note that weighs their words (KANBAN-OWNER-ARCHIVE-01).
+                if action == "stay" && parked && !svc.owner_asked(&card.id)? {
                     svc.archive(&card.id)?;
                     svc.add_comment(&json!({ "taskId": card.id, "author": BY, "kind": "service", "content": p.archived(PARK_LIMIT_DAYS, &reason) }))?;
                     report.archived += 1;

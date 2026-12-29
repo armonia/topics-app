@@ -237,7 +237,9 @@ pub(super) fn decide(svc: &TaskService, request: &Request, answer: &str) -> Resu
                 let untouched = queued && !truthy(&row, "assigned_topic_id") && svc.assert_archivable(&id, Some(project), false).is_ok();
                 let younger = text(&original, "created_at") <= text(&row, "created_at");
                 let value = json!({ "of": { "id": of, "text": raw(&original, "text") } });
-                let apply = modes.duplicate == Mode::Apply && untouched && younger;
+                // A request of the owner is only ever proposed: a person's «applica» does not archive it (KANBAN-OWNER-ARCHIVE-01).
+                let asked = !crate::service::owner_request::owner_words_of(svc.db, &id)?.is_empty();
+                let apply = modes.duplicate == Mode::Apply && untouched && younger && !asked;
                 out.push(choice("duplicate", value, why, apply));
                 // A card about to be closed is not made to wait.
                 if apply {

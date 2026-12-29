@@ -464,7 +464,7 @@ def board_api(base, token):
 
 
 def sync_board(bad, project, state_path, api):
-    """Track a card ID for each active threshold until it turns green."""
+    """Track a card for each active threshold until it turns green, keeping its question on the current text."""
     try:
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -472,14 +472,27 @@ def sync_board(bad, project, state_path, api):
         state = {}
     except (OSError, ValueError):
         state = None
-    rebuild = not isinstance(state, dict) or not all(isinstance(tid, str) and tid for tid in state.values())
+    # an entry is {"id", "text", "since"}; older state files hold the card ID alone
+    if isinstance(state, dict):
+        state = {k: {"id": v} if isinstance(v, str) else v for k, v in state.items()}
+    rebuild = not isinstance(state, dict) or not all(
+        isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"] for e in state.values())
     if rebuild:
         state = {}
     lines, red = [], dict(bad)
     base_path = f"/api/boards/{quote(project, safe='')}/tasks"
     since = time.strftime("%Y-%m-%d %H:%M %z")
     for key, text in red.items():
-        if key in state:
+        entry = state.get(key)
+        if entry:
+            if entry.get("text") != text:
+                start = entry.get("since")
+                api("PATCH", f"{base_path}/{quote(entry['id'], safe='')}", {
+                    "human_ask": f"{text}. Rosso dal {start}." if start else f"{text}. Aggiornato il {since}.",
+                    "human_ask_class": "decision"})
+                entry["text"] = text
+                save_board_state(state_path, state)
+                lines.append(f"voce aggiornata: {key} -> {entry['id']}")
             continue
         ask = f"{text}. Rosso dal {since}."
         card = api("POST", base_path, {
@@ -496,11 +509,14 @@ def sync_board(bad, project, state_path, api):
         if card.get("status") != "review":
             api("PATCH", f"{base_path}/{quote(tid, safe='')}",
                 {"status": "review", "human_ask": ask, "human_ask_class": "decision"})
-        state[key] = tid
+        elif card.get("humanAsk") and not card["humanAsk"].startswith(f"{text}. "):
+            # an open card found again after the state file was lost still asks the old text
+            api("PATCH", f"{base_path}/{quote(tid, safe='')}", {"human_ask": ask, "human_ask_class": "decision"})
+        state[key] = {"id": tid, "text": text, "since": since}
         save_board_state(state_path, state)
         lines.append(f"voce nel «Ti aspetta»: {key} -> {tid}")
     for key in state.keys() - red.keys():
-        api("PATCH", f"{base_path}/{quote(state[key], safe='')}", {"status": "done"})
+        api("PATCH", f"{base_path}/{quote(state[key]['id'], safe='')}", {"status": "done"})
         del state[key]
         save_board_state(state_path, state)
         lines.append(f"voce chiusa (verde): {key}")

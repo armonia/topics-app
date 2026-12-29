@@ -18,6 +18,7 @@ import type { Case } from "../../tests/contract/cases";
 import { filesFixturePaths, filesScenarios, writeFilesFixture } from "../../tests/contract/files-cases";
 import { normalize, normalizeString, shapeOf, sortLists } from "../../tests/contract/normalize";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 /** Routes of the slice that stay in Bun: they need the database or a model. Anything else unanswered is a failure. */
 const STAYS_IN_BUN = [
@@ -78,6 +79,26 @@ test("the file changed last is the one Bun names, past lockfiles and logs", asyn
   expect(latest.path).toBe("src/edited.ts");
   expect(files).toContain("bun.lock");
   expect(latest.at).toBeCloseTo(1_700_000_060_000, 0);
+});
+
+test("a checkout is listed as Bun lists it: tracked first, ignored folders never, a cut list said", async () => {
+  const dir = join(home, "projects/files/checkout");
+  const write = (path: string) => { mkdirSync(join(dir, path, ".."), { recursive: true }); writeFileSync(join(dir, path), ""); };
+  write("server.ts");
+  write("build/tracked.ts");
+  writeFileSync(join(dir, ".gitignore"), "public/assets/\n");
+  Bun.spawnSync(["git", "-C", dir, "init", "-q"], { env: gitEnv() });
+  Bun.spawnSync(["git", "-C", dir, "add", "-f", ".gitignore", "server.ts", "build/tracked.ts"], { env: gitEnv() });
+  for (const path of ["public/assets/out.js", "notes/new.md", "vendor/lib/own.ts"]) write(path);
+  Bun.spawnSync(["git", "-C", join(dir, "vendor/lib"), "init", "-q"], { env: gitEnv() });
+  const ask = async (max: number) => JSON.parse((await driver.request("GET", `/api/files/flat?path=${encodeURIComponent(dir)}&maxFiles=${max}`))!.body.toString());
+  const whole = await ask(100);
+  const cut = await ask(3);
+  rmSync(dir, { recursive: true });
+  expect([...whole.files].sort()).toEqual([".gitignore", "build/tracked.ts", "notes/new.md", "server.ts", "vendor/lib/own.ts"]);
+  expect(whole.truncated).toBeUndefined();
+  expect([...cut.files].sort()).toEqual([".gitignore", "build/tracked.ts", "server.ts"]);
+  expect(cut.truncated).toBe(true);
 });
 
 describe("files and git, Rust against the record of Bun", () => {

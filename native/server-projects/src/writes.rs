@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use topics_server_chat::checks::session_defaults as defaults;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::ports::DefaultsHost;
-use topics_server_chat_api::api::remove_project_pin_from_ui_state_value;
+use topics_server_chat_api::api::{note_of_project_pin, remove_project_pin_from_ui_state_value};
 use topics_server_files::paths;
 use topics_server_shared::services::permission_policy::{self, PolicyWorld, MAX_PERMISSION_RULES_CHARS};
 use topics_server_shared::services::project_store;
@@ -45,7 +45,7 @@ pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: Person
 }
 
 /// A database error is Bun's 500.
-fn answered(request: &Request, answer: rusqlite::Result<Outcome>) -> Outcome {
+pub(crate) fn answered(request: &Request, answer: rusqlite::Result<Outcome>) -> Outcome {
     answer.unwrap_or_else(|error| {
         eprintln!("[projects] {} {}: {error}", request.method, request.path);
         Reply::error(500, "Internal Server Error").into()
@@ -121,6 +121,32 @@ fn channels_patch(body: &Value) -> Result<Option<Vec<String>>, (u16, &'static st
 /// sends it window by window (`Outcome::project`).
 fn told(reply: Reply, frames: Vec<Value>, kind: &'static str, project: &Value) -> Outcome {
     Outcome { frames, project: Some((kind, project.clone())), ..reply.into() }
+}
+
+/// `unpinArchivedProject`: the pin goes, and «Restore project» reads where it was.
+/// The gesture archives the row before it asks for the chats, so the pin is read
+/// before it goes; the note takes its `server_seq` after the records clients see.
+fn unpin_archived(db: &Connection, project_path: &str) -> rusqlite::Result<Vec<Value>> {
+    let has_table = db.query_row("SELECT 1 FROM sqlite_master WHERE name = 'ui_state'", [], |_| Ok(())).optional()?;
+    if has_table.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut statement = db.prepare("SELECT key, value FROM ui_state")?;
+    let rows = statement
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+        .filter_map(|row| row.map(|(key, raw)| raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()).map(|value| (key, value))).transpose())
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let noted = note_of_project_pin(&rows, project_path);
+    let frames = unpin(db, project_path)?;
+    if let Some((key, note)) = noted {
+        db.execute(
+            "INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
+             VALUES (?, ?, 2, (SELECT COALESCE(MAX(server_seq), 0) + 1 FROM ui_state), datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, payload_version = 2, server_seq = excluded.server_seq, updated_at = datetime('now')",
+            params![key, topics_server_core::js::stringify(&note)],
+        )?;
+    }
+    Ok(frames)
 }
 
 /// `unpinProjectFromUiState`: every record loses the pin, with a new `server_seq`.
@@ -230,7 +256,7 @@ fn device_path_refused(env: &Env, db: &Connection, request: &Request, path: &str
 }
 
 /// `installationOrgId`.
-fn installation_org(db: &Connection) -> Option<String> {
+pub(crate) fn installation_org(db: &Connection) -> Option<String> {
     let first = |sql: &str| db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).optional();
     let pointed = first("SELECT i.org_id FROM installation i JOIN orgs o ON o.id = i.org_id WHERE i.singleton = 1 AND o.revoked_at IS NULL");
     match pointed {
@@ -247,7 +273,7 @@ fn installation_org(db: &Connection) -> Option<String> {
 }
 
 /// `actingPersonId`.
-fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
+pub(crate) fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
     let first = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
         db.query_row(sql, values, |r| r.get::<_, Option<String>>(0)).optional().map(Option::flatten)
     };
@@ -552,6 +578,8 @@ fn delete(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rus
     }
     // The children become top-level again; a database from before families has none.
     let _ = db.execute("UPDATE projects SET parent_id = NULL WHERE parent_id = ?", [id]);
+    // Its place in the sidebar folders goes with the row (the folder stays).
+    let _ = db.execute("DELETE FROM sidebar_folder_items WHERE item_key = 'project:' || (SELECT path FROM projects WHERE id = ?)", [id]);
     if db.execute("DELETE FROM projects WHERE id = ?", [id])? == 0 {
         return refuse(404, NOT_FOUND);
     }
@@ -581,7 +609,7 @@ fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool, ga
     let mut frames = Vec::new();
     if archived {
         // An archived project must leave the sidebar: its pin would keep the row alive.
-        frames = unpin(db, text(&project, "path")).unwrap_or_else(|error| {
+        frames = unpin_archived(db, text(&project, "path")).unwrap_or_else(|error| {
             eprintln!("[projects] unpin of an archived project failed: {error}");
             Vec::new()
         });
