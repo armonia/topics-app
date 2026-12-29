@@ -23,7 +23,7 @@ use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
-use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, OncePerLook, TurnCeiling, TurnCeilingHost};
 use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
 
 use crate::wire::chat_api::turn::{Again, Columns};
@@ -33,6 +33,7 @@ struct Host {
     app: Weak<App>,
     cores: usize,
     marks: HeldFile,
+    waits: OncePerLook,
 }
 
 /// Is this chat waiting for a person (`awaitingPersonSince`): a question or a
@@ -75,7 +76,7 @@ impl TurnCeilingHost for Host {
                 }
             }
         }
-        open.retain(|session| !awaits_person(&app, session));
+        open.retain(|session| !self.waits.read(session, now_ms(), || awaits_person(&app, session)));
         open.into_iter().collect()
     }
 
@@ -120,7 +121,7 @@ pub(super) fn install(app: &Arc<App>) {
     let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     let ceiling = (!off).then(|| {
         let cores = machine_cores();
-        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()) });
+        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()), waits: OncePerLook::default() });
         Arc::new(TurnCeiling::new(host, turn_ceiling_defaults(cores, asked.as_deref())))
     });
     app.services.put(Arc::new(TurnDoor::new(ceiling, file)));

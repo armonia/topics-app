@@ -64,6 +64,28 @@ pub fn machine_noun() -> &'static str {
     }
 }
 
+/// One reading per chat per look at the line: every waiter counts the places
+/// again, and each count would read the last message of every open chat.
+#[derive(Default)]
+pub struct OncePerLook(Mutex<HashMap<String, (i64, bool)>>);
+
+impl OncePerLook {
+    /// How long one reading holds: under the line's poll.
+    const HOLDS_MS: i64 = 1_000;
+
+    pub fn read(&self, session_key: &str, now_ms: i64, fresh: impl FnOnce() -> bool) -> bool {
+        let seen = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = seen().get(session_key).copied();
+        if let Some((_, waits)) = known.filter(|(at, _)| now_ms - at < Self::HOLDS_MS) {
+            return waits;
+        }
+        // Read outside the lock: it goes to the database.
+        let waits = fresh();
+        seen().insert(session_key.to_string(), (now_ms, waits));
+        waits
+    }
+}
+
 pub trait TurnCeilingHost: Send + Sync {
     fn now_ms(&self) -> i64;
     /// Sessions with a turn open right now, a person's and a machine's alike.
@@ -607,5 +629,16 @@ mod tests {
         host.now.fetch_add(61 * MIN, Ordering::SeqCst);
         drop(restarted(&host));
         assert!(host.marks.lock().unwrap().is_empty());
+    }
+
+    /// @covers TURN-CEILING-06
+    #[test]
+    fn a_chat_is_read_once_however_many_turns_ask() {
+        let (once, reads) = (OncePerLook::default(), AtomicUsize::new(0));
+        let ask = |chat: &str, at: i64| once.read(chat, at, || reads.fetch_add(1, Ordering::SeqCst) == 0);
+        assert!((0..20).all(|i| ask("a", i)));
+        assert!(!ask("b", 20));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        assert!(!ask("a", 1_000), "a later look reads again");
     }
 }
