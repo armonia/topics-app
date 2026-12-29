@@ -240,7 +240,7 @@ fn a_chat_is_read_before_the_write_lock_is_taken() {
         ("headstone", |t| t.reuse_headstone_or_create("s").map(drop)),
     ];
     for (name, write) in writers {
-        let (db, ports) = (database(), Fake::default());
+        let (mut db, ports) = (database(), Fake::default());
         let steps = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&steps);
         db.authorizer(Some(move |context: AuthContext<'_>| {
