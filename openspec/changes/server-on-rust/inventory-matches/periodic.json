@@ -11,23 +11,23 @@
   "rust": "native/server-app/src/wire/system_around/jobs/leftovers.rs#let mut beat = tokio::time::interval(EVERY);",
   "proof": "native/server-system-around/src/processes/leftover_previews.rs#fn a_listener_left_by_a_still_chat_is_closed_after_twelve_unused_hours"
  },
- "periodic work: server/boot/delivery-audit.ts:114": {
+ "periodic work: server/boot/delivery-audit.ts:116": {
   "rust": "native/server-app/src/wire/worktrees/timers.rs#every(first(GC_BOOT_DELAY), GC_INTERVAL",
   "proof": "native/server-app/src/wire/worktrees/tests.rs#fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does"
  },
- "periodic work: server/boot/delivery-audit.ts:204": {
+ "periodic work: server/boot/delivery-audit.ts:206": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::LandingAudit =>",
   "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn the_audit_says_what_is_on_main_and_what_is_not"
  },
- "periodic work: server/boot/delivery-audit.ts:287": {
+ "periodic work: server/boot/delivery-audit.ts:289": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::MergedPullRequests =>",
   "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothing"
  },
- "periodic work: server/boot/delivery-audit.ts:309": {
+ "periodic work: server/boot/delivery-audit.ts:311": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#arm_production_check(app, env);",
   "proof": "native/server-app/src/wire/landing/tests.rs#fn the_production_check_is_timed_as_in_bun_and_quiet_mode_arms_nothing"
  },
- "periodic work: server/boot/delivery-audit.ts:317": {
+ "periodic work: server/boot/delivery-audit.ts:319": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::UnpushedLands =>",
   "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn an_unpushed_land_goes_to_origin_and_closes_its_card"
  },
@@ -91,7 +91,7 @@
   "rust": "native/server-app/src/wire/relay.rs#switch.reconcile(",
   "proof": "native/server-system-around/src/security/license.rs#fn the_switch_starts_and_stops_only_when_the_licence_changes"
  },
- "periodic work: server/boot/routers-first.ts:637": {
+ "periodic work: server/boot/routers-first.ts:639": {
   "rust": "native/server-app/src/wire/chat/sweeps.rs#if let Err(error) = finished_pass(&finished, &handle)",
   "proof": "native/server-app/src/wire/chat/sweeps.rs#fn the_sweep_archives_what_the_close_verdict_calls_archivable"
  },
@@ -171,7 +171,7 @@
   "rust": "native/server-app/src/wire/context.rs#get::<State>().scan_tool_usage(&paths(&app))",
   "proof": "native/server-app/src/wire/context.rs#fn the_armed_scan_fills_what_the_tool_sources_route_reads"
  },
- "periodic work: server/services/backlog-triage.ts:375": {
+ "periodic work: server/services/backlog-triage.ts:377": {
   "rust": "native/server-app/src/wire/system_around/jobs/cards.rs#run_backlog_triage(&db, &svc)",
   "proof": "native/server-app/src/wire/system_around/jobs/cards.rs#fn the_armed_slot_round_sorts_the_backlog_of_a_board_that_asked_once"
  },
@@ -218,5 +218,9 @@
  "periodic work: server/usage/quota-sampler.ts:118": {
   "rust": "native/server-app/src/wire/metering/money/services.rs#locked(&services.sampler).round(",
   "proof": "native/server-metering/parity_money.test.ts#the sampler writes the same lines"
+ },
+ "periodic work: server/services/orphan-thaw.ts:178": {
+  "rust": "native/server-app/src/wire/system_around/jobs/orphans.rs#beat.tick().await;",
+  "proof": "native/server-system-around/src/processes/orphan_thaw.rs#fn a_restart_wakes_the_stopped_tree_of_topics_and_not_a_stranger"
  }
 }

@@ -199,7 +199,7 @@ fn set_blockers(svc: &TaskService, project: &str, task_id: &str, blockers: &[Str
 }
 
 /// Does what one card decision says. Answers what undoes it.
-fn enact(svc: &TaskService, project: &str, task_id: &str, kind: &str, value: &Value) -> Result<Value> {
+pub(super) fn enact(svc: &TaskService, project: &str, task_id: &str, kind: &str, value: &Value, by: &str) -> Result<Value> {
     open_card(svc, project, task_id)?;
     let named = |pointer: &str, what: &str| value.pointer(pointer).and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| invalid(what));
     match kind {
@@ -230,6 +230,11 @@ fn enact(svc: &TaskService, project: &str, task_id: &str, kind: &str, value: &Va
                 return Err(invalid("a card is not its own duplicate"));
             }
             open_card(svc, project, original)?;
+            // KANBAN-OWNER-ARCHIVE-01: a duplicate the owner asked for is not archived by a triage decision.
+            // A person who accepts it is exempt: the check runs only when the triage itself decides.
+            if by == TRIAGE_AUTHOR {
+                crate::service::owner_request::check_archive_owner_quote(svc.db, task_id, false, "")?;
+            }
             svc.archive(task_id, Some(project), &[])?;
             Ok(json!({}))
         }
@@ -238,7 +243,7 @@ fn enact(svc: &TaskService, project: &str, task_id: &str, kind: &str, value: &Va
 
 /// Applies a stored decision and writes its line on the card.
 fn apply_card(svc: &TaskService, project: &str, id: &str, task_id: &str, kind: &str, value: &Value, reason: &str, by: &str) -> Result<()> {
-    let previous = enact(svc, project, task_id, kind, value)?;
+    let previous = enact(svc, project, task_id, kind, value, by)?;
     set_applied(svc, id, value, &previous, by)?;
     let words = Words::of(svc, project)?;
     let line = format!("Triage: {}. {reason}", words.what(kind, value));

@@ -1,17 +1,19 @@
 /**
  * With the Rust server on, a release runs the program of its own sources or is not switched
  * on. `release.sh` and the launch block of `start-prod.sh` are the real ones; `gh`, the
- * server and the program are stand-ins.
+ * server, the signing tools and the program are stand-ins.
  *
  * @covers RUSTSRV-11
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gitEnv } from "../tests/setup/bun-test-preload";
+import { hasStableSignature, SIGNING_IDENTIFIER } from "./server-program-signature";
 import { BUILD_JOBS, JOBS_EVERY_SYSTEM_NEEDS, treeKey } from "./server-program";
 
 const SCRIPTS = import.meta.dir;
@@ -46,6 +48,20 @@ if [ "$1 $2" = "run download" ] && [ -f "artifact-$3" ]; then
   chmod a-x "$7/server-rs/target/release/topics-server-rs"; exit 0
 fi
 echo "no valid artifacts found to download" >&2; exit 1
+`;
+
+/** The app is a file that holds its certificate, a signature a line at the end of the program. */
+const CODESIGN = `#!/bin/bash
+file="\${@: -1}"; line=$(grep "^# signed " "$file" | tail -1)
+case "$*" in
+  *--extract-certificates=*) out="$2"; [ -s "$file" ] && cp "$file" "\${out#*=}0"; exit 0;;
+  "--force --sign "*) echo "$*" >> "$FAKE_GH/signings"
+    if [ -f "$FAKE_GH/locked" ]; then echo "errSecInternalComponent" >&2; exit 1; fi
+    echo "# signed $3 $5" >> "$file";;
+  "--verify --strict "*) [ -n "$line" ];;
+  "-d -r- "*) if [ -z "$line" ]; then echo '# designated => cdhash H"1"'; exit 0; fi
+    set -- $line; echo "designated => identifier \\"$4\\" and certificate root = H\\"$3\\"";;
+esac
 `;
 
 /** healthz answers for the old release until a restart is asked for, then for `current`. */
@@ -92,6 +108,8 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
   spawnSync("ln", ["-s", join(releases, old), join(releases, "current")]);
   writeFileSync(join(home, "server-engine"), "rust\n");
   put(join(root, "bin/gh"), GH, 0o755);
+  put(join(root, "bin/codesign"), CODESIGN, 0o755);
+  put(join(root, "bin/security"), `#!/bin/bash\ncat "$FAKE_GH/identities" 2>/dev/null\n`, 0o755);
   put(join(home, "daemon-state.json"), JSON.stringify({ token: "t" }));
   const key = (sha: string) => treeKey(repo, sha);
   const cached = (sha: string) => join(home, "server-rs", key(sha), "topics-server-rs");
@@ -104,7 +122,7 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     ...(process.env as Record<string, string>), PATH: `${join(root, "bin")}:${process.env.PATH}`, FAKE_GH: ghDir, TOPICS_HOME: home,
     TOPICS_RELEASE_REPO: repo, TOPICS_RELEASES_DIR: releases, TOPICS_STATE_ROOT: repo, RELEASE_LOG: join(root, "release.log"), DATA_DIR: join(root, "data"),
     TOPICS_DATA_DIR: join(root, "data"), TOPICS_RELEASE_DAEMON_STATE: join(home, "daemon-state.json"), TOPICS_RELEASE_URL: `http://127.0.0.1:${port}`,
-    RELEASE_BOOT_S: "10", RELEASE_MIRROR_WAIT_S: "0",
+    RELEASE_BOOT_S: "10", RELEASE_MIRROR_WAIT_S: "0", TOPICS_APP: join(root, "Topics.app"), TOPICS_SERVER_SIGN_IDENTITY: "",
   };
   const runs = (list: FakeRun[]) => {
     writeFileSync(join(ghDir, "runs.json"), JSON.stringify({ workflow_runs: list.map((run, i) => ({
@@ -127,6 +145,15 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     calls: () => read(join(ghDir, "calls")),
     restarts: () => read(join(root, "restarts")),
     ran: () => read(join(home, "ran")).trim(),
+    signings: () => read(join(ghDir, "signings")).trim().split("\n").filter(Boolean),
+    fixed: join(home, "server-rs/run/topics-server-rs"),
+    /** The installed app is signed with a certificate, whose key is in the keychain or not. */
+    app: (inKeychain: boolean) => {
+      writeFileSync(join(root, "Topics.app"), "certificate");
+      const hash = createHash("sha1").update("certificate").digest("hex").toUpperCase();
+      writeFileSync(join(ghDir, "identities"), `  1) ${"A".repeat(40)} "Another"\n${inKeychain ? `  2) ${hash} "The app" (CSSMERR_TP_NOT_TRUSTED)\n` : ""}`);
+      return hash;
+    },
   };
 }
 type Machine = Awaited<ReturnType<typeof machine>>;
@@ -277,6 +304,86 @@ describe.skipIf(process.platform === "win32")("the supervisor", () => {
     spawnSync("ln", ["-sfn", join(m.releases, m.next), join(m.releases, "current")]);
     expect(launch(m)).toContain("ENGINE=bun");
     expect(m.ran()).toBe("");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the signature macOS knows the program by", () => {
+  /** Switches to `next`, whose program CI has, and starts it. */
+  const switchAndLaunch = (m: Machine) => {
+    m.runs([{ commit: m.next }]);
+    expect(m.release("switch", m.next).stdout).toContain(`live ${m.next}`);
+    return launch(m);
+  };
+
+  test("two versions carry the same identity and run from the same place, signed once each", async () => {
+    const m = await machine("native/a.rs");
+    const hash = m.app(true);
+    // Installed before programs were signed: the next switch to it signs it, no download.
+    expect(m.release("switch", m.old).status).toBe(0);
+    expect(m.calls()).toBe("");
+    expect(launch(m)).toContain("ENGINE=rust");
+    expect(m.ran()).toBe(`${m.fixed} ${join(m.releases, m.old)}/`);
+    const before = readFileSync(m.fixed, "utf8");
+
+    expect(switchAndLaunch(m)).toContain("ENGINE=rust");
+    expect(m.ran()).toBe(`${m.fixed} ${join(m.releases, m.next)}/`);
+    expect(readFileSync(m.fixed, "utf8")).toBe(readFileSync(m.cached(m.next), "utf8"));
+    expect(readFileSync(m.fixed, "utf8")).not.toBe(before);
+    launch(m);
+    expect(m.signings()).toHaveLength(2);
+    for (const line of m.signings()) expect(line).toStartWith(`--force --sign ${hash} --identifier ${SIGNING_IDENTIFIER} `);
+  });
+
+  test("the setting wins over the app, and `none` signs nothing", async () => {
+    const m = await machine("native/a.rs");
+    m.app(true);
+    m.env.TOPICS_SERVER_SIGN_IDENTITY = "none";
+    switchAndLaunch(m);
+    expect(m.signings()).toEqual([]);
+    expect(m.ran()).toStartWith(`${m.cached(m.next)} `);
+    m.env.TOPICS_SERVER_SIGN_IDENTITY = "Chosen";
+    expect(m.release("switch", m.next).status).toBe(0);
+    expect(m.signings()).toHaveLength(1);
+    expect(m.signings()[0]).toContain("--sign Chosen ");
+  });
+
+  for (const [name, prepare] of [
+    ["no Topics app", () => {}],
+    ["an app signed ad hoc", (m: Machine) => writeFileSync(join(m.root, "Topics.app"), "")],
+    ["an app signed by somebody else", (m: Machine) => { m.app(false); }],
+    ["a keychain that refuses to sign", (m: Machine) => { m.app(true); writeFileSync(join(m.root, "gh/locked"), ""); }],
+  ] as const) {
+    test(`${name}: the program stays as CI built it, in the folder of its key`, async () => {
+      const m = await machine("native/a.rs");
+      prepare(m);
+      expect(switchAndLaunch(m)).toContain("ENGINE=rust");
+      expect(readFileSync(m.cached(m.next), "utf8")).toBe(program(m.key(m.next)));
+      expect(m.ran()).toStartWith(`${m.cached(m.next)} `);
+      expect(existsSync(m.fixed)).toBe(false);
+      expect(readdirSync(dirname(m.cached(m.next)))).toEqual(["topics-server-rs"]);
+    });
+  }
+
+  test("the download is judged before it is signed: one of another key never is", async () => {
+    const m = await machine("native/a.rs");
+    m.app(true);
+    m.runs([{ commit: m.next, programKey: "f".repeat(40) }]);
+    expect(m.release("switch", m.next).status).toBe(5);
+    expect(m.log()).toContain("built for key ffffffffff");
+    expect(m.signings()).toEqual([]);
+  });
+
+  test("a file changed in the fixed place is replaced before it runs", async () => {
+    const m = await machine("native/a.rs");
+    m.app(true);
+    switchAndLaunch(m);
+    put(m.fixed, program("f".repeat(40)), 0o755);
+    expect(launch(m)).toContain("ENGINE=rust");
+    expect(readFileSync(m.fixed, "utf8")).toBe(readFileSync(m.cached(m.next), "utf8"));
+  });
+
+  test.skipIf(process.platform !== "darwin")("the real codesign: a system program is not taken for ours", () => {
+    expect(hasStableSignature("/usr/bin/true")).toBe(false);
   });
 });
 

@@ -110,5 +110,9 @@
  "startup: bootPrimaryChange": {
   "rust": "server-rs/src/boot.rs#apply_pending_primary_change(&config);",
   "proof": "server-rs/tests/primary_handover.rs#fn a_claim_restores_the_replica_and_the_server_starts_again_as_the_primary"
+ },
+ "startup: startOrphanThaw": {
+  "rust": "native/server-app/src/wire/system_around/jobs/orphans.rs#pub(super) fn start(app: &Arc<App>)",
+  "proof": "native/server-system-around/src/processes/orphan_thaw.rs#fn a_restart_wakes_the_stopped_tree_of_topics_and_not_a_stranger"
  }
 }

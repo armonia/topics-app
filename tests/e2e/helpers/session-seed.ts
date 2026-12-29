@@ -45,7 +45,7 @@ export async function seedRunningCard(request: APIRequestContext, o: {
     stop: async () => {
       await own.post(`${E2E_BASE}/api/test/session-usage`, { data: { sessionKey, stop: true } }).catch(() => {});
       await own.patch(`${E2E_BASE}/api/boards/${o.boardId}/tasks/${taskId}`, { data: { machineId: null } }).catch(() => {});
-      await own.delete(`${E2E_BASE}/api/boards/${o.boardId}/tasks/${taskId}`).catch(() => {});
+      await own.delete(`${E2E_BASE}/api/boards/${o.boardId}/tasks/${taskId}`, { headers: { "X-Topics-Action-Origin": "interface" } }).catch(() => {});
       await own.dispose().catch(() => {});
     },
   };

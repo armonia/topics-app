@@ -102,3 +102,47 @@ test("a refusal for lack of signature says so", async ({ page }) => {
   await form.getByTestId("connection-add-submit").click();
   await expect(form.getByRole("alert")).toContainText(/signature|firma/i);
 });
+
+// CONN-07: a pasted list of four adds the two good ones and says why not the other two.
+for (const [width, colorScheme] of [[390, "light"], [390, "dark"], [1440, "light"], [1440, "dark"]] as const) {
+  test(`a pasted list of accesses is previewed and added at ${width}px, ${colorScheme}`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CONN-07" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    const tag = Math.random().toString(36).slice(2, 6);
+    const item = (name: string) => ({ name, kind: "cli-token", checkCommand: ["true"], renewCommand: ["true"] });
+    const present = `Example mail ${tag}`;
+    const res = await request.post(`${E2E_BASE}/api/connections`, { headers: PERSON, data: item(present), ignoreHTTPSErrors: true });
+    expect(res.ok()).toBeTruthy();
+    const list = [item(`Example cloud ${tag}`), item(`Example registry ${tag}`), { ...item(""), name: undefined }, item(present)];
+
+    await goToApp(page);
+    const panel = await openHomePanel(page, "connections");
+    const form = panel.getByTestId("connection-add-form");
+    await form.getByRole("tab", { name: "Incolla un elenco" }).click();
+    await form.getByTestId("connection-paste-text").fill(JSON.stringify(list, null, 2));
+    const entries = form.getByTestId("connection-paste-entry");
+    await expect(entries).toHaveText([
+      `Example cloud ${tag}`,
+      `Example registry ${tag}`,
+      "Voce 3: manca il nome",
+      `${present}: c'è già un accesso con questo nome`,
+    ]);
+    const submit = form.getByTestId("connection-paste-submit");
+    await expect(submit).toHaveText("Aggiungi 2 accessi");
+    await page.evaluate(() => document.fonts.ready);
+    await submit.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `test-results/visual-proof/connections-paste-${width}-${colorScheme}.png` });
+
+    await submit.click();
+    await expect(form.getByTestId("connection-paste-outcome")).toHaveText("Aggiunti: 2. Non aggiunti: 2.");
+    for (const name of [`Example cloud ${tag}`, `Example registry ${tag}`]) {
+      await expect(panel.getByTestId("connection-row").filter({ hasText: name })).toBeVisible();
+    }
+    // What was not added stays in the field.
+    const left = JSON.parse(await form.getByTestId("connection-paste-text").inputValue()) as { name?: string }[];
+    expect(left.map((e) => e.name)).toEqual([undefined, present]);
+    await submit.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `test-results/visual-proof/connections-paste-after-${width}-${colorScheme}.png` });
+  });
+}

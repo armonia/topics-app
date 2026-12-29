@@ -10,6 +10,7 @@ mod caller;
 mod channels_db;
 pub mod cloud_visual_proof;
 mod db;
+pub mod chat_evidence;
 pub mod dirs;
 mod events;
 pub mod js;
@@ -25,6 +26,7 @@ pub mod settings;
 pub mod step_owners;
 pub mod visual_proof_ask;
 pub mod worktree_birth;
+mod writer_watch;
 
 use std::convert::Infallible;
 use std::path::PathBuf;

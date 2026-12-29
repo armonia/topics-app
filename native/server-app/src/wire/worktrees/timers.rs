@@ -26,7 +26,7 @@ const REAP_FIRST_AFTER: Duration = Duration::from_secs(10 * 60);
 /// In the registry once the cleanup is armed: the timers live as long as it does,
 /// and a create runs its cap pass only then.
 pub struct Armed {
-    _timers: Vec<Repeating>,
+    pub(super) _timers: Vec<Repeating>,
 }
 
 fn first(delay: Duration) -> Duration {
@@ -54,7 +54,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
             empty_topics_trash(&db, &report_dir);
-            // The evidence of cards that closed while the server was down.
+            // The evidence of cards closed and chats archived while the server was down.
             if let Some(closer) = &closer {
                 closer.close_leftovers();
             }

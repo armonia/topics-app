@@ -63,6 +63,13 @@ pub(crate) struct Stopping(pub(crate) AtomicBool);
 /// Bun's `stopAllProviders` of the shutdown: a turn that cannot outlive the
 /// process is ended and says so, one in a process of its own is let go. Then
 /// what the live turns still hold is written.
+/// The ledger is let go before the streams are asked: whoever opens or ends a turn
+/// holds the streams and then takes the ledger.
+fn a_turn_is_open(ledger: &std::sync::Mutex<TurnLedger>, prompt: &PromptService) -> bool {
+    let open = state::lock(ledger).snapshot().open;
+    open.iter().any(|turn| prompt.streams().is_streaming(&turn.session_key).is_some())
+}
+
 fn register_shutdown(app: &Arc<App>) {
     app.services.put(Arc::new(Stopping::default()));
     let Some(hooks) = app.services.find::<ShutdownHooks>() else { return };
@@ -79,8 +86,8 @@ fn register_shutdown(app: &Arc<App>) {
         // An aborted turn closes its row on its own task.
         if let Some(prompt) = app.services.find::<PromptService>() {
             let until = tokio::time::Instant::now() + STOP_GRACE / 2;
-            let open = |app: &App| app.services.find::<std::sync::Mutex<TurnLedger>>().is_some_and(|l| state::lock(&l).snapshot().open.iter().any(|s| prompt.streams().is_streaming(&s.session_key).is_some()));
-            while open(&app) && tokio::time::Instant::now() < until {
+            let ledger = app.services.find::<std::sync::Mutex<TurnLedger>>();
+            while ledger.as_ref().is_some_and(|l| a_turn_is_open(l, &prompt)) && tokio::time::Instant::now() < until {
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }
@@ -174,5 +181,39 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert_eq!(status().await.as_deref(), Some("lost"));
+    }
+}
+
+#[cfg(test)]
+mod lock_order_tests {
+    use std::sync::{mpsc, Mutex};
+    use std::time::Duration;
+
+    use topics_server_chat::api::{TurnLedger, TurnSource};
+    use topics_server_prompt::service::PromptService;
+
+    /// @covers RUSTSRV-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_that_waits_for_the_streams_does_not_keep_the_ledger() {
+        const SOON: Duration = Duration::from_secs(20);
+        let app = crate::wire::nodes::test_app("chat-lock-order");
+        let (ledger, prompt) = (app.services.get::<Mutex<TurnLedger>>(), app.services.get::<PromptService>());
+        super::state::lock(&ledger).set("topic:a", TurnSource::Route, true);
+        // A turn that is ending holds the streams, and takes the ledger next.
+        let streams = prompt.streams();
+        let (told, heard) = mpsc::channel();
+        std::thread::spawn({
+            let (ledger, prompt) = (ledger.clone(), prompt.clone());
+            move || {
+                told.send(None).unwrap();
+                told.send(Some(super::a_turn_is_open(&ledger, &prompt))).unwrap();
+            }
+        });
+        assert_eq!(heard.recv_timeout(SOON), Ok(None));
+        // Long enough for the other thread to be waiting for the streams.
+        assert!(heard.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(ledger.try_lock().is_ok(), "the ledger is kept while the streams are waited for");
+        drop(streams);
+        assert_eq!(heard.recv_timeout(SOON), Ok(Some(false)));
     }
 }
