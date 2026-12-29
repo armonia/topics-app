@@ -22,6 +22,9 @@ export type ShellToken =
   | { kind: "here"; parts: ShellPart[] }
   | { kind: "doc"; body: string; subs: ShellToken[][] };
 
+/** What opens a variable. */
+const SIGIL = "$";
+
 export function lexShell(source: string): ShellToken[] {
   const read = (src: string, from: number, closer: string, depth: number): { tokens: ShellToken[]; end: number } => {
     let i = from;
@@ -41,7 +44,7 @@ export function lexShell(source: string): ShellToken[] {
       if (parts === null) return;
       if (redirect === "doc") {
         const token = { kind: "doc" as const, body: "", subs: [] as ShellToken[][] };
-        const delimiter = parts.map((p) => (p.kind === "lit" ? p.text : p.kind === "var" ? `$${p.name}` : "")).join("");
+        const delimiter = parts.map((p) => (p.kind === "lit" ? p.text : p.kind === "var" ? SIGIL + p.name : "")).join("");
         pending.push({ delimiter, tabs: stripTabs, expand: !parts.some((p) => p.kind === "lit" && p.quoted), token });
         tokens.push(token);
       } else {
@@ -101,7 +104,7 @@ export function lexShell(source: string): ShellToken[] {
         return;
       }
       if (!quoted && next === '"') { i += 1; return; }
-      if (/^[0-9@*#?!-]$/.test(next)) { add({ kind: "odd", text: `$${next}`, subs: [] }); i += 2; return; }
+      if (/^[0-9@*#?!-]$/.test(next)) { add({ kind: "odd", text: SIGIL + next, subs: [] }); i += 2; return; }
       lit("$", quoted);
       i += 1;
     };

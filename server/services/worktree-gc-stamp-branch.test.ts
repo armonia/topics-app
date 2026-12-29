@@ -23,6 +23,8 @@ function makeDb(): Database {
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASKS_DDL);
   db.run(TASK_LABELS_DDL);
+  // A delivery asks the thread whether a verdict spoke of the commit it replaces.
+  db.run("CREATE TABLE task_comments (task_id TEXT, content TEXT, created_at TEXT)");
   return db;
 }
 
