@@ -61,9 +61,14 @@ pub struct Page {
     injected: tokio::sync::Mutex<Option<String>>,
     input: Mutex<Mouse>,
     /// True while the page is at rest; the lock serializes the two transitions.
-    frozen: tokio::sync::Mutex<bool>,
+    resting: tokio::sync::Mutex<bool>,
     in_flight: AtomicUsize,
 }
+
+/// Holds the page's animation frames until released: the twin of `HOLD_FRAMES`
+/// in server/lib/browser-page-rest.ts, which says why the page is not frozen.
+const HOLD_FRAMES: &str = "(()=>{if(window.__topicsRelease)return;const real=window.requestAnimationFrame,cancel=window.cancelAnimationFrame,held=new Map();let next=-1;window.requestAnimationFrame=(cb)=>{held.set(next,cb);return next--};window.cancelAnimationFrame=(id)=>{if(!held.delete(id))cancel.call(window,id)};window.__topicsRelease=()=>{window.requestAnimationFrame=real;window.cancelAnimationFrame=cancel;delete window.__topicsRelease;for(const cb of held.values())real.call(window,cb)}})()";
+const RELEASE_FRAMES: &str = "window.__topicsRelease?.()";
 
 /// Counts a command until its future is answered or dropped.
 struct InFlight<'a>(&'a AtomicUsize);
@@ -108,7 +113,7 @@ impl Page {
             closed: AtomicBool::new(false),
             injected: Default::default(),
             input: Default::default(),
-            frozen: Default::default(),
+            resting: Default::default(),
             in_flight: Default::default(),
         }
     }
@@ -120,32 +125,32 @@ impl Page {
         self.conn.call(Some(&self.session), method, params).await
     }
 
-    /// Stop the page (no timers, no animation frames) until the next command.
-    /// A page with a command waiting on it is left running.
+    /// Stop the page's animations until the next command (sent again at rest: the
+    /// document may be new). A page with a command waiting on it is left running.
     pub async fn rest(&self) {
-        let mut frozen = self.frozen.lock().await;
-        if !*frozen && self.in_flight.load(Ordering::SeqCst) == 0 {
-            *frozen = self.lifecycle("frozen").await;
+        let mut resting = self.resting.lock().await;
+        if self.in_flight.load(Ordering::SeqCst) == 0 {
+            *resting = self.animate(false).await;
         }
     }
 
     pub async fn wake(&self) {
-        let mut frozen = self.frozen.lock().await;
-        if std::mem::take(&mut *frozen) {
-            self.lifecycle("active").await;
-            // Freezing hides the page: without this it comes back as a background tab.
-            if let Err(e) = self.conn.call(Some(&self.session), "Page.bringToFront", json!({})).await {
-                eprintln!("[browser] could not bring a woken page to the front: {e}");
-            }
+        let mut resting = self.resting.lock().await;
+        if std::mem::take(&mut *resting) {
+            self.animate(true).await;
         }
     }
 
-    async fn lifecycle(&self, state: &str) -> bool {
-        let sent = self.conn.call(Some(&self.session), "Page.setWebLifecycleState", json!({ "state": state })).await;
-        if let Err(e) = &sent {
-            eprintln!("[browser] could not set a page {state}: {e}");
+    async fn animate(&self, on: bool) -> bool {
+        let (rate, script) = if on { (1, RELEASE_FRAMES) } else { (0, HOLD_FRAMES) };
+        let steps = [("Animation.enable", json!({})), ("Animation.setPlaybackRate", json!({ "playbackRate": rate })), ("Runtime.evaluate", json!({ "expression": script }))];
+        for (method, params) in steps {
+            if let Err(e) = self.conn.call(Some(&self.session), method, params).await {
+                eprintln!("[browser] {method} failed on a page going to rate {rate}: {e}");
+                return false;
+            }
         }
-        sent.is_ok()
+        true
     }
 
     pub fn is_closed(&self) -> bool {
@@ -768,8 +773,8 @@ mod tests {
             let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
             while let Some(Ok(Message::Text(text))) = ws.next().await {
                 let msg: Value = serde_json::from_str(text.as_str()).unwrap();
-                let state = msg["params"]["state"].as_str().map(|s| format!(" {s}")).unwrap_or_default();
-                lock(&log).push(format!("{}{state}", msg["method"].as_str().unwrap()));
+                let rate = msg["params"]["playbackRate"].as_u64().map(|r| format!(" {r}")).unwrap_or_default();
+                lock(&log).push(format!("{}{rate}", msg["method"].as_str().unwrap()));
                 ws.send(Message::text(json!({ "id": msg["id"], "result": {} }).to_string())).await.unwrap();
             }
         });
@@ -782,12 +787,11 @@ mod tests {
     async fn a_resting_page_wakes_before_the_next_command() {
         let (page, asked) = recording_page().await;
         page.rest().await;
-        page.rest().await;
         page.send("Runtime.evaluate", json!({})).await.unwrap();
         page.send("Runtime.evaluate", json!({})).await.unwrap();
         assert_eq!(
             *lock(&asked),
-            ["Page.setWebLifecycleState frozen", "Page.setWebLifecycleState active", "Page.bringToFront", "Runtime.evaluate", "Runtime.evaluate"]
+            ["Animation.enable", "Animation.setPlaybackRate 0", "Runtime.evaluate", "Animation.enable", "Animation.setPlaybackRate 1", "Runtime.evaluate", "Runtime.evaluate", "Runtime.evaluate"]
         );
     }
 }

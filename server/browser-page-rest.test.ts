@@ -24,8 +24,8 @@ function fakeBrowser(sent: string[]) {
     evaluate: async () => { sent.push("evaluate"); return 1; },
   };
   const session = {
-    send: async (method: string, params?: { state?: string }) => {
-      if (method === "Page.setWebLifecycleState") sent.push(params!.state!);
+    send: async (method: string, params?: { playbackRate?: number }) => {
+      if (method === "Animation.setPlaybackRate") sent.push(params!.playbackRate === 0 ? "rest" : "run");
       return { targetInfo: { targetId: "target-1" } };
     },
     on: () => {},
@@ -59,12 +59,13 @@ describe("a page nobody watches", () => {
     try {
       await svc.createContext("rest-1", { engine: "chromium", cdpEndpoint: "ws://e" });
       await Bun.sleep(60);
-      expect(sent).not.toContain("frozen");
+      expect(sent).not.toContain("rest");
       watchers = 0;
-      await until(() => sent.includes("frozen"));
-      expect(sent).toEqual(["frozen"]);
+      await until(() => sent.includes("rest"));
+      expect(new Set(sent)).toEqual(new Set(["rest"]));
+      sent.length = 0;
       await svc.evaluate("rest-1", "1");
-      expect(sent.slice(0, 3)).toEqual(["frozen", "active", "evaluate"]);
+      expect(sent.filter((s) => s !== "rest").slice(0, 2)).toEqual(["run", "evaluate"]);
     } finally {
       await svc.close();
     }
