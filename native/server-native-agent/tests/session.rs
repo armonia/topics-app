@@ -144,6 +144,45 @@ async fn a_turn_at_work_in_silence_is_never_sent_again_nor_closed() {
 }
 
 #[tokio::test]
+async fn a_journal_the_broker_cannot_read_back_is_not_an_empty_one() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.drop_socket();
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1 })]);
+    w.broker.unreadable();
+    for hours in 1..=4 {
+        assert!(w.detached.resync("topic:t1", topics_server_core::js::now_ms() + hours * 3_600_000).await);
+    }
+    assert_eq!(w.broker.specs().len(), 1);
+    assert!(!w.broker.killed(ID) && heard.names().is_empty());
+    running.abort();
+}
+
+#[tokio::test]
+async fn a_turn_has_started_at_the_first_byte_of_its_journal_not_at_the_write() {
+    let w = World::new();
+    let started = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (detached, count) = (w.detached.clone(), started.clone());
+    let on_started: Box<dyn FnOnce() + Send> = Box::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    let options = RunOptions { on_started: Some(on_started), ..RunOptions::default() };
+    let running = tokio::spawn(async move { detached.run(&spec(), Heard::new(), options).await });
+    let times = || started.load(std::sync::atomic::Ordering::SeqCst);
+    w.broker.spec_written().await;
+    // A message written now waits in the server, which can still hand it back.
+    assert_eq!(times(), 0);
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1 })]);
+    assert_eq!(times(), 1);
+    w.broker.feed(ID, &answer("hi"));
+    soon(running).await.unwrap();
+    assert_eq!(times(), 1);
+}
+
+#[tokio::test]
 async fn an_exit_before_the_tail_was_read_fetches_it_first() {
     let w = World::new();
     let heard = Heard::new();

@@ -130,7 +130,7 @@ export const NEVER_STARTED_MESSAGE = "The message never reached the process that
 function follow(
   id: string,
   handler: StreamHandler | null,
-  extra: { onUsage?: (u: RoundUsage, model: string | null) => void },
+  extra: { onUsage?: (u: RoundUsage, model: string | null) => void; onStarted?: () => void },
 ): Follow {
   const client = getAiBridgeClient();
   const sessionKey = sessionKeyOfBrokerId(id) ?? id;
@@ -183,12 +183,14 @@ function follow(
     onData: (chunk, offset) => {
       const endAt = offset + chunk.byteLength;
       if (endAt <= consumed) return;
+      const first = consumed === 0;
       const fresh = offset < consumed ? chunk.subarray(consumed - offset) : chunk;
       consumed = endAt;
       reader.pushBytes(fresh);
       // `end` is the last line the host writes: the turn is over even if the
       // exit frame is late (or lost with a socket).
       if (reader.state.end) finish(0);
+      else if (first) extra.onStarted?.();
     },
     onStderr: forwardHostLog(id),
     onExit: (code, endOffset) => {
@@ -212,7 +214,8 @@ function follow(
     if (settled) return false;
     if (r.missing || !r.alive) { finish(r.exitCode); return true; }
     // The replay came before the ack: still nothing folded means an empty journal.
-    if (consumed > 0 || now - openingSentAt < OPENING_ANSWER_MS) return true;
+    // Bytes stored and none replayed: the broker could not read its store, and the turn may be at work.
+    if (consumed > 0 || r.endOffset !== 0 || now - openingSentAt < OPENING_ANSWER_MS) return true;
     if (opening !== null && openingResends < OPENING_RESENDS) {
       openingResends++;
       console.warn(`[native-detached] ${id}: its host is alive and never got the turn, sending it again (${openingResends}/${OPENING_RESENDS})`);
@@ -308,7 +311,11 @@ export async function runDetachedTurn(
     onUsage?: (u: RoundUsage, model: string | null) => void;
     signal?: AbortSignal;
     env?: Record<string, string>;
-    /** The host has its spec: from now on it reads control lines. */
+    /**
+     * The first byte of the journal: the host has its spec and reads control
+     * lines. Not at the write, which can be lost: a message forwarded to a turn
+     * that never started would end as `unknown` instead of being handed back.
+     */
     onStarted?: () => void;
   },
 ): Promise<DetachedTurnResult> {
@@ -343,7 +350,6 @@ export async function runDetachedTurn(
     f.setOpening(line);
     f.setHostPid(started.pid);
     f.armReconnect();
-    extra.onStarted?.();
   } catch (err) {
     dropFollow(id);
     // A process that started without its spec would wait for it for ever.

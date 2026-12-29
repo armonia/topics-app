@@ -202,6 +202,8 @@ struct Follow {
     done: watch::Sender<Option<DetachedTurnResult>>,
     undo: Arc<Undo>,
     opening: Mutex<Opening>,
+    /// Told at the first byte of the journal (`RunOptions::on_started`).
+    on_started: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// One resync at a time.
     resyncing: tokio::sync::Mutex<()>,
     runtime: tokio::runtime::Handle,
@@ -296,6 +298,15 @@ impl Follow {
         if lock(&self.bytes).consumed > 0 {
             return true;
         }
+        // Bytes stored and none replayed: the broker could not read its store, and
+        // the turn may be at work.
+        let empty = owner.broker.list().await.is_ok_and(|all| all.iter().any(|s| s.id == self.id && s.end_offset == 0));
+        if self.is_settled() {
+            return false;
+        }
+        if !empty || lock(&self.bytes).consumed > 0 {
+            return true;
+        }
         let resend = {
             let mut opening = lock(&self.opening);
             if now - opening.sent_at < OPENING_ANSWER_MS {
@@ -371,6 +382,13 @@ impl BrokerSink for Sink {
         // exit frame is late (or lost with a socket).
         if ended {
             follow.finish(Some(0));
+            return;
+        }
+        let started = lock(&follow.on_started).take();
+        if let Some(started) = started {
+            // The broker's reader may call from outside the runtime.
+            let _runtime = follow.runtime.enter();
+            started();
         }
     }
 
@@ -439,7 +457,9 @@ pub struct RunOptions {
     pub signal: Option<AbortSignal>,
     /// The host's environment; this process's when absent.
     pub env: Option<BTreeMap<String, String>>,
-    /// The host has its spec: from now on it reads control lines.
+    /// The first byte of the journal: the host has its spec and reads control
+    /// lines. Not at the write, which can be lost: a message forwarded to a turn
+    /// that never started would end as `unknown` instead of being handed back.
     pub on_started: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -530,6 +550,7 @@ impl Detached {
             done: watch::channel(None).0,
             undo,
             opening: Mutex::new(Opening { line: None, sent_at: js::now_ms(), resends: 0 }),
+            on_started: Mutex::new(None),
             resyncing: tokio::sync::Mutex::new(()),
             runtime,
         });
@@ -583,6 +604,7 @@ impl Detached {
         let env = options.env.unwrap_or_else(|| self.env());
         let bin = inner.turn_host.require(&env, options.signal.as_ref()).await.map_err(TurnError::Start)?;
         let follow = self.follow(&id, Some(handler), options.on_usage);
+        *lock(&follow.on_started) = options.on_started;
         let started = async {
             let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(&bin, detail, &inner.turn_host.lookup.tree));
             let cwd = [spec["workspace"].as_str(), env.get("HOME").map(String::as_str)]
@@ -612,9 +634,6 @@ impl Detached {
             return Err(error);
         }
         follow.arm_reconnect();
-        if let Some(on_started) = options.on_started {
-            on_started();
-        }
         let done = Done(follow.done.subscribe()).wait();
         let Some(signal) = options.signal else { return Ok(done.await) };
         tokio::pin!(done);
