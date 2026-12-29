@@ -68,5 +68,5 @@ impl WaitPorts for Wired {
 
 /// Builds the service; the caller spawns [`MailWaits::run`].
 pub fn mail_waits(db: Arc<dyn SqlAccess>, app: Arc<dyn WaitWiringPorts>) -> MailWaits {
-    MailWaits { db: db.clone(), ports: Arc::new(Wired { db, app }) }
+    MailWaits { db: db.clone(), ports: Arc::new(Wired { db, app }), delivering: Default::default() }
 }

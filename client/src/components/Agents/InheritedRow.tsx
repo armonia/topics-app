@@ -8,8 +8,8 @@
  * edited — this row never edits it itself.
  */
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function InheritedRow({
   title, badge, detail, actionLabel, onAction,
@@ -31,7 +31,7 @@ export function InheritedRow({
           type="button" data-testid="agent-inherited-view" onClick={() => setOpen((o) => !o)}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-prose text-app-text hover:text-app-text"
         >
-          {open ? <ChevronDown size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" /> : <ChevronRight size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />}
+          <FoldArrow open={open} className="text-app-text-muted" />
           <span className="truncate">{title}</span>
           <span data-testid="agent-inherited-badge" className="truncate text-mini text-app-text-muted">{badge}</span>
         </button>

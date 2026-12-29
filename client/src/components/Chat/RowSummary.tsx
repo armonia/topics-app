@@ -1,36 +1,33 @@
 /**
- * The parenthesised summary of a tool row. A Shell row gets its command with
- * the hover card and the description beside it (CHAT-USAB-02); a file tool
- * gets its path with the preview card (CHAT-USAB-03).
+ * What stands beside a tool row's sentence: the command it ran, the folder of
+ * the file, the address (`rowSentence`). Quieter than the sentence and the
+ * first to give up room; a command still opens its card on hover
+ * (CHAT-USAB-02), a file its preview (CHAT-USAB-03). A row with no sentence of
+ * its own keeps its subject in brackets after the name.
  */
 import type { RefObject } from 'react';
 import type { ToolCallDetail } from '../../types';
 import { FadedText } from './FadedText';
 import { FilePathPreview } from './FilePathPreview';
 import { ShellCommandHover } from './ShellCommandHover';
-import type { buildToolDisplayLabel } from './toolDetail';
 
-export function RowSummary({ detail, display, summaryRef, streaming }: {
+export function RowSummary({ detail, text, tooltip, plain, summaryRef, streaming }: {
   detail: ToolCallDetail;
-  display: ReturnType<typeof buildToolDisplayLabel>;
+  text: string;
+  tooltip?: string;
+  /** Beside a sentence: no brackets, muted. */
+  plain: boolean;
   summaryRef: RefObject<HTMLSpanElement | null>;
   streaming: boolean;
 }) {
   const summaryEl = (
-    <span className="min-w-0 flex items-baseline text-mini text-app-text-secondary font-mono" title={detail.type === 'shell' ? undefined : display.tooltip}>
-      <span className="flex-shrink-0">(</span>
-      <span ref={summaryRef} className="truncate"><FadedText text={display.summary ?? ''} live={streaming} /></span>
-      <span className="flex-shrink-0">)</span>
+    <span className={`min-w-0 flex items-baseline text-mini font-mono ${plain ? 'ml-1 shrink-[999] text-app-text-muted' : 'text-app-text-secondary'}`} title={detail.type === 'shell' ? undefined : tooltip}>
+      {!plain && <span className="flex-shrink-0">(</span>}
+      <span ref={summaryRef} className="truncate"><FadedText text={text} live={streaming} /></span>
+      {!plain && <span className="flex-shrink-0">)</span>}
     </span>
   );
-  if (detail.type === 'shell') {
-    return (
-      <>
-        <ShellCommandHover command={detail.command} cwd={detail.cwd} exitCode={detail.exitCode}>{summaryEl}</ShellCommandHover>
-        {display.secondary && <span data-testid="shell-description" className="ml-2 min-w-0 truncate text-mini text-app-text-muted">{display.secondary}</span>}
-      </>
-    );
-  }
+  if (detail.type === 'shell') return <ShellCommandHover command={detail.command} cwd={detail.cwd} exitCode={detail.exitCode}>{summaryEl}</ShellCommandHover>;
   if ((detail.type === 'read' || detail.type === 'edit' || detail.type === 'write') && detail.filePath) {
     return <FilePathPreview path={detail.filePath}>{summaryEl}</FilePathPreview>;
   }

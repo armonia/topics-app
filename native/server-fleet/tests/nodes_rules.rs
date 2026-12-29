@@ -119,6 +119,9 @@ fn blocks_expire_and_children_are_told_apart() {
     assert!(is_node_child_run(Some("node-run:1"), Some("topics-child-1"), None));
     assert!(!is_node_child_run(Some("node-run:1"), Some("topics-child-1"), Some("heavy")));
     assert!(!is_node_child_run(Some("node-run:"), Some("topics-child-"), None));
+    // A follow-up's snapshot, and not another child whose id only starts the same.
+    assert!(is_node_child_run(Some("node-run:1"), Some("topics-child-1-next-1700000000000"), None));
+    assert!(!is_node_child_run(Some("node-run:1"), Some("topics-child-12"), None));
     assert!(!is_node_child_run(Some("node-run:1"), Some("task/1"), None));
 }
 
@@ -426,7 +429,7 @@ impl ChildSpawnPorts for Spawn {
     async fn node_models(&self, _: &str, _: &str) -> Option<Vec<String>> {
         self.models.clone()
     }
-    async fn snapshot_bundle(&self, _: &str, _: &str, margin: u32) -> Option<Vec<u8>> {
+    async fn snapshot_bundle(&self, _: &str, _: &str, margin: u32, _: Option<&str>) -> Option<Vec<u8>> {
         assert_eq!(margin, CHILD_BUNDLE_MARGIN_COMMITS);
         Some(vec![1; self.bundle])
     }

@@ -20,13 +20,14 @@
  * between a mistake and an incident.
  */
 
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { BASH_DESCRIPTION, BASH_TIMEOUT_HINT, BASH_TIMEOUT_PROPERTY, DEFAULT_BASH_TIMEOUT_MS, resolveBashTimeoutMs } from "./bash-timeout";
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, lstatSync } from "fs";
 import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
-import { lowPriorityArgv } from "../../lib/low-priority";
+import { lowerPriority, lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
@@ -40,10 +41,11 @@ import { imageCaption, type ToolImage } from "./image-normalize";
 import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./image-views";
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
+import { heldLine, withHeldLine } from "../../../shared/held-command";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
-import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { acquireHeavySlotForCommand, sayingItIsQueued } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
 import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
@@ -51,6 +53,12 @@ export interface ToolSpec {
   name: string;
   description: string;
   input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+  /**
+   * The API holds each argument back until its value is complete, unless the
+   * tool asks for it as it is written. Set on the tools whose one long argument
+   * the row shows growing: a command (CHAT-TOOL-17).
+   */
+  eager_input_streaming?: boolean;
 }
 
 export interface ToolContext {
@@ -320,6 +328,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["command"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "grep",
@@ -446,7 +455,7 @@ async function runCommand(
   // A heavy command stands in the machine-wide line first (fail-open: any
   // trouble with the broker and it just starts), and frees its place when it ends.
   const heavyLease = owner?.command && isHeavyCommand(owner.command)
-    ? await acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal })
+    ? await sayingItIsQueued(acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal }), onOutput)
     : null;
   // A chat's command is marked, so what it leaves running is recorded as the chat's.
   const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
@@ -465,6 +474,8 @@ async function runCommand(
     // A chat's command leads its own group: what it leaves behind stays in it.
     const detached = !!chat && process.platform !== "win32";
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
+    // Windows has no argv to wrap (lib/low-priority.ts).
+    if (process.platform === "win32" && child.pid) lowerPriority(child.pid);
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());
@@ -482,10 +493,12 @@ async function runCommand(
     let tail = Buffer.alloc(0);
     let tailTimer: ReturnType<typeof setTimeout> | undefined;
     let tailSentAt = Date.now();
+    /** The line the tail ends with while Topics holds the command stopped (CHAT-TOOL-16). */
+    let held: string | undefined;
     const sendTail = () => {
       tailTimer = undefined;
       tailSentAt = Date.now();
-      try { onOutput!(tail.toString()); } catch { /* the viewer's problem, never the command's */ }
+      try { onOutput!(withHeldLine(tail.toString(), held)); } catch { /* the viewer's problem, never the command's */ }
     };
     const cap = (d: Buffer) => {
       // Si tronca MENTRE arriva, non alla fine: un comando che sputa un giga
@@ -512,6 +525,12 @@ async function runCommand(
         tailTimer = setTimeout(sendTail, Math.max(0, tailSentAt + LIVE_TAIL_EVERY_MS - Date.now()));
         tailTimer.unref?.();
       }
+    };
+    const sayHeld = (line: string | undefined) => {
+      held = line;
+      if (!onOutput || closed) return;
+      if (tailTimer) clearTimeout(tailTimer);
+      sendTail();
     };
     child.stdout.on("data", cap);
     child.stderr.on("data", cap);
@@ -579,13 +598,15 @@ async function runCommand(
         command: owner.command ?? `${cmd} ${args.join(" ")}`,
         startedAt: Date.now(),
         onFreeze: () => {
+          sayHeld(heldLine("frozen", Date.now()));
           if (timer) clearTimeout(timer);
           timer = undefined;
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
         },
-        onThaw: (frozenMs) => {
-          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
+        onThaw: (frozenMs, cause) => {
+          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato ${freezeWhy(cause)}, poi e' ripreso]`);
           arm(leftMs);
+          sayHeld(undefined);
         },
       })
       : null;
@@ -812,8 +833,10 @@ export async function executeTool(
       case "write_file": {
         const p = safeWritePath(ctx, String(input.path));
         mkdirSync(dirname(p), { recursive: true });
+        // The first word of the answer proves whether the file was new: "delete forever" removes only those.
+        const said = lstatSync(p, { throwIfNoEntry: false }) ? "scritto" : "creato"; // allow-italian: text the model reads
         writeFileSync(p, String(input.content ?? ""));
-        return { content: `scritto ${input.path} (${String(input.content ?? "").length} byte)` };
+        return { content: `${said} ${input.path} (${String(input.content ?? "").length} byte)` };
       }
 
       case "edit_file": {

@@ -53,6 +53,8 @@ pub fn snapshot_parent_as_bundle(
     repo: &str,
     snapshot_branch: &str,
     margin_commits: u32,
+    // A follow-up: bundle this commit as it is, not `HEAD` plus the working tree.
+    start_from: Option<&str>,
 ) -> Option<Vec<u8>> {
     if !git.is_plain_branch_name(snapshot_branch) {
         return None;
@@ -61,7 +63,10 @@ pub fn snapshot_parent_as_bundle(
     if head.code != 0 {
         return None;
     }
-    let sha = working_tree_commit(git, repo, head.stdout.trim())?;
+    let sha = match start_from {
+        Some(sha) => sha.to_string(),
+        None => working_tree_commit(git, repo, head.stdout.trim())?,
+    };
     let temp_ref = format!("refs/heads/{snapshot_branch}");
     // The empty old value makes `update-ref` refuse a name already in use.
     if git.run(repo, &["update-ref", &temp_ref, &sha, ""], &[]).code != 0 {

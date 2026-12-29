@@ -434,6 +434,7 @@ async fn carry(name: &str, a: &Value) -> Answer {
                 revived: a.get("revived").and_then(Value::as_bool),
                 merge_conflict: None,
                 fresh_reason: None,
+                card_note: None,
                 uncommitted: None,
             };
             Ok(json!(co::release_deferred_worktree(&carried)))

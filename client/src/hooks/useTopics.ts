@@ -13,6 +13,7 @@ import {
   ARCHIVED_CACHE_KEY,
   LIVE_CACHE_KEY,
   emptyBuckets,
+  keepAnnounced,
   mergeBuckets,
   persistBuckets,
   readTopicCaches,
@@ -20,6 +21,7 @@ import {
   replaceLive,
   toListShape,
   upsertTopics,
+  removeTopic,
   vanishedFrom,
   type BucketsKnown,
   type TopicBuckets,
@@ -31,6 +33,7 @@ import { isInProject } from '../state/projectRoots';
 import { projectFolders } from '../state/projectFolders';
 import { browserPaneIdsOfFolders } from '../state/pane/adapters/browserOriginStore';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
+import { tNow } from './useT';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -70,6 +73,11 @@ function dropLegacyArchivedCache(): void {
   }
 }
 
+interface Announced { count: number; last: Map<string, number> }
+
+const announcedSince = (announced: Announced, asked: number): string[] =>
+  [...announced.last].filter(([, at]) => at > asked).map(([id]) => id);
+
 function getInitialBuckets(): TopicBuckets {
   try {
     return readTopicCaches(localStorage);
@@ -100,6 +108,15 @@ export function useTopics() {
   const [worktreeRoots, setWorktreeRoots] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * The announcements applied so far, counted, with the last one of each topic.
+   * A list is what the server read at that moment: a move announced while the
+   * answer travelled is newer, and replacing the whole list put the chat back
+   * where it was, until a reload (29/12). So a reading notes the count when it
+   * is asked for, and on arrival leaves alone the topics announced since.
+   */
+  const announcedRef = useRef<Announced>({ count: 0, last: new Map() });
 
   /** The one map every consumer reads: both halves, one lookup. */
   const topics = useMemo(() => mergeBuckets(buckets), [buckets]);
@@ -143,9 +160,11 @@ export function useTopics() {
     if (archivedLoadRef.current) return archivedLoadRef.current;
     const load = (async () => {
       try {
+        const asked = announcedRef.current.count;
         const data = await topicsApi.getArchived();
         knownRef.current.archived = true;
-        setBuckets(prev => replaceArchived(prev, data.topics));
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceArchived(prev, data.topics), prev, newer));
         // The whole topic set is known now: a history whose topic is not in it
         // belongs to a deleted topic (see `browserHistoryPrune.ts`).
         pruneBrowserHistory(new Set([...Object.keys(bucketsRef.current.live), ...Object.keys(data.topics)]));
@@ -197,6 +216,7 @@ export function useTopics() {
 
   const loadTopics = useCallback(async () => {
     const reading = ++readingRef.current.asked;
+    const asked = announcedRef.current.count;
     try {
       setLoading(true);
       setError(null);
@@ -221,7 +241,10 @@ export function useTopics() {
       // one by one - usually none - only once the archive is loaded: before
       // that the archive load itself brings them.
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
-      const apply = () => setBuckets(prev => replaceLive(prev, data.topics));
+      const apply = () => {
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceLive(prev, data.topics), prev, newer));
+      };
       // The list can bring a chat this window is making, before the answer to its request: it waits like the server's
       // announcement of it (`tabArrivals`). Without a newcomer nothing is held: applied later, an older list would take
       // the new chat away.
@@ -255,12 +278,12 @@ export function useTopics() {
         // "it is not answering" than on "it answered no", starting with
         // opening the server log.
         setError(
-          isTimeout ? 'Server slow, showing cached data'
-            : httpStatus !== null ? `Using cached data, the server refused (${httpStatus})`
-              : 'Using cached data, server unreachable',
+          isTimeout ? tNow('topics.slowCached')
+            : httpStatus !== null ? tNow('topics.refusedCached', { status: httpStatus })
+              : tNow('topics.unreachableCached'),
         );
       } else {
-        setError(isTimeout ? 'Server not responding, retrying…' : (err instanceof Error ? err.message : 'Failed to load topics'));
+        setError(isTimeout ? tNow('topics.retrying') : (err instanceof Error ? err.message : tNow('topics.loadFailed')));
       }
       // RETRY, WITH A BRAKE. What decides lives in `topicsRetry.ts`, together
       // with the reason for every branch: an HTTP refusal is a failure like a
@@ -299,7 +322,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.error('Failed to create topic:', err);
-      setError(err instanceof Error ? err.message : 'Failed to create topic');
+      setError(err instanceof Error ? err.message : tNow('topics.createFailed'));
       return null;
     }
   }, []);
@@ -312,7 +335,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.error('Failed to update topic:', err);
-      setError(err instanceof Error ? err.message : 'Failed to update topic');
+      setError(err instanceof Error ? err.message : tNow('topics.updateFailed'));
       return null;
     }
   }, []);
@@ -340,7 +363,7 @@ export function useTopics() {
       console.error('Failed to archive topic:', err);
       // Rollback optimistic update on failure
       setBuckets(prev => flip(prev, !archived));
-      setError(err instanceof Error ? err.message : 'Failed to archive topic');
+      setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
       return false;
     }
   }, []);
@@ -412,7 +435,7 @@ export function useTopics() {
       return true;
     } catch (err) {
       console.error('Failed to link topics:', err);
-      setError(err instanceof Error ? err.message : 'Failed to link topics');
+      setError(err instanceof Error ? err.message : tNow('topics.linkFailed'));
       return false;
     }
   }, [loadTopics]);
@@ -425,7 +448,7 @@ export function useTopics() {
       return true;
     } catch (err) {
       console.error('Failed to unlink topics:', err);
-      setError(err instanceof Error ? err.message : 'Failed to unlink topics');
+      setError(err instanceof Error ? err.message : tNow('topics.unlinkFailed'));
       return false;
     }
   }, [loadTopics]);
@@ -444,7 +467,16 @@ export function useTopics() {
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
   // the half: a `topic:archived` for a chat closed elsewhere moves it over.
   const applyTopicFromWS = useCallback((topic: Topic) => {
-    whenArrivalsOpen(() => setBuckets(prev => upsertTopics(prev, [topic])));
+    whenArrivalsOpen(() => {
+      const announced = announcedRef.current;
+      announced.last.set(topic.id, ++announced.count);
+      setBuckets(prev => upsertTopics(prev, [topic]));
+    });
+  }, []);
+
+  // A chat deleted for good, in this window or another one.
+  const dropTopic = useCallback((id: string) => {
+    setBuckets(prev => removeTopic(prev, id));
   }, []);
 
   useEffect(() => {
@@ -463,6 +495,7 @@ export function useTopics() {
     archiveTopic,
     archiveProject,
     applyTopicFromWS,
+    dropTopic,
     linkTopics,
     unlinkTopics,
     ensureTopic,

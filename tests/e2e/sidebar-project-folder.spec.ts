@@ -13,6 +13,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { attentionUpdated } from "./helpers/attention";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import { setPins } from "./helpers/pinned-calendar-tile";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -436,13 +438,43 @@ test.describe("Sidebar folders", () => {
       const row = folderBox(page, "e2e-wait-in").locator(`[data-folder-entry="${chat.id}"]`);
       await expect(row).toBeVisible();
 
+      // The shape of every row (LAYOUT-47, LAYOUT-48): the arrow first, and the whole row in the colour of its state
+      // once shut; open, it stays plain and keeps the number.
+      const header = folderBox(page, "e2e-wait").locator("[data-sidebar-folder-head]").first();
+      const end = header.getByTestId("row-end");
+      await expect(end).toHaveAttribute("data-row-state", "needs-you", { timeout: 20_000 });
+      await expect(end).not.toHaveAttribute("data-fill", /./);
+      await expect(header.locator("[data-fold-arrow]")).toHaveCount(1);
       await head(page, "e2e-wait").click();
       await expect(folderBox(page, "e2e-wait").getByTestId("folder-waiting")).toHaveText("1", { timeout: 20_000 });
+      await expect(end).toHaveAttribute("data-fill", "needs-you");
       await head(page, "e2e-wait").click();
 
       await row.locator("[draggable=true]").first().dragTo(page.getByTestId("sidebar-nav-row"));
       await expect(row).toHaveCount(0);
       await expect.poll(async () => (await tree(request)).items).toEqual([]);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+
+  test("TOPIC-FOLDER-03k: a shut folder says how many of its chats work", async ({ page, request }) => {
+    const chat = await createTopic(request, `own-busy-${STAMP}`);
+    try {
+      await makeFolder(request, "e2e-busy", { items: [chat.id] });
+      const ws = await interceptWebSocket(page);
+      await open(page);
+      const header = folderBox(page, "e2e-busy").locator("[data-sidebar-folder-head]");
+      await expect(header).toBeVisible();
+      await head(page, "e2e-busy").click();
+      await expect(head(page, "e2e-busy")).toHaveAttribute("aria-expanded", "false");
+      ws.send(attentionUpdated(`topic:${chat.id}`, { state: "working" }));
+      await expect(header.getByTestId("folder-working")).toHaveText("1");
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "working");
+      // Open, its rows say it themselves.
+      await head(page, "e2e-busy").click();
+      await expect(header.getByTestId("folder-working")).toHaveCount(0);
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "still");
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }

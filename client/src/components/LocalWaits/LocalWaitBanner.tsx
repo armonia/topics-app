@@ -1,12 +1,12 @@
 /** The banner of a chat that waits for a file, a process or a launchd job. Nothing when it waits for none. */
 import { useT } from '../../hooks/useT';
 import { CHAT_STRIP, CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
-import { useLocalWaits } from '../../state/localWaits';
+import type { useLocalWaits } from '../../state/localWaits';
 import { LocalWaitRow } from './LocalWaitRow';
 
-export function LocalWaitBanner({ sessionKey }: { sessionKey: string }) {
+export function LocalWaitBanner({ state }: { state: ReturnType<typeof useLocalWaits> }) {
   const tr = useT();
-  const { waits, cancel, cancelling, failed } = useLocalWaits(sessionKey);
+  const { waits, cancel, cancelling, failed } = state;
   if (!waits.length) return null;
   return (
     <section className={`${CHAT_STRIP} ${CHAT_STRIP_NEUTRAL} shrink-0`} data-testid="local-wait-banner" aria-label={tr('localWait.list.title')}>

@@ -28,7 +28,7 @@
  *     > /Users/someone         # blocked in new commits; already published
  *
  * WHY FORWARD-ONLY EXISTS. Without it the list has exactly one tier: a term in
- * it that already appears in the published history makes `check:history-clean`
+ * it that already appears in the published history makes `check history-clean`
  * red forever, because the only cure would be a history rewrite — and a rewrite
  * is measured not to help, since GitHub keeps serving objects by SHA after a
  * force-push (31 commits from the 21/08/2026 rewrite were still reachable 62

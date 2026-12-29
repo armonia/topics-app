@@ -38,8 +38,11 @@
     "label": "path or address, not a sentence",
     "baseUrl": "path or address, not a sentence"
   },
-  "client/src/components/Settings/ReadableViewChoice.tsx": {
-    "draft": "short name or identifier, not a sentence"
+  "client/src/ui/settings/ListSetting.tsx": {
+    "draft": "one short list entry (a path, a name, a few words), added with one press"
+  },
+  "client/src/components/SettingsPage/agents/WorkCopies.tsx": {
+    "draft": "path or address, not a sentence"
   },
   "client/src/components/Shared/LiveTerminalsLevel.tsx": {
     "text": "typed into a live terminal, which may be asking for a password: never saved"
@@ -87,11 +90,6 @@
   "client/src/components/Project/FileExplorer.tsx": {
     "value": "rename in place of a short name, the old one is already on screen",
     "renameValue": "rename in place of a short name, the old one is already on screen"
-  },
-  "client/src/components/Board/ScheduledCardsControl.tsx": {
-    "form.cron": "short name or identifier, not a sentence",
-    "form.timeZone": "short name or identifier, not a sentence",
-    "labelDraft": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/TaskThread.tsx": {
     "draft": "value owned by TaskDetail: the reply, kept on the server with useReplyDraft"
@@ -171,12 +169,16 @@
   "client/src/components/Agents/NewAgentForm.tsx": {
     "name": "short name or identifier, not a sentence"
   },
-  "client/src/components/Automations/JobPanel.tsx": {
+  "client/src/components/Automations/JobForm.tsx": {
     "draft.name": "short name or identifier, not a sentence",
     "draft.commandLine": "command line: may carry a token, never stored in the browser",
     "draft.cwd": "path or address, not a sentence",
     "draft.cron": "short name or identifier, not a sentence",
     "draft.timeZone": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Automations/WorkflowFields.tsx": {
+    "step.title": "short name or identifier, not a sentence",
+    "step.text": { "reason": "a step of the form, moved and removed with no stable key; its command line may carry a token", "count": 2 }
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
     "text": {
@@ -195,8 +197,7 @@
   },
   "client/src/components/Board/GoalPanel.tsx": {
     "value": "short name of a goal or of a group, not a sentence",
-    "title": "short name of a goal or of a group, not a sentence",
-    "group": "short name of a goal or of a group, not a sentence"
+    "title": "short name of a goal or of a group, not a sentence"
   },
   "client/src/components/Sidebar/FolderDialogHost.tsx": {
     "icon": "short name or identifier, not a sentence",
@@ -207,5 +208,8 @@
   },
   "client/src/components/Board/TriagePanel.tsx": {
     "String(value[key] ?? '')": "correction of one proposed name, pre-filled from the proposal: retyped in a second"
+  },
+  "client/src/components/Shared/SuggestField.tsx": {
+    "value": "a short name picked from names in use, not a sentence"
   }
 }

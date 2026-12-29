@@ -308,7 +308,7 @@ test.describe("File Explorer — Git", () => {
     // All fixture changes are unstaged (nothing is `git add`-ed), so GitChanges
     // renders only the "Changes (n)" header — the "Staged (n)" header is gated
     // on stagedFiles.length > 0. Wait for the section that actually renders.
-    const changesSection = gitChanges.locator("text=Changes");
+    const changesSection = gitChanges.locator("text=Modifiche");
     await expect(changesSection.first()).toBeVisible({ timeout: 10000 });
 
     // Find the file row for index.ts within git changes -- click the filename text
@@ -361,7 +361,7 @@ test.describe("File Explorer — Git", () => {
     // All fixture changes are unstaged (nothing is `git add`-ed), so GitChanges
     // renders only the "Changes (n)" header — the "Staged (n)" header is gated
     // on stagedFiles.length > 0. Wait for the section that actually renders.
-    const changesSection = gitChanges.locator("text=Changes");
+    const changesSection = gitChanges.locator("text=Modifiche");
     await expect(changesSection.first()).toBeVisible({ timeout: 10000 });
 
     const indexFileRow = gitChanges.locator('[data-git-file="src/index.ts"]');
@@ -402,7 +402,7 @@ test.describe("File Explorer — Git", () => {
     }
 
     // Wait for the Changes (unstaged) section to be visible
-    const changesHeader = gitChanges.locator("button", { hasText: /Changes/ });
+    const changesHeader = gitChanges.locator("button", { hasText: /Modifiche/ });
     await expect(changesHeader.first()).toBeVisible({ timeout: 10000 });
 
     // La RIGA, agganciata al path. Prima si cercava `[title="newfile.txt"]` e poi
@@ -424,7 +424,7 @@ test.describe("File Explorer — Git", () => {
 
     // Wait for the file to move to the Staged section
     // The Staged section header should be visible with the file in it
-    const stagedHeader = gitChanges.locator("button", { hasText: /Staged/ });
+    const stagedHeader = gitChanges.locator("button", { hasText: /In stage/ });
     await expect(stagedHeader.first()).toBeVisible({ timeout: 10000 });
   });
 
@@ -447,7 +447,7 @@ test.describe("File Explorer — Git", () => {
     }
 
     // Stage all files first via Stage All button
-    const changesHeader = gitChanges.locator("button", { hasText: /Changes/ });
+    const changesHeader = gitChanges.locator("button", { hasText: /Modifiche/ });
     await expect(changesHeader.first()).toBeVisible({ timeout: 10000 });
 
     // Hover over the Changes header to reveal Stage All button
@@ -458,7 +458,7 @@ test.describe("File Explorer — Git", () => {
     await stageAllBtn.click();
 
     // Wait for Staged section to appear with all files
-    const stagedHeader = gitChanges.locator("button", { hasText: /Staged/ });
+    const stagedHeader = gitChanges.locator("button", { hasText: /In stage/ });
     await expect(stagedHeader.first()).toBeVisible({ timeout: 10000 });
 
     // Find the commit message box (textarea che cresce col testo)
@@ -531,7 +531,7 @@ test.describe("File Explorer — Git", () => {
       await gitHeader.click();
     }
 
-    const changesHeader = gitChanges.locator("button", { hasText: /Changes/ });
+    const changesHeader = gitChanges.locator("button", { hasText: /Modifiche/ });
     await expect(changesHeader.first()).toBeVisible({ timeout: 10000 });
     const changesRow = changesHeader.first().locator("..");
     await changesRow.hover();
@@ -539,7 +539,7 @@ test.describe("File Explorer — Git", () => {
     await expect(stageAllBtn).toBeVisible();
     await stageAllBtn.click();
 
-    await expect(gitChanges.locator("button", { hasText: /Staged/ }).first()).toBeVisible({ timeout: 10000 });
+    await expect(gitChanges.locator("button", { hasText: /In stage/ }).first()).toBeVisible({ timeout: 10000 });
 
     const commitInput = gitChanges.locator('[data-testid="commit-message-input"]');
     await commitInput.fill("questo commit verra' rifiutato");

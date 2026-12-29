@@ -4,7 +4,6 @@ import clsx from 'clsx';
 import { Chip } from '../primitives/Chip';
 import { Button } from '../primitives/Button';
 import { TextField } from '../primitives/Field';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface PackageCardModel {
   id: string;
@@ -32,7 +31,6 @@ export function PackageCards({ items, ariaLabel }: { items: PackageCardModel[]; 
           onClick={p.onSelect}
           className={clsx(
             'flex min-w-0 flex-col gap-1.5 rounded-lg border px-3.5 py-3 text-left transition-colors',
-            FOCUS_RING,
             p.selected ? 'border-primary bg-primary/[0.05] ring-1 ring-primary' : 'border-app-border bg-surface hover:border-app-border-light hover:bg-app-hover',
           )}
         >

@@ -167,10 +167,9 @@ describe('statusVisual wiring', () => {
 
     const tree = read('Sidebar/TopicTree.tsx');
     expect(objectOf(tree, 'STATE_SECTIONS')).toMatch(/key: 'working', icon: STATUS_ICON\.working\b/);
-    // The sub-agents' header row and its dot are gone (25/11): the parent row's
-    // chevron carries the working ink now.
+    // The arrow of a row carries no state (27/12): the end of the row says it, once.
     const toggle = read('Sidebar/SubagentsToggle.tsx');
-    expect(toggle).toMatch(/state\.agents > 0 && STATUS_INK\.working/);
+    expect(toggle).not.toContain('STATUS_INK');
     expect(toggle).not.toMatch(GREEN);
 
     expect(entry(objectOf(read('Board/constants.ts'), 'DISPATCH_CHIP'), /\bworking:\s*/)).toContain('STATUS_CHIP.working');

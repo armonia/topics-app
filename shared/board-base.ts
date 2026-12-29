@@ -571,6 +571,14 @@ export const PARKED_WAITED_OUT = 'waited_out';
  * on, so only cards parked for exactly this cause come back by themselves.
  */
 export const UNRESOLVED_PROJECT_PARK_REASON =
+  "Avvio automatico fermato: la cartella del progetto di questa board non si trova. " + // allow-italian: stored reason, matched by value
+  "La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
+
+/**
+ * The same reason as cards parked before the switch was renamed carry it. The
+ * rows already saved stay as they are, so the sweep looks for both texts.
+ */
+export const FORMER_UNRESOLVED_PROJECT_PARK_REASON =
   "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. " + // allow-italian: stored reason, matched by value
   "La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
 

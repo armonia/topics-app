@@ -3,6 +3,7 @@
  * broken, who is at work, what starts next. Every row opens the thing itself or
  * carries the one command that answers it.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useState, type ReactNode } from 'react';
 import { CircleX, Clock3, Hand, HeartPulse, Pause, Plug, Repeat, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -140,7 +141,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
           {waits.map((item) => (
             <Line key={item.id} icon={<Repeat size={15} className={WARNING_TEXT} />} title={item.title} detail={why(item)} onOpen={() => open(item)}>
               {item.job?.waitsForSwitchOn && <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="now-remove" onClick={() => actions.remove(item)}>{tr('ag.takeAway')}</Button>}
-              {item.job?.waitsForSwitchOn && <Button variant="primary" size="compact" className="coarse:min-h-11" testId="now-switch-on" onClick={() => actions.enable(item, true)}>{tr('sj.switchOnShort')}</Button>}
+              {item.job?.waitsForSwitchOn && <Button variant="primary" size="compact" className="coarse:min-h-11" testId="now-switch-on" onClick={actions.held(item) ? false : () => actions.enable(item, true)}>{tr('sj.switchOnShort')}</Button>}
               {fix(item)}
             </Line>
           ))}
@@ -206,8 +207,8 @@ export function NowView({ page }: { page: AgentsPageData }) {
         </div>
       )}
       {activity.turns.length > 0 && (
-        <details className="mt-6" data-testid="now-activity">
-          <summary className="cursor-pointer text-compact text-app-text-secondary hover:text-app-text">{tr('ag.now.activity', { n: channels.length })}</summary>
+        <details className="group mt-6" data-testid="now-activity">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-compact text-app-text-secondary hover:text-app-text"><FoldArrow />{tr('ag.now.activity', { n: channels.length })}</summary>
           <ActivityList turns={activity.turns} agents={(reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))} />
         </details>
       )}

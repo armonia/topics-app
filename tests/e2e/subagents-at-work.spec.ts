@@ -29,6 +29,7 @@ import { E2E_BASE, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { videoAt } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
@@ -104,6 +105,7 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     const childKey = await sessionKeyOfChild(request, childId);
     const grandchildId = await spawnNative(request, childKey, GRANDCHILD_NAME);
     stops.push([childKey, grandchildId]);
+    await openChatWork(page);
     const childRow = strip.locator(`[data-testid="subagent-row"][data-subagent-id="${childId}"]`);
     await expect(childRow).toHaveAttribute("data-state", "working", { timeout: 30_000 });
     await expect(tab.getByTestId("pane-tab-agents"), "the tab does not say two agents work").toHaveAttribute("data-agents", "2", { timeout: 30_000 });
@@ -121,9 +123,9 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await expect(tab.getByTestId("pane-tab-agents")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
     await expect(tab.getByTestId("pane-tab-agents")).toHaveText("1");
     // The sidebar row of the parent: the loader, not the wait movement, and the number in words.
-    await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
     // Work runs through the child, so the parent names both counts (13/12).
-    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("title", /1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
     await row.screenshot({ path: test.info().outputPath("row-parent.png") });
     // The parent's row IS the accordion (25/11): its chevron, no header row under it.
     const toggle = row.getByTestId("subagents-accordion");

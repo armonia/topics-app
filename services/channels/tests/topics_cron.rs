@@ -256,3 +256,73 @@ fn the_job_timeout_reaches_the_topics_clock() {
     assert_eq!(limit(&clock), json!(15900), "the clock outlives the run it starts");
     assert_eq!(limit(&plain), json!(7500), "without a limit nothing changes");
 }
+
+fn definition(home: &Path, id: &str) -> Value {
+    let file: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(home.join("jobs.json")).unwrap()).unwrap();
+    file.into_iter().find(|j| j["id"] == id).unwrap()
+}
+
+/// A home whose jobs are the recorded ones, with their Topics copies: off and running here, on and paused here, here alone.
+fn recorded_home(tag: &str) -> (PathBuf, String, Arc<Mutex<Vec<Value>>>, Vec<Value>) {
+    let recorded: Value = serde_json::from_str(include_str!("../../../tests/fixtures/jarvis-cron-list.json")).unwrap();
+    let want = recorded["cli"]["jobs"].as_array().unwrap().clone();
+    let (url, jobs) = fake_topics();
+    let h = home(tag);
+    let file: Vec<Value> = want.iter().map(|j| {
+        let own = if j["source"] == "clock" { &j["engineEnabled"] } else { &j["enabled"] };
+        json!({"id": j["id"], "name": j["name"], "paused": *own != true, "schedule": j["schedule"], "run": {"kind": "command", "argv": [BIN, "echo", "x"]},
+            "deliver": {"channel": "whatsapp", "chat": "principale"}})
+    }).collect();
+    std::fs::write(h.join("jobs.json"), json!(file).to_string()).unwrap();
+    for j in want.iter().filter(|j| j["source"] == "clock") {
+        let mut t = topic_job(j["id"].as_str().unwrap(), j["name"].as_str().unwrap(), j["enabled"] == true);
+        t["schedule"] = j["schedule"].clone();
+        t["nextRunAt"] = if j["enabled"] == true { json!("2026-12-29T19:30:00.000Z") } else { Value::Null };
+        jobs.lock().unwrap().push(t);
+    }
+    (h, url, jobs, want)
+}
+
+// @covers AUTO-06
+#[test]
+fn the_list_has_the_shape_the_panel_was_recorded_with() {
+    let (h, url, _jobs, want) = recorded_home("recorded");
+    let got = listing(&h, &url);
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(keys(g), keys(w), "{}", w["id"]);
+        assert_eq!(keys(&g["state"]), keys(&w["state"]), "{}", w["id"]);
+        for field in ["id", "name", "enabled", "engineEnabled", "source", "schedule"] {
+            assert_eq!(g[field], w[field], "{} {field}", w["id"]);
+        }
+        assert_eq!(g["state"]["nextRunAtMs"].is_null(), w["state"]["nextRunAtMs"].is_null(), "{}: the next start of whoever runs it", w["id"]);
+    }
+    assert_eq!(got.len(), want.len());
+}
+
+// @covers AUTO-06
+#[test]
+fn disable_stops_a_job_running_here_and_enable_never_starts_its_second_engine() {
+    let (h, url, jobs, _) = recorded_home("both");
+    let topics_on = |id: &str| jobs.lock().unwrap().iter().find(|j| j["id"] == id).unwrap()["enabled"] == true;
+    // It runs here already: the copy in Topics stays off, and the command says so.
+    for args in [&["cron", "enable", "job-sites"][..], &["cron", "edit", "job-sites", "--enable"]] {
+        assert!(out(&run(&h, &url, args)).contains("due volte"), "{args:?}");
+        assert!(!topics_on("job-sites"), "{args:?}");
+        assert_eq!(definition(&h, "job-sites")["paused"], false);
+    }
+    out(&run(&h, &url, &["cron", "disable", "job-sites"]));
+    assert_eq!((definition(&h, "job-sites")["paused"].clone(), topics_on("job-sites")), (json!(true), false));
+    // Paused here: from now on the clock is the one engine, as for every other job of both.
+    out(&run(&h, &url, &["cron", "enable", "job-sites"]));
+    assert_eq!((definition(&h, "job-sites")["paused"].clone(), topics_on("job-sites")), (json!(true), true));
+    // On in both: one command stops both, `edit --disable` too.
+    for args in [&["cron", "disable", "job-evening"][..], &["cron", "edit", "job-evening", "--disable"]] {
+        let mut file: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(h.join("jobs.json")).unwrap()).unwrap();
+        file.iter_mut().find(|j| j["id"] == "job-evening").unwrap()["paused"] = json!(false);
+        std::fs::write(h.join("jobs.json"), json!(file).to_string()).unwrap();
+        jobs.lock().unwrap().iter_mut().find(|j| j["id"] == "job-evening").unwrap()["enabled"] = json!(true);
+        out(&run(&h, &url, args));
+        assert_eq!((definition(&h, "job-evening")["paused"].clone(), topics_on("job-evening")), (json!(true), false), "{args:?}");
+    }
+}

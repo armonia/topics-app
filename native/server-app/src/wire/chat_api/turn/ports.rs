@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
@@ -340,6 +341,43 @@ impl Ports {
 
     pub fn thread<T>(&self, what: &str, work: impl FnOnce(&Thread<'_>) -> Result<T, ThreadError>) -> Option<T> {
         self.thread_result(work).map_err(|error| eprintln!("[chat] {what}: {error}")).ok()
+    }
+
+    /// A CLI engine with no stored session starts from nothing: whatever an
+    /// earlier one was told is not in it, so it is also forgotten as sent.
+    pub(super) fn starts_cli_session(&self, provider: &str, key: &str) -> bool {
+        let sql = match provider {
+            "claude-code" => "SELECT claude_session_id FROM claude_code_sessions WHERE session_key = ?",
+            "codex" => "SELECT codex_thread_id FROM codex_sessions WHERE session_key = ?",
+            _ => return false,
+        };
+        let stored = self.db("cli session", |db| db.query_row(sql, [key], |r| r.get::<_, Option<String>>(0)).optional());
+        let new = stored.is_some_and(|row| row.flatten().is_none());
+        if new {
+            self.prompt.inline_sent.forget(key);
+        }
+        new
+    }
+
+    /// A write the database refused as busy, tried again until it lets go
+    /// (`writeWhenFree` of `server/lib/sqlite-busy.ts`, with its waits).
+    pub(super) fn write_when_free(&self, session_key: String, patch: serde_json::Map<String, Value>, row_id: Option<String>) {
+        let (app, prompt) = (self.app.clone(), self.prompt.clone());
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        runtime.spawn(async move {
+            let waits = [1u64, 2, 5, 10, 30].into_iter().chain(std::iter::repeat_n(60, 16));
+            for wait in waits {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                let (prompt, key, patch, row) = (prompt.clone(), session_key.clone(), patch.clone(), row_id.clone());
+                let write = move |db: &Connection| Ok(prompt.thread(db).update_last_message(&key, &patch, row.as_deref()).map(drop).map_err(|e| e.to_string()));
+                match app.ctx.db.write(write).await.map_err(|e| e.to_string()).and_then(|done| done) {
+                    Ok(()) => return,
+                    Err(error) if error.contains("locked") || error.contains("busy") => eprintln!("[chat] final write of {session_key}: still busy, {error}"),
+                    Err(error) => return eprintln!("[chat] final write of {session_key}: {error}"),
+                }
+            }
+            eprintln!("[chat] final write of {session_key}: given up, the database stayed busy");
+        });
     }
 
     pub fn topic_by_session_key(&self, key: &str) -> Option<Value> {

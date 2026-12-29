@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { NoticeSources } from '../components/System/NoticeSources';
+import { SystemNoticeBar } from '../components/System/SystemNoticeBar';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { NewTabButton } from '../components/Shared/NewTabButton';
 import { openNewTab } from '../lib/openNewTab';
@@ -6,7 +8,6 @@ import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/Sid
 import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
-import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
@@ -30,9 +31,7 @@ interface AppSidebarProps {
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
-  splitLayoutAvailable: boolean;
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
@@ -50,8 +49,8 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
-  splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
+  setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
@@ -222,14 +221,11 @@ export function AppSidebar({
             centre of the reload button landed on the search button. */}
         <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
         {!isMobile && <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />}
-        <div
-          data-update-slot
-          className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
-          style={{
-            paddingInline: ROW_INSET,
-            paddingBottom: isMobile ? `calc(${ROW_INSET}px + var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px))` : ROW_INSET,
-          }}
-        />
+        {!isMobile && (
+          <div data-update-slot className="empty:hidden" style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}>
+            {!sidebarCollapsed && <SystemNoticeBar />}
+          </div>
+        )}
 
         {/* THE FOOT OF THE COLUMN KEEPS THE IDENTITY, and nothing else.
 
@@ -247,19 +243,12 @@ export function AppSidebar({
         {!isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
-            wsStatus={wsStatus}
-            dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
             // user card is the only door of the chrome: archived, view,
-            // panels, history, settings and the state of the machine live in
+            // history, settings and the state of the machine live in
             // its menu, not in a dropdown hanging off the title.
             commands={{
-              showArchived: sidebar.showArchived,
-              onToggleArchived: () => { sidebar.toggleShowArchived(); },
-              viewMode: sidebar.viewMode,
-              onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
-              splitLayoutAvailable,
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
             }}
           />
@@ -281,9 +270,12 @@ export function AppSidebar({
           the device that actually loses the network. Here they are outside the
           drawer, like the bottom row: visible without opening anything. The
           identity band stays desktop-only, which is the other half. */}
+      <ErrorBoundary fallbackMessageKey="crash.transportBand">
+        <NoticeSources wsStatus={wsStatus} dataNotice={topicsError} />
+      </ErrorBoundary>
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
+          <MobileTransportBand keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 

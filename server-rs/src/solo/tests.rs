@@ -34,6 +34,17 @@ fn a_made_up_address_beside_a_whole_family_is_no_route() {
     }
 }
 
+/// The guard counted these as missing routes: no server ever had them.
+#[test]
+fn a_family_of_bun_keeps_only_its_real_addresses() {
+    for (method, path) in [(Method::GET, "/api/agent-configs"), (Method::POST, "/api/agent-config/xyz"), (Method::GET, "/api/agent-config/xyz"), (Method::DELETE, "/api/history/x"), (Method::PUT, "/api/history/x")] {
+        assert!(!bun_serves(&method, path, false), "{method} {path}");
+    }
+    for (method, path) in [(Method::GET, "/api/agent-config"), (Method::GET, "/api/agent-config/persona"), (Method::POST, "/api/agent-config/persona"), (Method::POST, "/api/agent-config/chat"), (Method::POST, "/api/agent-config/job"), (Method::POST, "/api/agent-config/route"), (Method::GET, "/api/history/x"), (Method::POST, "/api/history/x")] {
+        assert!(bun_serves(&method, path, false), "{method} {path}");
+    }
+}
+
 /// A real route no area claims, against the same server: the file the sentinel counts gets it.
 #[tokio::test]
 async fn a_route_of_bun_left_behind_is_said_to_the_sentinel_and_a_made_up_one_is_not() {

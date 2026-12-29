@@ -5,7 +5,7 @@ export default {
   'channel.choose': 'Choose the channels',
   'channel.quiet': 'Nobody has written here yet.',
   'channel.failed': 'This channel cannot be read.',
-  'channel.retry': 'Try again',
+  'channel.retry': 'Retry',
   'channel.today': 'Today',
   'channel.yesterday': 'Yesterday',
   'channel.newOne': '1 new',

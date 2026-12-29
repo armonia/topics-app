@@ -2,7 +2,7 @@ import { getProjectLabel } from '../../lib/projectLabel';
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
+import { Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
 import type { FileNode, WSMessage } from '../../types';
 import { filesApi } from '../../lib/api';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
@@ -29,6 +29,7 @@ import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** «Mostra nel Finder» is offered here only on the server's own machine (FILE-03). */
 const REVEAL_OFFERED = revealOffered(shellKind, serverHttpBase());
@@ -137,7 +138,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
         onChange={e => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         onBlur={() => { if (value.trim()) onSubmit(value.trim()); else onCancel(); }}
-        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+        className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
       />
     </div>
   );
@@ -296,7 +297,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
       >
         {isDir ? (
           <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 text-app-text-tertiary">
-            <ChevronRight size={12} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+            <FoldArrow open={isExpanded} />
           </span>
         ) : (
           <span className="flex items-center justify-center w-4 h-4 flex-shrink-0">{(() => { const d = getFileIconDef(node.name); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>
@@ -310,7 +311,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             onKeyDown={handleRenameKeyDown}
             onBlur={handleRenameBlur}
             onClick={e => e.stopPropagation()}
-            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body outline-none focus:border-primary"
+            className="flex-1 min-w-0 bg-surface border border-primary/50 rounded px-1.5 py-0.5 text-compact text-app-text-body"
           />
         ) : (
           <>
@@ -452,7 +453,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
                     onContextMenu={e => onContextMenu(e, node)}
                     onClick={() => { if (nodeLongPress.consumeClick()) return; onExpandOverflow(node.path); }}
                   >
-                    Show {remaining.toLocaleString()} more items...
+                    {tr('files.showMore', { n: remaining.toLocaleString() })}
                   </div>
                 )}
               </>
@@ -744,11 +745,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       scrollToPath(fullPath);
     } catch (err: unknown) {
       console.error('Failed to create item:', err);
-      toast.error(`Create failed: ${errMessage(err)}`);
+      toast.error(tr('files.createFailed', { error: errMessage(err) }));
     }
     setNewItemParent(null);
     setNewItemType(null);
-  }, [newItemParent, newItemType, loadFiles, scrollToPath, toast]);
+  }, [newItemParent, newItemType, loadFiles, scrollToPath, toast, tr]);
 
   const handleNewItemCancel = useCallback(() => {
     setNewItemParent(null);
@@ -771,10 +772,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       scrollToPath(newPath);
     } catch (err: unknown) {
       console.error('Failed to rename:', err);
-      toast.error(`Rename failed: ${errMessage(err)}`);
+      toast.error(tr('files.renameFailed', { error: errMessage(err) }));
     }
     setRenamingPath(null);
-  }, [getParentDir, loadFiles, scrollToPath, toast]);
+  }, [getParentDir, loadFiles, scrollToPath, toast, tr]);
 
   const handleRenameCancel = useCallback(() => {
     setRenamingPath(null);
@@ -797,9 +798,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to delete:', err);
-      toast.error(`Delete failed: ${errMessage(err)}`);
+      toast.error(tr('files.deleteFailed', { error: errMessage(err) }));
     }
-  }, [loadFiles, toast]);
+  }, [loadFiles, toast, tr]);
 
   const handleOpenFile = useCallback(() => {
     if (!contextMenuNode || contextMenuNode.type === 'dir') { closeContextMenu(); return; }
@@ -815,9 +816,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // Guarded clipboard write — navigator.clipboard is undefined in non-secure contexts
   const copyToClipboard = useCallback((text: string) => {
     const p = navigator.clipboard?.writeText(text);
-    if (p) p.then(() => toast.success('Path copied')).catch(() => toast.error('Copy failed'));
-    else toast.error('Copy failed');
-  }, [toast]);
+    if (p) p.then(() => toast.success(tr('files.pathCopied'))).catch(() => toast.error(tr('files.copyFailed')));
+    else toast.error(tr('files.copyFailed'));
+  }, [toast, tr]);
 
   const handleCopyPath = useCallback(() => {
     if (!contextMenuNode) { closeContextMenu(); return; }
@@ -844,10 +845,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to duplicate:', err);
-      toast.error(`Duplicate failed: ${errMessage(err)}`);
+      toast.error(tr('files.duplicateFailed', { error: errMessage(err) }));
     }
     closeContextMenu();
-  }, [contextMenuNode, selectedPaths, closeContextMenu, loadFiles, toast]);
+  }, [contextMenuNode, selectedPaths, closeContextMenu, loadFiles, toast, tr]);
 
   // Collapse all
   const handleCollapseAll = useCallback(() => {
@@ -1047,29 +1048,29 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         allRelPaths.push(f.name);
       }
       if (skippedFolders > 0 && allFiles.length === 0) {
-        toast.warning('Folder drop not supported in this browser. Drag individual files instead.');
+        toast.warning(tr('files.folderDrop'));
         return;
       }
     }
 
     if (allFiles.length === 0 && emptyDirs.length === 0) {
-      toast.warning('No files detected in drop.');
+      toast.warning(tr('files.noFiles'));
       return;
     }
 
     const label = droppedDirNames.length > 0
       ? droppedDirNames.join(', ')
-      : allFiles.length === 1 ? allFiles[0].name : `${allFiles.length} files`;
-    toast.info(`Uploading ${label}...`);
+      : allFiles.length === 1 ? allFiles[0].name : tr('files.manyFiles', { n: allFiles.length });
+    toast.info(tr('files.uploading', { what: label }));
     try {
       await filesApi.uploadFiles(targetDir, allFiles, allRelPaths, emptyDirs);
       await loadFiles();
-      toast.success(`Uploaded ${label}`);
+      toast.success(tr('files.uploaded', { what: label }));
     } catch (err: unknown) {
       console.error('External file drop failed:', err);
-      toast.error(`Upload failed: ${errMessage(err) || 'Unknown error'}`);
+      toast.error(tr('files.uploadFailed', { error: errMessage(err) || tr('files.unknownError') }));
     }
-  }, [readDirectoryEntries, loadFiles, toast]);
+  }, [readDirectoryEntries, loadFiles, toast, tr]);
 
   const handleDrop = useCallback(async (e: React.DragEvent, node: FileNode) => {
     if (!fileTreeClaimsDrag(e.dataTransfer.types, draggedPathsRef.current.length > 0)) return;
@@ -1106,9 +1107,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to move:', err);
-      toast.error(`Move failed: ${errMessage(err)}`);
+      toast.error(tr('files.moveFailed', { error: errMessage(err) }));
     }
-  }, [isChildOf, loadFiles, uploadExternalFiles, toast]);
+  }, [isChildOf, loadFiles, uploadExternalFiles, toast, tr]);
 
   const handleDragEnd = useCallback((e: React.DragEvent) => {
     // Ridondante con le porte di spegnimento del contratto, e voluto: è l'unico
@@ -1166,9 +1167,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await loadFiles();
     } catch (err: unknown) {
       console.error('Failed to paste:', err);
-      toast.error(`Paste failed: ${errMessage(err)}`);
+      toast.error(tr('files.pasteFailed', { error: errMessage(err) }));
     }
-  }, [getTargetDir, loadFiles, toast]);
+  }, [getTargetDir, loadFiles, toast, tr]);
 
   // Keyboard shortcuts for copy/cut/paste
   useEffect(() => {
@@ -1396,7 +1397,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <p className="text-red-500 text-prose">{error}</p>
-        <button onClick={loadFiles} className="text-compact text-primary hover:underline">Retry</button>
+        <button onClick={loadFiles} className="text-compact text-primary hover:underline">{tr('files.retry')}</button>
       </div>
     );
   }
@@ -1441,7 +1442,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             onClick={handleCopyRelativePath}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <Copy size={14} className="text-app-text-tertiary" /> {tr('files.menu.copyRelativePath')}
+            <Copy size={14} className="text-app-text-tertiary" />
+            <span>{tr('files.menu.copyRelativePath')} {tr('files.menu.relativeTail')}</span>
           </button>
           {/* Only where the Finder that opens is in front of whoever clicked
               (FILE-03, `lib/revealInFinder.ts`). */}
@@ -1662,7 +1664,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
           onDrop={handleRootDrop}
         >
           <div className="flex items-center justify-between px-2 py-1.5 border-b border-app-border sticky top-0 bg-surface z-10">
-            <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">Explorer</span>
+            <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">{tr('files.title')}</span>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => handleNewItem('file')}

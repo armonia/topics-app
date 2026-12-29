@@ -53,13 +53,16 @@ pub(super) fn topic_by_session_key(env: &Env, session_key: &str) -> Answer {
     read(env, |db| topics::topic_by_session_key(db, &Topics, session_key)).map(|t| t.unwrap_or(Value::Null))
 }
 
-/// `ctx.saveSingleTopic`.
-pub(super) fn archive_topic(env: &Env, topic: Value) -> Answer {
-    let session_key = topic["sessionKey"].as_str().unwrap_or_default().to_string();
-    let id = topic["id"].as_str().unwrap_or_default().to_string();
-    write(env, move |db| topics::save_single_topic(db, &topic))?;
-    crate::wire::tasks::close_asked_session(&env.app, &session_key, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
-    crate::wire::worktrees::chat_archived(&env.app, &id);
+/// `archiveTopicFully` for a discarded attempt, with its turn checkpoints.
+pub(super) fn archive_topic_fully(env: &Env, id: &str) -> Answer {
+    let topic = topic_by_id(env, id)?;
+    crate::wire::chat_api::archive_for_system(&env.app, id, "attempt-reap").map_err(PortError::new)?;
+    let text = |key: &str| topic[key].as_str().unwrap_or_default().to_string();
+    let (project, session) = (text("projectPath"), text("sessionKey"));
+    if !project.is_empty() {
+        // Not awaited, as the other roads do.
+        std::thread::spawn(move || topics_server_projects::drop_turn_checkpoints(&project, &session));
+    }
     Ok(Value::Null)
 }
 

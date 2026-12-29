@@ -435,7 +435,13 @@ function sweepTestTmpDirs(): void {
   beforeEach(() => removeFinishedTestTmpDirs(Bun.main));
   afterAll(() => {
     removeFinishedTestTmpDirs(null);
-    if (ownTmpDir) rmSync(ownTmpDir, { recursive: true, force: true });
+    try {
+      if (ownTmpDir) rmSync(ownTmpDir, { recursive: true, force: true });
+    } catch (err) {
+      // Busy only on Windows, while a handle is open: see `cleanupTestDataDir`.
+      if (process.platform !== "win32") throw err;
+      console.warn(`[test] could not remove ${ownTmpDir}: ${err}`);
+    }
   });
 }
 
