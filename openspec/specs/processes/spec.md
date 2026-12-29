@@ -622,6 +622,9 @@ output, dichiarate dato non fidato come in `read_process_output`.
 - **Una volta sola:** consegnato = esiste nella sessione una riga con il blocco
   `process-exit` di quel `processId`. Si controlla prima di spedire, e al boot
   per ogni comando finito con `wake` e senza quella riga.
+- **Insieme:** i comandi della stessa topic finiti mentre non la si poteva
+  avvisare partono in un messaggio solo, con un blocco `process-exit` per
+  ciascuno.
 
 Niente sveglia quando: `wake: false`; la topic è cancellata, o archiviata e
 nessuna card in corso la possiede (l'esito resta nel pannello: la topic di un

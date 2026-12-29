@@ -1414,7 +1414,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1524,7 +1524,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4444,7 +4444,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4554,7 +4554,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7186,7 +7186,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7296,7 +7296,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9670,7 +9670,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9780,7 +9780,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12192,7 +12192,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12302,7 +12302,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14592,7 +14592,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14702,7 +14702,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {

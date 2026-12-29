@@ -14,6 +14,12 @@ Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its tu
 
 A goal or turn-end hook nudge held for the machine SHALL be on disk too, and a goal nudge SHALL be dropped if its goal no longer runs. A turn a channel posts for a person (`sender.kind: "person"`) SHALL start at once, one it marks `turnKind: "auto"` SHALL wait in line, and one with neither (an older channels service) SHALL start at once. With the ceiling turned off, messages already on disk SHALL be sent.
 
+The messages one sender left in line for one chat SHALL leave as one message that carries them all, in order. Messages of different senders, and the server's own requests, SHALL NOT be joined.
+
+#### Scenario: one sender, several messages in line
+- **WHEN** an agent's three messages for one chat are held and the place comes
+- **THEN** the chat SHALL receive one message with the three of them
+
 #### Scenario: twenty cut turns over the ceiling
 - **WHEN** the machine is over its ceiling and twenty chats are due a resume
 - **THEN** none SHALL start together, and each SHALL be told it is in line
