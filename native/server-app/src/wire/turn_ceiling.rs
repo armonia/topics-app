@@ -287,18 +287,26 @@ async fn send_from<R: Route + Send + Sync + 'static>(
     let mut failures = 0;
     loop {
         let (route, session_key, payload, sender) = &*held;
-        let mine = match (route.busy(session_key), first.take()) {
-            (true, _) => None,
-            (false, Some(mine)) => Some(mine),
-            (false, None) => Some(chat_lane(session_key).lock_owned().await),
+        let mine = match first.take() {
+            Some(mine) => Some(mine),
+            None if route.busy(session_key) => None,
+            None => Some(chat_lane(session_key).lock_owned().await),
         };
-        let (again, inner) = (held.clone(), runtime.clone());
-        let attempt = runtime.spawn_blocking(move || {
-            let (route, session_key, payload, sender) = &*again;
-            inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
-        });
-        let outcome = attempt.await.map_err(|e| e.to_string())?;
-        drop(mine);
+        // Nothing is tried without the chat's lane: a turn that closed after the
+        // look would take this send beside the one that has it.
+        let outcome = match mine {
+            None => HeldSend::Busy,
+            Some(mine) => {
+                let (again, inner) = (held.clone(), runtime.clone());
+                let attempt = runtime.spawn_blocking(move || {
+                    let (route, session_key, payload, sender) = &*again;
+                    inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
+                });
+                let outcome = attempt.await.map_err(|e| e.to_string())?;
+                drop(mine);
+                outcome
+            }
+        };
         match outcome {
             HeldSend::Busy => {
                 failures = 0;
@@ -389,6 +397,8 @@ mod tests {
     use topics_server_chat_around::goals::{close_goal, set_goal};
 
     use super::*;
+
+    mod storm;
 
     /// A machine that is full while somebody is in the list.
     struct Busy(Mutex<Vec<String>>);
@@ -625,67 +635,6 @@ mod tests {
         let body = serde_json::from_str(&message()).ok();
         let answer = Again(app).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
         assert!(answer.as_ref().is_err_and(|error| error.starts_with("HTTP 5")), "{answer:?}");
-    }
-
-    /// Counts the posts, on the busy chat and turn ends of the real route. A
-    /// post runs a turn of the chat to its end, as the route does.
-    #[derive(Clone)]
-    struct Counted {
-        app: Arc<App>,
-        posts: Arc<AtomicUsize>,
-        during_a_turn: Arc<AtomicUsize>,
-    }
-
-    impl Counted {
-        fn turn(&self, open: bool) {
-            let ledger = self.app.services.find::<Mutex<TurnLedger>>().expect("ledger");
-            ledger.lock().unwrap().set("s", TurnSource::Route, open);
-            if !open {
-                self.app.services.find::<TurnEnded>().expect("turn ends").announce("s");
-            }
-        }
-    }
-
-    impl Route for Counted {
-        fn busy(&self, session_key: &str) -> bool {
-            Again(self.app.clone()).busy(session_key)
-        }
-
-        async fn turn_ended(&self, session_key: &str) {
-            Again(self.app.clone()).turn_ended(session_key).await
-        }
-
-        async fn post(&self, _request: ChatRequest) -> Result<Answer, String> {
-            if self.busy("s") {
-                self.during_a_turn.fetch_add(1, Ordering::SeqCst);
-            }
-            self.posts.fetch_add(1, Ordering::SeqCst);
-            self.turn(true);
-            tokio::time::sleep(Duration::from_millis(5)).await;
-            self.turn(false);
-            Ok(Answer::Json { status: 202, body: Value::Null })
-        }
-    }
-
-    /// Each held message asked by itself every five seconds: thirty thousand
-    /// refused requests in two and a half hours on 29/12.
-    ///
-    /// @covers TURN-CEILING-01
-    #[tokio::test(flavor = "multi_thread")]
-    async fn held_messages_post_nothing_while_a_turn_is_open() {
-        let app = crate::wire::nodes::test_app("held-no-storm");
-        let route = Counted { app, posts: Arc::default(), during_a_turn: Arc::default() };
-        route.turn(true);
-        let sends: Vec<_> = (0..22).map(|_| tokio::spawn(send_held(route.clone(), Duration::from_millis(2), "s".into(), message(), None))).collect();
-        // Hundreds of looks of the timer.
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(route.posts.load(Ordering::SeqCst), 0);
-        route.turn(false);
-        for send in sends {
-            assert_eq!(send.await.expect("task"), Ok(HeldSend::Done));
-        }
-        assert_eq!(route.posts.load(Ordering::SeqCst), 22);
-        assert_eq!(route.during_a_turn.load(Ordering::SeqCst), 0);
     }
 
     /// An engine that is not there, and no stream to wait for: the port's wait
