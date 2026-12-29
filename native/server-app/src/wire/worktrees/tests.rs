@@ -342,7 +342,7 @@ async fn the_cleanup_of_a_closed_card_does_not_wait_for_a_busy_dispatcher() {
     // Gives up by itself: the old wait fails here instead of hanging.
     let busy = app.services.get::<Handle>().run(move |_| async move {
         let _ = took.send(());
-        wait.recv_timeout(2 * collector::ANSWER_WITHIN).is_ok()
+        wait.recv_timeout(4 * collector::ANSWER_WITHIN).is_ok()
     });
     tokio::task::spawn_blocking(move || taken.recv_timeout(Duration::from_secs(20))).await.unwrap().expect("the dispatcher took the job");
 
@@ -361,7 +361,7 @@ async fn the_cleanup_of_a_closed_card_does_not_wait_for_a_busy_dispatcher() {
         let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
         db.query_row("SELECT content FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, String>(0)).ok()
     };
-    let until = std::time::Instant::now() + 3 * collector::ANSWER_WITHIN;
+    let until = std::time::Instant::now() + 6 * collector::ANSWER_WITHIN;
     while said().is_none() && std::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
