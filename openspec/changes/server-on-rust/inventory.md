@@ -16,7 +16,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | settings columns | 20 | 0 | 0 | 0 |
 | periodic work | 59 | 3 | 1 | 0 |
 | startup | 33 | 0 | 0 | 0 |
-| source files | 1717 | 5 | 11 | n/a |
+| source files | 1717 | 5 | 10 | n/a |
 
 ## routes
 
@@ -1022,7 +1022,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | task_labels | server/schedule/card-action.ts:27 | native/server-app/src/wire/metering/schedule/ports.rs:129 | native/server-landing/parity/records.test.ts:130 |
 | task_no_local_check_reservations | server/services/task-attempts.ts:233 | native/server-tasks/src/side/runs/attempts.rs:198 | native/server-app/src/wire/frames_tests.rs:111 |
 | task_work_marks | server/services/tasks/work-clock.ts:46 | native/server-tasks/src/service/work_clock.rs:36 | native/server-tasks/src/service/work_clock_tests.rs:64 |
-| tasks | server/close-state/handoff.ts:37 | native/gate/src/store.rs:388 | native/server-app/src/wire/browser/pages.rs:199 |
+| tasks | server/close-state/handoff.ts:37 | native/gate/src/store.rs:388 | native/server-app/src/wire/browser.rs:193 |
 | terminal_sessions | server/lib/subagent-runtime.ts:513 | native/server-app/src/wire/browser_api.rs:338 | native/server-app/src/wire/shared.rs:502 |
 | tool_grants | server/lib/tool-grants.ts:120 | native/server-chat-around/src/tool_grants.rs:48 | native/server-chat-around/src/tool_grants.rs:142 |
 | tool_phrase_cache | server/services/tool-phrase-fallback.ts:40 | native/server-prefs/src/readable_view.rs:501 | native/server-app/src/wire/frames_tests.rs:110 |
@@ -1055,7 +1055,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | BROWSER_ALLOW_ALL_SCHEMES | server/browser-service.ts:1773 | native/server-browser-api/src/dispatch.rs:63 | tests/contract/golden/s10.json:590 |
 | BUN_INSTALL | server/lib/disk-space-entries.ts:197 | native/server-fleet/src/nodes/disk_entries.rs:280 | native/server-fleet/tests/disk_space.rs:452 |
 | BUN_INSTALL_CACHE_DIR | server/lib/disk-space-entries.ts:196 | native/server-fleet/src/nodes/disk_entries.rs:279 | native/server-fleet/tests/disk_space.rs:451 |
-| BUN_PORT | server/boot/listen.ts:281 | native/server-browser/src/service.rs:116 | native/server-browser/src/service.rs:1909 |
+| BUN_PORT | server/boot/listen.ts:281 | native/server-browser/src/service.rs:116 | native/server-browser/src/service.rs:1933 |
 | CARGO | server/services/worktree-idle-sweep.ts:82 | native/server-worktrees/src/cleanup/idle.rs:20 | native/server-worktrees/src/cleanup/idle.rs:370 |
 | CARGO_HOME | server/lib/disk-space-entries.ts:171 | native/server-fleet/src/nodes/disk_entries.rs:286 | native/server-fleet/tests/disk_space.rs:454 |
 | CARGO_TARGET_DIR | server/services/agent-job-quota.ts:524 | native/server-app/src/wire/metering/money/governor.rs:135 | native/server-agents-around/parity-machine.test.ts:77 |
@@ -1175,13 +1175,13 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | TOPICS_BROWSER_EXPOSE_PORTS | server/lib/browser-remote-pc.ts:47 | native/server-browser/src/remote_pc.rs:31 | native/server-browser/src/remote_pc.rs:249 |
 | TOPICS_BROWSER_ON_PC | server/lib/browser-remote-pc.ts:43 | native/server-browser/src/remote_pc.rs:27 | native/server-browser/src/remote_pc.rs:244 |
 | TOPICS_BROWSER_PC_WAIT_S | server/lib/browser-remote-pc.ts:134 | native/server-browser/src/remote_pc.rs:94 | native/server-browser/src/remote_pc.rs:272 |
-| TOPICS_BROWSER_RESTORE_MAX | server/browser-service.ts:2137 | native/server-browser/src/service.rs:92 | native/server-browser/src/service.rs:1928 |
+| TOPICS_BROWSER_RESTORE_MAX | server/browser-service.ts:2137 | native/server-browser/src/service.rs:92 | native/server-browser/src/service.rs:1952 |
 | TOPICS_BROWSER_SWEEP | server/services/browser-orphan-reap.ts:149 | native/server-browser/src/sweep.rs:149 | native/server-browser/parity/compare.ts:12 |
 | TOPICS_CACHE_KEEPALIVE | server/providers/native/provider.ts:363 | native/server-native-agent/src/session/provider.rs:1260 | native/server-native-agent/parity-session.test.ts:35 |
 | TOPICS_CARD_ATTEMPT_CAP | server/services/card-spend-cap.ts:26 | native/server-tasks/src/side/cards/spend_cap.rs:36 | native/server-tasks/parity/cards.test.ts:483 |
 | TOPICS_CARD_COST_CAP_USD | server/services/card-spend-cap.ts:34 | native/server-tasks/src/side/cards/spend_cap.rs:41 | native/server-tasks/parity/cards.test.ts:483 |
 | TOPICS_CARD_ID | server/providers/claude-code.ts:1762 | native/server-claude-code/src/engine/process.rs:344 | native/server-claude-code/src/engine/tests/broker.rs:507 |
-| TOPICS_CDP_PORT | server/browser-service.ts:558 | native/server-browser/src/service.rs:113 | native/server-browser/src/service.rs:1912 |
+| TOPICS_CDP_PORT | server/browser-service.ts:558 | native/server-browser/src/service.rs:113 | native/server-browser/src/service.rs:1936 |
 | TOPICS_CHECKS_LANES | server/routes/tasks-checks-delivery.ts:18 | native/server-app/src/wire/review.rs:1887 | native/server-landing/parity/flow.test.ts:23 |
 | TOPICS_CLAUDE_BIN | server/usage/top-sessions-send.ts:40 | native/server-app/src/wire/usage.rs:527 | native/server-app/src/wire/usage.rs:615 |
 | TOPICS_CLAUDE_CLI_PATH | server/providers/claude/cli-launch.ts:32 | native/server-claude-code/src/provider/cli_launch.rs:44 | native/server-app/src/wire/native_agent/stall_tests.rs:41 |
@@ -1562,12 +1562,12 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/boot/worktree-register-wiring.ts | server/boot/worktree-register-wiring.ts | native/server-worktrees/src/lifecycle/register_door.rs:1 |  |
 | server/boot/worktree-relocate-wiring.ts | server/boot/worktree-relocate-wiring.ts | native/server-worktrees |  |
 | server/browser-background-host.ts | server/browser-background-host.ts | native/server-app/src/wire/browser/pages.rs:2 |  |
-| server/browser-cdp-surface.ts | server/browser-cdp-surface.ts | native/server-browser/src/service.rs:1231 |  |
+| server/browser-cdp-surface.ts | server/browser-cdp-surface.ts | native/server-browser/src/service.rs:1254 |  |
 | server/browser-chromium-extensions.ts | server/browser-chromium-extensions.ts | native/server-browser/src/sidecar.rs:172 |  |
 | server/browser-chromium-sidecar.ts | server/browser-chromium-sidecar.ts | native/server-browser/src/sidecar.rs:196 |  |
 | server/browser-dom-walker.ts | server/browser-dom-walker.ts | native/server-browser/src/service.rs:29 |  |
 | server/browser-engine-registry.ts | server/browser-engine-registry.ts | native/server-browser/src/sidecar.rs:424 |  |
-| server/browser-engine-switch.ts | server/browser-engine-switch.ts | native/server-browser/src/service.rs:1892 |  |
+| server/browser-engine-switch.ts | server/browser-engine-switch.ts | native/server-browser/src/service.rs:1916 |  |
 | server/browser-framing.ts | server/browser-framing.ts | native/server-browser-api/src/framing.rs:1 |  |
 | server/browser-host-boot-race.ts | server/browser-host-boot-race.ts | native/server-browser/src/socket/wait_host.rs:2 |  |
 | server/browser-host-mirror.ts | server/browser-host-mirror.ts | native/server-browser/src/socket/mirror.rs:2 |  |
@@ -1583,7 +1583,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/browser-nav-history.ts | server/browser-nav-history.ts | native/server-browser/src/nav.rs:2 |  |
 | server/browser-network-log.ts | server/browser-network-log.ts | native/server-browser/src/context.rs:24 |  |
 | server/browser-ops-adapter.ts | server/browser-ops-adapter.ts | native/server-browser-api/src/engine.rs:84 |  |
-| server/browser-page-limit.ts | server/browser-page-limit.ts | native/server-browser/src/service.rs:1066 |  |
+| server/browser-page-limit.ts | server/browser-page-limit.ts | native/server-browser/src/service.rs:1088 |  |
 | server/browser-service.ts | server/browser-service.ts | native/server-browser/src/service.rs:1 |  |
 | server/browser-session-handoff.ts | server/browser-session-handoff.ts | native/server-browser/src/socket/handoff.rs:2 |  |
 | server/browser-shared-sessions.ts | server/browser-shared-sessions.ts | native/server-browser/src/state.rs:331 |  |
@@ -1686,9 +1686,9 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/brief-sections.ts | server/lib/brief-sections.ts | native/server-system-around/src/product/text.rs:25 |  |
 | server/lib/broad-cwd.ts | server/lib/broad-cwd.ts | native/server-agents-around/src/machine/broad_cwd.rs:1 |  |
 | server/lib/browser-bridge-warn.ts | server/lib/browser-bridge-warn.ts | native/server-system-around/src/product/text.rs:64 |  |
-| server/lib/browser-idle-reap.ts | server/lib/browser-idle-reap.ts | native/server-browser/src/service.rs:1157 |  |
+| server/lib/browser-idle-reap.ts | server/lib/browser-idle-reap.ts | native/server-browser/src/service.rs:1179 |  |
 | server/lib/browser-orphan-sweep.ts | server/lib/browser-orphan-sweep.ts | native/server-browser/src/sweep.rs:5 |  |
-| server/lib/browser-qos.ts | server/lib/browser-qos.ts | **missing** |  |
+| server/lib/browser-qos.ts | server/lib/browser-qos.ts | native/server-browser/src/qos.rs:11 |  |
 | server/lib/browser-remote-pc.ts | server/lib/browser-remote-pc.ts | native/server-browser/src/remote_pc.rs:2 |  |
 | server/lib/bundle-probe.ts | server/lib/bundle-probe.ts | native/server-system-around/src/housekeeping/bundle.rs:1 |  |
 | server/lib/cancelled-notice.ts | server/lib/cancelled-notice.ts | native/server-app/src/wire/chat/ports.rs:39 |  |

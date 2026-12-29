@@ -340,5 +340,8 @@
   },
   "source files: server/lib/warm-lister.ts": {
     "rust": "native/server-fleet/src/processes/warm_lister.rs#pub struct WarmLister"
+  },
+  "source files: server/lib/browser-qos.ts": {
+    "rust": "native/server-browser/src/qos.rs#pub struct QosGovernor"
   }
 }

@@ -149,6 +149,8 @@ pub struct EngineHooks {
     pub on_rebuilt: Arc<dyn Fn(&str) + Send + Sync>,
     /// Is any viewer attached to this context? Such a page is never closed for room.
     pub is_watched: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Is this context used by agents alone? Nobody known counts as a person.
+    pub is_agents: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Default for EngineHooks {
@@ -169,6 +171,7 @@ impl Default for EngineHooks {
             before_open: Arc::new(|_| Box::pin(async {})),
             on_rebuilt: Arc::new(|_| {}),
             is_watched: Arc::new(|_| false),
+            is_agents: Arc::new(|_| false),
         }
     }
 }
@@ -198,6 +201,7 @@ pub struct ChromiumEngine {
     local_browser: tokio::sync::Mutex<Option<Arc<Launched>>>,
     launched: AtomicBool,
     next_viewer: AtomicU64,
+    qos: crate::qos::QosGovernor,
     closed: AtomicBool,
     me: Weak<ChromiumEngine>,
 }
@@ -477,6 +481,10 @@ impl ChromiumEngine {
             local_browser: Default::default(),
             launched: AtomicBool::new(false),
             next_viewer: AtomicU64::new(1),
+            qos: crate::qos::QosGovernor::new(Arc::new(|pid, on| {
+                // `pgrep` and `taskpolicy` are processes: off the engine's threads.
+                std::thread::spawn(move || drop(topics_server_shared::server::low_priority::set_background_tree(pid, on)));
+            })),
             closed: AtomicBool::new(false),
             me: me.clone(),
         });
@@ -608,6 +616,7 @@ impl ChromiumEngine {
             inner.last_activity = now_ms();
             inner.contexts.insert(id.to_owned(), ctx.clone());
         }
+        self.refresh_priority();
         if !ctx.is_sidecar() {
             self.restore_last_url(&ctx).await;
             if ctx.persist_cookies {
@@ -1008,6 +1017,8 @@ impl ChromiumEngine {
             if !ctx.is_dead() {
                 ctx.touch();
                 lock(&self.inner).last_activity = now_ms();
+                // Also the viewers that hold no screencast are noticed here.
+                self.refresh_priority();
                 return Ok(ctx);
             }
             self.forget(id);
@@ -1028,6 +1039,17 @@ impl ChromiumEngine {
         }
         self.flights.forget(id);
         (self.hooks.on_destroy)(id);
+        self.refresh_priority();
+    }
+
+    /// Asked again after whatever changes who is using the browser. With no context
+    /// at all nobody is waiting on it.
+    pub(crate) fn refresh_priority(&self) {
+        let ids: Vec<String> = lock(&self.inner).contexts.keys().cloned().collect();
+        let background = ids.iter().all(|id| (self.hooks.is_agents)(id));
+        // A browser being launched right now is asked at its first context.
+        let pid = self.browser.try_lock().ok().and_then(|slot| slot.as_ref().and_then(|b| b.pid())).map(i64::from);
+        self.qos.refresh(background, pid);
     }
 
     async fn save_state(&self, ctx: &Context) -> EngineResult<()> {
@@ -1196,6 +1218,7 @@ impl ChromiumEngine {
             }
         }
         cast.viewers.clear();
+        self.refresh_priority();
         ctx.casting.store(false, Ordering::SeqCst);
         if std::mem::take(&mut cast.running) && !ctx.is_dead() {
             if let Err(e) = ctx.page.send("Page.stopScreencast", json!({})).await {
@@ -1513,6 +1536,7 @@ impl BrowserEngine for ChromiumEngine {
         let viewer = self.next_viewer.fetch_add(1, Ordering::SeqCst);
         let (tx, frames) = mpsc::channel(2);
         cast.viewers.push((viewer, tx));
+        self.refresh_priority();
         // Further viewers join the running cast.
         if !cast.running {
             let params = cast_params(&opts, size, ctx.device_scale_factor);

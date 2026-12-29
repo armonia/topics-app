@@ -35,6 +35,8 @@ impl ChromiumEngine {
             None => self.launch_here(second).await?,
         };
         self.watch_downloads(&browser.connection);
+        // A fresh process starts in the normal band whatever the previous one was.
+        self.qos.reset();
         lock(&self.inner).last_activity = now_ms();
         self.launched.store(true, Ordering::SeqCst);
         *slot = Some(browser.clone());

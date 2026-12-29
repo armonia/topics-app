@@ -14,7 +14,8 @@ use topics_server_browser::state::StateStore;
 use topics_server_browser::{slice, BrowserEngine, CreateOptions, EngineHooks, Viewport};
 use topics_server_browser_api::{EngineSupport, PanesHandle};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::Ctx;
+use topics_server_core::{dirs, Ctx, Db};
+use topics_server_shared::server::low_priority::is_agent_workspace;
 
 use crate::App;
 
@@ -59,8 +60,34 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
     });
 }
 
+/// `resolveBrowserContextOwner` and `agentOwnerTest`: the chat of the context is one the board
+/// dispatched, or works in a folder carved for agents. An owner nobody can read is a person's.
+fn belongs_to_an_agent(db: &Db, context: &str) -> bool {
+    let id = context.to_owned();
+    db.read_blocking(move |c| {
+        let Some(topic) = context_topic(c, &id)? else { return Ok(false) };
+        let row = c
+            .query_row("SELECT session_key, project_path FROM topics WHERE id = ?", [topic], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))
+            .optional()?;
+        let Some((session_key, cwd)) = row else { return Ok(false) };
+        let dispatched = match session_key.filter(|k| !k.is_empty()) {
+            Some(key) => c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM topics t JOIN tasks k ON k.assigned_topic_id = t.id WHERE t.session_key = ?1)
+                     OR EXISTS(SELECT 1 FROM topics t JOIN task_attempts a ON a.topic_id = t.id JOIN tasks k ON k.id = a.task_id WHERE t.session_key = ?1)",
+                [key],
+                |r| r.get::<_, bool>(0),
+            )?,
+            None => false,
+        };
+        let home = dirs::home().to_string_lossy().into_owned();
+        Ok(dispatched || cwd.is_some_and(|cwd| !cwd.is_empty() && is_agent_workspace(&cwd, None, &home)))
+    })
+    .unwrap_or(false)
+}
+
 fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
     let (viewers, before, watched, rebuilt) = (hub.clone(), hub.clone(), hub.clone(), hub.clone());
+    let (seen, owners) = (hub.clone(), app.ctx.db.clone());
     let ctx: Ctx = app.ctx.clone();
     // The routes' crate is installed after this one: looked up when a hook fires.
     let support = |registry: &Weak<App>| registry.upgrade().and_then(|app| app.services.find::<EngineSupport>());
@@ -82,6 +109,7 @@ fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
         }),
         rewrite_dom_event: Arc::new(topics_server_agents_around::api::rewrite_dom_event_resources),
         is_watched: Arc::new(move |context| watched.is_watched(context)),
+        is_agents: Arc::new(move |context| !seen.is_watched(context) && belongs_to_an_agent(&owners, context)),
         on_rebuilt: Arc::new(move |context| rebuilt.reattach_viewers(context)),
         before_open: Arc::new(move |context| {
             let hub = before.clone();
@@ -144,5 +172,31 @@ async fn warm_pages(app: Arc<App>, cap: usize) {
             Ok(()) => println!("[BrowserService] Restored context {context}"),
             Err(error) => eprintln!("[BrowserService] Failed to restore context {context}: {}", error.0),
         }
+    }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+
+    /// `browser-qos.test.ts`: an owner nobody can name counts as a person's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_context_is_an_agents_only_for_a_dispatched_chat_or_an_agents_folder() {
+        let app = crate::wire::nodes::test_app("browser-owner");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES
+                       ('own','o','o','topic:own','/repo','x','x'), ('sent','s','s','topic:sent','/repo','x','x'),
+                       ('tree','t','t','topic:tree','/repo/.claude/worktrees/a','x','x');
+                     INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('k','p','t','in_progress','sent','x','x');",
+                )
+            })
+            .await
+            .expect("rows");
+        let asked = |id: &str| belongs_to_an_agent(&app.ctx.db, id);
+        assert!(asked("sent") && asked("tree"));
+        assert!(!asked("own") && !asked("nobody"));
     }
 }
