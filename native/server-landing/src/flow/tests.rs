@@ -391,11 +391,41 @@ fn an_empty_node_delivery_with_a_standing_verdict_closes_on_the_automatic_land()
 /// LAND-35: a commit judged and found empty of work to merge is not reviewed again.
 #[test]
 fn a_judged_delivery_with_nothing_to_land_gets_no_second_review() {
-    let note = json!([{ "content": "Niente da atterrare: nothing.", "createdAt": "2026-12-29T01:00:00.000Z" }]);
+    let note = json!([{ "content": "Niente da atterrare: nothing (commit `a1a1a1a1a1`).", "createdAt": "2026-12-29T01:00:00.000Z" }]);
     let mut answers = pass_answers("sense");
     merge(&mut answers, json!({ "sense": [{ "kind": "person", "why": "again" }] }));
     let c = judged_case(answers, note);
     c.flow.start_scheduled_pass(&c.world.task(), true);
     assert_eq!(c.called("review"), 0);
     assert_eq!(c.called("door"), 0);
+}
+
+/// LAND-35: the CI phase asks an automatic land without a last look, and the card's intent says so.
+#[test]
+fn an_automatic_land_asked_by_the_ci_phase_reads_the_verdict_again() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "emptyAgainstMain": true });
+    let c = case(json!({ "landIntent": "auto" }), json!({ "merge": [nothing], "mergeVerdict": [false] }), json!({}));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(!c.said("approvata da una persona"));
+}
+
+#[test]
+fn a_reverted_delivery_stays_in_review() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "undoneOnMain": true });
+    let c = judged_case(json!({ "merge": [nothing] }), json!([]));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(c.said("annullato"));
+}
+
+/// LAND-35: the empty land of an older commit says nothing about the one delivered after it.
+#[test]
+fn the_empty_land_of_another_commit_does_not_spare_the_new_one_its_review() {
+    let note = json!([{ "content": "Niente da atterrare: nothing (commit `0000000000`).", "createdAt": "2026-12-29T01:00:00.000Z" }]);
+    let mut answers = pass_answers("sense");
+    merge(&mut answers, json!({ "sense": [{ "kind": "person", "why": "again" }] }));
+    let c = judged_case(answers, note);
+    c.flow.start_scheduled_pass(&c.world.task(), true);
+    assert!(c.called("review") + c.called("door") > 0);
 }

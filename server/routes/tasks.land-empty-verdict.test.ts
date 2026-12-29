@@ -2,7 +2,7 @@
  * A delivery made by a node, already on main, that an independent reviewer said «unire» about.  @covers LAND-35
  *
  * 29/12, card 21d51c9f: the node's branch had no file differing from main (the work was merged by another pull
- * request). Each «unire» was followed by «Niente da atterrare» and then by another review of the same commit, for
+ * request). Each «unire» was followed by the «nothing to land» note and then by another review of the same commit, for
  * ever: with no checkout on this machine the emptiness read as unknown, and the automatic land never closes.
  */
 import { test, expect, describe } from "bun:test";
@@ -13,6 +13,7 @@ import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
 import { createTaskAutoMerge } from "../services/task-automerge";
+import { UNIT_CI_CHECK } from "../../shared/board-contract";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -24,8 +25,10 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.toString().trim();
 }
 
-/** A node's branch squash-merged onto main; `rewritten` = main edited the same file afterwards. */
-function nodeBranchOnMain(rewritten: boolean) {
+/** How the node's work reached main: squashed, squashed and then edited, or merged and then reverted. */
+type History = "squashed" | "rewritten" | "reverted";
+
+function nodeBranchOnMain(history: History) {
   const root = mkdtempSync(join(tmpdir(), "land-empty-verdict-"));
   const repo = join(root, "repo");
   git(root, "init", "-q", "-b", "main", repo);
@@ -38,20 +41,28 @@ function nodeBranchOnMain(rewritten: boolean) {
   git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "the node's work");
   const delivered = git(repo, "rev-parse", "HEAD");
   git(repo, "switch", "-q", "main");
-  git(repo, "merge", "-q", "--squash", BRANCH);
-  git(repo, "commit", "-q", "-m", "another pull request (#6262)");
-  if (rewritten) {
+  if (history === "reverted") {
+    git(repo, "merge", "-q", "--no-ff", BRANCH, "-m", "merge the node's work");
+    git(repo, "revert", "--no-edit", "-m", "1", "HEAD");
+  } else {
+    git(repo, "merge", "-q", "--squash", BRANCH);
+    git(repo, "commit", "-q", "-m", "another pull request (#6262)");
+  }
+  if (history === "rewritten") {
     writeFileSync(join(repo, "work.txt"), "node work\nmain added a line\n");
     git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "main edits the same file");
   }
   return { root, repo, delivered };
 }
 
-async function judgedCard(o: { rewritten: boolean; verdict: string }) {
-  const { root, repo, delivered } = nodeBranchOnMain(o.rewritten);
+async function judgedCard(o: { history: History; ciPhase?: boolean }) {
+  const { root, repo, delivered } = nodeBranchOnMain(o.history);
   const db = freshDb();
   const svc = createTaskService(db);
   let reviews = 0;
+  // The CI phase's measure waits for the test to let it through.
+  let release = () => {};
+  const measured = new Promise<void>((r) => { release = r; });
   let auto: { tryAutoLand: (projectId: string, taskId: string) => Promise<unknown>; sweepAutoLand: () => Promise<number> } | null = null;
   const router = createTasksRouter(makeCtx(db, []), undefined, {
     // A node's delivery: no worktree of the card on this machine.
@@ -62,6 +73,10 @@ async function judgedCard(o: { rewritten: boolean; verdict: string }) {
     liveTurnCount: () => 0,
     autoLandPollMs: 5,
     reviewCiRun: async () => ({ code: 1, out: "" }),
+    ...(o.ciPhase && {
+      integrationMeasure: async (_p: string, ids: string[]) => { await measured; return { measured: ids, conflicts: [], verdict: "pass" }; },
+      integrationCollectMs: 1,
+    }),
     alreadyLandedProof: async () => null,
     stampLanding: async () => undefined,
     scheduledReviewDoors: {
@@ -79,13 +94,17 @@ async function judgedCard(o: { rewritten: boolean; verdict: string }) {
   } as Parameters<typeof createTasksRouter>[2]);
   db.run("INSERT INTO topics (id) VALUES ('top-author')");
   const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "card" }))!.json();
-  svc.updateBoardSettings(t.projectId, { dispatchAutoMerge: true, delegateSightOk: true, reviewChecks: [{ name: "ok", cmd: "true" }] });
-  const bar = JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }]);
+  const check = o.ciPhase ? { name: "unit", cmd: UNIT_CI_CHECK.cmd } : { name: "ok", cmd: "true" };
+  db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+  if (o.ciPhase) writeWorkflowRules(db, "*", { ciPhase: "before" }, new Date().toISOString());
+  svc.updateBoardSettings(t.projectId, { dispatchAutoMerge: true, delegateSightOk: true, reviewChecks: [check] });
+  const bar = JSON.stringify([{ ...check, ok: true, code: 0, ms: 1, timedOut: false }]);
   const reviewAt = new Date(Date.now() - 3_600_000).toISOString();
   db.prepare(
     "UPDATE tasks SET assigned_topic_id='top-author', status='review', delivery_branch=?, delivery_commit=?, checks_state='pass', checks_commit=?, checks_json=?, review_at=? WHERE id = ?",
   ).run(BRANCH, delivered, delivered, bar, reviewAt, t.id);
-  svc.addComment({ taskId: t.id, author: "agent:reviewer-session", content: `Verdetto: ${o.verdict}. Prove: bun test work.test.ts` });
+  const say = (verdict: string) => svc.addComment({ taskId: t.id, author: "agent:reviewer-session", content: `Verdetto: ${verdict}. Prove: bun test work.test.ts` });
+  say("unire");
   const read = () => svc.get(t.id)!;
   const land = async () => {
     await auto!.tryAutoLand(t.projectId, t.id);
@@ -96,17 +115,26 @@ async function judgedCard(o: { rewritten: boolean; verdict: string }) {
   };
   // The hourly review turned on after the verdict, and the card long enough in review to be due.
   const sweepWithReview = async () => {
-    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
     writeWorkflowRules(db, "*", { scheduledReviewMinutes: 10 }, new Date().toISOString());
     await auto!.sweepAutoLand();
     await Bun.sleep(300);
   };
-  return { land, read, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
+  // A later round of the node, recorded while the card is still in review.
+  const deliverAgain = () => {
+    git(repo, "switch", "-q", BRANCH);
+    git(repo, "commit", "-q", "--allow-empty", "-m", "a later round");
+    const commit = git(repo, "rev-parse", "HEAD");
+    git(repo, "switch", "-q", "main");
+    svc.recordDelivery({ taskId: t.id, branch: BRANCH, commit, stat: null });
+    db.prepare("UPDATE tasks SET checks_commit = ?, checks_state = 'pass' WHERE id = ?").run(commit, t.id);
+  };
+  const landIntent = () => read().task.landIntent;
+  return { land, read, say, release: () => release(), landIntent, deliverAgain, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 describe("an empty node delivery with a reviewer's verdict", () => {
   test("verified empty against main and «unire» → done with the note, and no second review", async () => {
-    const card = await judgedCard({ rewritten: false, verdict: "unire" });
+    const card = await judgedCard({ history: "squashed" });
     try {
       await card.land();
       const after = card.read();
@@ -118,7 +146,7 @@ describe("an empty node delivery with a reviewer's verdict", () => {
   }, 30_000);
 
   test("emptiness not verifiable → stays in review, and the judged commit gets no second review", async () => {
-    const card = await judgedCard({ rewritten: true, verdict: "unire" });
+    const card = await judgedCard({ history: "rewritten" });
     try {
       await card.land();
       expect(card.read().task.status).toBe("review");
@@ -126,6 +154,39 @@ describe("an empty node delivery with a reviewer's verdict", () => {
       await card.sweepWithReview();
       expect(card.read().task.status).toBe("review");
       expect(card.reviews()).toBe(0);
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("merged and then reverted → still an ancestor of main, stays in review", async () => {
+    const card = await judgedCard({ history: "reverted" });
+    try {
+      await card.land();
+      expect(card.read().task.status).toBe("review");
+      expect(card.read().comments.some((c) => c.content.startsWith("Niente da atterrare") && c.content.includes("annullato"))).toBe(true);
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("«rimandare» written while the CI phase measures → the automatic land does not close", async () => {
+    const card = await judgedCard({ history: "squashed", ciPhase: true });
+    try {
+      const landing = card.land();
+      for (let i = 0; i < 60 && card.landIntent() !== "auto"; i++) await Bun.sleep(20);
+      expect(card.landIntent()).toBe("auto");
+      card.say("rimandare");
+      card.release();
+      await landing;
+      expect(card.read().task.status).toBe("review");
+      expect(card.read().comments.map((c) => c.content).join("\n")).not.toContain("approvata da una persona");
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("a new commit in the same round inherits neither the verdict nor the empty land", async () => {
+    const card = await judgedCard({ history: "rewritten" });
+    try {
+      await card.land();
+      card.deliverAgain();
+      await card.sweepWithReview();
+      expect(card.reviews()).toBe(1);
     } finally { card.done(); }
   }, 30_000);
 });

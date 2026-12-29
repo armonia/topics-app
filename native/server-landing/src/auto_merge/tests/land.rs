@@ -87,6 +87,17 @@ fn nothing_to_land_is_refused_while_the_delivery_is_not_on_main() {
     assert!(matches!(result, AutoMergeResult::Nothing { on_main, .. } if on_main == proof));
 }
 
+/// LAND-35: a reverted commit is still an ancestor of main, and proves nothing.
+#[test]
+fn a_reverted_delivery_is_never_read_as_empty() {
+    let undone = |r: AutoMergeResult| matches!(r, AutoMergeResult::Nothing { undone_on_main: true, empty_against_main: false, .. });
+    let level = World { on_main: true, reverted: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(undone(level.land(delivered()).0));
+    let declared = Some(DeclaredDelivery { repo_path: Some("/repo".into()), ..DeclaredDelivery::default() });
+    let no_branch = World { live: None, declared, on_main: true, reverted: true, ..World::default() };
+    assert!(undone(no_branch.land(delivered()).0));
+}
+
 #[test]
 fn a_missing_branch_closes_nothing_without_a_proof() {
     let gone = |world: World| world.answers("rev-list --count main..", 128, "");

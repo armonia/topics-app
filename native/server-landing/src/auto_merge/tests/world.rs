@@ -26,6 +26,8 @@ pub(super) struct World {
     pub no_git: bool,
     pub on_main: bool,
     pub merged_status: bool,
+    /// The commit reached main and was reverted there.
+    pub reverted: bool,
     pub content_on_main: bool,
     pub content_was_on_main: bool,
     pub others: Option<Vec<String>>,
@@ -66,6 +68,7 @@ impl Default for World {
             no_git: false,
             on_main: false,
             merged_status: false,
+            reverted: false,
             content_on_main: false,
             content_was_on_main: false,
             others: Some(Vec::new()),
@@ -233,6 +236,9 @@ impl CommitFacts for World {
         Ok(Some(self.on_main))
     }
     fn commit_status(&self, _: &str, _: &str, _: &str) -> Answer<CommitStatus> {
+        if self.reverted {
+            return Ok(CommitStatus::Reverted);
+        }
         Ok(if self.merged_status { CommitStatus::Merged } else { CommitStatus::Unmerged })
     }
     fn content_is_on_main(&self, _: &str, _: &str, _: &str) -> Answer<bool> {

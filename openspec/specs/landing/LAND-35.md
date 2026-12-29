@@ -7,7 +7,12 @@ checkout su questa macchina. Con il vuoto verificato e un verdetto «unire» di 
 revisore indipendente sulla consegna in review, anche il land automatico SHALL
 chiudere la card in `done` con la nota; una card che una persona tiene, con una
 domanda aperta, con un messaggio di una persona dopo la consegna o con il merge
-spento SHALL restare in review. Con il vuoto non verificabile la card SHALL
+spento SHALL restare in review. Un commit entrato su main e poi annullato NON
+SHALL contare come vuoto verificato, anche se resta antenato di main. Il land è
+automatico quando lo è la decisione registrata sulla card, anche se chiesto dopo
+la fase CI. Un verdetto e un «niente da atterrare» valgono per il commit che
+hanno giudicato: un commit consegnato dopo, nello stesso giro di review, NON
+SHALL ereditarli. Con il vuoto non verificabile la card SHALL
 restare in review, e sullo stesso commit già giudicato NON SHALL partire un'altra
 revisione.
 
@@ -20,3 +25,18 @@ revisione.
 - **GIVEN** la stessa consegna, con main che ha poi cambiato quei file
 - **WHEN** il land non trova niente da portare e il ripasso a orario è acceso
 - **THEN** la card SHALL restare in review e NON SHALL partire una revisione sullo stesso commit
+
+#### Scenario: commit annullato
+- **GIVEN** un commit consegnato entrato su main con un merge e poi annullato, con un «Verdetto: unire»
+- **WHEN** il land non trova niente da portare
+- **THEN** la card SHALL restare in review e la nota SHALL dire che il commit è stato annullato
+
+#### Scenario: verdetto ritirato durante la fase CI
+- **GIVEN** un land automatico in fase CI e un «Verdetto: rimandare» scritto intanto dallo stesso revisore
+- **WHEN** il land non trova niente da portare
+- **THEN** la card SHALL restare in review
+
+#### Scenario: commit nuovo nello stesso giro
+- **GIVEN** una card in review il cui commit è già stato giudicato e trovato senza niente da atterrare
+- **WHEN** viene registrato un commit diverso
+- **THEN** il verdetto di prima NON SHALL chiudere la card e il commit nuovo SHALL poter essere rivisto
