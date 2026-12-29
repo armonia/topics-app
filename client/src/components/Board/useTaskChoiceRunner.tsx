@@ -5,6 +5,7 @@
 import '../../lib/i18n-board-words';
 import { useState } from 'react';
 import { boardApi, isAgentWorking, type BoardTask, type LandingTicket } from '../../lib/board';
+import { reviewPlaceOf } from '../../lib/reviewPlace';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useT } from '../../hooks/useT';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
@@ -93,7 +94,7 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         case 'accept': {
           const now = await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks });
           // The board's merge is off and there is code to merge: the card stays where it is, and nothing would say why.
-          if (now.status === 'review' && !now.landIntent && now.stage !== STAGE_CI) { onDone(); onError(tr('board.review.notMerged')); return false; }
+          if (now.stage !== STAGE_CI && reviewPlaceOf(now)?.section === 'you') { onDone(); onError(tr('board.review.notMerged')); return false; }
           break;
         }
         // Out of the agent's round: in progress, with a name on it. `in_progress`
