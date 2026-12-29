@@ -650,11 +650,14 @@ export function tabButton(active: boolean): string {
     : `text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
 
+/** A section's header: the column's one height with the mouse ({@link ROW_ONE}), a whole target under a finger. */
+export const SECTION_H = 'h-11 md:h-8 coarse:h-11';
+
 /**
  * The SHAPE of a section's header: a row's height, padding, gap and type. Its
  * ink and ground come from {@link sectionCard}, which knows if it is open.
  *
- * AS TALL AS A ROW, {@link ROW_H} itself (25/11: "everything consistent, the
+ * AS TALL AS A ROW, {@link SECTION_H} (25/11: "everything consistent, the
  * heights and spacings of the island triggers too, like the tabs and like the
  * user and Sistema buttons"). It used to sit between the two families, 28 with
  * the mouse like {@link CARD_H} and 44 with the finger, on the idea that a
@@ -670,7 +673,7 @@ export function tabButton(active: boolean): string {
  * TWO files (Git has its own inside `GitChanges`).
  */
 export const SECTION_CARD =
-  `group flex items-center ${ROW_GAP} ${ROW_PX} ${ROW_H} ${TAB_LABEL_TYPE} ` +
+  `group flex items-center ${ROW_GAP} ${ROW_PX} ${SECTION_H} ${TAB_LABEL_TYPE} ` +
   'rounded-lg transition-colors cursor-pointer select-none flex-shrink-0 overflow-hidden';
 
 /**
