@@ -27,6 +27,7 @@ test.each([
   ["from inside the folder", `cd ~/.topics/media/chat-evidence && open ${A}/*.png`],
   ["a piece of the id", "ls ~/.topics/media/chat-evidence/*824e*/"],
   ["the start of the id", "ls ~/.topics/media/chat-evidence/f41d*/"],
+  ["a short start of the id", "ls ~/.topics/media/chat-evidence/f4*/"],
 ])("%s keeps the files of the chat", (_, text) => {
   expect(keeps(text)).toBe(true);
   expect(keeps(JSON.stringify([{ input: { command: text } }]))).toBe(true);
@@ -43,6 +44,10 @@ test.each([
   ["a pattern that spans every chat", "ls ~/.topics/media/chat-evidence/*/*.png"],
   ["another chat's folder", `ls ~/.topics/media/chat-evidence/{${B},notes}/ ~/.topics/media/chat-evidence/*9b1e*/`],
   ["a variable with no id beside", "open ~/.topics/media/chat-evidence/$ID/x.png"],
+  ["a one-letter name in braces, as code writes it", "f'~/.topics/media/chat-evidence/{d}/x.png'"],
+  ["one letter between wildcards", "ls ~/.topics/media/chat-evidence/*a*/"],
+  ["a dash between wildcards", "ls ~/.topics/media/chat-evidence/*-*/"],
+  ["two letters that sit inside the id", "ls ~/.topics/media/chat-evidence/85*/"],
 ])("%s keeps nothing", (_, text) => {
   expect(keeps(text)).toBe(false);
 });
