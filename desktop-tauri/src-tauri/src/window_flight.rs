@@ -17,6 +17,9 @@ pub(crate) type Rect = (f64, f64, f64, f64);
 /// The picture lies still over its window this long at most, waiting to be told
 /// where the tab went.
 const LANDING_LIMIT: Duration = Duration::from_millis(700);
+/// On a Mac this slow the tab has been back for a while: a picture that comes now
+/// would cover it again.
+const TOO_LATE: Duration = Duration::from_millis(500);
 /// A window left see-through by a flight, and still there, is shown again.
 const LEFT_BEHIND: Duration = Duration::from_millis(2500);
 /// The picture is gone this long after it landed, whatever the animation did.
@@ -88,15 +91,23 @@ pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64)
             return;
         };
         let app = app.clone();
+        let asked = std::time::Instant::now();
         std::thread::spawn(move || {
             let photo = unsafe { picture::photo_of(number) };
             let _ = app.run_on_main_thread(move || {
                 let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
+                let in_time = asked.elapsed() < TOO_LATE;
+                if laid && !in_time {
+                    let _ = super::no_abort("window_flight_late", || {
+                        unsafe { picture::remove_unflown(flight) };
+                        Ok(())
+                    });
+                }
                 let _ = super::no_abort("window_flight_level", || {
                     unsafe { picture::back_to_level(source, level) };
                     Ok(())
                 });
-                if laid { &READY } else { &GONE }.store(flight, Ordering::SeqCst);
+                if laid && in_time { &READY } else { &GONE }.store(flight, Ordering::SeqCst);
             });
             std::thread::sleep(LANDING_LIMIT);
             let _ = app.run_on_main_thread(move || {
@@ -108,7 +119,7 @@ pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64)
         });
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, from, flight, LANDING_LIMIT, &READY, &GONE);
+    let _ = (app, from, flight, LANDING_LIMIT, TOO_LATE, &READY, &GONE);
 }
 
 /// The picture can still be on its way when the tab is already drawn.
@@ -127,7 +138,9 @@ fn wait_for_picture(flight: u64) -> bool {
     false
 }
 
-/// The page that took the tab says where it drew it: the picture goes there.
+/// The page that took the tab says where it drew it: the picture goes there. Said
+/// again while it flies, it bends towards the new place: the tabs before that one
+/// can still be opening up.
 /// `empties`: it was the last tab of the window it came from. `false`: no flight,
 /// the page shows its tab as it is.
 #[tauri::command]
@@ -163,6 +176,9 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
         picture::remove_unflown(flight);
         return false;
     };
+    if picture::bend(flight, place) {
+        return true;
+    }
     let Some(source) = picture::fly(flight, place, motion) else { return false };
     if empties {
         // See-through and not hidden: its page has still to let go of the tab and
@@ -244,6 +260,10 @@ pub(crate) mod picture {
         source: usize,
         from: Rect,
         flying: bool,
+        /// Where it is going, and when it will be there.
+        to: Rect,
+        lands: std::time::Instant,
+        bends: u32,
     }
     static LAID: Mutex<Option<Laid>> = Mutex::new(None);
 
@@ -363,7 +383,7 @@ pub(crate) mod picture {
         CGImageRelease(photo);
         let _: () = msg_send![class!(CATransaction), flush];
         let there = !panels.is_empty();
-        *laid() = Some(Laid { flight, panels, source, from, flying: false });
+        *laid() = Some(Laid { flight, panels, source, from, flying: false, to: from, lands: std::time::Instant::now(), bends: 0 });
         there
     }
 
@@ -465,16 +485,15 @@ pub(crate) mod picture {
         let mut slot = laid();
         let laid = slot.as_mut().filter(|l| l.flight == flight && !l.flying && !l.panels.is_empty())?;
         laid.flying = true;
+        laid.to = to;
+        laid.lands = std::time::Instant::now() + std::time::Duration::from_secs_f64(motion.duration / 1000.0);
         let primary = primary_height();
         let seconds = motion.duration / 1000.0;
         let curve = curve_of(motion.curve);
         let straight: id = msg_send![class!(CAMediaTimingFunction), functionWithName: &*nsstring("linear")];
         let small = picture_size(laid.from, to.2);
         for &(panel, area) in &laid.panels {
-            let root: id = msg_send![panel as id, contentView];
-            let host: id = msg_send![root, layer];
-            let sublayers: id = msg_send![host, sublayers];
-            let shade: id = msg_send![sublayers, lastObject];
+            let shade = shade_of(panel);
             if shade == nil {
                 continue;
             }
@@ -504,6 +523,50 @@ pub(crate) mod picture {
         }
         let _: () = msg_send![class!(CATransaction), flush];
         Some(laid.source)
+    }
+
+    /// Its tab moved while the picture is on the way: the difference is added over the
+    /// time left, on top of the flight, which goes on without a jerk. `false`: it is
+    /// not flying.
+    pub unsafe fn bend(flight: u64, to: Rect) -> bool {
+        let mut slot = laid();
+        let Some(laid) = slot.as_mut().filter(|l| l.flight == flight && l.flying) else { return false };
+        let (dx, dy) = (to.0 - laid.to.0, to.1 - laid.to.1);
+        let left = laid.lands.saturating_duration_since(std::time::Instant::now()).as_secs_f64();
+        if left < 0.02 || (dx.abs() < 0.5 && dy.abs() < 0.5) {
+            return true;
+        }
+        laid.to = (to.0, to.1, laid.to.2, laid.to.3);
+        laid.bends += 1;
+        let ease: id = msg_send![class!(CAMediaTimingFunction), functionWithName: &*nsstring("easeOut")];
+        for &(panel, _) in &laid.panels {
+            let shade = shade_of(panel);
+            if shade == nil {
+                continue;
+            }
+            // By `transform`: an addition to `position` is lost under the flight, which
+            // sets it (measured, whatever the order they are added in).
+            for (axis, by) in [("x", dx), ("y", -dy)] {
+                let more: id = msg_send![class!(CABasicAnimation), animationWithKeyPath: &*nsstring(&format!("transform.translation.{axis}"))];
+                let _: () = msg_send![more, setAdditive: true];
+                let _: () = msg_send![more, setFromValue: number(0.0)];
+                let _: () = msg_send![more, setToValue: number(by)];
+                let _: () = msg_send![more, setDuration: left];
+                let _: () = msg_send![more, setTimingFunction: ease];
+                let _: () = msg_send![more, setRemovedOnCompletion: false];
+                let _: () = msg_send![more, setFillMode: &*nsstring("both")];
+                let _: () = msg_send![shade, addAnimation: more, forKey: &*nsstring(&format!("bend-{}-{axis}", laid.bends))];
+            }
+        }
+        true
+    }
+
+    /// The outermost layer of the picture in a panel.
+    unsafe fn shade_of(panel: usize) -> id {
+        let root: id = msg_send![panel as id, contentView];
+        let host: id = msg_send![root, layer];
+        let sublayers: id = msg_send![host, sublayers];
+        msg_send![sublayers, lastObject]
     }
 
     /// Is `window` still one of the app's? Its address may be of a closed one.
@@ -561,10 +624,7 @@ pub(crate) mod picture {
         let slot = laid();
         let laid = slot.as_ref()?;
         let &(panel, area) = laid.panels.first()?;
-        let root: id = msg_send![panel as id, contentView];
-        let host: id = msg_send![root, layer];
-        let sublayers: id = msg_send![host, sublayers];
-        let shade: id = msg_send![sublayers, lastObject];
+        let shade = shade_of(panel);
         let shown: id = msg_send![shade, presentationLayer];
         if shown == nil {
             return None;
