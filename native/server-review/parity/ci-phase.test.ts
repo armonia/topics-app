@@ -393,10 +393,15 @@ const WATCH: Scenario[] = [
 
 const at = (minutes: number) => ({ now: Date.now() + minutes * 60_000 + 30_000 });
 const stalled = (more: Partial<CardSeed> = {}) => wanted({ land_intent_at: AT(0), ...more });
+const STALL_ASK = "Fase CI ferma da 61 min (oltre 60): non è più in coda sul server"; // allow-italian: server wording
 const STALLED: Scenario[] = [
   ["stalled: raised once past the hour", { rules: BEFORE, cards: [stalled({ comments: [{ author: "system", content: "Fase CI:  la   misuro\nsecond", at: AT(0) }] })] }, { ...BASE, pending: { before: { p1: [ID] } } }, [on("raise", at(30)), on("raise", at(90)), on("raise", at(90))]],
   ["stalled: out of the queue, a long last word", { rules: BEFORE, cards: [stalled({ comments: [{ author: "agent", content: "k".repeat(500), at: AT(0) }] }), stalled({ id: ID2, project: "p2" })], boards: { p1: {}, p2: {} } }, { ...BASE, pending: { before: { p1: [ID2], p2: [ID2] } } }, [on("raise", at(75))]],
   ["stalled: cards it does not look at", { rules: BEFORE, cards: [stalled({ human_ask: "x" }), stalled({ id: ID2, stage: null }), stalled({ id: ID3, land_intent: null }), stalled({ id: "archived", archived: 1 }), stalled({ id: "no-time", land_intent_at: null })] }, BASE, [on("raise", at(90))]],
+  ["stalled: GitHub's merge queue holds it", { rules: BEFORE, cards: [stalled()] }, { ...BASE, github: "queued" }, [on("raise", at(90))]],
+  ["stalled: GitHub does not answer", { rules: BEFORE, cards: [stalled(), stalled({ id: ID2, human_ask: STALL_ASK })] }, { ...BASE, github: "unknown" }, [on("raise", at(90))]],
+  ["stalled: the question comes down once queued", { rules: BEFORE, cards: [stalled({ human_ask: STALL_ASK }), stalled({ id: ID2, stage: null, human_ask: STALL_ASK }), stalled({ id: ID3, human_ask: "which one?" })] }, { ...BASE, github: "queued" }, [on("raise", at(90))]],
+  ["stalled: the question stays out of the queue", { rules: BEFORE, cards: [stalled({ human_ask: STALL_ASK })] }, { ...BASE, github: "out" }, [on("raise", at(90))]],
   ["sweep: everything at once", { rules: BEFORE, cards: [wanted({ land_intent_at: AT(90) }), landed({ id: ID2 }), redCard({ id: ID3, land_intent: "human", land_intent_at: AT(90), stage: "ci" })] }, redMain({ quarantine: Q(1) }), [on("sweep"), on("sweep")]],
   ["sweep: under the after rule", { rules: AFTER, cards: [landed(), wanted({ id: ID2, land_intent_at: AT(90) })] }, redMain(), [on("sweep")]],
 ];

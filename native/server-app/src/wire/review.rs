@@ -44,7 +44,8 @@ use topics_server_system_around::integrations::backlog_triage;
 use topics_server_tasks_api::own_changes_between;
 use topics_server_landing::history::{landing_files::landing_files, Git};
 use topics_server_landing::ports::{self as landing, Runner as _};
-use topics_server_landing::records::{path::find_stalled_cards, sheet};
+use topics_server_landing::records::path::{find_stalled_cards, silent_cards, stall_asks, GithubQueue};
+use topics_server_landing::records::sheet;
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::evidence as evidence_api;
@@ -60,6 +61,7 @@ use topics_server_shared::services::{image_shape, red_bounce, rework_notes};
 use topics_server_shared::shared::{ask_class, error_text, gate_slowdown, media_kind, person_copy, test_time_slack};
 use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
+use topics_server_tasks::side::cards::pull_request as card_pr;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
@@ -959,14 +961,62 @@ impl ci::LandingPath for ReviewHost {
         }
     });
     asynk!(fn stalled<'a>(&'z self, now_ms: i64, queued: &'a [(String, String)]) -> ci::Got<Vec<ci::StalledCard>> {
+        let silent = self.read(move |db| silent_cards(db, now_ms, STALL_MINUTES)).await?;
+        let said = self.github_queues(silent.into_iter().map(|c| c.1).collect()).await;
         let queued = queued.to_vec();
         self.read(move |db| {
             let held = |project: &str, task: &str| queued.iter().any(|(p, t)| p == project && t == task);
-            let found = find_stalled_cards(db, now_ms, &held, STALL_MINUTES)?;
+            let found = find_stalled_cards(db, now_ms, &held, &|_, task| said.get(task).copied(), STALL_MINUTES)?;
             Ok(found.into_iter().map(|c| ci::StalledCard { task_id: c.task_id, project_id: c.project_id, silent_minutes: c.silent_minutes, cause: c.cause }).collect())
         })
         .await
     });
+    asynk!(fn queued_stall_asks<>(&'z self) -> ci::Got<Vec<ci::StallAsk>> {
+        let asks = self.read(stall_asks).await?;
+        let said = self.github_queues(asks.iter().map(|a| a.1.clone()).collect()).await;
+        let queued = asks.into_iter().filter(|a| said.get(&a.1) == Some(&GithubQueue::Queued));
+        Ok(queued.map(|(project_id, task_id, ask)| ci::StallAsk { project_id, task_id, ask }).collect())
+    });
+    asynk!(fn swap_ask<'a, 'b, 'c, 'd>(&'z self, project_id: &'a str, task_id: &'b str, from: Option<&'c str>, to: &'d str) -> ci::Got<Option<ci::Task>> {
+        let from = from.map(str::to_string);
+        let patch = ci::TaskPatch { human_ask: Some(to.into()), ..Default::default() };
+        let args: UpdateArgs = reshape!(ci::TaskUpdate { task_id: task_id.into(), actor: "human".into(), by: "system".into(), project_id: Some(project_id.into()), patch, status_reason: None })?;
+        reshape!(self
+            .write_card(move |svc| {
+                let ask = svc.db.query_row("SELECT human_ask FROM tasks WHERE id = ?", [&args.task_id], |r| r.get::<_, Option<String>>(0)).optional()?;
+                if ask.flatten().filter(|a| !a.is_empty()) != from {
+                    return Ok(None);
+                }
+                svc.update(&args).map(Some)
+            })
+            .await?)
+    });
+}
+
+impl ReviewHost {
+    /// Where GitHub's merge queue has the pull request of each card. One question
+    /// at a time, with no database in hand; one that fails is `Unknown`, never `Out`.
+    async fn github_queues(&self, cards: Vec<String>) -> BTreeMap<String, GithubQueue> {
+        let mut said = BTreeMap::new();
+        for id in cards {
+            let answer = self.github_queue(id.clone()).await.unwrap_or(GithubQueue::Unknown);
+            said.insert(id, answer);
+        }
+        said
+    }
+
+    async fn github_queue(&self, id: String) -> Result<GithubQueue, String> {
+        let card = id.clone();
+        let branch = self.read(move |db| db.query_row("SELECT delivery_branch FROM tasks WHERE id = ?", [card], |r| r.get::<_, Option<String>>(0)).optional()).await?;
+        let Some(branch) = branch.flatten().filter(|b| !b.is_empty()) else { return Ok(GithubQueue::Out) };
+        self.desk(move |desk| {
+            let repo = desk.delivery_ref(&id).map(|found| found.repo_path).ok_or("no checkout")?;
+            let pr = card_pr::read_card_pull_request(&desk.host, &repo, &branch);
+            let queued = card_pr::queued_on_github(&pr);
+            pr.map(|_| if queued { GithubQueue::Queued } else { GithubQueue::Out })
+        })
+        .await?
+    }
 }
 
 impl ci::Integration for ReviewHost {
