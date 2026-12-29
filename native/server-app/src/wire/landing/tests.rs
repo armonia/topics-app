@@ -468,6 +468,7 @@ mod approve;
 mod conflicts;
 mod nodes;
 mod other_base;
+mod partial;
 mod passes;
 mod person_ok;
 mod pulls;

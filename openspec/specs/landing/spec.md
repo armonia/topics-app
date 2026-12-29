@@ -392,6 +392,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **AND** la card SHALL restare in review, mai `done`
 - **AND** una consegna vera SHALL avviare il land come prima
 
+#### Scenario: il commit consegnato è su main ma il ramo ne ha altri
+- **GIVEN** una card in review il cui commit consegnato è già su `main`, con un altro
+  commit sullo stesso ramo che `main` non ha
+- **WHEN** si chiede il land, al server in Bun o a quello in Rust
+- **THEN** la card SHALL restare in review, senza fondere nulla e senza la decisione di
+  atterrare, e una sola nota SHALL nominare il commit che manca
+- **AND** se git non sa dire che cosa c'è sul ramo la card SHALL restare aperta e dirlo
+- **AND** lo stesso SHALL valere per il giro che chiude le card con la pull request unita:
+  finché manca un commit del ramo, o git non risponde, la card SHALL restare com'è
+- **AND** con tutto il ramo su `main` la card SHALL chiudersi `done` con verdetto `landed`
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo

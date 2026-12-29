@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import { mediaQuery } from '../lib/mediaQuery';
 
-/** The width under which a panel is laid out for a phone. */
-export const PHONE_QUERY = '(max-width: 767px)';
-
 /**
  * Una media query come VALORE React, per le decisioni che cambiano l'ALBERO e
  * non solo la classe.
