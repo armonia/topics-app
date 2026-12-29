@@ -1156,10 +1156,9 @@ function ChatPaneComponent({
       {!isGlobalOrchestrator && (
         <QuestionsDeck
           questions={openQuestions}
-          blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
+          blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { traceViewAfterAnswer(topic.id); await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
-            traceViewAfterAnswer(topic.id, () => paneRootRef.current);
             const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));
