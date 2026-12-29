@@ -35,7 +35,9 @@ describe("pickTurnOwner: the provider whose process is alive wins", () => {
 describe("classifyNativeBootSessions", () => {
   const ROW = 1_000_000;
   const sessions = [
-    { id: "native:topic:aaa", sessionKey: "topic:aaa", alive: true, endOffset: 0 },
+    { id: "native:topic:aaa", sessionKey: "topic:aaa", alive: true, endOffset: 40 },
+    // Alive and mute: the host never got its spec, the resume sends the message again.
+    { id: "native:topic:fff", sessionKey: "topic:fff", alive: true, endOffset: 0 },
     { id: "native:topic:bbb", sessionKey: "topic:bbb", alive: false, endOffset: 120, createdAt: ROW + 5 },
     { id: "native:topic:ccc", sessionKey: "topic:ccc", alive: false, endOffset: 0 },
     // A turn before the open row: its text would replace the row's.
@@ -49,7 +51,7 @@ describe("classifyNativeBootSessions", () => {
     expect(classifyNativeBootSessions(sessions, true, openRows)).toEqual({
       alive: ["topic:aaa"],
       endedWhileDown: ["topic:bbb"],
-      kill: ["native:topic:ccc", "native:topic:ddd", "native:topic:eee"],
+      kill: ["native:topic:fff", "native:topic:ccc", "native:topic:ddd", "native:topic:eee"],
     });
   });
 

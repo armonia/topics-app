@@ -32,6 +32,27 @@ import { withMentionNote } from "../../../shared/mention";
 const PREFIX = "native:";
 
 /**
+ * DELIVERY OF A TURN IS PROVED BY ITS JOURNAL. The host writes `start` the
+ * moment it reads its spec, before anything that can take long, so a journal
+ * still empty means the spec never reached it (the line was in the socket's
+ * buffer when the socket was dropped, 28/12: four chats "working" for three
+ * hours) or the host is not reading. A turn that is silent because it works
+ * (a compaction, a long command) has written `start` and is never touched.
+ *
+ * Every `firstByteMs` of an empty journal the broker is asked; after each of
+ * its first answers the spec is written again (a host that has it ignores a
+ * second copy), and after `DELIVERY_ROUNDS` answers the turn is given up: once
+ * restarted in a process of its own, then closed with `NEVER_STARTED_MESSAGE`.
+ * Only an answer of the broker counts: a broker that says nothing proves nothing.
+ */
+const DELIVERY_ROUNDS = 3;
+export function firstByteMs(env: Record<string, string | undefined> = process.env): number {
+  return Number(env.TOPICS_TURN_FIRST_BYTE_MS) || 30_000;
+}
+export const NEVER_STARTED_MESSAGE =
+  "The turn never started: the process that runs it did not answer, not even after a second try. Your message is still here: send it again.";
+
+/**
  * Whether there is a broker for native turns: on every system, unless
  * `TOPICS_AI_BRIDGE=0` turns it off. A turn asked for without one fails and
  * says so (`runDetachedTurn`): the broker is the only thing that starts a host.
@@ -71,6 +92,8 @@ export interface DetachedTurnResult {
   end: Extract<JournalEvent, { e: "end" }> | null;
   lastRequestAt: number | null;
   exitCode: number | null;
+  /** The journal stayed empty (`DELIVERY_ROUNDS`): the turn never ran. */
+  stalled?: true;
 }
 
 interface Follow {
@@ -85,6 +108,12 @@ interface Follow {
    * host anyway, with nobody following it.
    */
   armReconnect: () => void;
+  /** Watches the journal until its first byte (`DELIVERY_ROUNDS`); `resend` writes the spec again. */
+  watchDelivery: (resend: (() => void) | null, onStalled: () => void) => void;
+  /** Ends a turn whose host has said nothing yet; false once it has. */
+  abortUnheard: (cause: string) => boolean;
+  /** Ends the follow of a turn that never ran, without telling the handler. */
+  giveUp: () => void;
   /** The host process, once known: it is the parent of the turn's commands. */
   setHostPid: (pid: number) => void;
 }
@@ -106,7 +135,7 @@ const followed = new Map<string, () => void>();
 function follow(
   id: string,
   handler: StreamHandler | null,
-  extra: { onUsage?: (u: RoundUsage, model: string | null) => void },
+  extra: { onUsage?: (u: RoundUsage, model: string | null) => void; onFirstByte?: () => void },
 ): Follow {
   const client = getAiBridgeClient();
   const sessionKey = sessionKeyOfBrokerId(id) ?? id;
@@ -125,16 +154,18 @@ function follow(
   const done = new Promise<DetachedTurnResult>((r) => { settle = r; });
   let settled = false;
   let offReconnect: () => void = () => {};
-  const finish = (exitCode: number | null) => {
+  let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (exitCode: number | null, stalled = false) => {
     if (settled) return;
     settled = true;
+    clearTimeout(deliveryTimer);
     offReconnect();
     effects.close();
     followed.delete(id);
     client.unregister(id);
     // A process that ended without a terminal event died: the route must
     // still hear that the turn is over, or its row stays open for ever.
-    if (!reader.state.terminal && handler) {
+    if (!reader.state.terminal && handler && !stalled) {
       const why = `the turn's process ended without finishing (exit ${exitCode ?? "signal"})`;
       try { handler.onError(why); } catch { /* the reader's own guard */ }
     }
@@ -143,7 +174,43 @@ function follow(
     // that ended with nobody listening, and an old one was merged into the
     // row of a later turn.
     try { client.kill(id); } catch { /* already gone */ }
-    settle({ terminal: reader.state.terminal, end: reader.state.end, lastRequestAt: reader.state.lastRequestAt, exitCode });
+    settle({ terminal: reader.state.terminal, end: reader.state.end, lastRequestAt: reader.state.lastRequestAt, exitCode, ...(stalled ? { stalled: true as const } : {}) });
+  };
+  const watchDelivery = (resend: (() => void) | null, onStalled: () => void) => {
+    const every = firstByteMs();
+    let answers = 0;
+    const look = async () => {
+      if (settled || consumed > 0) return;
+      try {
+        // One attempt, a probe: it never recycles the socket the other turns share.
+        // It also re-attaches a socket that lost this session, replaying the journal.
+        const r = await client.attach(id, 0, 1);
+        if (settled || consumed > 0) return;
+        if (r.missing || !r.alive) { onStalled(); return; }
+        if (r.endOffset === 0) {
+          if (++answers >= DELIVERY_ROUNDS) { onStalled(); return; }
+          console.warn(`[native-detached] ${id}: the turn's journal is still empty${resend ? ", sending it its spec again" : ""}`);
+          resend?.();
+        }
+      } catch (err) {
+        console.warn(`[native-detached] ${id}: could not look at the turn's journal: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      arm();
+    };
+    const arm = () => {
+      if (settled || consumed > 0) return;
+      deliveryTimer = setTimeout(() => { void look(); }, every);
+      (deliveryTimer as { unref?: () => void }).unref?.();
+    };
+    arm();
+  };
+  const abortUnheard = (cause: string) => {
+    if (settled || consumed > 0) return false;
+    const turnEnd = { end: "cancelled", cause } as TurnEndInfo;
+    reader.state.terminal = { e: "aborted", m: { turnEnd } };
+    try { handler?.onAborted?.({ result: "", turnEnd }); } catch { /* the reader's own guard */ }
+    finish(null);
+    return true;
   };
   const fetchTailThenFinish = (exitCode: number | null) => {
     if (settled) return;
@@ -155,6 +222,7 @@ function follow(
     onData: (chunk, offset) => {
       const endAt = offset + chunk.byteLength;
       if (endAt <= consumed) return;
+      if (consumed === 0) { clearTimeout(deliveryTimer); extra.onFirstByte?.(); }
       const fresh = offset < consumed ? chunk.subarray(consumed - offset) : chunk;
       consumed = endAt;
       reader.pushBytes(fresh);
@@ -184,8 +252,8 @@ function follow(
         .catch((err: unknown) => console.warn(`[native-detached] ${id}: re-attach after a reconnect failed: ${err instanceof Error ? err.message : String(err)}`));
     });
   };
-  followed.set(id, () => { offReconnect(); effects.close(); });
-  return { reader, done, finish, armReconnect, setHostPid: (pid) => { hostPid = pid; } };
+  followed.set(id, () => { clearTimeout(deliveryTimer); offReconnect(); effects.close(); });
+  return { reader, done, finish, armReconnect, watchDelivery, abortUnheard, giveUp: () => finish(null, true), setHostPid: (pid) => { hostPid = pid; } };
 }
 
 /**
@@ -258,11 +326,47 @@ export async function runDetachedTurn(
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
   const bin = await requireTurnHost(env, extra.signal);
+  let announced = false;
+  // The host reads control lines once it has its spec, which its first journal byte proves.
+  const announce = () => {
+    if (announced) return;
+    announced = true;
+    extra.onStarted?.();
+  };
+  for (let attempt = 0; ; attempt++) {
+    // The second try gets a process of its own: the pooled one may be what is stuck.
+    const result = await runOnHost(spec, handler, { ...extra, onFirstByte: announce }, { bin, env, pool: attempt === 0 ? hostPool(env) : undefined });
+    if (!result.stalled) return result;
+    if (attempt === 0 && !extra.signal?.aborted) {
+      console.warn(`[native-detached] ${id}: the turn never started, running it again in a new process`);
+      continue;
+    }
+    console.error(`[native-detached] ${id}: ${NEVER_STARTED_MESSAGE}`);
+    handler.onError(NEVER_STARTED_MESSAGE);
+    return { ...result, terminal: { e: "error", msg: NEVER_STARTED_MESSAGE } };
+  }
+}
+
+/** One spawn of the turn, followed to its end or to the verdict that it never ran. */
+async function runOnHost(
+  spec: TurnSpec,
+  handler: StreamHandler,
+  extra: { onUsage?: (u: RoundUsage, model: string | null) => void; signal?: AbortSignal; onFirstByte: () => void },
+  host: { bin: string; env: Record<string, string>; pool: SpawnOpts["pool"] },
+): Promise<DetachedTurnResult> {
+  const client = getAiBridgeClient();
+  const id = brokerIdFor(spec.sessionKey);
+  const { bin, env, pool } = host;
   const f = follow(id, handler, extra);
+  const specLine = JSON.stringify(spec) + "\n";
+  const deliver = () => {
+    try { client.write(id, specLine); }
+    catch (err) { console.warn(`[native-detached] ${id}: could not send the spec: ${err instanceof Error ? err.message : String(err)}`); }
+  };
   try {
     let started: { pid: number };
     try {
-      started = await client.spawn(id, { cliPath: bin, args: [], cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env) });
+      started = await client.spawn(id, { cliPath: bin, args: [], cwd: spec.workspace || env.HOME || "/", env, pool });
     } catch (err) {
       if (err instanceof BridgeSpawnRefused) throw new TurnHostStartError(hostSpawnFailedMessage(bin, err.message));
       throw err;
@@ -273,10 +377,11 @@ export async function runDetachedTurn(
     // One line per turn naming the host process: the only trace in the server
     // log of where a turn ran (the broker logs nothing about its children).
     console.log(`[native-detached] ${id}: turn host ${bin} pid ${started.pid}`);
-    client.write(id, JSON.stringify(spec) + "\n");
+    // A line that does not leave, or is lost on the way, is sent again by the watch.
+    deliver();
     f.setHostPid(started.pid);
     f.armReconnect();
-    extra.onStarted?.();
+    f.watchDelivery(deliver, f.giveUp);
   } catch (err) {
     followed.get(id)?.();
     followed.delete(id);
@@ -285,7 +390,11 @@ export async function runDetachedTurn(
     try { client.kill(id); } catch { /* never started */ }
     throw err;
   }
-  const onAbort = () => { void abortDetachedTurn(spec.sessionKey, String(extra.signal?.reason ?? "user")); };
+  // A host that has said nothing may not have its spec, and would read a Stop as one.
+  const onAbort = () => {
+    const cause = String(extra.signal?.reason ?? "user");
+    if (!f.abortUnheard(cause)) void abortDetachedTurn(spec.sessionKey, cause);
+  };
   if (extra.signal) {
     if (extra.signal.aborted) onAbort();
     else extra.signal.addEventListener("abort", onAbort, { once: true });
@@ -384,6 +493,8 @@ export async function reattachDetachedTurn(
     throw err;
   }
   f.armReconnect();
+  // Nobody here has the spec: a turn that never started can only be closed.
+  f.watchDelivery(null, () => f.finish(null));
   // After the replay, so commands that ended before the restart are not billed again.
   void Promise.resolve().then(() => client.list()).then((all) => {
     const info = all.find((x) => x.id === id);

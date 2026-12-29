@@ -44,6 +44,9 @@ pub fn classify_native_boot_sessions(sessions: &[NativeBrokerSession], detached_
     for s in sessions {
         if !detached_on {
             out.kill.push(s.id.clone());
+        } else if s.alive && s.end_offset == 0.0 {
+            // The host never got its spec (`start` is its first line): the resume sends the message again.
+            out.kill.push(s.id.clone());
         } else if s.alive {
             out.alive.push(s.session_key.clone());
         } else if dead_store_is_open_rows_turn(s.end_offset, s.created_at, open_row_since(&s.session_key)) {

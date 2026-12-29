@@ -60,7 +60,8 @@ export function deadStoreIsOpenRowsTurn(store: { endOffset: number; createdAt?: 
  * row and its stream open), so the boot keeps no row and forgets every store:
  * the partial sweep closes the rows with its notice and the resume picks the
  * chat up. A host still running is killed, or it would keep editing files
- * beside the resumed turn.
+ * beside the resumed turn. An alive host that wrote nothing is treated the
+ * same way: it has no turn to go on with, and the resume sends the message again.
  */
 export function classifyNativeBootSessions(
   sessions: readonly NativeBrokerSession[],
@@ -70,7 +71,10 @@ export function classifyNativeBootSessions(
   const out = { alive: [] as string[], endedWhileDown: [] as string[], kill: [] as string[] };
   for (const s of sessions) {
     if (!detachedOn) { out.kill.push(s.id); continue; }
-    if (s.alive) out.alive.push(s.sessionKey);
+    // Alive with an empty journal: the host never got its spec (`start` is its
+    // first line), and only the server that sent it could send it again.
+    if (s.alive && s.endOffset === 0) out.kill.push(s.id);
+    else if (s.alive) out.alive.push(s.sessionKey);
     else if (deadStoreIsOpenRowsTurn(s, openRowSince(s.sessionKey))) out.endedWhileDown.push(s.sessionKey);
     else out.kill.push(s.id);
   }

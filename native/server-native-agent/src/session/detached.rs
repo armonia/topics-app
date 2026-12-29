@@ -23,6 +23,17 @@ use crate::tools::ToolDeps;
 
 const PREFIX: &str = "native:";
 
+/// DELIVERY OF A TURN IS PROVED BY ITS JOURNAL (`detached-turn.ts`): the host
+/// writes `start` as soon as it reads its spec, so a journal still empty means
+/// the spec never reached it, or the host is not reading. After each of the
+/// broker's first answers the spec is written again; after `DELIVERY_ROUNDS` the
+/// turn is run once more in a process of its own, then closed with
+/// `NEVER_STARTED_MESSAGE`. A turn silent because it works has written `start`.
+const DELIVERY_ROUNDS: u32 = 3;
+const FIRST_BYTE_MS: f64 = 30_000.0;
+pub const NEVER_STARTED_MESSAGE: &str =
+    "The turn never started: the process that runs it did not answer, not even after a second try. Your message is still here: send it again.";
+
 /// What `AbortSignal#reason` reads as when nobody said why.
 const UNNAMED_ABORT: &str = "AbortError: The operation was aborted.";
 
@@ -77,6 +88,8 @@ pub struct DetachedTurnResult {
     pub end: Option<Value>,
     pub last_request_at: Option<i64>,
     pub exit_code: Option<i64>,
+    /// The journal stayed empty (`DELIVERY_ROUNDS`): the turn never ran.
+    pub stalled: bool,
 }
 
 /// How a detached turn ended, from its terminal journal event.
@@ -160,9 +173,17 @@ struct Bytes {
 struct Undo {
     reconnect: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     effects: Arc<TurnEffects>,
+    /// The delivery watch, while the journal is empty.
+    delivery: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 impl Undo {
+    fn off_delivery(&self) {
+        if let Some(watch) = lock(&self.delivery).take() {
+            watch.abort();
+        }
+    }
+
     fn off_reconnect(&self) {
         let off = lock(&self.reconnect).take();
         if let Some(off) = off {
@@ -171,6 +192,7 @@ impl Undo {
     }
 
     fn run(&self) {
+        self.off_delivery();
         self.off_reconnect();
         self.effects.close();
     }
@@ -188,6 +210,7 @@ struct Follow {
     done: watch::Sender<Option<DetachedTurnResult>>,
     undo: Arc<Undo>,
     runtime: tokio::runtime::Handle,
+    on_first_byte: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Follow {
@@ -196,6 +219,81 @@ impl Follow {
     }
 
     fn finish(&self, exit_code: Option<i64>) {
+        self.close(exit_code, false);
+    }
+
+    /// Ends the follow of a turn that never ran, without telling the handler.
+    fn give_up(&self) {
+        self.close(None, true);
+    }
+
+    fn heard_nothing(&self) -> bool {
+        lock(&self.bytes).consumed == 0
+    }
+
+    /// Ends a turn whose host has said nothing yet; `false` once it has.
+    fn abort_unheard(&self, cause: &str) -> bool {
+        let turn_end = json!({ "end": "cancelled", "cause": cause });
+        {
+            let mut bytes = lock(&self.bytes);
+            if self.is_settled() || bytes.consumed != 0 {
+                return false;
+            }
+            bytes.reader.state.terminal = Some(json!({ "e": "aborted", "m": { "turnEnd": turn_end } }));
+        }
+        if let Some(handler) = &self.handler {
+            handler.event("onAborted", vec![json!({ "result": "", "turnEnd": turn_end })]);
+        }
+        self.finish(None);
+        true
+    }
+
+    /// Watches the journal until its first byte; `resend` is the spec to write again.
+    fn watch_delivery(self: &Arc<Self>, every: Duration, resend: Option<String>) {
+        let follow = Arc::downgrade(self);
+        let task = self.runtime.spawn(async move {
+            let mut answers = 0;
+            loop {
+                tokio::time::sleep(every).await;
+                let Some(follow) = follow.upgrade() else { return };
+                let Some(owner) = follow.owner.upgrade() else { return };
+                if follow.is_settled() || !follow.heard_nothing() {
+                    return;
+                }
+                // It also re-attaches a socket that lost this session, replaying the journal.
+                let attached = match owner.broker.attach_whole(&follow.id, 0, Some(1)).await {
+                    Ok(attached) => attached,
+                    Err(e) => {
+                        eprintln!("[native-detached] {}: could not look at the turn's journal: {e}", follow.id);
+                        continue;
+                    }
+                };
+                // The replay arrives before the answer: still nothing means an empty journal.
+                if follow.is_settled() || !follow.heard_nothing() {
+                    return;
+                }
+                answers += 1;
+                if attached.missing || !attached.alive || answers >= DELIVERY_ROUNDS {
+                    match resend {
+                        Some(_) => follow.give_up(),
+                        // Nobody here has the spec: the turn can only be closed.
+                        None => follow.finish(attached.exit_code),
+                    }
+                    return;
+                }
+                let again = if resend.is_some() { ", sending it its spec again" } else { "" };
+                eprintln!("[native-detached] {}: the turn's journal is still empty{again}", follow.id);
+                if let Some(line) = &resend {
+                    if let Err(e) = owner.broker.write(&follow.id, line) {
+                        eprintln!("[native-detached] {}: could not send the spec: {e}", follow.id);
+                    }
+                }
+            }
+        });
+        *lock(&self.undo.delivery) = Some(task.abort_handle());
+    }
+
+    fn close(&self, exit_code: Option<i64>, stalled: bool) {
         {
             let mut settled = lock(&self.settled);
             if *settled {
@@ -204,6 +302,7 @@ impl Follow {
             *settled = true;
         }
         let Some(owner) = self.owner.upgrade() else { return };
+        self.undo.off_delivery();
         self.undo.off_reconnect();
         self.undo.effects.close();
         lock(&owner.followed).remove(&self.id);
@@ -215,14 +314,14 @@ impl Follow {
         };
         // A process that ended without a terminal event died: the route must
         // still hear that the turn is over.
-        if let (None, Some(handler)) = (&terminal, &self.handler) {
+        if let (None, Some(handler), false) = (&terminal, &self.handler, stalled) {
             let code = exit_code.map_or_else(|| "signal".to_string(), |c| c.to_string());
             handler.event("onError", vec![format!("the turn's process ended without finishing (exit {code})").into()]);
         }
         // The broker forgets the session on every ending a server has read: a
         // dead store left behind is taken later for a newer row's turn.
         owner.broker.kill(&self.id);
-        self.done.send_replace(Some(DetachedTurnResult { terminal, end, last_request_at, exit_code }));
+        self.done.send_replace(Some(DetachedTurnResult { terminal, end, last_request_at, exit_code, stalled }));
     }
 
     /// Starts re-attaching on every reconnect. Called once the broker knows the
@@ -267,6 +366,11 @@ impl BrokerSink for Sink {
             let end_at = offset + chunk.len() as u64;
             if end_at <= bytes.consumed {
                 return;
+            }
+            if bytes.consumed == 0 {
+                if let Some(first) = lock(&follow.on_first_byte).take() {
+                    first();
+                }
             }
             let skip = bytes.consumed.saturating_sub(offset) as usize;
             bytes.consumed = end_at;
@@ -425,7 +529,7 @@ impl Detached {
             Arc::new(move |name: &str, input: &Value| host.detect_user_input_request(name, input))
         };
         let reader = JournalReader::new(handler.clone(), detect, on_usage, Some(on_event));
-        let undo = Arc::new(Undo { reconnect: Mutex::new(None), effects });
+        let undo = Arc::new(Undo { reconnect: Mutex::new(None), effects, delivery: Mutex::new(None) });
         let follow = Arc::new(Follow {
             owner: Arc::downgrade(inner),
             id: id.to_string(),
@@ -436,6 +540,7 @@ impl Detached {
             done: watch::channel(None).0,
             undo: undo.clone(),
             runtime,
+            on_first_byte: Mutex::new(None),
         });
         inner.broker.register_handlers(id, Arc::new(Sink(follow.clone())));
         lock(&inner.followed).insert(id.to_string(), undo);
@@ -486,16 +591,58 @@ impl Detached {
         self.end_stray(&id).await;
         let env = options.env.unwrap_or_else(|| self.env());
         let bin = inner.turn_host.require(&env, options.signal.as_ref()).await.map_err(TurnError::Start)?;
-        let follow = self.follow(&id, Some(handler), options.on_usage);
+        // The host reads control lines once it has its spec, which its first journal byte proves.
+        let on_started = Arc::new(Mutex::new(options.on_started));
+        let mut attempt = 0;
+        loop {
+            // The second try gets a process of its own: the pooled one may be what is stuck.
+            let pool = if attempt == 0 { host_pool(&env) } else { None };
+            let follow = self.follow(&id, Some(handler.clone()), options.on_usage.clone());
+            let announce = on_started.clone();
+            *lock(&follow.on_first_byte) = Some(Box::new(move || {
+                let started = lock(&announce).take();
+                if let Some(started) = started {
+                    started();
+                }
+            }));
+            let result = self.run_on_host(&follow, spec, &env, &bin, pool, options.signal.as_ref()).await?;
+            if !result.stalled {
+                return Ok(result);
+            }
+            if attempt == 0 && options.signal.as_ref().is_none_or(|s| !s.aborted()) {
+                eprintln!("[native-detached] {id}: the turn never started, running it again in a new process");
+                attempt += 1;
+                continue;
+            }
+            eprintln!("[native-detached] {id}: {NEVER_STARTED_MESSAGE}");
+            handler.event("onError", vec![NEVER_STARTED_MESSAGE.into()]);
+            return Ok(DetachedTurnResult { terminal: Some(json!({ "e": "error", "msg": NEVER_STARTED_MESSAGE })), ..result });
+        }
+    }
+
+    /// One spawn of the turn, followed to its end or to the verdict that it never ran.
+    async fn run_on_host(
+        &self,
+        follow: &Arc<Follow>,
+        spec: &Value,
+        env: &BTreeMap<String, String>,
+        bin: &str,
+        pool: Option<HostPool>,
+        signal: Option<&AbortSignal>,
+    ) -> Result<DetachedTurnResult, TurnError> {
+        let inner = &self.inner;
+        let session_key = spec["sessionKey"].as_str().unwrap_or_default();
+        let id = broker_id_for(session_key);
+        let line = spec_line(spec);
         let started = async {
-            let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(&bin, detail, &inner.turn_host.lookup.tree));
+            let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(bin, detail, &inner.turn_host.lookup.tree));
             let cwd = [spec["workspace"].as_str(), env.get("HOME").map(String::as_str)]
                 .into_iter()
                 .flatten()
                 .find(|c| !c.is_empty())
                 .unwrap_or("/")
                 .to_string();
-            let request = SpawnRequest { cli_path: bin.clone(), args: Vec::new(), cwd, env: env.clone(), pool: host_pool(&env) };
+            let request = SpawnRequest { cli_path: bin.to_string(), args: Vec::new(), cwd, env: env.clone(), pool };
             let pid = inner.broker.spawn(&id, request).await.map_err(|e| match e {
                 SpawnError::Refused(why) => failed(&why),
                 SpawnError::Broker(why) => TurnError::Broker(why),
@@ -504,7 +651,11 @@ impl Detached {
             let pid = pid.ok_or_else(|| failed("no process was created"))?;
             println!("[native-detached] {id}: turn host {bin} pid {pid}");
             follow.undo.effects.set_host_pid(pid);
-            inner.broker.write(&id, &spec_line(spec)).map_err(TurnError::Broker)
+            // A line that does not leave, or is lost on the way, is sent again by the watch.
+            if let Err(e) = inner.broker.write(&id, &line) {
+                eprintln!("[native-detached] {id}: could not send the spec: {e}");
+            }
+            Ok::<(), TurnError>(())
         };
         if let Err(error) = started.await {
             self.drop_follow(&id);
@@ -513,16 +664,19 @@ impl Detached {
             return Err(error);
         }
         follow.arm_reconnect();
-        if let Some(on_started) = options.on_started {
-            on_started();
-        }
+        let every = number_or(self.env().get("TOPICS_TURN_FIRST_BYTE_MS"), FIRST_BYTE_MS);
+        follow.watch_delivery(Duration::from_millis(every as u64), Some(line));
         let done = Done(follow.done.subscribe()).wait();
-        let Some(signal) = options.signal else { return Ok(done.await) };
+        let Some(signal) = signal else { return Ok(done.await) };
         tokio::pin!(done);
         tokio::select! {
             biased;
             () = signal.cancelled() => {
-                self.abort(&session_key, &cause_text(&signal)).await;
+                let cause = cause_text(signal);
+                // A host that has said nothing may not have its spec, and would read a Stop as one.
+                if !follow.abort_unheard(&cause) {
+                    self.abort(session_key, &cause).await;
+                }
                 Ok(done.await)
             }
             r = &mut done => Ok(r),
@@ -602,6 +756,8 @@ impl Detached {
             }
         };
         follow.arm_reconnect();
+        let every = number_or(self.env().get("TOPICS_TURN_FIRST_BYTE_MS"), FIRST_BYTE_MS);
+        follow.watch_delivery(Duration::from_millis(every as u64), None);
         // After the replay, so commands that ended before the restart are not billed again.
         if let Some(pid) = self.inner.broker.pid_of(&id).await {
             follow.undo.effects.set_host_pid(pid);

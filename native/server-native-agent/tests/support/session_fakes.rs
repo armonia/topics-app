@@ -554,6 +554,10 @@ impl Drop for World {
 
 impl World {
     pub fn new() -> Self {
+        Self::with_env(&[])
+    }
+
+    pub fn with_env(extra: &[(&str, &str)]) -> Self {
         let home = scratch("home");
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         std::fs::write(
@@ -567,6 +571,8 @@ impl World {
             ("TOPICS_TURN_HOST_BIN".to_string(), std::env::current_exe().unwrap().to_string_lossy().into_owned()),
         ]
         .into();
+        let mut env = env;
+        env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let broker = Arc::new(MemoryBroker::default());
         let host = Arc::new(Host::default());
         let turn_host = Arc::new(TurnHost::new(Lookup::here(home.clone())));

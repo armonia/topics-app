@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use topics_server_native_agent::api::{AbortSignal, StopCause};
 use topics_server_native_agent::host::adapter::Contract;
 use topics_server_native_agent::ports::Broker;
-use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions};
+use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions, NEVER_STARTED_MESSAGE};
 use topics_server_native_agent::session::host_binary::{Lookup, TurnHost};
 use topics_server_native_agent::session::provider::SendOptions;
 use topics_server_native_agent::session::{NativeProvider, TurnError};
@@ -91,6 +91,8 @@ async fn a_stop_is_written_to_the_turn_with_its_cause() {
         detached.run(&spec(), Heard::new(), RunOptions { signal: Some(stop), ..RunOptions::default() }).await
     });
     w.broker.spec_written().await;
+    // The host has its spec: from here a line is a control.
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1, "pid": 1, "at": 0 })]);
     signal.abort(Some(StopCause::User));
     w.broker.line_containing("\"t\":\"abort\"").await;
     assert_eq!(w.broker.lines().last().unwrap(), "{\"t\":\"abort\",\"cause\":\"user\"}\n");
@@ -202,6 +204,7 @@ async fn a_second_message_supersedes_the_turn_in_flight_and_waits_for_it() {
     let (p, h) = (provider.clone(), first.clone());
     let one = tokio::spawn(async move { p.send_chat("topic:t1", "one", h, SendOptions::default()).await });
     w.broker.spec_written().await;
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1, "pid": 1, "at": 0 })]);
     assert!(provider.is_turn_process_alive("topic:t1"));
     let (p, h) = (provider.clone(), Heard::new());
     let two = tokio::spawn(async move { p.send_chat("topic:t1", "two", h, SendOptions::default()).await });
@@ -322,4 +325,68 @@ async fn the_wired_engine_runs_what_the_guards_allow() {
     let results = heard.args_of("onToolResult");
     assert!(results[0][1].as_str().is_some_and(|read| read.contains("PLAIN")), "{results:?}");
     let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// 28/12: the spec was lost with the socket and four chats sat for three hours.
+#[tokio::test]
+async fn a_spec_the_host_never_answered_is_written_again() {
+    let w = World::with_env(&[("TOPICS_TURN_FIRST_BYTE_MS", "20")]);
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    for _ in 0..200 {
+        if w.broker.specs().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(w.broker.specs().len() >= 2, "the spec was written once");
+    w.broker.feed(ID, &answer("at last"));
+    let r = tokio::time::timeout(Duration::from_secs(5), running).await.unwrap().unwrap().unwrap();
+    assert!(r.end.is_some());
+    assert_eq!(heard.texts(), ["at last"]);
+}
+
+#[tokio::test]
+async fn a_turn_that_never_starts_is_run_twice_then_closed_with_a_notice() {
+    let w = World::with_env(&[("TOPICS_TURN_FIRST_BYTE_MS", "10")]);
+    let heard = Heard::new();
+    let turn = spec();
+    let run = w.detached.run(&turn, heard.clone(), RunOptions::default());
+    let r = tokio::time::timeout(Duration::from_secs(5), run).await.expect("the turn never ended").unwrap();
+    assert_eq!(heard.names(), ["onError"]);
+    assert_eq!(r.terminal.unwrap()["msg"], NEVER_STARTED_MESSAGE);
+    // Twice a spawn, three writes each.
+    assert_eq!(w.broker.specs().len(), 6);
+}
+
+#[tokio::test]
+async fn a_stop_on_a_turn_nobody_heard_from_ends_it_as_stopped() {
+    let w = World::new();
+    let signal = AbortSignal::default();
+    let heard = Heard::new();
+    let (detached, handler, stop) = (w.detached.clone(), heard.clone(), signal.clone());
+    let running = tokio::spawn(async move {
+        detached.run(&spec(), handler, RunOptions { signal: Some(stop), ..RunOptions::default() }).await
+    });
+    w.broker.spec_written().await;
+    signal.abort(Some(StopCause::User));
+    tokio::time::timeout(Duration::from_secs(5), running).await.unwrap().unwrap().unwrap();
+    assert_eq!(heard.names(), ["onAborted"]);
+    assert_eq!(w.broker.lines().len(), 1, "a Stop line would be read as the spec");
+}
+
+#[tokio::test]
+async fn a_turn_that_works_in_silence_is_left_alone() {
+    let w = World::with_env(&[("TOPICS_TURN_FIRST_BYTE_MS", "10")]);
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1, "pid": 1, "at": 0 })]);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(!running.is_finished());
+    w.broker.feed(ID, &answer("done"));
+    running.await.unwrap().unwrap();
+    assert_eq!(heard.texts(), ["done"]);
 }
