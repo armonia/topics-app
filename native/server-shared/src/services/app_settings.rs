@@ -586,3 +586,19 @@ pub fn resolve_worktree_abandon_days(s: &AppSettings, env: &Env, rules: &dyn Set
 pub fn resolve_claude_worktree_hooks(s: &AppSettings, rules: &dyn SettingsRules) -> String {
     chosen(s.claude_worktree_hooks.as_deref(), Choice::ClaudeWorktreeHooks, rules)
 }
+
+#[cfg(test)]
+mod env_fallback_tests {
+    use super::*;
+
+    /// `resolveOpenaiModel`: the setting wins, then `OPENAI_MODEL`, and an empty one is none.
+    #[test]
+    fn the_openai_model_of_the_settings_wins_over_the_variable() {
+        let env = |value: &str| Env::from([("OPENAI_MODEL".to_string(), value.to_string())]);
+        let mut settings = AppSettings::default();
+        assert_eq!(resolve_openai_model(&settings, &env("o3-mini")).as_deref(), Some("o3-mini"));
+        assert_eq!(resolve_openai_model(&settings, &env("")), None);
+        settings.openai_model = Some("gpt-5".into());
+        assert_eq!(resolve_openai_model(&settings, &env("o3-mini")).as_deref(), Some("gpt-5"));
+    }
+}

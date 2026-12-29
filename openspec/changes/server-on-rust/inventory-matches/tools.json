@@ -18,5 +18,273 @@
  "agent tools: browser_verify": {
   "proof": "native/server-app/src/wire/browser_api.rs#call(\"browser_verify\"",
   "rust": "native/server-browser-api/src/dispatch.rs#\"browser_verify\" => verify("
+ },
+ "agent tools: phone_test": {
+  "rust": "native/server-mcp/src/server.rs#\"phone_test\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"phone_test\""
+ },
+ "agent tools: request_login": {
+  "rust": "native/server-mcp/src/server.rs#\"request_login\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#request_login: imports a session, waits and reports"
+ },
+ "agent tools: list_tasks": {
+  "rust": "native/server-mcp/src/server.rs#\"list_tasks\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"list_tasks\""
+ },
+ "agent tools: run_script": {
+  "rust": "native/server-mcp/src/server.rs#\"run_script\" => self.",
+  "proof": "native/server-mcp/tests/behaviour.rs#\"run_script\", json!"
+ },
+ "agent tools: approval_prompt": {
+  "rust": "native/server-mcp/src/server.rs#\"approval_prompt\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"approval_prompt\""
+ },
+ "agent tools: ask_open_question": {
+  "rust": "native/server-mcp/src/server.rs#\"ask_open_question\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"ask_open_question\""
+ },
+ "agent tools: ask_user_question": {
+  "rust": "native/server-mcp/src/server.rs#\"ask_user_question\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"ask_user_question\""
+ },
+ "agent tools: big_card": {
+  "rust": "native/server-mcp/src/server.rs#\"big_card\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"big_card\""
+ },
+ "agent tools: browser_focus_tab": {
+  "rust": "native/server-mcp/src/server.rs#\"browser_focus_tab\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"browser_focus_tab\""
+ },
+ "agent tools: browser_list_tabs": {
+  "rust": "native/server-mcp/src/server.rs#\"browser_list_tabs\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"browser_list_tabs\""
+ },
+ "agent tools: cancel_local_wait": {
+  "rust": "native/server-mcp/src/server.rs#\"cancel_local_wait\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"cancel_local_wait\""
+ },
+ "agent tools: cancel_mail_wait": {
+  "rust": "native/server-mcp/src/server.rs#\"cancel_mail_wait\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"cancel_mail_wait\""
+ },
+ "agent tools: close_browser_pane": {
+  "rust": "native/server-mcp/src/server.rs#\"close_browser_pane\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"close_browser_pane\""
+ },
+ "agent tools: close_goal": {
+  "rust": "native/server-mcp/src/server.rs#\"close_goal\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"close_goal\""
+ },
+ "agent tools: comment_global_task": {
+  "rust": "native/server-mcp/src/server.rs#\"comment_global_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"comment_global_task\""
+ },
+ "agent tools: comment_task": {
+  "rust": "native/server-mcp/src/server.rs#\"comment_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"comment_task\""
+ },
+ "agent tools: create_global_task": {
+  "rust": "native/server-mcp/src/server.rs#\"create_global_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"create_global_task\""
+ },
+ "agent tools: create_project": {
+  "rust": "native/server-mcp/src/server.rs#\"create_project\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"create_project\""
+ },
+ "agent tools: create_scheduled_job": {
+  "rust": "native/server-mcp/src/server.rs#\"create_scheduled_job\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"create_scheduled_job\""
+ },
+ "agent tools: create_task": {
+  "rust": "native/server-mcp/src/server.rs#\"create_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"create_task\""
+ },
+ "agent tools: declare_close_state": {
+  "rust": "native/server-mcp/src/server.rs#\"declare_close_state\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"declare_close_state\""
+ },
+ "agent tools: delete_scheduled_job": {
+  "rust": "native/server-mcp/src/server.rs#\"delete_scheduled_job\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"delete_scheduled_job\""
+ },
+ "agent tools: disk_usage": {
+  "rust": "native/server-mcp/src/server.rs#\"disk_usage\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"disk_usage\""
+ },
+ "agent tools: get_global_task": {
+  "rust": "native/server-mcp/src/server.rs#\"get_global_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"get_global_task\""
+ },
+ "agent tools: get_goal": {
+  "rust": "native/server-mcp/src/server.rs#\"get_goal\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"get_goal\""
+ },
+ "agent tools: get_task": {
+  "rust": "native/server-mcp/src/server.rs#\"get_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"get_task\""
+ },
+ "agent tools: google_call": {
+  "rust": "native/server-mcp/src/server.rs#\"google_call\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"google_call\""
+ },
+ "agent tools: hand_card_to_person": {
+  "rust": "native/server-mcp/src/server.rs#\"hand_card_to_person\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"hand_card_to_person\""
+ },
+ "agent tools: import_chrome": {
+  "rust": "native/server-mcp/src/server.rs#\"import_chrome\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"import_chrome\""
+ },
+ "agent tools: label_task": {
+  "rust": "native/server-mcp/src/server.rs#\"label_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"label_task\""
+ },
+ "agent tools: list_agents": {
+  "rust": "native/server-mcp/src/server.rs#\"list_agents\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"list_agents\""
+ },
+ "agent tools: list_global_tasks": {
+  "rust": "native/server-mcp/src/server.rs#\"list_global_tasks\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"list_global_tasks\""
+ },
+ "agent tools: list_processes": {
+  "rust": "native/server-mcp/src/server.rs#\"list_processes\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"list_processes\""
+ },
+ "agent tools: list_scheduled_jobs": {
+  "rust": "native/server-mcp/src/server.rs#\"list_scheduled_jobs\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"list_scheduled_jobs\""
+ },
+ "agent tools: move_chat": {
+  "rust": "native/server-mcp/src/server.rs#\"move_chat\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"move_chat\""
+ },
+ "agent tools: move_session_to_project": {
+  "rust": "native/server-mcp/src/server.rs#\"move_session_to_project\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"move_session_to_project\""
+ },
+ "agent tools: new_topic": {
+  "rust": "native/server-mcp/src/server.rs#\"new_topic\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"new_topic\""
+ },
+ "agent tools: open_browser_pane": {
+  "rust": "native/server-mcp/src/server.rs#\"open_browser_pane\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"open_browser_pane\""
+ },
+ "agent tools: open_project": {
+  "rust": "native/server-mcp/src/server.rs#\"open_project\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"open_project\""
+ },
+ "agent tools: pause_scheduled_job": {
+  "rust": "native/server-mcp/src/server.rs#\"pause_scheduled_job\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"pause_scheduled_job\""
+ },
+ "agent tools: read_agent": {
+  "rust": "native/server-mcp/src/server.rs#\"read_agent\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"read_agent\""
+ },
+ "agent tools: read_chat_messages": {
+  "rust": "native/server-mcp/src/server.rs#\"read_chat_messages\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"read_chat_messages\""
+ },
+ "agent tools: read_mail": {
+  "rust": "native/server-mcp/src/server.rs#\"read_mail\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"read_mail\""
+ },
+ "agent tools: read_process_output": {
+  "rust": "native/server-mcp/src/server.rs#\"read_process_output\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"read_process_output\""
+ },
+ "agent tools: resolve_tab": {
+  "rust": "native/server-mcp/src/server.rs#\"resolve_tab\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"resolve_tab\""
+ },
+ "agent tools: review_task": {
+  "rust": "native/server-mcp/src/server.rs#\"review_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"review_task\""
+ },
+ "agent tools: run_command": {
+  "rust": "native/server-mcp/src/server.rs#\"run_command\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"run_command\""
+ },
+ "agent tools: run_scheduled_job": {
+  "rust": "native/server-mcp/src/server.rs#\"run_scheduled_job\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"run_scheduled_job\""
+ },
+ "agent tools: search_mail": {
+  "rust": "native/server-mcp/src/server.rs#\"search_mail\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"search_mail\""
+ },
+ "agent tools: send_chat_message": {
+  "rust": "native/server-mcp/src/server.rs#\"send_chat_message\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"send_chat_message\""
+ },
+ "agent tools: send_mail": {
+  "rust": "native/server-mcp/src/server.rs#\"send_mail\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"send_mail\""
+ },
+ "agent tools: send_to_agent": {
+  "rust": "native/server-mcp/src/server.rs#\"send_to_agent\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"send_to_agent\""
+ },
+ "agent tools: set_goal": {
+  "rust": "native/server-mcp/src/server.rs#\"set_goal\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"set_goal\""
+ },
+ "agent tools: show_view": {
+  "rust": "native/server-mcp/src/server.rs#\"show_view\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"show_view\""
+ },
+ "agent tools: spawn_agent": {
+  "rust": "native/server-mcp/src/server.rs#\"spawn_agent\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"spawn_agent\""
+ },
+ "agent tools: stop_agent": {
+  "rust": "native/server-mcp/src/server.rs#\"stop_agent\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"stop_agent\""
+ },
+ "agent tools: stop_process": {
+  "rust": "native/server-mcp/src/server.rs#\"stop_process\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"stop_process\""
+ },
+ "agent tools: switch_topic": {
+  "rust": "native/server-mcp/src/server.rs#\"switch_topic\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"switch_topic\""
+ },
+ "agent tools: update_global_task": {
+  "rust": "native/server-mcp/src/server.rs#\"update_global_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"update_global_task\""
+ },
+ "agent tools: update_goal_steps": {
+  "rust": "native/server-mcp/src/server.rs#\"update_goal_steps\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"update_goal_steps\""
+ },
+ "agent tools: update_task": {
+  "rust": "native/server-mcp/src/server.rs#\"update_task\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"update_task\""
+ },
+ "agent tools: wait_for_condition": {
+  "rust": "native/server-mcp/src/server.rs#\"wait_for_condition\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"wait_for_condition\""
+ },
+ "agent tools: wait_for_local": {
+  "rust": "native/server-mcp/src/server.rs#\"wait_for_local\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"wait_for_local\""
+ },
+ "agent tools: wait_for_mail": {
+  "rust": "native/server-mcp/src/server.rs#\"wait_for_mail\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"wait_for_mail\""
+ },
+ "agent tools: wait_for_pr": {
+  "rust": "native/server-mcp/src/server.rs#\"wait_for_pr\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"wait_for_pr\""
+ },
+ "agent tools: wait_for_process": {
+  "rust": "native/server-mcp/src/server.rs#\"wait_for_process\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#add(\"wait_for_process\""
+ },
+ "agent tools: withdraw_open_question": {
+  "rust": "native/server-mcp/src/server.rs#\"withdraw_open_question\" => self.",
+  "proof": "native/server-mcp/parity.test.ts#single(\"withdraw_open_question\""
  }
 }
