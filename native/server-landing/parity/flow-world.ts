@@ -193,6 +193,7 @@ export class World {
     stampLanding: async (id: string, verdict: string) => this.do("stampLanding", id, verdict),
     confirmLandedOnMain: async (repo: string, commit: string) => { this.log("confirm", repo, commit); const v = this.thrown("confirm"); return typeof v === "boolean" ? v : null; },
     alreadyLandedProof: async (repo: string, id: string, commit: string) => { this.log("alreadyProof", repo, id, commit); return this.thrown("alreadyProof"); },
+    branchOutsideMain: async (repo: string, branch: string, commit: string) => { this.log("outside", repo, branch, commit); return this.thrown("outside"); },
     deliveryFiles: async () => this.answer("files"),
     deliveryReferenced: async () => [],
     ...(this.answers.liveTurns ? { liveTurnCount: () => this.answer("liveTurns") } : {}),

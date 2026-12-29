@@ -2,12 +2,31 @@
 //! a merged pull request): the card closes without measuring the bar again.
 
 use super::words::ALREADY_ON_MAIN_NOTE;
-use super::{open_steps, text, Flow};
-use crate::ports::flow::Merger;
+use super::{filled, head, open_steps, text, Flow};
+use crate::api::LandOutcome;
+use crate::history::carried::OutsideMain;
+use crate::ports::flow::{FlowNote, Merger};
+use crate::records::queue::LandResult;
 
 impl Flow {
+    /// Proven on main but not all of the branch: the card stays open and nothing is merged on its own.
+    fn hold_for_rest(&self, project_id: &str, task_id: &str, to_merge: &str, repo: Option<&str>) -> Result<Option<LandResult>, String> {
+        let task = self.task(task_id, Some(project_id));
+        let (Some(repo), Some(branch)) = (repo, task.as_ref().and_then(|t| filled(t, "deliveryBranch"))) else { return Ok(None) };
+        let reason = match self.ports.host.branch_outside_main(repo, branch, to_merge) {
+            None | Some(OutsideMain::Nothing) => return Ok(None),
+            Some(OutsideMain::Commit(sha)) => format!("sul ramo c'è anche il commit {}, che non è su main", head(&sha, 10)), // allow-italian: note on the card
+            Some(OutsideMain::Unknown) => "non riesco a leggere se tutto il ramo è su main".to_owned(), // allow-italian: note on the card
+        };
+        self.ports.cards.set_land_intent(task_id, None)?;
+        let content = format!("La card non si chiude: {reason}. Consegnala di nuovo, oppure approvala come superata."); // allow-italian: note on the card
+        self.ports.cards.add_comment(&FlowNote { task_id, author: "system", content: &content, once: true, ..FlowNote::default() })?;
+        self.publish(project_id, task_id);
+        Ok(Some(LandResult { outcome: Some(LandOutcome::Skipped), reason: Some(reason) }))
+    }
+
     /// `None` when nothing proves the commit landed: the normal land goes on.
-    pub(super) fn settle_if_already_landed(&self, merger: &dyn Merger, project_id: &str, task_id: &str, to_merge: &str) -> Result<Option<String>, String> {
+    pub(super) fn settle_if_already_landed(&self, merger: &dyn Merger, project_id: &str, task_id: &str, to_merge: &str) -> Result<Option<LandResult>, String> {
         let repo = merger.land_repo_path(task_id).map_err(|e| e.0)?.filter(|r| !r.is_empty());
         let on_main = repo.as_deref().and_then(|r| self.ports.host.already_landed_proof(r, task_id, to_merge)).and_then(Result::ok).flatten().filter(|p| !p.is_empty());
         let proof = match on_main {
@@ -15,6 +34,9 @@ impl Flow {
             None => merger.landed_pull_request_proof(task_id, to_merge).and_then(Result::ok).flatten().filter(|p| !p.is_empty()).map(|_| to_merge.to_owned()),
         };
         let Some(proof) = proof else { return Ok(None) };
+        if let Some(held) = self.hold_for_rest(project_id, task_id, to_merge, repo.as_deref())? {
+            return Ok(Some(held));
+        }
         // The landing badge is best-effort.
         let _ = self.ports.host.stamp_landing(task_id, "landed");
         self.note(task_id, Some("service"), ALREADY_ON_MAIN_NOTE)?;
@@ -42,6 +64,6 @@ impl Flow {
         if let Some(repo) = &repo {
             self.release_landed_main(task_id, repo, None)?;
         }
-        Ok(Some(format!("already on main: {proof}")))
+        Ok(Some(LandResult { outcome: Some(LandOutcome::Landed), reason: Some(format!("already on main: {proof}")) }))
     }
 }
