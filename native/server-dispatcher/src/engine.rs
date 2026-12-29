@@ -255,6 +255,7 @@ impl Handle {
         if let Some(engine) = current_engine() {
             return Some(f(&engine));
         }
+        debug_assert!(!topics_server_core::inside_a_write(), "the dispatcher was asked from inside a write of the database, which it may be waiting for");
         let (answer, wait) = std::sync::mpsc::channel();
         let job: Job = Box::new(move |engine| {
             let _ = answer.send(f(&engine));
