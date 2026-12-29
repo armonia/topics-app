@@ -37,7 +37,7 @@ function dispatchedHook(dispatched: boolean): string | null {
   const i = args.indexOf("--settings");
   if (i < 0) return null;
   const hooks = JSON.parse(args[i + 1]).hooks?.PreToolUse ?? [];
-  return hooks.find((h: { matcher: string }) => h.matcher === "Bash")?.hooks[0].command ?? null;
+  return hooks.find((h: { matcher: string }) => h.matcher.split("|").includes("Bash"))?.hooks[0].command ?? null;
 }
 
 beforeAll(() => {
