@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.185 — 2026-12-29
+
+### Correzioni
+- **channels** · one silent address of Discord no longer delays every message by 76 s (#6532)
+
 ## 2.5.184 — 2026-12-29
 
 ### Sotto il cofano
