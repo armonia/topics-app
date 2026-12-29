@@ -37,6 +37,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { resolveSecretsDir, resolveStateDir } from "./data-dir";
 import { runBounded, SPAWN_TIMEOUT } from "./bounded-spawn";
+import { quoteForSecurityStdin, SECURITY_MAX_LINE } from "./security-stdin";
 
 export type SecretName = string;
 export type SecretMap = Record<string, string>;
@@ -148,21 +149,9 @@ function keychainFindRaw(runner: CommandRunner, name: string): string | null {
   return null;
 }
 
-/**
- * One line of `security -i` is cut at a fixed buffer (4096 bytes in the
- * tool's own source); `-U` would then replace the old secret with a cut copy.
- * Stay well under it and refuse anything longer before `security` runs.
- */
-const MAX_COMMAND_LINE = 3500;
-
 function keychainRead(runner: CommandRunner, name: string): string | null {
   const raw = keychainFindRaw(runner, name);
   return raw === null ? null : decodePayload(raw, name);
-}
-
-/** Mirrors `security -i`'s own tokenizer: double-quoted words, backslash escapes inside them. */
-function quoteForSecurityStdin(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 /**
@@ -180,9 +169,9 @@ function keychainAdd(runner: CommandRunner, name: string, value: string): Comman
   ].join(" ");
   const line = `${command}\n`;
   // `security -i` cuts a line at a byte count, not a character count: a
-  // non-ASCII name can be under MAX_COMMAND_LINE in UTF-16 units and still
+  // non-ASCII name can be under SECURITY_MAX_LINE in UTF-16 units and still
   // be over it once encoded.
-  if (Buffer.byteLength(line, "utf8") > MAX_COMMAND_LINE) throw new Error(`secret "${name}" is too long for the Keychain backend: nothing was written`);
+  if (Buffer.byteLength(line, "utf8") > SECURITY_MAX_LINE) throw new Error(`secret "${name}" is too long for the Keychain backend: nothing was written`);
   const r = runner("security", ["-i"], line);
   if (r.status !== 0) return r;
   // Read it back: a write that "succeeded" but stored something else is a failure.

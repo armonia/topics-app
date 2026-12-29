@@ -143,7 +143,12 @@ impl TokenCache {
 }
 
 pub fn is_refusal(stderr: &str) -> bool {
-    ["HTTP 401", "Bad credentials", "Authentication failed for 'https://github.com"].iter().any(|m| stderr.contains(m))
+    // The remote may name a user before the host, `https://<user>@host`.
+    let refused_remote = stderr.split("Authentication failed for 'https://").skip(1).any(|rest| {
+        let authority = rest.split(['/', '\'']).next().unwrap_or("");
+        authority.rsplit('@').next() == Some("github.com")
+    });
+    refused_remote || ["HTTP 401", "Bad credentials"].iter().any(|m| stderr.contains(m))
 }
 
 fn program<S: AsRef<str>>(argv: &[S]) -> &str {
@@ -320,5 +325,8 @@ mod tests {
         assert!(!takes_token(&["git", "status"]));
         assert!(is_refusal("gh: Bad credentials (HTTP 401)"));
         assert!(!is_refusal("HTTP 404: Not Found"));
+        assert!(is_refusal("fatal: Authentication failed for 'https://someone@github.com/o/r.git/'"));
+        assert!(is_refusal("fatal: Authentication failed for 'https://github.com/o/r.git/'"));
+        assert!(!is_refusal("fatal: Authentication failed for 'https://someone@example.com/o/r.git/'"));
     }
 }

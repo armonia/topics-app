@@ -182,11 +182,15 @@ fn output(out: std::process::Output) -> SecurityOutput {
     }
 }
 
-#[async_trait::async_trait]
-impl SecurityCli for Security {
-    fn run_sync(&self, args: &[String]) -> SecurityOutput {
-        let spawned = std::process::Command::new("security").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+impl Security {
+    fn blocking(args: &[String], input: Option<&str>) -> SecurityOutput {
+        let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+        let spawned = std::process::Command::new("security").args(args).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let Ok(mut child) = spawned else { return SecurityOutput::default() };
+        // A few KB at most, which the pipe holds without a reader.
+        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+            let _ = std::io::Write::write_all(&mut pipe, input.as_bytes());
+        }
         let deadline = std::time::Instant::now() + SECURITY_DEADLINE;
         loop {
             match child.try_wait() {
@@ -199,6 +203,17 @@ impl SecurityCli for Security {
                 }
             }
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl SecurityCli for Security {
+    fn run_sync(&self, args: &[String]) -> SecurityOutput {
+        Self::blocking(args, None)
+    }
+
+    fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput {
+        Self::blocking(args, Some(input))
     }
 
     async fn run(&self, args: &[String]) -> SecurityOutput {

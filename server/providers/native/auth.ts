@@ -39,6 +39,7 @@ import { runBounded } from "../../lib/bounded-spawn";
 import { writeFileAtomic } from "../../lib/atomic-write";
 import { createSecretCache, forgetSecrets, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
 import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
+import { addKeychainItem, itemToRewrite } from "./keychain-write";
 
 /**
  * Il client id di Claude Code. Non è un segreto (sta in chiaro in ogni
@@ -153,12 +154,12 @@ const KEYCHAIN_SERVICE = "Claude Code-credentials";
 export const KEYCHAIN_SOURCE = `keychain:${KEYCHAIN_SERVICE}`;
 
 export interface KeychainRunResult { status: number | null; stdout: string; stderr: string }
-export type KeychainRunner = (cmd: string, args: string[]) => KeychainRunResult;
+export type KeychainRunner = (cmd: string, args: string[], stdin?: string) => KeychainRunResult;
 /** The same question, answered without stopping the loop: the one a turn asks. */
 export type KeychainRunnerAsync = (cmd: string, args: string[]) => Promise<KeychainRunResult>;
 
-const defaultRunner: KeychainRunner = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf-8", timeout: 5_000 });
+const defaultRunner: KeychainRunner = (cmd, args, stdin) => {
+  const r = spawnSync(cmd, args, { encoding: "utf-8", timeout: 5_000, input: stdin });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 };
 // Same command, same 5s deadline. A deadline or a missing binary reads as
@@ -235,8 +236,17 @@ export function setKeychainUnlockedForTests(probe: (() => boolean | null) | null
   _unlocked = probe ?? defaultKeychainUnlocked;
 }
 
+const keychainClosed = (): boolean => _unlocked() === false;
+
+/**
+ * A renewal rotates the refresh token, and a locked Keychain cannot take the new
+ * pair back: it would live in this process only, and a restart would log the
+ * CLI out too. So nothing is renewed from there until it is unlocked.
+ */
+const LOCKED_RENEWAL = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
+
 function keptLookup(args: string[], stamp: string | null): KeychainRunResult | null {
-  return _lookups.get(args.join("\0"), stamp) ?? (_unlocked() === false ? LOCKED : null);
+  return _lookups.get(args.join("\0"), stamp) ?? (keychainClosed() ? LOCKED : null);
 }
 
 function keepLookup(args: string[], stamp: string | null, r: KeychainRunResult): KeychainRunResult {
@@ -309,12 +319,12 @@ function keychainAccount(): string {
  * `-U` updates the item in place instead of adding a duplicate.
  */
 export function writeKeychainCredentials(next: OAuthCredentials): void {
+  // Stopped before any `security`: on a locked Keychain it opens the password dialog.
+  if (keychainClosed()) throw new Error("keychain write failed: the keychain is locked");
   // The item is rewritten whole: its sibling keys are read now, not from memory.
   forgetSecrets();
   const account = keychainAccount();
-  const cur = findKeychainItem(account, true);
-  let doc: Record<string, unknown> = {};
-  try { doc = cur.status === 0 && cur.stdout.trim() ? JSON.parse(cur.stdout.trim()) : {}; } catch { doc = {}; }
+  const doc = itemToRewrite(findKeychainItem(account, true));
   const previous = (doc.claudeAiOauth && typeof doc.claudeAiOauth === "object" ? doc.claudeAiOauth : {}) as Record<string, unknown>;
   doc.claudeAiOauth = {
     ...previous,
@@ -322,7 +332,10 @@ export function writeKeychainCredentials(next: OAuthCredentials): void {
     refreshToken: next.refreshToken,
     expiresAt: next.expiresAt,
   };
-  const r = _runner("security", ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", JSON.stringify(doc)]);
+  const r = addKeychainItem(_runner, KEYCHAIN_SERVICE, account, JSON.stringify(doc), () => {
+    forgetSecrets();
+    return keychainItemCredentials(findKeychainItem(account, true))?.refreshToken === next.refreshToken;
+  });
   forgetSecrets();
   if (r.status !== 0) throw new Error(`keychain write failed: ${r.stderr.trim() || `exit ${r.status}`}`);
 }
@@ -817,6 +830,10 @@ export async function getAccessToken(): Promise<string | null> {
   if (fresh) return creds.accessToken;
   // Senza refresh token non c'è niente da rinnovare: si usa il token, e se è morto lo dice l'API.
   if (!creds.refreshToken) return creds.accessToken;
+  if (creds.sourcePath === KEYCHAIN_SOURCE && keychainClosed()) {
+    if (creds.expiresAt > Date.now()) return creds.accessToken;
+    throw new Error(LOCKED_RENEWAL);
+  }
 
   const next = await renewSerialized(creds, (c) => c.expiresAt - Date.now() <= REFRESH_MARGIN_MS);
   return next.accessToken;
@@ -866,6 +883,8 @@ function renewSerialized(
       }
 
       const spent = reread ?? creds;
+      // Asked again here: it may have locked while we waited for the file lock.
+      if (sourcePath === KEYCHAIN_SOURCE && keychainClosed()) throw new Error(LOCKED_RENEWAL);
       const next = await refreshCredentials(spent);
       // Written WHERE it was read: see the header. A renewal that is not saved
       // logs the user's CLI out, so a failed write keeps the pair in memory
@@ -903,7 +922,8 @@ function renewSerialized(
  * fixes it. The caller says so in the chat instead of retrying forever.
  */
 export async function recoverAfter401(staleToken: string): Promise<string | null> {
-  forgetSecrets();
+  // While locked nothing can be read again: the copy in memory is all there is.
+  if (!(keychainEnabled() && keychainClosed())) forgetSecrets();
   const onDisk = await currentCredentials();
   if (!onDisk) return null;
   if (onDisk.sourcePath) _sourcePath = onDisk.sourcePath;
