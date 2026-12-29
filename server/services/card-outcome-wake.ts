@@ -36,7 +36,7 @@ import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { declareSender } from "../lib/message-route";
-import { sleep } from "../lib/unref-sleep";
+import { BUSY_RETRY_MS, sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { dropStale, factsOf, landProblem, mergeFacts, newsIn, owedMark, type ToldStore } from "../lib/card-outcome-news";
 import { noteCardClosed, noteCardOpen, forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
@@ -136,6 +136,8 @@ export interface CardOutcomeWakeDeps {
   log?: (msg: string) => void;
   now?: () => number;
   pollMs?: number;
+  /** After the chat route answered it is busy (ms, default `BUSY_RETRY_MS`). */
+  busyRetryMs?: number;
   /** What each chat was already told, kept across restarts. Absent: memory only. */
   told?: ToldStore;
   /** The short window of urgent outcomes (failed, a question for a person). */
@@ -247,7 +249,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       if (resp?.status === 409) {
         // Somebody took the session first: the batch goes back, in front.
         pending.set(sessionKey, [...batch, ...(pending.get(sessionKey) ?? [])]);
-        await sleep(pollMs);
+        await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS);
         continue;
       }
       if (!resp?.ok) {

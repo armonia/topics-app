@@ -95,6 +95,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import { gitDiffBundle } from "../lib/git-diff-stat";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
 import { createTasksReap } from "./tasks-reap";
+import { MAIL_WAIT_REASON_PREFIX } from "../mail/waits/card-wake";
 import { mailWaitScreenRoutes } from "../mail/waits/screen-routes";
 import { createTasksIntake } from "./tasks-intake";
 import { createTasksChecksDelivery } from "./tasks-checks-delivery";
@@ -1534,6 +1535,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id }, undefined, keepBranch)
             : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id, keepBranch });
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
+          // The card was moved, or taken by a person: no turn of it waits for this mail.
+          if (task.dispatchState !== "waiting" || task.waitReason !== `${MAIL_WAIT_REASON_PREFIX}${wait.id}`) {
+            waits.cancel(wait.id);
+            return json({ waitId: wait.id, status: "cancelled", parked: false });
+          }
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use topics_server_attention::post::chat_door::{wake_through_router, Ask, ChatState};
-use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake};
+use topics_server_attention::post::waits::wake::{refused_lately, ChatWakeTarget, Wake};
 use topics_server_chat::api::TurnLedger;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{Caller, Ctx, Role};
@@ -113,7 +113,7 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
     let wakes = app.services.get::<ChatWakes>();
     let Some(_delivering) = Delivering::start(&wakes, session_key) else { return Wake::Retry };
     // Asked before the place on the machine: a chat that cannot take the turn must not hold one.
-    if wakes.is_paused(session_key) || is_busy(app, session_key) || provider_held(app, session_key) {
+    if wakes.is_paused(session_key) || is_busy(app, session_key) || provider_held(app, session_key) || refused_lately(&target.id) {
         return Wake::Retry;
     }
     // Over the machine ceiling the wake stays owed, its place in line kept.
@@ -139,4 +139,53 @@ pub(crate) fn count_posts(app: &Arc<App>, count: Arc<std::sync::atomic::AtomicUs
     });
     let routes = super::chat_api::turn::own_routes(app).layer(counted);
     assert!(app.services.get::<ChatWakes>().routes.set(routes).is_ok(), "a wake went out before the count");
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use topics_server_shared::server::turn_ceiling::{turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+    use topics_server_shared::server::turn_ceiling_door::TurnDoor;
+
+    use super::*;
+
+    struct Idle;
+
+    impl TurnCeilingHost for Idle {
+        fn now_ms(&self) -> i64 {
+            0
+        }
+        fn active_sessions(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn load_per_core(&self) -> Option<f64> {
+            None
+        }
+    }
+
+    /// A machine with one place, and nobody on it.
+    fn one_place(app: &App) -> Arc<TurnCeiling> {
+        let ceiling = Arc::new(TurnCeiling::new(Arc::new(Idle), turn_ceiling_defaults(1, Some("1"))));
+        app.services.swap(Arc::new(TurnDoor::new(Some(ceiling.clone()), app.ctx.data_dir.join("held-turns.json"))));
+        ceiling
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wake_just_refused_as_busy_takes_no_place_on_the_machine() {
+        let app = crate::wire::nodes::test_app("wake-refused");
+        let busy = Router::new().route("/api/chat", post(|| async { (StatusCode::CONFLICT, r#"{"code":"stream_in_flight"}"#) }));
+        assert!(app.services.get::<ChatWakes>().routes.set(busy).is_ok());
+        let target = ChatWakeTarget { id: "wake-refused".into(), owner_id: "topic:w".into(), wake_text: Some("hi".into()) };
+        let wake = || wake_chat(&app, &target, Arc::new(|_: &str| true));
+
+        // The first one is posted: it takes the place, and is refused.
+        let asked = one_place(&app);
+        assert_eq!(wake().await, Wake::Retry);
+        assert!(asked.full().is_some());
+        // The next round finds the machine free again, and leaves it so.
+        let left = one_place(&app);
+        assert_eq!(wake().await, Wake::Retry);
+        assert_eq!(left.full(), None);
+    }
 }

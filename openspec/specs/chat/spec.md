@@ -2559,6 +2559,18 @@ lì il danno è totale, perché la riadozione l'ha già svuotata per riusarla.
 - **GIVEN** la morte del processo intermedio
 - **THEN** il turno SHALL finire, non restare appeso
 
+#### Scenario: la richiesta del turno si perde col collegamento
+- **GIVEN** un turno nativo la cui richiesta è andata persa mentre il collegamento con l'intermediario cadeva: il processo è vivo e il giornale è vuoto
+- **THEN** la richiesta SHALL ripartire da sola appena il collegamento torna, finché vive il server che l'ha mandata
+- **AND** dopo un riavvio di quel server il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio, che resta scritto nella chat
+- **AND** la stessa richiesta arrivata due volte SHALL far lavorare il turno una volta sola, anche se la seconda arriva a turno finito
+- **AND** se il processo continua a non dire di averla ricevuta, dopo due nuovi invii il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio
+- **AND** un turno che ha detto di essere partito NON SHALL mai essere chiuso per il suo silenzio
+
+#### Scenario: un avviso aspetta una chat occupata
+- **GIVEN** un avviso automatico rifiutato perché la chat ha un turno in volo
+- **THEN** SHALL riprovare non prima di 30 secondi, e NON SHALL andare perso
+
 #### Scenario: la scansione supera il tetto mentre la ritrasmissione arriva ancora
 - **GIVEN** un riavvio sotto carico, e l'attesa della scansione dello store che scade al tetto assoluto mentre i suoi byte scorrono
 - **THEN** la riadozione SHALL aspettare la conferma in ritardo e proseguire: il turno aperto SHALL arrivare intero nella sua riga

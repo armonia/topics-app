@@ -13,7 +13,7 @@
 import { internalRequest } from "../../lib/abort-cause";
 import type { MailWait } from "./store";
 import { sharedTurnCeiling } from "../../services/turn-ceiling";
-import { sleep } from "../../lib/unref-sleep";
+import { BUSY_RETRY_MS, sleep } from "../../lib/unref-sleep";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -31,6 +31,7 @@ export interface ChatWakeDeps {
   providerHeld?(sessionKey: string): boolean;
   log?: (message: string) => void;
   pollMs?: number;
+  now?: () => number;
 }
 
 /** What a wake needs of its subject: the key it is delivered under, the chat, the words. A wait and a rule action both fit. */
@@ -39,6 +40,9 @@ export type ChatWakeTarget = Pick<MailWait, "id" | "ownerId" | "wakeText">;
 export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<Verdict> {
   /** Wakes waiting their place under the machine ceiling, and how they ended. The wait stays owed meanwhile. */
   const inLine = new Map<string, { verdict?: Verdict }>();
+  /** Wakes the route turned away as busy, and until when they are not posted again: the sweeps come every few seconds. */
+  const notBefore = new Map<string, number>();
+  const now = deps.now ?? Date.now;
   const send = async (wait: ChatWakeTarget): Promise<Verdict> => {
     const sessionKey = wait.ownerId;
     if (!deps.chatOpen(sessionKey)) return "gone";
@@ -55,7 +59,11 @@ export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<
     if (resp?.status === 409) {
       const code = ((await resp.json().catch(() => null)) as { code?: unknown } | null)?.code;
       if (code === "duplicate_message") return "done";
-      if (code === "stream_in_flight") return "retry";
+      if (code === "stream_in_flight") {
+        for (const [id, until] of notBefore) if (until <= now()) notBefore.delete(id);
+        notBefore.set(wait.id, now() + BUSY_RETRY_MS);
+        return "retry";
+      }
       deps.log?.(`${wait.id}: the chat route answered 409 ${String(code ?? "without a code")}`);
       return "retry";
     }
@@ -88,6 +96,9 @@ export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<
       inLine.delete(wait.id);
       return parked.verdict;
     }
+    // Before the ceiling: a wake that is not going to be posted must not take a place on the machine.
+    if (now() < (notBefore.get(wait.id) ?? 0) && deps.chatOpen(wait.ownerId)) return "retry";
+    notBefore.delete(wait.id);
     const ceiling = sharedTurnCeiling();
     if (!ceiling || !deps.chatOpen(wait.ownerId) || deps.isBusy(wait.ownerId) || ceiling.tryAdmit(wait.ownerId)) return send(wait);
     const entry: { verdict?: Verdict } = {};
