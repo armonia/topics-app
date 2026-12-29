@@ -40,6 +40,17 @@ export function holdsTitleWidth(
 }
 
 /**
+ * The value of the last render, for a function that outlives it. A hook of its
+ * own: a caller's closure named inside `useTabNameWidths` would be kept by every
+ * function it returns, and with it all the bar's render saw (LEAK-02).
+ */
+function useLatest<T>(value: T): RefObject<T> {
+  const ref = useRef(value);
+  useLayoutEffect(() => { ref.current = value; });
+  return ref;
+}
+
+/**
  * `widthOf` is the width of a tab for its name, or `fallback` before it was ever
  * measured; `floor` is the least a type of tab takes, whatever its name.
  * `isCut` says the name does not fit even the widest tab.
@@ -63,6 +74,7 @@ export function useTabNameWidths(
   const wordsRef = useRef<Map<string, string>>(new Map());
   const orderRef = useRef(order);
   const readRef = useRef<() => void>(() => {});
+  const isHeldRef = useLatest(isHeld);
 
   useEffect(() => {
     void document.fonts?.ready.then(() => {
@@ -89,7 +101,7 @@ export function useTabNameWidths(
       const held = was && heldRef.current.has(paneId) && !renamed;
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
       if (textPx <= 0) continue;
-      if (isHeld(paneId)) heldRef.current.add(paneId);
+      if (isHeldRef.current(paneId)) heldRef.current.add(paneId);
       // A squeezed tab has tighter padding: its chrome is read only when full.
       const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
       const chromePx = tab.dataset.tabDensity === 'full'
