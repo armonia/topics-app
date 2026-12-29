@@ -15,7 +15,8 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
 /** One summary chip of the head strip: same register as the metadata chips. */
-const CHIP = 'flex min-w-0 shrink-0 items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary';
+const CHIP_LOOK = 'flex min-w-0 items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary';
+const CHIP = `${CHIP_LOOK} shrink-0`;
 
 /** The «more» opener: a chevron and one word, the same register as the old tabs. */
 function MoreToggle({ open, onClick, testId, label }: { open: boolean; onClick: () => void; testId: string; label: string; }) {
@@ -86,11 +87,12 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
       <div className="flex items-center gap-1.5 px-3 py-1.5" data-testid="task-head-details">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-topbar">
           {phoneLead ? <>{phoneLead}<ChecksChip task={task} tr={tr} /></> : <>
-          <span data-testid="task-head-node" className={CHIP}>
+          <span data-testid="task-head-node" className={`${CHIP} max-w-1/2`}>
             <Server className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{task.machineId ? machineLabel(machines, task.machineId) : tr('board.task.node.chipLocal')}</span>
           </span>
-          <span data-testid="task-head-model" className={CHIP}>
+          {/* The one that gives way: a long model ends in an ellipsis, never cut by the row. */}
+          <span data-testid="task-head-model" title={modelLine} className={CHIP_LOOK}>
             <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{modelLine}</span>
           </span>
