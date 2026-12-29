@@ -24,7 +24,7 @@ import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { loadWaitOf } from "../lib/load-wait";
 import { machineFullReason } from "../services/turn-ceiling";
-import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
+import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild, tellChat } from "../lib/native-subagents";
 import { evidenceFolderOfChat, subagentEvidenceLine } from "../services/chat-evidence";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -32,7 +32,7 @@ import { senderOfSession } from "../lib/message-route";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
 import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
-import { hasHeldChildSend, holdChildSend } from "../lib/held-child-send";
+import { CHILD_BUSY, hasHeldChildSend, holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { resolveSubagentModelFor } from "../lib/session-defaults";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
@@ -1119,7 +1119,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             headers.delete("content-length");
             holdChildSend(pausedProject, agentId, input, (joined) => terminalRouter(
               new Request(url, { method: "POST", headers, body: JSON.stringify({ input: joined }) }), url, pathname, "POST",
-            ));
+            ), (text) => tellChat(parentKey, text));
             return json({ ok: true, held: true, code: "project_paused", sent: 0 }, 202);
           }
         }
@@ -1152,7 +1152,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               if (refusal) return errorResponse(429, refusal);
             }
             const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input, sender));
-            if (!sent.ok) return errorResponse(sent.status, sent.error);
+            if (!sent.ok) return sent.status === 409 ? json({ error: sent.error, code: CHILD_BUSY }, 409) : errorResponse(sent.status, sent.error);
             return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), ...(sent.resumed ? { resumed: true } : {}), ...(owner !== parentKey ? { wakes: owner } : {}) });
           }
         }
@@ -1171,7 +1171,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           if (refusal) return errorResponse(429, refusal);
           // One resume at a time: two `send_to_agent` racing here both read the
           // row as ended and migrated (or relit) the child twice.
-          if (childrenBeingResumed.has(row.id)) return errorResponse(409, `sub-agent "${row.name}" is already being resumed: its result will arrive by itself`);
+          if (childrenBeingResumed.has(row.id)) return json({ error: `sub-agent "${row.name}" is already being resumed: its result will arrive by itself`, code: CHILD_BUSY }, 409);
           childrenBeingResumed.add(row.id);
           try {
             // subagent-nativi: a child born on the CLI comes back on the engine when it can.

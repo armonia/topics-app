@@ -46,9 +46,9 @@ import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
 import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-origin";
 import { quietSkip } from "../lib/quiet-mode";
-import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
-import { holdAtCeiling, onHeldTurnRestored, registerHeldSender } from "../lib/turn-ceiling-door";
+import { holdAtCeiling, holdForProject, onHeldTurnRestored, registerHeldSender } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth"; import { provenSessionKey, senderOfRequest } from "../lib/message-route";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -87,7 +87,7 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { steerState, waitingInLine, type SteerItem } from "../lib/turn-steer";
+import { steerState, waitingInLine } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { holdSend, keptBody, listHeld, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
 import { attachWaitingStore, findWaiting, getWaiting, joinLine, type Batch } from "../lib/waiting-messages";
@@ -377,7 +377,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
   setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   const {
-    authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer, sendStoredLine,
+    authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, sendStoredLine,
   } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter });
 
   /**
@@ -776,7 +776,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const kept = () => keptBody(body, sentByAgent);
       const inLine = (id: string, key: string, text: string, volatile = false): void => {
-        joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept(), volatile });
+        // A row written before the turn (the saving phase) is not written again.
+        const row = typeof body.savingStoredRow === "string" ? { row: body.savingStoredRow } : {};
+        joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept(), volatile, ...row });
         waitingInLine(sessionKey, id);
       };
 
@@ -796,7 +798,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             ...(sentByAgent ? { fromAgent: true } : {}),
             ...(origin.kind === "automation" ? { origin: "automation", originSource: origin.source } : {}),
           });
-          holdUntilResumed(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, () => resendHeldChat(sessionKey, replayBody, messageSender, isInternalRequest(req)));
+          holdForProject(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, {
+            sessionKey, payload: replayBody, sender: messageSender, ...(isInternalRequest(req) ? { internal: true as const } : {}),
+          }, resendHeldChat);
           console.log(`[HTTP] POST /api/chat 202 — ${origin.kind === "automation" ? origin.source : "turn"} held on ${sessionKey}: the project is paused`);
           return json({ held: true, code: "project_paused", projectId }, 202);
         }
@@ -913,18 +917,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             });
             if (steered) { registerRecall(); return steered; }
           }
-          // DELIVER WHEN IDLE (CHAT-QUEUE-09), and a steer the running turn does
-          // not take: held for the turn's end instead of the 409.
+          // DELIVER WHEN IDLE (CHAT-QUEUE-09), or a steer not taken: held for the turn's end, not the 409.
           if (words !== null && (body.deliverWhenIdle === true || body.steer === true)) {
-            const id = `idle-${crypto.randomUUID()}`;
-            const key = idempotencyKey ?? id;
-            inLine(id, key, words);
-            const item: SteerItem = {
-              id, text: words,
-              meta: { key, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req), messageSender.byPerson), route: messageSender.route },
-            };
-            replayReturnedSteer(sessionKey, item);
-            return json({ queued: true, steerId: id, code: "queued_until_idle" }, 202);
+            return queueUntilIdle(req, body, sessionKey, words, { key: idempotencyKey, dispatched, dispatchedFor, sentByAgent, recallTrusted: senderTrusted, sender: messageSender, join: inLine });
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(

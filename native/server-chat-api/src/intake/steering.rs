@@ -217,6 +217,19 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         sender: item.meta.route.as_ref().map_or_else(|| json!({}), |route| json!({ "route": route })), body: kept,
         ..Waiting::default()
     });
+    // What the line keeps is the request as it arrived, with the marks of its row
+    // and its sender: sent by itself it is the same message.
+    let listed = state.room.get(session_key, &key);
+    if let Some(mut whole) = listed.as_ref().map(|w| w.body.clone()).filter(Value::is_object) {
+        if let Some(fields) = whole.as_object_mut() {
+            fields.remove("recall");
+            for (name, value) in payload.as_object().into_iter().flatten() {
+                fields.insert(name.clone(), value.clone());
+            }
+        }
+        payload = whole;
+    }
+    let sender = listed.map(|w| w.sender).filter(|s| s.as_object().is_some_and(|s| !s.is_empty()));
     let mut failures = 0u32;
     loop {
         let wait = if port.is_streaming(session_key).is_some() {
@@ -234,7 +247,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
             let request = ChatRequest {
                 body: Some(payload.clone()),
                 replay_author: Some(item.meta.author.clone()),
-                declared_sender: declared_again(&item.meta),
+                declared_sender: sender.clone().or_else(|| declared_again(&item.meta)),
                 trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
                 from_waiting: true,
                 server_built: item.meta.restored,
@@ -281,33 +294,59 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     }
 }
 
-/// One try at a turn the project pause or the machine ceiling held. `true`: the
-/// route answered and this message is over. `false`: the chat still answers an
-/// earlier one. Whoever holds the message asks again after [`HELD_CHAT_RETRY`],
-/// however long that lasts: giving up loses it. `Err`: nobody took it, because
-/// the route failed or the chat's engine is not there, and a copy on disk has to
-/// stay.
-///
-/// The body lost the marks of the server's wakes when it came from outside, so
-/// the ones it still has are the server's; the credential that named its sender
-/// is not in it.
-pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> Result<bool, String> {
-    let body = serde_json::from_str(payload).ok();
-    match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), from_waiting: true, ..ChatRequest::default() }).await? {
-        // Busy: the turn in flight ends by itself.
-        Answer::Json { status: 409, body } if body["code"] == "stream_in_flight" => Ok(false),
+/// The end of one try at a held message: what its keeper does with its copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldSend {
+    /// It has a turn, a place in the chat's line on disk, or an answer that
+    /// makes it moot: the copy goes.
+    Done,
+    /// The project is paused again: the pause keeps its own copy.
+    Paused,
+    /// The chat answers something this message cannot ride in: ask again.
+    Busy,
+    /// Nobody took it, because the route failed or the chat's engine is not
+    /// there: the copy stays.
+    Failed(String),
+}
+
+/// One try at a turn the project pause or the machine ceiling held. A busy chat
+/// takes its words into its line, which is on disk. What cannot ride in another
+/// turn (a command, a goal nudge) is `Busy`: whoever holds it asks again after
+/// [`HELD_CHAT_RETRY`], however long that lasts. Its body lost the marks of the
+/// server's wakes when it came from outside, so the ones it still has are the
+/// server's; the credential that named its sender is not in it.
+pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> HeldSend {
+    let body = serde_json::from_str::<Value>(payload).ok().map(queued_if_busy);
+    match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), from_waiting: true, ..ChatRequest::default() }).await {
+        Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => HeldSend::Busy,
+        Ok(Answer::Json { status: 202, body }) if body["code"] == "project_paused" => HeldSend::Paused,
         // An earlier try was taken.
-        Answer::Json { status: 409, body } if body["code"] == "duplicate_message" => Ok(true),
-        Answer::Json { status, body } if status >= 500 || body["code"] == "topics_routing_incompatible" => {
-            Err(format!("HTTP {status} {}", body["error"].as_str().unwrap_or_default()))
+        Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => HeldSend::Done,
+        Ok(Answer::Json { status, body }) if status >= 500 || body["code"] == "topics_routing_incompatible" => {
+            HeldSend::Failed(format!("HTTP {status} {}", body["error"].as_str().unwrap_or_default()))
         }
-        Answer::Json { status, body } if !(200..300).contains(&status) => {
-            eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status} {}", body["code"]);
-            Ok(true)
+        Ok(Answer::Json { status, body }) => {
+            if !(200..300).contains(&status) {
+                eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status} {}", body["code"]);
+            }
+            HeldSend::Done
         }
-        Answer::Thrown(error) => Err(error),
-        _ => Ok(true),
+        Ok(Answer::Sse { .. }) => HeldSend::Done,
+        Ok(Answer::Thrown(error)) | Err(error) => HeldSend::Failed(error),
     }
+}
+
+/// A held message never steers (a steered one is kept in memory until the turn
+/// reads it) and asks for the line instead of a refusal. A goal nudge does not:
+/// whether it still holds is asked again before each try.
+fn queued_if_busy(mut body: Value) -> Value {
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("steer");
+        if fields.get("goalNudge").is_none_or(Value::is_null) {
+            fields.insert("deliverWhenIdle".into(), true.into());
+        }
+    }
+    body
 }
 
 /// The line as the store held it when the process started: every message back in

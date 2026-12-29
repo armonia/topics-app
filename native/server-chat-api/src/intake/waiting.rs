@@ -126,11 +126,16 @@ impl WaitingRoom {
         }).cloned()
     }
 
-    /// At the back of the line. A key already there keeps its place.
+    /// At the back of the line. A key already there keeps its place, and is
+    /// written now if only memory held it: whoever joins says it is taken.
     pub fn join(&self, session_key: &str, waiting: Waiting) {
         let mut inner = self.lock();
         let line = inner.lines.entry(session_key.to_string()).or_default();
-        if line.iter().any(|w| w.key == waiting.key) {
+        if let Some(listed) = line.iter_mut().find(|w| w.key == waiting.key) {
+            if listed.volatile && !waiting.volatile {
+                listed.volatile = false;
+                self.save(session_key, listed);
+            }
             return;
         }
         if !waiting.volatile {

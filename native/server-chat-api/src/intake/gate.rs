@@ -334,7 +334,9 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         kept
     };
     let in_line = |req: &ChatRequest, body: &Value, id: String, key: String, text: &str, volatile: bool| {
-        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept_body(body), volatile, ..Waiting::default() });
+        // A row written before the turn (the saving phase) is not written again.
+        let row = body["savingStoredRow"].as_str().map(str::to_string);
+        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept_body(body), row, volatile, ..Waiting::default() });
         port.waiting_in_line(&session_key, &id);
     };
 
@@ -465,8 +467,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             // held for the turn's end instead of the 409.
             let held = body["deliverWhenIdle"] == Value::Bool(true) || body["steer"] == Value::Bool(true);
             if let (true, Some(idle)) = (held, words) {
-                let id = format!("idle-{}", port.new_uuid());
-                let key = idempotency_key.clone().unwrap_or_else(|| id.clone());
+                let fresh = format!("idle-{}", port.new_uuid());
+                let key = idempotency_key.clone().unwrap_or_else(|| fresh.clone());
+                // Already listed (held, and now due): its sender asks about that id.
+                let id = state.room.get(&session_key, &key).map_or(fresh, |w| w.id);
                 in_line(req, &body, id.clone(), key.clone(), idle, false);
                 let item = SteerItem {
                     id,
@@ -476,7 +480,8 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                         author: req.author(port), into: None,
                         replay: replay_fields(&body, sent_by_agent, sender_trusted || port.is_internal(), message_sender["byPerson"] == true),
                         route: message_sender.get("route").cloned(),
-                        restored: false,
+                        // The server's own request keeps the marks of its row when sent again.
+                        restored: req.server_built || port.is_internal(),
                     },
                 };
                 let answer = Answer::json(202, json!({ "queued": true, "steerId": item.id, "code": "queued_until_idle" }));

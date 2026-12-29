@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 use topics_server_chat::api::TurnSource;
 use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
-use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::slash_command_source::is_known_slash_command;
 use topics_server_shared::server::subagent_store;
@@ -560,20 +559,7 @@ impl IntakePort for Ports {
     }
 
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
-        let Some(hold) = self.app.services.find::<SavingHold>() else {
-            skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
-            return None;
-        };
-        let (verdict, release) = around::blocking(|| hold.intercept(key, text, body, author));
-        if let Some(release) = release {
-            tokio::spawn(async move { hold.deliver(release).await });
-        }
-        match verdict {
-            Intercept::Nothing => None,
-            Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
-            Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
-            Intercept::Released => Some(json!({ "released": true })),
-        }
+        around::saving_intercept(&self.app, key, text, body, author)
     }
 
     fn has_answer_relay(&self) -> bool {

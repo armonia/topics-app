@@ -15,7 +15,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
+use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, HeldSend, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
@@ -24,7 +24,7 @@ use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
-use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+use topics_server_shared::server::turn_ceiling_door::{HeldFile, HeldTurn, SendHeld, TurnDoor, PAUSED};
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -219,15 +219,19 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
-/// Failed tries in a row before a held message is left on disk to the next boot:
-/// a minute, for an engine that is connecting again or a database that is busy.
+/// Failed tries in a row before the wait turns slow: a minute, for an engine that
+/// is connecting again or a database that is busy.
 const HELD_FAILURES: u32 = 12;
 
+/// How much slower a message is tried once nobody has taken it for that long.
+const HELD_SLOW: u32 = 12;
+
 /// Sends a held message through the chat route until the chat takes it, however
-/// long the turn in flight lasts. The wait is a timer outside the blocking pool:
-/// a thread is taken only while the route works, so a line of messages for a
-/// chat that answers for hours holds none.
-pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
+/// long the turn in flight lasts or the engine stays away. The wait is a timer
+/// outside the blocking pool: a thread is taken only while the route works, so a
+/// line of messages for a chat that answers for hours holds none. `Err`: the
+/// server is closing, and the copy stays on disk.
+pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<HeldSend, String> {
     let held = Arc::new((route, session_key, payload, sender));
     let runtime = tokio::runtime::Handle::current();
     let mut failures = 0;
@@ -238,33 +242,58 @@ pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every:
             inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
         });
         match attempt.await.map_err(|e| e.to_string())? {
-            Ok(true) => return Ok(()),
-            Ok(false) => failures = 0,
-            Err(error) if failures + 1 == HELD_FAILURES => return Err(error),
-            Err(_) => failures += 1,
+            HeldSend::Busy => failures = 0,
+            HeldSend::Failed(error) => {
+                if failures == 0 {
+                    eprintln!("[chat] a held message was not taken, tried again: {error}");
+                }
+                failures = HELD_FAILURES.min(failures + 1);
+            }
+            over => return Ok(over),
         }
-        tokio::time::sleep(every).await;
+        tokio::time::sleep(if failures == HELD_FAILURES { every * HELD_SLOW } else { every }).await;
     }
 }
 
-/// Sends a held message through the chat route again, waiting out a busy chat.
+fn still_current(app: &Arc<App>) -> StillCurrent<Again> {
+    StillCurrent { route: Again(app.clone()), db: app.ctx.db.clone(), app: Arc::downgrade(app) }
+}
+
+/// Sends a held message through the chat route again.
 pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
     let app = Arc::downgrade(app);
     Arc::new(move |session_key, payload, sender| {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let db = app.ctx.db.clone();
-            let weak = Arc::downgrade(&app);
-            send_held(StillCurrent { route: Again(app), db, app: weak }, HELD_CHAT_RETRY, session_key, payload, sender).await
+            send_held(still_current(&app), HELD_CHAT_RETRY, session_key, payload, sender).await.map(drop)
         })
     })
 }
 
-/// The messages a restart found still in line.
+/// Sends a message the project pause held. Its copy goes once the chat has it;
+/// a project paused again keeps it.
+pub(crate) async fn send_paused(app: Arc<App>, turn: HeldTurn) {
+    match send_held(still_current(&app), HELD_CHAT_RETRY, turn.session_key.clone(), turn.payload, turn.sender).await {
+        Ok(HeldSend::Done) => {
+            if let Some(door) = door(&app) {
+                door.forget(&turn.id);
+            }
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("[chat] held turn of {}, sent again at the next start: {error}", turn.session_key),
+    }
+}
+
+/// The messages a restart found still held.
 pub(crate) fn restore_held(app: &Arc<App>) {
     if let Some(door) = door(app) {
         for turn in door.held() {
+            // Its project decides again: still paused, it is held as before.
+            if turn.id.starts_with(PAUSED) {
+                tokio::spawn(send_paused(app.clone(), turn));
+                continue;
+            }
             crate::wire::chat_api::turn::hold_in_line(app, &turn.session_key, &turn.payload, turn.sender.as_ref());
         }
         door.restore(held_sender(app));
@@ -328,8 +357,10 @@ mod tests {
     }
 
     fn sender(db: Db, route: Posted) -> SendHeld {
-        let every = Duration::from_millis(2);
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new() }, every, session_key, payload, from)))
+        Arc::new(move |session_key, payload, from| {
+            let route = StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new() };
+            Box::pin(async move { send_held(route, Duration::from_millis(2), session_key, payload, from).await.map(drop) })
+        })
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {

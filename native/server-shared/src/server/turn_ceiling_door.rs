@@ -106,6 +106,10 @@ impl HeldFile {
     }
 }
 
+/// The id prefix of a message the project pause holds: it waits for its project,
+/// not for a place under the ceiling.
+pub const PAUSED: &str = "pause\0";
+
 /// Sends a message again: its session, its body and who sent it.
 pub type SendHeld = Arc<dyn Fn(String, String, Option<Value>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 
@@ -133,6 +137,16 @@ impl TurnDoor {
     /// The messages still on disk.
     pub fn held(&self) -> Vec<HeldTurn> {
         self.file.turns()
+    }
+
+    /// Writes a message somebody else will send: the project pause.
+    pub fn keep(&self, turn: &HeldTurn) {
+        self.file.change(&turn.id, Some(turn));
+    }
+
+    /// The message was taken by the chat: its copy goes.
+    pub fn forget(&self, id: &str) {
+        self.file.change(id, None);
     }
 
     fn park(self: &Arc<Self>, ceiling: &Arc<TurnCeiling>, turn: HeldTurn, send: SendHeld) {
@@ -177,7 +191,7 @@ impl TurnDoor {
 
     /// The messages a restart found still in line.
     pub fn restore(self: &Arc<Self>, send: SendHeld) {
-        for turn in self.held() {
+        for turn in self.held().into_iter().filter(|t| !t.id.starts_with(PAUSED)) {
             match self.ceiling.clone() {
                 Some(ceiling) => self.park(&ceiling, turn, send.clone()),
                 // The ceiling was turned off since they were parked: nothing to wait for.

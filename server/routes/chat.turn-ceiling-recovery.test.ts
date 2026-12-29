@@ -303,9 +303,10 @@ describe("an agent's message held for the machine", () => {
     await personWrites(sessionKey, "a question of mine");
     restoreHeldTurns();
     room();
-    await Bun.sleep(200);
+    // The chat is busy: the message moves to its line, on disk, and only then leaves the file.
+    await until(() => store.all().length === 0);
     expect(said(sessionKey, "FROM-AN-AGENT")).toBe(0);
-    expect(store.all()).toHaveLength(1);
+    expect(ctx.db.query("SELECT text FROM waiting_messages WHERE session_key = ?").all(sessionKey)).toEqual([{ text: "FROM-AN-AGENT" }]);
     end(sessionKey);
     await sentOnce(sessionKey, "FROM-AN-AGENT");
     end(sessionKey);
