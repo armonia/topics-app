@@ -98,7 +98,6 @@ import { BoardSettingsPanel } from './BoardSettingsPanel';
 import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
-import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
 
 // A goal's panel is downloaded the first time one is opened.
 const GoalPanel = lazy(async () => {
@@ -174,17 +173,6 @@ interface Props {
 
 export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHistory, onOpenTopic, orchestrator, onStartMission }: Props) {
   const tr = useT();
-  // ⌘F on the board puts the cursor in its filter, which is the board's own
-  // search (FIND-02): the board registers no finder, only this.
-  const findPaneId = useFindPaneId();
-  useEffect(() => {
-    if (!findPaneId) return;
-    return registerFindFallback(findPaneId, () => {
-      const input = document.querySelector<HTMLInputElement>(`[data-find-pane="${CSS.escape(findPaneId)}"] [data-testid="filter-token-input"]`);
-      input?.focus();
-      input?.select();
-    });
-  }, [findPaneId]);
   // A dead `/task/<id>` has to SAY SO, with the same words a dead `/tab/…`
   // permalink uses: two roads to one destination cannot answer differently. The
   // API of the provider is stable after mount (Toast.tsx keeps senders in their
