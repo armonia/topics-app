@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
+use crate::schedule::agent::{AgentAction, Store};
+use crate::schedule::chat_door::ChatDoor;
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::ports::{Board, ChatReply, ChatRuntime, NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
@@ -553,4 +555,68 @@ fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
     assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
     assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
     drop(path);
+}
+
+/// A chat that reads as free and whose route answers that it is busy.
+#[derive(Default)]
+struct BusyRoute(AtomicUsize);
+
+impl ChatRuntime for BusyRoute {
+    fn post(&self, _body: &Value, _sender: &Value) -> Result<ChatReply, String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(ChatReply { status: 409, code: Some("stream_in_flight".into()), stream: None })
+    }
+    fn abort(&self, _session_key: &str) {}
+    fn turn_live(&self, _session_key: &str) -> bool {
+        false
+    }
+    fn create_chat(&self, name: &str, _project_id: Option<&str>, _agent_id: Option<&str>) -> Result<String, String> {
+        Ok(format!("chat:{name}"))
+    }
+    fn archive_chat(&self, _session_key: &str) {}
+    fn has_open_question(&self, _db: &Connection, _session_key: &str) -> bool {
+        false
+    }
+    fn resend_attempts(&self, _db: &Connection, _session_key: &str, _message_id: &str) -> Option<i64> {
+        None
+    }
+    fn decode_column(&self, _column: &topics_server_core::rusqlite::types::Value) -> Option<String> {
+        None
+    }
+    fn brake_window(&self, _provider_key: &str) -> Option<String> {
+        None
+    }
+    fn resume_limits(&self) -> (i64, i64) {
+        (0, 0)
+    }
+}
+
+struct OneStore(Mutex<Connection>);
+
+impl Store for OneStore {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        work(&self.0.lock().unwrap())
+    }
+}
+
+#[test]
+fn a_turn_refused_as_busy_is_not_sent_again_for_thirty_seconds() {
+    let (_file, db) = database("busy");
+    db.execute_batch("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, client_message_id TEXT)").unwrap();
+    let clock = Clock::at("2026-05-05T10:00:00.000Z", "UTC");
+    add_job(&db, "a", json!({ "kind": "at", "at": "2026-05-05T10:00:00.000Z" }), "2026-05-05T10:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET action_json = ?", [json!({ "kind": "agent", "prompt": "work", "chatMode": "fresh" }).to_string()]).unwrap();
+    let chat = Arc::new(BusyRoute::default());
+    let action = Arc::new(AgentAction::new(ChatDoor { runtime: chat.clone(), host: clock.clone() }));
+    let engine = Engine::new(clock.clone(), vec![("agent", action.clone() as Arc<dyn Executor>)]);
+    let store = OneStore(Mutex::new(db));
+    let round = |at: &str| {
+        clock.set(at);
+        engine.tick(&store.0.lock().unwrap()).unwrap();
+        action.take_pumps().iter().for_each(|pump| action.pump(&store, pump));
+        chat.0.load(Ordering::SeqCst)
+    };
+    assert_eq!(round("2026-05-05T10:00:00.000Z"), 1);
+    assert_eq!(round("2026-05-05T10:00:15.000Z"), 1);
+    assert_eq!(round("2026-05-05T10:00:30.000Z"), 2);
 }
