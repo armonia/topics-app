@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetState
 import type { AppSettings, ThemeMode } from '../types';
 import { saveSettings } from '../lib/settings';
 import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } from '../lib/openUserMenu';
-import type { MenuPreferences } from '../components/Sidebar/AppearanceLevel';
+import type { MenuPreferences } from '../components/Sidebar/menuPreferences';
 
 export function useMenuPreferences({ settings, setSettings, themeMode, setTheme, onOpenShortcuts }: {
   settings: AppSettings;

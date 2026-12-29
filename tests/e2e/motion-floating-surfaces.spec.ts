@@ -27,6 +27,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import {
@@ -142,12 +143,11 @@ test.describe("Floating surfaces enter and leave", () => {
     await expectExit(page, "notification panel", "popover", POPOVER_MAX_MS);
   });
 
-  // The forms left in the user menu (the plan, the machines) are levels: a form
-  // level moves like every level, with no veil of its own.
-  test("MOTION-04e: a form level of the user menu (Plan)", async ({ page }) => {
+  // A form level (the plan, on its Settings page; the machines, in the menu)
+  // moves like every level, with no veil of its own.
+  test("MOTION-04e: a form level (Plan)", async ({ page }) => {
     await ready(page);
-    await page.getByTestId("identity-me-profile").click();
-    await expect(page.getByTestId("profile-menu")).toBeVisible();
+    await openSettingsFromMenu(page, "agents");
     await watch(page, '[data-testid="topics-menu-plan-menu"]');
     await page.getByTestId("topics-menu-plan").click();
     await expect(page.getByTestId("topics-menu-plan-menu")).toBeVisible();

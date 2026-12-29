@@ -286,8 +286,8 @@ test.describe("Sidebar — Unified Timeline", () => {
     await expect(page.getByRole("button", { name: "Vista per tipo" })).toHaveCount(0);
 
     // Timeline to by-state.
-    const timelineToggle = page.getByTestId("topics-menu-view-mode-timeline");
-    const stateToggle = page.getByTestId("topics-menu-view-mode-state");
+    const timelineToggle = page.getByTestId("settings-order-timeline");
+    const stateToggle = page.getByTestId("settings-order-state");
     await expect(stateToggle).toBeVisible({ timeout: 5000 });
     await expect(timelineToggle).toHaveAttribute("aria-checked", "true");
     await stateToggle.click();
@@ -353,7 +353,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     // that flips showArchived on each click; the menu stays open, so the same
     // locator toggles both ways.
     await openColumnViewMenu(page);
-    const archiveToggle = page.getByTestId("topics-menu-archived");
+    const archiveToggle = page.getByTestId("settings-archived");
     await expect(archiveToggle).toBeVisible({ timeout: 3000 });
 
     // Reveal archived items
@@ -384,13 +384,13 @@ test.describe("Sidebar — Unified Timeline", () => {
     // one door of the chrome since card 022db87b; on the phone the same rows
     // hang off the title button, and `openProfileMenu` picks).
     await openColumnViewMenu(page);
-    await expect(page.getByTestId("topics-menu-archived")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByTestId("settings-archived")).toBeVisible({ timeout: 3000 });
     // The order is a segment of two: timeline and by state (the «by type»
     // mode was removed on 06/08), with the active one checked.
-    const viewToggle = page.getByTestId("topics-menu-view-mode");
+    const viewToggle = page.getByTestId("settings-order");
     await expect(viewToggle).toBeVisible({ timeout: 3000 });
     await expect(viewToggle.getByRole("radio")).toHaveCount(2);
-    await expect(page.getByTestId("topics-menu-view-mode-timeline")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("settings-order-timeline")).toHaveAttribute("aria-checked", "true");
   });
 
   // AC-1: Clicking a topic in timeline still switches panel

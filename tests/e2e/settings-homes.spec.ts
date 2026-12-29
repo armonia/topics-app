@@ -35,7 +35,7 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu, openUserMenuLevel } from "./helpers/user-menu";
 import { CAL_CTX_ID, CAL_PANE_ID, CAL_URL, calendarTile, navigateToSidebar, setPins } from "./helpers/pinned-calendar-tile";
 import { E2E_BASE } from "./helpers/test-server";
 import { splitViaContextMenu } from "./helpers/layout";
@@ -271,7 +271,7 @@ test.describe("ogni modulo vive dove si usa", () => {
     }
   });
 
-  test("SETHOME-01d: il Piano sta sotto l'account, dice com'è e prende un gettone", async ({ page }) => {
+  test("SETHOME-01d: il Piano sta in Modelli e account, dice com'è e prende un gettone", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     let installed: string | null = null;
     await page.route("**/api/license", async (route) => {
@@ -281,18 +281,12 @@ test.describe("ogni modulo vive dove si usa", () => {
     });
     await goToApp(page);
     await openProfileMenu(page);
-    const menu = page.getByTestId("profile-menu");
-    // Right under who you are: the account row, then the plan.
-    // (the account block above it is the sign-in form or the signed-in row,
-    // depending on the machine: what is pinned is that nothing sits between).
-    await expect(menu.getByTestId("topics-menu-plan")).toBeVisible({ timeout: 15_000 });
-    const ids = await menu.locator("[data-testid]").evaluateAll((els) => els
-      .map((el) => el.getAttribute("data-testid") ?? "")
-      .filter((id) => /^(topics-menu-|profile-menu-)/.test(id) && !id.endsWith("-tail")));
-    expect(ids[0]).toBe("topics-menu-plan");
-    expect(ids[1]).toBe("profile-menu-friends");
+    // The plan left the menu: it is not looked at every day.
+    await expect(page.getByTestId("profile-menu").getByTestId("topics-menu-plan")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     // The label names the plan; a free plan has no tail.
-    await expect(menu.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
+    const section = await openSettingsFromMenu(page, "agents");
+    await expect(section.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
 
     const level = await openUserMenuLevel(page, "plan");
     const field = level.getByRole("textbox", { name: "Gettone di licenza" });
@@ -396,7 +390,7 @@ test.describe("ogni modulo vive dove si usa", () => {
     }
   });
 
-  test("SETHOME-01f: la palette apre ogni modulo per nome, senza una voce Impostazioni", async ({ page }) => {
+  test("SETHOME-01f: la palette apre ogni modulo per nome", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     await goToApp(page);
     const palette = page.getByTestId("command-palette");
@@ -411,15 +405,6 @@ test.describe("ogni modulo vive dove si usa", () => {
       await row.click();
       await expect(palette).toHaveCount(0);
     }
-    // No pill that opens «Settings»: the commands are the forms' own names.
-    await expect(async () => {
-      await page.keyboard.press("Meta+k");
-      await expect(palette).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
-    await expect(palette.getByRole("button", { name: /^Impostazioni/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(palette).toHaveCount(0);
-
     // With no chat open the providers have no selector on screen: a sheet in
     // the middle of the window.
     await run("Provider e chiavi", "home-providers");
@@ -447,12 +432,9 @@ test.describe("ogni modulo vive dove si usa", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("home-panel-calendar")).toHaveCount(0);
 
-    // The account's own: the user menu, on its level.
+    // The plan: its row on the «Models and accounts» page.
     await run("Piano", "home-plan");
-    await expect(page.getByTestId("topics-menu-plan-menu")).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await expect(page.getByTestId("settings-section-agents").getByTestId("topics-menu-plan")).toBeVisible({ timeout: 10_000 });
 
     await run("Macchine", "home-machines");
     await expect(page.getByTestId("devices-machines-menu")).toBeVisible({ timeout: 10_000 });
@@ -460,12 +442,10 @@ test.describe("ogni modulo vive dove si usa", () => {
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
 
     await run("Aspetto", "home-appearance");
-    await expect(page.getByTestId("topics-menu-appearance-menu")).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-section-appearance")).toBeVisible({ timeout: 10_000 });
 
     await run("Notifiche", "home-notifications");
-    await expect(page.getByTestId("topics-menu-notifications-menu")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("settings-section-notifications")).toBeVisible({ timeout: 10_000 });
   });
 });
 
