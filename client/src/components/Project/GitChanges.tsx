@@ -1,5 +1,6 @@
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { Virtuoso } from 'react-virtuoso';
@@ -1316,13 +1317,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     );
   };
 
-  return (
-    <div data-testid="git-changes" className="flex h-full">
-      {/* Left: status panel */}
-      <div className="w-70 flex-shrink-0 border-r border-app-border flex flex-col overflow-hidden">
-        {/* Header info */}
-        <div className="px-3 py-2.5 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 space-y-1.5">
-          <div className="flex items-center justify-between">
+  // On the title's bar (`PaneCommands`): the branch with its commands, and which file the diff shows.
+  const commands = (
+    <div data-testid="git-bar-commands" className="flex items-center gap-1">
             <button
               ref={branchBtnRef}
               onClick={() => setShowBranches(!showBranches)}
@@ -1365,7 +1362,48 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 <RefreshCw size={12} />
               </button>
             </div>
-          </div>
+    </div>
+  );
+  const shownDiff = selectedFile && (
+            <div data-testid="diff-header" className="flex min-w-0 items-center gap-2">
+              {/* Il file, col nome vecchio quando è un rename: senza, un file
+                  rinominato si presenta come comparso dal nulla. */}
+              <span className="max-w-[30cqw] truncate text-compact text-app-text-secondary">
+                {(() => {
+                  const v = gitStatus.files.find(f => f.path === selectedFile);
+                  return v?.origPath ? `${v.origPath} → ${selectedFile}` : selectedFile;
+                })()}
+              </span>
+              {/* Quale COPPIA sta a schermo. Diceva sempre «Originale (HEAD) |
+                  Modificato (in lavorazione)»: falso su un file aperto dalla
+                  cronologia (è il commit contro suo padre) e falso sotto
+                  «Staged» (è HEAD contro l'INDICE). Ora l'etichetta esce dalle
+                  estremità vere — stessa funzione che le sceglie. */}
+              <div data-testid="diff-header-sides" className="flex items-center gap-2 whitespace-nowrap text-mini text-app-text-muted">
+                {(() => {
+                  if (!diffSource) return null;
+                  const v = gitStatus.files.find(f => f.path === selectedFile);
+                  const { left, right } = diffEndpoints(v ?? { path: selectedFile }, diffSource);
+                  return <span>{endLabel(left)} | {endLabel(right)}</span>;
+                })()}
+              </div>
+            </div>
+  );
+
+  return (
+    <div data-testid="git-changes" className="under-chrome flex min-h-0 flex-1">
+      <PaneCommands tiers={[620, 900]}>
+        {(tier) => tier === 0 ? (
+          <CommandsMenu testId="git-commands">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">{commands}{shownDiff}</div>
+          </CommandsMenu>
+        ) : <>{tier > 1 && shownDiff}{commands}</>}
+      </PaneCommands>
+      {/* Left: status panel */}
+      <div className="w-70 flex-shrink-0 rule-below-bar border-r border-app-border flex flex-col overflow-hidden">
+        {/* Changed files list */}
+        <div className="under-chrome-scroll flex-1 min-h-0 overflow-y-auto">
+          <div className="space-y-1.5 px-3 py-2">
           {gitStatus.lastCommit?.hash && (
             <div className="text-mini text-app-text-muted space-y-0.5">
               <div className="flex items-center gap-1 truncate">
@@ -1389,62 +1427,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
             </div>
           )}
 
-        </div>
-
-        {/* Inline commit area for full mode too */}
-        {gitStatus.files.length > 0 && (
-          <div className="border-b border-app-border px-2 py-2 space-y-1.5">
-            <div className="relative">
-              <textarea
-                ref={commitBoxRef}
-                data-testid="commit-message-input"
-                value={commitMessage}
-                onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
-                rows={2}
-                placeholder="Commit message..."
-                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    handleCommit();
-                  }
-                }}
-              />
-              <button
-                onClick={handleGenerateMessage}
-                disabled={generatingMsg || fullStagedFiles.length === 0}
-                className="absolute top-1 right-1 p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-muted hover:text-primary transition-colors disabled:opacity-40"
-                title={fullStagedFiles.length === 0 ? tr('git.commitMsg.nothingStaged') : tr('git.commitMsg.writeFromStaged')}
-              >
-                {generatingMsg ? (
-                  <Spinner size="sm" />
-                ) : (
-                  <Sparkles size={14} />
-                )}
-              </button>
-            </div>
-            {msgSource === 'rules' && (
-              <div data-testid="commit-message-source" className="text-mini text-app-text-muted">
-                {tr('git.msgFromRules')}
-              </div>
-            )}
-            <button
-              onClick={handleCommit}
-              disabled={committing || !commitMessage.trim() || fullStagedFiles.length === 0}
-              className="w-full flex items-center justify-center gap-1 px-2 py-1 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              {committing ? (
-                <Spinner size="xs" tone="current" />
-              ) : (
-                <GitCommit size={10} />
-              )}
-              Commit <kbd className="kbd !text-white/50">{shortcut('\u21a9')}</kbd>
-            </button>
           </div>
-        )}
-
-        {/* Changed files list */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
           {gitStatus.files.length === 0 ? (
             <div
               data-testid={gitStatus.folderUntracked ? 'git-folder-untracked' : 'git-clean-tree'}
@@ -1540,35 +1523,63 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
             />
           )}
         </div>
+        {/* The commit box, at the foot of the column: the list above it scrolls under the bar */}
+        {gitStatus.files.length > 0 && (
+          <div className="flex-shrink-0 border-t border-app-border px-2 py-2 space-y-1.5">
+            <div className="relative">
+              <textarea
+                ref={commitBoxRef}
+                data-testid="commit-message-input"
+                value={commitMessage}
+                onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
+                rows={2}
+                placeholder="Commit message..."
+                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    handleCommit();
+                  }
+                }}
+              />
+              <button
+                onClick={handleGenerateMessage}
+                disabled={generatingMsg || fullStagedFiles.length === 0}
+                className="absolute top-1 right-1 p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-muted hover:text-primary transition-colors disabled:opacity-40"
+                title={fullStagedFiles.length === 0 ? tr('git.commitMsg.nothingStaged') : tr('git.commitMsg.writeFromStaged')}
+              >
+                {generatingMsg ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <Sparkles size={14} />
+                )}
+              </button>
+            </div>
+            {msgSource === 'rules' && (
+              <div data-testid="commit-message-source" className="text-mini text-app-text-muted">
+                {tr('git.msgFromRules')}
+              </div>
+            )}
+            <button
+              onClick={handleCommit}
+              disabled={committing || !commitMessage.trim() || fullStagedFiles.length === 0}
+              className="w-full flex items-center justify-center gap-1 px-2 py-1 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {committing ? (
+                <Spinner size="xs" tone="current" />
+              ) : (
+                <GitCommit size={10} />
+              )}
+              Commit <kbd className="kbd !text-white/50">{shortcut('\u21a9')}</kbd>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Right: diff viewer */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {selectedFile ? (
           <>
-            <div data-testid="diff-header" className="px-3 py-1.5 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 flex items-center justify-between">
-              {/* Il file, col nome vecchio quando è un rename: senza, un file
-                  rinominato si presenta come comparso dal nulla. */}
-              <span className="text-compact text-app-text-secondary">
-                {(() => {
-                  const v = gitStatus.files.find(f => f.path === selectedFile);
-                  return v?.origPath ? `${v.origPath} → ${selectedFile}` : selectedFile;
-                })()}
-              </span>
-              {/* Quale COPPIA sta a schermo. Diceva sempre «Originale (HEAD) |
-                  Modificato (in lavorazione)»: falso su un file aperto dalla
-                  cronologia (è il commit contro suo padre) e falso sotto
-                  «Staged» (è HEAD contro l'INDICE). Ora l'etichetta esce dalle
-                  estremità vere — stessa funzione che le sceglie. */}
-              <div data-testid="diff-header-sides" className="flex items-center gap-2 text-mini text-app-text-muted">
-                {(() => {
-                  if (!diffSource) return null;
-                  const v = gitStatus.files.find(f => f.path === selectedFile);
-                  const { left, right } = diffEndpoints(v ?? { path: selectedFile }, diffSource);
-                  return <span>{endLabel(left)} | {endLabel(right)}</span>;
-                })()}
-              </div>
-            </div>
             {/* I blocchi, quando il file ne ha più d'uno.
                 Il cancello guarda la PROVENIENZA, non solo se il path è fra i
                 file sporchi: questi bottoni agiscono sull'albero di ADESSO — e
@@ -1576,6 +1587,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 un commit passato non devono esserci. Il commento diceva già che
                 non compaiono per un file di un commit; la condizione non lo
                 controllava. */}
+            <div className="under-chrome-strips flex-shrink-0">
             {(() => {
               if (diffSource?.kind !== 'worktree') return null;
               const voce = gitStatus.files.find(f => f.path === selectedFile);
@@ -1600,6 +1612,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 />
               );
             })()}
+            </div>
             <div className="flex-1 overflow-hidden">
               {loadingDiff ? (
                 <div className="flex items-center justify-center h-full">

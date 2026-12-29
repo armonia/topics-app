@@ -16,19 +16,17 @@ import { useCreatedFlash } from './useCreatedFlash';
 import { useWorktreeStatus } from './useWorktreeStatus';
 import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
-import { FilterReset, InlineFilters } from './InlineFilters';
-import { useTabletBar } from './useTabletBar';
-import { BoardFiltersSheet } from './BoardFiltersSheet';
-import { ProjectFilterPicker } from './ProjectFilterPicker';
+import { BoardCommands } from './BoardCommands';
 import { useLayoutMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
-import { Archive, ChevronRight, Music4, Settings } from 'lucide-react';
+import { Archive, Music4, Settings } from 'lucide-react';
 import type { Topic, WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
 import { BrakeChip } from './BrakeChip';
+import { InlineFilters } from './InlineFilters';
 import { useTaskModelCatalog } from '../../hooks/useTaskModelCatalog';
 import { currentTaskTarget, reflectTaskOpen, reflectTaskClose, reflectTaskFocus, subscribePopstateTask } from '../../lib/openTaskLink';
 import { useTaskDeepLink } from './useTaskDeepLink';
@@ -44,6 +42,7 @@ import {
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
   type BoardTask, type TaskStatus, type BoardSettings, type BoardWorkflowView,
 } from '../../lib/board';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 import { applyPendingWrites, groupByStatus, manualStatusTarget, type OrderScope } from '../../lib/boardOrder';
 import { COLUMN_FLASH_MS, landedInColumn, statusSnapshot } from '../../lib/columnFlash';
 import { useBoardMotion } from './useBoardMotion';
@@ -74,10 +73,10 @@ import { effectiveLevels, firstLevelFor, groupTasks, leavesOf, NO_VALUE, type Gr
 import { effectiveDensity, useBoardViewState } from './useBoardViewState';
 import { draftLaneOf } from './draftPreview';
 import { useCollapsedProjects } from './useCollapsedProjects';
-import { OriginFilterBar } from './OriginFilterBar';
 import { filtersNarrowDone, unloadedInDoneColumn } from './unloadedDone';
 import { WorkflowView } from './WorkflowView';
 import { BoardTable } from './BoardTable';
+import { DRAG_AUTO_SCROLL, useDragEdgeScroll } from './useDragEdgeScroll';
 import { ownerLabel } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useColumnClearance } from './columnClearance';
@@ -86,7 +85,7 @@ import { projectNamesForBoard, useBoardFamilies, useBoardProjectLabels } from '.
 import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
-import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, sheetFilterCount, toolbarGlyphClass, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
+import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, toolbarGlyphClass, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
@@ -295,13 +294,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // hand (see `useRowSnapHold`).
   const columnsSnap = useRowSnapHold(columnsScrollRef, activeId !== null);
   const holdColumnsSnap = columnsSnap.hold;
-  // Touch-only affordance: the toolbar strip below scrolls horizontally with
-  // a hidden scrollbar, so without a visible cue the actions past the right
-  // edge are only discoverable by swiping blind. Tracks live scroll position
-  // to fade out once the strip reaches its end.
-  const toolbarScrollRef = useRef<HTMLDivElement>(null);
-  const sheetBtnRef = useRef<HTMLButtonElement>(null);
-  const [toolbarOverflowRight, setToolbarOverflowRight] = useState(false);
   // Provider model list for the board-default picker (settings panel). Same
   // hook the composer and the task drawer read, so the three cannot disagree.
   // Opening the drawer shrinks the columns viewport (flex sibling): the card
@@ -336,7 +328,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const toggleSettings = useCallback(() => setShowSettings((s) => !s), []);
   /** The ⚙, which the settings dropdown anchors to (KANBAN-75). */
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
-  // The gear is in the sheet on a tablet: opened from a column's menu, the settings hang from the sheet's button.
+  // With no room for it the gear is in the sheet: opened from a column's menu, the settings hang from the sheet's button.
+  const sheetBtnRef = useRef<HTMLButtonElement>(null);
   const [settingsAnchor] = useState(() => ({ get current() { return settingsBtnRef.current ?? sheetBtnRef.current; } }));
   // Per-board dispatch settings, owned HERE (not by the settings panel) so the
   // header can always answer "does moving a task to Todo start an agent?" —
@@ -441,7 +434,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
   useColumnClearance(columnsScrollRef, boardLayout, !loading);
-  const { tablet, viewsFit, projectsFit } = useTabletBar(toolbarScrollRef, !loading);
 
   // LE SCRITTURE ANCORA IN VOLO, sopra qualunque lista atterri.
   //
@@ -847,7 +839,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         };
         // Un filo di margine: appoggiata al bordo la card è tecnicamente in
         // vista e sembra tagliata.
-        const dy = scrollDelta({ start: bodyRect.top, end: usableBottom() }, { start: cardRect.top, end: cardRect.bottom }, 8);
+        const dy = scrollDelta({ start: bodyRect.top + roomUnderBar(body), end: usableBottom() }, { start: cardRect.top, end: cardRect.bottom }, 8);
         if (dy !== 0) body.scrollBy({ top: dy, behavior: 'smooth' });
         // …e poi si RESTA liberi, perché il composer che abbiamo appena misurato
         // non ha ancora l'altezza che avrà. Il gesto che crea la card è un invio
@@ -867,7 +859,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         // scorrimento che intanto ha fatto chi guarda.
         const ro = new ResizeObserver(() => {
           const c = card.getBoundingClientRect();
-          const d = scrollDelta({ start: body.getBoundingClientRect().top, end: usableBottom() }, { start: c.top, end: c.bottom }, 8);
+          const d = scrollDelta({ start: body.getBoundingClientRect().top + roomUnderBar(body), end: usableBottom() }, { start: c.top, end: c.bottom }, 8);
           if (d > 0) body.scrollBy({ top: d, behavior: 'smooth' });
         });
         const composerEl = document.querySelector('[data-testid="board-task-composer"]');
@@ -989,6 +981,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     window.addEventListener('focusout', sync);
     return () => { window.removeEventListener('focusin', sync); window.removeEventListener('focusout', sync); };
   }, []);
+  useDragEdgeScroll(activeId !== null);
   const { sensors, onDragStart, onDragEnd } = useBoardDrag({
     tasks, byStatus, boardColumns, groupLevels, projectParent, orderScope, setActiveId, setDropNotice, setPendingWrites,
     onCardError, patchTask, refetch, beginDrag, endDrag, flushDeferredRead, holdColumnsSnap, skipFlight,
@@ -1264,22 +1257,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return subscribePopstateTask((target) => setSelectedId(target?.taskId ?? null));
   }, [global, setSelectedId]);
 
-  useEffect(() => {
-    const el = toolbarScrollRef.current;
-    if (!el) return;
-    const update = () => {
-      setToolbarOverflowRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
-    };
-    update();
-    el.addEventListener('scroll', update, { passive: true });
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener('scroll', update);
-      ro.disconnect();
-    };
-  }, [tasks, filters, mode, unlandedTasks.length]);
-
   const goalCommands: GoalCommands | undefined = goalsShown ? {
     hasGoals: liveGoals.length > 0, others: goals.filter((g) => !isLive(g)), showProject: mode === 'all',
     gathering, onGathering: setGathering,
@@ -1295,7 +1272,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return <BoardSkeleton layout={boardLayout} />;
   }
 
-  // The bar's controls, drawn in a row on a wide window and in one sheet on a phone (`BoardFiltersSheet`): one list, two places.
+  // The bar's controls, on the title's row where they fit and in one sheet where they do not (`BoardCommands`): one list, two places.
   // `named` spells out the ones the row draws as a bare glyph.
   //
   // Inside a project the two scope buttons are a CHOICE, so they stay. The general board carries no label saying which board
@@ -1322,24 +1299,22 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onGc={runGc}
     />
   </>;
-  const viewControls = (named: boolean, views = true) => <>
-    {/* THE ALTERNATIVE TO THE CLASSIC KANBAN, next to the search: one
-        button that swaps side-by-side columns for stacked sections (see
-        `boardLayout` above and `layout` on `Column`). Same spot, same
-        style as the archive toggle below — not a second menu. */}
-    {views && <ViewSelector value={detail} onChange={setDetail} named={named} />}
-    {detail !== 'workflow' && <>
-      {detail !== 'table' && <DensitySlider value={cardDensity} onChange={setDensity} />}
-      {viewHasColumns(detail) && <ColumnsToggle value={columnsPref} onChange={setColumns} named={named} />}
+  const viewSelector = (named: boolean) => <ViewSelector value={detail} onChange={setDetail} named={named} />;
+  const drawControls = (named: boolean) => detail !== 'workflow' && <>
+    {detail !== 'table' && <DensitySlider value={cardDensity} onChange={setDensity} />}
+    {viewHasColumns(detail) && <ColumnsToggle value={columnsPref} onChange={setColumns} named={named} />}
+  </>;
+  const groupControls = (named: boolean) => <>
+    {detail !== 'workflow' && (
       <GroupSelectors
         view={detail} hasProjects={mode === 'all'}
         groupBy={firstLevelFor(detail, groupByPref)} thenBy={thenByPref} onGroupBy={setGroupBy} onThenBy={setThenBy}
         commands={goalCommands && ((close) => <GoalMenuCommands {...goalCommands} close={close} />)}
       />
-    </>}
+    )}
     <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
   </>;
-  const moreControls = (named: boolean) => <>
+  const moreControls = (named: boolean, worded: boolean) => <>
     {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} named={named} />}
     {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
         controls to the left already says which scope you are in, and the
@@ -1361,6 +1336,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       <button
         type="button"
         data-testid="board-open-orchestrator"
+        data-opens-in-page=""
         aria-pressed={!!orchestratorTopic}
         onClick={() => { if (orchestratorTopic) closeOrchestrator(); else void openOrchestrator(); }}
         disabled={openingOrchestrator}
@@ -1382,7 +1358,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             draw no per-topic glyph for a chat — so the coordinator's own
             identity lives here, not in that field. */}
         <Music4 className="h-3 w-3 shrink-0" />
-        <span className="group-data-[fold=all]/bar:hidden">{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
+        {worded && <span>{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>}
       </button>
     )}
     {/* UN controllo per i due gradini della consegna: «non su main» e «su
@@ -1401,8 +1377,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
       ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
     )}
-    {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
-    {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
+  </>;
+  const gear = (named: boolean) => <>
     {/* On EVERY board, project or not. Without a project there are no
         per-board rows, but the machine-wide cap still applies here — and
         gating this button on `hasProject` is what left the general board
@@ -1425,75 +1401,24 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <MergedBoardsContext.Provider value={mergedChildren}>
     <VersionContext.Provider value={versionOf}>
     <ChainChangedContext.Provider value={refetch}>
-    <div className={`reveal-in ${BOARD_FRAME}`} data-testid="kanban-board">
-      {/* Header: a project/all toggle inside a project, a static label globally.
-          On phone the toolbar is too dense to fit — it becomes a single
-          horizontally-scrollable strip (no wrap, hidden scrollbar) so nothing is
-          clipped; on desktop it sits inline with the trailing actions ml-auto'd.
-          The fade+chevron below is the mobile-only affordance that the strip
-          continues past the right edge — it tracks live scroll position and
-          disappears once fully scrolled. */}
-      {/* Nessun filetto sotto la barra: la board sotto e' gia' un'altra cosa
-          (colonne su fondo diverso), e la riga in piu' disegnava un confine che
-          si vedeva gia' da solo. Le strisce che compaiono sotto (errore,
-          archivio, impostazioni) portano il proprio bordo quando servono. */}
-      {/* `@container`: the view labels follow the PANE's width, not the window's.
-          At 1440px with the sidebar and the file pane open the board is ~950px
-          wide, and `xl:` (a viewport query) kept the labels on and pushed the
-          grouping and the actions past the right edge. */}
-      <div className="relative shrink-0 @container">
-      {/* `overflow-y-hidden`: a bar is fixed chrome and never scrolls vertically
-          (KANBAN-MOBILE-01). `overflow-x: auto` alone turns the other axis into
-          `auto` as well (CSS Overflow 3), so any child reaching past the 36px
-          row - the 44px area `.tap-expand` projected around a 24px glyph under
-          a finger - made the bar scroll up and down by 4px on a phone. */}
-      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="group/bar flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1">
-        {narrow || tablet ? <>
-          {tablet
-            ? <div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly={!projectsFit} tablet /></div>
-            : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
-          {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
-          <BoardFiltersSheet
-            anchorRef={sheetBtnRef}
-            panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
-            // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
-            active={sheetFilterCount(projectsFit ? { ...filters, projectId: [] } : filters) + (tablet && filters.forYou ? 1 : 0)}
-            show={<>
-              {scopeControls}
-              {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} wrap
-                unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
-                proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
-              {!projectsFit && <div className="flex w-full empty:hidden"><ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(ids) => setFilters({ ...filters, projectId: ids })} /></div>}
-              {tablet && <FilterReset filters={filters} onFiltersChange={setFilters} named />}
-            </>}
-            view={viewControls(true, !viewsFit)}
-            more={<>{loadControls}{moreControls(true)}</>}
-          />
-        </> : <>
-        {scopeControls}
-        {loadControls}
-        {/* `grow`: la barra dei filtri è anche il posto in cui vive lo spazio
-            libero della riga. Quando ce n'è, i progetti ci diventano chip; se
-            manca, la striscia resta a zero e restano nel menu — senza che i
-            filtri veri perdano un pixel (vedi la nota dentro `InlineFilters`). */}
-        <div className="ml-2 flex min-w-0 grow items-center">
-          <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} />
-        </div>
-        {viewControls(false)}
-        {goalCommands && <GoalToolbar {...goalCommands} />}
-        <div className="ml-auto flex items-center gap-1">{moreControls(false)}</div>
-        </>}
-      </div>
-      {toolbarOverflowRight && (
-        <div
-          className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-app-bg to-transparent sm:not-pointer-coarse:hidden"
-          data-testid="toolbar-overflow-affordance"
-        >
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-app-text-muted" />
-        </div>
-      )}
-      </div>
-      <div className={`shrink-0 px-2 pb-1.5 empty:hidden ${tablet ? '' : 'sm:hidden'}`}><BrakeChip band /></div>
+    <div className={`reveal-in under-chrome min-h-0 flex-1 ${BOARD_FRAME}`} data-testid="kanban-board">
+      {/* No row of its own under the bar: the commands are ON it, so the cards
+          pass behind it from the top of the pane (CHROME-UNDER-04). */}
+      <BoardCommands
+        filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} personName={personName}
+        doneShown={showDone || showArchived} origins={detail !== 'workflow'}
+        scope={scopeControls} view={viewSelector} draw={drawControls} group={groupControls}
+        sheetButtonRef={sheetBtnRef} panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
+        unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
+        proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined}
+        goals={goalCommands && <GoalToolbar {...goalCommands} />} load={loadControls} more={moreControls} gear={gear}
+      />
+      {/* On a phone the search keeps a row of its own, a finger high and nearly as
+          wide as the screen (KANBAN-MOBILE-02): the title's row has no room for it,
+          and there nothing passes behind the bar. */}
+      {narrow && <div data-testid="board-phone-search" className="flex shrink-0 px-2 py-1.5"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div>}
+      <div className="shrink-0 px-2 pb-1.5 empty:hidden md:hidden"><BrakeChip band /></div>
+      <div className="under-chrome-strips shrink-0">
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta
           il gesto. Un archivio in cui si guarda soltanto è il punto da cui
@@ -1507,6 +1432,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <button onClick={() => setShowArchived(false)} className="ml-auto rounded px-2 py-0.5 text-amber-100 hover:bg-black/5 dark:hover:bg-white/10">{tr('board.archive.hide')}</button>
         </div>
       )}
+      </div>
       {/* THE SETTINGS ARE A DROPDOWN, anchored to the ⚙ (KANBAN-75), not a band
           under the bar. The band pushed every column down when it opened and
           drew the very line under the toolbar that KANBAN-12 removed; as a
@@ -1559,9 +1485,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail !== 'workflow' && !narrow && !tablet && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName}
-            unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
-            proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
@@ -1591,7 +1514,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
               </div>
             </DndContext>
           ) : <>
-          <DndContext sensors={sensors} collisionDetection={boardCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); endDrag(); flushDeferredRead(); setDropNotice(null); }}>
+          <DndContext sensors={sensors} autoScroll={DRAG_AUTO_SCROLL} collisionDetection={boardCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); endDrag(); flushDeferredRead(); setDropNotice(null); }}>
             {/* NO `scroll-smooth` ON A PHONE, and that is the fix for "the
                 columns jump instead of gliding" (card 1e015ad6).
                 `scroll-behavior: smooth` on a scroll-snap container hands the
@@ -1620,12 +1543,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
                 snap-carousel (there's nothing to peek at off to the side).
                 The test id is the row's handle for the e2e: its snap classes
                 come and go with `useRowSnapHold`, so they cannot name it. */}
-            {grouped && goalCards && (
-              <div data-testid="board-goals-strip" className="grid shrink-0 grid-cols-1 gap-2 px-2 py-2 sm:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">{goalCards}</div>
-            )}
             <div ref={setColumnsRow} data-testid="kanban-columns-row" data-keeps-smooth-scroll="" className={boardLayout === 'list' || grouped || single
               ? COLUMNS_ROW_LIST
               : `${COLUMNS_ROW_GRID} ${columnsSnap.held ? '' : 'snap-x snap-mandatory'} sm:scroll-smooth`}>
+              {grouped && goalCards && (
+                <div data-testid="board-goals-strip" className="grid shrink-0 grid-cols-1 gap-2 pb-2 sm:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">{goalCards}</div>
+              )}
               {grouped ? (
                 <GroupedBoard
                   groups={groups} levels={groupLevels} columns={shownColumns} showColumnCounts wide={boardLayout === 'list' || single} framed={single}

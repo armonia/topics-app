@@ -38,8 +38,8 @@ import { type PaneType } from '../state/pane/types';
  *    (see `.chrome-passthrough-y`). Same measurement, opposite expectation:
  *    that is why `scrollsUnderChrome` is the flag the spec asserts on.
  *
- * WHAT THE TABLE SAYS ONCE IT IS FILLED IN, and it was not obvious before the
- * numbers existed. The three excluded families read IDENTICALLY, to two
+ * WHAT THE TABLE SAID WHEN IT WAS FILLED IN (29/08, one family passing under),
+ * and it was not obvious before the numbers existed. The excluded families read IDENTICALLY, to two
  * decimals, in both themes (9.00:1 dark, 15.54:1 light) even though their cells
  * paint three different tiers. That is not a broken measurement: with nothing
  * moving under the glass the label's local ground is its own tab chip in dark
@@ -90,8 +90,8 @@ export interface ChromeBarSurface {
   /**
    * Does this surface's own content rise BEHIND the glass? The cell inset is
    * the same for everybody (`paneCellTopInset`); what differs is whether the
-   * content takes it back with a negative margin, and today only the chat
-   * transcript does (`.chat-under-chrome:first-child`).
+   * content takes it back with a negative margin: the chat transcript
+   * (`.chat-under-chrome:first-child`) and the app's own pages (`.under-chrome`).
    */
   scrollsUnderChrome: boolean;
   /** Why it passes under, or why it is an exception. One sentence, no hedging. */
@@ -100,7 +100,8 @@ export interface ChromeBarSurface {
    * How the e2e sweep opens this surface: a pane-store seed id
    * (`terminal:<id>`, `browser:<id>`, `__dashboard__`, ...) or `runtime` when the
    * spec has to create the pane itself (a chat topic). `null` means the family
-   * is not measurable from the web shell, and then `contrast` has to say so.
+   * is not measurable from the web shell (`unmeasurable` says why), or needs
+   * content of its own to scroll and is measured by the spec in `measuredBy`.
    *
    * A `terminal:` id is the SESSION NAME, not a session that exists: the spec
    * opens a live one under that name and seeds the id the server mints for it.
@@ -140,16 +141,16 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
     id: 'terminal',
     paneTypes: ['terminal'],
     cellBg: '',
-    scrollsUnderChrome: false,
-    why: 'xterm is a grid of rows measured on its container: there is no scrolled content to add a gutter to, so every row that ends under the bar is a row lost, and the first one is the line being typed.',
-    probe: 'terminal:inventory-probe',
+    scrollsUnderChrome: true,
+    why: 'Its grid stays whole below the bar: same rows, cursor and last line on screen, a full-screen program never covered. What goes behind is the history: a strip draws there the rows right above the first one, and is empty in a new shell and under a full-screen program (`terminalHistoryRows.ts`, CHROME-UNDER-05).',
+    probe: null,
     contrast: {
-      dark: 9.0,
-      light: 15.54,
-      spreadDark: 0,
-      spreadLight: 0,
-      measuredOn: '2026-08-29',
-      measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
+      dark: 12.35,
+      light: 15.96,
+      spreadDark: 0.0391,
+      spreadLight: 0.0784,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
     },
   },
   {
@@ -157,14 +158,14 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
     paneTypes: ['browser'],
     cellBg: 'pane-frost',
     scrollsUnderChrome: false,
-    why: 'On the Tauri shell the pane is a native WKWebView painted ABOVE the whole DOM, so "passing under" inverts: it would be the bar disappearing behind the webview. The frosted tier still applies, because the only part of that cell anybody sees is the chrome strip on top.',
+    why: 'A web page. On the Tauri shell it is a native WKWebView painted ABOVE the whole DOM, so "passing under" inverts: it would be the bar disappearing behind the webview. A new tab is one of the app\'s own pages until it goes somewhere, and passes under like them (`.browser-cell`, index.css). The frosted tier still applies, because the only part of that cell anybody sees is the chrome strip on top.',
     probe: 'browser:inventory-probe',
     contrast: {
-      dark: 9.0,
-      light: 15.54,
+      dark: 8.89,
+      light: 11.76,
       spreadDark: 0,
       spreadLight: 0,
-      measuredOn: '2026-08-29',
+      measuredOn: '2026-12-26',
       measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
     },
   },
@@ -172,59 +173,72 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
     id: 'boards',
     paneTypes: ['kanban', 'board'],
     cellBg: 'pane-frost',
-    scrollsUnderChrome: false,
-    why: 'A board scrolls its columns, and each column carries its own sticky header. Two headers overlapping is not an effect, it is a mess.',
+    scrollsUnderChrome: true,
+    why: 'Its commands are on the title bar, or behind one button there. Columns, table and lists by project start at the top of the pane; a head that stays (of a column, of the table) stands below the bar and the cards go behind it and on behind the bar.',
     probe: null,
-    contrast: null,
-    unmeasurable:
-      'A board needs a seeded project and its cards to render a column; the sweep would measure the fixture, not the surface. Left declared and unmeasured on purpose rather than measured on an empty state.',
+    contrast: {
+      dark: 13.45,
+      light: 16.81,
+      spreadDark: 0.0021,
+      spreadLight: 0.0266,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
+    },
   },
   {
     id: 'own-chrome',
     paneTypes: ['project'],
     cellBg: '',
     scrollsUnderChrome: false,
-    why: 'The project pane paints its own chrome and frosts itself, so the cell stays fully transparent and there is no cell backdrop for anything to pass over.',
+    why: 'A project is a frame around panes: each of its tabs follows the row of its own family, and the only bar over them is the one of the window. The frame has no content of its own to scroll.',
     probe: null,
     contrast: null,
     unmeasurable:
       'The pane draws its own bar; the chrome strip measured for the other families is not the surface at risk here.',
   },
   {
-    id: 'dense',
+    id: 'pages',
+    paneTypes: ['dashboard', 'profile', 'processes', 'accounts', 'automations', 'agents', 'system-page', 'features'],
+    cellBg: 'bg-surface',
+    scrollsUnderChrome: true,
+    why: "The app's own pages: one column that scrolls from the top of the pane, so it rises and gives the room back like the chat (`.under-chrome`, `.under-chrome-scroll`). A sticky head stops under the bar, a column of places beside it stays still.",
+    probe: '__dashboard__',
+    contrast: {
+      dark: 8.76,
+      light: 11.74,
+      spreadDark: 0.0037,
+      spreadLight: 0.0042,
+      measuredOn: '2026-12-26',
+      measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
+    },
+  },
+  {
+    id: 'tools',
     paneTypes: [
       'file',
       'files',
       'git',
       'plan',
-      'dashboard',
       'process-log',
       'context',
       'editor',
-      'profile',
       'remote-access',
       'system-status',
-      'processes',
-      'accounts',
-      'automations',
-      'agents',
       'channel',
-      'system-page',
-      'features',
       'home-files',
       'home-file',
     ],
     cellBg: 'bg-surface',
-    scrollsUnderChrome: false,
-    why: 'Dense tables and trees (dashboard, files, session viewers) keep an opaque backdrop so small text stays crisp, and they have sticky headers of their own in the same place the glass would be.',
-    probe: '__dashboard__',
+    scrollsUnderChrome: true,
+    why: 'Path and buttons of a file, the state of a log, the commands of the changes and the search of the files are on the title bar; text and lists start at the top of the pane and give its room back. A notice, the find field and the commit box stand still below the bar.',
+    probe: null,
     contrast: {
-      dark: 9.0,
-      light: 15.54,
-      spreadDark: 0,
-      spreadLight: 0,
-      measuredOn: '2026-08-29',
-      measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
+      dark: 7.83,
+      light: 6.25,
+      spreadDark: 0.0224,
+      spreadLight: 0.0717,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
     },
   },
 ];

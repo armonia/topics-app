@@ -369,6 +369,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
     </button>
   );
+  // A column that scrolls on its own: its cards go behind its head and on behind the bar.
+  const ownScroll = layout !== 'list' && !inLane;
+  const notes = <>
+      {status === 'in_progress' && !archived && <CheckQueueChip />}
+      {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
+      {status === 'todo' && !archived && <BrakeColumnNote todoIds={todoIds} />}
+  </>;
   return (
     <div
       ref={setNodeRef}
@@ -381,9 +388,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
       data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
-      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
+      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${ownScroll ? 'under-chrome-column' : ''} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
-      <div className="flex items-center justify-between px-3 py-2">
+      <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? '' : 'under-chrome-column-head'}` : 'py-2'}`}>
         <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
@@ -398,15 +405,15 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
-      {status === 'in_progress' && !archived && <CheckQueueChip />}
-      {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
-      {status === 'todo' && !archived && <BrakeColumnNote todoIds={todoIds} />}
+      {!ownScroll && notes}
       {/* Bottom clearance lives on the scroll body (not the outer board padding)
           so the column FRAME reaches the bottom of the pane, while a full column's
           last card can still scroll clear of the floating "Descrivi un task" box.
           On a short column it is invisible slack below the already-empty area.
           How much is no longer a constant: see the note on the body below. */}
-      {/* scrollbar-standard keeps the app's standard thin hover scrollbar as the
+      {/* From 768 px the bar starts below the still head, and only the
+          ::-webkit-scrollbar can do that (`.under-chrome-scroll`). On a phone
+          scrollbar-standard keeps the app's standard thin hover scrollbar as the
           single indicator and zeroes the legacy ::-webkit-scrollbar, so the
           native bar no longer renders ON TOP of it (the "double bar" on hover). */}
       {/* `pt-1.5` = i 6px che il LAMPO di una card dipinge fuori dal suo bordo
@@ -428,11 +435,12 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       <div
         ref={virtualized ? onVirtualScroll : undefined}
         data-testid={`kanban-column-body-${colKey}`}
-        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard'}
+        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'under-chrome-scroll flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] max-md:scrollbar-standard'}
       >
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
+        {ownScroll && notes}
         {lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (

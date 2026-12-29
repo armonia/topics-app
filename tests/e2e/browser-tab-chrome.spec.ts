@@ -510,7 +510,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     await namedTab.click();
     await expect(namedTab).toHaveAttribute("data-active", "true", { timeout: 15_000 });
     await expect(namedTab).toContainText(/Rapporto/, { timeout: 30_000 });
-    await expect(namedTab, "the active tab must not be labelled with the host")
+    await expect(namedTab.getByTestId("pane-tab-label"), "the active tab must not be labelled with the host")
       .not.toContainText(new RegExp(host.replace(/\./g, "\\.")));
 
     // The tab that has none falls back to the address.
@@ -575,7 +575,9 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
 
           // 1. THE TAB SAYS WHICH PAGE IT IS, and it is the active one.
           await expect(tab).toContainText(/Rapporto/, { timeout: 60_000 });
-          await expect(tab, "the active tab is not labelled with the host").not.toContainText(hostPattern);
+          await expect(tab.getByTestId("pane-tab-label"), "the active tab is not labelled with the host").not.toContainText(hostPattern);
+          // The address stands beside the name, quieter (BROWSER-TAB-ADDRESS-01).
+          await expect(tab.getByTestId("pane-tab-address")).toContainText(hostPattern);
           await beat(page, 1400);
 
           // 2. THE ADDRESS AT REST: the hover card, which is where it is read

@@ -18,6 +18,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { behindTheBar } from "./helpers/behind-bar";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { expectEvenRhythm, projectStep } from "./helpers/motion-contract";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
@@ -319,4 +320,48 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
   await expect(row(page, "800").getByTestId("row-end")).not.toHaveText("Non collegato", { timeout: 20_000 });
+});
+
+test("CHROME-UNDER-04: a channel has no second row under its tab, and what people wrote passes behind the bar", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  sql(...Array.from({ length: 60 }, (_, i) => received("811", "#canale-02", "Leo", `Riga ${i}`, 30 * MIN - i * 1000, "done", "whatsapp")));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const pane = page.getByTestId("channel-pane");
+  await expect(pane.getByTestId("channel-line").nth(40)).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator(".pane-chrome-bar").getByTestId("channel-place")).toContainText("bosco");
+  const rest = await behindTheBar(page, 0);
+  expect(rest.behind, "nothing hidden at rest").toEqual([]);
+  expect(rest.first, "the first line rests below the bar").toBeGreaterThanOrEqual(-1);
+  expect(rest.first, "and right after it").toBeLessThanOrEqual(64);
+  let passed: string[] = [];
+  for (const by of [60, 90, 120, 160, 220]) if (!passed.length) passed = (await behindTheBar(page, by)).behind;
+  expect(passed, "the conversation passes behind the bar").not.toEqual([]);
+});
+
+for (const width of [834, 390]) test(`CHROME-UNDER-04h: at ${width} the project is still named beside the channel's mark, cut when it is long`, async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await page.setViewportSize({ width, height: 844 });
+  await openColumn(page);
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const place = page.locator(".pane-chrome-bar").getByTestId("channel-place");
+  const name = place.getByText("bosco", { exact: true });
+  await expect(name).toBeVisible({ timeout: 20_000 });
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "a short name is whole").toBe(true);
+  const cut = await name.evaluate((el) => {
+    el.textContent = "un-progetto-con-un-nome-che-non-finisce-piu";
+    const own = el.getBoundingClientRect();
+    return { width: own.width, right: own.right, cut: el.scrollWidth > el.clientWidth };
+  });
+  expect(cut.cut).toBe(true);
+  expect(cut.width, "enough letters to know it").toBeGreaterThan(60);
+  expect(cut.right).toBeLessThanOrEqual(width);
+  if (width === 390) {
+    const title = page.getByTestId("mobile-pane-title-text");
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "the channel keeps its name").toBe(true);
+  }
 });

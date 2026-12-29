@@ -121,11 +121,12 @@ test.describe("at 1440", () => {
     for (const width of [1440, 1200, 1024, 834]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => {
-        // On a tablet's bar with no room for it the project filter is in the sheet (KANBAN-TABLET-BAR-01).
-        if ((await page.getByTestId("filter-project-chip").count()) === 0) return 0;
-        const chip = (await page.getByTestId("filter-project-chip").boundingBox())!;
-        return (await page.getByTestId("board-view-selector").boundingBox())!.x - (chip.x + chip.width);
-      }, { message: `the project filter clears the views at ${width}` }).toBeGreaterThanOrEqual(0);
+        // Every control clears the next one, whichever of them this width keeps on the bar.
+        return page.getByTestId("board-toolbar").evaluate((el) => {
+          const on = Array.from(el.children).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+          return Math.min(innerWidth - on.at(-1)!.right, ...on.slice(1).map((r, i) => r.left - on[i]!.right));
+        });
+      }, { message: `no control over the next one or past the edge at ${width}` }).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -259,10 +260,13 @@ test.describe("at 1440", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the bar is the search and one button; the sheet holds the rest, and more cards fit", async ({ page }) => {
+  test("one button on the bar and the search in its row; the sheet holds the rest, and more cards fit", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "gallery")).toBeVisible();
+    const search = (await page.getByTestId("board-phone-search").getByTestId("filter-token-field").boundingBox())!;
+    expect(search.width, "the search is a row").toBeGreaterThanOrEqual(390 * 0.75);
+    expect(search.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
     expect((await card(page, "gallery").boundingBox())!.y, "the first card starts higher (it was 199)").toBeLessThan(160);
