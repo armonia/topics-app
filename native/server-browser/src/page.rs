@@ -2,7 +2,7 @@
 //! actions. Element work goes through Playwright's own injected script, so
 //! selectors, actionability, fill and the ARIA snapshot behave as under Bun.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,18 @@ pub struct Page {
     pub closed: AtomicBool,
     injected: tokio::sync::Mutex<Option<String>>,
     input: Mutex<Mouse>,
+    /// True while the page is at rest; the lock serializes the two transitions.
+    frozen: tokio::sync::Mutex<bool>,
+    in_flight: AtomicUsize,
+}
+
+/// Counts a command until its future is answered or dropped.
+struct InFlight<'a>(&'a AtomicUsize);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// JS `slice(0, max)` counts UTF-16 units; `(cut, total units)`.
@@ -96,11 +108,44 @@ impl Page {
             closed: AtomicBool::new(false),
             injected: Default::default(),
             input: Default::default(),
+            frozen: Default::default(),
+            in_flight: Default::default(),
         }
     }
 
     pub async fn send(&self, method: &str, params: Value) -> EngineResult<Value> {
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let _busy = InFlight(&self.in_flight);
+        self.wake().await;
         self.conn.call(Some(&self.session), method, params).await
+    }
+
+    /// Stop the page (no timers, no animation frames) until the next command.
+    /// A page with a command waiting on it is left running.
+    pub async fn rest(&self) {
+        let mut frozen = self.frozen.lock().await;
+        if !*frozen && self.in_flight.load(Ordering::SeqCst) == 0 {
+            *frozen = self.lifecycle("frozen").await;
+        }
+    }
+
+    pub async fn wake(&self) {
+        let mut frozen = self.frozen.lock().await;
+        if std::mem::take(&mut *frozen) {
+            self.lifecycle("active").await;
+            // Freezing hides the page: without this it comes back as a background tab.
+            if let Err(e) = self.conn.call(Some(&self.session), "Page.bringToFront", json!({})).await {
+                eprintln!("[browser] could not bring a woken page to the front: {e}");
+            }
+        }
+    }
+
+    async fn lifecycle(&self, state: &str) -> bool {
+        let sent = self.conn.call(Some(&self.session), "Page.setWebLifecycleState", json!({ "state": state })).await;
+        if let Err(e) = &sent {
+            eprintln!("[browser] could not set a page {state}: {e}");
+        }
+        sent.is_ok()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -708,5 +753,41 @@ mod tests {
     fn cuts_on_utf16_units_like_slice() {
         assert_eq!(utf16_cut("abc", 2), ("ab", 3));
         assert_eq!(utf16_cut("a😀b", 2), ("a", 4));
+    }
+
+    /// A browser that answers everything and writes down what it was asked.
+    async fn recording_page() -> (Page, Arc<Mutex<Vec<String>>>) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let asked: Arc<Mutex<Vec<String>>> = Default::default();
+        let log = asked.clone();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let msg: Value = serde_json::from_str(text.as_str()).unwrap();
+                let state = msg["params"]["state"].as_str().map(|s| format!(" {s}")).unwrap_or_default();
+                lock(&log).push(format!("{}{state}", msg["method"].as_str().unwrap()));
+                ws.send(Message::text(json!({ "id": msg["id"], "result": {} }).to_string())).await.unwrap();
+            }
+        });
+        let conn = Connection::websocket(&url).await.unwrap();
+        (Page::new(conn, "s".into(), "t".into(), "f".into()), asked)
+    }
+
+    /// @covers BROWSER-REST-02
+    #[tokio::test]
+    async fn a_resting_page_wakes_before_the_next_command() {
+        let (page, asked) = recording_page().await;
+        page.rest().await;
+        page.rest().await;
+        page.send("Runtime.evaluate", json!({})).await.unwrap();
+        page.send("Runtime.evaluate", json!({})).await.unwrap();
+        assert_eq!(
+            *lock(&asked),
+            ["Page.setWebLifecycleState frozen", "Page.setWebLifecycleState active", "Page.bringToFront", "Runtime.evaluate", "Runtime.evaluate"]
+        );
     }
 }
