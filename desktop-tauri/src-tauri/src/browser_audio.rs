@@ -229,22 +229,25 @@ mod mac {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use crate::browser_win::core;
     use webview2_com::IsDocumentPlayingAudioChangedEventHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
     use windows::core::{Interface, BOOL};
 
-    /// The page mute, all frames and Web Audio included. A runtime without
-    /// `ICoreWebView2_8` leaves the page as it is.
+    /// Absent on a runtime from before the page mute: the page keeps its sound.
+    fn view(platform: &tauri::webview::PlatformWebview) -> Option<ICoreWebView2_8> {
+        unsafe { platform.controller().CoreWebView2() }.ok()?.cast().ok()
+    }
+
+    /// The page mute, all frames and Web Audio included.
     pub(super) fn set_muted(platform: &tauri::webview::PlatformWebview, muted: bool) {
-        if let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) {
+        if let Some(view) = view(platform) {
             let _ = unsafe { view.SetIsMuted(muted) };
         }
     }
 
     /// `IsDocumentPlayingAudio` is true for a muted page that plays, like on macOS.
     pub(super) fn watch(platform: &tauri::webview::PlatformWebview, on_change: impl Fn(bool) + 'static) {
-        let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) else { return };
+        let Some(view) = view(platform) else { return };
         let handler = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
             let mut playing = BOOL(0);
             if let Some(view) = sender.and_then(|s| s.cast::<ICoreWebView2_8>().ok()) {
