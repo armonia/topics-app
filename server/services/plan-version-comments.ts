@@ -3,8 +3,8 @@
  * card. They wake nobody: a comment here is a note people and agents read.
  */
 import type { Database } from "bun:sqlite";
-import { isAbsolute } from "node:path";
 import type { PlanComment } from "../../shared/plan";
+import { allowedMedia } from "../lib/allowed-media";
 import { PlanError, titleKey, versionExists } from "./plan";
 
 const MAX_MEDIA = 8;
@@ -34,12 +34,13 @@ export function listVersionComments(db: Database, projectId: unknown, title: unk
 }
 
 /** `author` is the signer the server read off the request, never a field of the body. */
-export function addVersionComment(db: Database, author: string, input: Record<string, unknown>): { comment: PlanComment; title: string } {
+export function addVersionComment(
+  db: Database, author: string, input: Record<string, unknown>, isPathAllowed?: (path: string) => boolean,
+): { comment: PlanComment; title: string } {
   const v = versionOf(db, input.projectId, input.title);
   const content = typeof input.content === "string" ? input.content.trim() : "";
-  // Absolute paths only (the /api/upload contract), as on a card.
-  const media = (Array.isArray(input.media) ? input.media : [])
-    .filter((p): p is string => typeof p === "string" && isAbsolute(p)).slice(0, MAX_MEDIA);
+  // The filter of a card's attachments: absolute paths in the allowed folders.
+  const media = (allowedMedia(input.media, isPathAllowed) ?? []).slice(0, MAX_MEDIA);
   if (!content && media.length === 0) throw new PlanError("invalid_input", "content is required");
   const id = crypto.randomUUID();
   db.query(`INSERT INTO plan_version_comments (id, project_id, title_key, author, content, media, created_at) VALUES (?,?,?,?,?,?,?)`)

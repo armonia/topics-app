@@ -5,8 +5,8 @@
 import { useRef, useState } from 'react';
 import { uploadAttachment, MAX_ATTACHMENTS, type StagedAttachment } from '../lib/attachments';
 
-export function useStagedAttachments(onFailed: (e: unknown) => void, onUploaded: () => void) {
-  const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
+export function useStagedAttachments(onFailed: (e: unknown) => void, onUploaded: () => void, initial: StagedAttachment[] = []) {
+  const [attachments, setAttachments] = useState<StagedAttachment[]>(initial);
   const [uploading, setUploading] = useState(false);
   const [fileDragOver, setFileDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);

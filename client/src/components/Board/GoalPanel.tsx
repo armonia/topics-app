@@ -20,6 +20,7 @@ import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 import { GoalConversation, type MessageSubscribe } from './GoalConversation';
+import { moveDraft } from './goalDrafts';
 import { cardWaitLine } from '../../lib/card-chain';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
@@ -243,7 +244,11 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
           <div className="min-w-0 flex-1">
             <NameForm
               label={tr('board.goal.name')} initial={goal.title} submit={tr('board.goal.save')} onCancel={() => setNaming(null)}
-              onSubmit={(title) => { setNaming(null); void run(actions.rename(goal, title).then(() => onRenamed(goalKey(goal.projectId, title)))); }}
+              onSubmit={(title) => {
+                setNaming(null);
+                const key = goalKey(goal.projectId, title);
+                void run(actions.rename(goal, title).then(() => { moveDraft(goal.key, key); onRenamed(key); }));
+              }}
             />
           </div>
         ) : <>

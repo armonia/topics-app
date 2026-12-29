@@ -7,7 +7,7 @@ use topics_server_core::rusqlite::{self, params, types::Value as Sql, Connection
 use super::big_cards::{big_cards_route, title_key};
 use super::goals_view::goals_view;
 use super::js;
-use super::plan_comments::{add_version_comment, list_version_comments, settle_version_comments, versions_of};
+use super::plan_comments::{add_version_comment, leaving_loose_versions, list_version_comments, settle_version_comments, versions_of};
 use super::plan::{build_plan, rows, PlanOptions};
 use super::ports::{PlanRules, ProjectIds};
 
@@ -231,19 +231,23 @@ pub fn link_task(db: &Connection, task_id: &str, milestone_id: Option<&Value>) -
         return invalid("milestone belongs to another project");
     }
     // A moved card takes the new time too: the forecast sees the move by it.
-    db.execute(
-        "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at",
-        params![task_id, milestone, now()],
-    )?;
-    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
-    Ok(())
+    leaving_loose_versions(db, task_id, || {
+        db.execute(
+            "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
+                ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at",
+            params![task_id, milestone, now()],
+        )?;
+        db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
+        Ok(())
+    })
 }
 
 pub fn unlink_task(db: &Connection, task_id: &str) -> Result<(), PlanError> {
-    db.execute("DELETE FROM plan_task_links WHERE task_id = ?", [task_id])?;
-    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
-    Ok(())
+    leaving_loose_versions(db, task_id, || {
+        db.execute("DELETE FROM plan_task_links WHERE task_id = ?", [task_id])?;
+        db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
+        Ok(())
+    })
 }
 
 pub fn add_source(db: &Connection, input: &Value, rules: &dyn PlanRules) -> Result<Value, PlanError> {

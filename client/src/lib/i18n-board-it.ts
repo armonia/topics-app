@@ -410,6 +410,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.goal.hours': '{hours} h',
   'board.goal.dissolve': 'Elimina versione',
   'board.goal.dissolveBody': '«{name}» viene eliminata, con i suoi commenti. Le card restano sulla board.',
+  'board.goal.commentsUnread': 'Non riesco a leggere i commenti: {reason}',
   'board.goal.conversation': 'Conversazione',
   'board.goal.conversationEmpty': 'Nessun commento. Quello che scrivi resta su questa versione.',
   'board.goal.commentPlaceholder': 'Scrivi un commento',

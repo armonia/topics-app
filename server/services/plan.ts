@@ -388,11 +388,23 @@ export function versionExists(db: Database, projectId: string, title: string): b
  * The comments follow their version once nothing holds its old title: to the new
  * title of a rename, or away with a deleted version.
  */
-function settleVersionComments(db: Database, projectId: string, title: string, newTitle?: string): void {
+export function settleVersionComments(db: Database, projectId: string, title: string, newTitle?: string): void {
   if (versionExists(db, projectId, title)) return;
   const of = [projectId, titleKey(title)] as const;
   if (newTitle === undefined) db.query(`DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?`).run(...of);
   else db.query(`UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(titleKey(newTitle), ...of);
+}
+
+/**
+ * Runs a write that may take these cards out of a version with no area, then
+ * settles the comments of the versions nothing holds any more.
+ */
+export function leavingLooseVersions(db: Database, taskIds: readonly string[], write: () => void): void {
+  const left = db.query(
+    `SELECT DISTINCT project_id AS projectId, title FROM plan_loose_cards WHERE task_id IN (SELECT value FROM json_each(?))`,
+  ).all(JSON.stringify(taskIds)) as { projectId: string; title: string }[];
+  write();
+  for (const v of left) settleVersionComments(db, v.projectId, v.title);
 }
 
 /** The milestones of an area, or one of them, with the project they belong to. */
@@ -497,14 +509,18 @@ export function linkTask(db: Database, taskId: string, milestoneId: unknown): vo
   if (!m) throw new PlanError("not_found", "milestone not found");
   if (m.project_id !== task.project_id) throw new PlanError("invalid_input", "milestone belongs to another project");
   // A moved card takes the new time too: the forecast sees the move by it.
-  db.query(`INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at`).run(taskId, milestoneId, now());
-  db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
+  leavingLooseVersions(db, [taskId], () => {
+    db.query(`INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
+              ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at`).run(taskId, milestoneId, now());
+    db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
+  });
 }
 
 export function unlinkTask(db: Database, taskId: string): void {
-  db.query(`DELETE FROM plan_task_links WHERE task_id = ?`).run(taskId);
-  db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
+  leavingLooseVersions(db, [taskId], () => {
+    db.query(`DELETE FROM plan_task_links WHERE task_id = ?`).run(taskId);
+    db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
+  });
 }
 
 export function addSource(db: Database, input: Record<string, unknown>) {

@@ -9,9 +9,7 @@ use crate::service::deps;
 
 /// Two milestones are the same version when their titles read the same
 /// (`titleKey` of `plan-big-card.ts`).
-pub(super) fn title_key(title: &str) -> String {
-    title.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
-}
+pub(super) use crate::service::version_comments::title_key;
 
 #[derive(Debug, Clone)]
 pub(super) struct Milestone {
