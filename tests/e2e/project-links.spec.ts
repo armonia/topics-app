@@ -19,7 +19,7 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
-import { openAutomations } from "./helpers/agents-door";
+import { openAutomations, groupBy } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -49,6 +49,7 @@ async function cleanJobs(page: Page) {
 async function openPanel(page: Page) {
   await goToApp(page);
   await openAutomations(page);
+  await groupBy(page, "Per progetto");
   const panel = page.getByTestId("automations-pane").getByTestId("project-links");
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
@@ -124,6 +125,12 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   });
   expect(violations).toEqual([]);
 
+  // The view mounted again at the phone widths, so the list is by state again.
+  await groupBy(page, "Per progetto");
+  await expect(async () => {
+    if ((await panel.getByTestId("pl-open").getAttribute("aria-expanded")) === "false") await panel.getByTestId("pl-open").click();
+    await expect(proposed).toHaveCount(3, { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
   await proposed.filter({ hasText: "Report di Bussola" }).getByTestId("pl-tick").locator("label").click();
   await expect(panel.getByTestId("pl-confirm")).toHaveText("Metti 2 nei progetti");
   await panel.getByTestId("pl-confirm").click();

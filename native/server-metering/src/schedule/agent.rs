@@ -18,6 +18,7 @@ use crate::schedule::engine::{close_if_open, Closing, Executor, StartResult};
 use crate::schedule::ports::TurnStream;
 use crate::schedule::store::{self, all, one, Fail, Job, RunRow};
 use crate::schedule::time::{js_len, js_tail, js_trim, parse_date};
+use crate::schedule::workflow::{state_of, step_key};
 
 const DRAIN_POLL_MS: u64 = 500;
 const DRAIN_GRACE_MS: i64 = 20_000;
@@ -315,7 +316,11 @@ impl AgentAction {
         if state.retry_at > now {
             return Ok(());
         }
-        let key = attempt_key(&client_message_id(&job.id, &run.occurrence_key), state.attempt);
+        let occurrence = match state_of(run.workflow_json.as_deref()) {
+            Some(flow) => step_key(&run.occurrence_key, flow["at"].as_u64().unwrap_or(0) as usize),
+            None => run.occurrence_key.clone(),
+        };
+        let key = attempt_key(&client_message_id(&job.id, &occurrence), state.attempt);
         let limit = limit_of(&job);
         let started = run.started_at.as_deref().and_then(|s| parse_date(s, "UTC"));
         let started_at = *state.turn_started_at.get_or_insert(started.unwrap_or(now));
@@ -396,7 +401,7 @@ impl Executor for AgentAction {
     }
 
     fn sweep(&self, db: &Connection, _now: i64) -> Result<(), Fail> {
-        let open = all(db, "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending', 'starting', 'running') AND json_extract(j.action_json, '$.kind') = 'agent'", [], RunRow::read)?;
+        let open = all(db, "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending', 'starting', 'running') AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'agent'", [], RunRow::read)?;
         let mut queue = lock(&self.queue);
         for run in open {
             if let Some(session) = run.process_ref.filter(|s| !s.is_empty()) {

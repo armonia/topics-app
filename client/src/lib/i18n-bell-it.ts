@@ -5,6 +5,7 @@ const BELL_IT: Record<string, string> = {
   'bell.other': 'Altro',
   'bell.group.account': 'Accessi scaduti',
   'bell.group.blocked': 'Turni fermi',
+  'bell.group.failed': 'Giri falliti',
   'bell.group.ask': 'Soldi, persone, pubblico',
   'bell.group.irreversible': 'Passi che non si annullano',
   'bell.group.chat': 'Domande nelle chat',
