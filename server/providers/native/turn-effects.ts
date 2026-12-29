@@ -37,7 +37,7 @@ export type HostControl =
   | { t: "freeze"; pid: number }
   | { t: "thaw"; pid: number; frozenMs: number }
   /** A message the person wrote meanwhile, for the next round (`lib/turn-steer.ts`). */
-  | { t: "steer"; item: SteerItem };
+  | { t: "steer"; item: SteerItem & { prompt?: string } };
 
 /**
  * Server side: applies a turn's journaled effects. `control` reaches the host

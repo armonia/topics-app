@@ -257,3 +257,12 @@ export function extraProxyRows(now: number): unknown[] {
     row(now - 5 * HOUR, "/w/acme-web", "main", "vecchio@example.com", 300_000),
   ];
 }
+
+/** A quota reset spent: one less on that account in the `overview` a spec put in `answersOverride`. */
+export function applyResetUse(overview: unknown, body: Record<string, unknown>): { status: number; body: unknown } {
+  const read = overview as { providers?: Array<{ id: string; accounts: Array<{ label: string; resetCredits: { available: number } | null }> }> } | undefined;
+  const credits = read?.providers?.find((p) => p.id === body.provider)?.accounts.find((a) => a.label === body.account)?.resetCredits;
+  if (!credits?.available) return { status: 409, body: { ok: false, error: "no reset left" } };
+  credits.available -= 1;
+  return { status: 200, body: { ok: true } };
+}

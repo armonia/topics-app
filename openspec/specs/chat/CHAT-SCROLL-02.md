@@ -16,12 +16,16 @@ riporta giù. In dettaglio:
   dopo, se la colonna cambia larghezza o quando la persona clicca dentro la bolla;
 - ciò che si accorcia sotto l'ultima riga diventa spazio sotto di essa
   (`useSteadyTail`, lo stesso `--chat-anchor-slack` di CHAT-FOLD-01), che il
-  contenuto nuovo riempie prima di muovere la vista;
+  contenuto nuovo riempie prima di muovere la vista; se quello spazio porterebbe
+  l'ultima riga nella metà alta della vista non si tiene, e il fondo scende;
 - il corpo di un comando aperto da solo (CHAT-TOOL-03) tiene le ultime righe che
   mostrava mentre girava: non passa all'uscita intera per il secondo e mezzo che
   precede la chiusura.
 
-Con chi ha scorso in su la vista NON SHALL muoversi di un punto.
+Con chi ha scorso in su la vista NON SHALL muoversi di un punto. Chi parte dal
+fondo SHALL potersene andare anche a passi di un punto o due, come un trackpad:
+stare vicino al fondo non è esserci tornato (`arrivesAtBottom`), ci si torna
+solo scendendo o quando la lista si accorcia fino a chi legge.
 
 MISURA: `npx playwright test tests/e2e/chat-scroll-steady.spec.ts` verde su
 Chromium e WebKit: trenta comandi veri (muti, che stampano, che falliscono), ogni
@@ -38,6 +42,16 @@ fotogramma dipinto letto. Prima della cura, su Chromium: 244 passi indietro per
 - **GIVEN** la stessa chat, con chi legge che ha scorso in su
 - **WHEN** i trenta comandi girano
 - **THEN** la riga che sta leggendo resta ferma in ogni fotogramma
+
+#### Scenario: chi legge risale piano mentre si scrive
+- **GIVEN** una risposta che si sta scrivendo e chi legge in fondo
+- **WHEN** risale a passi di due punti
+- **THEN** la vista non viene riportata giù e si allontana dal fondo
+
+#### Scenario: si risponde a una domanda dopo trenta comandi visti girare
+- **GIVEN** un turno finito, seguito dal vivo, e una domanda aperta sotto
+- **WHEN** la persona risponde
+- **THEN** l'ultima riga resta nella metà bassa della vista in ogni fotogramma
 
 #### Scenario: una risposta corta dopo dei comandi
 - **GIVEN** un turno finito con una riga di testo dopo tre comandi, e la vista in fondo

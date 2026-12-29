@@ -28,7 +28,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
-import { STOP, serverStreaming, watchStop, expectStopGoesAndStays, openChat, cutFirstReply, holdNextHistory, recordStreamEnds, recordFrames, removeSilentToolCli } from "./helpers/silent-tool-live";
+import { STOP, serverStreaming, watchStop, expectStopGoesAndStays, openChat, cutFirstReply, holdNextHistory, recordStreamEnds, recordFrames, turnRelease, removeSilentToolCli } from "./helpers/silent-tool-live";
 
 hermetic(test);
 
@@ -51,7 +51,8 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       const history = await holdNextHistory(page, sessionKey);
       await cutFirstReply(page, request, sessionKey, history.arm);
       // Two seconds before the first line: the held read has none of it.
-      await chatPage.sendMessage("silent 25 after 2");
+      const release = turnRelease();
+      await chatPage.sendMessage(`silent 25 after 2 ${release.until}`);
       await history.held;
       await expect.poll(() => said.size > 0, { timeout: 15_000, message: "the line reaches the page's socket" }).toBe(true);
       history.release();
@@ -59,6 +60,7 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       await expect(page.getByText("Starting a silent tool.").first()).toBeVisible({ timeout: 5_000 });
       expect(await serverStreaming(request, sessionKey), "the line showed while the turn runs").toBe(true);
       await expect(page.locator(STOP).first()).toBeVisible();
+      release.now();
       await expect(page.getByText("SILENT-TOOL-DONE").first()).toBeVisible({ timeout: 40_000 });
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
@@ -79,7 +81,11 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       await expect.poll(() => ended.has(sessionKey), { timeout: 30_000, intervals: [200] }).toBe(true);
       history.release();
 
-      expectStopGoesAndStays(await watchStop(page, 15_000), 3, "a Stop on a finished turn");
+      // Watched as it goes, then run past the next registry poll on the page's clock.
+      const trace = watchStop(page, 18_000);
+      await expect(page.locator(STOP)).toHaveCount(0, { timeout: 5_000 });
+      await page.clock.runFor(18_000);
+      expectStopGoesAndStays(await trace, 3, "a Stop on a finished turn");
       await expect(page.getByText("SILENT-TOOL-DONE").first()).toBeVisible({ timeout: 10_000 });
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
@@ -102,7 +108,8 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       await expect.poll(() => ended.has(sessionKey), { timeout: 30_000, intervals: [200] }).toBe(true);
       // The next turn starts elsewhere; its stream:start reaches this page while
       // the page's own SSE still holds the session, so only a fresh read shows it.
-      const next = request.post(`${E2E_BASE}/api/chat`, { data: { sessionKey, messages: [{ role: "user", content: "silent 25" }] }, timeout: 150_000 });
+      const release = turnRelease();
+      const next = request.post(`${E2E_BASE}/api/chat`, { data: { sessionKey, messages: [{ role: "user", content: `silent 25 ${release.until}` }] }, timeout: 150_000 });
       await expect.poll(() => serverStreaming(request, sessionKey), { timeout: 20_000, intervals: [200] }).toBe(true);
       history.release();
 
@@ -111,6 +118,7 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       expect(trace.at(-1)?.on, `a live turn without its Stop: ${JSON.stringify(trace)}`).toBe(true);
       const lastOff = [...trace].reverse().find((x) => !x.on)?.t ?? 0;
       expect(lastOff, `a live turn dark too long: ${JSON.stringify(trace)}`).toBeLessThan(4);
+      release.now();
       expect((await next).ok()).toBe(true);
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
@@ -131,7 +139,10 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       await expect.poll(() => serverStreaming(request, sessionKey), { timeout: 15_000, intervals: [200] }).toBe(false);
       history.release();
 
-      expectStopGoesAndStays(await watchStop(page, 15_000), 3, "the stopped turn lit again");
+      const trace = watchStop(page, 18_000);
+      await expect(page.locator(STOP)).toHaveCount(0, { timeout: 5_000 });
+      await page.clock.runFor(18_000);
+      expectStopGoesAndStays(await trace, 3, "the stopped turn lit again");
       expect(chat.posts.filter((c) => c.includes("QUEUED-AFTER-STOP")), "a stopped turn's queue fired").toEqual([]);
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});

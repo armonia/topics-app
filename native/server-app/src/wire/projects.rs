@@ -63,12 +63,16 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let answer_with = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
         answer(other.clone(), env.clone(), ctx, method, uri, headers, body)
     };
+    // The folders' GET goes through the writing door too: it writes nothing.
+    let folders = any(answer_with.clone());
     let reads_and_writes = any(project_answer);
     // Only these methods here: the others of `/api/worktrees` belong to `worktrees.rs`.
     let worktree_reads = get(answer_with.clone());
     // Every method: the refusal of the global coordinator covers the whole namespace.
     let checkpoints = any(answer_with);
     Router::new()
+        .route("/api/sidebar-folders", folders.clone())
+        .route("/api/sidebar-folders/{id}", folders)
         .route("/api/projects", reads_and_writes.clone())
         .route("/api/projects/{id}", reads_and_writes.clone())
         .route("/api/projects/{id}/{action}", reads_and_writes.clone())
@@ -315,7 +319,8 @@ async fn send(app: &Arc<App>, ctx: &Ctx, method: &Method, uri: &Uri, outcome: Re
             let watch = app.services.find::<IconWatch>();
             let changed: Vec<IconChange> = outcome.icons.drain(..).filter_map(|seen| watch.as_ref().map(|w| w.observe(seen))).flatten().collect();
             if let (Some(folder), Some(watchers)) = (outcome.unwatch.take(), app.services.find::<Watchers>()) {
-                watchers.unwatch(Path::new(&folder));
+                // Closing a watcher waits for macOS to let it go.
+                topics_server_core::off_the_loop(|| watchers.unwatch(Path::new(&folder)));
             }
             publish(app, ctx, outcome.frames, outcome.project).await;
             push_icons(app, changed).await;

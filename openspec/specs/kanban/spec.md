@@ -4430,9 +4430,11 @@ della macchina e la memoria libera grezza non ci sono: descrivevano le app di ch
 sta al computer e non decidevano niente.
 
 MISURA: `client/src/components/Board/dispatchLoad.test.ts` per la lettura pura
-(sotto, al, oltre il tetto; sonda muta; tetto spento; numero fisso) ed e2e
-`tests/e2e/board-dispatch-load-gauge.spec.ts` per i tre stati a schermo, il
-popover e la stessa lettura nel pannello.
+(sotto, al, oltre il tetto; sonda muta; tetto spento; numero fisso);
+`client/src/components/Board/DispatchLoadGauge.test.tsx` per i tre stati
+disegnati e il pannello senza secondo indicatore; ed e2e
+`tests/e2e/board-dispatch-load-gauge.spec.ts` per il popover, i due freni, il
+tetto di spesa, la geometria e la larghezza del telefono.
 
 #### Scenario: sotto il tetto l'anello è parziale e la parola è neutra
 - **GIVEN** la sonda risponde 2 agenti in volo su un tetto di 4
