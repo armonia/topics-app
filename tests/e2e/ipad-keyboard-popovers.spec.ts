@@ -112,15 +112,15 @@ async function realKeyboardDown(page: Page): Promise<void> {
 
 /**
  * A panel over ten frames in a row, read inside the page: from here two reads
- * can skip a frame and miss a height that comes and goes. `redrawn` counts the
+ * can skip a frame and miss a height that comes and goes. `styleWrites` counts the
  * times its place or its ceiling was written, also twice within one frame.
  */
-async function tenFrames(panel: Locator): Promise<{ heights: number[]; ceilings: string[]; redrawn: number }> {
+async function tenFrames(panel: Locator): Promise<{ heights: number[]; ceilings: string[]; styleWrites: number }> {
   return panel.evaluate(async (el: HTMLElement) => {
     const heights: number[] = [];
     const ceilings: string[] = [];
-    let redrawn = 0;
-    const observer = new MutationObserver((records) => { redrawn += records.length; });
+    let styleWrites = 0;
+    const observer = new MutationObserver((records) => { styleWrites += records.length; });
     observer.observe(el, { attributes: true, attributeFilter: ["style"] });
     for (let i = 0; i < 10; i++) {
       await new Promise((next) => requestAnimationFrame(next));
@@ -128,7 +128,7 @@ async function tenFrames(panel: Locator): Promise<{ heights: number[]; ceilings:
       ceilings.push(el.style.maxHeight || "none");
     }
     observer.disconnect();
-    return { heights, ceilings, redrawn };
+    return { heights, ceilings, styleWrites };
   });
 }
 
@@ -230,7 +230,7 @@ test("on an iPad with the keyboard up, the bell's panel is cut once and stays st
     const said = JSON.stringify(cut);
     expect.soft(cut.ceilings[0], `the keyboard cuts it, ${said}`).not.toBe("none");
     expect.soft(cut.heights, `the same height for ten frames, ${said}`).toEqual(Array(10).fill(cut.heights[0]));
-    expect.soft(cut.redrawn, `its ceiling never comes and goes, ${said}`).toBe(0);
+    expect.soft(cut.styleWrites, `its ceiling never comes and goes, ${said}`).toBe(0);
     expect.soft(box.y, "its top is in view").toBeGreaterThanOrEqual(0);
     expect.soft(box.y + box.height, "its bottom is above the keyboard").toBeLessThanOrEqual(seen);
 
