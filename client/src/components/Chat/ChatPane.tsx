@@ -58,8 +58,8 @@ import { RowSendContext } from './rowSendContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
-import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
-import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
+import { parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
+import { answerDeckQuestion } from './answerDeckQuestion';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitStrip } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
@@ -1138,15 +1138,7 @@ function ChatPaneComponent({
     <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
       questions={openQuestions}
       blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
-      onAnswer={async (q, answer) => {
-        // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
-        traceViewAfterAnswer(topic.id, () => paneRootRef.current);
-        const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
-        if (!sent) {
-          toast.error(tr('openQuestion.failed'));
-          throw new Error('not sent');
-        }
-      }}
+      onAnswer={(question, answer) => answerDeckQuestion({ question, answer, topic, pane: () => paneRootRef.current, send: sendMessage, onFailed: () => toast.error(tr('openQuestion.failed')) })}
     /></div>
   );
   const work = useChatWork(topic, paneRootRef, browserInset, !isGlobalOrchestrator);
