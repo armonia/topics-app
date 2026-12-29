@@ -11,6 +11,7 @@ import { useT } from '../../hooks/useT';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
 import { forcesChecksGate } from './taskActionWords';
 import { STAGE_CI } from '../../../../shared/workflow';
+import '../../lib/i18n-card-words';
 
 interface RunnerOpts {
   exclude?: TaskChoiceId[];

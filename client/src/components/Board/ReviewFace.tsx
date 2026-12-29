@@ -16,6 +16,7 @@ import { AgentNow } from './AgentNow';
 import { AnswerViewer, type AnswerSlide } from './AnswerViewer';
 import { useCardDecision } from './useCardDecision';
 import { fmtWaited } from './format';
+import '../../lib/i18n-card-words';
 
 /** How long it has waited: «11 h», moving with the minute. */
 function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {

@@ -10,6 +10,7 @@ import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { UnifiedDiff } from './UnifiedDiff';
 import { formatReviewNotes } from './reviewNotes';
 import { attemptStat } from './format';
+import '../../lib/i18n-card-words';
 
 /**
  * The drawer's changes panel: what THIS card changed.

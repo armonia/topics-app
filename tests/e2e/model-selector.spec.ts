@@ -211,12 +211,22 @@ test.describe("desktop, 1280 × 900", () => {
     const field = page.locator('[role="main"] textarea').first();
     await field.click();
     await field.fill("/model op");
-    const menu = page.locator('[role="main"] [role="listbox"]').filter({ hasText: "/model claude-opus-5-5" });
+    // The list is drawn outside the pane (MENU-04): it is found from the field, as a screen reader finds it.
+    await expect(field).toHaveAttribute("aria-controls", /.+/);
+    const menu = page.locator(`[role="listbox"][id="${await field.getAttribute("aria-controls")}"]`);
+    await expect(menu).toContainText("/model claude-opus-5-5");
     await expect(menu).toBeVisible();
+    const active = page.locator(`[role="option"][id="${await field.getAttribute("aria-activedescendant")}"]`);
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    const first = await active.textContent();
+    await field.press("ArrowDown");
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await expect(active).not.toHaveText(first ?? "");
     await expect(menu).toContainText("Opus 5.5");
     await expect(menu).toContainText("Opus 4.8");
     await expect(menu).not.toContainText("gpt-");
     await field.fill("");
+    await expect(field).not.toHaveAttribute("aria-controls", /.+/);
   });
 
   test("the chat settings choose provider and model with the full variant", async ({ page, request }) => {

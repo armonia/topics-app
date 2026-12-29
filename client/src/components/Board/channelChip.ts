@@ -1,5 +1,6 @@
 import type { ChannelKind } from '../../../../shared/channel-origin';
 import type { BoardTask } from '../../lib/board';
+import '../../lib/i18n-card-words';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 

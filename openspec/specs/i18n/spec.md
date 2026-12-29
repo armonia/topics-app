@@ -56,7 +56,7 @@ ha prodotto una scheda con le due lingue mescolate in produzione.
 - **THEN** SHALL essere caricata una volta sola
 
 #### Scenario: le parole che servono solo a una pagina a richiesta
-- **GIVEN** le parole di Impostazioni, Git, primo avvio e strumenti della board, che l'avvio non dice
+- **GIVEN** le parole di Impostazioni, Git, primo avvio, strumenti e card della board, che l'avvio non dice
 - **WHEN** una di quelle pagine si apre per la prima volta
 - **THEN** le sue parole SHALL arrivare insieme al suo codice, prima del primo disegno
 - **AND** ogni modulo che ne dice una SHALL portarsele dietro, e nessuna SHALL stare anche nel pacchetto iniziale

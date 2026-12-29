@@ -19,6 +19,7 @@ import { CommentBubble } from './TaskComments';
 import { goalDrafts } from './goalDrafts';
 import { TaskComposer } from './TaskThread';
 import type { Goal } from './goals';
+import '../../lib/i18n-card-words';
 
 export type MessageSubscribe = (handler: (msg: unknown) => void) => (() => void) | void;
 

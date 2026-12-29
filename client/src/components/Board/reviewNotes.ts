@@ -20,6 +20,7 @@ export type { DiffNote };
  * `taskActionError` already takes them.
  */
 import type { Translate } from '../../../../shared/queue-reason-text';
+import '../../lib/i18n-card-words';
 
 export type DiffRowKind = 'hunk' | 'add' | 'del' | 'ctx' | 'meta' | 'nonewline'; // allow-italian: 'del' is a patch row kind, not a word a reader sees
 

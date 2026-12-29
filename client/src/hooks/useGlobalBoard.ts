@@ -214,6 +214,9 @@ export function useGlobalBoard(
       // The frame is the change: it is written in, and only what it cannot say
       // is read (FEEDCOST-07).
       const effect = applyBoardFrame(frame);
+      // The boot's second read may still be waiting in the coalescer: served from
+      // the shared window it would write the board of before this frame over it.
+      if (effect !== 'none') changeNoticed.current = true;
       // A read already on the wire may answer with what was true before this
       // frame and write over it: the one after it has the last word.
       owed.note(reading.current > 0 && effect !== 'none' ? 'read' : effect);

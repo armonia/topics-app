@@ -11,6 +11,7 @@ import { ChecksSection } from './TaskChecks';
 import { BarLine } from './TaskMandate';
 import { forcesChecksGate } from './taskActionWords';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 

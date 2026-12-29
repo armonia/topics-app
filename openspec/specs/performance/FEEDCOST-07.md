@@ -9,7 +9,8 @@ is read. A frame that cannot answer SHALL cause a read at once, and so SHALL a f
 that changes a link between cards: the count and the chain of the card at the
 other end are in no frame. The steps of a card are such a link: a step that is
 born, closes, reopens or is deleted SHALL cause a read at once when the counts
-of its parent on the board do not say it.
+of its parent on the board do not say it. A read that leaves after a frame SHALL
+reach the server: an answer from before the frame SHALL NOT be written over it.
 
 #### Scenario: a card changes column
 - **GIVEN** a board on screen
@@ -30,3 +31,8 @@ of its parent on the board do not say it.
 - **GIVEN** a board holding a card
 - **WHEN** a frame says a step of that card was created
 - **THEN** the board SHALL be read at once, and the card SHALL list the new step
+
+#### Scenario: a card is born while the page opens
+- **GIVEN** a page that read the board and still owes the read of the socket's first open
+- **WHEN** a frame says a card was created before that read leaves
+- **THEN** the read SHALL ask the server again, and the card SHALL stay on the board

@@ -26,6 +26,7 @@ import { choiceOfOption, reviewDecisions, type TaskChoice } from './taskChoices'
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
 import { useTaskChoiceRunner } from './useTaskChoiceRunner';
+import '../../lib/i18n-card-words';
 
 interface Around {
   asked: string;

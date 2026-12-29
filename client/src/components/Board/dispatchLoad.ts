@@ -23,6 +23,7 @@ import type { DispatchAdmission, DispatchCapacity } from '../../lib/board';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
 import { machineBusyPct, pctPlaceholders } from '../../lib/machineBusy';
 import { currentCapLimit } from '../../state/globalDispatchCap';
+import '../../lib/i18n-card-words';
 
 /** Which brake is holding new agents right now, as the gate said it. */
 export type HeldBy = NonNullable<DispatchAdmission['blockedBy']>;
