@@ -69,6 +69,16 @@ impl Lane for Held {
 }
 
 impl Host {
+    /// `attachCardEvidence`, over once it returns: for who must not go on before the pictures
+    /// are on the card.
+    pub(super) fn attach_card_evidence_now(&self, task_id: &str, sha: &str, cwd: &str) {
+        let Some(review) = self.words() else { return };
+        let pictures = card_pictures(&review);
+        if let Err(error) = self.wait(async move { pictures.attach(task_id, Some((sha, cwd)), None).await }) {
+            eprintln!("[ci-card-evidence] {error}");
+        }
+    }
+
     fn gate(&self) -> Option<Arc<ChecksGate>> {
         self.find::<ChecksGate>()
     }

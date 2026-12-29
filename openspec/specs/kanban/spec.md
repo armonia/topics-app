@@ -877,6 +877,18 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** un lookup incompleto o il superamento del limite non produce un falso
   rilievo
 
+#### Scenario: la cartella della card non è un repo git
+
+- **GIVEN** una card la cui cartella git dice con certezza non essere un
+  repository, e senza alcun `.git` sopra di sé
+- **AND** un rapporto che cita un commit presente in un altro repo, e file dentro
+  la cartella della card
+- **WHEN** il rapporto viene verificato
+- **THEN** non viene prodotto nessun rilievo sullo sha
+- **AND** uno SHA inventato resta segnalato: come inesistente se gli altri repo
+  cercati hanno tutti risposto di no, come non verificabile se non ce n'era
+  nessuno o se git non ha risposto
+
 #### Scenario: un commit unito in squash non è «fuori da main»
 
 - **GIVEN** un rapporto che cita un commit di un altro repo, unito in squash,

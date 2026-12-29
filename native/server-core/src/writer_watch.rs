@@ -1,6 +1,7 @@
 //! There is one writer, so a write that never ends stops all the others, and from
 //! outside they all look alike: waiting. This names the one that holds it.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::panic::Location;
 use std::sync::{Mutex, MutexGuard, Once};
@@ -23,11 +24,27 @@ fn holds() -> MutexGuard<'static, (u64, BTreeMap<u64, Hold>)> {
     HOLDS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+thread_local! {
+    /// The writes this thread is inside, each with its [`Db`](crate::Db): two databases
+    /// can be written one in the other.
+    static HERE: RefCell<Vec<(usize, &'static Location<'static>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Is this thread inside a write: every other write waits for it, so it must wait for nobody.
+pub fn inside_a_write() -> bool {
+    HERE.with_borrow(|here| !here.is_empty())
+}
+
+/// The write of `db` this thread is inside.
+pub(crate) fn held_here(db: usize) -> Option<&'static Location<'static>> {
+    HERE.with_borrow(|here| here.iter().find(|held| held.0 == db).map(|held| held.1))
+}
+
 /// The writer is held, from here until this is dropped, by the write asked for at `at`.
 pub(crate) struct WriterHold(u64);
 
 impl WriterHold {
-    pub(crate) fn note(at: &'static Location<'static>) -> Self {
+    pub(crate) fn note(db: usize, at: &'static Location<'static>) -> Self {
         static WATCH: Once = Once::new();
         WATCH.call_once(|| {
             // Not a task: a write that never ends can stop the whole runtime.
@@ -43,12 +60,14 @@ impl WriterHold {
         let id = holds.0;
         holds.0 += 1;
         holds.1.insert(id, Hold { at, since: Instant::now(), told: false });
+        HERE.with_borrow_mut(|here| here.push((db, at)));
         Self(id)
     }
 }
 
 impl Drop for WriterHold {
     fn drop(&mut self) {
+        HERE.with_borrow_mut(Vec::pop);
         let ended = holds().1.remove(&self.0);
         if let Some(hold) = ended.filter(|hold| hold.told) {
             eprintln!("[db] the write of {}:{} let the writer go after {} ms", hold.at.file(), hold.at.line(), hold.since.elapsed().as_millis());
