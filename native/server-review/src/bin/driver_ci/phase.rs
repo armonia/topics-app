@@ -21,7 +21,7 @@ use topics_server_core::Db;
 use topics_server_review::api::ci::*;
 use topics_server_review::ports::ci::{
     Board, BoardSettings, BounceVerdict, Card, Chats, CheckRun, Claims, Culprits, Git, GitOutput, Got, Integration, IntegrationQueue, LandOptions, LandStatus, LandingPath, Lands, Measure, Models,
-    NewComment, NewTask, Offers, Pictures, QueueHooks, ReviewCheck, Rounds, SpecPick, StalledCard, Task, TaskUpdate, Wake, WorkflowRules,
+    NewComment, NewTask, Offers, Pictures, QueueHooks, ReviewCheck, Rounds, SpecPick, StallAsk, StalledCard, Task, TaskUpdate, Wake, WorkflowRules,
 };
 
 use super::{got, int, parsed, s, strings, to, Board as BoardContract, Host, Identity};
@@ -194,6 +194,12 @@ impl LandingPath for Remote {
     }
     async fn stalled(&self, now_ms: i64, queued: &[(String, String)]) -> Got<Vec<StalledCard>> {
         self.host.typed("stalled", json!([now_ms, queued])).await
+    }
+    async fn queued_stall_asks(&self) -> Got<Vec<StallAsk>> {
+        self.host.typed("queuedStallAsks", json!([])).await
+    }
+    async fn swap_ask(&self, project_id: &str, task_id: &str, from: Option<&str>, to: &str) -> Got<Option<Task>> {
+        self.host.typed("swapAsk", json!([project_id, task_id, from, to])).await
     }
 }
 
