@@ -275,3 +275,26 @@ fn a_discarded_attempt_stops_what_its_chat_left_running() {
     reap_attempt_workspace(&Forward { call, db: Db::new(None, []) }, &json!({ "topicId": "t1" }));
     assert_eq!(*stopped.lock().unwrap(), ["topic:t1"]);
 }
+
+/// `doneLimit=0` on a board with only closed cards: no page carries one (FEEDCOST-06).
+#[test]
+fn a_page_of_the_open_cards_alone_never_carries_a_closed_one() {
+    let call = |name: &str, args: Vec<Value>| -> Answer {
+        Ok(match name {
+            "constants" => json!({ "TASK_STATUSES": ["backlog", "todo"], "AUTO_PROJECT_ID": "_auto", "UNASSIGNED_PROJECT_ID": "_none", "STOP_CAUSE_HEADER": "x-stop" }),
+            "host_has" => json!(true),
+            "resolve_board_path" => args[0].clone(),
+            "svc_count_done" => json!(1),
+            "svc_project_list_json" if args[0]["doneLimit"] == 0 => json!("[]"),
+            "svc_project_list_json" => json!(r#"[{"id":"closed","status":"done","updatedAt":"2026-01-01"}]"#),
+            _ => Value::Null,
+        })
+    };
+    let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+    for from in ["0", "7"] {
+        let query = vec![("doneLimit".to_string(), "0".to_string()), ("from".to_string(), from.to_string())];
+        let answer = api.handle(&Request { method: "GET".into(), path: "/api/boards/x/tasks".into(), query, ..Request::default() }).unwrap();
+        let body: Value = serde_json::from_slice(&answer.reply.body).unwrap();
+        assert_eq!(body, json!({ "tasks": [], "doneTotal": 1, "next": null, "headEnd": 0 }), "from={from}");
+    }
+}

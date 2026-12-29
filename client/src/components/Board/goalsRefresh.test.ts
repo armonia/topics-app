@@ -49,3 +49,11 @@ describe('a frame the tree can be written from', () => {
     expect(await run(60_000, [card], false)).toBe(1);
   });
 });
+
+test('a reconnection reads the tree without waiting for a card to move', () => {
+  let reloads = 0;
+  const refresh = createGoalsRefresh({ projectId: 'p', reload: () => { reloads++; }, reforecast: () => {} });
+  refresh.reconnected();
+  refresh.dispose();
+  expect(reloads).toBe(1);
+});

@@ -169,6 +169,8 @@ const steps: Step[] = [
   { name: "create on auto names a project", method: "POST", path: "/api/boards/_auto/tasks", body: { text: "Fix alpha-project header" }, headers: interfaceMark },
   { name: "board list", method: "GET", path: b("/tasks") },
   { name: "board list capped", method: "GET", path: b("/tasks?doneLimit=0&status=todo") },
+  { name: "board page of the open cards alone", method: "GET", path: b("/tasks?doneLimit=0&from=0") },
+  { name: "board page past the open cards", method: "GET", path: b("/tasks?doneLimit=0&from=500") },
   { name: "board list with a broken cap", method: "GET", path: b("/tasks?doneLimit=abc&labels=nope,bugfix&archived=1") },
   { name: "board list of a status that does not exist", method: "GET", path: b("/tasks?status=nowhere") },
   { name: "card", method: "GET", path: b("/tasks/{main}") },
