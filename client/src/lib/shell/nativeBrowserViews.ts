@@ -64,6 +64,24 @@ export const NATIVE_VIEW_WINDOW_MOVE_TIMEOUT_MS = 45_000;
 
 const openedViews = new Set<string>();
 
+/** Where each view was last asked to be, and whether shown: the asks are the only thing the page knows of a layer painted above it. */
+const askedViews = new Map<string, { rect?: number[]; visible: boolean }>();
+/** A parked view keeps its size, far to the left of any screen. */
+const PARKED_LEFT_OF = -50_000;
+
+/** Every native command of a pane passes here on its way to the shell; only the ones about place and visibility count. */
+export function noteNativeViewAsk(cmd: string, args: Record<string, unknown>): void {
+  const id = String(args.id);
+  const last = askedViews.get(id) ?? { visible: true };
+  if (cmd === 'browser_set_visible') askedViews.set(id, { ...last, visible: args.visible === true });
+  if (cmd === 'browser_set_bounds' || cmd === 'browser_animate_bounds') askedViews.set(id, { ...last, rect: [args.x, args.y, args.width, args.height].map(Number) });
+}
+
+/** The rectangles (left, top, width, height) of the views last asked to be shown on screen. */
+export function nativeViewsAskedOnScreen(): number[][] {
+  return [...askedViews.values()].flatMap((v) => (v.visible && v.rect && v.rect[0]! > PARKED_LEFT_OF ? [v.rect] : []));
+}
+
 /** Views that came here from a window that closed, not mounted yet: their tab
  *  may stay in the background for hours, and the page must be there when it is
  *  opened (WINDOW-06). */
@@ -141,6 +159,7 @@ export function isNativeViewOpened(id: string): boolean {
 /** The view is gone (or about to be): forget it, any move it was in, and any
  *  open still in flight for it, which has lost to this close. */
 export function forgetNativeView(id: string): void {
+  askedViews.delete(id);
   carriedViews.delete(id);
   openedViews.delete(id);
   opensInFlight.delete(id);

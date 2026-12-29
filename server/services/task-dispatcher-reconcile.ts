@@ -213,7 +213,12 @@ export function createReconcile(ctx: DispatcherCtx) {
       // treat it like the queue, with a deferral that puts it back where the timer finds it.
       if (t.dispatchState === "waiting") {
         try {
-          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine");
+          const keepBranch = await deps.svc.branchToKeep?.(t.id);
+          // Git awaited: a person's comment may have started the turn, or the card moved. It is no longer the one judged above.
+          const fresh = deps.svc.get(t.id)?.task;
+          if (inFlight.has(t.id) || slotWaits.has(t.id) || fresh?.status !== t.status || fresh.dispatchState !== t.dispatchState
+            || (fresh.assignedTopicId ?? null) !== (t.assignedTopicId ?? null) || fresh.archived || deps.svc.agentBarred(t.id)) continue;
+          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine", undefined, undefined, keepBranch);
           inCoda++;
         } catch (err) { log(`reconcile: attesa di ${t.id} non rinviata`, err); }
         continue;

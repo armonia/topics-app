@@ -35,7 +35,7 @@ import { waitNote, waitedOutNote } from "../../../shared/person-copy";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "branchToKeep" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -1273,7 +1273,16 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId }): Task {
+async branchToKeep(taskId): Promise<string | null> {
+      const row = getTaskRow(taskId);
+      if (!row?.assigned_topic_id || row.status === "done") return null;
+      try {
+        const root = _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string });
+        return root ? (await _opts.branchAheadOf?.(root)) ?? null : null;
+      } catch { return null; /* best-effort: the wait itself must not fail */ }
+    },
+
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId, keepBranch }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
@@ -1286,19 +1295,12 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
         const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
         try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
-        let branchKept: string | null = null;
-        try {
-          const root = row.assigned_topic_id
-            ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
-            : null;
-          branchKept = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
-        } catch { /* best-effort: the wait itself must not fail */ }
         db.prepare(
           `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0),
               status = 'todo', dispatch_state = 'waiting', dispatch_error = ?, dispatch_deferred_until = ?,
               prior_branch = COALESCE(?, prior_branch), wait_streak = 0, wait_reason = ?, wait_since = NULL, wait_source = 'agent', updated_at = ?
             WHERE id = ?`,
-        ).run(note, new Date(untilMs).toISOString(), branchKept, `mail-wait:${mailWaitId}`, ts, taskId);
+        ).run(note, new Date(untilMs).toISOString(), keepBranch ?? null, `mail-wait:${mailWaitId}`, ts, taskId);
         if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
         markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
         return rowToTask(getTaskRow(taskId));
@@ -1354,20 +1356,13 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       // it carries commits, is the only thread back to that work (a rerun
       // otherwise starts from main without it, card f3c5a186). A card that
       // never had a worktree keeps whatever `prior_branch` it had.
-      let ownBranch: string | null = null;
-      try {
-        const root = row.assigned_topic_id
-          ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
-          : null;
-        ownBranch = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
-      } catch { /* best-effort: the wait itself must not fail */ }
       db.prepare(
         `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, ${rimborso}
             status = 'todo', dispatch_state = 'waiting', dispatch_error = ?,
             dispatch_deferred_until = ?, prior_branch = COALESCE(?, prior_branch),
             wait_streak = ?, wait_reason = ?, wait_since = ?, updated_at = ?
           WHERE id = ?`,
-      ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), ownBranch, streak, chiave || null, since, ts, taskId);
+      ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), keepBranch ?? null, streak, chiave || null, since, ts, taskId);
       if (untilCard) applyUntilCardBlocker(db, taskId, untilCard);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");

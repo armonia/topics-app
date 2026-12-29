@@ -217,6 +217,13 @@ export const RESUME_SLOT_RETRY_MS = 5_000;
 export const HELD_RESUME_REFRESH_MS = 60_000;
 
 /**
+ * How long the reading of a held resume's worktree is good for. The resume retries every few
+ * seconds and each reading is four git processes: with 29 held cards that was some twenty a
+ * second, for hours. A card never leaves on an old reading: it is taken again when a seat is found.
+ */
+export const HELD_WORKTREE_REREAD_MS = 60_000;
+
+/**
  * Which WAIT a held resume's sentence describes: two sentences with the same key
  * are the same wait, and the second one is only a refresh.
  *
