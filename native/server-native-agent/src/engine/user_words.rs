@@ -11,6 +11,10 @@ use topics_server_shared::shared::prompt_number::{is_person_prompt, MACHINE_TEXT
 use super::text::{head_units, len16, trim};
 use crate::api::{AgentMessage, ChatRole, Content};
 
+#[path = "../../../turn-host/src/channel_words.rs"]
+mod channel_words;
+use channel_words::{channel_message, said_in};
+
 /// Something the person wrote in this chat, with when. Who wrote a row is
 /// recorded on the row (`person_words_of_rows`): the history sent to the model
 /// carries only role and text, where a sub-agent's report and the person's
@@ -52,14 +56,21 @@ fn notice_in(text: &str) -> Option<(usize, usize)> {
     Some((found.get(0)?.start(), found[1].parse().ok()?))
 }
 
+/// The words as they are quoted. Quoting them again changes nothing: a caller
+/// that weighs many cuts does this once.
+pub fn said_words(words: &[PersonWord]) -> Vec<PersonWord> {
+    words.iter().map(|w| PersonWord { text: said_in(&w.text), ..w.clone() }).collect()
+}
+
 /// `2026-12-25T18:03:09.000Z` -> `2026-12-25 18:03`.
 fn stamp(at: &str) -> String {
     head_units(at, 16).replacen('T', " ", 1)
 }
 
-/// Every word, shortened as needed to fit the budget: oldest first, none dropped.
+/// What was said in every word (`said_in`), shortened as needed to fit the budget: oldest first, none dropped.
 fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
-    let mut sizes: Vec<usize> = words.iter().map(|w| len16(&w.text).min(PERSON_WORD_MAX)).collect();
+    let said: Vec<String> = words.iter().map(|w| said_in(&w.text)).collect();
+    let mut sizes: Vec<usize> = said.iter().map(|t| len16(t).min(PERSON_WORD_MAX)).collect();
     let mut total: usize = sizes.iter().sum();
     for size in sizes.iter_mut() {
         if total <= budget {
@@ -69,10 +80,9 @@ fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
         total -= *size - next;
         *size = next;
     }
-    words
-        .iter()
+    said.into_iter()
         .zip(sizes)
-        .map(|(w, size)| if len16(&w.text) > size { format!("{}...", head_units(&w.text, size)) } else { w.text.clone() })
+        .map(|(text, size)| if len16(&text) > size { format!("{}...", head_units(&text, size)) } else { text })
         .collect()
 }
 
@@ -217,7 +227,9 @@ pub fn person_words_of_rows<'a>(rows: impl IntoIterator<Item = (&'a str, &'a str
         let marked = |test: &dyn Fn(&Value) -> bool| blocks.and_then(Value::as_array).is_some_and(|all| all.iter().any(test));
         // A channel relays a person's message as a dispatch, and a guest's steered one
         // carries its route: `byPerson` on the envelope says somebody typed it.
-        let relayed = role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && b["byPerson"] == true);
+        // A row from before that mark is told by the channel's own envelope.
+        let relayed =
+            role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && (b["byPerson"] == true || channel_message(text).is_some()));
         let row = json!({ "role": role, "content": text, "blocks": blocks });
         if text.is_empty() || (!relayed && !is_person_prompt(&row, None).unwrap_or(false)) {
             continue;

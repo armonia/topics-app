@@ -7,11 +7,9 @@
 import type { useT } from '../../hooks/useT';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { tokenParts } from '../../lib/hubUsage';
+import { weeksOf } from '../../lib/quotaUse';
 
 export type Tr = ReturnType<typeof useT>;
-
-/** A quota from here up is drawn amber, as everywhere else in Topics. */
-export const HOT_AT = 80;
 
 /** The five model tones of the mockup, light and dark, for the chart, the legend and the bars. */
 export const TONES = [
@@ -36,6 +34,31 @@ export function tokensShort(n: number, locale: string): string {
 /** A percent in the locale's way, one decimal at most. */
 export function pctText(v: number, locale: string): string {
   return `${v.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US', { maximumFractionDigits: 1 })}%`;
+}
+
+/** «sab 26, 09:00»: a renewal, always with its day. */
+export function dayClock(ms: number, locale: string): string {
+  const d = new Date(ms);
+  const l = locale === 'it' ? 'it-IT' : 'en-US';
+  return `${d.toLocaleDateString(l, { weekday: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** «oggi verso le 19»: a forecast, to the hour, because it is not finer than that. */
+export function soonText(ms: number, now: number, locale: string, tr: Tr): string {
+  const at = new Date(Math.round(ms / 3_600_000) * 3_600_000);
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+  const h = at.getHours();
+  const hour = tr(`quotaUse.hour.${h > 1 ? 'other' : h}`, { h, clock: at.toLocaleTimeString('en-US', { hour: 'numeric' }) });
+  const day = days <= 0 ? tr('quotaUse.today') : days === 1 ? tr('quotaUse.tomorrow') : at.toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-US', { weekday: 'long' });
+  return tr('quotaUse.around', { day, hour });
+}
+
+/** The total in words, «about a week and a half of one account». */
+export function weeksText(total: number, tr: Tr): string {
+  const { whole, half } = weeksOf(total);
+  if (whole === 0) return tr(half ? 'quotaUse.weeks.half' : 'quotaUse.weeks.less');
+  const n = whole <= 10 ? tr(`quotaUse.number.${whole}`) : String(whole);
+  return tr(`quotaUse.weeks.${whole === 1 ? 'one' : 'many'}${half ? 'Half' : ''}`, { n });
 }
 
 /** «gio 12:40»: when something last happened, short. */

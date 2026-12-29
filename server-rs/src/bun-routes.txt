@@ -39,7 +39,6 @@ ANY pattern /api/sessions/:sessionKey/tasks/:taskId
 ANY pattern /api/terminal/sessions/:id/send
 ANY pattern /api/topics/:id/link/:targetId
 ANY pattern /api/topics/:id/side-question
-ANY prefix /api/history/
 ANY prefix /api/home-files/
 ANY prefix /api/hub/
 ANY prefix /api/switchboard/
@@ -111,7 +110,6 @@ GET exact /api/agent-channels/messages
 GET exact /api/agent-channels/places
 GET exact /api/agent-channels/stale-threads
 GET exact /api/agent-config
-GET exact /api/agent-config/persona
 GET exact /api/agent-permissions
 GET exact /api/agent-permissions/stopped
 GET exact /api/agent-tools
@@ -163,6 +161,7 @@ GET exact /api/git/commit-files
 GET exact /api/git/diff
 GET exact /api/git/diff-summary
 GET exact /api/git/hunks
+GET exact /api/git/known
 GET exact /api/git/line-changes
 GET exact /api/git/log
 GET exact /api/git/remotes
@@ -281,6 +280,7 @@ GET pattern /api/terminal/sessions/:id/screen
 GET pattern /api/topics/:id/changes
 GET pattern /api/topics/:id/changes/diff
 GET pattern /api/topics/:id/context-preview
+GET pattern /api/topics/:id/deletion/files
 GET pattern /api/topics/:id/environment
 GET pattern /api/topics/:id/messages
 GET pattern /api/topics/:id/messages/:messageId
@@ -303,6 +303,7 @@ GET|PATCH exact /api/all-boards/settings
 GET|PATCH pattern /api/boards/:projectId/settings
 GET|PATCH pattern /api/people/:id/privacy
 GET|PATCH pattern /api/tasks/:part
+GET|POST exact /api/agent-config/persona
 GET|POST exact /api/agents
 GET|POST exact /api/all-boards/projects
 GET|POST exact /api/auth/orgs
@@ -316,6 +317,7 @@ GET|POST exact /api/nodes/delegated-requests
 GET|POST exact /api/notifications
 GET|POST exact /api/person-key
 GET|POST exact /api/person-passkey
+GET|POST exact /api/plan/comments
 GET|POST exact /api/project-links
 GET|POST exact /api/projects
 GET|POST exact /api/projects/quota-limit
@@ -332,7 +334,8 @@ GET|POST pattern /api/boards/:projectId/scheduled-cards
 GET|POST pattern /api/boards/:projectId/tasks
 GET|POST pattern /api/boards/:projectId/tasks/:taskId/land
 GET|POST pattern /api/topics/:id/checkpoints
-GET|POST prefix /api/agent-config
+GET|POST pattern /api/topics/:id/deletion
+GET|POST prefix /api/history/
 GET|POST prefix /api/providers/endpoints/free-router/v1/
 GET|POST regex ^/api/live-terminals/([^/]+)/(screen|send)$
 GET|POST regex ^/api/memory-stores/([^/]+)/cards/([^/]+)(/archive)?$
@@ -355,6 +358,9 @@ GET|PUT pattern /api/projects/:id/session-defaults
 GET|PUT pattern /api/sessions/:sessionKey/move-grant
 PATCH regex ^/api/auth/(people|orgs)/[^/]+$
 POST exact /api/account-resets/use
+POST exact /api/agent-config/chat
+POST exact /api/agent-config/job
+POST exact /api/agent-config/route
 POST exact /api/agent-tools/agent-filter
 POST exact /api/agent-tools/settings
 POST exact /api/attention/seen

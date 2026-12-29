@@ -135,12 +135,12 @@ esegui() {
 # I cancelli statici, in ordine di costo crescente. `check:deadcode-blindspots`
 # non e' qui: scrive nei sorgenti e gira da solo, sotto.
 STATICI=(check:any check:any-budget check:ref-callbacks check:nul check:eol check:eslint-disable
-         check:test-skips check:emdash check:backup-residue check:bloat check:route-shadowing check:typography check:ui-language check:text-drafts check:ui-fixtures check:ui-isolation check:comment-language
+         check:test-skips check:emdash check:backup-residue check:bloat check:route-shadowing check:typography check:ui-language check:words check:text-drafts check:ui-fixtures check:ui-isolation check:comment-language
          check:identifier-language check:names check:sleeps check:tmp-canonical
          check:api-door check:conflict-markers
          check:untraced-tests check:module-mock-restore check:gates-orfani check:spec-coverage
          check:migrations check:security check:deadcode check:deadcode-prod
-         check:dup check:safe-area-source check:primary-role check:e2e-quarantine)
+         check:dup check:safe-area-source check:primary-role check:e2e-quarantine check:animation-paint)
 
 # Before the lanes start: the list is exactly what the gates are about to miss.
 misura untracked-files ./scripts/untracked-files.sh
@@ -164,7 +164,7 @@ done
 # it lives outside the static lanes (network, and it runs a test).
 if [ "$VELOCE" = "0" ]; then
   echo "== quality bar =="
-  esegui check:quality-bar bun run check:quality-bar
+  esegui check:quality-bar bun run check quality-bar
 fi
 
 if [ "$VELOCE" = "0" ]; then

@@ -230,7 +230,7 @@ pub async fn scenario(input: &Value) -> Result<Value, String> {
     let db = Db::new(Some(path.clone()), OWNED.map(str::to_string));
     let second = Connection::open(&path).map_err(|e| e.to_string())?;
     second.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let waits = MailWaits { db: Arc::new(Mutex::new(second)), ports: Arc::new(World(script.clone())) };
+    let waits = MailWaits { db: Arc::new(Mutex::new(second)), ports: Arc::new(World(script.clone())), delivering: Default::default() };
     *lock(&script.hooks) = Some(Arc::new(RoundHooks { waits: waits.clone() }));
     let inbox = Inbox::new(db.clone(), Arc::new(World(script.clone())), Some("me".into()));
     let engine = MailRules::new(

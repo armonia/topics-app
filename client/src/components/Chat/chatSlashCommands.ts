@@ -17,6 +17,7 @@ import { cliRefusedCommand, isClearCommand, topicsHomeCommand } from './cliRefus
 import type { ComposerControls } from './ChatInput';
 import type { useConfirm } from '../../hooks/useConfirm';
 import type { useGoal } from '@/hooks/useGoal';
+import '../../lib/i18n-surface-words';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -255,7 +256,7 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
     // `/new` and `/reset` are `/clear` on every engine with a session
     // (CMDUI-06): on Claude Code forwarded, the live process forgot while the
     // screen kept the history; elsewhere they were prose to the model (`isClearCommand`).
-    if (isClearCommand(cmd, declared)) { if (!await confirm({ title: tr('chat.clear.title'), body: tr('chat.clear.body'), confirmLabel: tr('chat.clear.confirm') })) return true; setCommandLoading(true); try { await commandApi.clear(topic.sessionKey); loadHistory(topic.sessionKey); setCommandResult({ type: 'success', message: tr('chat.clear.done') }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
+    if (isClearCommand(cmd, declared)) { if (!await confirm({ title: tr('chat.clear.title'), body: tr('chat.clear.body'), confirmLabel: tr('chat.clear.confirm'), irreversible: true })) return true; setCommandLoading(true); try { await commandApi.clear(topic.sessionKey); loadHistory(topic.sessionKey); setCommandResult({ type: 'success', message: tr('chat.clear.done') }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
     // `/reasoning` has no switch on any provider: the server answers with the declared provider and points at `/effort`.
     if (cmd === '/reasoning' || cmd.startsWith('/reasoning ')) { setCommandLoading(true); try { const r = await commandApi.toggleReasoning(topic.sessionKey); setCommandResult({ type: 'success', message: r.message || '' }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
     if (cmd === '/fork' || cmd.startsWith('/fork ')) { await forkHere(text.trim().slice('/fork'.length)); return true; }
@@ -406,7 +407,7 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
     // one row below the field. Forwarded, `/model` printed the CLI's English
     // usage with its own aliases, and `/effort` a red «Uso: /effort <…>».
     if (cmd === '/model') { setCommandResult(null); composerControlsRef.current?.openModel(); return true; }
-    if (cmd.startsWith('/model ')) { const m = text.slice(7).trim(); if (!m) return false; setCommandLoading(true); try { const r = await commandApi.setModel(topic.sessionKey, m); setCommandResult({ type: 'success', message: r.pending ? tr('chat.command.modelSet', { model: m }) : r.message || `Model set to: ${m}` }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
+    if (cmd.startsWith('/model ')) { const m = text.slice(7).trim(); if (!m) return false; setCommandLoading(true); try { const r = await commandApi.setModel(topic.sessionKey, m); setCommandResult({ type: 'success', message: r.pending ? tr('chat.command.modelSet', { model: m }) : r.message || tr('chat.command.modelSetNow', { model: m }) }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
     if (cmd === '/effort') { setCommandResult(null); composerControlsRef.current?.openEffort(); return true; }
     // Bare `/mcp`, `/config` (with its alias `/settings`) and `/usage` (with
     // `/cost` and `/stats`) open where Topics keeps those things now
@@ -417,7 +418,7 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
     if (home === 'tools') { setCommandResult(null); composerControlsRef.current?.openTools(); return true; }
     if (home === 'providers') { setCommandResult(null); composerControlsRef.current?.openProviders(); return true; }
     if (home === 'userMenu') { setCommandResult(null); openUserMenu(); return true; }
-    if (cmd.startsWith('/effort ')) { const tier = text.slice(8).trim().toLowerCase(); if (!tier) return false; setCommandLoading(true); try { const r = await commandApi.setEffort(topic.sessionKey, tier); setCommandResult({ type: 'success', message: r.pending ? tr('chat.command.effortSet', { level: tier }) : r.message || `Effort set to: ${tier}` }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
+    if (cmd.startsWith('/effort ')) { const tier = text.slice(8).trim().toLowerCase(); if (!tier) return false; setCommandLoading(true); try { const r = await commandApi.setEffort(topic.sessionKey, tier); setCommandResult({ type: 'success', message: r.pending ? tr('chat.command.effortSet', { level: tier }) : r.message || tr('chat.command.effortSetNow', { level: tier }) }); } catch (e) { setCommandResult({ type: 'error', message: errMessage(e) }); } finally { setCommandLoading(false); } return true; }
 
     // /project, info / create <name> / open <path-or-name>. The route answers
     // with a code and data, the sentence is written here in the reader's

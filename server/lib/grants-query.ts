@@ -621,6 +621,11 @@ export function dropGrant(
   ).run(subject.kind, subject.id, resourceType, resourceId);
 }
 
+/** A resource deleted for good takes every concession on it, whoever it was given to. */
+export function dropResourceGrants(db: Db, resourceType: ResourceType, resourceId: string): void {
+  db.query("DELETE FROM grants WHERE resource_type = ? AND resource_id = ?").run(resourceType, resourceId);
+}
+
 /**
  * Il SOLO principale-ferro di un dispositivo — scorciatoia per non scrivere
  * `{kind:'device', id}` a mano.

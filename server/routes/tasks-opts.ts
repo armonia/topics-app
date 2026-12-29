@@ -57,6 +57,8 @@ export interface TasksRouterOpts {
   stopSessionProcesses?: (sessionKey: string) => void | Promise<void>;
   /** End the turn parked on a question in a losing attempt's chat (`lib/close-asked-turn.ts`, ASK-15). */
   closeAskedTurn?: (sessionKey: string, reason: string) => void;
+  /** Closes the headless page of a browser window that dies with its chat. */
+  destroyBrowserContext?: (contextId: string) => Promise<void> | void;
   /** Is this session's turn running right now (open stream)? Absent means unknown, hence no. */
   hasLiveTurn?: (sessionKey: string) => boolean;
   /**

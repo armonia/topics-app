@@ -767,7 +767,7 @@ test.describe("Project Tabs", () => {
     // il selettore per attributo di drag non ne trova nessuna — misurato.
     // The chat added here, not the first tab of the strip: an earlier test of the
     // file leaves a Git tab in front of it, and a utility pane has no «pin this tab».
-    const tab = tabBar.locator('[data-testid^="pane-tab-"]').filter({ hasText: "New Chat" }).first();
+    const tab = tabBar.locator('[data-testid^="pane-tab-"]').filter({ hasText: "Nuova chat" }).first();
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
     // The pins live in the Tab level of the sheet (TABSHEET-03).

@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { automationHead, openAgentPage, openAgentsPlace, openAutomations } from "./helpers/agents-door";
+import { automationHead, openAgentPage, openAgentsPlace, openAutomations, groupBy } from "./helpers/agents-door";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
@@ -155,10 +155,11 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   await expect(list.getByTestId("automations-hub-state")).toHaveCount(0);
   await expect(list.getByTestId("automations-hub-down")).toHaveCount(0);
   const group = (id: string) => list.locator(`[data-testid="automations-group"][data-group="${id}"]`);
+  await groupBy(page, "Per progetto");
   await expect(group("name:Sito Orchidea").getByTestId("automation-row")).toHaveCount(2);
   await expect(group("once")).toContainText("Rinnovo del dominio");
   const docs = list.getByTestId("automation-row").filter({ hasText: "Indice dei documenti" });
-  await expect(docs.getByTestId("automation-when")).toHaveText("ogni giorno alle 9 · Comando");
+  await expect(docs.getByTestId("automation-when")).toHaveText("ogni giorno alle 9 · Script");
   const unfold = async () => { if ((await docs.getAttribute("data-open")) !== "true") await automationHead(docs).click(); await expect(docs.getByTestId("sj-run")).toBeVisible({ timeout: 2_000 }); };
   await unfold();
   // Deleting is one step further than the everyday commands.
@@ -204,6 +205,7 @@ test("117 automations: what needs a look stays out, the rest folds, the search f
   await makeJob(page, "Zeta da accendere", { createdBy: "external-cli" }, false);
   await goToApp(page);
   const list = await openAutomations(page);
+  await groupBy(page, "Per progetto");
   await expect(page.getByTestId("agents-place-automations")).toContainText("117", { timeout: 20_000 });
   await expect(list.getByTestId("automation-row").first()).toContainText("Zeta da accendere");
   await expect(list.getByTestId("automation-row")).toHaveCount(5);

@@ -64,6 +64,7 @@ row!(RunRow {
     stdout_tail: Option<String>,
     stderr_tail: Option<String>,
     action_json: Option<String>,
+    workflow_json: Option<String>,
 });
 
 /// A job with its JSON read.
@@ -84,7 +85,7 @@ pub struct Job {
 }
 
 impl Job {
-    /// `command`, `agent` or `card`.
+    /// `command`, `agent`, `card` or `workflow`.
     pub fn kind(&self) -> &str {
         self.action["kind"].as_str().unwrap_or("undefined")
     }

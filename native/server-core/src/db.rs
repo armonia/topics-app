@@ -132,6 +132,11 @@ impl Db {
         }
     }
 
+    /// The database file, for what is kept beside it.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.inner.path.as_deref()
+    }
+
     // Not an `async fn`: the line of its caller is known only until the first await.
     #[track_caller]
     pub fn read<T: Send + 'static>(

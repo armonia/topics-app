@@ -316,7 +316,7 @@ impl EmptyRunHost for EngineEmptyRun {
         self.ports.has_delivery_landed()
     }
     fn delivery_landed<'a>(&'a self, repo_path: &'a str, commit: &'a str) -> BoxFut<'a, Result<Option<bool>, String>> {
-        let answer = self.ports.delivery_landed(repo_path, commit);
+        let answer = self.ports.delivery_landed(repo_path, commit, None);
         Box::pin(async move {
             match answer {
                 Some(answer) => answer.await.map_err(message),

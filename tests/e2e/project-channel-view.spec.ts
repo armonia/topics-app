@@ -78,7 +78,7 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTitle("Impostazioni auto-dispatch");
+const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 /** The per-board settings sit in a fold that starts closed. */
 async function openThisBoardFold(page: Page) {

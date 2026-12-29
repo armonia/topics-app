@@ -661,12 +661,13 @@ describe("woken turns", () => {
     }
   }, 60_000);
 
-  test("the buffer stops at its bound", async () => {
+  test("past the bound only partial lines are dropped", async () => {
     await rust("pp.reset", { now: 0 });
     const pp: any = bunRecord();
     for (let i = 0; i < woken.WOKEN_BUFFER_MAX + 4; i++) {
-      const held = woken.bufferWoken(pp, { i }, () => true, i);
-      const got = await rust("woken.buffer", { event: { i }, answer: "yes", at: i });
+      const event = i % 2 ? { i, type: "stream_event" } : { i };
+      const held = woken.bufferWoken(pp, event, () => true, i);
+      const got = await rust("woken.buffer", { event, answer: "yes", at: i });
       expect(got.held).toBe(held);
       expect(got.record.held.length).toBe(pp.wokenBuffer.length);
     }

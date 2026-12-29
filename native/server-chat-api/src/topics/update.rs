@@ -7,7 +7,7 @@ use topics_server_chat::checks::permission_policy::{legacy_autonomy_for_policy, 
 use topics_server_core::js::iso_time;
 
 use super::{js, Answer, Request};
-use crate::ports::TopicsPorts;
+use crate::ports::{ArchiveOutcome, TopicsPorts};
 
 const LIMITED_CHAT_PROVIDER: &str = "topics";
 const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -324,12 +324,9 @@ pub fn delete(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
         }
     }
     if archive {
-        let outcome = ports.archive_topic_fully(id);
+        let outcome = archive_with_checkpoints(ports, &topic);
         if let Some(details) = outcome.purge_error.filter(|e| !e.is_empty()) {
             return Answer::status(500, json!({ "error": "topic archived but ui_state purge failed", "details": details, "topic": outcome.topic }));
-        }
-        if let Some(project) = topic["projectPath"].as_str().filter(|p| !p.is_empty()) {
-            ports.drop_turn_checkpoints(project, js::text(&topic, "sessionKey").unwrap_or_default());
         }
         return Answer::ok(outcome.topic);
     }
@@ -343,4 +340,15 @@ pub fn delete(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
     }
     let reopened = ports.reopen_topic_fully(id).unwrap_or(topic);
     Answer::ok(ports.present_orchestrator_topic(reopened))
+}
+
+/// One archive, the same for every route of this crate: the whole list of steps
+/// of `archive_topic_fully`, then the turn checkpoints (no last turn is left to
+/// undo). Kept after a purge that failed, as in Bun.
+pub(super) fn archive_with_checkpoints(ports: &dyn TopicsPorts, topic: &Value) -> ArchiveOutcome {
+    let outcome = ports.archive_topic_fully(&js::to_string(&topic["id"]));
+    if let Some(project) = topic["projectPath"].as_str().filter(|p| !p.is_empty()) {
+        ports.drop_turn_checkpoints(project, js::text(topic, "sessionKey").unwrap_or_default());
+    }
+    outcome
 }

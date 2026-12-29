@@ -30,6 +30,7 @@
  *    che si vuole vedere collassato.
  */
 import type { BrowserConsoleEntry } from './browserDevTypes';
+import '../../lib/i18n-surface-words';
 
 /** Il livello selezionato nei chip. `info` tiene dentro anche i `log`: sono la
  *  stessa cosa per chi guarda, e due chip separati per «quasi tutto» e «tutto
@@ -39,12 +40,12 @@ export type ConsoleFilter = 'all' | 'error' | 'warn' | 'info' | 'debug';
 /** I chip, nell'ordine in cui si leggono: prima tutto, poi la gravita' che
  *  scende. L'etichetta sta qui e non nel componente perche' l'ordine e i
  *  livelli sono la stessa decisione. */
-export const CONSOLE_FILTERS: readonly { id: ConsoleFilter; label: string }[] = [
-  { id: 'all', label: 'Tutti' },
-  { id: 'error', label: 'Errori' },
-  { id: 'warn', label: 'Warning' },
-  { id: 'info', label: 'Info+Log' },
-  { id: 'debug', label: 'Debug' },
+export const CONSOLE_FILTERS: readonly { id: ConsoleFilter; labelKey: string }[] = [
+  { id: 'all', labelKey: 'browser.console.filter.all' },
+  { id: 'error', labelKey: 'browser.console.filter.error' },
+  { id: 'warn', labelKey: 'browser.console.filter.warn' },
+  { id: 'info', labelKey: 'browser.console.filter.info' },
+  { id: 'debug', labelKey: 'browser.console.filter.debug' },
 ];
 
 /** Una riga come finisce a schermo: una voce, oppure N voci consecutive

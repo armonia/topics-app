@@ -217,6 +217,13 @@ export const RESUME_SLOT_RETRY_MS = 5_000;
 export const HELD_RESUME_REFRESH_MS = 60_000;
 
 /**
+ * How long the reading of a held resume's worktree is good for. The resume retries every few
+ * seconds and each reading is four git processes: with 29 held cards that was some twenty a
+ * second, for hours. A card never leaves on an old reading: it is taken again when a seat is found.
+ */
+export const HELD_WORKTREE_REREAD_MS = 60_000;
+
+/**
  * Which WAIT a held resume's sentence describes: two sentences with the same key
  * are the same wait, and the second one is only a refresh.
  *
@@ -282,6 +289,14 @@ export const RESUME_WAIT_OPENINGS: readonly string[] = [
  * 89919742). The card is still waiting for the same seat, so one row says it.
  */
 export const BOOT_QUEUED_NOTE = "Server ripartito mentre la card aspettava uno slot"; // allow-italian: opening of the boot note
+
+/**
+ * The two other resume notes that repeat while a card waits for a seat, each as
+ * its own slot: every restart wrote one again (269 rejection rows on 5 cards in
+ * two days). The rejection words themselves travel in the resume envelope.
+ */
+export const REJECTION_RESUME_NOTE = "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato."; // allow-italian: note a person reads
+export const NO_LIVE_TURN_NOTE = "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato."; // allow-italian: note a person reads
 
 /**
  * The note of a card left waiting on its person's answer, as a slot. Both the

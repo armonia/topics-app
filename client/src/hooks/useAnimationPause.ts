@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
+import { pauseOffScreenAnimations } from '../lib/pauseOffScreen';
 import { isWindowAwake, onWindowAwakeChange } from '../state/windowAwake';
 
 /**
  * Pauses every CSS keyframe animation while the window is backgrounded — i.e.
- * minimized, occluded, or simply not the focused app.
+ * minimized, occluded, or simply not the focused app — and every looping one
+ * whose element is off screen (`lib/pauseOffScreen.ts`).
  *
  * On the large transparent-vibrancy desktop window the always-running cues keep
  * the compositor busy on EVERY frame even when nobody is looking: the
@@ -27,7 +29,9 @@ export function useAnimationPause() {
     const apply = () => syncAnimationPause(root);
     apply();
     const stopListening = onWindowAwakeChange(apply);
+    const stopOffScreen = typeof IntersectionObserver === 'undefined' ? null : pauseOffScreenAnimations(document);
     return () => {
+      stopOffScreen?.();
       stopListening();
       root.classList.remove('anims-paused');
     };

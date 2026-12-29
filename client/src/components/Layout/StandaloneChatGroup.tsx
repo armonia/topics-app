@@ -1,3 +1,4 @@
+import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { NavArrow } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
@@ -16,7 +17,7 @@ import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
 import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -57,6 +58,7 @@ import { FindPaneContext, openFind, useHasFinder } from '../../state/findRegistr
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, StagedPane } from './PaneStage';
 import type { ZoomScope } from './zoomScope';
+import { TitleCommandsSlot } from './titleCommandsSlot';
 import { CellHeaderCommands } from './CellHeader';
 import { FOCUSED_CELL_EDGE } from './cellTitleDrag';
 import { paneShellOrder } from './paneShellOrder';
@@ -99,6 +101,7 @@ const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
 const ChannelPane = lazyWarm(loadChannel, (m) => m.ChannelPane);
 const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
+const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
 const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
@@ -469,7 +472,7 @@ export function StandaloneChatGroup({
           type: 'chat' as PaneType,
           // Born of a new tab it keeps that tab's key, which its topic takes too.
           stableKey: conversationViewKey(id),
-          title: 'New Chat',
+          title: UNNAMED_CHAT,
           preview: false,
         };
       }
@@ -484,7 +487,7 @@ export function StandaloneChatGroup({
         // One placeholder for an as-yet-unnamed chat everywhere ("New Chat" —
         // the server's own default topic name), so a loading/draft tab never
         // flips between "Chat" and "New Chat" across surfaces.
-        title: topics[id]?.name || 'New Chat',
+        title: topics[id]?.name || UNNAMED_CHAT,
         preview: isPreview,
       };
     });
@@ -605,6 +608,7 @@ export function StandaloneChatGroup({
   // commands sit on the title row.
   const projectInTitle = (mobile || !tabStrip) && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
+  const [pageCommandsSlot, setPageCommandsSlot] = useState<HTMLDivElement | null>(null);
   // Inside the project the pane in front puts ITS tab on this row, and the
   // project's becomes the level before it (LAYOUT-TITLE-02): the window draws
   // it into `titleTabSlot` and says so through `setProjectTitleTaken`.
@@ -1053,6 +1057,7 @@ export function StandaloneChatGroup({
           {utilityType === 'agents' && <AgentsPane />}
           {utilityType === 'channel' && <ChannelPane />}
           {utilityType === 'system-page' && <SystemPane />}
+          {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
           {utilityType === 'home-files' && <HomeFilesPane />}
           {utilityType === 'home-file' && <HomeFilePane path={utilityPanelSubject(paneId) ?? ''} />}
@@ -1196,14 +1201,14 @@ export function StandaloneChatGroup({
               {projectInTitle && <div ref={setTitleTabSlot} className={`flex items-center min-w-0 empty:hidden ${groupFocused ? 'text-app-text' : 'text-app-text-secondary'}`} data-testid="title-inner-tab" />}
               {/* No "+" here, split or not: with the tabs at the side the only
                   one is at the top of the column (PLUS-01). */}
-              {(inSplit || projectInTitle) && (
-                <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
-                  {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
-                  {inSplit && activePaneId && (
-                    <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
-                  )}
-                </div>
-              )}
+              <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
+                {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
+                {/* The commands of the page in front (`TitleCommands`). */}
+                {!projectInTitle && <div ref={setPageCommandsSlot} className="flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />}
+                {inSplit && activePaneId && (
+                  <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
@@ -1264,16 +1269,18 @@ export function StandaloneChatGroup({
               const isPaneActive = pane.id === activePaneId;
               return (
                 <StagedPane key={stableKeyOf(pane)} paneKey={stableKeyOf(pane)}>
+                  <TitleCommandsSlot.Provider value={pageCommandsSlot}>
                   <PaneAliveContext.Provider value={surfaceAlive && hasBox}>
                     <PaneKeepAlive
                       paneKey={stableKeyOf(pane)}
                       findPaneId={pane.id}
                       isVisible={isPaneActive}
-                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type)}`}
+                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type, titleRow)}`}
                     >
                       {renderPaneBody(pane, isPaneActive)}
                     </PaneKeepAlive>
                   </PaneAliveContext.Provider>
+                  </TitleCommandsSlot.Provider>
                 </StagedPane>
               );
             })

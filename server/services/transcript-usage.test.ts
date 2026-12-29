@@ -174,3 +174,15 @@ describe("transcript-usage reader", () => {
     expect(r.read(path).costUsd).toBeCloseTo(74.4, 9);
   });
 });
+
+describe("a transcript that cannot be read", () => {
+  it("is unknown, not zero, until something of it was counted", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-unreadable-"));
+    // A directory in the file's place: there, and never readable, even by root.
+    const reader = createTranscriptUsageReader();
+    expect(reader.tryRead(dir)).toBeNull();
+    expect(reader.read(dir)).toEqual(ZERO_USAGE);
+    expect(reader.tryRead(join(dir, "not-written-yet.jsonl"))).toEqual(ZERO_USAGE);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

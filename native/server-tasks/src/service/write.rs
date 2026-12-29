@@ -9,6 +9,7 @@ use crate::pure::{agent_card_contract::agent_card_gaps, board_base, js_text, tas
 use crate::service::core::{self, id_param, one, rows, run, text, truthy, truthy_text};
 use crate::service::deps;
 use crate::service::mapping;
+use crate::service::version_comments::leaving_loose_versions;
 use crate::side::cards::workflow::{check_stage, WORKFLOW_COLUMNS};
 use crate::side::misc::timer_reads::CHECKS_RUNNING_SQL;
 use topics_server_shared::services::permission_policy::write_keeping_policies;
@@ -325,9 +326,13 @@ fn leave_versions(svc: &TaskService, root: &str) -> Result<()> {
     .filter_map(|r| text(r, "id"))
     .collect();
     let param = id_param(&ids);
-    for table in ["plan_task_links", "plan_loose_cards", "triage_seen"] {
-        run(svc.db, &format!("DELETE FROM {table} WHERE task_id IN (SELECT value FROM json_each(?1))"), &[&param])?;
-    }
+    // The last card of a version with no area takes its conversation with it.
+    leaving_loose_versions(svc.db, &ids, || {
+        for table in ["plan_task_links", "plan_loose_cards", "triage_seen"] {
+            run(svc.db, &format!("DELETE FROM {table} WHERE task_id IN (SELECT value FROM json_each(?1))"), &[&param])?;
+        }
+        Ok(())
+    })?;
     run(svc.db, "UPDATE triage_decisions SET state = 'stale' WHERE state = 'proposed' AND task_id IN (SELECT value FROM json_each(?1))", &[&param])?;
     for row in rows(svc.db, "SELECT id, value FROM triage_decisions WHERE state = 'proposed' AND kind = 'new_version'", &[])? {
         let Some(mut value) = text(&row, "value").and_then(|v| serde_json::from_str::<Value>(&v).ok()) else { continue };

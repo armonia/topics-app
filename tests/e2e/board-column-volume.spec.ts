@@ -406,14 +406,10 @@ test.describe("Kanban — il volume di una colonna", () => {
     expect(await cardsIn(page, "done").count(), "one page per reach, not a chain").toBe(COLUMN_PAGE * 2);
   });
 
-  test("COLVOL-09: with Done on screen the board reads every closed card at open, in one request as on main", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
-    // The suite starts with Done shown (`suiteStorageState`), so the cap of 120 closed cards does not apply:
-    // the first read is already the whole list. This test does NOT prove that scrolling past the loaded cards
-    // fetches the rest: that path only exists while Done has just been turned on over a capped answer, and it
-    // is covered by the unit tests of the column, `client/src/components/Board/taskTopicsRoutingChip.test.tsx`
-    // ("a page past the loaded rows keeps the row, with what the server still holds") and
-    // `client/src/lib/boardOrder.test.ts` ("the closed cards left on the server count as hidden until they arrive").
+  test("COLVOL-09: with Done on screen the board reads a page of closed cards, and the next one when the column reaches it", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "FEEDCOST-06" });
+    // The suite starts with Done shown (`suiteStorageState`): the board still asks for 120 closed cards, and for the
+    // older ones only when the column has drawn the ones on hand.
     const listReads: string[] = [];
     page.on("request", (req) => {
       const url = new URL(req.url());
@@ -425,17 +421,16 @@ test.describe("Kanban — il volume di una colonna", () => {
     await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
     await afterFrames(page, 60);
     console.log(`[colvolume] list reads at open: ${JSON.stringify(listReads)}`);
-    expect(listReads.filter((q) => q.includes("doneLimit")), "no capped read with Done on screen").toEqual([]);
-    expect(listReads.length, "one list read at open, as on main").toBe(1);
+    expect(listReads.every((q) => q.includes("doneLimit=120") && q.includes("from=")), "capped, paged reads").toBe(true);
 
-    // Every closed card is on hand: six pages go past the 120 a capped read would have brought.
+    // Six pages of the column go past the 120 on hand: the rest is asked for on the way.
     const more = page.getByTestId("kanban-column-more-done");
     const target = COLUMN_PAGE * 6;
     for (let i = 0; i < 40 && (await cardsIn(page, "done").count()) < target; i++) {
       await more.scrollIntoViewIfNeeded();
       await afterFrames(page, 4);
     }
-    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past 120 are on hand" }).toBe(target);
+    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past 120 arrived" }).toBe(target);
     await expect(more).toContainText(String(DONE_SEEDED - target));
   });
 

@@ -58,7 +58,7 @@
   --ink-mute:#51555e;   /* L 44.9 · worst  6.72:1 on p4 · AAA everywhere */
   --ink-faint:#656971;  /* L 52.0 · worst  4.96:1 on p4 · the lightest READING colour */
   /* Legal only on type at 24px or above: worst 3.60:1 on p4, which clears the
-     large-text floor and nothing else. `bun run check:contrast` enforces it. */
+     large-text floor and nothing else. `bun run check contrast` enforces it. */
   --ink-quiet:#7c7f88;
 
   /* Hairlines. Opaque, never an alpha: as alpha the same "line" measured

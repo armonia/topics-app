@@ -72,7 +72,7 @@ const SHAPES: Record<string, (db: Database, id: string, from: Status) => void> =
   },
   unresolved: (db, id, from) => card(db, id, {
     status: from, dispatch_state: "blocked", scheduled_by: "cron",
-    dispatch_error: "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova.",
+    dispatch_error: "Avvio automatico fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova.",
   }),
 };
 
@@ -289,7 +289,7 @@ describe("claim, release, waits", () => {
       for (const args of shapes) {
         const s = b.open(answers as never, seed);
         for (const taskId of ["t", "run", "long", "many", "fin", "nope"]) {
-          await call(s, "deferForWait", { taskId, ...args }, (v) => v.deferForWait({ taskId, ...args } as never));
+          await call(s, "deferForWait", { taskId, ...args }, async (v) => v.deferForWait({ taskId, ...args, keepBranch: await v.branchToKeep(taskId) } as never));
         }
         s.sameRows();
         s.close();
@@ -397,7 +397,8 @@ describe("timed sweeps", () => {
     wait("parked", { status: "backlog", dispatch_state: "waited_out", updated_at: "2026-07-09T01:00:00.000Z", auto_requeues: 0 });
     wait("fresh", { status: "backlog", dispatch_state: "waited_out", updated_at: "2026-07-09T09:50:00.000Z", auto_requeues: 1 });
     wait("capped", { status: "backlog", dispatch_state: "waited_out", auto_requeues: 3 });
-    card(db, "lost", { status: "backlog", dispatch_state: "blocked", dispatch_error: "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova." });
+    card(db, "lost", { status: "backlog", dispatch_state: "blocked", dispatch_error: "Avvio automatico fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova." });
+    card(db, "lost-before-rename", { status: "backlog", dispatch_state: "blocked", dispatch_error: "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova." });
     card(db, "orphan", { status: "backlog", created_by: "agent:x", updated_at: "2026-07-01T00:00:00.000Z" });
     card(db, "owned", { status: "backlog", created_by: "agent:x", assigned_to: "me" });
   };

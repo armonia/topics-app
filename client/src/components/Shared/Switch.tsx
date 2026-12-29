@@ -5,6 +5,8 @@ interface SwitchProps {
    *  binds to it by `for`, so without this it would be anonymous. */
   label: string;
   disabled?: boolean;
+  /** Neither on nor off: the state is not known. */
+  mixed?: boolean;
   className?: string;
   testId?: string;
 }
@@ -25,12 +27,12 @@ interface SwitchProps {
  * - il pallino ha un anello proprio (`ring-black/10`). Il bianco pieno non ha
  *   un bordo suo, e su una pista chiara serve un contorno per esistere.
  */
-export function Switch({ checked, onChange, label, disabled, className = '', testId }: SwitchProps) {
+export function Switch({ checked, onChange, label, disabled, mixed, className = '', testId }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={checked}
+      aria-checked={mixed ? 'mixed' : checked}
       aria-label={label}
       disabled={disabled}
       data-testid={testId}
@@ -52,7 +54,7 @@ export function Switch({ checked, onChange, label, disabled, className = '', tes
       // audit (04/10) measured every settings switch at 36x20.
       className={`flex h-6 shrink-0 items-center rounded-full disabled:opacity-40 coarse:h-11 coarse:w-11 coarse:justify-center ${className}`}
     >
-      <SwitchTrack checked={checked} />
+      <SwitchTrack checked={checked} mixed={mixed} />
     </button>
   );
 }
@@ -64,16 +66,16 @@ export function Switch({ checked, onChange, label, disabled, className = '', tes
  * deve restare lo stesso — è per non riaverne due versioni che questo pezzo
  * esiste separato.
  */
-export function SwitchTrack({ checked }: { checked: boolean }) {
+export function SwitchTrack({ checked, mixed }: { checked: boolean; mixed?: boolean }) {
   return (
     <span
       className={`relative block h-5 w-9 shrink-0 rounded-full transition-colors ${
-        checked ? 'bg-primary' : 'bg-black/25 dark:bg-white/25'
+        checked && !mixed ? 'bg-primary' : 'bg-black/25 dark:bg-white/25'
       }`}
     >
       <span
         className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm ring-1 ring-black/10 control-slide ${
-          checked ? 'translate-x-4' : 'translate-x-0'
+          mixed ? 'translate-x-2' : checked ? 'translate-x-4' : 'translate-x-0'
         }`}
       />
     </span>

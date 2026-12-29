@@ -98,6 +98,7 @@ export interface CommitHistoryProps {
 }
 
 export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 'section' }: CommitHistoryProps) {
+  const tr = useT();
   const t = useT();
   const inPopover = variant === 'popover';
   // Nel popover è sempre aperta: chi l'ha aperto ha già espresso l'intenzione.
@@ -122,11 +123,11 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
     try {
       setCommits(await gitApi.log(projectPath, quanti));
     } catch (err) {
-      setErrore(err instanceof Error ? err.message : 'Non sono riuscito a leggere la cronologia');
+      setErrore(err instanceof Error ? err.message : t('surface.git.historyFailed'));
     } finally {
       setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectPath, t]);
 
   // Solo da aperta: una sezione chiusa che interroga git a ogni commit è
   // lavoro che nessuno guarda.
@@ -185,7 +186,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
         // ripetizione dentro un contenitore alto quattro righe.
         loading && commits.length === 0 ? (
           <div className="px-3 py-2 flex items-center gap-2 text-mini text-app-text-muted">
-            <Spinner size="sm" /> Carico…
+            <Spinner size="sm" /> {tr('git.history.loading')}
           </div>
         ) : null
       ) : (
@@ -197,7 +198,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
           >
             <FoldArrow open={expanded} />
             <History size={10} />
-            Cronologia
+            {tr('git.history.heading')}
           </button>
           {expanded && loading && <Spinner size="sm" />}
         </div>

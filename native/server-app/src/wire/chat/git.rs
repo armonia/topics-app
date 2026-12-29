@@ -1,7 +1,7 @@
 //! Git of a chat's changes (`lib/topic-changes.ts`, `lib/git-diff-stat.ts`):
 //! `server_chat::ports::ChangesGit`, and the changeset the panel reads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

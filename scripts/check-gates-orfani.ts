@@ -5,10 +5,14 @@
  * imports it from here: one definition, no copy. The `undeclared` / `expired` /
  * `brokenPaths` strings stay identical to the test's old output (the text is
  * part of the value), and so do the REASONS reason texts — translate nothing
- * inside them. Exit 1 when any of those three lists is non-empty, else 0.
+ * inside them. It also judges the files under `scripts/` (`script-wiring.ts`):
+ * programs nobody names and folders over the limit. Exit 1 when any of those
+ * three lists or those findings is non-empty, else 0.
  */
 import { existsSync, readdirSync, readFileSync } from "fs";
 import { join, resolve } from "path";
+import { stripHashComments } from "./lib/strip-comments";
+import { scriptWiringProblems } from "./script-wiring";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
 export const WORKFLOW_DIR = join(REPO_ROOT, ".github/workflows");
@@ -22,63 +26,6 @@ export const REASONS: Record<string, string> = {
     "lo esegue .github/workflows/pr-overlap.yml chiamando direttamente scripts/check-req-ids.ts: " +
     "quel job fa un checkout sparso senza package.json, quindi `bun run check:req-ids` li' non esiste. " +
     "Il nome in package.json serve a lanciarlo a mano.",
-  "check:repo-pulito":
-    "misura il CHECKOUT, non il codice: rami oltre main, stash, worktree, file non " +
-    "committati. In CI `actions/checkout` costruisce un checkout usa e getta dove " +
-    "niente di tutto cio' puo' esistere, quindi in CI sarebbe sempre verde e non " +
-    "direbbe niente; in una worktree di consegna i rami ci sono per forza, quindi in " +
-    "`static-rails` sarebbe sempre rosso. Gira da `scripts/git-hooks/pre-push`, cioe' " +
-    "nel momento in cui qualcuno sta per dire fatto, e stampa senza mai bloccare.",
-  "check:instance-strings":
-    "e' lo stesso file `tests/unit/no-instance-strings.test.ts`, che la CI esegue gia' " +
-    "nel giro unit, e che `scripts/git-hooks/pre-push` lancia sul checkout vivo prima di " +
-    "ogni push; lo script e' solo la scorciatoia a mano per lo stesso test.",
-  "check:lockfile":
-    "versione «una botta sola» per l'umano (root, client, landing). In CI gli stessi tre " +
-    "lockfile sono gia' coperti dai due install piu' il passo landing/ dedicato.",
-  "check:contrast": "gira su landing/dist, un sito gia' costruito che nessun workflow costruisce.",
-  "check:field": "gira su landing/dist, un sito gia' costruito che nessun workflow costruisce.",
-  "check:painted": "gira su landing/dist, un sito gia' costruito che nessun workflow costruisce.",
-  "check:landing": "gira su landing/dist, un sito gia' costruito che nessun workflow costruisce.",
-  "check:copy": "gira su landing/dist, un sito gia' costruito che nessun workflow costruisce.",
-  "check:occlusion":
-    "e' un cancello VERO del codice, ma vuole un WebKit di Playwright e un bundle costruito: " +
-    "gira a mano, ed e' anche l'attrezzo che registra la clip di consegna (--video).",
-  "check:history-clean":
-    "interroga la STORIA (contenuti, messaggi di commit e messaggi dei tag annotati) sui ref " +
-    "che il remoto pubblica, e in CI la storia non c'e': " +
-    "`actions/checkout` clona con `fetch-depth: 1`, quindi il cancello misurerebbe un solo " +
-    "commit e uscirebbe verde per il motivo sbagliato - il modo piu' comune in cui un cancello " +
-    "smette di guardare senza che nessuno se ne accorga. Gira a mano prima e dopo la " +
-    "riscrittura (`bun run scripts/scrub-history.ts` per misurare, `--check` per l'esito), " +
-    "che e' l'unico momento in cui serve. Se un giorno si scaricasse la storia intera in CI, " +
-    "questa riga va tolta e il cancello cablato.",
-  "check:quality-bar":
-    "legge lo stato di GitHub (ultimo CI su main, issue bug aperte) e il log del server di " +
-    "chi lo lancia: in CI il primo sarebbe il run stesso e il secondo non esiste. Lo esegue " +
-    "`scripts/qa-gate.sh`, la barra locale; il suo test unitario (un mutante per misura) gira " +
-    "invece nella suite.",
-  "check:sidecars":
-    "guarda l'ALLESTIMENTO di questa postazione, non il codice: dice se " +
-    "desktop-tauri/src-tauri/binaries c'e', cioe' se il crate Tauri e' compilabile qui. In CI " +
-    "quella cartella la costruisce (o la stubba) il workflow stesso, e non esiste un checkout " +
-    "principale da cui prenderla: il cancello uscirebbe verde per il motivo sbagliato. Gira a " +
-    "mano in un worktree, e `bun run sidecars:sync` e' la sua cura.",
-  "check:disk-budget":
-    "misura la cartella dati REALE (`~/.topics`) contro il DB vivo, cioe' lo stato di questa " +
-    "postazione, non il codice: su un checkout di CI non esiste ne' l'uno ne' l'altro. La " +
-    "logica di giudizio (`server/lib/disk-budget.ts`, ratio G5 + cap per cartella) e' pura ed " +
-    "e' lei a girare nella suite; questo script e' la sua meta' impura, pensata per un job " +
-    "notturno (`scripts/launchd/com.armonia.topics-disk-budget-check.plist.in`), non per la CI.",
-  "check:renderer-growth":
-    "misura `phys_footprint` del WebContent dell'APP VIVA per venti minuti: vuole macOS, " +
-    "l'app desktop aperta e una finestra che nessuno tocca, e su un runner di CI non esiste " +
-    "nessuna delle tre (esce 2, «niente da misurare»). La logica di giudizio " +
-    "(`scripts/footprint-growth.ts`, pendenza sulla seconda meta' della serie contro un " +
-    "limite in MB/min) e' pura ed e' lei a girare nella suite con " +
-    "`scripts/footprint-growth.test.ts`; questo script e' la sua meta' impura. In CI la " +
-    "domanda la fa `tests/e2e/renderer-heap-growth.spec.ts`, che pesa in byte un giro di " +
-    "churn contro il successivo.",
 };
 
 /** The package.json scripts, by name. */
@@ -90,49 +37,10 @@ export function scripts(repoRoot: string = REPO_ROOT): Record<string, string> {
 }
 
 /**
- * Strip YAML comments: from a `#` at line start or preceded by whitespace to
- * end of line.
- *
- * WHY. A workflow EXECUTES in the `run:` block and EXPLAINS in comments, and
- * the whole difference is here. Without this pass the first comment naming a
- * command counts as executing it — it happened at once, on the first run: the
- * comment added in `ci.yml` to say "do not add `report:landed` here" contains
- * the string `bun run report:landed --json` as guidance for the reader, and
- * the test flagged it as an intruder. A check that punishes its own
- * documentation teaches people not to document.
- *
- * WHY IT TRACKS QUOTES, and it is not pedantry. This pass does not add text:
- * it REMOVES it. So every excess goes toward what cannot be seen — a command
- * deleted by mistake is not a false alarm, it is an invocation that vanishes,
- * and the test below turns green on a workflow that really does run that
- * command. Cutting at the first `#` of the line,
- *
- *     - run: echo "step #1" && bun run report:landed
- *
- * leaves `- run: echo "step`, and the report walks into CI with nobody
- * flagging it (measured: the gate exited 0 on that exact line). The `#` opens
- * a comment only when it is OUTSIDE a string, so the quote state must be
- * followed. Pinned at the bottom of the file, line by line.
+ * A workflow EXECUTES in the `run:` block and EXPLAINS in comments: without this
+ * pass the first comment naming a command counts as executing it.
  */
-export function stripYamlComments(src: string): string {
-  return src
-    .split(/\r?\n/)
-    .map((line) => {
-      let quote: string | null = null;
-      for (let i = 0; i < line.length; i++) {
-        const c = line[i]!;
-        if (quote) {
-          if (c === quote) quote = null;
-        } else if (c === "'" || c === '"') {
-          quote = c;
-        } else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]!))) {
-          return line.slice(0, i);
-        }
-      }
-      return line;
-    })
-    .join("\n");
-}
+export const stripYamlComments = stripHashComments;
 
 /** Every workflow, as `name → EXECUTABLE source` (comments removed). */
 export function workflows(repoRoot: string = REPO_ROOT): Record<string, string> {
@@ -236,5 +144,8 @@ if (import.meta.main) {
   } else {
     console.log(`check:gates-orfani: ROSSO, ${problems.length} senza motivo o con motivo scaduto`);
   }
-  process.exit(problems.length === 0 ? 0 : 1);
+  const wiring = scriptWiringProblems(REPO_ROOT);
+  for (const line of wiring) console.log(line);
+  if (wiring.length > 0) console.log(`check:gates-orfani: RED, ${wiring.length} finding(s) under scripts/`);
+  process.exit(problems.length + wiring.length === 0 ? 0 : 1);
 }
