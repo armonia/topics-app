@@ -127,6 +127,19 @@ fn main() {
                 on_main(&app, || unsafe { picture::clear_all() });
                 if on_main(&app, || unsafe { picture::seen() }).is_some() { failed.push("the picture stayed on the screen"); }
 
+                // The tab is pushed along while the picture is on the way.
+                on_main(&app, move || unsafe { picture::see_through(torn, false) });
+                let (flight, _) = lay();
+                let moved: Rect = (place.0 + 120.0, place.1, place.2, place.3);
+                on_main(&app, move || unsafe { picture::fly(flight, place, Motion { duration: 400.0, curve }).expect("it flies again") });
+                std::thread::sleep(Duration::from_millis(100));
+                on_main(&app, move || unsafe { picture::bend(flight, moved) });
+                std::thread::sleep(Duration::from_millis(400));
+                let end = on_main(&app, || unsafe { picture::seen() });
+                println!("bent: {end:?}, tab {moved:?}");
+                if !end.is_some_and(|(r, _)| near(r, moved)) { failed.push("it did not follow the tab"); }
+                on_main(&app, || unsafe { picture::clear_all() });
+
                 // Twenty times slower, to be looked at.
                 if let Some(dir) = std::env::var_os("FLIGHT_SHOTS") {
                     let dir = std::path::PathBuf::from(dir);
