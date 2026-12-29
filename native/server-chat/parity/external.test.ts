@@ -702,6 +702,7 @@ describe("archive and reopen", () => {
         recordRetirement: (id: string) => log.push(["retire", id]),
         clearRetirement: (id: string) => log.push(["clearRetirement", id]),
         cancelPendingAsk: (k: string, reason: string) => log.push(["cancelAsk", k, reason]),
+        announceArchived: (id: string) => log.push(["evidence", id]),
       };
       const bun: any = json(a.reopen ? reopenTopicFully(deps, a.topicId) : archiveTopicFully(deps, a.topicId));
       const topic = a.reopen ? bun : bun?.topic;
