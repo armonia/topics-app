@@ -7,9 +7,8 @@ use serde_json::{json, Map, Value};
 use super::{bump_topic_activity, js, obj, Answer, ChatRequest, IntakeState};
 use crate::ports::IntakePort;
 
-/// A held turn resent meets a chat still answering: how many times, how far apart.
-const HELD_CHAT_TRIES: u32 = 6;
-const HELD_CHAT_RETRY: Duration = Duration::from_millis(5_000);
+/// A held turn sent again meets a chat still answering: when it asks again.
+pub const HELD_CHAT_RETRY: Duration = Duration::from_millis(5_000);
 
 #[derive(Debug, Clone, Default)]
 pub struct SteerMeta {
@@ -263,21 +262,25 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     }
 }
 
-/// A turn the project pause held, sent again when the project runs. Its body lost
-/// the marks of the server's wakes when it came from outside, so the ones it still
-/// has are the server's; the credential that named its sender is not in it.
-pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) {
-    for _ in 0..HELD_CHAT_TRIES {
-        let body = serde_json::from_str(payload).ok();
-        match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), ..ChatRequest::default() }).await {
-            // Busy: the turn in flight ends by itself. Any other 409 is an answer.
-            Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => tokio::time::sleep(HELD_CHAT_RETRY).await,
-            Ok(Answer::Json { status, .. }) if status != 409 && !(200..300).contains(&status) => {
-                eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status}");
-                return;
-            }
-            _ => return,
+/// One try at a turn the project pause or the machine ceiling held. `true`: the
+/// route answered and this message is over. `false`: the chat still answers an
+/// earlier one. Whoever holds the message asks again after [`HELD_CHAT_RETRY`],
+/// however long that lasts: giving up loses it. `Err`: the route threw, and a
+/// copy on disk has to stay.
+///
+/// The body lost the marks of the server's wakes when it came from outside, so
+/// the ones it still has are the server's; the credential that named its sender
+/// is not in it.
+pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> Result<bool, String> {
+    let body = serde_json::from_str(payload).ok();
+    match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), ..ChatRequest::default() }).await? {
+        // Busy: the turn in flight ends by itself. Any other 409 is an answer.
+        Answer::Json { status: 409, body } if body["code"] == "stream_in_flight" => Ok(false),
+        Answer::Json { status, .. } if status != 409 && !(200..300).contains(&status) => {
+            eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status}");
+            Ok(true)
         }
+        Answer::Thrown(error) => Err(error),
+        _ => Ok(true),
     }
-    eprintln!("[chat] held turn of {session_key}: the chat stayed busy, not delivered");
 }
