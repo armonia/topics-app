@@ -692,6 +692,8 @@ pub fn with_quote(text: &str, quoted: Option<&str>) -> String {
     match quoted.map(str::trim).filter(|q| !q.is_empty()) {
         None => text.to_string(),
         Some(q) => {
+            // the reader of the envelope ends the quote at the first closing mark (`channel_words.rs`)
+            let q = q.replace("»]", "» ]");
             let q: String = if q.chars().count() > MAX { format!("{}…", q.chars().take(MAX).collect::<String>()) } else { q.to_string() };
             format!("[In risposta a questo messaggio: «{q}»]\n{text}")
         }
@@ -4365,6 +4367,7 @@ mod voice_send_tests {
 
     #[test]
     fn a_quoted_message_goes_in_front_of_the_reply() {
+        assert_eq!(with_quote("ok", Some("a «b»]\nc")), "[In risposta a questo messaggio: «a «b» ]\nc»]\nok");
         assert_eq!(with_quote("rispondi tu", None), "rispondi tu");
         assert_eq!(with_quote("rispondi tu", Some("   ")), "rispondi tu");
         assert_eq!(with_quote("rispondi tu", Some("Mail da Dario")), "[In risposta a questo messaggio: «Mail da Dario»]\nrispondi tu");
