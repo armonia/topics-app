@@ -125,18 +125,18 @@ function SessionActivityText({ subjectId, className = '', timeElsewhere = false 
   let lead: string;
   let trail = '';
   if (activity.working) {
-    const verb = activity.tool ? sayCall(tr, activity.tool, undefined) : 'Sta lavorando';
-    lead = elapsed ? `${verb} da ` : verb;
+    const verb = activity.tool ? sayCall(tr, activity.tool, undefined) : tr('surface.activity.working');
+    lead = elapsed ? tr('surface.activity.since', { what: verb }) : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question
     // tool): it names nothing, and the row read «Attende: other».
     const waiting = tr('sidebar.state.needsYou');
     const base = activity.approvalKind && activity.approvalKind !== 'other' ? `${waiting}: ${activity.approvalKind}` : waiting;
-    lead = elapsed ? `${base} da ` : base;
+    lead = elapsed ? tr('surface.activity.since', { what: base }) : base;
   } else {
     // done-unseen — the turn finished and you haven't looked yet.
-    lead = elapsed ? 'Tocca a te · finito ' : 'Tocca a te';
-    trail = elapsed ? ' fa' : '';
+    lead = elapsed ? tr('surface.activity.yourTurnDone') : tr('surface.activity.yourTurn');
+    trail = elapsed ? tr('surface.activity.ago') : '';
   }
   const text = `${lead}${elapsed}${trail}`;
   const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'));

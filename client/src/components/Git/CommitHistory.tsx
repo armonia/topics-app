@@ -122,11 +122,11 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
     try {
       setCommits(await gitApi.log(projectPath, quanti));
     } catch (err) {
-      setErrore(err instanceof Error ? err.message : 'Non sono riuscito a leggere la cronologia');
+      setErrore(err instanceof Error ? err.message : t('surface.git.historyFailed'));
     } finally {
       setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectPath, t]);
 
   // Solo da aperta: una sezione chiusa che interroga git a ogni commit è
   // lavoro che nessuno guarda.
