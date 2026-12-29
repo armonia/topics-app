@@ -18,7 +18,6 @@ import { useT } from '../../hooks/useT';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy } from '../../../../shared/types';
 import { SwitchTrack } from '../Shared/Switch';
-import { noteGivenName } from '../../state/inlineRename';
 import { storableTopicColor, topicColorInks } from '../../lib/topicColor';
 import { fromHex, toHex } from '../../lib/iconTint';
 import { useTextDraft } from '../../hooks/useTextDraft';
@@ -265,7 +264,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   const handleSave = async () => {
     // updateTopic swallows request errors and resolves null rather than
     // throwing, so an unguarded await always looked like a successful save.
-    if (topicName !== topic.name) noteGivenName(topicName);
     const result = await onUpdate(topic.id, buildTopicSettingsUpdate(topic, {
       name: topicName,
       color: topicColor,

@@ -5,7 +5,7 @@
  * pointer or on which tab is in front, so neither can move a width.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { lastGivenName } from '../../state/inlineRename';
+import { takeGivenName } from '../../state/inlineRename';
 
 const NAME_TAB_MIN_PX = 96;
 const NAME_TAB_MAX_PX = 320;
@@ -28,16 +28,16 @@ function textWidth(label: HTMLElement): number {
  * measured; `floor` is the least a type of tab takes, whatever its name.
  * `isCut` says the name does not fit even the widest tab.
  *
- * A title that changes by itself moves no tab: once read, a name's width is held
+ * A title that keeps changing by itself moves no tab: once read, its width is held
  * until `order` (the tabs, in their order) changes, the strip calls `remeasure`
- * for a new width of its own, or the person renames that tab. `isNamed` says the
- * label is the tab's real name and not what stands in for it while it loads.
+ * for a new width of its own, or the person renames that tab. `isHeld` says which
+ * tabs have such a title; the others take the width of every name they get.
  */
 export function useTabNameWidths(
   stripRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   order: string,
-  isNamed: (paneId: string) => boolean = () => true,
+  isHeld: (paneId: string) => boolean = () => true,
 ) {
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
   const [, setFontsReady] = useState(false);
@@ -63,10 +63,11 @@ export function useTabNameWidths(
       if (!label || label.clientWidth <= 0) continue;
       const paneId = tab.dataset.paneId!;
       const was = next.get(paneId);
-      const held = was && heldRef.current.has(paneId) && label.textContent !== lastGivenName();
+      const renamed = takeGivenName(label.textContent ?? '');
+      const held = was && heldRef.current.has(paneId) && !renamed;
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
       if (textPx <= 0) continue;
-      if (isNamed(paneId)) heldRef.current.add(paneId);
+      if (isHeld(paneId)) heldRef.current.add(paneId);
       // A squeezed tab has tighter padding: its chrome is read only when full.
       const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
       const chromePx = tab.dataset.tabDensity === 'full'

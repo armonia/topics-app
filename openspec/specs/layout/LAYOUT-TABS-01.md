@@ -11,9 +11,10 @@ larghezze; sotto quella soglia la tab in primo piano tiene i 120 px di
 muove. Il passaggio del puntatore NON SHALL cambiarne nessuna. Sul telefono
 le larghezze restano quelle di `LAYOUT-42`.
 
-Un titolo che cambia da solo (una pagina web, una chat che riceve il nome) NON
-SHALL cambiare la larghezza di nessuna tab: più lungo si tronca con i puntini,
-più corto lascia lo spazio. Le larghezze SHALL ricalcolarsi quando si apre, si
+Una chat che riceve il suo nome SHALL prenderne subito la larghezza: capita poche
+volte nella sua vita. Il titolo di una pagina web o di un terminale, che cambia da
+solo di continuo, NON SHALL cambiare la larghezza di nessuna tab: più lungo si
+tronca con i puntini, più corto lascia lo spazio. Le larghezze SHALL ricalcolarsi quando si apre, si
 chiude o si sposta una tab e quando la barra cambia larghezza; quando è la
 persona a rinominare una tab, SHALL ricalcolarsi subito. Il testo provvisorio di
 una tab che sta ancora caricando il suo nome non conta come titolo.
@@ -34,9 +35,14 @@ una tab che sta ancora caricando il suo nome non conta come titolo.
 - **WHEN** il puntatore passa su ogni tab
 - **THEN** nessuna larghezza cambia
 
-#### Scenario: un titolo cambia da solo
+#### Scenario: una chat nuova riceve il nome
+- **GIVEN** una chat appena aperta, con la tab larga quanto il testo provvisorio
+- **WHEN** la chat riceve il suo nome, più lungo
+- **THEN** la tab si allarga e il nome si legge intero, se nella barra c'è posto
+
+#### Scenario: il titolo di una pagina web cambia da solo
 - **GIVEN** più tab, in una barra larga o stretta
-- **WHEN** il titolo di una passa da 130 a 300 px senza che la persona la rinomini
+- **WHEN** il titolo di una pagina passa da 130 a 300 px senza che la persona la rinomini
 - **THEN** nessuna larghezza cambia e il titolo è troncato con i puntini
 - **AND** chiudendo un'altra tab le larghezze si ricalcolano sul titolo nuovo
 

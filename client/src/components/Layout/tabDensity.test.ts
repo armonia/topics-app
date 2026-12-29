@@ -118,6 +118,14 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     expect(tabDensity(340, 0, 28, mixed, true).widths).toEqual([122, 122, 96]);
   });
 
+  it('under 96px a tab, cuts a short name no more than a long one used longer ago', () => {
+    const weights = [1, 8, 3, 5, 7, 6, 2];
+    const mixed = [268, 214, 281, 278, 129, 243, 155].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: weights[index]! }));
+    const { widths } = tabDensity(642, 0, 28, mixed, true);
+    expect(widths[4]!).toBeGreaterThanOrEqual(widths[1]!);
+    expect(widths[6]!).toBeGreaterThanOrEqual(widths[3]!);
+  });
+
   it('gives the same widths whichever tab is in front', () => {
     // 330px: under the active tab's own floor of 120, the case a change of tab used to move.
     const widths = [0, 1, 2].map((active) => tabDensity(330, 0, 28, tabs(active), true).widths);

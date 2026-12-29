@@ -107,7 +107,8 @@ export function tabDensity(
 
 /**
  * The long names give room first, down to 96px; only if that is not enough the
- * short ones are cut too, and only then does anything go under 96px.
+ * short ones are cut too, down to the same 96px, and only then does anything go
+ * under it.
  */
 function cutLongestFirst(
   widths: readonly number[],
@@ -116,8 +117,8 @@ function cutLongestFirst(
   roomPx: number,
 ): number[] {
   const bonus = tabs.map(({ weight }) => weight === undefined ? 0 : Math.max(0, RECENCY_RANKS - (weight - 1)) * RECENCY_STEP_PX);
-  const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? Math.min(width, Math.max(floors[i]!, STEADY_MIN_PX)) : width);
-  const shortMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? longMin[i]! : Math.min(width, floors[i]!));
+  const shortMin = widths.map((width, i) => Math.min(width, Math.max(floors[i]!, STEADY_MIN_PX)));
+  const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? shortMin[i]! : width);
   const allMin = widths.map((width, i) => Math.min(width, floors[i]!));
   let from: readonly number[] = widths;
   for (const to of [longMin, shortMin]) {
