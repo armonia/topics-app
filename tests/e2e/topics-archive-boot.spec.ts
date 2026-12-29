@@ -16,7 +16,7 @@
  *  3. a surface that shows a closed chat with the toggle OFF - a pinned row -
  *     still resolves its name on a device that boots with empty caches.
  *
- * @covers TOPIC-01
+ * @covers TOPIC-01 ARCHIVE-BOOT-01
  * @covers STORAGE-WAL-01
  */
 import { test, expect } from "./fixtures/topic-management.fixture";
