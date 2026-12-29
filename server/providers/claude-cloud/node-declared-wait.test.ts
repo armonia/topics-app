@@ -36,7 +36,7 @@ async function finished(result: string, pushed: boolean) {
     return { code: 0, stdout, stderr: "" };
   };
   const node = createCloudNodeClient({ api: new CloudApi(async () => ({ accessToken: "t", orgUuid: "o" }), f), repoPathOfTask: () => null, git });
-  const { runId } = await node.createRun({ body: { originTaskId: "8676a06f0000", originUrl: "https://github.com/o/r", text: "card" } });
+  const { runId } = await node.createRun({ body: { originTaskId: "8676a06f0000", originUrl: "https://github.com/o/r", text: "card", description: "", model: "claude-code:sonnet", effort: "low" } });
   await node.readRun({ runId });
   events.push({ type: "result", subtype: "success", uuid: "w1", result });
   return { report: await node.readRun({ runId }), branch, prompt };
