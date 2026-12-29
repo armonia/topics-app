@@ -44,6 +44,8 @@ interface Door {
   button: Locator;
   panel: Locator;
   open: () => Promise<void>;
+  /** A row that has to be in the panel before it is measured. */
+  lateRow?: Locator;
 }
 
 /**
@@ -76,12 +78,61 @@ function expectSameOffsets(down: Map<string, { x: number; y: number }>, up: Map<
 }
 
 /**
+ * The same keyboard with its real height: the visual viewport ends on its edge
+ * and the page is scrolled to `field`. Without the height, a menu that opens
+ * down lands on room the person does not have.
+ */
+async function realKeyboardUp(page: Page, field: Locator): Promise<void> {
+  const left = page.viewportSize()!.height - KEYBOARD;
+  const box = (await field.boundingBox())!;
+  const scroll = Math.round(box.y + box.height - left);
+  expect(scroll, "the keyboard covers the field, so Safari has to scroll").toBeGreaterThan(50);
+  await page.evaluate(({ by, height }) => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, value: height });
+    Object.defineProperty(viewport, "offsetTop", { configurable: true, value: by });
+    document.body.style.transform = `translateY(${-by}px)`;
+    viewport.dispatchEvent(new Event("resize"));
+    window.dispatchEvent(new Event("scroll"));
+  }, { by: scroll, height: left });
+  await nextFrames(page, 3);
+}
+
+/**
+ * Each door's panel hangs from its button, 4 to 6 px off its edge, level with it,
+ * and lies whole between the top of the screen and `bottom`, the last line seen.
+ */
+async function expectOnButton(page: Page, doors: Door[], bottom: number, when: string): Promise<void> {
+  for (const door of doors) {
+    await door.open();
+    await expect(door.panel, door.name).toBeVisible();
+    // The menu is judged with every row in it: one that arrives late made it taller, and it changed side.
+    if (door.lateRow) await expect(door.lateRow, `${door.name}: its late row`).toBeVisible();
+    await nextFrames(page, 2);
+    const [p, b] = await Promise.all([door.panel.boundingBox(), door.button.boundingBox()]);
+    const [panel, button] = [p!, b!];
+    const gap = Math.round(Math.max(button.y - (panel.y + panel.height), panel.y - (button.y + button.height)));
+    const said = `${door.name}, ${when}: panel ${Math.round(panel.y)}-${Math.round(panel.y + panel.height)}, button ${Math.round(button.y)}-${Math.round(button.y + button.height)}, seen 0-${bottom}`;
+    expect.soft(gap, `on its button, ${said}`).toBeGreaterThanOrEqual(4);
+    expect.soft(gap, `on its button, ${said}`).toBeLessThanOrEqual(6);
+    expect.soft(panel.y, `top in view, ${said}`).toBeGreaterThanOrEqual(0);
+    expect.soft(panel.y + panel.height, `bottom above the keyboard, ${said}`).toBeLessThanOrEqual(bottom);
+    await page.keyboard.press("Escape");
+    await expect(door.panel, door.name).toHaveCount(0);
+  }
+}
+
+/**
  * THE MENUS OPENED WHILE TYPING left the screen on an iPad (14/10): fixed at
  * their button's client rect, which already carries the keyboard's scroll, they
  * landed that much above it (422 px with the composer at the bottom).
  * `/permissions`, `/effort` and `/context` open them with the keyboard up by
  * construction. Three ways of placing, one each: the shared `Menu` (the «+»), a
  * hand-written `bottom` (the context inspector).
+ *
+ * Both have to stay on their button and in view. In an empty chat the composer
+ * is mid-screen, and the «+» menu (336 px) is taller than what the keyboard
+ * leaves above it (249): it is cut there and scrolls.
  *
  * @covers POPOVER-02
  */
@@ -96,12 +147,12 @@ test("on an iPad with the keyboard up, the composer's menus open on their button
 
     const door = (name: string, button: Locator, panel: Locator): Door => ({ name, button, panel, open: () => button.click() });
     const doors = [
-      door("«+» menu", page.getByTestId("composer-add-menu"), page.getByRole("menu")),
+      { ...door("«+» menu", page.getByTestId("composer-add-menu"), page.getByRole("menu")), lateRow: page.getByTestId("composer-tools") },
       door("context inspector", page.getByTestId("chat-input-context-ring"), page.locator('[data-popover="context-inspector"]')),
     ];
-    const down = await offsets(page, doors);
-    await keyboardUp(page, page.getByTestId("composer-card"));
-    expectSameOffsets(down, await offsets(page, doors));
+    await expectOnButton(page, doors, page.viewportSize()!.height, "keyboard down");
+    await realKeyboardUp(page, page.getByTestId("composer-card"));
+    await expectOnButton(page, doors, page.viewportSize()!.height - KEYBOARD, "keyboard up");
   } finally {
     await deleteTopic(request, topic.id).catch(() => {});
   }
