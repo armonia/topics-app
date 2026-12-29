@@ -100,7 +100,11 @@ export function restUnwatchedPages<T extends RestablePage>(
         send: (method: string, params: object) => Promise<unknown>;
         detach: () => Promise<void>;
       };
-      try { await session.send("Page.setWebLifecycleState", { state }); }
+      try {
+        await session.send("Page.setWebLifecycleState", { state });
+        // Freezing hides the page and the thaw alone does not show it again.
+        if (state === "active") await session.send("Page.bringToFront", {});
+      }
       finally { await session.detach().catch(() => {}); }
     },
   });
