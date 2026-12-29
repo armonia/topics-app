@@ -93,7 +93,6 @@ import { taskActionWord } from './taskActionWords';
 import { TaskDetail } from './TaskDetail';
 import { OrchestratorDrawer } from './OrchestratorDrawer';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
-import { ScheduledCardsControl } from './ScheduledCardsControl';
 import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
@@ -1328,7 +1327,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
   </>;
   const moreControls = (named: boolean) => <>
-    {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} named={named} />}
     {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
         controls to the left already says which scope you are in, and the
         readout restated it in words next to a number nobody acts on. A

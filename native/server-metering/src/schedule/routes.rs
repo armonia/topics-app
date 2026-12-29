@@ -6,8 +6,8 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron_cli::{list_cron_runs, read_job_list, sync_cron_runs, LIST_ARGS};
 use crate::schedule::engine::{in_flight, Engine};
-use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, Caller, JobsError, JobsService, StartSubject, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, CronCli, ScheduleRouteHost};
+use crate::schedule::jobs::{self, owned_by_topics_message, running_in_topics, Caller, JobsError, JobsService, StartSubject, StartVerdict, Verdict};
+use crate::schedule::ports::{CronCli, ScheduleRouteHost};
 use crate::schedule::store::Fail;
 use crate::schedule::time::js_trim;
 
@@ -105,7 +105,6 @@ pub struct ScheduledJobsRouter<'a> {
     pub jobs: &'a JobsService,
     pub starts: &'a Engine,
     pub host: &'a dyn ScheduleRouteHost,
-    pub board: &'a dyn Board,
 }
 
 impl ScheduledJobsRouter<'_> {
@@ -181,6 +180,7 @@ impl ScheduledJobsRouter<'_> {
         // whose outcome goes to anyone but the owner.
         let reserved = self.jobs.hooks.agent_job_mode() == "ask"
             || self.jobs.get(db, id)?["action"]["kind"] == "card"
+                        || self.jobs.get(db, id)?["action"]["kind"] == "workflow"
             || self.jobs.sends_elsewhere(db, id, input)?;
         if !signed {
             // The app signs on this refusal, so what the person starts or rewrites stays theirs.
@@ -266,6 +266,7 @@ impl ScheduledJobsRouter<'_> {
                 if off && !caller.signed {
                     let reserved = self.jobs.hooks.agent_job_mode() == "ask"
                         || self.jobs.get(db, id)?["action"]["kind"] == "card"
+                        || self.jobs.get(db, id)?["action"]["kind"] == "workflow"
                         || self.jobs.sends_elsewhere(db, id, &Map::new())?;
                     if self.host.needs_key() || reserved || self.jobs.switched_off_by_person(db, id)? {
                         return Ok(person_only("running a job that is switched off"));
@@ -288,19 +289,16 @@ impl ScheduledJobsRouter<'_> {
                     None => Some((200, self.jobs.postpone(db, id, &input)?)),
                 }
             }
-            (2, "POST", Some("convert-to-card")) => {
-                // The destination board is a person's confirmation.
-                if !self.host.strictly_verified_person() {
-                    return Ok(person_only("converting a scheduled job into a card"));
-                }
-                let body = req.object();
-                if let Some(stale) = self.outdated(db, id, body.get("seen"), true)? {
-                    return Ok(Some(stale));
-                }
-                convert_agent_job_to_card(db, self.board, id, body.get("projectId").and_then(Value::as_str), self.jobs.host.now_ms())?;
-                Some((200, self.jobs.get(db, id)?))
-            }
             (2, "GET", Some("runs")) => Some((200, json!({ "runs": jobs::runs(db, id, runs_limit(req))? }))),
+            (4, "POST", Some("runs")) if matches!(parts[3], "approve" | "reject") => {
+                // The ok a step stops for is the person's, whatever the setting says about agent jobs.
+                if !self.host.verified_person() {
+                    return Ok(person_only("answering a step of a workflow"));
+                }
+                let run_id = decode_component(parts[2]).ok_or_else(|| JobsError::new("URI error", 500))?;
+                let step = req.object().get("step").and_then(Value::as_u64).map_or(usize::MAX, |s| s as usize);
+                Some((200, self.jobs.answer_step(db, id, &run_id, parts[3] == "approve", step)?))
+            }
             _ => None,
         })
     }
@@ -333,45 +331,40 @@ pub struct CronRouter<'a> {
 }
 
 impl CronRouter<'_> {
-    fn list(&self, db: &Connection) -> Result<Result<Vec<Value>, (u16, String)>, Fail> {
+    fn list(&self) -> Result<Result<Vec<Value>, (u16, String)>, Fail> {
         let out = match self.cli.call(&LIST_ARGS) {
             Ok(out) => out,
             Err(error) => return Ok(Err((error.status, error.message))),
         };
         let Some(jobs) = read_job_list(&out) else { return Ok(Err((502, "jarvis-channels cron list: the answer is not a job list".into()))) };
-        // R33: an id that lives in Topics is shown once, by Topics.
-        let mut kept = Vec::new();
-        for job in jobs {
-            if !owned_by_topics(db, job["id"].as_str().unwrap_or(""))? {
-                kept.push(job);
-            }
-        }
-        Ok(Ok(kept))
+        // Ids that Topics knows too are listed: the panel shows one row per id (AUTO-06).
+        Ok(Ok(jobs))
     }
 
-    fn broadcast(&self, db: &Connection) -> Result<(), Fail> {
-        if let Ok(jobs) = self.list(db)? {
+    fn broadcast(&self) -> Result<(), Fail> {
+        if let Ok(jobs) = self.list()? {
             (self.publish)(json!({ "type": "cron:updated", "jobs": jobs }));
         }
         Ok(())
     }
 
-    fn command(&self, db: &Connection, id: &str, args: &[&str]) -> Result<Result<String, (u16, Value)>, Fail> {
-        if owned_by_topics(db, id)? {
+    /// `starts`: the command could leave two engines on, so it is refused while the Topics copy is on.
+    fn command(&self, db: &Connection, id: &str, starts: bool, args: &[&str]) -> Result<Result<String, (u16, Value)>, Fail> {
+        if starts && running_in_topics(db, id)? {
             return Ok(Err((409, json!({ "error": owned_by_topics_message(id) }))));
         }
         Ok(self.cli.call(args).map_err(|e| (e.status, json!({ "error": format!("Scheduler error: {}", e.message) }))))
     }
 
-    fn done(&self, db: &Connection) -> Result<Answer, Fail> {
-        self.broadcast(db)?;
+    fn done(&self) -> Result<Answer, Fail> {
+        self.broadcast()?;
         Ok(Some((200, json!({ "ok": true }))))
     }
 
     pub fn handle(&self, db: &Connection, req: &RouteRequest) -> Result<Answer, Fail> {
         let (method, path) = (req.method, req.path);
         if method == "GET" && path == "/api/cron/jobs" {
-            return Ok(Some(match self.list(db)? {
+            return Ok(Some(match self.list()? {
                 // A scheduler that does not answer must not look like every job was deleted.
                 Err((_, message)) => (502, json!({ "jobs": [], "warning": format!("Scheduler error: {message}") })),
                 Ok(jobs) => (200, json!({ "jobs": jobs })),
@@ -399,12 +392,13 @@ impl CronRouter<'_> {
             ("PATCH", false) => {
                 let patch: Value = serde_json::from_slice(req.body).unwrap_or(Value::Null);
                 let Some(enabled) = patch["enabled"].as_bool() else { return Ok(Some((400, json!({ "error": "Only `enabled` can be changed" })))) };
-                match self.command(db, id, &[if enabled { "enable" } else { "disable" }, "--id", id])? {
+                // Switching the Jarvis copy off is always allowed: it is how a job on in both engines is stopped.
+                match self.command(db, id, enabled, &[if enabled { "enable" } else { "disable" }, "--id", id])? {
                     Err(refused) => Ok(Some(refused)),
-                    Ok(_) => self.done(db),
+                    Ok(_) => self.done(),
                 }
             }
-            ("POST", true) => match self.command(db, id, &["run", "--id", id, "--json"])? {
+            ("POST", true) => match self.command(db, id, true, &["run", "--id", id, "--json"])? {
                 Err(refused) => Ok(Some(refused)),
                 Ok(out) => {
                     let out: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
@@ -413,12 +407,12 @@ impl CronRouter<'_> {
                         let reason = out["reason"].as_str().unwrap_or("the scheduler gave no reason");
                         return Ok(Some((409, json!({ "error": format!("Not run: {reason}") }))));
                     }
-                    self.done(db)
+                    self.done()
                 }
             },
-            ("DELETE", false) => match self.command(db, id, &["rm", "--id", id])? {
+            ("DELETE", false) => match self.command(db, id, true, &["rm", "--id", id])? {
                 Err(refused) => Ok(Some(refused)),
-                Ok(_) => self.done(db),
+                Ok(_) => self.done(),
             },
             _ => Ok(None),
         }

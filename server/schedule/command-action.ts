@@ -85,7 +85,7 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
     return row ? parseRun(row) : null;
   };
   const openCommandRuns = () => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'command'`).all() as RunRow[]).map(parseRun);
+    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'command'`).all() as RunRow[]).map(parseRun);
 
   function tailsOf(processId: string) {
     const { stdout, stderr } = runner.tails(processId);
@@ -105,7 +105,8 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
   function interrupt(run: ScheduledRun, current: ScheduledJob | null) {
     if (!door.closeIfOpen(run.id, "interrupted", "The process was lost before it wrote an exit code.", tailsOf(run.processRef!))) return;
     // The counter is the row itself: its key is unique, so the retry exists once even if two engines read this together.
-    if (current && !current.deletedAt && current.policy.repeatable !== false && !run.occurrenceKey.includes("#r")) {
+    // A workflow is never started again from the top: the steps before the lost one already ran.
+    if (current && current.action.kind === "command" && !current.deletedAt && current.policy.repeatable !== false && !run.occurrenceKey.includes("#r")) {
       db.prepare(`INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)
         ON CONFLICT(job_id, occurrence_key) DO NOTHING`).run(crypto.randomUUID(), run.jobId, `${run.occurrenceKey}#r1`, run.scheduledFor.toISOString(), now().toISOString());
     }
@@ -113,7 +114,8 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
   }
 
   function applyTimeLimit(run: ScheduledRun, current: ScheduledJob | null, instant: Date) {
-    const action = current?.action;
+    // The action the run started with: for a workflow, the step in flight.
+    const action = run.action ?? current?.action;
     if (!run.startedAt || action?.kind !== "command") return;
     if (instant.getTime() - run.startedAt.getTime() <= action.timeoutSec * 1000) return;
     // `timeout` goes into SQLite first: whatever the stop does next, the run is already judged.
