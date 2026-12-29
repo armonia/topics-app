@@ -12,6 +12,7 @@ import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { usePaneStore } from '../state/pane/store';
 import { generateUUID } from '../utils/uuid';
+import { prefersReducedMotion } from './reducedMotion';
 import { isTauri, isTauriMac } from './shell/index';
 import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
 import { tauriInvoke } from './shell/tauri';
@@ -101,6 +102,8 @@ export interface ShowPaneDetail {
   adopt?: boolean;
   /** The tab itself, when the other window has no way to know it. */
   pane?: Pane | null;
+  /** The shell is showing the way from the window it comes from (WINDOW-10). */
+  flight?: number | null;
 }
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
 
@@ -111,14 +114,15 @@ export function letGoOfRow(): void {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
-/** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
+/** Bring `label` to the front with `paneId` in view. `false`: no such window here.
+ *  `flight`: show the way there; an app that cannot takes no notice. */
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null, flight = false): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
     const knows = !!(await savedWindows());
     if (!knows && adopt) return false;
     const shown = (await (knows
-      ? tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })
+      ? tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data, ...(flight ? { flight } : {}) })
       : tauriInvoke<boolean>('window_focus_label', { label }))) === true;
     if (shown) letGoOfRow();
     return shown;
@@ -147,7 +151,7 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
 /** A tab of a torn-off window goes back to the main one. */
 export function reattachPane(paneId: string): void {
   beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true).then((shown) => {
+  void showPaneInWindow('main', paneId, true, null, !prefersReducedMotion()).then((shown) => {
     if (shown) return;
     // The main window cannot be asked: the tab goes back through the shared store.
     usePaneStore.getState().dispatch({ type: 'UPDATE_PANE', payload: { id: paneId, updates: { spaceId: undefined } } });

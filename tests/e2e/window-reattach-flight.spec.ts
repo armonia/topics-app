@@ -5,6 +5,7 @@
  *
  * @covers WINDOW-07
  * @covers WINDOW-09
+ * @covers WINDOW-10
  */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
@@ -17,7 +18,7 @@ import { calls, openAsked, openWindow, rowOf, shot, tabOf } from "./helpers/two-
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
-test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
+test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: "no-preference" } });
 test.describe.configure({ timeout: 90_000 });
 
 const ROOT = canonicalTmpDir("e2e-reattach-flight");
@@ -119,13 +120,31 @@ const report = (what: string, ms: number) => {
   test.info().annotations.push({ type: "reattach-ms", description: `${what}: ${ms}` });
 };
 
+const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flight: number; empties: boolean; to: Record<"x" | "y" | "w" | "h" | "view", number>; motion: { duration: number; curve: number[] } }[]>;
+
+/** One flight, to the tab as it is once everything has settled. */
+async function expectLanding(main: Page, id: string, empties: boolean) {
+  await expect.poll(async () => (await flights(main)).length).toBe(1);
+  const [{ flight, to, motion, empties: said }] = await flights(main);
+  expect({ flight, said, motion }).toEqual({ flight: FLIGHT, said: empties, motion: { duration: 400, curve: [0.32, 0.72, 0, 1] } });
+  await waitForLayoutSettled(main);
+  const box = (await tabOf(main, id).first().boundingBox())!;
+  const off = Math.max(Math.abs(to.x - box.x), Math.abs(to.y - box.y), Math.abs(to.w - box.width), Math.abs(to.h - box.height));
+  expect(off, `asked for ${JSON.stringify(to)}, the tab is at ${JSON.stringify(box)}`).toBeLessThanOrEqual(2);
+  expect(to.view).toBe(1440);
+}
+const opacityOf = (main: Page, id: string) => tabOf(main, id).first().evaluate((el) => Number(getComputedStyle(el).opacity));
+
 for (const kind of KINDS) {
-  test(`${kind}: back in front`, async ({ context }) => {
+  test(`${kind}: back in front, and the window flies to its tab`, async ({ context }) => {
     const main = await openMain(context);
+    await main.evaluate(() => { document.documentElement.dataset.flies = "yes"; });
     const torn = await tear(context, main, [tornId(kind)]);
     await rowOf(main, OTHER).click();
     await expect(tabOf(main, homeIds(kind))).toHaveCount(0);
     report(kind, await bringBack(main, torn, homeIds(kind)));
+    await expectLanding(main, homeIds(kind), true);
+    await expect.poll(() => opacityOf(main, homeIds(kind))).toBe(1);
     await shot(main, `back-${kind.replace(" ", "-")}`);
     // The last tab of its window: the window has nothing left and closes.
     await expect.poll(async () => (await calls(torn, "window_close_self")).length, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -138,9 +157,31 @@ test("three tabs: the one in front goes, the window stays with the others", asyn
   await expect(tabOf(torn, projectPaneId).first()).toBeVisible({ timeout: 15_000 });
   await tabOf(torn, looseId).first().click();
   report("one of three", await bringBack(main, torn, looseId));
+  await expectLanding(main, looseId, false);
   await expect(tabOf(torn, looseId)).toHaveCount(0, { timeout: 15_000 });
   await expect(tabOf(torn, projectPaneId).first()).toBeVisible();
   await expect(tabOf(torn, otherId).first()).toBeVisible();
   await expect(torn.getByTestId("window-reattach")).toBeVisible();
   expect(await calls(torn, "window_close_self")).toEqual([]);
+});
+
+test("a shell that never answers holds nothing back", async ({ context }) => {
+  const main = await openMain(context);
+  await main.evaluate(() => { document.documentElement.dataset.flies = "never"; });
+  const torn = await tear(context, main, [looseId]);
+  await rowOf(main, OTHER).click();
+  expect(await bringBack(main, torn, looseId)).toBeLessThan(1_500);
+  // Out of sight at most until the picture would have been on it.
+  await expect.poll(() => opacityOf(main, looseId), { timeout: 1_500 }).toBe(1);
+});
+
+test("less motion asked of the system: the tab comes back, nothing flies", async ({ context }) => {
+  const main = await openMain(context);
+  const torn = await tear(context, main, [looseId]);
+  await torn.emulateMedia({ reducedMotion: "reduce" });
+  await rowOf(main, OTHER).click();
+  await bringBack(main, torn, looseId);
+  expect((await calls(torn, "window_show_pane")).at(-1)).toEqual({ label: "main", pane: looseId, adopt: true, data: null });
+  expect(await flights(main)).toEqual([]);
+  expect(await opacityOf(main, looseId)).toBe(1);
 });

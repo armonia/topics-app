@@ -545,3 +545,7 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
 - 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
   le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
+- 29/12 «quando faccio riporta di una finestra non funziona bene, non mi riapre la finestra in maniera animata figa al
+  posto» → la finestra staccata va verso la sua scheda nella principale rimpicciolendosi e lì si dissolve mentre la scheda
+  appare: `MOTION.slow` con `EASE.spring`, come il pannello di Visualizzazione rapida che torna nell'icona del file. Vale
+  anche se la finestra resta aperta con altre schede; la scheda è già davanti sotto il volo; fermo col movimento ridotto (WINDOW-10).

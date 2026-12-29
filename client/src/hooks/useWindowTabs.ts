@@ -27,6 +27,7 @@ import {
   GO_TO_PANE_EVENT, SHOW_PANE_EVENT, canMoveTabs, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, savedWindows, showPaneInWindow, splitSaved, windowHolding,
   type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
+import { landFlight } from '../lib/tabFlight';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
 import { projectRootOf } from '../state/projectRoots';
@@ -271,11 +272,14 @@ export function useWindowTabs(args: WindowTabsArgs) {
   useEffect(() => {
     if (!isTauri) return;
     const onShow = (e: Event) => {
-      const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const { paneId, adopt, pane, flight } = (e as CustomEvent<ShowPaneDetail>).detail;
       const { topicsRef, opensAsProjectPane, openTopic, showHere, ready: read } = latest.current;
       const s = usePaneStore.getState();
       if (adopt && !read) { early.current.push({ paneId, adopt, pane }); return; }
       if (adopt) {
+        // Counted before the tab leaves its group, and answered once it is drawn.
+        const from = resolvePaneSpace(s.panes[paneId], s.spaces);
+        if (flight) void landFlight(flight, paneId, isWindowSpace(from) && membersOf(from).every((id) => id === paneId));
         const own = spaceWindowId();
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {
