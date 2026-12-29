@@ -1,5 +1,6 @@
 //! `server/mail/waits`.
 
+pub mod batch;
 pub mod routes;
 pub mod service;
 pub mod store;

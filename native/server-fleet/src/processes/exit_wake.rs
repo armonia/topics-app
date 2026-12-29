@@ -204,6 +204,17 @@ impl<W: Wake> Delivery<W> {
 
     /// `deliverProcessExit`: one wake, from the wait to the end of its turn.
     pub async fn deliver(&self, request: &Request) -> Result<Outcome, String> {
+        self.deliver_batch(request, &Vec::new, &mut Vec::new()).await
+    }
+
+    /// The wake of `request`, carrying the others of its topic still waiting
+    /// (`queued`). Those whose row went into the chat are left in `taken`.
+    pub async fn deliver_batch(
+        &self,
+        request: &Request,
+        queued: &(dyn Fn() -> Vec<Arc<Request>> + Send + Sync),
+        taken: &mut Vec<Arc<Request>>,
+    ) -> Result<Outcome, String> {
         let f = &request.facts;
         let ports = &self.ports;
         let (mut held_said, mut owed_said) = (false, false);
@@ -260,6 +271,26 @@ impl<W: Wake> Delivery<W> {
             if ports.wait_place(&topic.session_key).await {
                 continue;
             }
+            // What went once stays in: a copy repeats the whole message.
+            let mut also = taken.clone();
+            if also.is_empty() {
+                for other in queued() {
+                    let id = &other.facts.process_id;
+                    if *id == f.process_id || other.owed.as_ref().is_some_and(|owed| !owed()) {
+                        continue;
+                    }
+                    if matches!(read_cut(&self.db, ports, &topic.session_key, id).await?, Cut::None) {
+                        also.push(other);
+                    }
+                }
+            }
+            let content = if also.is_empty() {
+                process_exit_text(f)
+            } else {
+                let head = format!("{} commands of this chat finished while their messages were queued. All of them are here.", also.len() + 1);
+                let texts = std::iter::once(f).chain(also.iter().map(|o| &o.facts)).map(process_exit_text);
+                std::iter::once(head).chain(texts).collect::<Vec<_>>().join("\n\n")
+            };
             let mut exit = Map::new();
             exit.insert("processId".into(), f.process_id.clone().into());
             exit.insert("exitCode".into(), f.exit_code.into());
@@ -267,9 +298,13 @@ impl<W: Wake> Delivery<W> {
             if let Some(last) = process_exit_last_line(&f.lines) {
                 exit.insert("lastLine".into(), last.into());
             }
+            if !also.is_empty() {
+                let others: Vec<Value> = also.iter().map(|o| json!({ "processId": o.facts.process_id, "exitCode": o.facts.exit_code, "label": o.facts.label })).collect();
+                exit.insert("also".into(), others.into());
+            }
             let mut body = json!({
                 "sessionKey": topic.session_key,
-                "messages": [{ "role": "user", "content": process_exit_text(f) }],
+                "messages": [{ "role": "user", "content": content }],
                 "processExit": exit,
             });
             if let (Some(chain), Some(map)) = (resend, body.as_object_mut()) {
@@ -293,6 +328,7 @@ impl<W: Wake> Delivery<W> {
                 ports.log(&format!("{}: the chat route answered {}", f.process_id, answer.status));
                 return Ok(Outcome::Failed);
             }
+            *taken = also;
             if let Some(ended) = answer.ended {
                 self.drain_turn(&topic.session_key, ended).await;
             }
@@ -327,8 +363,10 @@ struct Queue<W: Wake> {
     delivery: Option<Delivery<W>>,
     /// Requests that arrived before the route was ready.
     waiting: Vec<Request>,
-    /// One chain per topic: two commands ending together wake it in turn.
+    /// One chain per topic: one wake at a time.
     chains: Chains,
+    /// The wakes of each topic that no message carries yet.
+    pending: HashMap<String, Vec<Arc<Request>>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
@@ -339,7 +377,7 @@ pub struct Wakes<W: Wake> {
 
 impl<W: Wake> Default for Wakes<W> {
     fn default() -> Self {
-        Self { queue: Mutex::new(Queue { delivery: None, waiting: Vec::new(), chains: HashMap::new(), tasks: Vec::new() }) }
+        Self { queue: Mutex::new(Queue { delivery: None, waiting: Vec::new(), chains: HashMap::new(), pending: HashMap::new(), tasks: Vec::new() }) }
     }
 }
 
@@ -352,7 +390,7 @@ impl<W: Wake> Wakes<W> {
     pub fn request(self: &Arc<Self>, request: Request) {
         let mut queue = self.queue();
         match queue.delivery.clone() {
-            Some(delivery) => Self::schedule(self, &mut queue, delivery, request),
+            Some(delivery) => Self::schedule(self, &mut queue, delivery, Arc::new(request)),
             None => queue.waiting.push(request),
         }
     }
@@ -362,11 +400,28 @@ impl<W: Wake> Wakes<W> {
         let mut queue = self.queue();
         queue.delivery = Some(delivery.clone());
         for request in std::mem::take(&mut queue.waiting) {
-            Self::schedule(self, &mut queue, delivery.clone(), request);
+            Self::schedule(self, &mut queue, delivery.clone(), Arc::new(request));
         }
     }
 
-    fn schedule(this: &Arc<Self>, queue: &mut Queue<W>, delivery: Delivery<W>, request: Request) {
+    /// The request again, once its project is resumed.
+    fn again(self: &Arc<Self>, request: Arc<Request>) {
+        let mut queue = self.queue();
+        match queue.delivery.clone() {
+            Some(delivery) => Self::schedule(self, &mut queue, delivery, request),
+            None => queue.waiting.extend(Arc::into_inner(request)),
+        }
+    }
+
+    /// Takes `gone` off the wakes of `topic_id` still to be carried.
+    fn forget(&self, topic_id: &str, gone: &[Arc<Request>]) {
+        if let Some(pending) = self.queue().pending.get_mut(topic_id) {
+            pending.retain(|p| !gone.iter().any(|g| Arc::ptr_eq(p, g)));
+        }
+    }
+
+    fn schedule(this: &Arc<Self>, queue: &mut Queue<W>, delivery: Delivery<W>, request: Arc<Request>) {
+        queue.pending.entry(request.facts.topic_id.clone()).or_default().push(request.clone());
         // A tokio mutex is fair: the tasks take it in the order they were spawned.
         let chain = queue.chains.entry(request.facts.topic_id.clone()).or_default().clone();
         let this = this.clone();
@@ -374,13 +429,29 @@ impl<W: Wake> Wakes<W> {
         queue.tasks.push(tokio::spawn(async move {
             let _turn = chain.lock().await;
             let (process_id, topic_id) = (request.facts.process_id.clone(), request.facts.topic_id.clone());
-            match delivery.deliver(&request).await {
+            let queued = || this.queue().pending.get(&topic_id).cloned().unwrap_or_default();
+            // It left with another one's message: nothing to do.
+            if !queued().iter().any(|p| Arc::ptr_eq(p, &request)) {
+                return;
+            }
+            let mut taken = Vec::new();
+            let outcome = delivery.deliver_batch(&request, &queued, &mut taken).await;
+            this.forget(&topic_id, std::slice::from_ref(&request));
+            this.forget(&topic_id, &taken);
+            // Their rows are in the chat with this one's: nothing else is owed for them.
+            for other in &taken {
+                if let Some(settle) = &other.settle {
+                    settle();
+                }
+            }
+            match outcome {
                 Ok(Outcome::Held) => {
                     // Still owed: parked under the project, asked again on "Continue".
                     if let Some(project) = delivery.ports.project_of_topic(&topic_id) {
                         let again = this.clone();
                         let key = format!("process-exit-wake:{process_id}");
-                        delivery.ports.hold_until_resumed(&project, &key, Box::new(move || again.request(request)));
+                        let held = request.clone();
+                        delivery.ports.hold_until_resumed(&project, &key, Box::new(move || again.again(held)));
                     }
                     delivery.ports.log(&format!("{process_id} -> {topic_id}: the project is paused, the wake waits for Continua"));
                 }
@@ -407,5 +478,100 @@ impl<W: Wake> Wakes<W> {
                 let _ = task.await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+    use crate::ports::processes::{BoxFuture, ChatAnswer, WakeTopic};
+
+    /// A chat that is busy until told otherwise; its route keeps what it takes.
+    #[derive(Default)]
+    struct Chat {
+        busy: AtomicBool,
+        posted: Mutex<Vec<Value>>,
+    }
+
+    impl Wake for Chat {
+        fn topic(&self, _: &str) -> Option<WakeTopic> {
+            Some(WakeTopic { session_key: "s".into(), archived: false, provider: None })
+        }
+        fn default_provider(&self) -> Option<String> {
+            None
+        }
+        fn adopts(&self, _: &str, _: &WakeTopic, _: Option<&str>) -> bool {
+            true
+        }
+        fn is_busy(&self, _: &str) -> bool {
+            self.busy.load(Ordering::SeqCst)
+        }
+        fn turn_allowed(&self, _: &str) -> bool {
+            true
+        }
+        fn provider_held(&self, _: &str) -> bool {
+            false
+        }
+        fn outage_resend_owed(&self, _: &str, _: &str, _: bool) -> bool {
+            false
+        }
+        fn decode_column(&self, _: &Column) -> Option<String> {
+            None
+        }
+        fn outage_cut_unanswered(&self, _: Option<&Value>) -> bool {
+            false
+        }
+        fn is_chats_last_word(&self, _: &Connection, _: &str, _: &str) -> bool {
+            false
+        }
+        fn outage_resend_attempt(&self, _: &str, _: &CutWake) -> Option<ResendChain> {
+            None
+        }
+        fn post_chat<'a>(&'a self, body: Value) -> BoxFuture<'a, Option<ChatAnswer>> {
+            self.posted.lock().unwrap().push(body);
+            Box::pin(async { Some(ChatAnswer { status: 200, code: None, ended: None }) })
+        }
+        fn project_of_topic(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn hold_until_resumed(&self, _: &str, _: &str, _: Box<dyn FnOnce() + Send>) {}
+        fn log(&self, _: &str) {}
+    }
+
+    #[test]
+    fn commands_that_ended_while_the_chat_was_busy_wake_it_once() {
+        let file = std::env::temp_dir().join(format!("exit-wake-batch-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let schema = "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, parent_id TEXT, timestamp TEXT);";
+        Connection::open(&file).unwrap().execute_batch(schema).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let chat = Arc::new(Chat::default());
+            chat.busy.store(true, Ordering::SeqCst);
+            let wakes = Arc::new(Wakes::<Chat>::default());
+            let mut delivery = Delivery::new(Db::new(Some(file.clone()), []), chat.clone());
+            delivery.poll = Duration::from_millis(5);
+            wakes.start(delivery);
+            let settled = Arc::new(Mutex::new(Vec::new()));
+            for id in ["p1", "p2", "p3"] {
+                let done = settled.clone();
+                let facts = ExitFacts { process_id: id.into(), topic_id: "t".into(), label: id.into(), exit_code: Some(0), ..Default::default() };
+                wakes.request(Request { facts, settle: Some(Box::new(move || done.lock().unwrap().push(id))), ..Default::default() });
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            chat.busy.store(false, Ordering::SeqCst);
+            wakes.idle().await;
+            let posted = chat.posted.lock().unwrap().clone();
+            assert_eq!(posted.len(), 1, "{posted:?}");
+            let said = posted[0]["messages"][0]["content"].as_str().unwrap();
+            assert!(["p1", "p2", "p3"].iter().all(|id| said.contains(&format!("process_id=\"{id}\""))), "{said}");
+            assert_eq!(posted[0]["processExit"]["also"].as_array().map(Vec::len), Some(2));
+            let mut settled = settled.lock().unwrap().clone();
+            settled.sort_unstable();
+            assert_eq!(settled, ["p1", "p2", "p3"]);
+        });
+        let _ = std::fs::remove_file(file);
     }
 }

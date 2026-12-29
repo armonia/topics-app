@@ -394,7 +394,7 @@ describe("chat", () => {
   test("un turno, con la chiave dell'attesa, segnato come non scritto da una persona", async () => {
     const seen: Array<{ key: string | null; body: Record<string, unknown> }> = [];
     const wake = chatWake({
-      isBusy: () => false, chatOpen: () => true,
+      db: new Database(":memory:"), isBusy: () => false, chatOpen: () => true,
       route: async (req) => { seen.push({ key: req.headers.get("x-idempotency-key"), body: (await req.json()) as Record<string, unknown> }); return new Response("", { status: 200 }); },
     });
     const verdict = await wake({ id: "w1", ownerId: "topic:chat1", wakeText: "hello" } as MailWait);
@@ -405,9 +405,10 @@ describe("chat", () => {
   });
   test("chat occupata: la sveglia aspetta; già servita (duplicate_message): fatto; archiviata: cade", async () => {
     const w = { id: "w1", ownerId: "topic:chat1", wakeText: "hello" } as MailWait;
-    expect(await chatWake({ isBusy: () => true, chatOpen: () => true, route: async () => new Response("") })(w)).toBe("retry");
-    expect(await chatWake({ isBusy: () => false, chatOpen: () => true, route: async () => Response.json({ code: "duplicate_message" }, { status: 409 }) })(w)).toBe("done");
-    expect(await chatWake({ isBusy: () => false, chatOpen: () => false, route: async () => new Response("") })(w)).toBe("gone");
+    const db = new Database(":memory:");
+    expect(await chatWake({ db, isBusy: () => true, chatOpen: () => true, route: async () => new Response("") })(w)).toBe("retry");
+    expect(await chatWake({ db, isBusy: () => false, chatOpen: () => true, route: async () => Response.json({ code: "duplicate_message" }, { status: 409 }) })(w)).toBe("done");
+    expect(await chatWake({ db, isBusy: () => false, chatOpen: () => false, route: async () => new Response("") })(w)).toBe("gone");
   });
 });
 

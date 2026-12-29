@@ -188,7 +188,8 @@ export type CommandWakeState = "running" | "wake-queued" | "none";
 export function commandWakeState(sessionKey: string, ownWake?: string): CommandWakeState {
   loadProcessRegistry();
   for (const sp of runningScripts.values()) if (sp.cmd?.wake && sp.cmd.sessionKey === sessionKey) return "running";
-  return recentScripts.some((sp) => sp.cmd?.wake && !sp.wakeFailed && sp.cmd.sessionKey === sessionKey && sp.processId !== ownWake)
+  const own = new Set(ownWake?.split(","));
+  return recentScripts.some((sp) => sp.cmd?.wake && !sp.wakeFailed && sp.cmd.sessionKey === sessionKey && !own.has(sp.processId))
     ? "wake-queued" : "none";
 }
 
