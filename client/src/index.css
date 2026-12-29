@@ -2754,6 +2754,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
 /* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
 .row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
+/* A finger sees no command on a row that is not in front: the time leaves that room to the name. */
+@media (hover: none) { .row-head:not([aria-selected="true"], [data-front]):has(> .row-actions:not([data-pending])) > .row-end { min-width: max(22px, var(--sign, 0px)); } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
 /* Beside the pills the moving mark is enough: its time leaves the room to the name. */
@@ -4871,14 +4873,19 @@ html.native-frost:not(.dark) .chrome-glass {
  * is the class hook (board composer); the chat composer — ChatInput.tsx paints
  * `bg-surface` inline and is under concurrent WIP — is matched by selector,
  * same approach as ChatPanel in the frosted-tier block below. Web keeps the
- * opaque fallback. */
+ * opaque fallback.
+ *
+ * The board's field floats over the CARDS, not over the frost: as glass, their
+ * words were read through its own. There its ground is almost full. */
 .input-glass { background-color: var(--bg-surface); }
-html.native-frost.dark .input-glass,
+html.native-frost .input-glass {
+  background-color: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
 html.native-frost.dark [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.035);
   @apply backdrop-blur-xl backdrop-saturate-150;
 }
-html.native-frost:not(.dark) .input-glass,
 html.native-frost:not(.dark) [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.35);
   @apply backdrop-blur-xl backdrop-saturate-150;
