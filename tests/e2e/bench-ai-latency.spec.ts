@@ -325,10 +325,10 @@ test.describe("@nightly BENCH - AI response time, our overhead separated from th
     // makes the client believe a turn is in flight, and the composer would park
     // the next send in the outbound queue instead of sending it.
     //
-    // "disabled" is the idle-and-empty state of the one composer button, so it
-    // is the assertion that the last real turn is over. A busy composer with an
+    // The microphone stands where Send does while the composer is idle and empty,
+    // so it is the assertion that the last real turn is over. A busy composer with an
     // empty field reads "stop" instead.
-    await expect(panel.locator('[data-composer-action="disabled"]')).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByTestId("composer-voice")).toBeVisible({ timeout: 60_000 });
 
     const firstToken: number[] = [];
     const midStream: number[] = [];

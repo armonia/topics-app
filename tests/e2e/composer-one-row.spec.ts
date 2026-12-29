@@ -53,3 +53,44 @@ for (const width of [1440, 390]) {
     await shoot("modello");
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`the microphone or Send, in one place, at ${width}`, async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-02" });
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto(`/?topic=${topicId}`);
+    const field = page.getByTestId("chat-message-input");
+    if (!(await field.isVisible().catch(() => false))) {
+      await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
+    }
+    const row = page.getByTestId("composer-row");
+    const voice = row.getByTestId("composer-voice");
+    const send = row.locator('[data-composer-action="send"]');
+    const shoot = async (name: string) => {
+      const dir = process.env.WORK_SHOT_DIR;
+      if (dir) await row.screenshot({ path: join(dir, `${name}-${width}-${test.info().project.name}.png`) });
+    };
+    await expect(voice).toBeVisible({ timeout: 20_000 });
+    await expect(row.locator("[data-composer-action]"), "no dead Send beside it").toHaveCount(0);
+    const [mic, empty] = [(await voice.boundingBox())!, (await field.boundingBox())!];
+    await shoot("vuoto");
+
+    await field.fill("Q");
+    await expect(send).toBeVisible();
+    await expect(voice).toHaveCount(0);
+    const [arrow, typed] = [(await send.boundingBox())!, (await field.boundingBox())!];
+    expect(Math.abs(arrow.x - mic.x), "Send stands exactly where the microphone was").toBeLessThan(1);
+    expect(Math.abs(arrow.width - mic.width)).toBeLessThan(1);
+    expect(Math.abs(typed.width - empty.width), "the words do not move").toBeLessThan(1);
+    await shoot("scritto");
+
+    // With words in the field the voice is still one step away: dictation adds to them.
+    await page.getByTestId("composer-add-menu").click();
+    await expect(page.getByTestId("composer-dictation")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await field.fill("");
+    await expect(voice).toBeVisible();
+    await expect(send).toHaveCount(0);
+  });
+}
