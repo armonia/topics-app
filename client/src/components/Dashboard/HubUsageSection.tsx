@@ -13,7 +13,7 @@
  * back. A read that fails keeps the last numbers and says since when.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, CirclePause } from 'lucide-react';
+import { CirclePause } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import HUB_USAGE_IT from '../../lib/i18n-hub-usage-it';
@@ -30,6 +30,7 @@ import type { DashboardKPIs } from '../../lib/api';
 import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { apiFetch } from '../../lib/shell/net';
+import { TitleCommands } from '../Layout/TitleCommands';
 import { readJson } from '../../lib/readJson';
 import { Button } from '../../ui/primitives/Button';
 import { DataFreshness } from '../Shared/DataFreshness';
@@ -147,15 +148,16 @@ export function HubUsageSection({ kpis, slots }: { kpis: DashboardKPIs | null; s
 
   return (
     <div data-testid="hub-usage-section" className="@container flex flex-col">
-      <header className="sticky top-0 z-[2] flex h-9.5 flex-none items-center gap-2 border-b border-app-border bg-app-bg px-4 @max-2xl:px-3">
-        <BarChart3 size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
-        <h1 className="m-0 text-prose font-semibold text-app-text">{tr('usage.open')}</h1>
-        <span className="flex-1" />
-        <span className="flex items-center gap-1.5" data-testid="hub-usage-live" data-live={stale ? 'false' : 'true'}>
-          <DataFreshness testId="hub-usage-freshness" at={reads === null ? null : reads.useFailed ? use?.at ?? null : reads.at || null} stale={stale} />
-          {stale && <ReadRetry source={{ reread: again }} testId="hub-usage-live-again" />}
-        </span>
-      </header>
+      {/* The title is the tab's (or the phone's): here it is only for who listens to the page. */}
+      <h1 className="sr-only">{tr('usage.open')}</h1>
+      <TitleCommands className="flex flex-none items-center justify-end gap-2 px-4 pt-3 @max-2xl:px-3">
+        {() => (
+          <span className="flex items-center gap-1.5" data-testid="hub-usage-live" data-live={stale ? 'false' : 'true'}>
+            <DataFreshness testId="hub-usage-freshness" at={reads === null ? null : reads.useFailed ? use?.at ?? null : reads.at || null} stale={stale} />
+            {stale && <ReadRetry source={{ reread: again }} testId="hub-usage-live-again" />}
+          </span>
+        )}
+      </TitleCommands>
 
       <div className="flex max-w-310 flex-col gap-3 px-4 pb-6 pt-3 @max-2xl:px-3 @max-lg:gap-2.5">
         {failure && <div role="alert" data-testid="hub-usage-failure" className="rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact text-red-600 dark:text-red-400">{failure}</div>}
