@@ -34,6 +34,9 @@ import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { sampleCardLiveWeights } from "../services/card-live-sampler";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
+import { startOrphanThaw } from "../services/orphan-thaw";
+import { detachedSessionPids } from "../lib/fleet-usage";
+import { quietSkip } from "../lib/quiet-mode";
 
 export function bootGovernor(scope: AfterListen) {
   const { broadcastToAll, claudeSessionTracker, ctx, db, delegatedRevocations, dispatcherSvc, memSignal, memoryOwners, memoryPressureSignal, recordDispatchMemoryHistory, swapFreezeLedger, taskDispatcher, turniInVolo } = scope;
@@ -308,6 +311,10 @@ export function bootGovernor(scope: AfterListen) {
   setActiveSwapFreezer(swapFreezer);
 
   setSwapFreezeBroadcast((views) => broadcastToAll({ type: "swap-freeze:state", views }));
+
+  if (process.env.TOPICS_E2E !== "1" && !quietSkip("waking stopped orphans (signals processes)")) {
+    startOrphanThaw({ ledger: swapFreezeLedger, detached: detachedSessionPids, log: (line) => console.warn(line) });
+  }
 
   /** The sidecars (pty bridge, ai-bridge, webrtc), found on the freezer's own table
    *  by the socket paths they registered themselves with `registerFleetSocket`. */

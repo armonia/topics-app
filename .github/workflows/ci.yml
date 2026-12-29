@@ -1320,6 +1320,26 @@ jobs:
           fi
           node_modules/.bin/spec-flow check-work-ref --base "$BASE"
 
+      # THE RUST TWIN (RUSTSRV-12). The Rust server answers and Bun is its fallback: a change to the
+      # production code of server/ with no .rs file is red, unless a commit says `Bun-only: <reason>`.
+      # Commit messages and the same range as `Req:` above. Delete once Bun is no longer the fallback.
+      - name: A change to the Bun server has its twin in Rust
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$GITHUB_SHA" 2>/dev/null \
+              || git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            BASE="origin/$BASE_REF"
+          else
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA" 2>/dev/null || git fetch --no-tags origin "$GROUP_BASE"
+            BASE="$GROUP_BASE"
+          fi
+          bun run check:rust-twin -- "$BASE"
+
       # Guards a real production contract: the dev-only pane mutation log must
       # never reach the shipped bundle. The script has existed since phase 30
       # and, like typecheck:e2e, had never been wired to a workflow — so the

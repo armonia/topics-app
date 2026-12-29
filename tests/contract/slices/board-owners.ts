@@ -135,5 +135,15 @@ export function cases(target: Target, repo: string): Case[] {
       },
     } as Case,
     { name: "pull requests to merge cannot be written", method: "POST", path: "/api/all-boards/to-merge", body: {}, match: "value" },
+
+    // KANBAN-OWNER-ARCHIVE-01: an agent's archive of a card the owner asked for must quote their words, or 409 before any effect.
+    {
+      name: "seed the card the owner asked for", method: "GET", match: "value",
+      get path() {
+        seed("INSERT OR IGNORE INTO tasks (id, project_id, text, status, created_by, created_at, updated_at) VALUES ('owner-asked', 'contract', 'Attiva il banner di benvenuto sulla pagina home', 'todo', 'human', '2026-12-20T10:00:00.000Z', '2026-12-20T10:00:00.000Z')");
+        return `${board}/tasks/owner-asked`;
+      },
+    } as Case,
+    later({ name: "an agent archives it with a note quoting nothing of the owner: 409", method: "DELETE", path: () => `${board}/tasks/owner-asked`, body: () => ({ note: "tab superata" }), match: "value" }),
   ];
 }

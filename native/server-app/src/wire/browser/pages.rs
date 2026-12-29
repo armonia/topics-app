@@ -9,6 +9,7 @@ use tokio::task::block_in_place;
 use topics_server_browser::socket::{AgentOf, BackgroundPages, BackgroundWorld, ChatOf, PaneHub, ShellLink};
 use topics_server_browser::{BrowserEngine as _, ChromiumEngine};
 use topics_server_chat::api::TurnEnded;
+use topics_server_chat::external::topic_browser_teardown::topic_sheet_url;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::subagent_store::root_session_key_of;
@@ -77,7 +78,10 @@ impl BackgroundWorld for World {
         open.or_else(|| {
             self.read(|app, db| {
                 let tab = tab_of(app, db, context).and_then(|(_, tab)| tab["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned));
-                Ok(tab.or(chat_of_context(db, context)?.and_then(|c| c.url)))
+                let Some(owner) = chat_of_context(db, context)? else { return Ok(tab) };
+                // The card's tab, then what the window of the chat saved, then the chat's own.
+                let window = host_chat_of(db, &owner.session_key).unwrap_or(owner.id);
+                Ok(tab.or_else(|| topic_sheet_url(db, &window, context)).or(owner.url))
             })
         })
         .unwrap_or_else(|| "about:blank".into())
@@ -226,6 +230,13 @@ mod tests {
         );
         let world = World(Arc::downgrade(&app));
         assert!(world.is_working("topic:child") && !world.is_working("topic:parent"));
+        // NATDEL-07: what the window saved for the page wins over the chat's own address.
+        app.ctx
+            .db
+            .write(|db| db.execute_batch(r#"INSERT INTO ui_state (key, value, updated_at) VALUES ('topic-browser:parent','{"tabs":[{"contextId":"child","url":"https://sheet/"}]}','x');"#))
+            .await
+            .expect("a sheet");
+        assert_eq!(world.url_for("child"), "https://sheet/");
         app.services.get::<TurnEnded>().announce("topic:child");
         assert_eq!(orders(&mut shell), [json!({ "op": "rest", "contextId": "child" })]);
         release(&app, "task-card-a1");
