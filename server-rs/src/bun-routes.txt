@@ -318,6 +318,7 @@ GET|POST exact /api/nodes/delegated-requests
 GET|POST exact /api/notifications
 GET|POST exact /api/person-key
 GET|POST exact /api/person-passkey
+GET|POST exact /api/plan/comments
 GET|POST exact /api/project-links
 GET|POST exact /api/projects
 GET|POST exact /api/projects/quota-limit

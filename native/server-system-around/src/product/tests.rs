@@ -16,7 +16,8 @@ use super::text::*;
 const PLAN_SCHEMA: &str = concat!(
     include_str!("../../../../server/db/migrations/20261107200000-plan-hierarchy.sql"),
     include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql"),
-    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql")
+    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql"),
+    include_str!("../../../../server/db/migrations/20261229090000-plan-version-comments.sql")
 );
 
 #[test]

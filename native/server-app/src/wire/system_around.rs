@@ -569,6 +569,24 @@ pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method:
 }
 
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
+    plan_answer(ctx, method, uri, body, String::new()).await
+}
+
+/// `/api/plan/comments`: a write is signed, and tells the panels to read again.
+async fn plan_comments_route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let posted = method == Method::POST;
+    let author = if posted { crate::wire::tasks_api::request_author(&app, &headers) } else { String::new() };
+    let title = read_json(&body).get("title").and_then(Value::as_str).map(|t| t.trim().to_string());
+    let events = ctx.events.clone();
+    let project = read_json(&body).get("projectId").and_then(Value::as_str).map(str::to_string);
+    let response = plan_answer(ctx, method, uri, body, author).await;
+    if posted && response.status() == StatusCode::CREATED {
+        events.publish(json!({ "type": "plan:comment", "projectId": project, "title": title }));
+    }
+    response
+}
+
+async fn plan_answer(ctx: Ctx, method: Method, uri: Uri, body: Bytes, author: String) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
@@ -588,6 +606,7 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
             title: title.as_deref(),
             body: &body,
             known_dirs,
+            author: &author,
         };
         Ok(plan_store::handle(db, request, &Rules(db), &Ids))
     };
@@ -647,6 +666,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         router = router.route(path, any(plan_route));
     }
     router = router.route("/api/plan/forecast", any(forecast::route));
+    let commenting = app.clone();
+    router = router.route(
+        "/api/plan/comments",
+        any(move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| plan_comments_route(commenting.clone(), ctx, method, uri, headers, body)),
+    );
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
