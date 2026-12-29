@@ -1,0 +1,107 @@
+/**
+ * How wide each tab wants to be for its name to be whole (LAYOUT-TABS-01),
+ * read from the DOM: the text's own width, which a truncated label still knows,
+ * plus everything else the tab draws around it. Nothing here depends on the
+ * pointer or on which tab is in front, so neither can move a width.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { lastGivenName } from '../../state/inlineRename';
+
+const NAME_TAB_MIN_PX = 96;
+const NAME_TAB_MAX_PX = 320;
+/** The gap before the project numbers, in a full tab. */
+const FULL_GAP_PX = 8;
+/** What the padding of a full tab adds over a squeezed one. */
+const TIGHT_PADDING_PX = 12;
+
+interface Measure { textPx: number; chromePx: number }
+
+function textWidth(label: HTMLElement): number {
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  // jsdom has no layout, and no rect on a range.
+  return range.getBoundingClientRect?.().width ?? 0;
+}
+
+/**
+ * `widthOf` is the width of a tab for its name, or `fallback` before it was ever
+ * measured; `floor` is the least a type of tab takes, whatever its name.
+ * `isCut` says the name does not fit even the widest tab.
+ *
+ * A title that changes by itself moves no tab: once read, a name's width is held
+ * until `order` (the tabs, in their order) changes, the strip calls `remeasure`
+ * for a new width of its own, or the person renames that tab. `isNamed` says the
+ * label is the tab's real name and not what stands in for it while it loads.
+ */
+export function useTabNameWidths(
+  stripRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  order: string,
+  isNamed: (paneId: string) => boolean = () => true,
+) {
+  const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
+  const [, setFontsReady] = useState(false);
+  /** The tabs whose text width is held. */
+  const heldRef = useRef<Set<string>>(new Set());
+  const orderRef = useRef(order);
+  const readRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    void document.fonts?.ready.then(() => {
+      heldRef.current.clear();
+      setFontsReady(true);
+    });
+  }, []);
+
+  const read = () => {
+    const strip = stripRef.current;
+    if (!enabled || !strip) return;
+    const next = new Map(measures);
+    let changed = false;
+    for (const tab of strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]')) {
+      const label = tab.querySelector<HTMLElement>('[data-testid="pane-tab-label"]');
+      if (!label || label.clientWidth <= 0) continue;
+      const paneId = tab.dataset.paneId!;
+      const was = next.get(paneId);
+      const held = was && heldRef.current.has(paneId) && label.textContent !== lastGivenName();
+      const textPx = held ? was.textPx : Math.ceil(textWidth(label));
+      if (textPx <= 0) continue;
+      if (isNamed(paneId)) heldRef.current.add(paneId);
+      // A squeezed tab has tighter padding: its chrome is read only when full.
+      const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
+      const chromePx = tab.dataset.tabDensity === 'full'
+        ? tab.offsetWidth - label.clientWidth - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
+        : was?.chromePx ?? tab.offsetWidth - label.clientWidth + TIGHT_PADDING_PX;
+      if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
+      next.set(paneId, { textPx, chromePx });
+      changed = true;
+    }
+    if (changed) setMeasures(next);
+  };
+
+  // After every commit: a tab's icons can change without anything here knowing
+  // it. The measure is set only when it moved, so the next commit finds it equal.
+  useLayoutEffect(() => {
+    if (orderRef.current !== order) heldRef.current.clear();
+    orderRef.current = order;
+    readRef.current = read;
+    readRef.current();
+  });
+
+  const remeasure = useCallback(() => {
+    heldRef.current.clear();
+    readRef.current();
+  }, []);
+
+  const widthOf = useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX): number => {
+    const measure = enabled ? measures.get(paneId) : undefined;
+    if (!measure) return fallback;
+    // One px of slack: a fraction short and the last letter turns into an ellipsis.
+    return Math.min(NAME_TAB_MAX_PX, Math.max(floor, measure.textPx + measure.chromePx + 1));
+  }, [measures, enabled]);
+  const isCut = useCallback((paneId: string): boolean => {
+    const measure = enabled ? measures.get(paneId) : undefined;
+    return !!measure && measure.textPx + measure.chromePx > NAME_TAB_MAX_PX;
+  }, [measures, enabled]);
+  return { widthOf, isCut, remeasure };
+}

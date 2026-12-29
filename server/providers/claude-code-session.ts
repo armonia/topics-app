@@ -15,9 +15,10 @@ import { issueSessionTokenFile } from "../lib/session-token";
 import { resolveInheritedMcp } from "./mcp-inheritance";
 import { forkStartFor } from "../lib/chat-fork";
 import { readForkOrigin } from "../lib/chat-fork-store";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath, findClaudeTranscript } from "../lib/claude-transcript-path";
 import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { hasPriorMessagesInDB } from "./claude/history-replay";
+import { transcriptLostHistory } from "./claude/transcript-history";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import type { PersistentProcess } from "./claude-code";
 import { gatewayServerSpec } from "../mcp/gateway/session-spec";
@@ -260,9 +261,10 @@ export function getOrCreateClaudeSessionId(sessionKey: string): { id: string; is
 /**
  * The session a spawn starts: its uuid, minted or resumed, the fork of a
  * forked chat's first start (CHAT-FORK-02, `forkStartFor`), and whether the
- * first message carries the database recap (CCLI-06). A fork is never a fresh
- * session (the route wrote the row), so it never carries the recap: the memory
- * comes from the CLI, and the recap would say it twice.
+ * first message carries the database recap (CCLI-06): a new session, or a
+ * resumed one whose transcript never got the chat (`claude/transcript-history.ts`).
+ * A fork's first start takes its memory from the parent's transcript, so it
+ * carries no recap: it would say it twice.
  */
 export function planClaudeSessionStart(sessionKey: string, workspace: string) {
   const { id, isNew } = getOrCreateClaudeSessionId(sessionKey);
@@ -279,7 +281,9 @@ export function planClaudeSessionStart(sessionKey: string, workspace: string) {
     const origin = isNew ? null : readForkOrigin(getDatabase(), sessionKey);
     if (origin) forkFrom = forkStartFor(origin, id, existsSync(claudeTranscriptPath(workspace, id)));
   } catch { /* no database: an ordinary resume */ }
-  return { claudeSessionId: id, isNewSession: isNew, forkFrom, needsHistoryReplay: isNew && hasPriorMessagesInDB(sessionKey) };
+  const transcript = isNew || forkFrom ? null : findClaudeTranscript(workspace, id);
+  const historyOwed = isNew || (transcript !== null && transcriptLostHistory(transcript));
+  return { claudeSessionId: id, isNewSession: isNew, forkFrom, needsHistoryReplay: historyOwed && hasPriorMessagesInDB(sessionKey) };
 }
 
 /** Read-only lookup of a session's claude_session_id (never INSERTs). Used by

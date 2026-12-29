@@ -661,7 +661,6 @@
   --spinner-track: hsl(220 3.5% 80.7%);
   --resize-handle: #e5e7eb;
   --skeleton-from: #e5e7eb;
-  --skeleton-mid: #f3f4f6;
   --code-bg: hsl(220 4.2% 17%);
   --code-text: #f9fafb;
   --code-inline-bg: #f3f4f6;
@@ -828,7 +827,6 @@
   --spinner-track: #555555;
   --resize-handle: #374151;
   --skeleton-from: #374151;
-  --skeleton-mid: #4b5563;
   --code-bg: hsl(220 4.2% 11%);
   --code-text: #f9fafb;
   --code-inline-bg: hsl(220 4.2% 26%);
@@ -1682,16 +1680,23 @@ html, body {
   }
 }
 
-/* Skeleton loading animation */
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+/* A LOOPING ANIMATION MAY ONLY TOUCH what the compositor moves on its own:
+ * opacity and transform (`check:animation-paint` holds it). The sweeps that
+ * used to run on `background-position` repainted a gradient on every frame,
+ * once per element: with dozens of live jobs that kept the GPU process above a
+ * full core (29/12, sampled in Gradient::paint).
+ * The low point is bound by legibility, not taste: this is small text, and at
+ * 0.6 it fell to 4.03:1 on a resting card in light. 0.65 is the floor. */
+@keyframes live-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
 }
 
+/* Skeleton loading animation */
 .skeleton {
-  background: linear-gradient(90deg, var(--skeleton-from) 25%, var(--skeleton-mid) 50%, var(--skeleton-from) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
+  background: var(--skeleton-from);
+  animation: live-breathe 1.6s ease-in-out infinite;
+  will-change: opacity;
 }
 
 /* THE ROOM FOR THE NATIVE LIGHTS, eased on the sidebar's own clock.
@@ -3685,31 +3690,20 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 
 /* Turn activity indicator — the playful "thinking" line + live timer that
    replaces the old three bouncing dots and the generic "Streaming..." row.
-   The glyph is the square loader; the phrase gets a slow highlight sweep
-   (reuses @keyframes shimmer). Honors prefers-reduced-motion. */
+   The glyph is the square loader; the phrase breathes (same `live-breathe` as
+   `.time-live`). Six steps per half cycle, not one per frame: a handful of
+   composites a second reads as a breath and costs a fraction of 60. */
 .turn-activity-phrase {
-  background-image: linear-gradient(
-    100deg,
-    var(--text-muted) 0%, var(--text-muted) 38%,
-    var(--text) 50%,
-    var(--text-muted) 62%, var(--text-muted) 100%
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: shimmer 3s linear infinite;
-  /* background-clip:text paints only within the element's box; with a tight
-     line-box the descenders (g/p/y — frequent in the IT phrases) fall below it
-     and render transparent = "cut off". Give the paint box vertical room. */
+  color: var(--text);
+  animation: live-breathe 2.4s steps(6) infinite;
+  will-change: opacity;
+  /* `truncate` clips to the box: give the descenders (g/p/y) vertical room. */
   line-height: 1.4;
   padding-bottom: 1px;
 }
 @media (prefers-reduced-motion: reduce) {
   .turn-activity-phrase {
     animation: none;
-    -webkit-text-fill-color: var(--text-muted);
     color: var(--text-muted);
   }
 }
@@ -3806,46 +3800,26 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * grey they were indistinguishable, and telling them apart is what this class
  * is for.
  *
- * IT USED TO BE BLUE, and the blue is gone. It was the primary sweeping across
- * the digits, which made the distinction twice — once with movement, once with
- * a hue — and the hue was the half that cost. Blue is this app's 'done' tier
- * (TIER_DONE_BG): a running number wearing the colour of finished work says the
- * opposite of what it is, and next to an amber 'your move' fill you got three
- * colours on one row for two states. The sweep alone already separates them,
- * because a receipt never moves.
+ * IT USED TO BE BLUE, and the blue is gone: blue is this app's 'done' tier
+ * (TIER_DONE_BG), so a running number wearing it said the opposite of what it
+ * is. The ink is the normal text ink, and it breathes: a receipt never moves.
  *
- * So the ink is the normal text ink and the shimmer travels through it: muted
- * at the edges, full text colour at the crest, exactly the ramp
- * `.turn-activity-phrase` uses on the turn line in the chat. Same `shimmer`
- * keyframe too, so the app has ONE moving-text idiom rather than two. Paused
- * with everything else when the window is in the background (`.anims-paused`). */
+ * It breathes in OPACITY, on its own layer, never by sweeping a gradient through
+ * the glyphs: that repainted every number on every frame. Same `live-breathe`
+ * as `.turn-activity-phrase`, so the app has ONE moving-text idiom. Paused when
+ * the window is in the background (`.anims-paused`) and off screen
+ * (`[data-off-screen]`). */
 .time-live {
-  background-image: linear-gradient(
-    100deg,
-    var(--text-muted) 0%, var(--text-muted) 34%,
-    var(--text) 50%,
-    var(--text-muted) 66%, var(--text-muted) 100%
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: shimmer 3s linear infinite;
+  color: var(--text);
+  animation: live-breathe 2.4s steps(6) infinite;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* No movement, but the signal stays: the sweep stops on an angle, so the
-     travel becomes a shape instead of a time. */
-  /* Without motion the only thing left to separate a running number from a
-     receipt is weight, so the live one settles on the FULL text ink while the
-     receipt stays in its own quiet tone. Not the primary: the colour left this
-     class for the reason written above it, and it does not come back through
-     the side door of a media query. */
+  /* No movement: the live number settles on the FULL text ink while the receipt
+     stays in its own quiet tone. */
   .time-live {
     animation: none;
-    -webkit-text-fill-color: var(--text);
-    color: var(--text);
   }
 }
 
@@ -3910,6 +3884,14 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 .anims-paused *,
 .anims-paused *::before,
 .anims-paused *::after {
+  animation-play-state: paused !important;
+}
+/* The same for a looping animation whose element is off screen: scrolled out of
+ * a list, a board column out to the side. `lib/pauseOffScreen.ts` sets the
+ * attribute. */
+[data-off-screen],
+[data-off-screen]::before,
+[data-off-screen]::after {
   animation-play-state: paused !important;
 }
 /* …EXCEPT one-shot ENTRY animations, which are disabled outright instead.

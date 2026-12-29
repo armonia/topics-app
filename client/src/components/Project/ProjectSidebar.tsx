@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNode, type Ref, type RefObject } from 'react';
+import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
-import { capSezione, clampSidebarWidth, projectSidebarWidthKey, readProjectSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { capSezione, clampSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { useProjectSidebarWidth } from './useProjectSidebarWidth';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FileExplorer, type FileExplorerHandle } from './FileExplorer';
 import { useScripts } from '../../hooks/useScripts';
@@ -703,19 +705,7 @@ export function ProjectSidebar({
     onToggleCollapse();
   };
 
-  // ── Larghezza della barra ────────────────────────────────────────────────
-  // Per progetto, come apertura e altezze: un albero di file profondo e uno
-  // piatto non vogliono la stessa colonna, e la misura giusta è quella che hai
-  // scelto lì.
-  // The number and its reader live in `projectSidebarHeights`, not here: now
-  // that this column is a lazy chunk, the Suspense placeholder waiting for it
-  // has to read the width BEFORE the component exists, or it would reserve the
-  // wrong one - which is a layout shift.
-  const WIDTH_KEY = projectSidebarWidthKey(projectPath);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readProjectSidebarWidth(projectPath));
-  useEffect(() => {
-    writeLayout(WIDTH_KEY, String(sidebarWidth));
-  }, [WIDTH_KEY, sidebarWidth]);
+  const [sidebarWidth, setSidebarWidth] = useProjectSidebarWidth(projectPath, writeLayout);
 
   // ── Bottom sections (Git, Processes) — ancorate in fondo, altezza AUTOMATICA ──
   //
@@ -741,6 +731,12 @@ export function ProjectSidebar({
     writeLayout(HEIGHTS_KEY, JSON.stringify(bottomHeights));
   }, [HEIGHTS_KEY, bottomHeights]);
 
+  // A number on the project's tab opens its section here (LAYOUT-TABS-02).
+  useProjectSectionRequest(projectPath, (section) => {
+    if (effectiveCollapsed) { autoClosedRef.current = false; onToggleCollapse(); }
+    ensureUsefulHeight(section);
+    setExpandedSections(prev => ({ ...prev, [section]: true }));
+  });
   const widthDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   // Un divisore ha SEMPRE un sotto e un sopra, e alzarlo fa crescere quello
