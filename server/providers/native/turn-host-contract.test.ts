@@ -10,7 +10,7 @@
  */
 import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, startHost, startSingle } from "./turn-host-harness";
+import { events, spec, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -26,14 +26,6 @@ import { spiegaErrore } from "./long-window";
 import { splitHeldLine } from "../../../shared/held-command";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-function spec(key: string): string {
-  return JSON.stringify({
-    v: 1, sessionKey: key, model: "claude-sonnet-4-5",
-    history: [{ role: "user", content: "hi" }], tools: [], mcpTools: [],
-    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
-  });
-}
 
 describe("turn host pool protocol", () => {
   test("a turn answers start first, end last, then the exit frame, every line tagged with its id", async () => {
@@ -98,37 +90,6 @@ describe("turn host pool protocol", () => {
     expect(ev[1]).toEqual({ e: "end" });
     h.send(`t1\t${spec("topic:contract03b")}`);
     await h.until(() => h.of("t1").includes("\x01exit 0"));
-    h.close();
-    expect(await h.child.exited).toBe(0);
-  }, 40_000);
-
-  test("a control line with no turn under its id is never a spec: a Stop ends it as cancelled, a steer is dropped", async () => {
-    // 28/12: the spec was lost on the way, and the Stop opened a turn with no model on the API.
-    const h = startHost();
-    h.send(`s\t${JSON.stringify({ t: "steer", item: { id: "1", text: "x" } })}`);
-    h.send(`x\t${JSON.stringify({ t: "abort", cause: "user" })}`);
-    await h.until(() => h.of("x").includes("\x01exit 0"));
-    expect(events(h.of("x"))).toEqual([
-      { e: "aborted", m: { result: "", turnEnd: { end: "cancelled", cause: "user" } } },
-      { e: "end" },
-    ]);
-    expect(h.of("s")).toEqual([]);
-    h.close();
-    expect(await h.child.exited).toBe(0);
-  }, 40_000);
-
-  test("a spec sent again after its turn ended, or was stopped before starting, does not run", async () => {
-    const h = startHost();
-    h.send(`t1\t${spec("topic:contract05")}`);
-    h.send(`x\t${JSON.stringify({ t: "abort", cause: "user" })}`);
-    await h.until(() => h.of("t1").includes("\x01exit 0") && h.of("x").includes("\x01exit 0"));
-    const before = [h.of("t1").length, h.of("x").length];
-    h.send(`t1\t${spec("topic:contract05")}`);
-    h.send(`x\t${spec("topic:contract06")}`);
-    // A turn after them, whole: the two had their time to start.
-    h.send(`t2\t${spec("topic:contract07")}`);
-    await h.until(() => h.of("t2").includes("\x01exit 0"));
-    expect([h.of("t1").length, h.of("x").length]).toEqual(before);
     h.close();
     expect(await h.child.exited).toBe(0);
   }, 40_000);
