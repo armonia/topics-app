@@ -147,7 +147,8 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
       if (STREAMING_FRAMES.includes(msg.type)) refresh.changed();
     });
     const offSocket = subscribeLifecycle((e) => { if (e === 'open') refresh.reopened(); });
-    return () => { cancelled = true; refresh.stop(); unsub(); offSocket(); };
+    const offFlags = subscribeAllSessionFlags(() => refresh.lit(() => streamingHere.current()));
+    return () => { cancelled = true; refresh.stop(); unsub(); offSocket(); offFlags(); };
   }, [onWSMessage, reconcileServerStreams]);
 
   // Server-tracked pty activity → terminal busy (loading). The "finished" of

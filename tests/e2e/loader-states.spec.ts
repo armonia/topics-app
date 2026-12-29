@@ -46,6 +46,7 @@ import { openProfileMenu } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 import { videoIfAllowed } from "./helpers/recording";
 import { openChatWork } from "./helpers/chat-work";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -110,7 +111,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     // The feed as the server sends it, with the dispatch and checks of the two
     // cards in progress set as the server writes them.
     await page.route((url) => url.pathname === "/api/all-boards/tasks", async (route) => {
-      const res = await route.fetch();
+      const res = await fetchWhole(route);
       const body = (await res.json()) as { tasks: Record<string, unknown>[] };
       body.tasks = body.tasks.map((t) => {
         if (t.id === atWork.id) return { ...t, dispatchState: "working" };
