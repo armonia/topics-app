@@ -875,6 +875,8 @@ export default defineConfig({
         // The title sizes itself to its content inside nested flex boxes and a
         // container query: the engine of the desktop shell has the last word.
         "**/window-title.spec.ts",
+        // What passes under the title bar, and the scroll bar inset there: the desktop shell is WebKit.
+        "**/top-bar-inline.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",

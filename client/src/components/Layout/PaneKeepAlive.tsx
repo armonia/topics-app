@@ -1,8 +1,9 @@
-import { useContext, useMemo, useRef, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { PaneKeysContext } from '../../state/pane/residency/holds';
 import { PaneAliveContext } from '../../state/paneLiveness';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { FindPaneContext } from '../../state/findRegistry';
+import { syncContentUnder } from '../../lib/contentUnderBar';
 
 /**
  * Il guscio keep-alive di una pane: visibile con `display:flex`, nascosta con
@@ -90,8 +91,13 @@ export function PaneKeepAlive({
   if (isVisible || wasVisible.current !== isVisible) frozen.current = children;
   wasVisible.current = isVisible;
 
+  // Another pane in front, another scroll behind the title.
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (isVisible && shell.current) syncContentUnder(shell.current); }, [isVisible]);
+
   return (
     <div
+      ref={shell}
       className={className}
       // CONFINE DI LAYOUT della pane. Misurato col profilo nativo (2026-07-28,
       // finestra a fuoco, famiglia al 123%): l'animatore del caret di WebKit

@@ -127,7 +127,7 @@ export function PlanSection() {
   }, [gettone, carica]);
 
   const rimuovi = useCallback(async () => {
-    if (!await conferma({ title: t('plan.remove'), body: t('plan.removeConfirm') })) return;
+    if (!await conferma({ title: t('plan.remove'), body: t('plan.removeConfirm'), irreversible: true })) return;
     setInCorso(true);
     try {
       await apiFetch('/api/license', { method: 'DELETE', credentials: 'same-origin' });
