@@ -124,7 +124,7 @@ describe("state read from the chat, not kept locally (R18)", () => {
     expect(runsOf(db, "j1")[0].status).toBe("running"); // chat.answer was never called: the turn itself is still open
   });
 
-  test("409 stream_in_flight is not a fault: the next sweep sends it once the chat is free", async () => {
+  test("409 stream_in_flight is not a fault: a sweep past the 30 s wait sends it once the chat is free", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
     addAgentJob(db, clock, "j1");
@@ -134,6 +134,12 @@ describe("state read from the chat, not kept locally (R18)", () => {
     expect(chat.sent).toHaveLength(0);
     expect(runsOf(db, "j1")[0].status).toBe("running");
     expect(runsOf(db, "j1")[0].reason).toBeNull();
+    // The sweep 15 s later does not ask again.
+    advance(0.25);
+    engine.tick();
+    await action.idle();
+    expect(chat.sent).toHaveLength(0);
+    advance(0.25);
     engine.tick();
     await action.idle();
     expect(chat.sent).toHaveLength(1);

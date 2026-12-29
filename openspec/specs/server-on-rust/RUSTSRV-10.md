@@ -91,3 +91,31 @@ work, and its folder SHALL stay.
 - **GIVEN** a write that holds the writer of a database
 - **WHEN** its own work asks for another write of the same database
 - **THEN** the inner write SHALL be refused at once, and the outer one SHALL go on
+
+A card put to wait, the restore points of a chat, a new checkpoint and the plan of
+a restore SHALL NOT hold a connection to the database while git works: each SHALL
+read, let the connection go, ask git, and only then write what it has to. A card
+that somebody moved, or took from its agent, while git answered SHALL stay as they
+left it. For a card that changed chat git SHALL be asked again. A rollback and a
+restore SHALL hold the writer while they change files, so that no turn starts
+under them.
+
+#### Scenario: git is slow
+- **GIVEN** a repository whose git takes seconds
+- **WHEN** a card that works there is put to wait, or its checkpoints are asked for
+- **THEN** every other read and write SHALL go on without waiting for that git
+
+#### Scenario: a person moves the card while git is slow
+- **GIVEN** a card an agent is putting to wait, whose git has not answered yet
+- **WHEN** a person moves it to review
+- **THEN** it SHALL stay in review
+
+#### Scenario: a person takes the card while git is slow
+- **GIVEN** a card an agent is putting to wait, whose git has not answered yet
+- **WHEN** a person takes it in hand
+- **THEN** it SHALL keep its status and its chat, a mail wait asked for it SHALL be withdrawn, and the agent SHALL be told that the card is not waiting
+
+#### Scenario: the mail comes while git is slow
+- **GIVEN** a card an agent is putting to wait for a mail, whose git has not answered yet
+- **WHEN** the mail comes, or the wait is withdrawn
+- **THEN** the card SHALL NOT be parked on that wait, and the agent SHALL be told that the mail came, or that the wait is over

@@ -409,6 +409,19 @@ describe("chat", () => {
     expect(await chatWake({ isBusy: () => false, chatOpen: () => true, route: async () => Response.json({ code: "duplicate_message" }, { status: 409 }) })(w)).toBe("done");
     expect(await chatWake({ isBusy: () => false, chatOpen: () => false, route: async () => new Response("") })(w)).toBe("gone");
   });
+  test("rifiutata perché occupata: i giri dopo non la rimandano prima di 30 secondi, poi parte", async () => {
+    const w = { id: "w1", ownerId: "topic:chat1", wakeText: "hello" } as MailWait;
+    let clockMs = 0;
+    let asked = 0;
+    const wake = chatWake({
+      isBusy: () => false, chatOpen: () => true, now: () => clockMs,
+      route: async () => (++asked === 1 ? Response.json({ code: "stream_in_flight" }, { status: 409 }) : new Response("")),
+    });
+    for (; clockMs < 30_000; clockMs += 5_000) expect(await wake(w)).toBe("retry");
+    expect(asked).toBe(1);
+    expect(await wake(w)).toBe("done");
+    expect(asked).toBe(2);
+  });
 });
 
 describe("sicurezza", () => {

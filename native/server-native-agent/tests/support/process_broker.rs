@@ -199,10 +199,10 @@ impl Broker for ProcessBroker {
         let (sink, bytes, attached) = {
             let mut table = lock(&self.table);
             let sink = table.sinks.get(id).cloned();
-            let Some(entry) = table.entries.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None }) };
+            let Some(entry) = table.entries.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None, end_offset: 0 }) };
             entry.attached = true;
             let bytes = entry.store.get(offset as usize..).unwrap_or_default().to_vec();
-            (sink, bytes, Attached { alive: entry.alive, missing: false, exit_code: entry.exit_code })
+            (sink, bytes, Attached { alive: entry.alive, missing: false, exit_code: entry.exit_code, end_offset: entry.store.len() as u64 })
         };
         if let Some(sink) = sink.filter(|_| !bytes.is_empty()) {
             sink.on_data(&bytes, offset);
