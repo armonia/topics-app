@@ -430,6 +430,10 @@ impl FlowHost for World {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
     }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        self.log_call(json!(["outside", repo, branch, commit]));
+        Some(self.thrown("outside").map_or(OutsideMain::Unknown, |v| v.as_str().map_or(OutsideMain::Nothing, |sha| OutsideMain::Commit(sha.to_owned()))))
+    }
     fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
         let said = self.answer("workThere");
         match said.as_bool() {

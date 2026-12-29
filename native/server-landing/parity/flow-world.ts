@@ -198,6 +198,7 @@ export class World {
         return said === false ? "gone" : said === "unclear" ? "unclear" : "there";
       },
     alreadyLandedProof: async (repo: string, id: string, commit: string) => { this.log("alreadyProof", repo, id, commit); return this.thrown("alreadyProof"); },
+    branchOutsideMain: async (repo: string, branch: string, commit: string) => { this.log("outside", repo, branch, commit); return this.thrown("outside"); },
     deliveryFiles: async () => this.answer("files"),
     deliveryReferenced: async () => [],
     ...(this.answers.liveTurns ? { liveTurnCount: () => this.answer("liveTurns") } : {}),
