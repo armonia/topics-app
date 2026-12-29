@@ -1,6 +1,7 @@
 //! `tasks.ts`: the guest filter, the machine-wide routes, the agent and
 //! coordinator surfaces. The human board is `board.rs`.
 
+use topics_server_core::page;
 use std::collections::VecDeque;
 
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use topics_server_core::js;
 
 use crate::api::{PublishCache, Reply};
 use crate::call::{
-    either, field, match_route, not_found, object, ok, param, refuse, reply, spread, status, str_of, string, strings, task_not_found,
+    either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
 };
 use crate::guards::{
@@ -176,6 +177,7 @@ fn brakes_body(call: &Call) -> Result<Value, PortError> {
 
 fn feed_query(call: &mut Call) -> Routed {
     let raw = call.req.param("status").map(String::from);
+    let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
         let input = object([
@@ -187,15 +189,17 @@ fn feed_query(call: &mut Call) -> Routed {
         ]);
         let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
-        let mut answer = reply(&json!({ "tasks": tasks }), 200);
-        let tag = crate::etag::tag(&answer.body);
-        if call.req.header("if-none-match").as_deref() == Some(&tag) {
-            answer.status = 304;
-            answer.body.clear();
-        }
-        answer.headers.push(("ETag".into(), tag));
-        answer.headers.push(("Access-Control-Expose-Headers".into(), "ETag".into()));
-        Ok(Some(answer))
+        let body = match from {
+            None => json!({ "tasks": tasks }),
+            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
+            Some(from) => {
+                let mut rows = tasks.as_array().cloned().unwrap_or_default();
+                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                let (rows, next) = page::take_page(&rows, from);
+                json!({ "tasks": rows, "next": next })
+            }
+        };
+        Ok(Some(revalidate(call, reply(&body, 200))))
     })
 }
 

@@ -3,7 +3,6 @@ import { ListChecks, Lock, MessageSquare, PenLine, ShieldCheck } from 'lucide-re
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { READING_COLUMN } from '../shell/layout';
-import { FOCUS_RING } from '../shell/pressable';
 import type { Tone } from '../types';
 import type { ClauseBlockModel } from './model';
 
@@ -44,7 +43,6 @@ function CountButton({ icon: Icon, label, aria, onClick, tone, current }: { icon
         'inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-sans text-mini transition-colors',
         tone === 'amber' ? 'text-amber-800 hover:bg-amber-500/15' : 'text-neutral-500 hover:bg-black/[0.05] hover:text-neutral-800',
         current && 'bg-black/[0.06]',
-        FOCUS_RING,
       )}
     >
       <Icon size={12} aria-hidden="true" />{label}
@@ -112,7 +110,7 @@ export function ContractText({ heading, subheading, stamp, stampTone, clauses, f
             {c.focused ? (
               <h3 aria-current="true" className="font-bold leading-6">{t.clauseHeading(c.n, c.title)}</h3>
             ) : (
-              <button type="button" onClick={() => onClause(c.id)} className={clsx('rounded text-left font-bold leading-6', FOCUS_RING)}>
+              <button type="button" onClick={() => onClause(c.id)} className={clsx('rounded text-left font-bold leading-6')}>
                 {t.clauseHeading(c.n, c.title)}
               </button>
             )}
@@ -122,7 +120,7 @@ export function ContractText({ heading, subheading, stamp, stampTone, clauses, f
               <CountButton icon={ListChecks} label={c.obligations ? String(c.obligations) : ''} aria={t.obligationsOf(c.n, c.obligations)} onClick={() => onObligations(c.id)} current={c.sideOpen === 'obligations'} />
               {c.badges.map((b) => (
                 b.opens ? (
-                  <button key={b.id} type="button" onClick={() => onBadge(c.id, b.id)} className={clsx('inline-flex h-5 items-center rounded px-1.5 font-sans text-mini leading-4 transition-colors hover:brightness-95', PAPER_CHIP[b.tone], FOCUS_RING)}>
+                  <button key={b.id} type="button" onClick={() => onBadge(c.id, b.id)} className={clsx('inline-flex h-5 items-center rounded px-1.5 font-sans text-mini leading-4 transition-colors hover:brightness-95', PAPER_CHIP[b.tone])}>
                     {b.label}
                   </button>
                 ) : (
@@ -164,7 +162,6 @@ export function VersionPicker({ versions, value, onChange, ariaLabel }: {
             className={clsx(
               'inline-flex h-6 items-center gap-1 rounded-md px-2 text-compact font-medium transition-colors',
               on ? 'bg-app-bg text-app-text shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:ring-white/10' : 'text-app-text-secondary hover:text-app-text',
-              FOCUS_RING,
             )}
           >
             {Icon && <Icon size={12} className={v.signed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} aria-hidden="true" />}

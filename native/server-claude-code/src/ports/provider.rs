@@ -14,7 +14,7 @@ pub trait ClaudeHooks: Send + Sync {
     fn topics_hooks(&self, script_path: &str) -> Value;
     /// `topicsWorktreeHooksSettings(script).hooks`
     fn worktree_hooks(&self, script_path: &str) -> Value;
-    /// `LIVE_CHECKOUT_GUARD_SETTINGS.hooks`
+    /// `liveCheckoutGuardSettings(script).hooks`, with the server's own command
     fn live_checkout_guard_hooks(&self) -> Value;
 }
 

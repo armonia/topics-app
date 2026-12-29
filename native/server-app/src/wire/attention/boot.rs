@@ -33,6 +33,8 @@ use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::subagent_store::{parent_has_pending_results, running_subagents};
 use topics_server_tasks::pure::board_questions::{is_thread_speech, parse_question_block, question_asks_human};
 
+use tokio::sync::Notify;
+
 use super::notices::{locked, open_connection};
 use super::Questions;
 use crate::wire::claude_code::ClaudeCodeEngine;
@@ -41,6 +43,8 @@ use crate::App;
 
 /// How often the database is asked what the external waits are now.
 const WAITS_EVERY: Duration = Duration::from_secs(2);
+/// `COALESCE_MS` of `external-waits.ts`.
+const COALESCE_MS: u64 = 200;
 /// The rows a plan panel is looked for in (`recentActiveRows`).
 const RECENT_ROWS: usize = 20;
 
@@ -275,8 +279,40 @@ fn recompose(app: &Arc<App>, db: &Connection, runtime: tokio::runtime::Handle) {
     }
 }
 
+/// Wakes the reading of the external waits before its two seconds are up.
+#[derive(Default)]
+pub(super) struct WaitsNudge(pub(super) Notify);
+
+/// An outbound frame of the hub: a wait for a mail or a local fact, or a card
+/// whose wait fields moved, asks for a reading now.
+pub fn external_wait_frame(app: &App, message: &Value) {
+    let kind = message["type"].as_str().unwrap_or_default();
+    if !(kind.starts_with("task:") || matches!(kind, "mail-wait:changed" | "local-wait:changed")) {
+        return;
+    }
+    let (Some(waits), Some(nudge)) = (app.services.find::<Mutex<ExternalWaits>>(), app.services.find::<WaitsNudge>()) else { return };
+    let due = {
+        let mut waits = locked(&waits);
+        let now = js::now_ms();
+        waits.note_frame(message, now);
+        // Taken at once: the loop below does the coalescing.
+        waits.due(i64::MAX)
+    };
+    if due {
+        nudge.0.notify_one();
+    }
+}
+
+/// A wait nobody announces with a frame changed (a pull request wait).
+pub fn external_waits_changed(app: &App) {
+    if let Some(nudge) = app.services.find::<WaitsNudge>() {
+        nudge.0.notify_one();
+    }
+}
+
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(Mutex::new(ExternalWaits::default())));
+    app.services.put(Arc::new(WaitsNudge::default()));
 }
 
 pub fn start(app: &Arc<App>) {
@@ -288,8 +324,13 @@ pub fn start(app: &Arc<App>) {
         read_waits(&app, &db, true);
         runtime.spawn(async move {
             let db = Arc::new(Mutex::new(db));
+            let nudge = app.services.get::<WaitsNudge>();
             loop {
-                tokio::time::sleep(WAITS_EVERY).await;
+                tokio::select! {
+                    () = tokio::time::sleep(WAITS_EVERY) => {}
+                    // A burst of announcements becomes one reading.
+                    () = nudge.0.notified() => tokio::time::sleep(Duration::from_millis(COALESCE_MS)).await,
+                }
                 let (app, db) = (app.clone(), db.clone());
                 if let Err(error) = tokio::task::spawn_blocking(move || read_waits(&app, &locked(&db), false)).await {
                     eprintln!("[attention] external waits: {error}");

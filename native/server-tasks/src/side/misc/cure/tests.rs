@@ -2,7 +2,6 @@ use super::*;
 use crate::fake::FakePorts;
 use topics_server_core::rusqlite::Connection;
 
-const ORPHAN: &str = "guasto-maint-ci-orfano-box-1";
 const NOW_MS: i64 = 1_800_000_000_000;
 
 fn database(folders: &[&str]) -> Connection {

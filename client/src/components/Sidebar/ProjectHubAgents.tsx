@@ -12,7 +12,7 @@
  * runs on a project that already took a tenth of the Claude week.
  */
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useSharedNow } from '../../state/useSharedNow';
 import { spanWords } from './projectHubSpan';
@@ -24,6 +24,7 @@ import {
   PROVIDER_NAMES, agentOpen, modelMix, opusAdvice, weekShare,
   type HubAgent, type HubProject,
 } from '../../lib/projectHub';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 function AgentRow({ a, now, onOpened }: { a: HubAgent; now: number; onOpened?: () => void }) {
   const tr = useT();
@@ -92,7 +93,7 @@ export function ProjectHubAgents({ p, onOpened }: { p: HubProject; onOpened?: ()
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-start gap-1.5 px-3 py-1 text-left hover:bg-app-hover"
       >
-        {open ? <ChevronDown size={12} className="flex-none self-start mt-0.5 text-app-text-tertiary" aria-hidden="true" /> : <ChevronRight size={12} className="flex-none self-start mt-0.5 text-app-text-tertiary" aria-hidden="true" />}
+        <FoldArrow open={open} className="self-start mt-0.5 text-app-text-tertiary" />
         <span className="flex min-w-0 flex-1 flex-col text-mini">
           <span className="truncate text-app-text">{a.count === 1 ? tr('projectHub.agentsOne') : tr('projectHub.agents', { n: a.count })}</span>
           {a.models.length > 0 && <span data-testid="project-hub-agents-mix" className="truncate text-app-text-tertiary">{modelMix(a)}</span>}

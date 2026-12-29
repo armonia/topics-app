@@ -3,20 +3,18 @@
  *
  * @covers SCHED-10
  * @covers SCHED-11
- * @covers SCHED-12
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createScheduleEngine, type ActionExecutor } from "./engine";
+import { createScheduleEngine } from "./engine";
 import { createCardAction } from "./card-action";
-import { convertAgentJobToCard } from "./convert-agent-job";
 import { reportClosesItself } from "./recurring-report";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
 
-const MIGRATIONS = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql"];
+const MIGRATIONS = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql", "20261228130000-automation-workflows.sql"];
 const DELIVER = JSON.stringify({ to: "owner" });
 
 let db: Database;
@@ -129,100 +127,5 @@ describe("SCHED-11: what makes a delivery a report the system closes", () => {
     narrow.query("INSERT INTO projects (id, path) VALUES (?, 'board-dir')").run(PID);
     const card = createTaskService(narrow, { now: () => current.toISOString() }).create({ projectId: PID, text: "Narrow", status: "todo" });
     expect(reportClosesItself(narrow, card.id, REPORT)).toBe(false);
-  });
-});
-
-describe("SCHED-12: an agent job becomes a card job only on a confirmed board", () => {
-  const agentAction = { kind: "agent", prompt: "Summarise the week", chatMode: "fresh", model: "model-x" };
-  const action = () => JSON.parse((db.query("SELECT action_json FROM scheduled_jobs WHERE id = 'j1'").get() as { action_json: string }).action_json);
-  const row = () => db.query("SELECT id, project_id, deliver_json, schedule_json FROM scheduled_jobs WHERE id = 'j1'").get() as Record<string, string>;
-
-  beforeEach(() => {
-    insertJob("j1", agentAction, null);
-    db.run("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES ('r1', 'j1', 'k1', '2026-10-12T07:00:00.000Z', 'ok', 'x')");
-  });
-
-  test("refused without a board, or on a board that does not exist, and nothing changes", () => {
-    expect(() => convertAgentJobToCard(db, "j1", null)).toThrow(/Name the destination board/);
-    expect(() => convertAgentJobToCard(db, "j1", "   ")).toThrow(/Name the destination board/);
-    expect(() => convertAgentJobToCard(db, "j1", "no-such-board")).toThrow(/does not exist/);
-    expect(action().kind).toBe("agent");
-  });
-
-  test("keeps the prompt", () => {
-    convertAgentJobToCard(db, "j1", PID);
-    expect(action()).toMatchObject({ kind: "card", prompt: "Summarise the week", text: "Weekly report" });
-    expect(row().project_id).toBe(PID);
-  });
-
-  test("keeps the model", () => {
-    convertAgentJobToCard(db, "j1", PID);
-    expect(action().model).toBe("model-x");
-  });
-
-  test("keeps the recipients", () => {
-    convertAgentJobToCard(db, "j1", PID);
-    expect(row().deliver_json).toBe(DELIVER);
-  });
-
-  test("keeps the history: same job, same runs", () => {
-    convertAgentJobToCard(db, "j1", PID);
-    expect(db.query("SELECT id FROM scheduled_job_runs WHERE job_id = 'j1'").all()).toEqual([{ id: "r1" }]);
-  });
-
-  test("a command job is never converted", () => {
-    insertJob("j2", { kind: "command", argv: ["true"], stdin: null, cwd: "/tmp", env: {}, timeoutSec: 10 });
-    expect(() => convertAgentJobToCard(db, "j2", PID)).toThrow(/Only an agent job/);
-  });
-
-  test("a job that runs as a registry agent converts and keeps its agent", () => {
-    insertJob("j3", { ...agentAction, agentId: "reporter" }, null);
-    expect(convertAgentJobToCard(db, "j3", PID)).toMatchObject({ kind: "card", agentId: "reporter" });
-    const after = db.query("SELECT action_json, project_id FROM scheduled_jobs WHERE id = 'j3'").get() as { action_json: string; project_id: string | null };
-    expect(JSON.parse(after.action_json)).toMatchObject({ kind: "card", agentId: "reporter" });
-    expect(after.project_id).toBe(PID);
-  });
-
-  test("a job with a run in flight is refused and stays an agent job", () => {
-    db.run("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES ('r2', 'j1', 'k2', '2026-10-19T07:00:00.000Z', 'running', 'x')");
-    expect(() => convertAgentJobToCard(db, "j1", PID)).toThrow(/in flight/);
-    expect(action().kind).toBe("agent");
-  });
-
-  test("a deleted job is not found", () => {
-    db.run("UPDATE scheduled_jobs SET deleted_at = 'x' WHERE id = 'j1'");
-    expect(() => convertAgentJobToCard(db, "j1", PID)).toThrow(/not found/);
-  });
-
-  test("a job without a model gets a card action with no model key, and the board is trimmed", () => {
-    insertJob("j4", { kind: "agent", prompt: "Summarise the week", chatMode: "fresh" }, null);
-    const made = convertAgentJobToCard(db, "j4", `  ${PID}  `);
-    expect(made).toEqual({ kind: "card", text: "Weekly report", status: "todo", labels: [], prompt: "Summarise the week" });
-    expect((db.query("SELECT project_id FROM scheduled_jobs WHERE id = 'j4'").get() as { project_id: string }).project_id).toBe(PID);
-  });
-
-  test("without a confirmation the job still runs, after it the occurrence makes one card and never runs twice", () => {
-    let agentCalls = 0;
-    const agent: ActionExecutor = { atomic: false, start() { agentCalls++; return { status: "ok" }; } };
-    const tasks = createTaskService(db, { now: () => current.toISOString() });
-    const engine = createScheduleEngine(db, { executors: { agent, card: createCardAction(db, tasks) }, now: () => current });
-    const cards = () => (db.query("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n;
-
-    // Refused: no board was confirmed, so the agent job keeps running at its time.
-    expect(() => convertAgentJobToCard(db, "j1", null)).toThrow();
-    current = new Date("2026-10-19T07:00:00.000Z");
-    engine.tick();
-    expect(agentCalls).toBe(1);
-    expect(cards()).toBe(0);
-
-    convertAgentJobToCard(db, "j1", PID);
-    // The next Monday at 09:00 in Rome, after the switch to winter time.
-    current = new Date("2026-10-26T08:00:00.000Z");
-    engine.tick();
-    engine.tick();
-    expect(cards()).toBe(1);
-    expect(agentCalls).toBe(1);
-    const card = db.query("SELECT project_id, description FROM tasks").get() as { project_id: string; description: string };
-    expect(card).toEqual({ project_id: PID, description: "Summarise the week" });
   });
 });

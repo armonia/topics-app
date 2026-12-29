@@ -7,7 +7,8 @@ import type { useWebSocket } from '../hooks/useWebSocket';
 import { createPaneId } from '../state/pane/adapters';
 import { popOutTopic } from '../lib/popOutTopic';
 import { requestTearOff } from '../lib/windowTabs';
-import { FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
+import { useDeleteChatAsk } from '../state/deleteChat';
+import { DeleteChatHost, FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
 import { requestSplit } from '../lib/splitCommands';
 
 type PanelState = UsePanelLifecycleReturn['state'];
@@ -64,6 +65,8 @@ export function AppDialogs({
   return (
     <>
 
+      <DeleteChatAsked />
+
       {/* Context menu, keyed by topic so a right-click on a DIFFERENT topic
           remounts it: without the key, React reuses the instance and its local
           state (an open level, a half-typed filter) survives the prop swap. */}
@@ -74,6 +77,7 @@ export function AppDialogs({
           y={contextMenu.y}
           topic={contextMenu.topic}
           onClose={() => setContextMenu(null)}
+          onCloseTab={contextMenu.closeTab}
           onUpdate={updateTopic}
           onDelete={archiveTopic}
           isPinned={pinnedIds.has(contextMenu.topic.id)}
@@ -151,4 +155,10 @@ export function AppDialogs({
       )}
     </>
   );
+}
+
+/** The dialog of «delete forever», loaded the first time a menu asks for it. */
+function DeleteChatAsked() {
+  const asked = useDeleteChatAsk((s) => s.topic !== null);
+  return asked ? <Suspense fallback={null}><DeleteChatHost /></Suspense> : null;
 }

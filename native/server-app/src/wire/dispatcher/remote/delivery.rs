@@ -4,9 +4,7 @@
 //! checkout. Git runs on threads of its own: the engine only awaits the answers.
 //! What follows is the land desk's (`landing/node_delivery.rs`): the checks before
 //! review, the push to origin, the CI and the measure of the delivered commit.
-//!
-//! Not wired, and said on the card when it matters: the visual proof of a node
-//! delivery (no preview of a lent worktree).
+//! The visual proof is `landing/node_proof.rs`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,18 +16,14 @@ use topics_server_remote_agents::cloud::node::{is_cloud_base_url, BundleResult a
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use topics_server_shared::services::red_bounce::{self, RedBounceComment};
 
-use super::super::super::landing::LandingDesk;
+use super::super::super::landing::{LandingDesk, NodeProofs};
 use super::super::super::remote_agents::CloudLane;
 use super::super::super::shared::SharedPorts;
-use super::super::engine_ports::EngineState;
 use super::super::host_ports::{on_main, on_thread};
 use super::super::DispatcherHost;
 use super::report::{cloud_error, paired_error, Call};
 use super::RemoteNodes;
 use crate::App;
-
-/// The head of the note of a delivery with no visual proof (`node-delivery-proof.ts`).
-const NO_PROOF_NOTE: &str = "Prova visiva D20: non scritta (consegna dal nodo)."; // allow-italian: card thread text
 
 fn plain(message: impl Into<String>) -> NodeError {
     NodeError { message: message.into(), ..Default::default() }
@@ -67,19 +61,6 @@ fn repo_of(app: &Arc<App>, project_id: &str) -> Option<PathBuf> {
         ))
     });
     found.ok().flatten().filter(|p| !p.is_empty()).map(PathBuf::from)
-}
-
-fn note(app: &Arc<App>, task_id: &str, content: &str, replaces: Option<&str>) {
-    let mut args = json!({ "taskId": task_id, "author": "system", "kind": "service", "content": content });
-    if let Some(replaces) = replaces {
-        args["replaces"] = json!(replaces);
-    }
-    // The card's frame is published from the writing thread, which needs a runtime.
-    let runtime = app.services.get::<EngineState>().runtime.get().cloned();
-    let _entered = runtime.as_ref().map(tokio::runtime::Handle::enter);
-    if let Err(err) = (DispatcherHost { app: app.clone() }).add_comment(args) {
-        eprintln!("[node-delivery] note on {task_id} not written: {err}");
-    }
 }
 
 fn desk(app: &App) -> Option<Arc<LandingDesk>> {
@@ -139,24 +120,17 @@ pub(super) fn plant_branch(lane: &RemoteNodes, input: &Value, bundle: Option<Vec
     })
 }
 
-// --- not wired -------------------------------------------------------------
+// --- the visual proof -------------------------------------------------------
 
-/// No preview of a lent worktree here: a branch that needs a visual proof says
-/// on the card that it has none.
+/// The new tip of the branch when a proof was committed on it. Never blocks the
+/// delivery: what could not be proven is said on the card.
 pub(in crate::wire::dispatcher) fn prove_delivery(app: &Arc<App>, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    let proofs = app.services.find::<NodeProofs>()?;
     let (app, task_id, branch) = (app.clone(), task_id.to_string(), branch.to_string());
     Some(on_thread(move || {
         let Some(found) = card(&app, &task_id) else { return Ok(None) };
-        let Some(repo) = text(&found["task"], "projectId").and_then(|id| repo_of(&app, id)) else { return Ok(None) };
-        let base = topics_server_review::evidence::api::proof_base_ref(text(&found["task"], "baseBranch"));
-        let changed = topics_server_worktrees::api::git(&repo, &["diff", "--name-only", &format!("{base}...refs/heads/{branch}")]);
-        // An unreadable diff is said too: nobody can tell the proof was not due.
-        if !changed.ok() || changed.stdout.lines().any(|f| f.ends_with(".tsx")) {
-            let why = "not wired: server-review previews of a lent worktree";
-            eprintln!("[node-delivery] {task_id}: no visual proof, {why}");
-            note(&app, &task_id, &format!("{NO_PROOF_NOTE} Questo server non sa avviare l'anteprima di un ramo consegnato da un nodo."), Some(NO_PROOF_NOTE)); // allow-italian: card thread text
-        }
-        Ok(None)
+        let Some(project) = text(&found["task"], "projectId") else { return Ok(None) };
+        proofs.prove(&task_id, project, &branch).map_err(PortError::new)
     }))
 }
 

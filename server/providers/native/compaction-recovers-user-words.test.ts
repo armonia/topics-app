@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { compact } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
+import { droppedNotice, personWordsOfThread } from "./compaction-user-words";
 import { historyFromPersistedThread, type PersistedTurn } from "./history-rehydrate";
 
 /** A long work session in which the person said something in the middle of it. */
@@ -100,5 +101,46 @@ describe("compaction keeps every word the person wrote, and only theirs", () => 
     expect(head).toContain(`<99> ${"y".repeat(1_000)}`);
     expect(head).not.toContain(`<0> ${"y".repeat(100)}`);
     expect(head.length).toBeLessThan(30_000);
+  });
+});
+
+/** The envelope `turn_context` and `turn_message` (`services/channels/src/engine.rs`) write. */
+const envelope = (place: string, from: string, text: string, before = "") =>
+  `${before}(turno 1002145 · ${place} · Sun 27/12/2026 14:52 ora locale (Europe/Rome))\n\n<messaggio da=${from}>\n${text}\n</messaggio>`; // allow-italian: the envelope the channels write
+const OWNER = '"Attilio (921)" proprietario="sì"'; // allow-italian: the envelope the channels write
+const RELAYED = [{ kind: "dispatched-envelope" }];
+
+describe("a channel's rows from before the mark of who typed them", () => {
+  const row = (content: string) => ({ role: "user", content, blocks: RELAYED });
+
+  test("a person's message counts; a job, a message with no sender, an errand and the board's envelope do not", () => {
+    const mine = envelope("whatsapp · chat privata", OWNER, "the hand is still crooked"); // allow-italian: the envelope the channels write
+    const rows = [
+      mine,
+      envelope("lavoro programmato, l'esito va a whatsapp:39", '"-" proprietario="sì"', "daily check"), // allow-italian: the envelope the channels write
+      envelope("discord · chat di gruppo", '"-" proprietario="sì"', "watch the pact"), // allow-italian: the envelope the channels write
+      envelope("discord · chat di gruppo", '"Carla (15)"', "Richiesta del gruppo «#x», fatta da Carla:\ndo it"), // allow-italian: the envelope the channels write
+      envelope("discord · chat di gruppo", '"Carla (15)"', "(lavoro finito: x. Leggi log)"), // allow-italian: the envelope the channels write
+      "(turno 7 · discord · chat di gruppo · now)\n\nThe job is done.",
+      `You are the exclusive owner of task x. ${mine} is what they wrote.`,
+    ].map(row);
+    expect(personWordsOfThread(rows).map((w) => w.text)).toEqual([mine]);
+    expect(personWordsOfThread([{ role: "user", content: "You are the exclusive owner", blocks: RELAYED }])).toEqual([]);
+  });
+
+  test("shortened, their own words are what is left, not the envelope around them", () => {
+    const recent = `<chat-recente>\n${"[08:00] Jarvis: done\n".repeat(200)}</chat-recente>\n\n`; // allow-italian: the envelope the channels write
+    const attached = "<allegati>\n- vocale /in/1.ogg\n  trascrizione: the tab is lost\nagain\n- immagine /in/ref.png (guardala leggendo il file)\n</allegati>\n\n"; // allow-italian: the envelope the channels write
+    const words = [
+      envelope("discord · chat di gruppo", OWNER, `[In risposta a questo messaggio: «${"q".repeat(900)}»]\nI had already told you`, recent), // allow-italian: the envelope the channels write
+      envelope("whatsapp · chat privata", OWNER, "", attached), // allow-italian: the envelope the channels write
+      envelope("discord · chat di gruppo", '"Carla (15)"', "bigger logo", recent), // allow-italian: the envelope the channels write
+    ].map((text) => ({ text }));
+    const short = droppedNotice(3, words, 0);
+    expect(short).toContain("\n1. I had already told you [in reply to: qqq");
+    expect(short).toContain("\n2. the tab is lost\nagain [attached: immagine /in/ref.png");
+    expect(short).toContain("\n3. Carla: bigger logo");
+    expect(droppedNotice(3, words)).toContain(`[in reply to: ${"q".repeat(200)}]\n2. `);
+    expect(short).not.toContain("Jarvis: done");
   });
 });

@@ -76,6 +76,16 @@ impl Registry {
         !waited.timed_out()
     }
 
+    /// `attempt`, asked once more after the boot when it fails: an engine that
+    /// is still being registered is not yet an engine this machine cannot serve.
+    /// Blocks while a boot is at work.
+    pub fn retry_after_boot<T, E>(&self, at_most: Duration, mut attempt: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+        attempt().or_else(|_| {
+            self.wait_booted(at_most);
+            attempt()
+        })
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -365,6 +375,25 @@ mod tests {
         fn is_held(&self, _: &str) -> bool {
             false
         }
+    }
+
+    #[test]
+    fn what_fails_during_the_boot_is_asked_again_after_it() {
+        let registry = Arc::new(Registry::new(Arc::new(Nothing), Arc::new(Nothing), Arc::new(Nothing)));
+        let booting = registry.begin_boot();
+        let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let registered = ready.clone();
+        let boot = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            registered.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(booting);
+        });
+        let asked = registry.retry_after_boot(Duration::from_secs(30), || if ready.load(std::sync::atomic::Ordering::SeqCst) { Ok(()) } else { Err("not yet") });
+        assert_eq!(asked, Ok(()));
+        boot.join().unwrap();
+
+        // With no boot at work the refusal stands.
+        assert_eq!(registry.retry_after_boot(Duration::from_secs(30), || Err::<(), _>("never")), Err("never"));
     }
 
     #[test]

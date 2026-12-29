@@ -88,7 +88,7 @@ test("the title someone else wrote can be kept with a click", async ({ page, req
   await open(page);
   await write(page);
   expect((await request.patch(url, { data: { text: THEIRS } })).ok()).toBe(true);
-  await card(page).getByRole("button", { name: "Tieni quello nuovo" }).click();
+  await card(page).getByRole("button", { name: "Tieni nuovo" }).click();
   await expect(heading(page)).toHaveText(THEIRS);
   expect(await onServer(page)).toBe(THEIRS);
   await heading(page).click();

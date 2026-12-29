@@ -18,6 +18,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -196,7 +197,9 @@ test.describe("Di chi è la card", () => {
         await page.setViewportSize({ width, height: width === 375 ? 812 : width === 3440 ? 1440 : 900 });
         await page.goto("/");
         await openProjectBoard(page);
+        await openBoardSheet(page);
         await page.getByTestId("board-preset-all").click();
+        await closeBoardSheet(page);
         await expect(cardOf(page, "discord")).toBeVisible();
         if (width >= 1440) {
           // On a desktop the bar fits: nothing past the right edge (it scrolls only on a phone).
@@ -205,20 +208,28 @@ test.describe("Di chi è la card", () => {
           expect(over).toBeLessThanOrEqual(1);
         }
         await page.screenshot({ path: `${SHOTS}/board-${width}-${theme}.png` });
+        await openBoardSheet(page);
         await page.getByTestId("board-preset-mine").click();
+        await closeBoardSheet(page);
         await expect(cardOf(page, "discord")).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/mio-lavoro-${width}-${theme}.png` });
+        await openBoardSheet(page);
         await page.getByTestId("board-preset-all").click();
         await page.getByTestId("board-channel-filter").click();
         await expect(page.getByTestId("board-channel-menu")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/canali-${width}-${theme}.png` });
         await page.keyboard.press("Escape");
+        await openBoardSheet(page);
         await page.getByTestId("board-view-plan").click();
+        await closeBoardSheet(page);
         await expect(page.getByTestId("plan-view")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/chi-la-segue-${width}-${theme}.png` });
+        await openBoardSheet(page);
         await page.getByTestId("board-view-workflow").click();
+        await closeBoardSheet(page);
         await expect(page.getByTestId("workflow-view")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/workflow-${width}-${theme}.png` });
+        await openBoardSheet(page);
         await page.getByTestId("board-view-grid").click();
       });
     }

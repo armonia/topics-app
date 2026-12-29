@@ -124,8 +124,6 @@ struct Row {
     paused_at: Option<String>,
     continued_until_pct: Option<f64>,
     hold_until: Option<i64>,
-    limit_24h_pct: Option<f64>,
-    limit_none: bool,
 }
 
 fn read_row(db: &Connection, project_id: &str) -> rusqlite::Result<Option<Row>> {
@@ -135,15 +133,13 @@ fn read_row(db: &Connection, project_id: &str) -> rusqlite::Result<Option<Row>> 
         _ => None,
     };
     db.query_row(
-        "SELECT paused_at, continued_until_pct, hold_until, limit_24h_pct, limit_none FROM project_quota WHERE project_id = ?",
+        "SELECT paused_at, continued_until_pct, hold_until FROM project_quota WHERE project_id = ?",
         [project_id],
         |r| {
             Ok(Row {
                 paused_at: r.get(0)?,
                 continued_until_pct: number(r.get_ref(1)?),
                 hold_until: number(r.get_ref(2)?).map(|f| f as i64),
-                limit_24h_pct: number(r.get_ref(3)?),
-                limit_none: number(r.get_ref(4)?) == Some(1.0),
             })
         },
     )

@@ -5,7 +5,6 @@ import type { Action } from '../types';
 import { Button } from '../primitives/Button';
 import { FieldChip } from '../primitives/Chip';
 import { PanelHeading, PanelSection } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import type { ConnectionFamily, JobViewModel, ProgramDetailModel } from './model';
 import { FAMILY_OF } from './model';
 import { CONNECTION_ICON } from './icons';
@@ -75,7 +74,7 @@ export function ProgramDetail({ detail, copy, job, onTest, testTitle, testLabel,
               key={u.id}
               type="button"
               onClick={u.onOpen || undefined}
-              className={clsx('group flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-prose leading-5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}
+              className={clsx('group flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-prose leading-5 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
             >
               <span className="min-w-0 text-app-text [overflow-wrap:break-word]">{u.label}</span>
               <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums text-app-text-secondary">
@@ -120,7 +119,7 @@ export function ProgramsSummary({ copy, rows, onPick }: {
             type="button"
             aria-pressed={r.active}
             onClick={onPick ? () => onPick(r.family) : undefined}
-            className={clsx('flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-prose hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}
+            className={clsx('flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-prose hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}
           >
             <span className="text-app-text">{c.common.family[r.family]}</span>
             <span className="ml-auto tabular-nums text-app-text-secondary">{r.count}</span>

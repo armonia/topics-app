@@ -54,6 +54,10 @@ pub struct ChildSpawnInput {
     /// `isolation: "worktree"`: the node's checkout is born from this branch of origin,
     /// with no snapshot of the parent's work, and the branch comes back to be published.
     pub isolated_base: Option<String>,
+    /// A follow-up: the temporary branch name of the snapshot, since the child's own may exist here.
+    pub snapshot_branch: Option<String>,
+    /// A follow-up: the commit the run starts from, instead of the parent's working tree.
+    pub start_from: Option<String>,
     pub is_git_repo: bool,
     /// `git remote get-url origin` of `cwd`.
     pub origin_url: Option<String>,
@@ -105,6 +109,7 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
         }
     }
 
+    let sent = input.snapshot_branch.as_deref().unwrap_or(&branch);
     let mut asked: Vec<String> = Vec::new();
     let mut refusals: Vec<String> = Vec::new();
     let mut unaddressed = None;
@@ -123,7 +128,7 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
         };
         if input.isolated_base.is_none() {
             if bytes.is_none() {
-                bytes = ports.snapshot_bundle(&input.cwd, &branch, CHILD_BUNDLE_MARGIN_COMMITS).await;
+                bytes = ports.snapshot_bundle(&input.cwd, sent, CHILD_BUNDLE_MARGIN_COMMITS, input.start_from.as_deref()).await;
             }
             let Some(bundle) = &bytes else { return stay("the snapshot of the parent's checkout could not be taken".into()) };
             if bundle.len() > input.max_bundle_bytes.unwrap_or(MAX_CHILD_BUNDLE_BYTES) {
@@ -137,7 +142,7 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
             ("description", json!(input.name)),
             ("model", json!(model)),
             ("effort", json!(input.effort)),
-            ("baseBranch", json!(input.isolated_base.as_deref().unwrap_or(&branch))),
+            ("baseBranch", json!(input.isolated_base.as_deref().unwrap_or(sent))),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))

@@ -1,3 +1,4 @@
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useT } from '../../hooks/useT';
 import { X, Upload, Trash2, ChevronsDownUp, SquareArrowOutUpRight } from 'lucide-react';
@@ -21,6 +22,7 @@ import { useToast } from '../Shared/Toast';
 import { Spinner } from '../Shared/Spinner';
 import { ConsumptionTree } from '../Processes/ConsumptionTree';
 import { errMessage } from '../../lib/errMessage';
+import '../../lib/i18n-surface-words';
 
 /**
  * L'intestazione di una sezione: sempre la stessa, in un posto solo.
@@ -129,20 +131,20 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       }
       reload();
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to upload context file');
+      toast.error(errMessage(err) || tr('context.file.uploadFailed'));
     } finally {
       input.value = '';
     }
-  }, [topic.id, reload, toast]);
+  }, [topic.id, reload, toast, tr]);
 
   const handleRemoveContextFile = useCallback(async (filePath: string) => {
     try {
       await uploadApi.deleteContextFile(topic.id, filePath);
       reload();
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to remove context file');
+      toast.error(errMessage(err) || tr('context.file.removeFailed'));
     }
-  }, [topic.id, reload, toast]);
+  }, [topic.id, reload, toast, tr]);
 
   if (!isOpen) return null;
 
@@ -233,7 +235,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       <CostProbePanel probe={costProbe} />
 
       {/* Warnings */}
-      <ContextWarnings warnings={warnings} />
+      <ContextWarnings warnings={warnings} analysis={{ sources, totalTokens, budgetLimit, budgetPercent }} />
 
       {/* Sources list */}
       <div className="flex-1 overflow-y-auto">
@@ -306,10 +308,10 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
               would run for everyone who never opens the section.
             */}
             <details
-              className="border-t border-app-border"
+              className="group border-t border-app-border"
               onToggle={(e) => setAmbienteAperto((e.currentTarget as HTMLDetailsElement).open)}
             >
-              <summary className="px-4 py-2 text-mini text-app-text-tertiary cursor-pointer hover:text-app-text-secondary select-none">
+              <summary className="px-4 py-2 text-mini text-app-text-tertiary flex cursor-pointer list-none items-center gap-1 hover:text-app-text-secondary select-none"><FoldArrow />
                 {tr('sessionEnv.title')}
               </summary>
               {ambienteAperto && <SessionEnvironmentPanel topicId={topic.id} />}
@@ -317,10 +319,10 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
 
             <details
               data-testid="envelope-details"
-              className="border-t border-app-border"
+              className="group border-t border-app-border"
               onToggle={(e) => setEnvelopeAperto((e.currentTarget as HTMLDetailsElement).open)}
             >
-              <summary className="px-4 py-2 text-mini text-app-text-tertiary cursor-pointer hover:text-app-text-secondary select-none">
+              <summary className="px-4 py-2 text-mini text-app-text-tertiary flex cursor-pointer list-none items-center gap-1 hover:text-app-text-secondary select-none"><FoldArrow />
                 {tr('ctxInspector.envelope')}
               </summary>
               {envelopeAperto && (

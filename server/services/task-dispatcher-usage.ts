@@ -10,6 +10,7 @@ import type { WorkHoldReason } from "../../shared/work-measure";
 import { daySpendSentence } from "./dispatch-block-signal";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";
 import { describeTurnEnd, type TurnEndInfo } from "../providers/stop-reason";
+import { commandPreview } from "../../shared/command-preview";
 import { summarizeToolInput, RESUME_WAIT_OPENINGS } from "./task-dispatcher-support";
 import { ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { isHumanHold } from "../lib/human-hold";
@@ -265,7 +266,8 @@ export function createUsageLedger(ctx: DispatcherCtx) {
     try {
       const a = deps.sessionActivity?.(sessionKey);
       if (!a || !a.name) return null;
-      return { name: a.name, input: summarizeToolInput(a.name, a.input), since: a.since };
+      // A command goes with its lines: the card reads it into words (`shared/shell-reading.ts`).
+      return { name: a.name, input: commandPreview(a.input) ?? summarizeToolInput(a.name, a.input), since: a.since };
     } catch { return null; }
   }
 

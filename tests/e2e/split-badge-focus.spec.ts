@@ -84,13 +84,12 @@ test.describe("Split view: il badge sparisce solo da ciò che guardi", () => {
     await expect(badgeDestra).toHaveCount(1, { timeout: 15000 });
     await expect(badgeDestra).toHaveText("3");
 
-    // E la riga di sidebar dello stesso soggetto dice lo STESSO numero: e' la
+    // E la riga di sidebar dello stesso soggetto lo dice anche lei, col pallino: e' la
     // divergenza fra superfici il difetto vero, non il badge in se'.
     const rigaSidebar = page
       .locator('[aria-label="Topics sidebar"] [role="treeitem"]')
       .filter({ hasText: destra.name });
-    await expect(rigaSidebar.locator("span").filter({ hasText: /^3$/ }).first())
-      .toBeVisible({ timeout: 10000 });
+    await expect(rigaSidebar).toHaveAttribute("data-row-state", "unread", { timeout: 10000 });
 
     // Ora la guardi: il badge cade, e cade SOLO il suo.
     await stageAttention(ws, attentionUpdated(`topic:${sinistra.id}`, { state: "finished", unread: 2 }));

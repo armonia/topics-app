@@ -9,8 +9,12 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 import { useMobile } from '../../hooks/useMobile';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
 import { useT } from '../../hooks/useT';
+import { TextButton } from '../../ui/primitives/Button';
 import { DialogCloseButton } from '../../ui/primitives/Dialog';
 import { SheetGrabber } from './SheetGrabber';
+
+/** A `sheet` leaves in sight, over it, what it was opened from. */
+const SHEET_MAX_H = 'calc(var(--visible-h) * 0.7)';
 
 /**
  * THE shell of every dialog (DIALOG-01): veil, card, title, scrolling body,
@@ -38,6 +42,8 @@ interface DialogProps {
   unsaved?: boolean;
   /** A question: title and text with no header bar, closed by its own answers. */
   question?: boolean;
+  /** A sheet from the foot of the window at every width, as tall as its content and with no title bar: the title is its name only. The content scrolls itself. */
+  sheet?: boolean;
   /** The body lays itself out (columns that scroll on their own), at a fixed height. */
   ownLayout?: boolean;
   closeLabel?: string;
@@ -58,6 +64,7 @@ export function Dialog({
   footer,
   unsaved = false,
   question = false,
+  sheet = false,
   ownLayout = false,
   closeLabel,
   initialFocusRef,
@@ -66,6 +73,7 @@ export function Dialog({
 }: DialogProps) {
   const tr = useT();
   const { isMobile } = useMobile();
+  const low = isMobile || sheet;
   const layerRef = useRef<HTMLDivElement | null>(null);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   // Stable: a new callback on every render would set the state on every render.
@@ -79,7 +87,7 @@ export function Dialog({
       .then((leave) => { if (leave) onClose(); });
   };
   useModalDialog({ onClose: close, panelRef, initialFocusRef, shelterRef: insidePopover ? layerRef : undefined });
-  useSheetDrag({ enabled: isMobile, sheetRef: panelRef, scrimRef: veilRef, onClose: close, asksFirst: unsaved });
+  useSheetDrag({ enabled: low, sheetRef: panelRef, scrimRef: veilRef, onClose: close, asksFirst: unsaved });
   useExitGhost(layerRef, true, 'modal');
   const closeWord = closeLabel ?? tr('common.close');
 
@@ -89,7 +97,7 @@ export function Dialog({
     <div
       ref={attachLayer}
       data-dialog-layer=""
-      className={`fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex justify-center ${isMobile ? 'items-end' : 'items-center p-4'}`}
+      className={`fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex justify-center ${low ? 'items-end' : 'items-center p-4'}`}
       // A portal still bubbles through React to the row that opened it.
       onClick={(e) => e.stopPropagation()}
     >
@@ -101,14 +109,17 @@ export function Dialog({
         aria-label={title}
         tabIndex={-1}
         data-testid={testId}
-        className={`relative flex min-h-0 flex-col outline-none ${isMobile ? `w-full ${MODAL_SHEET}` : `max-h-full ${MODAL_PANEL}`}`}
-        style={isMobile
-          ? { maxHeight: MOBILE_SHEET_MAX_H, height: ownLayout ? MOBILE_SHEET_MAX_H : undefined, paddingBottom: 'var(--sab)' }
+        className={`relative flex min-h-0 flex-col outline-none ${low ? `w-full ${MODAL_SHEET}` : `max-h-full ${MODAL_PANEL}`}`}
+        style={low
+          ? { maxWidth: isMobile ? undefined : dialogWidthCss(width), maxHeight: sheet ? SHEET_MAX_H : MOBILE_SHEET_MAX_H, height: ownLayout ? MOBILE_SHEET_MAX_H : undefined, paddingBottom: 'var(--sab)' }
           : { width: dialogWidthCss(width), height: ownLayout ? DIALOG_COLUMNS_H : undefined, maxHeight: DIALOG_MAX_H }}
       >
-        {isMobile && <div className="shrink-0 pt-2"><SheetGrabber /></div>}
+        {sheet
+          // No title bar, so no close button there: the grabber is one, for who cannot drag it.
+          ? <TextButton tone="quiet" aria-label={closeWord} onClick={close} className="flex shrink-0 justify-center pt-2"><SheetGrabber /></TextButton>
+          : isMobile && <div className="shrink-0 pt-2"><SheetGrabber /></div>}
         <DialogLayerContext.Provider value={layer}>
-          {question ? (
+          {sheet ? null : question ? (
             <h2 className="shrink-0 px-5 pt-5 text-title font-semibold text-app-text-heading">{title}</h2>
           ) : (
             <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-app-border py-2 pl-5 pr-3">
@@ -121,7 +132,7 @@ export function Dialog({
               </div>
             </header>
           )}
-          {ownLayout ? children : (
+          {ownLayout || sheet ? children : (
             <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${question ? 'pb-1 pt-2 text-compact leading-4 text-app-text-body' : 'py-4'}`}>
               {children}
             </div>

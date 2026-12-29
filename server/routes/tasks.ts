@@ -29,6 +29,7 @@ import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
 import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
 import { toFeedTask } from "../../shared/board-feed";
+import { parseFrom, takePage } from "../../shared/list-page";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
@@ -43,6 +44,7 @@ import { createCardRefs } from "./tasks-card-refs";
 import { answerMissingCard } from "./tasks-other-board";
 import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
+import { askBranchToKeep } from "./tasks-keep-branch";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -480,8 +482,15 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // capped too - it is the same rows the board would draw.
       // The feed drops the fields no client reads (shared/board-feed.ts).
       // Revalidatable: an unchanged feed answers 304 with no body (see the helper).
-      try { return conditionalJson(req, { tasks: svc.list({ scope: "all", status: asTaskStatus(status), rootsOnly: true, includeOrphanSubtasks: true, doneLimit: DONE_FEED_LIMIT }).map(toFeedTask) }); }
-      catch (e) { return fail(e); }
+      // `?from=N`: one page of the feed (FEEDCOST-06), cut in id order so that a
+      // card that moves changes its own page and leaves the others a 304.
+      try {
+        const tasks = svc.list({ scope: "all", status: asTaskStatus(status), rootsOnly: true, includeOrphanSubtasks: true, doneLimit: DONE_FEED_LIMIT }).map(toFeedTask);
+        const from = parseFrom(new URL(req.url).searchParams.get("from"));
+        if (from === undefined) return conditionalJson(req, { tasks });
+        const page = takePage([...tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), from);
+        return conditionalJson(req, { tasks: page.rows, next: page.next });
+      } catch (e) { return fail(e); }
     }
 
     // GET /api/all-boards/tasks/:taskId — LA PORTA UNICA «da un id al suo task, a
@@ -1495,7 +1504,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const body = (await readJSON(req)) as Record<string, unknown> | null;
       const text = (value: unknown) => (typeof value === "string" ? value : "");
       const taskId = text(body?.task_id).trim();
+      let keepBranch: string | null = null;
       if (taskId) {
+        // Before the wait exists: from its creation to the parked card nothing is awaited, or a mail landing in between wakes nobody.
+        const asked = await askBranchToKeep(svc, taskId, json);
+        if (asked instanceof Response) return asked;
+        keepBranch = asked.branch;
         const gated = fanOutGate(taskId, "do NOT park the shared task");
         if (gated) return gated;
         if (!svc.get(taskId, { projectId: sess.projectId })?.task) return json({ error: "task not found", code: "not_found" }, 404);
@@ -1517,8 +1531,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (taskId) {
         try {
           const task = dispatcher
-            ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id })
-            : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id });
+            ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id }, undefined, keepBranch)
+            : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id, keepBranch });
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
@@ -1590,6 +1604,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (typeof body?.reason !== "string" || !body.reason.trim()) {
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
+      // Before the guards below, so that they judge the card as it is when the wait is written.
+      const asked = await askBranchToKeep(svc, deferRoute.taskId, json);
+      if (asked instanceof Response) return asked;
       // Same project guard as every other agent write: only defer a task on this session's board.
       const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
       const owned = ownedRow?.task;
@@ -1604,8 +1621,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;
       try {
         const task = dispatcher
-          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId)
-          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId });
+          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId, asked.branch)
+          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId, keepBranch: asked.branch });
         if (!dispatcher) {
           broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
           // Anche l'host degradato annuncia il park: qui la board è l'unico

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Value};
 use topics_server_capacity::api::{CardWeightMeter, FileCardWeightStore, MemoryFloorHold, NoCheckLedger, NoCheckReservations, ResourceFloorVerdict};
 use topics_server_capacity::ports::{
+    MemoryFamily,
     CardWeightSource, HeldMemory, PortError, PressureCause, PressureVerdict, ReservationSource, ReservedTask, ResourceBlockSource,
 };
 use topics_server_core::js;
@@ -40,6 +41,7 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(Arc::new(reservations));
     app.services.put(Arc::new(Mutex::new(weights)));
     app.services.put(Arc::new(ResourceBlock { app: app.clone() }));
+    app.services.put(Arc::new(super::Owners::default()));
 }
 
 fn settings(app: &App) -> Result<AppSettings, PortError> {
@@ -300,8 +302,10 @@ impl ResourceBlockSource for ResourceBlock {
         clamp(written, bounds.min as i64, bounds.max as i64, bounds.default as f64)
     }
 
-    // `memory_owners` keeps the default (none): nothing samples them here, so the
-    // sentence of the floor names no other application.
+    fn memory_owners(&self) -> Vec<MemoryFamily> {
+        let families = self.app.services.find::<super::Owners>().map(|owners| owners.latest(&self.app)).unwrap_or_default();
+        families.into_iter().map(|f| MemoryFamily { name: f.name, gb: f.gb, procs: u32::try_from(f.procs).unwrap_or(u32::MAX) }).collect()
+    }
 
     fn memory_pressure(&self) -> Result<Option<PressureVerdict>, PortError> {
         let platform = topics_server_fleet::machine::host::platform();

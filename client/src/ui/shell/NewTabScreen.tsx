@@ -2,7 +2,6 @@ import type { NavKind } from '../types';
 import type { UiCopy } from '../copy/types';
 import { NAV_ICON } from '../icons';
 import { PaneHeader } from './PaneHeader';
-import { FOCUS_RING } from './pressable';
 
 type NewTabItem = { id: string; kind: NavKind; label: string; detail?: string };
 
@@ -33,7 +32,7 @@ export function NewTabScreen({ title, groups, onOpen, copy }: {
                 key={item.id}
                 type="button"
                 onClick={() => onOpen(item.id)}
-                className={`flex flex-col items-start gap-1.5 rounded-lg border border-app-border bg-surface px-4 py-3.5 text-left transition-colors hover:bg-app-hover ${FOCUS_RING}`}
+                className={`flex flex-col items-start gap-1.5 rounded-lg border border-app-border bg-surface px-4 py-3.5 text-left transition-colors hover:bg-app-hover`}
               >
                 <Icon size={16} className="text-app-text-secondary" aria-hidden="true" />
                 <span className="text-prose font-semibold text-app-text">{item.label}</span>

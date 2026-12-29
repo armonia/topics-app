@@ -16,8 +16,8 @@
  * store, and `refetch()` asks its owner for a re-read (which is coalesced, so
  * a burst of askers still costs one read).
  *
- * The project / archive query stays local: nobody else wants those rows. It
- * goes through the same `createCoalescedReader`, which is the whole reason this
+ * The project / archive query stays local: nobody else wants those rows. Its
+ * `task:*` frames are written into them (FEEDCOST-07) and it goes through the same `createCoalescedReader`, which is the whole reason this
  * hook exists as a hook: the guard is not something the next reader can forget.
  *
  * ## The drag freeze
@@ -38,6 +38,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardApi, type BoardTask } from '../lib/board';
+import { applyTaskFrame, createBoardRepair, isTaskFrame, type BoardRepair, type TaskFrame } from '../lib/boardFrames';
+import type { WSMessage } from '../types';
+import { toProjectListTask } from '../../../shared/board-feed';
 import { createCoalescedReader, type Coalescer } from '../lib/burstCoalescer';
 import {
   hasLoadedBoardTasks, patchBoardTask, requestBoardTasksRefresh,
@@ -45,6 +48,7 @@ import {
 } from '../lib/boardTasksStore';
 import { readBoardRowsCache, writeBoardRowsCache } from '../lib/boardRowsCache';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
+import { tNow } from './useT';
 
 /** Same window as the global feed's, and for the same reasons (useGlobalBoard). */
 const COALESCE_WINDOW_MS = 400;
@@ -66,7 +70,7 @@ const queryKey = (projectId: string, showArchived: boolean) => `${projectId}|${s
  *  query it answers, so an answer to the PREVIOUS board never counts as the
  *  answer to this one. */
 type Outcome =
-  | { key: string; ok: true; rows: readonly BoardTask[]; doneTotal: number | null }
+  | { key: string; ok: true; rows: readonly BoardTask[]; olderDone: number }
   | { key: string; ok: false; message: string };
 
 export interface BoardFeedOptions {
@@ -77,9 +81,13 @@ export interface BoardFeedOptions {
   showArchived: boolean;
   /** The pane's error line: a message, or null when a read succeeds. */
   onError: (message: string | null) => void;
-  /** Project mode: read every closed card, as before the cap (Done on screen, the workflow view).
-   *  Off: only the `BOARD_DONE_LIMIT` most recent, which is all a board with Done hidden draws. */
+  /** Project mode: read every closed card (the workflow view). Off: the `BOARD_DONE_LIMIT`
+   *  most recent, and the older ones a page at a time (`loadOlderDone`). */
   allDone: boolean;
+  /** The pane's socket: project mode writes its `task:*` frames into the rows. */
+  onMessage?: (handler: (msg: WSMessage) => void) => () => void;
+  /** Do this project's cards show here (the board itself and the projects merged into it)? */
+  onBoard?: (projectId: string) => boolean;
 }
 
 export interface BoardFeed {
@@ -100,9 +108,13 @@ export interface BoardFeed {
   flushDeferredRead: () => void;
   /** Closed cards of this board that the capped read left on the server. */
   olderDone: number;
+  /** One more page of the older closed cards. */
+  loadOlderDone: () => void;
+  /** Read every closed card while `need` holds: a view that shows them and cannot ask for more. */
+  requireAllDone: (need: boolean) => void;
 }
 
-export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }: BoardFeedOptions): BoardFeed {
+export function useBoardFeed({ mode, projectId, showArchived, onError, allDone, onMessage, onBoard }: BoardFeedOptions): BoardFeed {
   const isAll = mode === 'all';
   const globalTasks = useBoardTasks(isAll);
   const globalLoaded = useBoardTasksLoaded(isAll);
@@ -123,13 +135,22 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   // frame" was no. `key` is set to the query the seed answers, so `loading`
   // stays false and the columns keep the geometry the reader left behind; the
   // fetch below leaves anyway and overwrites it.
-  const [own, setOwn] = useState<{ key: string; rows: readonly BoardTask[]; doneTotal?: number | null }>(() => {
+  const [own, setOwn] = useState<{ key: string; rows: readonly BoardTask[]; olderDone?: number }>(() => {
     const k = queryKey(projectId, showArchived);
     const cached = readBoardRowsCache(k);
     return cached ? { key: k, rows: cached } : { key: '', rows: [] };
   });
+  // The same value, readable by a frame before the next render.
+  const ownRef = useRef(own);
+  const commit = useCallback((next: typeof own) => { ownRef.current = next; setOwn(next); }, []);
   // Read by the loader when it fires, like the query below.
-  const allDoneRef = useRef(allDone);
+  const [needAllDone, setNeedAllDone] = useState(false);
+  const everyDone = allDone || needAllDone;
+  const allDoneRef = useRef(everyDone);
+  const olderPagesRef = useRef({ key: '', pages: 0 });
+  // The read the frames still owe, and how many reads are on the wire.
+  const repair = useRef<BoardRepair | null>(null);
+  const reading = useRef(0);
   const key = queryKey(projectId, showArchived);
 
   // The query lives in a ref because the reader owns a timer: rebuilding it on
@@ -138,7 +159,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   // the one that triggers a read, so a query change is written before it is used.
   const queryRef = useRef({ projectId, showArchived });
   useEffect(() => { queryRef.current = { projectId, showArchived }; }, [projectId, showArchived]);
-  useEffect(() => { allDoneRef.current = allDone; }, [allDone]);
+  useEffect(() => { allDoneRef.current = everyDone; }, [everyDone]);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -161,31 +182,39 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
         load: async () => {
           const q = queryRef.current;
           const loadedKey = queryKey(q.projectId, q.showArchived);
+          repair.current?.sent();
+          reading.current++;
           try {
-            const capped = !q.showArchived && !allDoneRef.current;
-            const page = await boardApi.listPage(q.projectId, { archived: q.showArchived, doneLimit: capped ? BOARD_DONE_LIMIT : undefined });
-            return { key: loadedKey, ok: true, rows: page.tasks, doneTotal: page.doneTotal };
+            const older = olderPagesRef.current;
+            const olderPages = allDoneRef.current ? Infinity : older.key === loadedKey ? older.pages : 0;
+            const page = await boardApi.listPage(q.projectId, q.showArchived
+              ? { archived: true }
+              : { doneLimit: BOARD_DONE_LIMIT, olderPages });
+            const closed = page.tasks.filter((t) => t.status === 'done').length;
+            return { key: loadedKey, ok: true, rows: page.tasks, olderDone: page.doneTotal === null ? 0 : Math.max(0, page.doneTotal - closed) };
           } catch (e) {
-            return { key: loadedKey, ok: false, message: e instanceof Error ? e.message : 'failed to load board' };
+            return { key: loadedKey, ok: false, message: e instanceof Error ? e.message : tNow('board.loadFailed') };
+          } finally {
+            reading.current--;
           }
         },
         apply: (out) => {
           if (out.ok) {
-            setOwn({ key: out.key, rows: out.rows, doneTotal: out.doneTotal });
+            commit({ key: out.key, rows: out.rows, olderDone: out.olderDone });
             writeBoardRowsCache(out.key, out.rows);
             onErrorRef.current(null);
           } else {
             // A failed read still ANSWERS the question: the previous rows stay
             // on screen with the error above them, and the spinner goes. A
             // spinner that never ends is the one state that says nothing.
-            setOwn((prev) => ({ key: out.key, rows: prev.rows, doneTotal: prev.doneTotal }));
+            commit({ ...ownRef.current, key: out.key });
             onErrorRef.current(out.message);
           }
         },
       });
     }
     return reader.current;
-  }, []);
+  }, [commit]);
   useEffect(() => () => { reader.current?.dispose(); reader.current = null; }, []);
 
   const draggingRef = useRef(false);
@@ -225,6 +254,33 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
     });
   }, [isAll, refetch]);
 
+  // Project mode: the frames are the changes. The feed's owner does the same in `all` mode.
+  const onBoardRef = useRef(onBoard);
+  useEffect(() => { onBoardRef.current = onBoard; }, [onBoard]);
+  useEffect(() => {
+    if (isAll || !onMessage) return;
+    const owed = createBoardRepair(refetch);
+    repair.current = owed;
+    const stop = onMessage((msg) => {
+      const frame = msg as unknown as TaskFrame;
+      if (!isTaskFrame(frame?.type)) return;
+      const q = queryRef.current;
+      const held = ownRef.current;
+      const mine = (id: string | undefined) => id === undefined || id === q.projectId || !!onBoardRef.current?.(id);
+      // Nothing read yet for this query: the frame has no rows to be written into.
+      if (held.key !== queryKey(q.projectId, q.showArchived)) { if (mine(frame.projectId)) owed.note('read'); return; }
+      const out = applyTaskFrame(held.rows, frame, { onBoard: mine, archived: q.showArchived, lean: (task) => toProjectListTask(task) as Partial<BoardTask> });
+      if (out.rows !== held.rows) {
+        commit({ ...held, rows: out.rows });
+        writeBoardRowsCache(held.key, out.rows);
+      }
+      // A read already on the wire may answer with what was true before this
+      // frame and write over it: the one after it has the last word.
+      owed.note(reading.current > 0 && out.effect !== 'none' ? 'read' : out.effect);
+    });
+    return () => { stop(); owed.dispose(); repair.current = null; };
+  }, [isAll, onMessage, refetch, commit]);
+
   const source = isAll ? globalTasks : own.rows;
   const sourceRef = useRef(source);
   useEffect(() => { sourceRef.current = source; }, [source]);
@@ -247,26 +303,27 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   const patchTask = useCallback((id: string, patch: Partial<BoardTask>) => {
     const applyTo = (rows: readonly BoardTask[]) => rows.map((t) => (t.id === id ? { ...t, ...patch } : t));
     if (isAll) patchBoardTask(id, patch);
-    else setOwn((prev) => ({ ...prev, rows: applyTo(prev.rows) }));
+    else commit({ ...ownRef.current, rows: applyTo(ownRef.current.rows) });
     // A patch written during a drag (a keyboard move ends the gesture with the
     // write, not before it) must show through the freeze, or the card snaps back
     // for as long as the gesture lasts.
     setFrozen((prev) => (prev ? applyTo(prev) : prev));
-  }, [isAll]);
+  }, [isAll, commit]);
 
-  // Counted on the rows of THIS query only: an answer for the previous board
-  // must not offer that board's older cards here. It holds until the full
-  // answer lands (which carries no `doneTotal`), so the Done count never dips
-  // to the capped rows while the rest travels.
-  const olderDone = !isAll && own.key === key && typeof own.doneTotal === 'number'
-    ? Math.max(0, own.doneTotal - own.rows.filter((t) => t.status === 'done').length)
-    : 0;
-  // Done coming on screen over a capped answer: ONE full read, the one main does
-  // on open. Turned off, nothing is read: the rows on hand already hold more.
+  // Counted by the read of THIS query only: an answer for the previous board
+  // must not offer that board's older cards here.
+  const olderDone = !isAll && own.key === key ? own.olderDone ?? 0 : 0;
+  const loadOlderDone = useCallback(() => {
+    const older = olderPagesRef.current;
+    olderPagesRef.current = { key, pages: older.key === key ? older.pages + 1 : 1 };
+    ensure().trigger();
+  }, [key, ensure]);
+  // Every closed card wanted over a capped answer: ONE read of all of them.
+  // Turned off, nothing is read: the rows on hand already hold more.
   const missingDone = olderDone > 0;
   useEffect(() => {
-    if (allDone && missingDone) ensure().trigger();
-  }, [allDone, missingDone, ensure]);
+    if (everyDone && missingDone) ensure().trigger();
+  }, [everyDone, missingDone, ensure]);
 
   return {
     tasks: frozen ?? source,
@@ -277,5 +334,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
     endDrag,
     flushDeferredRead,
     olderDone,
+    loadOlderDone,
+    requireAllDone: setNeedAllDone,
   };
 }

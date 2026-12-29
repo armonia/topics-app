@@ -73,3 +73,11 @@ jobs:
           for t in turn-broker-down provider-restart detached-turn hosted-calls turn-host-restart-contract turn-host-heavy-contract; do
             bun test --timeout 30000 "server/providers/native/$t.test.ts"
           done
+      # This file runs itself again in a child with a temporary home, which
+      # Windows names USERPROFILE: a child that missed it relaunched without end.
+      - name: Adopt-claude suite on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          bun test --timeout 30000 server/routes/topics.adopt-claude.test.ts server/routes/topics.adopt-claude-guard.test.ts

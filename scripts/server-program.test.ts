@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gitEnv } from "../tests/setup/bun-test-preload";
-import { hasStableSignature, SIGNING_IDENTIFIER } from "./server-program-signature";
+import { hasStableSignature, SIGNING_IDENTIFIER } from "./lib/server-program-signature";
 import { BUILD_JOBS, JOBS_EVERY_SYSTEM_NEEDS, treeKey } from "./server-program";
 
 const SCRIPTS = import.meta.dir;

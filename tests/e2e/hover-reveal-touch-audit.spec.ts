@@ -127,7 +127,7 @@ test.describe("comandi nascosti dietro l'hover, col dito", () => {
 
     // E porta dove deve: il dialogo di conferma, col nome del branch.
     await expect(page.getByText(OTHER_BRANCH, { exact: false }).last()).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: /^Delete$/ })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: /^Elimina$/ })).toBeVisible({ timeout: 5000 });
   });
 
   test("HOVER-TOUCH-02: nessun bersaglio invisibile resta cliccabile", async ({

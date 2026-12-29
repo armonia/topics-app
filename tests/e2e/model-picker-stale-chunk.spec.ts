@@ -6,6 +6,8 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { openNotices } from "./helpers/system-notice";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 // The app's service worker has a fetch handler. Once it controls the page (from
@@ -89,7 +91,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
     const chip = page.getByTestId("session-profile-pill");
-    await chip.waitFor({ state: "visible", timeout: 10_000 });
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
     return chip;
   }
 
@@ -100,14 +102,16 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
 
     const menuRequests = await failMenuChunk(page);
     const chip = await openChat(page);
-    await chip.click();
+    await clickModel(page);
 
     // The load really went to the network and really failed.
     await expect.poll(menuRequests).toBeGreaterThan(0);
     const prompt = page.getByTestId("bundle-stale-toast");
     await expect(prompt).toBeInViewport({ ratio: 1 });
-    await expect(prompt).toContainText(/reload|ricarica/i);
+    await expect(prompt).toContainText("Una parte dell\u2019app manca");
+    await expect(await openNotices(page)).toContainText(/reload|ricarica/i);
     await expect(page.getByTestId("bundle-stale-reload")).toBeVisible();
+    await page.keyboard.press("Escape");
     // The chip says the click failed instead of looking dead. Soft, so a red
     // run still reports what the next click does.
     await expect.soft(chip).toHaveAttribute("data-load-state", "failed");
@@ -120,7 +124,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
 
     // The chunk is reachable again: the NEXT click opens the menu with its rows.
     await page.unroute(MENU_CHUNK);
-    await chip.click();
+    await clickModel(page);
     const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible();
     await expect(popover.getByTestId("model-row-automatic")).toBeVisible();
@@ -135,7 +139,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     test.info().annotations.push({ type: "spec", description: "BUNDLE-TOAST-02" });
     const menuRequests = await failMenuChunk(page);
     const chip = await openChat(page);
-    await chip.click();
+    await clickModel(page);
     await expect.poll(menuRequests).toBeGreaterThan(0);
     const prompt = page.getByTestId("bundle-stale-toast");
     await expect(prompt).toBeVisible();
@@ -152,7 +156,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     // Vite announced that rejection: the prompt came back on the click that
     // worked, and stayed up saying a part of the app did not load.
     await page.unroute(MENU_CHUNK);
-    await chip.click();
+    await clickModel(page);
     await expect(page.getByTestId("session-profile-panel")).toBeVisible();
     await expect(prompt).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __staleSignals: number }).__staleSignals)).toBe(0);
@@ -192,7 +196,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
       return box ? box.x + box.width : 0;
     }).toBeLessThan(2);
 
-    await chip.click();
+    await clickModel(page);
     await expect.poll(menuRequests).toBeGreaterThan(0);
     await expect.soft(chip).toHaveAttribute("data-load-state", "failed");
     // Whole, not a sliver: the slot of a collapsed sidebar is off screen.
@@ -233,7 +237,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
 
     const menuRequests = await breakMenuChunk(page);
     const chip = await openChat(page);
-    await chip.click();
+    await clickModel(page);
 
     await expect.poll(menuRequests).toBeGreaterThan(0);
     // The chip answers the click, as a bug and not as a stale build.

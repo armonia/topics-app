@@ -6,6 +6,7 @@
  * message; nothing here closes it, so an answer that never left leaves it open.
  */
 import type { OpenQuestion } from '../types';
+import { traceViewAfterAnswer } from './answerViewTrace';
 import { openQuestionAnswerLead, splitOpenQuestionAnswers } from '../../../shared/open-questions';
 
 type Send = (sessionKey: string, content: string) => Promise<boolean>;
@@ -35,5 +36,7 @@ export async function answerOpenQuestion(
   answer: string,
   send: Send | null = sender,
 ): Promise<boolean> {
-  return send ? send(sessionKey, openQuestionAnswerText(q, answer)) : false;
+  if (!send) return false;
+  traceViewAfterAnswer(q.topicId);
+  return send(sessionKey, openQuestionAnswerText(q, answer));
 }

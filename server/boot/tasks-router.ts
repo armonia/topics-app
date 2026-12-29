@@ -132,6 +132,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     landings: landingQueue,
     stopCardProcesses: stopCardCommandProcesses,
     stopTopicProcesses: stopTopicProcessesAndPreview,
+    destroyBrowserContext: (contextId) => browserService.destroyContext(contextId),
     closeAskedTurn: (sessionKey, reason) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sessionKey, reason),
     repoRootFor: repoRootForCard,
     workspaceDir: DISPATCH_WORKSPACE_DIR,

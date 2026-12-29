@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import type { ProtectionState } from './model';
 import type { Tone } from '../types';
 import { Chip } from '../primitives/Chip';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface DeploymentModel {
   id: string;
@@ -29,7 +28,6 @@ export function DeploymentCards({ items, ariaLabel }: { items: DeploymentModel[]
           onClick={d.onSelect}
           className={clsx(
             'flex min-w-0 flex-col gap-1.5 rounded-lg border px-3.5 py-3 text-left transition-colors',
-            FOCUS_RING,
             d.selected ? 'border-primary bg-primary/[0.05] ring-1 ring-primary' : 'border-app-border bg-surface hover:border-app-border-light hover:bg-app-hover',
           )}
         >

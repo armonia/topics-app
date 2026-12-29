@@ -270,7 +270,7 @@ function VotePart({ row, clock, disabled, feedback, undo }: { row: AutomationRow
             }}
             placeholder={tr(`auto.ph.${open}`)}
             data-testid="automation-vote-text"
-            className="w-full resize-none rounded-sm border border-app-border-input bg-app-input px-2.5 py-2 text-compact text-app-text outline-none placeholder:text-app-placeholder focus:border-primary"
+            className="w-full resize-none rounded-sm border border-app-border-input bg-app-input px-2.5 py-2 text-compact text-app-text placeholder:text-app-placeholder"
           />
           <div className="flex gap-1.5">
             <button type="submit" className={BUTTON_PRIMARY} disabled={!text.trim() || state.busy} data-testid="automation-vote-save">{tr('auto.save')}</button>

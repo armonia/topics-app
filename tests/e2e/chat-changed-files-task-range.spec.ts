@@ -27,6 +27,7 @@ import { projectIdForPath } from '../../shared/board';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { removeTmpDir } from './helpers/file-project';
+import { openChatWork } from './helpers/chat-work';
 
 hermetic(test);
 
@@ -123,6 +124,7 @@ test("a row of a task topic strip opens the card's lines in the strip, and the l
   expect(opened?.status()).toBe(200);
   await page.waitForSelector('[aria-label="Topics sidebar"]', { state: 'visible', timeout: 20_000 });
 
+  await openChatWork(page);
   const chip = page.getByTestId('chat-changes-chip');
   await expect(chip).toBeVisible({ timeout: 20_000 });
   await chip.click();
