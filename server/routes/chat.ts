@@ -87,10 +87,10 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { steerState, waitingInLine } from "../lib/turn-steer";
+import { steerState } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
-import { holdSend, keptBody, listHeld, readOf, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
-import { attachWaitingStore, findWaiting, getWaiting, joinLine, type Batch } from "../lib/waiting-messages";
+import { holdSend, lineOf, listHeld, readOf, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
+import { attachWaitingStore, findWaiting, getWaiting, type Batch } from "../lib/waiting-messages";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 
@@ -776,21 +776,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         const waiting = findWaiting(sessionKey, idempotencyKey, words, authorFor(req), messageSender);
         if (waiting) return json({ queued: true, steerId: waiting.id, duplicate: true, code: "queued_until_idle" }, 202);
       }
-      // What the model reads of a message is worked out with its own writer, when it
-      // arrives: a turn that carries several never reads one with another's rights.
-      const kept = (text: string) => ({ ...keptBody(body, sentByAgent), modelText: told(text) });
-      /** An answer when the disk did not take it: 202 says the message is written. */
-      const inLine = (id: string, key: string, text: string, volatile = false, taken = false): Response | null => {
-        // A row written before the turn (the saving phase) is not written again.
-        const row = typeof body.savingStoredRow === "string" ? { row: body.savingStoredRow } : {};
-        try {
-          joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept(text), volatile, taken, ...row });
-        } catch (err) {
-          return json({ error: `the message was not saved, send it again: ${err instanceof Error ? err.message : String(err)}`, code: "waiting_not_saved" }, 503);
-        }
-        waitingInLine(sessionKey, id);
-        return null;
-      };
+      const { kept, inLine } = lineOf({ ctx, sessionKey, body, sentByAgent, told, author: authorFor(req), sender: messageSender });
 
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
       // while the project of the chat it lands in is paused. It is parked in

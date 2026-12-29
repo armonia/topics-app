@@ -62,6 +62,33 @@ export function keptBody(body: Record<string, unknown>, sentByAgent: boolean): R
 }
 
 /**
+ * How a request joins the chat's line: the copy it keeps of its words, and the
+ * write itself. What the model reads of a message is worked out with its own
+ * writer, when it arrives: a turn that carries several never reads one with
+ * another's rights.
+ */
+export function lineOf(from: {
+  ctx: AppContext; sessionKey: string; body: Record<string, unknown>; sentByAgent: boolean;
+  told: (text: string) => string; author: WaitingMessage["author"] | undefined; sender: WaitingMessage["sender"];
+}) {
+  const { ctx, sessionKey, body, sender } = from;
+  const kept = (text: string) => ({ ...keptBody(body, from.sentByAgent), modelText: from.told(text) });
+  /** An answer when the disk did not take it: 202 says the message is written. */
+  const inLine = (id: string, key: string, text: string, volatile = false, taken = false): Response | null => {
+    // A row written before the turn (the saving phase) is not written again.
+    const row = typeof body.savingStoredRow === "string" ? { row: body.savingStoredRow } : {};
+    try {
+      joinLine(sessionKey, { id, key, text, author: from.author as WaitingMessage["author"], sender, body: kept(text), volatile, taken, ...row });
+    } catch (err) {
+      return ctx.json({ error: `the message was not saved, send it again: ${err instanceof Error ? err.message : String(err)}`, code: "waiting_not_saved" }, 503);
+    }
+    waitingInLine(sessionKey, id);
+    return null;
+  };
+  return { kept, inLine };
+}
+
+/**
  * What the turn of a request takes from the line. Those that arrived before its
  * own message are written at once, into `carried`; `hold` writes the others,
  * after its row, and lists them all until the model speaks.
