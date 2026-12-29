@@ -3,14 +3,24 @@
     "version": "2.5.182",
     "date": "2026-12-29",
     "sections": {
-      "new": [],
+      "new": [
+        {
+          "text": "paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)",
+          "scope": "connections"
+        }
+      ],
       "fixes": [
         {
           "text": "one git counts every branch outside main (#6408)",
           "scope": "board"
         }
       ],
-      "perf": []
+      "perf": [
+        {
+          "text": "three reads that held the server no longer walk whole tables (#6407)",
+          "scope": "db"
+        }
+      ]
     }
   },
   {
