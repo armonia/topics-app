@@ -22,7 +22,7 @@ import { forgetSubject } from "../attention/store";
 import { dropResourceGrants } from "../lib/grants-query";
 import { topicSubject } from "../../shared/attention";
 import type { MemoryStore } from "../memory/stores";
-import { collectChatFiles, type ChatFileRoots, type ChatScan } from "../lib/chat-files";
+import { chatFolders, collectChatFiles, type ChatFileRoots, type ChatScan } from "../lib/chat-files";
 import { beginWatch, BY_SESSION_KEY, BY_TOPIC_ID, endWatch } from "../lib/chat-rows";
 import { chatMemoryCards, removeMemoryCard, type ChatMemoryCards } from "../lib/chat-memory-cards";
 import type { TrashResult } from "../lib/trash";
@@ -258,13 +258,13 @@ export async function deleteChatForever(deps: DeleteChatDeps, topic: Topic, opti
   const failures: DeletionFailure[] = [];
   const removed: DeletionPart[] = [];
   let archived = false;
+  /** Nothing has been removed yet. */
+  let untouched = true;
   const fail = (part: DeletionPart, err: unknown): DeletionFailure => ({ part, detail: err instanceof Error ? err.message : String(err) });
   const outcome = () => ({
     ok: false as const, failures, removed, archived,
-    // A turn that would not stop means nothing was tried; past it, only the database waits for the rest.
-    remaining: failures.some((f) => f.part === "turn")
-      ? [...ORDER]
-      : ORDER.filter((p) => p === "database" && !failures.some((f) => f.part === p)),
+    // Untouched, everything is still there; past it, only the database waits for the rest.
+    remaining: ORDER.filter((p) => (untouched || p === "database") && !failures.some((f) => f.part === p)),
   });
 
   try {
@@ -288,27 +288,35 @@ export async function deleteChatForever(deps: DeleteChatDeps, topic: Topic, opti
     }
   };
 
-  // Read before anything goes: the cards are told apart by the sessions, the files by the messages.
   const wanted = new Set(options.cards.map((c) => `${c.storeId}\n${c.file}`));
-  await step("memoryCards", async () => {
-    if (!wanted.size) return false;
-    const born = memoryCardsOf(deps, topic, sessions).cards.filter((c) => wanted.has(`${c.storeId}\n${c.file}`));
-    const stores = deps.memoryStores();
-    for (const card of born) {
-      const store = stores.find((s) => s.id === card.storeId);
-      if (store) await removeMemoryCard(store, card.file, (path) => removeFiles(deps.trash, [path]));
-    }
-    return born.length > 0;
-  });
   let going: string[] = [];
   const watch = beginWatch(deps.db);
   try {
+    // Read before anything goes: a scan that cannot tell who else names a file leaves the whole chat as it is.
+    let found: ChatScan;
+    try {
+      found = await surveyChatFiles(deps, topic);
+    } catch (err) {
+      console.error(`[delete-chat] ${topic.id}: its files could not be read:`, err);
+      failures.push(fail("files", err));
+      return outcome();
+    }
+    untouched = false;
+    await step("memoryCards", async () => {
+      if (!wanted.size) return false;
+      const born = memoryCardsOf(deps, topic, sessions).cards.filter((c) => wanted.has(`${c.storeId}\n${c.file}`));
+      const stores = deps.memoryStores();
+      for (const card of born) {
+        const store = stores.find((s) => s.id === card.storeId);
+        if (store) await removeMemoryCard(store, card.file, (path) => removeFiles(deps.trash, [path]));
+      }
+      return born.length > 0;
+    });
     await step("files", async () => {
-      const found = await surveyChatFiles(deps, topic);
       going = found.own.filter((p) => options.files.has(p));
       const kept = await removeFiles(deps.trash, going, (p) => found.recheck().has(p));
       going = going.filter((p) => !kept.includes(p));
-      removeEmptyFolders(join(deps.roots.contextDir, topic.id));
+      for (const dir of chatFolders(deps.roots, topic.id)) removeEmptyFolders(dir);
       return going.length > 0;
     });
   } finally {

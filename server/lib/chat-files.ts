@@ -3,7 +3,7 @@
  * wrote), and which of them somebody else also names.
  *
  * NAMING A FILE DOES NOT MAKE IT THE CHAT'S. Its own are only: what was attached
- * to its messages, its context folder, its screenshots, and what a write call of
+ * to its messages, its context and evidence folders, its screenshots, and what a write call of
  * its own CREATED, as the call's result proves: rewriting a file that was there
  * makes nothing its own. A download, a cited logo or another chat's photo are
  * never candidates. Any of its own that somebody else names, itself or its
@@ -28,6 +28,14 @@ export interface ChatFileRoots {
   /** The home of the channel engine, where its scheduled jobs are. */
   channelsHome: string;
 }
+
+/** Folders of `media/` with one folder per chat: its evidence, and where that goes when the chat is archived (`card-close.ts`). */
+const evidenceRoots = (roots: ChatFileRoots): string[] =>
+  roots.mediaDirs.flatMap((dir) => ["chat-evidence", "chat-attachments"].map((name) => resolve(dir, name)));
+
+/** The folders that are the chat's alone: every file in them is its own. */
+export const chatFolders = (roots: ChatFileRoots, topicId: string): string[] =>
+  [roots.contextDir, ...evidenceRoots(roots)].map((dir) => join(dir, topicId));
 
 export interface ChatFilesInput {
   topicId: string;
@@ -206,7 +214,7 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     after = rows[rows.length - 1]!.rowid;
   }
 
-  for (const file of filesUnder(join(roots.contextDir, chat.topicId))) found.add(resolve(file));
+  for (const dir of chatFolders(roots, chat.topicId)) for (const file of filesUnder(dir)) found.add(resolve(file));
   const previewShot = `chat-${chat.topicId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}.png`;
   const context = chat.browserContextId?.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40);
   for (const dir of roots.mediaDirs) {
@@ -221,7 +229,8 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
   const removableFiles = [...found].filter((p) => removable(p, owned));
   const brokenLinks = removableFiles.filter((p) => !existsSync(p));
   const candidates = removableFiles.filter((p) => existsSync(p));
-  const claims = new Claims(candidates, owned);
+  const containers = evidenceRoots(roots);
+  const claims = new Claims(candidates, owned, containers);
   const named = { $key: chat.sessionKey, $id: chat.topicId };
   /** Only the names a query uses can be bound to it. */
   const bound = (sql: string, more: Record<string, string | number> = {}) => ({
@@ -261,7 +270,7 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     claims.under(join(roots.contextDir, id));
   }
 
-  const startup = new Claims(candidates, owned);
+  const startup = new Claims(candidates, owned, containers);
   for (const said of [...startupTexts(roots.startupDir), ...channelJobTexts(roots.channelsHome)]) startup.read(said);
 
   const watched = (db.query("SELECT MAX(id) AS id FROM chat_deletion_watch").get() as { id: number | null }).id;

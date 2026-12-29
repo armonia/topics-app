@@ -2,7 +2,7 @@
 //! somebody else also names.
 //!
 //! NAMING A FILE DOES NOT MAKE IT THE CHAT'S. Its own are only: what was attached
-//! to its messages, its context folder, its screenshots, and what a write call of
+//! to its messages, its context and evidence folders, its screenshots, and what a write call of
 //! its own CREATED, as the call's result proves: rewriting a file that was there
 //! makes nothing its own. Any of its own that somebody else names, itself or its
 //! folder (`mentions.rs`), stays. So does one under a project's or another
@@ -40,6 +40,19 @@ pub struct FileRoots {
     pub startup: PathBuf,
     /// The home of the channel engine, where its scheduled jobs are.
     pub channels: PathBuf,
+}
+
+impl FileRoots {
+    /// Folders of `media/` with one folder per chat: its evidence, and where that
+    /// goes when the chat is archived (`topics_server_core::chat_evidence`).
+    fn evidence(&self) -> Vec<PathBuf> {
+        self.media.iter().flat_map(|dir| ["chat-evidence", "chat-attachments"].map(|name| lexical(&dir.join(name)))).collect()
+    }
+
+    /// The folders that are the chat's alone: every file in them is its own.
+    pub(super) fn of_chat(&self, topic_id: &str) -> Vec<PathBuf> {
+        std::iter::once(lexical(&self.context)).chain(self.evidence()).map(|dir| dir.join(topic_id)).collect()
+    }
 }
 
 pub struct ChatRef<'a> {
@@ -376,8 +389,10 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
         }
     }
 
-    for file in files_under(&lexical(&roots.context.join(chat.topic_id)))? {
-        found.add(file);
+    for dir in roots.of_chat(chat.topic_id) {
+        for file in files_under(&dir)? {
+            found.add(file);
+        }
     }
     // `topic-preview.ts`: the last thumbnail of the chat.
     let preview = format!("chat-{}.png", chat.topic_id.chars().filter(char::is_ascii_alphanumeric).take(12).collect::<String>());
@@ -406,10 +421,11 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
         found.list.into_iter().filter(|p| removable(p, &owned)).partition(|p| p.exists());
 
     // Their tool results count: a file another chat made is often named nowhere else.
-    let mut claims = Claims::new(&candidates, &owned);
+    let containers = roots.evidence();
+    let mut claims = Claims::new(&candidates, &owned, &containers);
     let tables = surviving_tables(db).map_err(told)?;
     read_elsewhere(db, decode, roots, chat, &tables, &mut claims)?;
-    let mut startup = Claims::new(&candidates, &owned);
+    let mut startup = Claims::new(&candidates, &owned, &containers);
     for said in startup_texts(&roots.startup)?.into_iter().chain(channel_job_texts(&roots.channels)?) {
         startup.read(&said);
     }
