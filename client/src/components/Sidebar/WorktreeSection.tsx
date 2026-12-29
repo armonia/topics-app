@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { GitBranch, Plus } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import {
-  sidebarRowCard, ROW_CARD, ROW_H, ROW_PX, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT,
+  sidebarRowCard, ROW_CARD, ROW_ONE, ROW_PX, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT,
   ROW_ACTIONS, ROW_ACTION_BOX, ROW_ACTION_GLYPH, rowIndent, TAB_LABEL,
 } from '@/lib/selectionStyles';
 
@@ -33,7 +33,7 @@ interface WorktreeSectionProps {
  * ARIA shape for "these treeitems belong together", and it is what lets the
  * header carry a label without pretending to be a row.
  *
- * The header is a SECTION row (`ROW_H`, a row's height since 25/11): the
+ * The header is a SECTION row (`ROW_ONE`, a row's height since 25/11): the
  * same card as the section headers of the state view, so the sidebar has
  * one way of saying "what follows is grouped". Its only command — the "+" —
  * lives in the shared action rail (`ROW_ACTIONS`): revealed on hover, always
@@ -51,7 +51,7 @@ export function WorktreeSection({ worktreeId, name, branchName, depth, onNewTopi
       className="flex flex-col"
     >
       <div
-        className={`group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${sidebarRowCard({})}`}
+        className={`group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} select-none ${sidebarRowCard({})}`}
         style={{ marginLeft: rowIndent(depth) }}
         data-worktree-header={worktreeId}
       >

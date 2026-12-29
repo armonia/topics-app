@@ -582,12 +582,12 @@ export const TAB_GAP_CLASS = 'gap-1.5';
 /** `coarse:h-11` keeps a 768px touch screen (an iPad in portrait is at `md:`) on a 44px row. */
 export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
 /**
- * THE HEIGHTS OF THE COLUMN'S OWN ROWS (index.css, `.row-one`): one line of
- * words, two for the states that have something to say, a project's header.
+ * THE HEIGHT OF EVERY ROW OF THE COLUMN (index.css, `.row-one`): a project, a
+ * folder, a chat with one line of words or with two, a page, a terminal.
  */
 export const ROW_ONE = 'row-one';
-export const ROW_TWO = 'row-two';
-export const ROW_HEAD = 'row-head';
+/** A project's or a folder's header: the same height, its first count clear of the name button. */
+export const ROW_HEAD = `row-head ${ROW_ONE}`;
 /** L'altra famiglia — vedi {@link ROW_H}. Uguale a {@link ROW_ACTION_BOX} in
  *  altezza, e l'uguaglianza la blocca `selectionStyles.test.ts`. */
 export const CARD_H = 'h-9 md:h-7';
@@ -650,11 +650,14 @@ export function tabButton(active: boolean): string {
     : `text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
 
+/** A section's header: the column's one height with the mouse ({@link ROW_ONE}), a whole target under a finger. */
+export const SECTION_H = 'h-11 md:h-8 coarse:h-11';
+
 /**
  * The SHAPE of a section's header: a row's height, padding, gap and type. Its
  * ink and ground come from {@link sectionCard}, which knows if it is open.
  *
- * AS TALL AS A ROW, {@link ROW_H} itself (25/11: "everything consistent, the
+ * AS TALL AS A ROW, {@link SECTION_H} (25/11: "everything consistent, the
  * heights and spacings of the island triggers too, like the tabs and like the
  * user and Sistema buttons"). It used to sit between the two families, 28 with
  * the mouse like {@link CARD_H} and 44 with the finger, on the idea that a
@@ -670,7 +673,7 @@ export function tabButton(active: boolean): string {
  * TWO files (Git has its own inside `GitChanges`).
  */
 export const SECTION_CARD =
-  `group flex items-center ${ROW_GAP} ${ROW_PX} ${ROW_H} ${TAB_LABEL_TYPE} ` +
+  `group flex items-center ${ROW_GAP} ${ROW_PX} ${SECTION_H} ${TAB_LABEL_TYPE} ` +
   'rounded-lg transition-colors cursor-pointer select-none flex-shrink-0 overflow-hidden';
 
 /**
@@ -717,9 +720,15 @@ export function sectionIsland(open: boolean): string {
  * inset and step, not {@link SECTION_ISLAND}'s panel corner. Only its ground
  * comes and goes, on a layer under the rows, so it can fade with the fold.
  */
-export const PROJECT_ISLAND =
-  'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden mx-1.5 my-[3px] ' +
-  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100';
+const ISLAND_BOX =
+  'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden ' +
+  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100 ';
+export const PROJECT_ISLAND = `${ISLAND_BOX}mx-1.5 my-[3px]`;
+/**
+ * A folder open inside a folder: the same box on its parent's card, one step in
+ * ({@link SIDEBAR_INDENT_STEP}), ending where the cards beside it end (`--row-base-end`).
+ */
+export const NESTED_ISLAND = `${ISLAND_BOX}ml-4 mr-(--row-base-end)`;
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

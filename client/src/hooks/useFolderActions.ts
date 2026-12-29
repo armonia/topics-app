@@ -3,7 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { useT } from './useT';
 import { useToast } from '../components/Shared/Toast';
 import { errMessage } from '../lib/errMessage';
-import { openFolderDialog } from '../lib/folderDialog';
+import { openFolderDialog, suggestFolderColor } from '../lib/folderDialog';
 import {
   createSidebarFolder,
   deleteSidebarFolder,
@@ -59,16 +59,16 @@ export function useFolderActions() {
     const newFolderWith = (ref: FolderEntryRef) => {
       const tree = getSidebarFolders();
       const from = folderOfEntry(tree, ref);
+      const above = folderPath(tree.folders, from);
+      const holds = !isFolderRef(ref);
+      // For a folder row the new one goes inside it; for a project or chat it takes the row.
+      const parentId = holds ? (above.length < MAX_FOLDER_DEPTH ? from : above[above.length - 2]?.id ?? null) : ref.folder;
       openFolderDialog({
         title: tr('folders.new'),
         name: '',
-        color: null,
+        color: suggestFolderColor(tree.folders, parentId),
         icon: null,
         submit: ({ name, color, icon }) => {
-          const above = folderPath(tree.folders, from);
-          const holds = !isFolderRef(ref);
-          // For a folder row the new one goes inside it; for a project or chat it takes the row.
-          const parentId = holds ? (above.length < MAX_FOLDER_DEPTH ? from : above[above.length - 2]?.id ?? null) : ref.folder;
           const next = holds && from !== null ? nextEntry(tree, ref) : null;
           createSidebarFolder({ name, parentId, ...(holds ? { items: [ref.item] } : {}) })
             .then(async (id) => {
