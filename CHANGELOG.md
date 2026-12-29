@@ -2,10 +2,30 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.182 — 2026-12-29
+
+### Correzioni
+- **board** · one git counts every branch outside main (#6408)
+
+### Sotto il cofano
+- claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)
+- **adopt-claude** · the suite cannot spawn itself without end on Windows (#6289)
+
+## 2.5.181 — 2026-12-28
+
+### Correzioni
+- **chat** · a reader who climbs slowly is not taken back to the bottom (#6337)
+
+### Sotto il cofano
+- The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)
+
 ## 2.5.180 — 2026-12-28
 
 ### Novità
 - **context** · replies are short, plain and say what is up to the person (#6208)
+
+### Sotto il cofano
+- The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)
 
 ## 2.5.179 — 2026-12-28
 

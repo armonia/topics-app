@@ -2,7 +2,9 @@
 /**
  * The Rust server of each release. A program belongs to a key (the git trees it is built
  * from, server-program-key.sh), says its own (`topics-server-rs --program`), and is kept in
- * `~/.topics/server-rs/<key>/`, past the seven days CI keeps an artifact.
+ * `~/.topics/server-rs/<key>/`, past the seven days CI keeps an artifact. On a Mac with a
+ * signing identity it is signed when it is installed (server-program-signature.ts) and runs
+ * from `~/.topics/server-rs/run/`, so that the firewall sees one application across versions.
  *
  * `~/.topics/server-rs/versions.json` remembers the programs that passed the health check and
  * the ones that failed it: a program that fails gives way to the one that worked before.
@@ -17,10 +19,11 @@
  *
  * `ensure`, `path` and `pick` print the program and exit 0, or print what is missing and exit 1.
  */
-import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { topicsHome } from "../server/services/daemon-state";
+import { hasStableSignature, signingIdentity, signProgram } from "./server-program-signature";
 
 export const BINARY_NAME = "topics-server-rs";
 const WORKFLOW = "server-rs.yml";
@@ -49,6 +52,8 @@ export const BUILD_JOBS: Record<string, string> = {
 
 const programsDir = () => join(topicsHome(), "server-rs");
 const programAt = (key: string) => join(programsDir(), key, BINARY_NAME);
+/** Not `server-rs/<BINARY_NAME>`: server-engine.ts removes that one, a supervisor of before would run it. */
+const fixedProgram = () => join(programsDir(), "run", BINARY_NAME);
 
 /** Throws when the key cannot be read: no key, no program. */
 export function treeKey(tree: string, rev = "HEAD"): string {
@@ -91,7 +96,10 @@ function writeAtomic(path: string, value: unknown): void {
   renameSync(fresh, path);
 }
 
-/** Keeps `binary` as the program of `key`, once it has said that key itself. */
+/**
+ * Keeps `binary` as the program of `key`, once it has said that key itself. It is judged as it
+ * came, before the signature changes its bytes, and once more after.
+ */
 export function install(binary: string, key: string): string {
   if (!existsSync(binary)) throw new Error(`no binary at ${binary}`);
   const target = programAt(key);
@@ -102,6 +110,8 @@ export function install(binary: string, key: string): string {
     copyFileSync(binary, fresh);
     chmodSync(fresh, 0o755);
     refuseOther(fresh, key);
+    const identity = signingIdentity();
+    if (identity) signProgram(fresh, identity, (signed) => refuseOther(signed, key));
     // On the disk before it takes the name: a power cut must not leave an empty program.
     sync(fresh);
     renameSync(fresh, target);
@@ -111,13 +121,37 @@ export function install(binary: string, key: string): string {
   return target;
 }
 
+/**
+ * Where a signed program runs from: the firewall keeps the path beside the signature. A real
+ * file, because macOS resolves a link to the folder of the key. An unsigned one stays where it
+ * is: another hash in a known place would still be another application.
+ */
+function atFixedPath(program: string): string {
+  if (!hasStableSignature(program)) return program;
+  const fixed = fixedProgram();
+  if (spawnSync("cmp", ["-s", program, fixed]).status === 0) return fixed;
+  const fresh = `${fixed}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(fixed), { recursive: true });
+    copyFileSync(program, fresh, constants.COPYFILE_FICLONE);
+    chmodSync(fresh, 0o755);
+    renameSync(fresh, fixed);
+    return fixed;
+  } catch (error) {
+    console.error(`the Rust program runs from ${program}: ${(error as Error).message}`);
+    return program;
+  } finally {
+    rmSync(fresh, { force: true });
+  }
+}
+
 /** The program to run on `tree`; throws when it is missing or was built for another key. */
 function programOf(tree: string): string {
   const key = treeKey(tree);
   const program = programAt(key);
   if (!existsSync(program)) throw new Error(`no Rust program for key ${key.slice(0, 10)}`);
   refuseOther(program, key);
-  return program;
+  return atFixedPath(program);
 }
 
 // ---- the versions that worked, to go back to ----
@@ -228,7 +262,7 @@ export function pick(tree: string, note: (line: string) => void = () => {}): { p
   if (!previous) throw new Error(why);
   writeAtomic(runningPath(), previous);
   note(`previous Rust program ${previous.key.slice(0, 10)} on ${previous.root} (${why})`);
-  return { program: programAt(previous.key), root: previous.root };
+  return { program: atFixedPath(programAt(previous.key)), root: previous.root };
 }
 
 interface Run { id: number; head_sha: string; status: string; conclusion: string | null }
@@ -294,7 +328,10 @@ function download(repo: string, run: Run, key: string): string {
 export function ensure(repo: string, rev: string): string {
   const key = treeKey(repo, rev);
   const kept = programAt(key);
-  if (existsSync(kept) && keyOf(kept) === key) return kept;
+  if (existsSync(kept) && keyOf(kept) === key) {
+    // One installed before programs were signed, or before this machine had an identity.
+    return !hasStableSignature(kept) && signingIdentity() ? install(kept, key) : kept;
+  }
   const runs = runsOf(repo, key);
   let failure = "";
   const missing = new Map<number, string>();
