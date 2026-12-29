@@ -75,7 +75,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.fullMcp': 'Fleet MCP completa per gli agent',
   'board.settings.fullMcpTitle': "Bridge only: l'agent ha solo i tool di Topics (task + browser), quindi meno token per turno. Fleet completa: eredita tutti gli MCP dell'utente (exa, gateway e gli altri), utile solo se i task usano quei tool.",
   'board.settings.dispatchOnActive': 'Attivo: spostare un task in Todo avvierà un agent con permessi pieni.',
-  'board.settings.checks': 'Checks pre-review',
+  'board.settings.checks': 'Controlli prima della revisione',
   'board.settings.checksTitle': "Eseguiti dal server nel worktree del task quando l'agent consegna. Uno rosso = review rifiutata, con l'output rimandato all'agent. Vuoto = nessun controllo. Tienili veloci: un gate da venti minuti lo spegni il primo giorno.",
   'board.settings.deployCommand': 'Comando di deploy',
   'board.settings.deployCommandTitle': "All'approve, se qui c'è un comando, il sistema lo PROPONE sulla card (commento + bottone «Deploya ora»): non parte mai da solo. Confermato, gira nel checkout principale del progetto e l'esito torna nel thread. Vuoto = spento, il default.",
@@ -296,7 +296,7 @@ const BOARD_TOOLS_IT: Dict = {
   // Same word, other reason: here the branch IS delivered but a check has
   // already judged it. Landing puts it on main all the same, so the sentence
   // names the normal road instead of explaining a merge again.
-  'board.action.land.checks.title': "I checks pre-review sono rossi: landando porti su main lavoro gia' giudicato. La strada normale e' «{sendBack}», che rimanda l'output all'agent. Main LOCALE: nessun push finche' non pubblichi.",
+  'board.action.land.checks.title': "I controlli prima della revisione sono rossi: landando porti su main lavoro gia' giudicato. La strada normale e' «{sendBack}», che rimanda l'output all'agent. Main LOCALE: nessun push finche' non pubblichi.",
   'board.action.land.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit, e il land la sta aspettando: fondendo adesso porti su main codice che nessuna barra ha misurato. Lasciata stare, la card rimisura da sola e atterra appena e' verde. Main LOCALE: nessun push finche' non pubblichi.",
   'board.action.accept': 'Approva',
   // `{land}` is the `land` label taken from this same table: naming the other
@@ -307,7 +307,7 @@ const BOARD_TOOLS_IT: Dict = {
   // de-duplicator did not know it, and let a quick reply reading «Approva
   // comunque» stand next to the identical real button (which instead rejects).
   'board.action.accept.anyway': 'Approva comunque',
-  'board.action.accept.anyway.title': "I checks pre-review sono rossi: approvando lo accetti comunque. La strada normale è «{sendBack}», che rimanda l'output all'agent.",
+  'board.action.accept.anyway.title': "I controlli prima della revisione sono rossi: approvando lo accetti comunque. La strada normale è «{sendBack}», che rimanda l'output all'agent.",
   'board.action.accept.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit: approvando accetti una consegna che nessuna barra ha misurato. NON fa il merge. La strada normale e' aspettare: la card rimisura da sola.",
   // Nothing delivered: the normal road is to let it continue, not to send output back.
   'board.action.accept.unfinished.title': "Nessuno ha consegnato: approvando chiudi il task com'è, e sotto può non esserci niente. La strada normale è «{sendBack}», che lo fa continuare.",
