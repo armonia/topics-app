@@ -30,7 +30,7 @@ use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
-use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules};
+use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules, WorkOnMain};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::ci as ci_api;
@@ -493,8 +493,8 @@ impl FlowHost for Host {
         let sha = merge.and_then(|found| found.range.split("..").nth(1).map(str::to_string));
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
     }
-    fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<bool> {
-        Some(trees::work_on_published_main(Path::new(repo), commit) == trees::WorkOnMain::There)
+    fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<WorkOnMain> {
+        Some(crate::wire::landing::work_word(trees::work_on_published_main(Path::new(repo), commit)))
     }
     fn delivery_files(&self, task_id: &str, commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let review = self.find::<ReviewHost>()?;

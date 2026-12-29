@@ -454,3 +454,30 @@ fn a_land_refused_after_a_node_measure_is_not_a_failed_measure() {
     assert!(!measured(json!("a turn of this card may be live")), "the refusal was told as a failed measure");
     assert!(measured(Value::Null), "a failure nobody explains is still said");
 }
+
+/// LAND-35: the hourly pass asks more than ancestry, which outlives a revert.
+#[test]
+fn the_hourly_pass_hears_that_work_on_mains_history_was_taken_back_or_cannot_be_read() {
+    for (there, said) in [(json!(true), "Some(Yes)"), (json!(false), "Some(Undone)"), (json!("unclear"), "Some(Unclear)")] {
+        let mut answers = pass_answers("onMain");
+        merge(&mut answers, json!({ "onMain": [true], "workThere": [there] }));
+        let c = judged_case(answers, json!([]));
+        c.flow.start_scheduled_pass(&c.world.task(), true);
+        assert_eq!(door(&c), json!(said));
+    }
+}
+
+/// LAND-35: a main that cannot be read closes nothing and drops no decision.
+#[test]
+fn a_land_that_cannot_read_main_waits_and_the_sweep_asks_it_again() {
+    let proof = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": ["unclear", true], "returnOrLand": ["land"] });
+    let c = case(json!({}), proof, json!({}));
+    let landed = c.land().unwrap();
+    assert_eq!(landed.outcome, Some(LandOutcome::Waiting));
+    assert_eq!((c.status().as_str(), c.world.task()["landIntent"].clone()), ("review", json!("human")));
+    assert!(c.said("Land in attesa") && !c.said("annullato"));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("returnOrLand"), c.called("returnToCiPhase")), (1, 0));
+    c.world.run_later();
+    assert!(c.said("Land accodato"));
+}

@@ -30,6 +30,8 @@ export interface AlreadyLandedDeps {
     cause: StopCause,
   ) => boolean;
   reapAfterLand: TasksLate["reapAfterLand"];
+  /** Git cannot say whether the work is still there: the decision to land is kept and asked again. */
+  waitForGit: (projectId: string, taskId: string) => { outcome: "waiting" | "skipped"; reason: string };
 }
 
 /** Proven on main but not all of the branch: the card stays open and nothing is merged on its own. */
@@ -74,7 +76,7 @@ export async function alreadyLandedProof(repoPath: string, taskId: string, commi
 /** Null when nothing proves the commit landed: the caller goes on with the normal land. */
 export async function settleIfAlreadyLanded(
   deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string,
-): Promise<{ outcome: "landed" | "skipped"; reason: string } | null> {
+): Promise<{ outcome: "landed" | "skipped" | "waiting"; reason: string } | null> {
   const { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand } = deps;
   if (!opts?.alreadyLandedProof && !opts?.deliveryCarried && !("landedPullRequestProof" in autoMerge)) return null;
   const repoPath = autoMerge.landRepoPath(taskId);
@@ -88,7 +90,9 @@ export async function settleIfAlreadyLanded(
   const proof = onMain ?? (viaPr || carried ? toMerge : null);
   if (proof) {
     // Arriving is not staying: none of the three proofs says the work was not taken back since.
-    if (repoPath && (await (opts?.workOnMain ?? workOnPublishedMain)(repoPath, toMerge)) !== "there") return holdUndone(deps, projectId, taskId, toMerge);
+    const work = repoPath ? await (opts?.workOnMain ?? workOnPublishedMain)(repoPath, toMerge) : "there";
+    if (work === "gone") return holdUndone(deps, projectId, taskId, toMerge);
+    if (work === "unclear") return deps.waitForGit(projectId, taskId);
     const held = carried ? null : await holdForRest(deps, projectId, taskId, toMerge, repoPath);
     if (held) return held;
     try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* the landing badge is best-effort */ }

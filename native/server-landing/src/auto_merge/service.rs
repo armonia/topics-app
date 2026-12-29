@@ -124,7 +124,11 @@ impl TaskAutoMerge {
                 // A reverted commit is still an ancestor of main: "no branch" would close the card without its code.
                 if let Some(repo) = declared.as_ref().and_then(|d| filled(d.repo_path.as_deref())) {
                     let main = comparable_main(ports, repo, &ports.card.default_branch_of(repo)?)?;
-                    if on_main::undone(ports, repo, sha, &main)? {
+                    let taken = on_main::taken_back(ports, repo, sha, &main)?;
+                    if taken == Some(WorkOnMain::Unclear) {
+                        return Ok(AutoMergeResult::skipped(LandSkipCode::WorkUnclear, on_main::WORK_UNCLEAR));
+                    }
+                    if taken.is_some() {
                         let branch = declared.as_ref().and_then(|d| filled(d.branch.as_deref())).or_else(|| filled(delivery.branch.as_deref()));
                         return Ok(AutoMergeResult::Nothing { branch: branch.unwrap_or_default().to_owned(), delivery_drift: None, on_main: None, empty_against_main: false, undone_on_main: true });
                     }

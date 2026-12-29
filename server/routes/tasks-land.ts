@@ -12,7 +12,7 @@ import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../ser
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
-import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
+import { landFallout, WORK_UNCLEAR, type TaskAutoMerge } from "../services/task-automerge";
 import { spawnCapped } from "../services/ci-evidence";
 import { createEntryCiGate, entryCiRefusal } from "../services/entry-ci-gate";
 import type { LandingState } from "../services/landing-audit";
@@ -42,6 +42,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
+import { workOnPublishedMain } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -238,6 +239,30 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
   const waitStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
   const handToPerson = landHandToPerson(svc, broadcastToAll);
+  /** Cards whose person-decided land waits for git to read main: the sweep relaunches them, CI phase or not. */
+  const unreadLands = new Set<string>();
+  const unreadStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
+  /** A land that cannot read whether the work is still on main closes nothing and drops no decision. */
+  const waitForGit = (projectId: string, taskId: string, automaticAsk: boolean): { outcome: "waiting" | "skipped"; reason: string } => {
+    const task = svc.get(taskId, { projectId })?.task;
+    const wait = unreadStall.round(taskId, task?.status === "review");
+    if (!wait.retry) {
+      unreadLands.delete(taskId);
+      handToPerson(projectId, taskId, `${WORK_UNCLEAR} dalle ${clock(wait.since)} (${wait.rounds} giri)`);
+      return { outcome: "skipped", reason: WORK_UNCLEAR };
+    }
+    if (task?.status !== "review") return { outcome: "skipped", reason: WORK_UNCLEAR };
+    // An automatic land is offered once per commit: forgotten, the next sweep offers it again.
+    if (automaticAsk || task.landIntent === "auto") autoLander.forget(taskId);
+    else {
+      if (!task.landIntent) svc.setLandIntent({ taskId, who: "human" });
+      unreadLands.add(taskId);
+    }
+    svc.addComment({ taskId, author: "system", kind: "service", once: true, content: `Land in attesa: ${WORK_UNCLEAR}. La decisione resta, riprovo al prossimo giro.` });
+    const fresh = svc.get(taskId, { projectId })?.task;
+    if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
+    return { outcome: "waiting", reason: WORK_UNCLEAR };
+  };
   const autoLander = createAutoLander({
     read: (taskId, projectId) => {
       const got = svc.get(taskId, { projectId });
@@ -533,7 +558,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
       inspect: doors.inspect ?? ((c, files, unitRanInCi) => inspectDelivery(repo, c.id, c.deliveryCommit!, files, { unitRanInCi })),
       falseMainClaims: doors.falseMainClaims ?? (async () => falseMainClaims(repo, deliveryClaimWords(thread()))),
-      onMain: doors.onMain ?? ((c) => isOnMain(repo, c.deliveryCommit!)),
+      // Ancestry outlives a revert: only the whole work still there closes a card.
+      onMain: doors.onMain ?? (async (c) => {
+        const inside = await isOnMain(repo, c.deliveryCommit!);
+        if (inside !== true) return inside;
+        const work = await (opts?.workOnMain ?? workOnPublishedMain)(repo, c.deliveryCommit!);
+        return work === "there" ? true : work === "gone" ? "undone" : "unclear";
+      }),
       bouncedBefore: () => {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
         return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
@@ -693,6 +724,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     autoLander.forgetExcept(inReview);
     // Same as the stale-base streak: a card back in review after hours starts a fresh wait, not one past the cap.
     waitStall.keepOnly(inReview);
+    unreadStall.keepOnly(inReview);
+    for (const id of unreadLands) if (!inReview.has(id)) unreadLands.delete(id);
     for (const id of readWithoutBounce.keys()) if (!inReview.has(id)) readWithoutBounce.delete(id);
     // Arrival order, not `svc.list`'s own `updated_at DESC` (reviewer
     // feedback 27/11): a person who already said "land it" still goes first
@@ -746,7 +779,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // The CI phase lives in memory: a card that carries a person's decision and is in no queue is put
       // back (`returnToCiPhase` checks it again); an automatic decision goes through the automatic land below.
       if (t.landIntent === "human") {
-        if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id);
+        const direct = unreadLands.delete(t.id) ? () => { enqueueLand(t.projectId, t.id); } : undefined;
+        if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id, direct);
         continue;
       }
       // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.
@@ -977,7 +1011,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
     const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
-      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand,
+        waitForGit: (p, id) => waitForGit(p, id, !!landOpts?.recheck) }, projectId, taskId, toMerge) : null;
     if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
@@ -1042,6 +1077,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           return recheck ? recheck(sha).catch((err) => `the recheck failed: ${String(err)}`) : null;
         },
       });
+      if (res.status === "skipped" && res.code === "work-unclear") return waitForGit(projectId, taskId, !!recheck);
       // The automatic land stopped itself right before the merge (nobody pressed "Landa", so no "Land NON riuscito").
       if (res.status === "skipped" && res.code === "auto-land-stopped") {
         try {

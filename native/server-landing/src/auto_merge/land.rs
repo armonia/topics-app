@@ -10,7 +10,7 @@ use super::text::{count, filled, head, one_line, trim};
 use super::types::*;
 use super::words;
 use crate::api::CommitStatus;
-use crate::ports::{Answer, DeclaredDelivery};
+use crate::ports::{Answer, DeclaredDelivery, WorkOnMain};
 
 /// The gates answer `Some` to stop the land.
 pub(super) type Stop = Option<AutoMergeResult>;
@@ -284,7 +284,11 @@ impl<'a> Landing<'a> {
         }
         // Ancestry outlives a revert: such a commit is neither empty nor landed.
         if let (None, Some(sha)) = (&on_main, self.delivered()) {
-            if on_main::undone(self.ports, &self.repo, sha, &self.main_ref)? {
+            let taken = on_main::taken_back(self.ports, &self.repo, sha, &self.main_ref)?;
+            if taken == Some(WorkOnMain::Unclear) {
+                return Ok(AutoMergeResult::skipped(LandSkipCode::WorkUnclear, on_main::WORK_UNCLEAR));
+            }
+            if taken.is_some() {
                 return Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main: false, undone_on_main: true });
             }
         }

@@ -65,8 +65,15 @@ function nodeBranchOnMain(history: History) {
   return { root, repo, delivered };
 }
 
-async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boolean }) {
+/** `origin`: the repo publishes to one; `realOnMain`: the hourly pass asks the server's own question of main. */
+async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boolean; origin?: boolean; realOnMain?: boolean; unjudged?: boolean }) {
   const { root, repo, delivered } = nodeBranchOnMain(o.history);
+  const origin = join(root, "origin.git");
+  if (o.origin) {
+    git(root, "clone", "-q", "--bare", repo, origin);
+    git(repo, "remote", "add", "origin", origin);
+    git(repo, "fetch", "-q", "origin");
+  }
   const db = freshDb();
   const svc = createTaskService(db);
   let reviews = 0;
@@ -94,7 +101,7 @@ async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boo
       inspect: async () => ({ kind: "green", tested: [] }),
       sense: async () => { reviews++; return { kind: "person", why: "asked again" }; },
       falseMainClaims: async () => [],
-      onMain: async () => false,
+      ...(!o.realOnMain && { onMain: async () => false }),
     },
     onAutoLand: (api: NonNullable<typeof auto>) => { auto = api; },
     autoMerge: createTaskAutoMerge({
@@ -121,13 +128,13 @@ async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boo
     "UPDATE tasks SET assigned_topic_id='top-author', status='review', delivery_branch=?, delivery_commit=?, checks_state='pass', checks_commit=?, checks_json=?, review_at=? WHERE id = ?",
   ).run(BRANCH, delivered, delivered, bar, reviewAt, t.id);
   const say = (verdict: string) => svc.addComment({ taskId: t.id, author: "agent:reviewer-session", content: `Verdetto: ${verdict}. Prove: bun test work.test.ts` });
-  say("unire");
+  if (!o.unjudged) say("unire");
   const read = () => svc.get(t.id)!;
   const land = async () => {
     await auto!.tryAutoLand(t.projectId, t.id);
     for (let i = 0; i < 60; i++) {
       await Bun.sleep(50);
-      if (read().task.status === "done" || read().comments.some((c) => c.content.startsWith("Niente da atterrare"))) break;
+      if (read().task.status === "done" || read().comments.some((c) => c.content.startsWith("Niente da atterrare") || c.content.startsWith("Land in attesa"))) break;
     }
   };
   // The hourly review turned on after the verdict, and the card long enough in review to be due.
@@ -146,7 +153,18 @@ async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boo
     db.prepare("UPDATE tasks SET checks_commit = ?, checks_state = 'pass' WHERE id = ?").run(commit, t.id);
   };
   const landIntent = () => read().task.landIntent;
-  return { land, read, say, release: () => release(), landIntent, deliverAgain, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
+  // A person's «Landa», on a board with no CI phase.
+  const personLands = async () => {
+    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+    for (let i = 0; i < 60; i++) {
+      await Bun.sleep(50);
+      if (read().task.status === "done" || read().comments.some((c) => c.content.startsWith("Land in attesa"))) break;
+    }
+  };
+  const sweep = async () => { await auto!.sweepAutoLand(); await Bun.sleep(600); };
+  const originDown = () => git(repo, "remote", "set-url", "origin", join(root, "gone.git"));
+  const originBack = () => git(repo, "remote", "set-url", "origin", origin);
+  return { land, personLands, sweep, originDown, originBack, read, say, release: () => release(), landIntent, deliverAgain, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 describe("an empty node delivery with a reviewer's verdict", () => {
@@ -238,4 +256,56 @@ describe("the proof «already on main» does not outlive a revert", () => {
       } finally { card.done(); }
     }, 30_000);
   }
+});
+
+describe("the hourly pass does not close work main took back", () => {
+  test("a real merge, reverted, with the server's own question of main → no green row, no close", async () => {
+    const card = await judgedCard({ history: "reverted", origin: true, realOnMain: true, unjudged: true });
+    try {
+      await card.sweepWithReview();
+      const after = card.read();
+      expect(after.task.status).toBe("review");
+      expect(after.task.checks?.filter((r) => r.cmd.includes("scheduled")) ?? []).toEqual([]);
+      expect(after.comments.map((c) => c.content).join("\n")).not.toContain("niente da fondere");
+      expect(card.reviews()).toBe(0);
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("work really on main → the pass closes it", async () => {
+    const card = await judgedCard({ history: "merged", origin: true, realOnMain: true, unjudged: true });
+    try {
+      await card.sweepWithReview();
+      expect(card.read().task.status).toBe("done");
+    } finally { card.done(); }
+  }, 30_000);
+});
+
+describe("an origin that does not answer closes nothing and drops no decision", () => {
+  test("the automatic land waits, says so, and closes once main can be read", async () => {
+    const card = await judgedCard({ history: "merged", origin: true, proofs: true });
+    try {
+      card.originDown();
+      await card.land();
+      expect(card.read().task.status).toBe("review");
+      const said = card.read().comments.map((c) => c.content).join("\n");
+      expect(said).toContain("Land in attesa");
+      expect(said).not.toContain("annullato");
+      card.originBack();
+      await card.sweep();
+      expect(card.read().task.status).toBe("done");
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("a person's land keeps the decision on a board with no CI phase, and the sweep asks it again", async () => {
+    const card = await judgedCard({ history: "merged", origin: true, proofs: true, unjudged: true });
+    try {
+      card.originDown();
+      await card.personLands();
+      expect(card.read().task.status).toBe("review");
+      expect(card.landIntent()).toBe("human");
+      card.originBack();
+      await card.sweep();
+      expect(card.read().task.status).toBe("done");
+    } finally { card.done(); }
+  }, 30_000);
 });

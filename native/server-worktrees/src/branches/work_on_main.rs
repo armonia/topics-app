@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::support::Scratch;
-use super::{filter_unique_source_files, published_main_ref};
+use super::{filter_unique_source_files, integration_branch, publish_main_disabled, published_main_ref};
 use crate::api::git;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,8 +162,18 @@ pub fn work_on_main(repo: &Path, tip: &str, main_ref: &str) -> WorkOnMain {
     found
 }
 
+/// False: there is an origin to read and it did not answer, so this checkout's main may be old.
+fn refresh_published_main(repo: &Path) -> bool {
+    if publish_main_disabled(repo) || !git(repo, &["config", "--get", "remote.origin.url"]).ok() {
+        return true;
+    }
+    git(repo, &["fetch", "--quiet", "origin", &integration_branch(repo)]).ok()
+}
+
 /// The same question of the published main, refreshed first: a squash made on GitHub may not have been read yet.
 pub fn work_on_published_main(repo: &Path, tip: &str) -> WorkOnMain {
-    let _ = git(repo, &["fetch", "--quiet", "origin", "main"]);
+    if !refresh_published_main(repo) {
+        return WorkOnMain::Unclear;
+    }
     work_on_main(repo, tip, &published_main_ref(repo))
 }

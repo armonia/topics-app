@@ -520,3 +520,14 @@ fn work_taken_back_from_main_is_not_read_as_there() {
         assert_eq!(work_on_main(&w.work, &tip, "main"), expected, "{history}");
     }
 }
+
+/// LAND-35: an origin that does not answer leaves an old main behind: nothing is judged on it.
+#[test]
+fn an_origin_that_does_not_answer_is_unclear() {
+    let w = world();
+    let tip = sh(&w.work, &["rev-parse", "HEAD"]);
+    sh(&w.work, &["remote", "remove", "origin"]);
+    assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::There);
+    sh(&w.work, &["remote", "add", "origin", w.work.join("gone.git").to_str().expect("path")]);
+    assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::Unclear);
+}

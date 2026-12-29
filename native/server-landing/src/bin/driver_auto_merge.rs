@@ -278,8 +278,8 @@ impl CommitFacts for Remote {
             other => Err(thrown(format!("driver: unknown commit status {other}"))),
         }
     }
-    fn work_is_there(&self, repo: &str, sha: &str, main: &str) -> Answer<bool> {
-        self.ask("commits.work_is_there", json!([repo, sha, main]))
+    fn work_on_main(&self, repo: &str, sha: &str, main: &str) -> Answer<WorkOnMain> {
+        self.ask("commits.work_on_main", json!([repo, sha, main]))
     }
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
         self.ask("commits.content_is_on_main", json!([repo, reference, main]))
