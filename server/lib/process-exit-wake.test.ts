@@ -17,6 +17,7 @@ import {
   wakeOwedAtExit,
   type ProcessExitWakeDeps,
 } from "./process-exit-wake";
+import { BUSY_RETRY_MS } from "./unref-sleep";
 import { userRowMarks } from "./user-row-marks";
 import { clearProviderHold, holdForApiDown, resetProviderHoldStore } from "./provider-hold";
 import { RESEND_COUNTS_DDL } from "../db/test-schema";
@@ -186,7 +187,7 @@ describe("deliverProcessExit", () => {
       getTopicById: () => ({ sessionKey: "s-a" }),
       ownedByRunningTask: () => false,
       isBusy: () => false,
-      pollMs: 5,
+      pollMs: 5, busyRetryMs: 5,
       log: (msg) => logs.push(msg),
       route: async (req) => {
         const body = await req.json() as Record<string, unknown>;
@@ -227,6 +228,18 @@ describe("deliverProcessExit", () => {
     const { d, bodies } = deps({ answers: [inFlight, inFlight, 200] });
     expect(await deliverProcessExit(d, FACTS)).toBe("sent");
     expect(bodies).toHaveLength(3);
+  });
+
+  test("a chat the route holds busy while it reads as free is not asked at the poll's pace", async () => {
+    // 10,528 refusals in 98 minutes on 28/12, for four stuck chats.
+    const inFlight = { status: 409, code: "stream_in_flight" };
+    const { d, bodies } = deps({ answers: [inFlight, 200], busyRetryMs: 200 });
+    const delivered = deliverProcessExit(d, FACTS);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(bodies).toHaveLength(1);
+    expect(await delivered).toBe("sent");
+    expect(bodies).toHaveLength(2);
+    expect(BUSY_RETRY_MS).toBe(30_000);
   });
 
   // A copy after an outage's cut is counted before it goes, as a resend of the
