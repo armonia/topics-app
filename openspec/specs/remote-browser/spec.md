@@ -4007,25 +4007,6 @@ fallback to the offload log.
 - **WHEN** the server needs the browser
 - **THEN** it launches locally and the offload log has a `LOCALE(` line with the reason
 
-### Requirement: BROWSER-REST-01 - A page nobody watches and nobody drives SHALL stop running
-
-A page of the server's browser with no viewer and no action for 30 seconds SHALL be frozen, and SHALL run again before the next action or viewer reaches it.
-
-#### Scenario: an animated page left open
-- **GIVEN** a page an agent opened and nobody is watching
-- **WHEN** no action has reached it for 30 seconds
-- **THEN** it is frozen
-- **AND** the next action thaws it before it runs
-
-### Requirement: BROWSER-REST-02 - Every browser the server launches SHALL take the same priority band
-
-The second engine, the one for local addresses, SHALL be put in the background band like the first whenever no person is using the browser.
-
-#### Scenario: a local address opened by an agent
-- **GIVEN** nobody is watching any pane
-- **WHEN** the engine for local addresses is launched
-- **THEN** every browser process of the server goes to the background band
-
 ### Requirement: BROWSER-LOOPBACK-ENGINE-01 — A loopback address the PC cannot reach SHALL open on an engine running on this machine
 
 On the PC, `127.0.0.1` is the PC itself and only the exposed dev-server ports are
