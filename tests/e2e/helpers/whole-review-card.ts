@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { wholeAnswer } from "./whole-answer";
 
 /**
  * THE WHOLE CARD OF A REVIEW. In its column a card that asks is four lines and one that goes on is a row
@@ -9,7 +10,7 @@ export async function drawWholeReviewCards(page: Page, projectId: string): Promi
   await page.addInitScript((id) => localStorage.setItem(`topics.board.columns:${id}`, "single"), projectId);
   await page.route(/\/api\/boards\/[^/]+\/tasks(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") { await route.fallback(); return; }
-    const res = await route.fetch();
+    const res = await wholeAnswer(route);
     if (!res.ok()) { await route.fulfill({ response: res }); return; }
     const body = (await res.json()) as { tasks?: { status: string }[] };
     for (const t of body.tasks ?? []) if (t.status === "review") Object.assign(t, { reviewPlace: { section: "moving", at: { key: "board.review.at.queued" }, lands: true } });
