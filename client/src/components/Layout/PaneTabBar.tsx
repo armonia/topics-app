@@ -558,7 +558,16 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [renamesTitle]);
   // The phone keeps its fixed widths, the title tab its own rule.
   const byName = !isMobile && !asTitle;
-  const { widthOf: nameWidth, isCut: nameIsCut } = useTabNameWidths(scrollContainerRef, byName);
+  const paneKey = panes.map((pane) => pane.id).join();
+  // Until its chat or session has loaded, a tab wears a stand-in («New Chat»).
+  const isNamed = (paneId: string): boolean => {
+    const pane = panes.find((p) => p.id === paneId);
+    if (pane?.type === 'chat' && pane.topicId) return topics[pane.topicId]?.name === pane.title;
+    if (pane?.type !== 'terminal') return true;
+    const sessionId = pane.terminalSessionId ?? getTerminalSessionFromPaneId(pane.id);
+    return terminalSessions.some((s) => s.id === sessionId && s.name === pane.title);
+  };
+  const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, isNamed);
   const naturalTabs = useMemo(() => panes.map((pane) => {
     const fallback = pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
@@ -575,7 +584,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [activePaneId]);
   const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map());
   const naturalKey = naturalTabs.map((tab) => tab.naturalPx).join();
-  const paneKey = panes.map((pane) => pane.id).join();
   const densityTabs = useMemo<TabDensityTab[]>(
     () => naturalTabs.map((tab, index) => ({ ...tab, weight: byName ? weights.get(panes[index]!.id) : undefined })),
     [naturalTabs, weights, panes, byName],
@@ -609,6 +617,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     closedPaneId: string;
   } | null>(null);
   const pointerClosePaneRef = useRef<string | null>(null);
+  const namesReadAtPx = useRef<number | null>(null);
   const densityPlan = useMemo(
     () => tabDensity(densityMeasure.availablePx, densityMeasure.gapPx, densityMeasure.tabHeightPx, densityTabs, byName),
     [densityMeasure, densityTabs, byName],
@@ -959,6 +968,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         gapPx: px(style.columnGap) || px(style.gap),
         tabHeightPx: firstTab?.getBoundingClientRect().height || 28,
       };
+      // A new width of the bar is when a title that changed meanwhile is read again.
+      const readAt = namesReadAtPx.current;
+      if (readAt === null || Math.abs(next.availablePx - readAt) >= 1) {
+        namesReadAtPx.current = next.availablePx;
+        if (readAt !== null) remeasureNames();
+      }
       // A new measure re-renders the bar only when it changes the PLAN: a
       // divider drag moves the width every frame, and a commit per pixel broke
       // the split budget (split-reorg-budget: 41 commits for 40 moves).
@@ -982,7 +997,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       if (child !== bar && getComputedStyle(child).position !== 'absolute') observer.observe(child);
     }
     return () => observer.disconnect();
-  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey]);
+  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames]);
 
   const handleTabClose = (paneId: string) => {
     if (pointerClosePaneRef.current === paneId) {
