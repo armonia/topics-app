@@ -10,11 +10,11 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { gitEnv } from "../tests/setup/bun-test-preload";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
-const REPO = resolve(import.meta.dir, "..");
+const REPO = resolve(import.meta.dir, "..", "..");
 const FILES = [
-  "release.sh", "release-native-addon.ts", "release-turn-host.ts", "ensure-turn-host.sh",
+  "release.sh", "release/native-addon.ts", "release-turn-host.ts", "ensure-turn-host.sh",
   "fix-node-pty-exec-bit.ts", "heavy-slot.ts", "heavy-slot-client.ts",
 ];
 const ADDON_C = `
@@ -46,7 +46,7 @@ function fixture() {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
   write(join(repo, "package.json"), JSON.stringify({ name: "fixture", version: "0.0.0", scripts: { postinstall: scripts.postinstall } }));
   write(join(repo, "client/package.json"), JSON.stringify({ name: "fixture-client", version: "0.0.0" }));
-  mkdirSync(join(repo, "scripts"), { recursive: true });
+  mkdirSync(join(repo, "scripts", "release"), { recursive: true });
   for (const name of FILES) copyFileSync(join(REPO, "scripts", name), join(repo, "scripts", name));
   write(join(repo, "scripts/build-node.sh"), "#!/bin/bash\ncommand -v node || command -v bun\n", 0o755);
   write(join(repo, "scripts/server-reload-gate.sh"), "#!/bin/bash\nexit 0\n", 0o755);

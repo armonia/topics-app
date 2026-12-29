@@ -26,7 +26,7 @@ import { spawnSync } from "node:child_process";
 const SOURCES = ["native/src", "native/disk", "native/build.rs", "native/Cargo.toml", "native/Cargo.lock", ".cargo"];
 const KEPT = 3;
 
-const tree = resolve(import.meta.dir, "..");
+const tree = resolve(import.meta.dir, "..", "..");
 const releases = process.env.TOPICS_RELEASES_DIR || join(homedir(), ".topics", "releases");
 const store = join(releases, ".native-addon");
 const addon = join(tree, "native", "topics_native.node");
