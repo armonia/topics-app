@@ -170,7 +170,16 @@ impl Logins {
         switcher_accounts_dir(&self.deps.env.home)
     }
 
+    fn keychain_locked_out(&self) -> bool {
+        self.deps.env.macos && !self.deps.env.keychain_off() && default_keychain_unlocked() == Some(false)
+    }
+
+    /// After a refusal. While the Keychain is locked nothing can be read again,
+    /// so the copy in memory stays.
     pub fn forget_secrets(&self) {
+        if self.keychain_locked_out() {
+            return;
+        }
         self.found.clear();
         self.files.clear();
     }
@@ -179,7 +188,7 @@ impl Logins {
     /// changed; never on a locked one.
     async fn find_secret(&self, service: &str) -> CommandOutput {
         let stamp = keychain_stamp(&self.deps.env.home);
-        if let Some(kept) = self.found.get(service, stamp.as_ref()) {
+        if let Some(kept) = self.found.get_or_held(service, stamp.as_ref(), || default_keychain_unlocked() == Some(false)) {
             return kept;
         }
         if default_keychain_unlocked() == Some(false) {
@@ -283,6 +292,10 @@ impl Logins {
         let login = self.read_dir_login(dir).await?;
         if login.expires_at.is_none_or(|end| end - now as f64 > RENEW_MARGIN_MS as f64) {
             return Some(login);
+        }
+        // The CLI could not save the renewed pair in a locked Keychain either, and would open its dialog.
+        if self.keychain_locked_out() {
+            return Some(login).filter(|l| l.expires_at.is_some_and(|end| end > now as f64));
         }
         let mut renew = Command::new(&["claude", "auth", "status"], Duration::from_secs(30));
         renew.env.push(("CLAUDE_CONFIG_DIR".into(), dir.to_owned()));

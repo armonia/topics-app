@@ -52,9 +52,19 @@ impl<T> Default for SecretCache<T> {
 
 impl<T: Clone> SecretCache<T> {
     pub fn get(&self, key: &str, stamp: Option<&Stamp>) -> Option<T> {
+        self.get_or_held(key, stamp, || false)
+    }
+
+    /// `get` for a Keychain answer. `locked` is asked only about one past its
+    /// age: while it says yes nothing can be read again, so that answer stays.
+    pub fn get_or_held(&self, key: &str, stamp: Option<&Stamp>, locked: impl FnOnce() -> bool) -> Option<T> {
+        self.get_at(Instant::now(), key, stamp, locked)
+    }
+
+    fn get_at(&self, now: Instant, key: &str, stamp: Option<&Stamp>, locked: impl FnOnce() -> bool) -> Option<T> {
         let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
         let (held, at, value) = kept.get(key)?;
-        (Some(held) == stamp && at.elapsed() < MAX_AGE).then(|| value.clone())
+        (Some(held) == stamp && (now.saturating_duration_since(*at) < MAX_AGE || locked())).then(|| value.clone())
     }
 
     pub fn set(&self, key: &str, stamp: Option<Stamp>, value: T) {
@@ -101,4 +111,21 @@ pub fn keychain_unlocked() -> Option<bool> {
 #[cfg(not(target_os = "macos"))]
 pub fn keychain_unlocked() -> Option<bool> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// MP-AUTH-02: after an hour the answer is read again, unless the Keychain is locked.
+    #[test]
+    fn an_answer_past_its_age_stays_only_while_the_keychain_is_locked() {
+        let stamp = |len| Stamp { modified: SystemTime::UNIX_EPOCH, len, inode: 1 };
+        let cache = SecretCache::default();
+        cache.set("item", Some(stamp(1)), "held");
+        let later = Instant::now() + MAX_AGE;
+        assert_eq!(cache.get_at(later, "item", Some(&stamp(1)), || false), None);
+        assert_eq!(cache.get_at(later, "item", Some(&stamp(1)), || true), Some("held"));
+        assert_eq!(cache.get_at(later, "item", Some(&stamp(2)), || true), None);
+    }
 }
