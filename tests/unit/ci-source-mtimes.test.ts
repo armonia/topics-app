@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "../..");
-const SCRIPT = join(ROOT, "scripts/ci-source-mtimes.py");
+const SCRIPT = join(ROOT, "scripts/ops/ci-source-mtimes.py");
 const repo = mkdtempSync(join(tmpdir(), "source-mtimes-"));
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -76,7 +76,7 @@ test("an edit not committed, or a new file, is never stamped old", () => {
 test("the Mac job stamps the sources after the cache is back and before it builds", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/server-rs.yml"), "utf8");
   const job = workflow.split(/^ {2}macos-arm64:$/m)[1]!.split(/^ {2}contract:$/m)[0]!;
-  const order = ["actions/cache/restore@", "scripts/ci-source-mtimes.py", "cargo build --release", "actions/cache/save@"]
+  const order = ["actions/cache/restore@", "scripts/ops/ci-source-mtimes.py", "cargo build --release", "actions/cache/save@"]
     .map((part) => job.indexOf(part));
   expect(order.every((at) => at >= 0)).toBe(true);
   expect([...order].sort((x, y) => x - y)).toEqual(order);
