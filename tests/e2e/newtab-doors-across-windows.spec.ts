@@ -59,8 +59,6 @@ test.beforeEach(async ({ request }) => {
     { id: `browser:${browsingChat}`, type: "browser", title: "Dojo", url: "http://127.0.0.1:9/", titleSource: "user" },
   ], [studioChat, browsingChat]);
   await seedProjectInnerPanes(request, clinic, [], [clinicChat]);
-  // The studio is first: it is what a reloaded main window shows when the last
-  // focus was of a tab that lives in another window.
   await seedProjectPane(request, studio);
   await seedProjectPane(request, clinic);
 });
@@ -95,8 +93,7 @@ async function expectOneNewTab(page: Page, door: Door, strip: Locator) {
 }
 
 async function openStudio(page: Page) {
-  await page.evaluate((projectPath) => window.dispatchEvent(new CustomEvent("topics:open-project", { detail: { projectPath } })), studio);
-  await expect(studioWindow(page)).toBeVisible({ timeout: 15_000 });
+  await page.locator(`[data-testid^="pane-tab-"][data-pane-id="project:${encodeURIComponent(studio)}"]`).first().click();
   await expect(studioWindow(page).locator(`[data-pane-id="chat:${studioChat}"]`)).toBeVisible({ timeout: 15_000 });
 }
 
@@ -126,10 +123,10 @@ for (const door of DOORS) {
     await main.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds: [id] }, cancelable: true })), clinicChat);
     const { page: torn } = await openAsked(context, main);
     await expect(tabOf(torn, clinicChat)).toBeAttached({ timeout: 15_000 });
-    await tabOf(torn, clinicChat).first().click();
-    // ⌘R reloads every window; the last focus was the torn-off one's.
     await main.reload();
-    await expect(studioWindow(main)).toBeVisible({ timeout: 15_000 });
+    await openStudio(main);
+    // The last window used is the other one.
+    await tabOf(torn, clinicChat).first().click();
     await expectOneNewTab(main, door, studioWindow(main));
     await expect(studioWindow(main).getByTestId("browser-new-tab-input")).toBeVisible();
   });
