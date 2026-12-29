@@ -27,7 +27,7 @@ import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
-import { lowPriorityArgv } from "../../lib/low-priority";
+import { lowerPriority, lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
@@ -491,6 +491,8 @@ async function runCommand(
     // A chat's command leads its own group: what it leaves behind stays in it.
     const detached = !!chat && process.platform !== "win32";
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
+    // Windows has no argv to wrap (lib/low-priority.ts).
+    if (process.platform === "win32" && child.pid) lowerPriority(child.pid);
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());

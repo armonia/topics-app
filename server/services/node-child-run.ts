@@ -31,5 +31,7 @@ export function isNodeChildRun(task: Pick<Task, "claudeTaskId" | "baseBranch" | 
   const key = task.claudeTaskId;
   if (!key || !key.startsWith(NODE_RUN_KEY_PREFIX)) return false;
   const originTaskId = key.slice(NODE_RUN_KEY_PREFIX.length);
-  return originTaskId.length > 0 && task.baseBranch === CHILD_BRANCH_PREFIX + originTaskId;
+  const snapshot = CHILD_BRANCH_PREFIX + originTaskId;
+  // A follow-up's run starts from `<snapshot>-next-<ms>`: the child's own name may exist there.
+  return originTaskId.length > 0 && (task.baseBranch === snapshot || !!task.baseBranch?.startsWith(`${snapshot}-next-`));
 }

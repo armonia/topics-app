@@ -28,7 +28,7 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
-pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry};
+pub use remote::{waiting_for_node, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, UNREACHABLE_GIVE_UP_MS};
 pub use routes::{Answer, Call, Verb};
 pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
