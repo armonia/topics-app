@@ -93,6 +93,7 @@ import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
 import { RELEASE_MEDIA_JS, STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 import { parseNavHistory } from './parseNavHistory';
+import { REBUILD_PANE_EVENT } from '../lib/keepTabSeparate';
 import { NO_FAULT, recordPaneOk, recordPaneError, recreatePane, STRUCTURAL_COMMANDS, type FaultState } from '../lib/shell/browserPaneFault';
 import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserOpen';
 import { normalizeUrl } from '@/lib/browserNavUrl';
@@ -2137,6 +2138,15 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         console.warn(`[tauri-browser] pane ${id}: the view refused to close, label burned, reopening as a new view`),
     });
   }, [id, applyBounds, requestOpenView]);
+
+  // The tab was moved to a store of its own: only a new view can be on it.
+  useEffect(() => {
+    const rebuild = (e: Event) => {
+      if ((e as CustomEvent<{ contextId?: string }>).detail?.contextId === id && openedRef.current) void recreate();
+    };
+    window.addEventListener(REBUILD_PANE_EVENT, rebuild);
+    return () => window.removeEventListener(REBUILD_PANE_EVENT, rebuild);
+  }, [id, recreate]);
 
   // Derive the arrows' enabled state from the real back-forward list (see
   // `parseNavHistory`). Event-driven, not per poll-tick.
