@@ -624,8 +624,8 @@ async fn a_command_of_the_bar_waits_while_the_machine_is_in_swap() {
     use super::super::super::review::{stage_sustained_swap, HeldReading};
 
     let folder = Folder::new("floor");
-    stage_sustained_swap(&folder.0);
     let app = app(&folder);
+    stage_sustained_swap(&app);
     // As on a Mac: free memory is measured, and there is plenty.
     app.services.swap(Arc::new(HeldReading(Arc::new(|| {
         Some(topics_server_review::ports::checks::HeldMemory { measurable: true, latest_gb: Some(64.0), held_gb: Some(64.0), covered_ms: 120_000.0 })
