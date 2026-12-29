@@ -230,12 +230,20 @@ pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key
     if let Some(door) = crate::wire::turn_ceiling::door(app) {
         door.keep(&turn)?;
     }
+    let db = app.ctx.db.clone();
     let (app, runtime) = (Arc::downgrade(app), tokio::runtime::Handle::current());
     held.hold_until_resumed(project_id, hold_key, move || {
         let app = app.upgrade().ok_or("the server is closing")?;
         runtime.spawn(crate::wire::turn_ceiling::send_paused(app, turn));
         Ok(())
     });
+    // "Continue" can land between the gate reading the pause and the line above:
+    // it released nothing then, and nothing else would until the next start.
+    let project = project_id.to_string();
+    let gone_on = blocking(|| db.read_blocking(|c| Ok(!Brake.project_is_paused(c, &project, now_ms()))));
+    if gone_on.unwrap_or(false) {
+        held.release(project_id);
+    }
     Ok(())
 }
 
@@ -494,4 +502,30 @@ pub(super) fn hook_chain(ports: &Ports, session_key: &str) -> Value {
             }))
         })
         .unwrap_or_else(|| json!({ "chainLength": 0, "turnLastRowId": null }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Continue" can land between the gate reading the pause and the message
+    /// being registered for it: it then released nothing.
+    ///
+    /// @covers USAGE-32
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_held_after_the_project_went_on_does_not_wait_for_another_continue() {
+        let app = crate::wire::nodes::test_app("held-after-continue");
+        app.ctx
+            .db
+            .write(|db| db.execute_batch("INSERT INTO project_quota (project_id, hold_until, updated_at) VALUES ('still', 9999999999999, 'x')"))
+            .await
+            .expect("quota");
+        let held = app.services.find::<HeldTurns>().expect("held turns");
+        for project in ["still", "gone-on"] {
+            let payload = json!({ "sessionKey": "topic:a", "messages": [{ "role": "user", "content": "words" }], "clientMessageId": project }).to_string();
+            hold(&app, project, project, "topic:a", payload, &json!({})).expect("kept");
+        }
+        assert_eq!(held.held_count("still"), 1);
+        assert_eq!(held.held_count("gone-on"), 0);
+    }
 }
