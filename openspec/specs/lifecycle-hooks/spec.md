@@ -167,7 +167,12 @@ opens with the last row the person typed or the last new event from outside the
 chat: another chat's message, a wake (a command's end, a card's outcome, a mail
 wait, a scheduled job) or a sub-agent's result. Goal loop continuations,
 resumes (a resent copy of an event included) and the board's own envelopes
-SHALL NOT open a round: they neither count nor reset it. It SHALL NOT continue, and SHALL log why:
+SHALL NOT open a round: they neither count nor reset it. Since a continued
+turn can itself cause the next outside event, the system SHALL also honour at
+most 10 hook continuations since the last row the person typed (relayed by a
+channel or steered in included): past that no outside event SHALL open a round,
+`stop_hook_active` SHALL stay true and only the person opens one again. It
+SHALL NOT continue, and SHALL log why:
 - a turn that did not end on its own (stopped, failed, discarded) or that left
   a question waiting on the person;
 - a turn that is no longer the chat's last row when the hook answers (machine
@@ -203,6 +208,12 @@ with the same words after an answer.
 - **GIVEN** a chat with one hook continuation after the person's message
 - **WHEN** the goal loop then sends a continuation
 - **THEN** the hook chain SHALL still count 1
+
+#### Scenario: Outside events cannot keep a hook going for ever
+- **GIVEN** a `turn-end` hook that asks at every turn and a sub-agent's result after each continuation
+- **WHEN** the two alternate 12 times after the person's message
+- **THEN** 10 hook continuations SHALL be written and no more
+- **AND** the person's next message SHALL open a new round
 
 #### Scenario: A hook that always asks stops at the ceiling
 - **GIVEN** a `turn-end` hook that asks to continue at every turn
