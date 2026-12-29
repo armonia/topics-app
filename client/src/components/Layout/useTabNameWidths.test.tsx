@@ -42,7 +42,7 @@ function Bar() {
 const widths = (availablePx: number) =>
   tabDensity(availablePx, 0, 28, [...tabs.keys()].map((id, i) => ({ naturalPx: widthOf(id), active: i === 0 })), true).widths;
 
-const retitle = (id: string, px: number, text = `${id} ${px}`) => {
+const changeTitle = (id: string, px: number, text = `${id} ${px}`) => {
   tabs.set(id, { px, text });
   harness!.rerender();
 };
@@ -68,12 +68,12 @@ for (const [name, px] of [['wide', WIDE], ['squeezed', TIGHT]] as const) {
   test(`a title that grows from 130 to 300 px moves nothing in a ${name} strip, until a tab is closed`, () => {
     harness = mount(<Bar />);
     const before = widths(px);
-    retitle('a', 300);
+    changeTitle('a', 300);
     expect(widths(px)).toEqual(before);
-    retitle('a', 20);
+    changeTitle('a', 20);
     expect(widths(px)).toEqual(before);
 
-    retitle('a', 300);
+    changeTitle('a', 300);
     tabs.delete('d');
     harness.rerender();
     expect(widthOf('a')).toBe(320);
@@ -83,13 +83,13 @@ for (const [name, px] of [['wide', WIDE], ['squeezed', TIGHT]] as const) {
 
 test('a new order and a new width of the strip read the titles again', () => {
   harness = mount(<Bar />);
-  retitle('a', 200);
+  changeTitle('a', 200);
   expect(widthOf('a')).toBe(171);
   tabs = new Map([...tabs].reverse());
   harness.rerender();
   expect(widthOf('a')).toBe(241);
 
-  retitle('a', 130);
+  changeTitle('a', 130);
   expect(widthOf('a')).toBe(241);
   bar().remeasure();
   expect(widthOf('a')).toBe(171);
@@ -103,8 +103,8 @@ test('a name the person gives is read at once, for that tab alone', () => {
   (field.last().hosts[0]!.props.onChange as (name: string) => void)('Rinominata');
   endInlineRename('tab:a');
   field.unmount();
-  retitle('b', 90);
-  retitle('a', 200, 'Rinominata');
+  changeTitle('b', 90);
+  changeTitle('a', 200, 'Rinominata');
   expect(widthOf('a')).toBe(241);
   expect(widthOf('b')).toBe(301);
 });
@@ -113,8 +113,8 @@ test('the stand-in of a name still loading is not held', () => {
   named = false;
   harness = mount(<Bar />);
   named = true;
-  retitle('a', 200);
+  changeTitle('a', 200);
   expect(widthOf('a')).toBe(241);
-  retitle('a', 130);
+  changeTitle('a', 130);
   expect(widthOf('a')).toBe(241);
 });
