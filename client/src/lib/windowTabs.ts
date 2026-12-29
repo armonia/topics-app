@@ -119,8 +119,9 @@ export function letGoOfRow(): void {
 }
 
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here.
- *  `flight`: show the way there; an app that cannot takes no notice. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight = false): Promise<boolean> {
+ *  `flight`: show the way there, and when it was asked; an app that cannot
+ *  takes no notice. */
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight: number | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
     const knows = !!(await savedWindows());
@@ -155,7 +156,7 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
 /** A tab of a torn-off window goes back to the main one. */
 export function reattachPane(paneId: string): void {
   beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true, null, !prefersReducedMotion()).then((shown) => {
+  void showPaneInWindow('main', paneId, true, null, prefersReducedMotion() ? null : Date.now()).then((shown) => {
     if (shown) return;
     // The main window cannot be asked: the tab goes back through the shared store.
     usePaneStore.getState().dispatch({ type: 'UPDATE_PANE', payload: { id: paneId, updates: { spaceId: undefined } } });

@@ -19,6 +19,10 @@ mod mac {
     }
 }
 #[cfg(target_os = "macos")]
+fn window_trace(line: &str) {
+    println!("{line}");
+}
+#[cfg(target_os = "macos")]
 fn no_abort<T>(_: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     f()
 }
@@ -87,7 +91,7 @@ fn main() {
                 let lay = {
                     let app = app.clone();
                     move || {
-                        let flight = window_flight::announce();
+                        let flight = window_flight::announce(window_flight::diary::now());
                         let (number, level) = on_main(&app, move || unsafe { picture::keep_above(torn) }).expect("the window is on the screen");
                         let photo = unsafe { picture::photo_of(number) };
                         let laid = on_main(&app, move || unsafe {
