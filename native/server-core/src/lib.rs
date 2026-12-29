@@ -11,9 +11,11 @@ mod channels_db;
 mod db;
 pub mod chat_evidence;
 pub mod dirs;
+pub mod etag;
 mod events;
 pub mod js;
 mod off_loop;
+pub mod page;
 mod recent;
 pub mod outbound_confirm;
 mod reply;
@@ -41,7 +43,7 @@ pub use off_loop::{off_the_loop, open_paths, OpenPath};
 pub use recent::Recent;
 pub use reply::Reply;
 pub use rusqlite;
-pub use writer_watch::inside_a_write;
+pub use writer_watch::{holding_the_writer, inside_a_write};
 /// The path boundary of slice S3: resolve, join, "is this inside that folder".
 pub use topics_server_files::paths;
 

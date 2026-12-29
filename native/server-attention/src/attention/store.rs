@@ -14,7 +14,7 @@ use super::entry::{Entry, LiveCard, LiveInputs, SavedRow};
 use super::js::{iso, or_null, parse_date, string_of, text, truthy};
 use crate::notices::routing::{route_notice, NoticePreference};
 use crate::notices::types::notice_type_of_subject;
-use crate::api::{is_attention_subject, task_id_of_subject, terminal_id_of_subject, topic_id_of_subject};
+use crate::api::{task_id_of_subject, terminal_id_of_subject, topic_id_of_subject};
 use crate::ports::AttentionPorts;
 
 /// `TurnEnd`: how a turn closed.
@@ -1067,6 +1067,20 @@ impl AttentionStore {
         self.recompose(subject, LIVE)
     }
 
+    /// A subject deleted for good: seen and idle for every window, then its memory
+    /// goes too. The caller removes its row of `subject_attention`.
+    pub fn forget(&mut self, subject: &str) {
+        self.set_closed(subject, None, Some(true), None);
+        let Some(gone) = self.entries.at.remove(subject) else { return };
+        self.entries.list.remove(gone);
+        self.entries.at.values_mut().filter(|i| **i > gone).for_each(|i| *i -= 1);
+        if let Some(news) = &mut self.boot_news {
+            news.retain(|i| *i != gone);
+            news.iter_mut().filter(|i| **i > gone).for_each(|i| *i -= 1);
+        }
+        self.memory.retain(|row| row.subject != subject);
+    }
+
     /// The process of a subject is gone: its tasks go with it.
     pub fn process_ended(&mut self, subject: &str, end: &ProcessEnd) -> Value {
         let i = self.entry_of(subject);
@@ -1142,11 +1156,6 @@ impl AttentionStore {
             out.push(self.recompose(subject, Recompose { force: true, ..LIVE }));
         }
         out
-    }
-
-    /// The door's filter of `routes/attention`: only subjects the store keeps.
-    pub fn is_subject(subject: &str) -> bool {
-        is_attention_subject(subject)
     }
 
     /// The chat's unread changed.

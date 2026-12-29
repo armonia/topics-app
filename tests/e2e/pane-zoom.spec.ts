@@ -459,9 +459,9 @@ test.describe("Ingrandire una conversazione", () => {
     // ⌘T = a fresh chat, i.e. a draft: opened permanent, so `preview` is false
     // and without an explicit rule it would fall straight into the zoom branch.
     await newEmptyChat(page);
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("una bozza che non deve sparire");
 
@@ -537,7 +537,7 @@ test.describe("Ingrandire una conversazione", () => {
     // and it is still already on screen, so leaving would throw away the revealed
     // layout with nobody gaining anything.
     await newEmptyChat(page);
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^Nuova chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
 
     // THE POINT, and it is two claims, because either one alone can be true for
@@ -934,7 +934,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     // anchor is t2 — that way the pool is the cell that collapses.
     await tab(page, t1).click();
     await newEmptyChat(page);
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("marcatore della bozza");
     await pinTab(page, t2);
@@ -959,7 +959,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     expect(await countRowDividers(page)).toBe(rowsBefore);
     expect(await cellBoxes(page)).toEqual(boxesBefore);
 
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/);
     await draftTab.first().click();
     await expect(composer).toHaveValue("marcatore della bozza");
   });
@@ -1661,7 +1661,7 @@ test.describe("Le uscite automatiche", () => {
       // THE GUARD: something that DOES write has to make the counter rise, or
       // "zero PUT" only says the listener was never wired.
       await newEmptyChat(dev.pageA);
-      await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(1, { timeout: 10_000 });
+      await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/)).toHaveCount(1, { timeout: 10_000 });
       await expect.poll(() => puts, { timeout: 15_000 }).toBeGreaterThan(0);
     } finally {
       await dev.dispose();

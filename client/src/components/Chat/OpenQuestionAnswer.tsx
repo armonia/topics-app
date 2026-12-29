@@ -5,15 +5,20 @@
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { isConsentClass } from '../../lib/answerKeys';
+import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 import { holdsSecretAnswer } from '../../lib/secretAnswer';
 import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
+import { OptionEnter, OptionNumber } from './AnswerHints';
 import { Photo, QuestionImages } from './AskImages';
+import { readRecommendation } from './questionAnswers';
 import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
 
 interface Props {
@@ -31,9 +36,11 @@ interface Props {
   disabled?: boolean;
   /** False where the pictures have their own button (a row of the bell). */
   pictures?: boolean;
+  /** The answer commits the person even without a class that says so (a plan, a landing): Cmd+Enter, never a plain Enter. */
+  consent?: boolean;
 }
 
-export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true }: Props) {
+export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false }: Props) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   // A card question has no free field and no chat: nothing to keep.
@@ -46,11 +53,25 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
     // Cleared only once the send is confirmed; a failed one leaves the text.
     onAnswer(text).then(() => clearOther()).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
   };
+  const rootRef = useRef<HTMLDivElement>(null);
+  const consent = committing || isConsentClass(question.class);
+  const recommended = question.options.findIndex((o) => readRecommendation(o).isRecommended);
+  const at = useAnswerKeys(rootRef, {
+    id: question.id,
+    recommended: recommended < 0 ? null : recommended,
+    consent,
+    leaves: true,
+    canSend: !!other.trim(),
+    busy: busy || disabled,
+    onPick: (i) => send(question.options[i]!.label),
+    onSend: () => send(other),
+  });
   const pictured = pictures && question.options.some((o) => o.image);
   const inRow = pictured && optionsInRow(question);
   const options = question.options.length > 0 && (
     <div className={inRow ? PHOTO_ROW : 'flex flex-wrap gap-2'} data-testid={optionsTestId}>
-      {question.options.map((opt) => {
+      {question.options.map((opt, i) => {
+        const fill = !!opt.recommended && !busy && !disabled;
         const button = (
           <Button
             key={opt.label}
@@ -59,8 +80,12 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
             className={`min-h-11 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
             title={opt.description}
             testId={optionTestId}
+            answerAt={i}
+            keyShortcuts={consent ? ARIA_MOD_ENTER : i < 9 ? String(i + 1) : undefined}
+            trailing={<OptionEnter on={at === i} consent={consent} fill={fill} />}
             onClick={busy || disabled ? false : () => send(opt.label)}
           >
+            <OptionNumber at={i} on={at === i} fill={fill} />
             {opt.label}
             {opt.recommended ? ` · ${tr('ask.recommended')}` : ''}
           </Button>
@@ -75,7 +100,7 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
     </div>
   );
   return (
-    <div className={`flex-col gap-2 ${className}`} data-testid="open-question-answer">
+    <div ref={rootRef} role="group" aria-label={question.question || undefined} className={`flex-col gap-2 outline-none ${className}`} data-testid="open-question-answer">
       {pictures && (pictured || !!question.images?.length) && (
         <div className="min-h-0 overflow-y-auto" data-testid="open-question-pictures">
           <QuestionImages question={question} />
@@ -83,7 +108,7 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
         </div>
       )}
       {!pictured && options}
-      {allowOther && <TextField
+      {allowOther && <div data-answer-field=""><TextField
         value={other}
         onChange={setOther}
         onEnter={() => send(other)}
@@ -92,7 +117,7 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
         disabled={busy}
         size="md"
         testId="open-question-other"
-      />}
+      /></div>}
     </div>
   );
 }

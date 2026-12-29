@@ -12,6 +12,8 @@ import {
 } from "../services/plan";
 import { createPlanForecaster, type PlanForecaster } from "../services/plan-forecast";
 import { listBigCards, saveBigCard } from "../services/plan-big-card";
+import { addVersionComment, listVersionComments } from "../services/plan-version-comments";
+import { resolveRequestSigner } from "../lib/request-signer";
 
 const fail = (json: AppContext["json"], e: unknown): Response => {
   if (e instanceof PlanError) {
@@ -58,6 +60,15 @@ export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () 
         if (!projectId || !title) return json({ error: "projectId and title are required", code: "invalid_input" }, 400);
         const forecast = forecaster.read(projectId, title);
         return forecast ? json(forecast) : json({ error: "big card not found", code: "not_found" }, 404);
+      }
+      if (pathname === "/api/plan/comments" && method === "GET") {
+        return json({ comments: listVersionComments(db, url.searchParams.get("projectId"), url.searchParams.get("title")) });
+      }
+      if (pathname === "/api/plan/comments" && method === "POST") {
+        const input = await body(req);
+        const { comment, title } = addVersionComment(db, resolveRequestSigner(req, db).author, input, ctx.isPathAllowed);
+        ctx.broadcastToAll({ type: "plan:comment", projectId: comment.projectId, title });
+        return json(comment, 201);
       }
       if (pathname === "/api/plan/big-cards") {
         const b = method === "PUT" ? await body(req) : null;

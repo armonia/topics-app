@@ -253,9 +253,9 @@ impl Inner {
         self.start_heartbeat(rec);
         // A turn in flight is not idle.
         self.clear_inactivity(rec);
+        // The flag stays up until the line is written: a turn that stops first still owes the recap.
         let mut prologue = None;
         if rec.pp.needs_history_replay {
-            rec.pp.needs_history_replay = false;
             prologue = self.recap_prologue(&rec.pp.session_key);
         }
         let content = user_turn::build_user_turn_content(&message.text, prologue.as_deref(), message.slash_context.as_deref());
@@ -305,6 +305,7 @@ impl Inner {
                 rec.pp.pending_send = Some(tx);
                 // A notification seen before this send belongs to no turn of ours.
                 rec.pp.notification_turn_pending = false;
+                rec.pp.needs_history_replay = false;
                 rec.pp.io.write_stdin(&input, message.row_id.as_deref());
                 true
             });

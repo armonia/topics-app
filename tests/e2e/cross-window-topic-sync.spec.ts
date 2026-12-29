@@ -273,7 +273,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
       const draftTab = page
         .locator('[data-testid="panel-tab-bar"]')
         .first()
-        .getByText(/^New Chat$/)
+        .getByText(/^Nuova chat$/)
         .first();
       await expect(draftTab).toBeVisible({ timeout: 5000 });
 
@@ -422,7 +422,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
       const draftTab = page
         .locator('[data-pane-id^="draft:"], [data-paneid^="draft:"], [id^="draft:"]')
         .first();
-      const newChatTab = page.getByText("New Chat").last();
+      const newChatTab = page.getByText("Nuova chat").last();
       await expect(newChatTab).toBeVisible({ timeout: 3000 });
 
       // Simulate a concurrent client (Electron) PUTing a higher-seq snapshot

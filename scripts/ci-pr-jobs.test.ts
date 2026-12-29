@@ -97,7 +97,7 @@ export const TOUCHED_E2E_STEP = "E2E dei file toccati, anche fuori dal tier (mer
 /** Every job of the e2e tier: none of them runs on a pull request, all of them in the merge group. */
 const E2E_TIER_JOBS = ["hcloud", "prepare-e2e", "e2e-lane", "client-bundle", "e2e", "living-doc"];
 
-/** Judged on a range of commits: pull requests and merge groups only (scripts/check-rust-twin.ts). */
+/** Judged on a range of commits: pull requests and merge groups only (scripts/check/check-rust-twin.ts). */
 export const RUST_TWIN_STEP = "A change to the Bun server has its twin in Rust";
 
 /** The gates steps a pull request leaves to the merge queue (they need a build or a browser). */

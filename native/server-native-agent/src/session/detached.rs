@@ -10,6 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::watch;
+use topics_server_core::js;
 
 use super::host_binary::{host_spawn_failed_message, TurnHost, BROKER_OFF_MESSAGE};
 use super::journal::{JournalReader, OnEvent, OnUsage, Utf8Chunks};
@@ -22,6 +23,11 @@ use crate::tools::effects::{apply_turn_effects, HostControl, TurnEffects};
 use crate::tools::ToolDeps;
 
 const PREFIX: &str = "native:";
+
+/// How long the host has to answer a line it was sent before the line counts as lost.
+const OPENING_ANSWER_MS: i64 = 30_000;
+const OPENING_RESENDS: u32 = 2;
+pub const NEVER_STARTED_MESSAGE: &str = "The message never reached the process that runs the turn, so nothing was done. Send it again.";
 
 /// What `AbortSignal#reason` reads as when nobody said why.
 const UNNAMED_ABORT: &str = "AbortError: The operation was aborted.";
@@ -176,6 +182,14 @@ impl Undo {
     }
 }
 
+/// The line the host has to get before it can write anything: the spec, or the
+/// Stop that overtook it.
+struct Opening {
+    line: Option<String>,
+    sent_at: i64,
+    resends: u32,
+}
+
 /// A reader wired to the broker's frames for one id. Frames can arrive twice (a
 /// replay overlapping live data), so each byte is folded once, by offset.
 struct Follow {
@@ -187,6 +201,11 @@ struct Follow {
     settled: Mutex<bool>,
     done: watch::Sender<Option<DetachedTurnResult>>,
     undo: Arc<Undo>,
+    opening: Mutex<Opening>,
+    /// Told at the first byte of the journal (`RunOptions::on_started`).
+    on_started: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// One resync at a time.
+    resyncing: tokio::sync::Mutex<()>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -196,6 +215,10 @@ impl Follow {
     }
 
     fn finish(&self, exit_code: Option<i64>) {
+        self.finish_because(exit_code, None);
+    }
+
+    fn finish_because(&self, exit_code: Option<i64>, reason: Option<&str>) {
         {
             let mut settled = lock(&self.settled);
             if *settled {
@@ -217,12 +240,83 @@ impl Follow {
         // still hear that the turn is over.
         if let (None, Some(handler)) = (&terminal, &self.handler) {
             let code = exit_code.map_or_else(|| "signal".to_string(), |c| c.to_string());
-            handler.event("onError", vec![format!("the turn's process ended without finishing (exit {code})").into()]);
+            let why = reason.map_or_else(|| format!("the turn's process ended without finishing (exit {code})"), str::to_owned);
+            handler.event("onError", vec![why.into()]);
         }
+        let terminal = terminal.or_else(|| reason.map(|msg| json!({ "e": "error", "msg": msg })));
         // The broker forgets the session on every ending a server has read: a
         // dead store left behind is taken later for a newer row's turn.
         owner.broker.kill(&self.id);
         self.done.send_replace(Some(DetachedTurnResult { terminal, end, last_request_at, exit_code }));
+    }
+
+    fn set_opening(&self, line: String) {
+        *lock(&self.opening) = Opening { line: Some(line), sent_at: js::now_ms(), resends: 0 };
+    }
+
+    /// Safe to repeat: a host runs one spec per tag, also after its turn ended.
+    fn resend_opening(&self, owner: &Inner, now: i64) {
+        let mut opening = lock(&self.opening);
+        if let Some(line) = &opening.line {
+            // A socket gone again comes back through its own reconnect.
+            if owner.broker.write(&self.id, line).is_ok() {
+                opening.sent_at = now;
+            }
+        }
+    }
+
+    /// Hears the turn again from the last byte read, and finds out whether its
+    /// host ever got it. A spec can die with the socket it was written to: the
+    /// host waits for a turn it never heard of while the session reads alive
+    /// (four chats mute for hours on 28/12). Its first act on a spec is the
+    /// `start` line, so an empty journal means exactly that, never a turn at
+    /// work in silence.
+    async fn resync(&self, now: i64) -> bool {
+        // Whoever asks meanwhile has its answer in the one under way.
+        let Ok(_one) = self.resyncing.try_lock() else { return true };
+        let Some(owner) = self.owner.upgrade().filter(|_| !self.is_settled()) else { return false };
+        // Before the spawn's ack a probe finds the session missing too: see `arm_reconnect`.
+        if lock(&self.undo.reconnect).is_none() {
+            return false;
+        }
+        let consumed = lock(&self.bytes).consumed;
+        let attached = match owner.broker.attach_probe(&self.id, consumed).await {
+            Ok(attached) => attached,
+            Err(e) => {
+                eprintln!("[native-detached] {}: re-attach of a silent turn failed: {e}", self.id);
+                return false;
+            }
+        };
+        if self.is_settled() {
+            return false;
+        }
+        if attached.missing || !attached.alive {
+            self.finish(attached.exit_code);
+            return true;
+        }
+        // The replay came before the ack: still nothing folded means an empty journal.
+        // Bytes stored and none replayed: the broker could not read its store, and
+        // the turn may be at work.
+        if lock(&self.bytes).consumed > 0 || attached.end_offset > 0 {
+            return true;
+        }
+        let resend = {
+            let mut opening = lock(&self.opening);
+            if now - opening.sent_at < OPENING_ANSWER_MS {
+                return true;
+            }
+            let again = opening.line.is_some() && opening.resends < OPENING_RESENDS;
+            opening.resends += u32::from(again);
+            again
+        };
+        if resend {
+            eprintln!("[native-detached] {}: its host is alive and never got the turn, sending it again", self.id);
+            self.resend_opening(&owner, now);
+        } else {
+            eprintln!("[native-detached] {}: its host is alive and never got the turn, closing it", self.id);
+            self.finish_because(None, Some(NEVER_STARTED_MESSAGE));
+        }
+        true
     }
 
     /// Starts re-attaching on every reconnect. Called once the broker knows the
@@ -243,6 +337,10 @@ impl Follow {
             let runtime = follow.runtime.clone();
             runtime.spawn(async move {
                 let consumed = lock(&follow.bytes).consumed;
+                // Before the attach, which can take a minute behind other replays.
+                if consumed == 0 {
+                    follow.resend_opening(&owner, js::now_ms());
+                }
                 match owner.broker.attach_whole(&follow.id, consumed, None).await {
                     Ok(r) => {
                         if !follow.is_settled() && (r.missing || !r.alive) {
@@ -277,6 +375,13 @@ impl BrokerSink for Sink {
         // exit frame is late (or lost with a socket).
         if ended {
             follow.finish(Some(0));
+            return;
+        }
+        let started = lock(&follow.on_started).take();
+        if let Some(started) = started {
+            // The broker's reader may call from outside the runtime.
+            let _runtime = follow.runtime.enter();
+            started();
         }
     }
 
@@ -345,7 +450,9 @@ pub struct RunOptions {
     pub signal: Option<AbortSignal>,
     /// The host's environment; this process's when absent.
     pub env: Option<BTreeMap<String, String>>,
-    /// The host has its spec: from now on it reads control lines.
+    /// The first byte of the journal: the host has its spec and reads control
+    /// lines. Not at the write, which can be lost: a message forwarded to a turn
+    /// that never started would end as `unknown` instead of being handed back.
     pub on_started: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -355,7 +462,7 @@ struct Inner {
     host: Arc<dyn SessionHost>,
     /// Where the turn's effects on server-wide state land (`turn-effects.ts`).
     tools: ToolDeps,
-    followed: Mutex<HashMap<String, Arc<Undo>>>,
+    followed: Mutex<HashMap<String, Arc<Follow>>>,
     /// The server's environment switches.
     env: Arc<dyn Fn() -> BTreeMap<String, String> + Send + Sync>,
 }
@@ -434,18 +541,21 @@ impl Detached {
             stderr: Mutex::new(HostLog::default()),
             settled: Mutex::new(false),
             done: watch::channel(None).0,
-            undo: undo.clone(),
+            undo,
+            opening: Mutex::new(Opening { line: None, sent_at: js::now_ms(), resends: 0 }),
+            on_started: Mutex::new(None),
+            resyncing: tokio::sync::Mutex::new(()),
             runtime,
         });
         inner.broker.register_handlers(id, Arc::new(Sink(follow.clone())));
-        lock(&inner.followed).insert(id.to_string(), undo);
+        lock(&inner.followed).insert(id.to_string(), follow.clone());
         follow
     }
 
     fn drop_follow(&self, id: &str) {
-        let undo = lock(&self.inner.followed).remove(id);
-        if let Some(undo) = undo {
-            undo.run();
+        let follow = lock(&self.inner.followed).remove(id);
+        if let Some(follow) = follow {
+            follow.undo.run();
         }
         self.inner.broker.unregister(id);
     }
@@ -487,6 +597,7 @@ impl Detached {
         let env = options.env.unwrap_or_else(|| self.env());
         let bin = inner.turn_host.require(&env, options.signal.as_ref()).await.map_err(TurnError::Start)?;
         let follow = self.follow(&id, Some(handler), options.on_usage);
+        *lock(&follow.on_started) = options.on_started;
         let started = async {
             let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(&bin, detail, &inner.turn_host.lookup.tree));
             let cwd = [spec["workspace"].as_str(), env.get("HOME").map(String::as_str)]
@@ -504,7 +615,10 @@ impl Detached {
             let pid = pid.ok_or_else(|| failed("no process was created"))?;
             println!("[native-detached] {id}: turn host {bin} pid {pid}");
             follow.undo.effects.set_host_pid(pid);
-            inner.broker.write(&id, &spec_line(spec)).map_err(TurnError::Broker)
+            let line = spec_line(spec);
+            inner.broker.write(&id, &line).map_err(TurnError::Broker)?;
+            follow.set_opening(line);
+            Ok(())
         };
         if let Err(error) = started.await {
             self.drop_follow(&id);
@@ -513,15 +627,15 @@ impl Detached {
             return Err(error);
         }
         follow.arm_reconnect();
-        if let Some(on_started) = options.on_started {
-            on_started();
-        }
         let done = Done(follow.done.subscribe()).wait();
         let Some(signal) = options.signal else { return Ok(done.await) };
         tokio::pin!(done);
         tokio::select! {
             biased;
             () = signal.cancelled() => {
+                // A spec still on its way must not start a turn the person stopped.
+                let stop = serde_json::to_value(HostControl::Abort { cause: cause_text(&signal) }).unwrap_or(Value::Null);
+                follow.set_opening(spec_line(&stop));
                 self.abort(&session_key, &cause_text(&signal)).await;
                 Ok(done.await)
             }
@@ -624,6 +738,15 @@ impl Detached {
             return Ok((ReattachOutcome::Dead, done));
         }
         Ok((if asks { ReattachOutcome::AwaitingInput } else { ReattachOutcome::Live }, done))
+    }
+
+    /// `resyncDetachedTurn`: false when no turn of this session is followed.
+    pub async fn resync(&self, session_key: &str, now: i64) -> bool {
+        let follow = lock(&self.inner.followed).get(&broker_id_for(session_key)).cloned();
+        match follow {
+            Some(follow) => follow.resync(now).await,
+            None => false,
+        }
     }
 
     /// Stops listening to these turns. The processes go on.

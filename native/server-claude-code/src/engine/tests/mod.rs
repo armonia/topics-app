@@ -6,5 +6,6 @@ mod harness;
 mod abort;
 mod broker;
 mod clocks;
+mod history;
 mod stream;
 mod woken;

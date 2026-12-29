@@ -268,3 +268,13 @@ test('a note takes its name from its first line', () => {
   expect(slugNewTabNoteName('Perché così?\nbody')).toBe('perche-cosi');
   expect(slugNewTabNoteName('\n\n')).toBe('nota');
 });
+
+test("a page an agent opened comes after the person's own", () => {
+  const visits = [
+    { url: 'https://docs.test/its', title: 'Manual', at: 900, agent: 'chat-1' },
+    { url: 'https://docs.test/mine', title: 'Manual', at: 100 },
+  ];
+  const urls = (text: string) => newTabCandidates(text, indexNewTab({ ...base, visits })).flatMap((c) => (c.kind === 'url' && c.at ? [c.url] : []));
+  expect(urls('manual')).toEqual(['https://docs.test/mine', 'https://docs.test/its']);
+  expect(urls('docs.test')).toEqual(['https://docs.test/mine', 'https://docs.test/its']);
+});

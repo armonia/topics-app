@@ -13,6 +13,8 @@ export interface NothingToLandDeps {
   opts: Pick<TasksRouterOpts, "taskCheckoutRef" | "ownCommitFiles"> | undefined;
   /** The old behaviour: a note, the card stays in review. */
   explain: (projectId: string, taskId: string, reason: string) => void;
+  /** An independent reviewer's "unire" stands and nothing keeps the card for a person. */
+  reviewerMayClose?: (projectId: string, taskId: string) => boolean;
 }
 
 export function createNothingToLand(deps: NothingToLandDeps) {
@@ -35,22 +37,26 @@ export function createNothingToLand(deps: NothingToLandDeps) {
 
   /**
    * The land decision is always dropped, or the review sweep puts the card back
-   * in the CI phase every ten minutes for the same empty land. A person's land
-   * (no `recheck`) on a branch verified empty is an explicit approval of a card
-   * that carries no code: it closes with the note saying why. Anything else stays
-   * in review with the explanation.
+   * in the CI phase every ten minutes for the same empty land. On a branch verified
+   * empty the card closes with the note saying why, when a person asked for the land
+   * or a reviewer's "unire" stands on it. Anything else stays in
+   * review with the explanation.
    */
   function settle(
     projectId: string, taskId: string, reason: string,
     /** `landedOn`: the main commit that carries the delivered files, recorded as the landing. */
     o: { recheck?: unknown; verifiedEmpty: boolean; signer?: string; landedOn?: string },
   ): void {
+    // Read before it is dropped: the CI phase asks an automatic land without a `recheck`.
+    const automatic = !!o.recheck || svc.get(taskId, { projectId })?.task.landIntent === "auto";
     try { svc.setLandIntent({ taskId, who: null }); } catch (err) { console.warn(`[land] land decision not cleared for ${taskId}:`, err); }
     const cur = svc.get(taskId, { projectId })?.task;
-    if (!cur || cur.status !== "review" || o.recheck || !o.verifiedEmpty) return explain(projectId, taskId, reason);
+    if (!cur || cur.status !== "review" || !o.verifiedEmpty) return explain(projectId, taskId, reason);
+    if (automatic && !deps.reviewerMayClose?.(projectId, taskId)) return explain(projectId, taskId, reason);
     try {
-      svc.addComment({ taskId, author: "system", content: `Niente da fondere (${reason}): approvata da una persona, la card si chiude senza land.` });
-      const done = svc.reviewDecision({ taskId, by: o.signer ?? "user", decision: "approve", projectId });
+      const why = automatic ? "verdetto «unire» del revisore" : "approvata da una persona"; // allow-italian: note on the card
+      svc.addComment({ taskId, author: "system", content: `Niente da fondere (${reason}): ${why}, la card si chiude senza land.` });
+      const done = svc.reviewDecision({ taskId, by: o.signer ?? (automatic ? "system" : "user"), decision: "approve", projectId });
       if (o.landedOn) {
         svc.addComment({ taskId, author: "system", kind: "service", content: `Già su main: i file della consegna sono identici a quelli del commit ${o.landedOn.slice(0, 10)}.` });
         svc.settleLanded({ taskId, by: "system", reason: `landed: the code is on main (${o.landedOn.slice(0, 10)})` });

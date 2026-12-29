@@ -119,9 +119,16 @@ pub fn merge(mut listing: Value, topics: &[Value], base: &str) -> Value {
         let native = to_listing(t, if failed { error_streak(base, id) } else { 0 });
         match jobs.iter_mut().find(|j| j["id"] == t["id"]) {
             Some(file) => {
+                // `enabled` becomes the clock's: whether this engine runs the definition itself is kept apart,
+                // or a job that runs from here with its clock off reads as switched off.
+                let own = file["enabled"] == true;
+                file["engineEnabled"] = json!(own);
                 file["enabled"] = native["enabled"].clone();
-                file["schedule"] = native["schedule"].clone();
-                file["state"]["nextRunAtMs"] = native["state"]["nextRunAtMs"].clone();
+                // The next start is the one of the engine that will make it.
+                if !own || native["enabled"] == true {
+                    file["schedule"] = native["schedule"].clone();
+                    file["state"]["nextRunAtMs"] = native["state"]["nextRunAtMs"].clone();
+                }
                 file["source"] = json!("clock");
             }
             None => jobs.push(native),

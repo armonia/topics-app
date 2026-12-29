@@ -64,9 +64,66 @@ fn spawn_knob(cmd: &str, args: &[String]) {
     }
 }
 
+/// The Windows priority classes used here (`SetPriorityClass`).
+pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x8000;
+
+/// Sets the class of a live process; pid 0 is this one. Elsewhere than Windows it does nothing.
+#[cfg(windows)]
+fn set_priority_class(pid: u32, class: u32) {
+    use std::ffi::c_void;
+    const PROCESS_SET_INFORMATION: u32 = 0x0200;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn SetPriorityClass(process: *mut c_void, class: u32) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    // SAFETY: the handle is checked, used and closed here; a failed call leaves the priority as it was.
+    unsafe {
+        if pid == 0 {
+            SetPriorityClass(GetCurrentProcess(), class);
+            return;
+        }
+        let process = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+        if !process.is_null() {
+            SetPriorityClass(process, class);
+            CloseHandle(process);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_priority_class(_pid: u32, _class: u32) {}
+
+/// The node's service (`TOPICS_NODE_SERVICE=1`) goes above the work it runs.
+pub fn raise_node_service_with(flag: Option<&str>, platform: &str, set: &mut dyn FnMut(u32, u32)) -> bool {
+    let raise = platform == "win32" && flag == Some("1");
+    if raise {
+        set(0, ABOVE_NORMAL_PRIORITY_CLASS);
+    }
+    raise
+}
+
+pub fn raise_node_service() -> bool {
+    raise_node_service_with(std::env::var("TOPICS_NODE_SERVICE").ok().as_deref(), platform(), &mut set_priority_class)
+}
+
 /// Demote a live process, and whatever it forks from now on.
 pub fn lower_priority(pid: i64, platform: &str, have: PriorityKnobs) {
-    if pid <= 0 || platform == "win32" {
+    lower_priority_with(pid, platform, have, &mut set_priority_class);
+}
+
+/// `lower_priority`, with the Windows class set through `set`.
+pub fn lower_priority_with(pid: i64, platform: &str, have: PriorityKnobs, set: &mut dyn FnMut(u32, u32)) {
+    if pid <= 0 {
+        return;
+    }
+    if platform == "win32" {
+        if let Ok(pid) = u32::try_from(pid) {
+            set(pid, BELOW_NORMAL_PRIORITY_CLASS);
+        }
         return;
     }
     if Path::new(RENICE_BIN).exists() {
@@ -176,4 +233,22 @@ pub fn is_agent_workspace(cwd: &str, parent_session_key: Option<&str>, home: &st
     let norm = if cwd.ends_with(sep) { cwd.to_string() } else { format!("{cwd}{sep}") };
     let dispatcher_root = format!("{}{sep}", node_join(&[home, ".topics", "worktrees"]));
     norm.starts_with(&dispatcher_root) || norm.contains(&format!("{sep}.claude{sep}worktrees{sep}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers KANBAN-78
+    #[test]
+    fn on_windows_the_work_goes_below_normal_and_the_nodes_service_above() {
+        let mut set = Vec::new();
+        let mut seen = |pid, class| set.push((pid, class));
+        lower_priority_with(42, "win32", PriorityKnobs::default(), &mut seen);
+        lower_priority_with(0, "win32", PriorityKnobs::default(), &mut seen);
+        assert!(!raise_node_service_with(None, "win32", &mut seen));
+        assert!(!raise_node_service_with(Some("1"), "linux", &mut seen));
+        assert!(raise_node_service_with(Some("1"), "win32", &mut seen));
+        assert_eq!(set, [(42, BELOW_NORMAL_PRIORITY_CLASS), (0, ABOVE_NORMAL_PRIORITY_CLASS)]);
+    }
 }

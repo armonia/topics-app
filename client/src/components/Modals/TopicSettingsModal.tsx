@@ -6,6 +6,7 @@ import { X, FolderOpen, GitBranch, BellOff, ShieldCheck } from 'lucide-react';
 import type { Topic, UpdateTopicRequest, Worktree, AutonomyLevel } from '../../types';
 import { ShareControl } from '../Share/ShareControl';
 import { buildTabLinkForTarget } from '../../lib/tabLink';
+import { chatLabel } from '../../lib/chatLabel';
 import { ModelSelector } from '../Shared/ModelSelector/ModelSelector';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { modelTriggerText, triggerLine } from '../../lib/modelLabel';
@@ -323,7 +324,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
 
   return (
     <Dialog
-      title={tr('dialogs.chat.title', { name: topic.name })}
+      title={tr('dialogs.chat.title', { name: chatLabel(topic.name, tr) })}
       titleExtra={isGlobalOrchestrator && (
         <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-mini font-medium text-primary">
           {tr('topic.orchestrator.badge')}
@@ -339,7 +340,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
         <>
           {saved && <span className="mr-auto text-prose text-emerald-500">{tr('dialogs.chat.saved')}</span>}
           <DialogButton onClick={close}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="primary" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
+          <DialogButton tone="primary" mainKey="form" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
         </>
       )}
     >
@@ -614,6 +615,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 type="text"
                 value={newContextFile}
                 onChange={e => setNewContextFile(e.target.value)}
+                data-own-enter=""
                 onKeyDown={e => {
                   if (e.key === 'Enter' && newContextFile.trim()) {
                     setContextFilesList(prev => [...prev, newContextFile.trim()]);

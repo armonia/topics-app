@@ -18,6 +18,8 @@ use super::js::{self, num, opt_num};
 use super::ports::*;
 use super::project_limit::{LimitUnit, ProjectLimits};
 use super::project_quota::{self, QuotaSources};
+use super::quota_use::{self, QuotaUseInput};
+use super::quota_use_days::DayStore;
 use super::transcripts::{DispatchUsageReader, TranscriptCalls, TranscriptUsageReader};
 use super::{budget, ledger, people, pricing, project_calls, store, turn_capture};
 
@@ -404,6 +406,36 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             })
             .map_err(db_error)?
         }
+        "money.quotaUse" => {
+            let db = open(a)?;
+            let files: Vec<project_calls::TranscriptFile> = a["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| project_calls::TranscriptFile {
+                    path: PathBuf::from(text(&t["path"]).unwrap_or("")),
+                    mtime_ms: f(&t["mtimeMs"]),
+                    session_id: text(&t["sessionId"]).unwrap_or("").into(),
+                    nested: t["nested"] == true,
+                })
+                .collect();
+            let home = PathBuf::from(text(&a["home"]).unwrap_or("/nowhere"));
+            let history = PathBuf::from(text(&a["history"]).unwrap_or("/nowhere"));
+            let store = text(&a["storeDir"]).map(|d| DayStore::at(PathBuf::from(d)));
+            let worktrees = fake.worktrees_root();
+            let input = QuotaUseInput {
+                now,
+                zone: text(&a["zone"]).unwrap_or("UTC"),
+                history_file: &history,
+                files: &files,
+                home: &home,
+                worktrees_root: &worktrees,
+                store: store.as_ref(),
+                first_days: a["firstDays"].as_u64().map(|d| d as usize),
+            };
+            TRANSCRIPTS.with_borrow_mut(|transcripts| quota_use::quota_use(&db, fake.clone(), transcripts, &input))?
+        }
+        "money.quotaUseDays" => quota_use::parse_quota_use_days(a["raw"].as_str()).into(),
         "money.folders" => {
             let db = open(a)?;
             let home = PathBuf::from(text(&a["home"]).unwrap_or("/nowhere"));

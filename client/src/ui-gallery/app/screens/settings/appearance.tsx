@@ -3,7 +3,8 @@ import type { ScreenCtx } from '../../kit';
 import type { Theme } from '../../store/state';
 import { settingsFrame } from '../settings-frame';
 import { Block, SettingRow } from '../../../../ui/settings/Block';
-import { ChoiceCard, ChoiceGroup, DensityThumb, ThemeThumb } from '../../../../ui/settings/Appearance';
+import { ChoiceCard, ChoiceGroup } from '../../../../ui/settings/Appearance';
+import { DensityThumb, ThemeThumb } from '../../../settingsThumbs';
 import { Toggle } from '../../../../ui/primitives/Field';
 
 type Mode = 'light' | 'dark' | 'system';

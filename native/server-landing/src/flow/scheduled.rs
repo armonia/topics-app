@@ -13,7 +13,7 @@ use super::{filled, head, lock, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{auto_land_verdict, person_spoke_since_review, scheduled_review_cmd, SCHEDULED_REVIEW_PREFIX};
 use crate::ports::flow::*;
-use crate::ports::{PersonPath, ThreadComment};
+use crate::ports::{PersonPath, ThreadComment, WorkOnMain};
 
 const MAX_SCHEDULED_PASSES: usize = 3;
 const MAX_UNMEASURED_PASSES: u32 = 3;
@@ -159,7 +159,7 @@ impl Flow {
                 stamp = found;
             }
         });
-        if stamp.1 != 0 {
+        if stamp.1 != 0 || self.judged_with_nothing_to_land(&project, &id) {
             return;
         }
         let commit = owned(card, "deliveryCommit");
@@ -259,6 +259,19 @@ impl Doors<'_> {
         }
     }
 
+    /// Said in the thread: the table of outcomes is read by nobody who opens the card.
+    fn note_taken_back(&self) {
+        let (id, project) = (&self.scheduled.id, &self.scheduled.project_id);
+        if self.decided_since() {
+            return;
+        }
+        let content = format!("Il commit consegnato `{}` è entrato su main e poi è stato annullato o riscritto, in tutto o in parte. La card resta in review.", head(&self.commit, 10)); // allow-italian: note on the card
+        match self.flow.ports.cards.add_comment(&FlowNote { task_id: id, author: "system", content: &content, once: true, ..FlowNote::default() }) {
+            Ok(()) => self.flow.publish(project, id),
+            Err(error) => self.flow.log(&format!("[scheduled-review] {} nota non scritta: {error}", head(id, 8))), // allow-italian: line of the server log
+        }
+    }
+
     fn marker(&self) -> String {
         format!("Ripasso a orario su `{}`", head(&self.commit, 8)) // allow-italian: the mark of a pass on the thread
     }
@@ -277,8 +290,21 @@ impl ScheduledDoors for Doors<'_> {
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String> {
         self.flow.ports.scheduled.false_main_claims(&self.repo, &self.comments())
     }
-    fn on_main(&self) -> Result<Option<bool>, String> {
-        self.flow.ports.scheduled.on_main(&self.repo, &self.commit)
+    /// Ancestry outlives a revert: only the whole work still there closes a card.
+    fn on_main(&self) -> Result<Option<ScheduledOnMain>, String> {
+        let inside = self.flow.ports.scheduled.on_main(&self.repo, &self.commit)?;
+        Ok(match inside {
+            Some(true) => Some(match self.flow.ports.host.work_still_on_main(&self.repo, &self.commit) {
+                Some(WorkOnMain::Gone) => {
+                    self.note_taken_back();
+                    ScheduledOnMain::Undone
+                }
+                Some(WorkOnMain::Unclear) => ScheduledOnMain::Unclear,
+                Some(WorkOnMain::There) | None => ScheduledOnMain::Yes,
+            }),
+            Some(false) => Some(ScheduledOnMain::No),
+            None => None,
+        })
     }
     fn bounced_before(&self) -> Option<String> {
         let marker = self.marker();

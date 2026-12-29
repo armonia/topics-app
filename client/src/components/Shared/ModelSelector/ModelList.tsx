@@ -27,6 +27,10 @@ import { ACTIVE_INK, routeOf } from './routing';
 import { contextWindowFor, formatContextWindow } from '../../../../../shared/context-window';
 import { POPOVER_ITEM } from '../../../lib/popoverStyles';
 import { usePlanUsage } from '../../../state/planUsage';
+import { useHubLive } from '../../../state/hubLive';
+import { meteredProviders } from '../../../lib/accountQuotas';
+import { quotaLines, type QuotaLine } from '../../../lib/quotaLines';
+import { GroupQuota } from './GroupQuota';
 import { useT } from '../../../hooks/useT';
 import { isTypingSurface } from '../../../hooks/useMenuKeyboard';
 import { SEGNALE_ATTESA } from '../../Sidebar/chromeSignals';
@@ -387,7 +391,7 @@ function GroupHeading({ group, headingId, list, open, onToggle, planWarning }: {
   );
 }
 
-function GroupView({ group, column, props, list, expanded, onExpand, engineOpen, onEngineOpen, onEngine, onHide, planWarning }: {
+function GroupView({ group, column, props, list, expanded, onExpand, engineOpen, onEngineOpen, onEngine, onHide, planWarning, quota }: {
   group: CatalogGroup;
   column: number;
   props: ModelListProps;
@@ -399,6 +403,8 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
   onEngine: (name: string) => void;
   onHide: () => void;
   planWarning: string | null;
+  /** The quota of who runs it, when this installation reads one. */
+  quota: QuotaLine | null;
 }) {
   const tr = useT();
   const headingId = `model-group-${domId(group.maker)}`;
@@ -449,6 +455,7 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
   return (
     <div ref={groupRef} role="group" aria-labelledby={headingId} data-testid={`model-section-${group.maker}`} data-maker={group.maker} data-column={column}>
       <GroupHeading group={group} headingId={headingId} list={list} open={engineOpen} onToggle={() => onEngineOpen(!engineOpen)} planWarning={planWarning} />
+      {quota && <GroupQuota line={quota} label={group.label} />}
       {engineOpen && (
         <div
           ref={radiosRef}
@@ -529,6 +536,9 @@ export function ModelList(props: ModelListProps) {
   const engineLabel = snapshot?.providers.find((entry) => entry.name === targetProvider)?.label ?? targetProvider ?? '';
   const usage = usePlanUsage();
   const planWarning = claudePlanWarning(usage?.fiveHour ?? null, usage?.sevenDay ?? null, tr);
+  const hub = useHubLive();
+  const metered = useMemo(() => meteredProviders(hub.pace?.data, hub.gates?.data), [hub.pace?.data, hub.gates?.data]);
+  const quotaOf = (group: CatalogGroup) => (group.engine ? quotaLines(group.engine.name, { accounts: [], metered, plan: usage })[0] ?? null : null);
   const pick = useCallback((selection: AiExecutionSelection) => { onSelect(selection); onClose(); }, [onSelect, onClose]);
 
   const hideConnect = (group: CatalogGroup) => {
@@ -667,6 +677,7 @@ export function ModelList(props: ModelListProps) {
       onEngine={(name) => chooseEngine(group, name)}
       onHide={() => hideConnect(group)}
       planWarning={group.maker === 'anthropic' ? planWarning : null}
+      quota={quotaOf(group)}
     />
   );
   return (

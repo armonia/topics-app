@@ -6,7 +6,7 @@ use topics_server_core::js;
 use super::{reread, required};
 use crate::api::*;
 use crate::pure::board_parking::WAIT_SERIES_MAX_MS;
-use crate::pure::board_base::{PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON};
+use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::js_text;
 use crate::service::core::*;
 use crate::service::{comments, mapping};
@@ -191,8 +191,8 @@ pub(crate) fn sweep_unresolved_project_parked(svc: &TaskService, resolvable: &dy
     let ts = svc.ports.now();
     let Ok(found) = rows(
         svc.db,
-        "SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?",
-        &[&UNRESOLVED_PROJECT_PARK_REASON],
+        "SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)",
+        &[&UNRESOLVED_PROJECT_PARK_REASON, &FORMER_UNRESOLVED_PROJECT_PARK_REASON],
     ) else {
         return Ok(Vec::new());
     };
@@ -205,8 +205,8 @@ pub(crate) fn sweep_unresolved_project_parked(svc: &TaskService, resolvable: &dy
         let changed = run(
             svc.db,
             "UPDATE tasks SET status = 'todo', dispatch_state = NULL, dispatch_error = NULL, dispatch_attempts = 0, updated_at = ? \
-             WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?",
-            &[&ts, &id, &UNRESOLVED_PROJECT_PARK_REASON],
+             WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)",
+            &[&ts, &id, &UNRESOLVED_PROJECT_PARK_REASON, &FORMER_UNRESOLVED_PROJECT_PARK_REASON],
         )?;
         if changed == 0 {
             continue;

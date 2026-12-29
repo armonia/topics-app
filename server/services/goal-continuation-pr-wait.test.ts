@@ -114,7 +114,7 @@ beforeEach(() => {
 /** The waits service, waking through `chatWake` and the chat route. `hold` delays the mark `delivered`. */
 function prWaits({ chatBusy = false, hold }: { chatBusy?: boolean; hold?: Promise<void> } = {}) {
   const wake = chatWake({
-    route: chat, chatOpen: () => true, pollMs: 10,
+    db: ctx.db, route: chat, chatOpen: () => true, pollMs: 10,
     isBusy: (sk) => chatBusy || ctx.activeStreams.has(sk),
   });
   return createPrWaits({

@@ -19,18 +19,20 @@ const failed = (id: string) => snap(`job:${id}`, { state: "finished", outcome: "
 const rowsOf = (...rows: AttentionSnapshot[]) => new Map(rows.map((r) => [r.subject, r]));
 
 describe("a job failure on the number the person sees", () => {
-  test("the lit job subject is one of the chrome subjects and one row of the bell, in the failures group", () => {
+  test("the lit job subject is one of the chrome subjects and one row of the bell, on the number and not under «Other»", () => {
     const rows = rowsOf(failed("j1"));
     expect(chromeAttentionSubjects(rows, {}, []).map((s) => s.key)).toEqual(["job:j1"]);
     const layout = bellLayout({ model: inboxModel(rows, {}, [], []), hub: NO_HUB, cards: [], now: Date.now() });
-    expect(layout.other.map((g) => g.key)).toEqual(['broken']);
-    expect(layout.total).toBe(0);
-    expect(layout.other[0]!.entries[0]).toMatchObject({ source: "topics", item: { title: "Sync has failed 3 times in a row", url: null } });
+    expect(layout.total).toBe(1);
+    expect(layout.other).toEqual([]);
+    expect(layout.top[0]).toMatchObject({ source: "topics", item: { title: "Sync has failed 3 times in a row", url: null } });
   });
 
   test("a system row, or a job seen already, does not count", () => {
     const rows = rowsOf(snap("system:notice", { state: "finished", outcome: "error", lit: true }), { ...failed("j2"), lit: false, seenEpoch: 1 });
     expect(chromeAttentionSubjects(rows, {}, [])).toEqual([]);
-    expect(bellLayout({ model: inboxModel(rows, {}, [], []), hub: NO_HUB, cards: [], now: Date.now() }).other).toEqual([]);
+    const layout = bellLayout({ model: inboxModel(rows, {}, [], []), hub: NO_HUB, cards: [], now: Date.now() });
+    expect(layout.total).toBe(0);
+    expect(layout.other).toEqual([]);
   });
 });

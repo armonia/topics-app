@@ -1,6 +1,7 @@
 /**
  * The landing audit and the sweep of lands left behind.
  */
+import { outsideOrUndone } from "../services/work-on-main";
 import { onProviderHold } from "../lib/provider-hold";
 import { releaseHoldIfEngineFree } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
@@ -276,7 +277,9 @@ export function bootDeliveryAudit(scope: AfterReattach) {
       cards,
       readPullRequest: (cwd, branch) => readCardPullRequest(cwd, branch),
       outsideMain: async (card) =>
-        commitOutsideMain(spawnCapped, card.repoPath, card.branch, card.deliveryCommit ?? null, await publishedMainRef(card.repoPath)),
+        outsideOrUndone(
+          await commitOutsideMain(spawnCapped, card.repoPath, card.branch, card.deliveryCommit ?? null, await publishedMainRef(card.repoPath)),
+          card.repoPath, card.deliveryCommit ?? null),
       onMerged: (card, pr) => {
         closeCardMergedOnGithub(dispatcherSvc, card, pr);
         const cur = dispatcherSvc.get(card.id)?.task;

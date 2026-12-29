@@ -3584,8 +3584,9 @@ per la tastiera e per un browser senza IntersectionObserver.
 La larghezza di una tab SHALL dipendere dallo spazio della sua barra, e la barra
 NON SHALL scorrere di lato finché le tab ci possono stare strette. Tre densità,
 ricalcolate solo quando cambiano lo spazio o il numero di tab, mai al passaggio
-del puntatore: piena (150 / 200 / 300 px come prima), compatta (fino a 76 px,
-la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
+del puntatore: piena (ogni tab larga quanto il suo nome, `LAYOUT-TABS-01`; sul
+telefono 150 / 200 / 300 px), compatta (96 px per tutte se ci stanno, se no fino
+a 76 px, la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
 l'icona o l'iniziale della chat sul suo colore e il segnale di attenzione
 sull'angolo; la attiva almeno 96 px col nome). Una tab sola NON SHALL mai
 scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL restare ferme
@@ -4493,7 +4494,7 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 ### Requirement: TABPOS-03 — Le fissate si aprono da sole e non si chiudono
 
 Una tab fissata SHALL essere aperta al caricamento, e NON SHALL chiudersi: il suo
-foglio NON SHALL offrire Chiudi (resta «Rimuovi dai Fissati»), e ⌘W nella app
+foglio NON SHALL offrire Chiudi (resta «Togli pin»), e ⌘W nella app
 SHALL lasciarla aperta con un avviso che dice di rimuoverla dai Fissati. Con
 «Le fissate si possono chiudere» acceso dal menu Vista, si chiudono come le
 altre e non si riaprono da sole.
@@ -4503,7 +4504,7 @@ altre e non si riaprono da sole.
 - **WHEN** l'app si carica
 - **THEN** la chat fissata è aperta
 - **WHEN** l'utente la mette in primo piano e apre il foglio del titolo
-- **THEN** il foglio non ha Chiudi in nessun livello, ha «Rimuovi dai Fissati», e la tab resta aperta
+- **THEN** il foglio non ha Chiudi in nessun livello, ha «Togli pin», e la tab resta aperta
 
 ### Requirement: TABPOS-04 — Le righe stanno nell'ordine dato a mano
 

@@ -279,7 +279,7 @@ fn live() -> (TempDir, String, String) {
 
 fn hook(command: &str, cwd: &str) -> Option<String> {
     let request = serde_json::json!({ "tool_input": { "command": command }, "cwd": cwd }).to_string();
-    live_checkout_guard_hook(&request, cwd).expect("readable")
+    live_checkout_guard_hook(&request, cwd, None).expect("readable")
 }
 
 #[test]
@@ -293,11 +293,17 @@ fn nothing_moves_the_branch_or_rewrites_the_tree_of_a_live_checkout() {
         "git checkout-index --prefix=$D/ -a", "GIT_INDEX_FILE=$(mktemp) git checkout-index -a -f",
         "cat <<EOF\nbody\nEOF\ngit checkout card",
     ];
+    let other = Path::new(&live).with_file_name("another-checkout");
+    std::fs::create_dir_all(&other).expect("folder");
+    let other = other.to_string_lossy();
     for command in refused {
         assert!(hook(command, &live).is_some_and(|why| why.contains("live checkout")), "let through: {command}");
         assert!(live_checkout_refusal(command, &live, &live).is_some(), "let through: {command}");
         assert_eq!(hook(command, &linked), None, "a linked worktree is the agent's own: {command}");
-        assert_eq!(live_checkout_refusal(command, &live, "/another/checkout"), None, "not the production one: {command}");
+        // A destination nothing can read is doubted whatever the production checkout is.
+        if !command.contains("=$D") {
+            assert_eq!(live_checkout_refusal(command, &live, &other), None, "not the production one: {command}");
+        }
     }
     for command in [format!("git -C {live} checkout -b x"), format!("cd {live} && git checkout -B x"), format!("cd '{live}'; git stash")] {
         assert!(hook(&command, &linked).is_some(), "let through: {command}");
@@ -323,16 +329,76 @@ fn a_live_checkout_reached_through_a_link_is_still_live() {
 fn reads_repairs_and_scratch_indexes_stay_allowed_in_a_live_checkout() {
     let (_root, live, _linked) = live();
     let allowed = [
-        "git status && git log", "git checkout -- f.txt", "git checkout .", "git reset", "git reset -q HEAD -- a b", "git stash list",
-        "git clean -nd", "git commit -qm x", "git merge --ff-only HEAD", "git pull --ff-only", "git merge-tree --write-tree HEAD HEAD",
+        "git status && git log", "git reset", "git reset -q HEAD -- a b", "git stash list",
+        "git clean -nd", "git merge-tree --write-tree HEAD HEAD",
         "GIT_INDEX_FILE=$(mktemp) git read-tree HEAD", "export GIT_INDEX_FILE=/tmp/i && git read-tree --empty",
         "git checkout-index --prefix=/elsewhere/out/ -a", "cat <<'EOF' > notes\ngit checkout card\nEOF", "cat <<-EOF\n\tgit stash\n\tEOF",
     ];
     for command in allowed {
         assert_eq!(hook(command, &live), None, "{command}");
+        assert_eq!(live_checkout_refusal(command, &live, &live), None, "{command}");
     }
     assert_eq!(hook("git checkout card", "/no/such/folder"), None);
-    assert!(live_checkout_guard_hook("not json", &live).is_err());
+    assert!(live_checkout_guard_hook("not json", &live, None).is_err());
+}
+
+/// What a main working tree may do and the production one may not.
+#[test]
+fn the_production_checkout_takes_no_commit_merge_or_restore() {
+    let (_root, live, linked) = live();
+    let commands = [
+        "git checkout -- f.txt", "git checkout .", "git restore .", "git commit -qm x", "git merge --ff-only HEAD",
+        "git pull --ff-only", "git update-ref refs/heads/main HEAD",
+    ];
+    // The one a worktree shares with the live checkout: its branch.
+    let shared = "git update-ref refs/heads/main HEAD";
+    for command in commands {
+        assert_eq!(hook(command, &live), None, "another main working tree: {command}");
+        assert!(live_checkout_refusal(command, &live, &live).is_some(), "let through: {command}");
+        assert_eq!(live_checkout_refusal(command, &linked, &live).is_some(), command == shared, "a linked worktree: {command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn every_spelling_of_git_on_the_production_checkout_is_refused() {
+    let (_root, live, linked) = live();
+    let beside = format!("../{}", Path::new(&live).file_name().expect("name").to_string_lossy());
+    assert!(live_checkout_refusal("/usr/bin/git checkout -b x", &live, &live).is_some());
+    let commands = [
+        format!("git --git-dir={live}/.git --work-tree={live} checkout -b x"),
+        format!("(cd {beside}; git checkout card)"),
+        format!("pushd {live} && git checkout card"),
+        "git -C $L checkout card".to_string(),
+        format!("bash -c 'cd {live} && git checkout card'"),
+    ];
+    for command in &commands {
+        assert!(live_checkout_refusal(command, &linked, &live).is_some(), "let through: {command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn file_tools_write_nothing_in_the_production_checkout() {
+    let (root, live, linked) = live();
+    let link = Path::new(&live).with_file_name("link-to-live");
+    std::os::unix::fs::symlink(&live, &link).expect("symlink");
+    let within = format!("{live}/trees/card");
+    sh(Path::new(&live), &["worktree", "add", "-q", "-b", "within", &within]);
+    let status = |tool: &str, path: &str, cwd: &str| {
+        let key = if tool == "NotebookEdit" { "notebook_path" } else { "file_path" };
+        let request = serde_json::json!({ "tool_name": tool, "tool_input": { key: path }, "cwd": cwd }).to_string();
+        live_checkout_guard_hook(&request, cwd, Some(&live)).expect("readable")
+    };
+    for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
+        for (path, cwd) in [(format!("{live}/a.ts"), &linked), ("a.ts".into(), &live), (format!("{}/a.ts", link.display()), &linked)] {
+            assert!(status(tool, &path, cwd).is_some(), "let through: {tool} {path}");
+        }
+        for (path, cwd) in [(format!("{linked}/a.ts"), &linked), ("a.ts".into(), &within), (format!("{within}/a.ts"), &live)] {
+            assert_eq!(status(tool, &path, cwd), None, "{tool} {path}");
+        }
+    }
+    drop(root);
 }
 
 #[test]

@@ -629,7 +629,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // cioe' tutte quelle lavorate dal nativo. `readNativeUsage` torna `null` (non
     // zero) quando il nativo non ha mai girato su quella sessione: e' cio' che
     // lascia intatto il ripiego per le sessioni CLI.
-    getSessionUsage: (sessionKey: string) => readNativeUsage(sessionKey) ?? dispatchUsageReader.read(sessionKey),
+    getSessionUsage: (sessionKey: string) => readNativeUsage(sessionKey) ?? dispatchUsageReader.tryRead(sessionKey),
     // What the session is running RIGHT NOW, for the card's «Bash · bun run
     // test:unit · 3m» line. The tracker learns it from the CLI hooks (PreToolUse
     // sets `lastTool`, PostToolUse clears it); a runtime that posts no hooks

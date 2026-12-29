@@ -19,8 +19,10 @@
 import { useEffect } from 'react';
 import { useToast } from './Shared/Toast';
 import { consumeReloadFlash } from '@/lib/reloadFlash';
+import { useT } from '../hooks/useT';
 
 export function ReloadedFlash() {
+  const tr = useT();
   // `toast` è una dipendenza normale dell'effetto. Qui c'era uno specchio in un
   // ref perché il valore del context si ricostruiva a ogni render di App, e
   // metterlo fra le dipendenze avrebbe rifatto partire l'effetto a ogni giro.
@@ -30,7 +32,7 @@ export function ReloadedFlash() {
   // nascosta. Stesso taglio già fatto in BootDeepLinkResolver.
   const toast = useToast();
   useEffect(() => {
-    if (consumeReloadFlash()) toast.info('Ricaricata', 1800);
-  }, [toast]);
+    if (consumeReloadFlash()) toast.info(tr('app.reloaded'), 1800);
+  }, [toast, tr]);
   return null;
 }

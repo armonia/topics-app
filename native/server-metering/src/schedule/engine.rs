@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
 use serde_json::Value;
+use topics_server_core::holding_the_writer;
 use topics_server_core::rusqlite::{params, Connection};
 
 use crate::schedule::api::JobSchedule;
@@ -16,6 +17,7 @@ use crate::schedule::cron::{is_repeated_wall_time, next_occurrence, zone_used_by
 use crate::schedule::ports::ScheduleHost;
 use crate::schedule::store::{self, all, exists, one, run_row, said, Fail, Job, RunRow};
 use crate::schedule::time::{iso, parse_date, Zone};
+use crate::schedule::workflow::{advance_workflow, has_open_workflow_round};
 
 pub const TICK_INTERVAL_MS: i64 = 15_000;
 /// A job whose action reported no process or turn this long after `starting` did not start.
@@ -37,6 +39,10 @@ pub struct StartResult {
 }
 
 pub trait Executor: Send + Sync {
+    /// The person's answer to a step the run is stopped on (workflows only).
+    fn answer(&self, _db: &Connection, _job_id: &str, _run_id: &str, _approve: bool, _step: usize, _now: i64) -> Result<bool, Fail> {
+        Ok(false)
+    }
     /// The action must happen inside the same transaction as the run (cards).
     fn atomic(&self) -> bool {
         false
@@ -91,6 +97,10 @@ pub struct Closing<'a> {
 
 /// A run still open, closed as `status` only if nobody closed it first.
 pub fn close_if_open(db: &Connection, run_id: &str, status: &str, reason: Option<&str>, extra: Closing, at: i64) -> Result<bool, Fail> {
+    // A workflow step that ended well hands over to the next: the run stays open.
+    if advance_workflow(db, run_id, status, extra.stdout_tail.as_deref())? {
+        return Ok(true);
+    }
     let changed = store::run(
         db,
         "UPDATE scheduled_job_runs SET status = ?, finished_at = ?, reason = COALESCE(?, reason),
@@ -110,14 +120,18 @@ fn awaiting_owner(db: &Connection, job_id: &str) -> Result<bool, Fail> {
     exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND awaiting_owner = 1", [job_id])
 }
 
+/// A workflow with no step in flight holds no slot: it waits for the person, maybe for days.
+const HOLDS_A_SLOT: &str = "(workflow_json IS NULL OR json_extract(action_json, '$.kind') != 'workflow')";
+
 /// Runs that hold a slot: `(run id, job id)`.
 pub fn in_flight_runs(db: &Connection) -> Result<Vec<(String, String)>, Fail> {
-    all(db, "SELECT id, job_id FROM scheduled_job_runs WHERE status IN ('starting','running') ORDER BY id", [], |r| Ok((r.get(0)?, r.get(1)?)))
+    let sql = format!("SELECT id, job_id FROM scheduled_job_runs WHERE status IN ('starting','running') AND {HOLDS_A_SLOT} ORDER BY id");
+    all(db, &sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
 }
 
 pub fn in_flight(db: &Connection) -> Result<i64, Fail> {
-    let sql = "SELECT COUNT(*) FROM scheduled_job_runs WHERE status IN ('starting','running') AND status IN ('pending', 'starting', 'running')";
-    Ok(one(db, sql, [], |r| r.get(0))?.unwrap_or(0))
+    let sql = format!("SELECT COUNT(*) FROM scheduled_job_runs WHERE status IN ('starting','running') AND status IN ('pending', 'starting', 'running') AND {HOLDS_A_SLOT}");
+    Ok(one(db, &sql, [], |r| r.get(0))?.unwrap_or(0))
 }
 
 /// One `would_run` row per occurrence; one already written is left alone (R32).
@@ -570,7 +584,10 @@ impl Engine {
         let due: Vec<String> = all(db, "SELECT id FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at <= ? ORDER BY next_run_at, id", [iso(instant)?], |r| r.get(0))?;
         for id in due {
             db.execute_batch("BEGIN IMMEDIATE").map_err(said)?;
-            let processed = self.process_due(db, &id, instant, previous_tick, &mut out).and_then(|()| db.execute_batch("COMMIT").map_err(said));
+            let processed = holding_the_writer(db, || {
+                self.process_due(db, &id, instant, previous_tick, &mut out)?;
+                db.execute_batch("COMMIT").map_err(said)
+            });
             if let Err(error) = processed {
                 if !db.is_autocommit() {
                     db.execute_batch("ROLLBACK").map_err(said)?;
@@ -618,11 +635,19 @@ impl Engine {
         Ok(cancelled)
     }
 
+    /// The person's answer to a workflow step; `false` when it is not waiting any more.
+    pub fn answer_step(&self, db: &Connection, job_id: &str, run_id: &str, approve: bool, step: usize) -> Result<bool, Fail> {
+        match self.executor("workflow") {
+            Some(executor) => executor.answer(db, job_id, run_id, approve, step, self.host.now_ms()),
+            None => Ok(false),
+        }
+    }
+
     /// R5: `run now` has its own key and never moves `next_run_at`.
     pub fn run_now(&self, db: &Connection, job_id: &str) -> Result<Option<RunRow>, Fail> {
         let job = store::job(db, job_id)?;
         let Some(job) = job.filter(|j| !j.deleted && !j.shadow) else { return Ok(None) };
-        if awaiting_owner(db, job_id)? {
+        if awaiting_owner(db, job_id)? || has_open_workflow_round(db, job_id)? {
             return Ok(None);
         }
         let at = self.host.now_ms();

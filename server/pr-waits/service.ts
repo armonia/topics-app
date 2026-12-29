@@ -14,8 +14,7 @@
 import type { Database } from "bun:sqlite";
 import { spawnCapped, type Got } from "../services/ci-evidence";
 import { judgeChecks, readHeadChecks, type ChecksVerdict } from "./checks";
-import { MAIL_WAKE_KEY_PREFIX } from "../mail/waits/chat-wake";
-import { rowStoredUnderKey } from "../lib/client-message-key";
+import { wakeStored } from "../mail/waits/wake-batch";
 
 export type PrUntil = "merged" | "dequeued" | "checks_done";
 export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
@@ -117,7 +116,7 @@ export function prWaitState(db: Database, sessionKey: string, now: Date): "runni
   try {
     if (db.query("SELECT 1 FROM pr_waits WHERE session_key = ? AND state = 'open' AND expires_at > ?").get(sessionKey, now.toISOString())) return "running";
     const owed = db.query("SELECT id FROM pr_waits WHERE session_key = ? AND wake_state = 'pending'").all(sessionKey) as Array<{ id: string }>;
-    return owed.some((w) => !rowStoredUnderKey(db, sessionKey, `${MAIL_WAKE_KEY_PREFIX}${w.id}`)) ? "wake-queued" : "none";
+    return owed.some((w) => !wakeStored(db, sessionKey, w.id)) ? "wake-queued" : "none";
   } catch { return "none"; }
 }
 

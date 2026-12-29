@@ -88,8 +88,10 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
 export const PROJECT_WORDS = new Set([
   // getpgid: the POSIX call for the process group of a pid (`server/lib/process-group.ts`).
   "getpgid",
-  // codesign: the macOS tool that signs the Rust server (`scripts/server-program-signature.ts`).
+  // codesign: the macOS tool that signs the Rust server (`scripts/lib/server-program-signature.ts`).
   "codesign",
+  // woken: past participle of "wake", the turn the CLI opens on its own (`server/providers/claude/woken-turn.ts`).
+  "woken",
   // EBML, moov: the header of a Matroska/WebM file and the index box of an MP4 (`server/lib/clip-shape.ts`).
   "ebml",
   "moov",

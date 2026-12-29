@@ -13,10 +13,11 @@ import { cardQuestion } from './cardQuestion';
  * the choices themselves are one tap away in the drawer. Two lines of
  * question at most.
  */
-export function CompactQuestion({ question, options, busy, onAnswer }: {
+export function CompactQuestion({ question, options, busy, consent, onAnswer }: {
   question: string;
   options: readonly string[];
   busy: boolean;
+  consent: boolean;
   onAnswer: (option: string) => void;
 }) {
   const text = stripMarkdown(question);
@@ -28,6 +29,7 @@ export function CompactQuestion({ question, options, busy, onAnswer }: {
           question={cardQuestion('card-compact', text, options)}
           allowOther={false}
           disabled={busy}
+          consent={consent}
           optionTestId="card-compact-reply"
           onAnswer={async (answer) => { onAnswer(answer); }}
         />
