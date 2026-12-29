@@ -39,6 +39,10 @@ only been parsed (the macOS job of CI compiles them). To check on a Mac:
 6. Stop with the window open takes it off the screen at once;
 7. after `sudo sh -c 'sleep 60 & echo left'` the next `sudo id` is answered.
 
+A run ends with the command's shell, and its output closes then. A program left
+in the background is not killed, but its next write to that output fails, which
+usually ends it: send its output elsewhere, `program >file 2>&1 &`.
+
 ## From a phone
 
 Off by default. The page that shows the command can be rewritten by any program

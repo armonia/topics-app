@@ -172,7 +172,7 @@ fn a_long_command_says_to_read_it_in_topics_first() {
     assert!(service.call("/tmp", &long).contains("A \n"));
     let windows = service.windows();
     assert_eq!(windows[0], format!("run as administrator:\n{fits}\n\nin folder /tmp"));
-    assert_eq!(windows[1], format!("run as administrator a long one:\nread it all in Topics first.\n{long}\n\nin folder /tmp"));
+    assert_eq!(windows[1], format!("run as administrator (long):\nread it all in Topics first.\n{long}\n\nin folder /tmp"));
 }
 
 /// The program left behind keeps the command's output open: the run still ends
@@ -191,6 +191,30 @@ fn a_program_left_in_the_background_holds_nobody_up() {
     assert!(first.contains("X 0") && took < Duration::from_secs(10), "waited {took:?}: {first}");
     assert!(alive, "the program left behind was killed");
     assert!(next.contains("O answered") && next.contains("X 0"), "{next}");
+}
+
+/// The command ends with its last output still in the pipe: a caller that reads
+/// slowly gets all of it, not what fits in the last moments.
+/// @covers CHAT-RUN-06
+#[test]
+fn a_slow_reader_gets_everything_the_command_printed() {
+    let Some(service) = start("slow", false) else { return };
+    let mut server = service.connect();
+    let (_, challenge) = frame(&mut server).unwrap();
+    // More than the socket and the pipe hold together, on Linux too.
+    let command = b"window\0/tmp\0sh:head -c 600000 /dev/zero | tr '\\0' x\0";
+    server.write_all(&[&challenge[..], command].concat()).unwrap();
+    let mut got = 0;
+    let mut code = String::new();
+    while let Some((kind, data)) = frame(&mut server) {
+        match kind {
+            'O' => got += data.len(),
+            'X' => code = String::from_utf8_lossy(&data).into_owned(),
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!((got, code.as_str()), (600_000, "0"));
 }
 
 #[test]
