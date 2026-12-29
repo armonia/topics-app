@@ -39,6 +39,7 @@ import { openTopicInApp } from '../../lib/deepLinkEntry';
 import { TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT } from '../../../../shared/terminal-messages';
 import { useSwapFreeze } from '../../state/swapFreeze';
 import { TerminalCover } from './TerminalCover';
+import { TerminalHistory } from './TerminalHistory';
 import { TERMINAL_FONT_FAMILY, TERMINAL_LINE_HEIGHT, TERMINAL_PADDING_PX } from '../../lib/terminalFont';
 import { Spinner } from '../Shared/Spinner';
 
@@ -376,12 +377,15 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
 
   const [copied, setCopied] = useState(false);
   const isDarkRef = useRef(document.documentElement.classList.contains('dark'));
+  // The ground behind the grid is drawn by React: from the ref alone it kept the old theme's colour.
+  const [isDark, setIsDark] = useState(isDarkRef.current);
 
   // Track dark/light theme
   useEffect(() => {
     const check = () => {
       const dark = document.documentElement.classList.contains('dark');
       isDarkRef.current = dark;
+      setIsDark(dark);
       if (termRef.current) {
         termRef.current.term.options.theme = { ...getTerminalTheme(dark) };
       }
@@ -1382,10 +1386,12 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
           discendente è `position: fixed` (xterm, il ring e il bottone copia sono
           tutti `absolute` dentro questo stesso box, che era già il loro
           containing block via `relative`). */}
+      {/* Not on a touch screen: there the row of keys stands between the bar and the grid. */}
+      {!isTouchDevice && !stale && <TerminalHistory term={termRef} host={containerRef} ready={replayDrawn} />}
       <div
         className="flex-1 min-h-0 relative overflow-hidden chrome-glass"
         style={{
-          backgroundColor: isDarkRef.current ? DARK_THEME.background : LIGHT_THEME.background,
+          backgroundColor: isDark ? DARK_THEME.background : LIGHT_THEME.background,
           contain: 'layout paint',
         }}
       >

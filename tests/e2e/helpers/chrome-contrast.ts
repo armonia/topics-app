@@ -121,7 +121,7 @@ export interface SweepResult {
 /**
  * Read one label's contrast off the composited frame.
  *
- * The PNG is decoded INSIDE the page (`createImageBitmap` + `OffscreenCanvas`)
+ * The PNG is decoded INSIDE the page (`createImageBitmap` + a canvas)
  * rather than in Node: it keeps the callers free of an image-decoding
  * dependency, and the browser that painted the pixels is also the one that
  * reads them.
@@ -159,7 +159,9 @@ export async function readLabel(
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const decoded = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-        const cv = new OffscreenCanvas(decoded.width, decoded.height);
+        const cv = document.createElement("canvas");
+        cv.width = decoded.width;
+        cv.height = decoded.height;
         const ctx = cv.getContext("2d")!;
         ctx.drawImage(decoded, 0, 0);
         return ctx.getImageData(0, 0, decoded.width, decoded.height).data;
@@ -174,7 +176,11 @@ export async function readLabel(
       const [pxB, pxN, pxT] = await Promise.all([decode(a), decode(b), decode(c)]);
       const n = Math.min(pxB.length, pxN.length, pxT.length);
 
-      const rgb = declared.match(/[\d.]+/g)!.map(Number);
+      // Painted and read back: a colour may be written in oklch, whose numbers are not levels of red, green and blue.
+      const dot = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      dot.fillStyle = declared;
+      dot.fillRect(0, 0, 1, 1);
+      const rgb = Array.from(dot.getImageData(0, 0, 1, 1).data);
       const inkLum = 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
 
       const coverage: number[] = [];
@@ -275,7 +281,7 @@ async function meanOf(
 
 export async function sweepChromeLabels(
   page: Page,
-  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number },
+  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number; labels?: string },
 ): Promise<SweepResult> {
   const offsets = opts.offsets ?? SWEEP_OFFSETS;
   const wheelStep = opts.wheelStep ?? SWEEP_WHEEL_STEP;
@@ -285,7 +291,7 @@ export async function sweepChromeLabels(
   const barRect = await opts.bar.boundingBox();
   expect(barRect, "the chrome bar has no measurable rect").not.toBeNull();
 
-  const labels = page.locator(TAB_LABELS);
+  const labels = page.locator(opts.labels ?? TAB_LABELS);
   const howMany = await labels.count();
   expect(howMany, "no tab label to measure").toBeGreaterThan(0);
 

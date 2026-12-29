@@ -89,6 +89,7 @@ const CHAT_EN: Dict = {
   'chat.message.editAria': 'Edit message',
   'chat.prompts.nav': 'Your messages',
   'chat.prompts.goTo': 'Go to your message #{n}',
+  'chat.prompts.position': 'of {total}',
   'chat.prompts.prev': 'Your previous message',
   'chat.prompts.next': 'Your next message',
   'chat.prompts.list': 'All your messages',

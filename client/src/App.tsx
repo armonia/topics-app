@@ -91,6 +91,7 @@ import { TopicsMenuPortal } from './app/TopicsMenuPortal';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { watchContentUnder } from './lib/contentUnderBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { loadCloseStates, setCloseState } from './state/closeStates';
@@ -365,6 +366,7 @@ function App() {
     return onWSMessage(chatStreamHandler);
   }, [onWSMessage, chatStreamHandler]);
 
+  useEffect(() => watchContentUnder(), []);
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.

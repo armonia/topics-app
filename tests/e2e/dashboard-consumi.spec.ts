@@ -162,7 +162,7 @@ test.describe("consumi in the dashboard", () => {
     const section = pane.getByTestId("hub-usage-section");
     await expect(section).toBeVisible({ timeout: 20_000 });
     await expect(section.locator("h1")).toHaveText("Consumi");
-    await expect(pane.getByTestId("hub-usage-live")).toHaveAttribute("data-live", "true", { timeout: 20_000 });
+    await expect(page.getByTestId("hub-usage-live")).toHaveAttribute("data-live", "true", { timeout: 20_000 });
 
     // The decision first: the project past the cap you set, with the raise.
     const decide = pane.getByTestId("hub-usage-decide");

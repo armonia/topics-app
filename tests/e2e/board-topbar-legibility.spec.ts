@@ -60,7 +60,7 @@ import { openBoardSheet } from "./helpers/board-sheet";
 import {
   SHOTS, STAMP, ROOT, PROJECTS, dirOf, unlandedTitles,
   apiCreateTask, stubProbes, openProjectBoard, openGlobalBoard,
-  inlineChips, toolbarGeometry, audit, stripWatch, watchStripResizes,
+  WIDE, inlineChips, toolbarGeometry, audit, stripWatch, watchStripResizes,
 } from "./helpers/board-topbar";
 
 hermetic(test);
@@ -172,7 +172,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // working, and it is the case TOPBAR-07 measures - but it is not the width
     // at which you look at whether the projects know how to become filters.
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openGlobalBoard(page);
     // Before the first resize: see `watchStripResizes`.
@@ -183,7 +183,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // the free space does not say whether the calculation is broken or the
     // space was not there.
     const geometrie: Record<string, unknown> = {};
-    for (const [etichetta, width] of [["larga", 1440], ["media", 1000], ["stretta", 390]] as const) {
+    for (const [etichetta, width] of [["larga", WIDE.width], ["media", 1000], ["stretta", 390]] as const) {
       await page.setViewportSize({ width, height: 900 });
       // A ResizeObserver decides the count: wait for it to SETTLE, instead of
       // measuring the frame in which the row is still redistributing itself.
@@ -192,14 +192,8 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       const g = await toolbarGeometry(page);
       geometrie[etichetta] = g;
       expect(g.spill, `${etichetta}: nessun chip deve sporgere dal contenitore (mai tagliato a metà)`).toEqual([]);
-      // 36px, MEASURED: the board's bar is `py-1.5` around controls 24 high
-      // (6+24+6), and it was that way before this round too. The `h-10` (40px)
-      // contract belongs to the window's CHROME row, which is another row -
-      // here it would be 40 only by changing the height of the board's header,
-      // that is, a change nobody asked for. The fact that counts is that the
-      // height does NOT change and the row stays one: if these 36 turn into 72,
-      // the project chips have wrapped.
-      expect(g.height, `${etichetta}: la barra resta UNA riga, alta 36px come prima`).toBe(36);
+      // One row: a chip that wrapped would double it. The title bar gives 46 px.
+      expect(g.height, `${etichetta}: la barra resta UNA riga`).toBeLessThanOrEqual(44);
 
       await page.getByTestId("board-toolbar").screenshot({ path: join(SHOTS, `topbar-${etichetta}.png`) });
     }
@@ -211,7 +205,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       contentType: "application/json",
       body: JSON.stringify({ conteggi, geometrie }, null, 2),
     });
-    // AT 1440px THE PROJECTS BECOME FILTERS, and the bar is full: one more
+    // ON A WIDE BAR THE PROJECTS BECOME FILTERS, and the bar is full: one more
     // would not have fitted.
     //
     // This used to read `>= 3`, which is not a property of this code: it is how
@@ -228,11 +222,11 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // if the calculation hid a project that had room, that chip would sit
     // INSIDE the bar and the overhang would be negative.
     const g = geometrie.larga as { firstHiddenOverhang: number | null };
-    expect(conteggi.larga, `a 1440px almeno un progetto e' un filtro — ${JSON.stringify(geometrie)}`).toBeGreaterThanOrEqual(1);
+    expect(conteggi.larga, `sulla barra larga almeno un progetto e' un filtro — ${JSON.stringify(geometrie)}`).toBeGreaterThanOrEqual(1);
     if (g.firstHiddenOverhang !== null) {
       expect(
         g.firstHiddenOverhang,
-        `a 1440px il primo progetto rimasto nel menu doveva sporgere dalla barra, invece ci stava per ${-g.firstHiddenOverhang}px — ${JSON.stringify(geometrie)}`,
+        `sulla barra larga il primo progetto rimasto nel menu doveva sporgere dalla barra, invece ci stava per ${-g.firstHiddenOverhang}px — ${JSON.stringify(geometrie)}`,
       ).toBeGreaterThan(0);
     }
     expect(conteggi.media, "restringendo, i chip che non entrano tornano nel menu").toBeLessThan(conteggi.larga!);
@@ -248,7 +242,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-04: il chip del carico dice l'AZIONE, e non c'è quando non c'è niente da fare", async ({ page }) => {
     await stubProbes(page, { running: 4 }); // 4 in flight, 2 recommended
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -265,7 +259,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(page.getByText("Il Mac è occupato al 90%")).toBeVisible();
     await expect(page.getByText(/core sui/)).toBeHidden();
     await expect(page.getByText(/consiglio/)).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "popover-carico.png"), clip: { x: 0, y: 0, width: 1440, height: 320 } });
+    await page.screenshot({ path: join(SHOTS, "popover-carico.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 320 } });
     await page.keyboard.press("Escape");
 
     // Same load, but no gap to act on -> the chip does not exist.
@@ -282,7 +276,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-05: la consegna è UN controllo con due gradini, e il click apre l'elenco", async ({ page }) => {
     await stubProbes(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -304,7 +298,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(voci).toHaveCount(2);
     await expect(page.getByText("Non su main", { exact: true })).toBeVisible();
     await expect(page.getByText(/non ancora pubblicato/i)).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "popover-consegna.png"), clip: { x: 0, y: 0, width: 1440, height: 460 } });
+    await page.screenshot({ path: join(SHOTS, "popover-consegna.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 460 } });
     await expect(page.getByTestId("task-detail-drawer"), "l'elenco non apre nessun task da solo").toHaveCount(0);
     await voci.first().click();
     await expect(page.getByTestId("task-detail-drawer")).toBeVisible({ timeout: 10000 });
@@ -312,7 +306,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-06: le cartelle di lavoro dicono di cosa sono, e come si liberano", async ({ page }) => {
     await stubProbes(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -325,7 +319,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(page.getByText(/COPIA del repo/)).toBeVisible();
     await expect(page.getByTestId("worktree-branches-line")).toContainText("5 rami");
     await expect(page.getByTestId("worktree-gc-button"), "l'azione sta dove sta la spiegazione").toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "popover-cartelle.png"), clip: { x: 0, y: 0, width: 1440, height: 400 } });
+    await page.screenshot({ path: join(SHOTS, "popover-cartelle.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 400 } });
   });
 
   test("TOPBAR-08: i filtri progetto dicono quanto lavoro c'è, e le impostazioni hanno sezioni", async ({ page, request }) => {
@@ -336,7 +330,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     createdTasks.push(await apiCreateTask(request, alfa, `In corso ${STAMP}`, "in_progress"));
 
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     // The GLOBAL BOARD, for the same reason as TOPBAR-01: it is the surface on
     // which the project chips really sit in the bar. On the PROJECT board in
@@ -368,7 +362,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     const box = await tip.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(WIDE.width);
     // And it goes away on its own when the mouse leaves: a tooltip that sticks
     // covers the board. The pointer goes to the empty Backlog column: a card under
     // it would open a tooltip of its own.
@@ -380,7 +374,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(page.getByTestId("project-task-counts").first()).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.screenshot({ path: join(SHOTS, "chip-conteggi.png"), clip: { x: 0, y: 0, width: 1440, height: 200 } });
+    await page.screenshot({ path: join(SHOTS, "chip-conteggi.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 200 } });
 
     // 3. And the delivery control: two steps, one panel. From here too - the
     //    global board sees them all together, which is the case in which the
@@ -388,7 +382,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.getByTestId("delivery-badge").click();
     await expect(page.getByTestId("unlanded-item").first()).toBeVisible();
     await expect(page.getByText(/non ancora pubblicato/i)).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "barra-e-consegna.png"), clip: { x: 0, y: 0, width: 1440, height: 560 } });
+    await page.screenshot({ path: join(SHOTS, "barra-e-consegna.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 560 } });
   });
 
   /**
@@ -415,7 +409,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4f46e5"/></svg>');
 
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openGlobalBoard(page);
 
@@ -450,12 +444,12 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     const maxWidths = [...new Set([...indents.map((r) => r.larghezzaMax), openerMaxWidth])];
     expect(maxWidths, `larghezze massime diverse: ${maxWidths.join(" vs ")}`).toHaveLength(1);
 
-    await page.screenshot({ path: join(SHOTS, "chip-fila-allineata.png"), clip: { x: 0, y: 0, width: 1440, height: 120 } });
+    await page.screenshot({ path: join(SHOTS, "chip-fila-allineata.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 120 } });
   });
 
   test("TOPBAR-09: le impostazioni della board sono sezioni con un titolo", async ({ page }) => {
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -469,7 +463,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     for (const titolo of ["Vale per tutte le board", "Come lavora l'agente", "Dove lavora", "Quando parte", "Alla consegna"]) {
       await expect(pannello.getByText(titolo, { exact: true })).toBeVisible();
     }
-    await page.screenshot({ path: join(SHOTS, "impostazioni-sezioni.png"), clip: { x: 0, y: 0, width: 1440, height: 620 } });
+    await page.screenshot({ path: join(SHOTS, "impostazioni-sezioni.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 620 } });
   });
 
   test("TOPBAR-11: chi sta per pubblicare legge che la release esce a tutti", async ({ page }) => {
@@ -478,7 +472,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // panel listed the commits and offered "Publish" without saying so: whoever
     // pressed it was deciding a publication no screen ever named.
     await stubProbes(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
 
     // The "to publish" step reads this route: with no project ahead the row
     // must not appear, so seeing it requires declaring one.
@@ -571,7 +565,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     });
     expect(contrasto.rapporto, "l'avviso di pubblicazione deve reggere WCAG AA su testo piccolo").toBeGreaterThanOrEqual(4.5);
 
-    await page.screenshot({ path: join(SHOTS, "pubblica-conseguenza.png"), clip: { x: 0, y: 0, width: 1440, height: 460 } });
+    await page.screenshot({ path: join(SHOTS, "pubblica-conseguenza.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 460 } });
   });
 
   test("TOPBAR-10: il freno di QUESTA board sta nelle sue impostazioni, non fra le globali", async ({ page }) => {
@@ -581,7 +575,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // duplicate of the first - which is the defect this panel deliberately
     // avoids by keeping the "applies to all boards" section separate from the rest.
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
     await page.getByTitle("Impostazioni auto-dispatch").click();
@@ -606,18 +600,18 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     expect(yPause).toBeGreaterThan(globalY);
     expect(yPause).toBeGreaterThan(yAgent);
 
-    await page.screenshot({ path: join(SHOTS, "board-pausa.png"), clip: { x: 0, y: 0, width: 1440, height: 620 } });
+    await page.screenshot({ path: join(SHOTS, "board-pausa.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 620 } });
   });
 
   test("TOPBAR-07: audit di layout alle tre larghezze (niente overflow, niente sovrapposizioni)", async ({ page }) => {
     await stubProbes(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
     // Before the first resize: see `watchStripResizes`.
     await watchStripResizes(page);
 
-    for (const [etichetta, width] of [["larga", 1440], ["media", 1000], ["stretta", 390]] as const) {
+    for (const [etichetta, width] of [["larga", WIDE.width], ["media", 1000], ["stretta", 390]] as const) {
       await page.setViewportSize({ width, height: 900 });
       await chipsSettled(page);
       const a = await audit(page);
@@ -663,7 +657,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
   test("TOPBAR-13: sotto la barra non c'e' nessun filetto", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-12" });
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -740,12 +734,11 @@ test.describe("Top bar della kanban — si legge da sola", () => {
   test("TOPBAR-14: alle impostazioni si entra da un posto solo, e lo stato ha una copia sola", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-12" });
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
-    const board = page.getByTestId("kanban-board");
-    const porta = board.getByTitle("Impostazioni auto-dispatch");
+    const porta = page.getByTitle("Impostazioni auto-dispatch");
     // PAGE-wide, not `board.`: the settings are a dropdown portalled to <body>
     // (KANBAN-75), so a locator scoped to the board would count zero with the
     // panel wide open and prove nothing. Page-wide "exactly one" is the
@@ -771,6 +764,6 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // never finds anything.
     await expect(dispatchState).toBeVisible();
 
-    await page.screenshot({ path: join(SHOTS, "porta-unica.png"), clip: { x: 0, y: 0, width: 1440, height: 620 } });
+    await page.screenshot({ path: join(SHOTS, "porta-unica.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 620 } });
   });
 });
