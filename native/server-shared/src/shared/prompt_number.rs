@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::shared::views_util::{get, truthy};
 
 /// The block kinds that mark a row as written by the machine.
-pub const MACHINE_ROW_KINDS: [&str; 10] = [
+pub const MACHINE_ROW_KINDS: [&str; 11] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -20,6 +20,7 @@ pub const MACHINE_ROW_KINDS: [&str; 10] = [
     "subagent-result",
     "scheduled-job",
     "card-born",
+    "request-audit",
 ];
 
 /// The line a chat gets when its request becomes a card (`CARD_NOTICE_SQL`): it
