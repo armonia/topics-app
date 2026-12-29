@@ -196,7 +196,7 @@ fn a_question_with_a_limit_gives_up_on_a_busy_engine() {
 }
 
 /// Who holds the writer of the database may not ask the engine, which may be waiting
-/// to write: refused at once in the tests, where it would only hang now and then.
+/// to write: refused at once, where it would only hang now and then.
 ///
 /// @covers RUSTSRV-10
 #[test]
@@ -207,7 +207,6 @@ fn a_question_from_inside_a_write_is_refused() {
     let db = topics_server_core::Db::new(Some(path), ["t".to_string()]);
     let handle = Handle::spawn(Fake::new()).expect("engine thread");
     let ask = || handle.call(|_| 7);
-    let asked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| db.write_blocking(|_| Ok(ask()))));
-    assert!(asked.is_err(), "the question was let through");
+    assert_eq!(db.write_blocking(|_| Ok(ask())).unwrap(), None, "the question was let through");
     assert_eq!(ask(), Some(7));
 }

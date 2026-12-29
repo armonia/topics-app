@@ -249,13 +249,17 @@ impl Handle {
     /// in the list of what is open: a card in hand keeps the engine for seconds.
     ///
     /// Never from inside a write of the database: the engine writes too, and would wait
-    /// for the writer the caller holds.
+    /// for the writer the caller holds. Refused at once, with a line: `None`, as when
+    /// there is no engine. Not an assertion: CI and the released server are built without.
     #[track_caller]
     pub fn call<T: Send + 'static>(&self, f: impl FnOnce(&Rc<Engine>) -> T + Send + 'static) -> Option<T> {
         if let Some(engine) = current_engine() {
             return Some(f(&engine));
         }
-        debug_assert!(!topics_server_core::inside_a_write(), "the dispatcher was asked from inside a write of the database, which it may be waiting for");
+        if topics_server_core::inside_a_write() {
+            eprintln!("[db] the dispatcher was asked from inside a write, at {}: refused, it may be waiting for that write", std::panic::Location::caller());
+            return None;
+        }
         let (answer, wait) = std::sync::mpsc::channel();
         let job: Job = Box::new(move |engine| {
             let _ = answer.send(f(&engine));
