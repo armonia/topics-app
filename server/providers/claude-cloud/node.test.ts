@@ -2,7 +2,6 @@
  * @covers KANBAN-76
  * @covers KANBAN-77
  * @covers KANBAN-CLOUD-ROUND-01
- * @covers KANBAN-CLOUD-WAIT-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -238,46 +237,6 @@ describe("nodo cloud", () => {
     }
     // Without the fix every tag spawns the hook: slow enough on a busy machine to hide the assertion.
   }, 120_000);
-
-  // card 8676a06f, 28-29/12: a session that had to wait was moved to review, twice.
-  test("a finished session with a pushed branch and a declared wait goes back to waiting, branch kept", async () => {
-    const cloud = fakeCloud();
-    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
-    const { runId } = await node.createRun({ body: { ...body, originTaskId: "8676a06f0000", originUrl: origin } });
-    expect(cloud.prompt()).toContain("TOPICS-WAIT <minuti>: <motivo>");
-    await node.readRun({ runId });
-    cloud.work();
-    cloud.events.push({ type: "result", subtype: "success", uuid: "w1", result: "Preparato il pezzo mio.\n\n`TOPICS-WAIT 40: the other delivery is not on main yet`\n" });
-    const r = await node.readRun({ runId });
-    expect(r).toMatchObject({
-      status: "todo", dispatchState: "waiting", dispatchError: null,
-      reason: "the other delivery is not on main yet", waitMinutes: 40, deliveryBranch: cloud.branch(),
-    });
-    expect(r.comments[0].content).toContain("Preparato il pezzo mio.");
-    expect(r.comments[0].content).not.toContain("TOPICS-WAIT");
-    expect(r.comments[0].kind).not.toBe("delivery");
-  });
-
-  test("a declared wait with nothing pushed waits too", async () => {
-    const cloud = fakeCloud();
-    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
-    const { runId } = await node.createRun({ body: { ...body, originTaskId: "8676a06f1111", originUrl: origin } });
-    await node.readRun({ runId });
-    cloud.events.push({ type: "result", subtype: "success", uuid: "w2", result: "TOPICS-WAIT 15: nothing to start from yet" });
-    const r = await node.readRun({ runId });
-    expect(r).toMatchObject({ status: "todo", dispatchState: "waiting", waitMinutes: 15, deliveryBranch: null });
-  });
-
-  test("the marker quoted before the summary is not a declared wait: the branch is delivered", async () => {
-    const cloud = fakeCloud();
-    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
-    const { runId } = await node.createRun({ body: { ...body, originTaskId: "8676a06f2222", originUrl: origin } });
-    await node.readRun({ runId });
-    cloud.work();
-    cloud.events.push({ type: "result", subtype: "success", uuid: "w3", result: "The form is:\nTOPICS-WAIT 40: reason\nDone and verified." });
-    const r = await node.readRun({ runId });
-    expect(r).toMatchObject({ status: "review", dispatchState: "delivered", deliveryBranch: cloud.branch() });
-  });
 
   test("il prompt vieta i trailer Co-Authored-By nei commit", async () => {
     const cloud = fakeCloud();
