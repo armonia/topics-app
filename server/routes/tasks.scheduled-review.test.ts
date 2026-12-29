@@ -113,6 +113,24 @@ describe("the scheduled review, end to end through the sweep", () => {
     expect(d.read().task.status).toBe("done");
   }, 30_000);
 
+  /** @covers KANBAN-REVIEW-REQUESTS-02 */
+  test("three reads with no verdict leave the card to a person, said on the card", async () => {
+    const d = await deliverAndSweep({ inspect: { kind: "green", tested: [] }, sense: { kind: "unmeasured", why: "an ok with no outcome line for the requests" } });
+    const stopped = () => d.read().comments.filter((c) => c.content.includes("3 tentativi"));
+    expect([stopped().length, d.read().task.waitOnPerson]).toEqual([0, undefined]);
+    for (let read = 2; read <= 4; read++) {
+      db.run("UPDATE tasks SET ai_review_reminded_at = NULL WHERE id = ?", [d.id]);
+      await sweep!();
+      await Bun.sleep(200);
+    }
+    expect(stopped().length).toBe(1);
+    expect(stopped()[0]!.content).toContain("no outcome line");
+    expect(d.read().task.waitOnPerson).toEqual({ reason: "review" });
+    expect(d.read().task.status).toBe("review");
+    expect((db.query("SELECT COUNT(*) AS n FROM scheduled_review_outcomes WHERE task_id = ?").get(d.id) as { n: number }).n).toBe(3);
+    expect(merges).toEqual([]);
+  }, 30_000);
+
   test("a red test goes back to the agent with the file and the test named", async () => {
     const d = await deliverAndSweep({ inspect: { kind: "red", failures: [{ file: "server/lib/git-numstat.test.ts", test: "counts lines" }] } });
     expect(merges).toEqual([]);
