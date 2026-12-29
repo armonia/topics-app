@@ -701,6 +701,63 @@ describe("cures", () => {
     expect([...outcomes].sort()).toEqual(["capped", "cured", "investigated", "off", "skipped"]);
   }, 60_000);
 
+  /**
+   * A queued parent `p` with its steps, read and cured by both sides. `idle`: the steps called parent-idle;
+   * `cards`: the investigation cards born for them (a create is idempotent on its key).
+   *
+   * @covers KANBAN-PARENT-WAIT-01
+   */
+  async function parentRound(parent: Record<string, string | number | null>, steps: string[] = ["s"], note?: string) {
+    const made = database((d) => {
+      d.run("UPDATE app_settings SET auto_dispatch = 1");
+      insert(d, "board_settings", { project_id: "p1", dispatch_paused: 0 });
+      const old = { project_id: "p1", archived: 0, created_at: iso(NOW - 5 * H), updated_at: iso(NOW - 5 * H) };
+      insert(d, "tasks", { ...old, id: "p", text: "c", status: "todo", ...parent });
+      insert(d, "tasks", { ...old, id: "merge", text: "c", status: "review" });
+      for (const id of steps) insert(d, "tasks", { ...old, id, text: "c", status: "todo", parent_task_id: "p" });
+      if (note) insert(d, "task_comments", { id: "w", task_id: "p", author: "agent", kind: "comment", content: note, created_at: iso(NOW - H) });
+    });
+    const settings = check.parseSettings(JSON.stringify({ investigation: { boardId: "inv", perDay: 9 } }));
+    const taken = check.sampleTopics(made.db, NOW, settings.thresholds, "here");
+    expect(await rust("sample", { ...answers(made.db), db: made.path, now: NOW, setting: null, localHost: "here" })).toMatchObject({ sample: { stuck: plain(taken.stuck) } });
+    const idle = taken.stuck.filter((c) => c.cause === "parent-idle");
+    const tasks = Object.fromEntries((made.db.query("SELECT * FROM tasks").all() as any[]).map((r) => [r.id, { id: r.id, projectId: r.project_id, status: r.status, parentTaskId: r.parent_task_id }]));
+    const calls: unknown[][] = [];
+    const svc = {
+      get: (id: string) => (tasks[id] ? { task: tasks[id] } : null),
+      create: (input: unknown) => { calls.push(["create", input]); return { id: "new-card" }; },
+      addComment: (input: unknown) => { calls.push(["comment", input]); },
+      update: () => null, release: () => null, findOpenTwin: () => null, findDuplicates: () => [],
+    };
+    const sample = { ...taken, stuck: idle };
+    createCures({ db: made.db, svc: svc as never, now: () => NOW, reassign: () => true, emit: () => {} }).run(sample, settings.thresholds, settings.investigation);
+    const got = await rust("cures", {
+      ...answers(made.db), db: made.path, now: NOW, setting: JSON.stringify({ investigation: { boardId: "inv", perDay: 9 } }), samples: [sample], tasks,
+      openBreakers: [], floorActive: false, wakeFailThreshold: WAKE_FAIL_THRESHOLD, workingStates: [], parkedStopped: PARKED_STOPPED,
+    });
+    const born = (all: unknown[][]) => new Set(all.filter((c) => c[0] === "create").map((c) => (c[1] as { idempotencyKey: string }).idempotencyKey).filter((key) => key.includes(":parent-idle:"))).size;
+    expect(born(got.calls)).toBe(born(calls));
+    return { idle: idle.map((c) => c.id).sort(), cards: born(got.calls) };
+  }
+
+  test("a parent in a declared wait that has not expired is idle for neither", async () => {
+    for (const wait of [
+      { wait_reason: "a six-day measure", dispatch_deferred_until: iso(NOW + 48 * H) },
+      { wait_reason: "rosso ereditato da main: unit-ci" }, // allow-italian: the reason the board writes
+      { blocked_by_task_id: "merge" },
+      { work_held_at: iso(NOW - H), work_hold_reason: "load" },
+    ]) expect(await parentRound(wait)).toEqual({ idle: [], cards: 0 });
+  });
+
+  test("an expired wait is idle again for both: one card", async () => {
+    const note = "In attesa: a six-day measure"; // allow-italian: the wait note the board writes
+    expect(await parentRound({ wait_reason: "a six-day measure", dispatch_deferred_until: iso(NOW - H), dispatch_state: "waiting" }, ["s"], note)).toEqual({ idle: ["s"], cards: 1 });
+  });
+
+  test("two steps of one idle parent open one card on both", async () => {
+    expect(await parentRound({}, ["s1", "s2"])).toEqual({ idle: ["s1", "s2"], cards: 1 });
+  });
+
   test("a delivery waiting for CI is left alone by both", async () => {
     const fill = (d: Database) => insert(d, "tasks", { id: "ci", project_id: "p", text: "t", status: "in_progress", review_wait_key: "entry", review_wait_until: iso(NOW + H) });
     const bun = database(fill); const other = database(fill);
