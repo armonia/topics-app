@@ -97,10 +97,10 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
   /** The words of one simple command, plus what feeds its standard input. */
   interface Command { words: ShellPart[][]; extra: ShellToken[] }
   /** `dirs`: where the shell may stand, null when unknown. `back`: where it stays if a `cd` failed. */
-  interface Shell { dirs: (string | null)[]; back: (string | null)[]; stack: (string | null)[]; vars: Map<string, string | null>; env: Map<string, string | null> }
+  interface Shell { dirs: (string | null)[]; back: (string | null)[]; stack: (string | null)[]; variables: Map<string, string | null>; env: Map<string, string | null> }
   interface Word { value: string | null; text: string }
 
-  const copy = (s: Shell): Shell => ({ dirs: [...s.dirs], back: [...s.back], stack: [...s.stack], vars: new Map(s.vars), env: new Map(s.env) });
+  const copy = (s: Shell): Shell => ({ dirs: [...s.dirs], back: [...s.back], stack: [...s.stack], variables: new Map(s.variables), env: new Map(s.env) });
   const union = (a: (string | null)[], b: (string | null)[]): (string | null)[] => {
     const all = [...new Set([...a, ...b])];
     return all.length > 8 ? [null] : all;
@@ -127,7 +127,7 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
         }
       } else if (part.kind === "var") {
         text += `\${${part.name}}`;
-        piece = s.vars.get(part.name) ?? null;
+        piece = s.variables.get(part.name) ?? null;
       } else {
         text += part.text;
         if (part.kind === "sub") {
@@ -318,13 +318,13 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
         const set = assigned(word);
         if (!set) continue;
         const { value } = expand(set.value, s);
-        s.vars.set(set.name, value);
+        s.variables.set(set.name, value);
         if (set.name.startsWith("GIT_")) s.env.set(set.name, value);
       }
       return null;
     }
     if (name === "unset" || name === "read") {
-      for (const a of args) if (!a.text.startsWith("-")) s.vars.set(a.text, null);
+      for (const a of args) if (!a.text.startsWith("-")) s.variables.set(a.text, null);
       return null;
     }
 
@@ -383,11 +383,11 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
       const passed = new Map(env);
       for (let k = 0; k < args.length; k++) {
         const a = args[k]!;
-        const chdir = a.text.match(/^--chdir=/);
-        if (name === "env" && (a.text === "-C" || a.text === "--chdir" || chdir)) {
-          const value = chdir ? (a.value?.slice(chdir[0].length) ?? null) : (args[k + 1]?.value ?? null);
+        const moved = a.text.match(/^--chdir=/);
+        if (name === "env" && (a.text === "-C" || a.text === "--chdir" || moved)) {
+          const value = moved ? (a.value?.slice(moved[0].length) ?? null) : (args[k + 1]?.value ?? null);
           inner.dirs = union(inner.dirs.map((d) => joined(d, value)), []);
-          if (!chdir) k++;
+          if (!moved) k++;
           continue;
         }
         if (name === "env" && (a.text === "-S" || a.text === "--split-string")) return script(args[k + 1]?.text ?? "", inner);
@@ -423,7 +423,7 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
       words = words.slice(1);
     }
     if (words.length && expand(words[0]!, s).text === "for") {
-      if (words[1]) s.vars.set(expand(words[1], s).text, null);
+      if (words[1]) s.variables.set(expand(words[1], s).text, null);
       return null;
     }
     const env = new Map(s.env);
@@ -438,7 +438,7 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
     }
     if (k >= words.length) {
       // An assignment that may not happen leaves the value unknown.
-      for (const set of sets) s.vars.set(set.name, branch || before === "&&" || before === "||" ? null : set.value);
+      for (const set of sets) s.variables.set(set.name, branch || before === "&&" || before === "||" ? null : set.value);
       return null;
     }
     return call({ words: words.slice(k), extra: command.extra }, env, s, { before, after, branch, depth });
@@ -475,8 +475,8 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
     return null;
   };
 
-  const vars = new Map<string, string | null>([["HOME", home], ["PWD", input.cwd], ["TMPDIR", process.env.TMPDIR || "/tmp"]]);
-  return run(lex(input.command), { dirs: [input.cwd], back: [], stack: [], vars, env: new Map() }, 0);
+  const variables = new Map<string, string | null>([["HOME", home], ["PWD", input.cwd], ["TMPDIR", process.env.TMPDIR || "/tmp"]]);
+  return run(lex(input.command), { dirs: [input.cwd], back: [], stack: [], variables, env: new Map() }, 0);
 }
 
 /** The hook script: reads the hook JSON, exits 2 to refuse. */
