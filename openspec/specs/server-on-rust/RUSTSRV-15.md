@@ -1,4 +1,4 @@
-### Requirement: RUSTSRV-12 - What the Bun server does is listed by a command, item by item
+### Requirement: RUSTSRV-15 - What the Bun server does is listed by a command, item by item
 
 Before the Bun server is removed, one command SHALL list what it does, read
 from the sources: routes, agent tools, events, written tables, environment

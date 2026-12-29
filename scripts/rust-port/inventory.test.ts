@@ -1,5 +1,5 @@
 /**
- * @covers RUSTSRV-12
+ * @covers RUSTSRV-15
  */
 import { describe, expect, test } from "bun:test";
 import { applyMatches, armOf, arms, claimAccepts, collect, handlerOf, literalsOf, pathsIn, readClaim, registrations, resolveAnchor, routeProof, snakeCase, startupCalls, testModuleStart } from "./inventory";
