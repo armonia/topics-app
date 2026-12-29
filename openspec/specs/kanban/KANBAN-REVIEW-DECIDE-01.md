@@ -6,6 +6,8 @@ An answer of the asker that names one of the card's own actions SHALL run that a
 
 A finished work SHALL say what it changes, and offer «Approve» and «Send back»; «Send back» SHALL open the field in place of the buttons, and its words SHALL reach the server in the `comment` of the review route. A card the launch ceiling stopped SHALL ask whether to try again or to close it, and SHALL do either.
 
+An answer to an agent stopped on its question SHALL reach the turn that waits for it, each answer under its own question, and SHALL NOT be queued behind that turn; a send-back by anyone but the person SHALL NOT count as one.
+
 After an answer the card SHALL say what was chosen and SHALL keep its place and its height for some seconds, so the next card does not slide under the finger; the count SHALL not include it, and the column SHALL keep the order it had. Nothing SHALL open by itself over the answers of another card. «Change» SHALL bring the answers back, and another answer SHALL tell the agent both. What cannot be undone (an approval, a closing, a question about money, the public, people or something irreversible) SHALL leave only after 5 seconds, with «Undo»: closing or reloading the board in those seconds, or a card that changed meanwhile, means nothing leaves and the card is as it was. An answer that is refused SHALL put the card back with the reason and the text that was written.
 
 The keys SHALL be the ones of the shared rule (`client/src/lib/answerKeys.ts`), over the card that has the focus: arrows, 1 to 9, Enter for the recommended one, Cmd+Enter for what cannot be undone. Their signs SHALL show on that card alone and SHALL not move anything.
@@ -34,4 +36,4 @@ When cards at work ask too, the foot of the first part SHALL say how many and le
 - **WHEN** the person presses «Send back», writes and sends
 - **THEN** the words SHALL be a comment of the thread and the work SHALL start again
 
-> Tests: `client/src/components/Board/cardAsk.test.ts`, `client/src/state/cardDecisions.test.ts`, `server/services/board-ask-routing.test.ts`, `tests/e2e/board-decide-on-card.spec.ts`.
+> Tests: `client/src/components/Board/cardAsk.test.ts`, `client/src/state/cardDecisions.test.ts`, `server/services/board-ask-routing.test.ts`, `server/routes/tasks.card-answer.test.ts`, `tests/e2e/board-decide-on-card.spec.ts`.
