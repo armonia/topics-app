@@ -67,6 +67,7 @@ mock.module("../../server/services/open-questions", () => ({
   listAllOpenQuestions: () => ["all"],
   listOpenQuestions: (_: unknown, t: string) => [t],
   normalizeOptions: (o: unknown) => o,
+  mapQuestionRow: (r: unknown) => r,
 }));
 mock.module("../../server/services/global-orchestrator-session", () => ({
   isGlobalOrchestratorTopic: (_: unknown, t: string) => t === "boss",

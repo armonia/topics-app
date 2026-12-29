@@ -553,10 +553,11 @@ impl TaskService<'_> {
     pub fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> Result<Option<Task>> {
         if topics_server_core::card_questions::mirror_node_questions(self.db, task_id, listed)? { self.questions_changed(task_id) } else { Ok(None) }
     }
-    /// What the card asks has changed: the card as it is now, for the frame.
+    /// What the card asks has changed: the card as it is now, for the frame, with the counts the lists carry.
     pub fn questions_changed(&self, task_id: &str) -> Result<Option<Task>> {
         let Some(row) = crate::service::core::get_task_row(self, task_id)? else { return Ok(None) };
-        crate::service::mapping::row_to_task(self, &row).map(Some)
+        let card = crate::service::mapping::row_to_task(self, &row)?;
+        Ok(crate::service::mapping::with_subtask_counts(self, vec![card])?.into_iter().next())
     }
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)
