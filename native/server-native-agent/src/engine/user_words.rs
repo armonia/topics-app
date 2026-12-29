@@ -13,7 +13,7 @@ use crate::api::{AgentMessage, ChatRole, Content};
 
 #[path = "../../../turn-host/src/channel_words.rs"]
 mod channel_words;
-use channel_words::{channel_message, said_in};
+use channel_words::{is_channel_message, said_in};
 
 /// Something the person wrote in this chat, with when. Who wrote a row is
 /// recorded on the row (`person_words_of_rows`): the history sent to the model
@@ -131,7 +131,17 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
     let texts: Vec<String> = said_words(words).iter().map(|w| w.text.replace('\n', INDENT)).collect();
     // Each entry costs its label, its files and a newline, whatever is left of its text.
     let frames: Vec<usize> = labels.iter().zip(&files).map(|(label, files)| len16(label) + len16(files) + 1).collect();
-    let floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
+    let mut floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
+    // Half the budget is the newest messages': past the ceiling they are not cut down with the rest.
+    let mut used = 0;
+    for ((floor, frame), text) in floors.iter_mut().zip(&frames).zip(&texts).rev() {
+        let whole = frame + len16(text).min(PERSON_WORD_MAX) + if len16(text) > PERSON_WORD_MAX { CUT.len() } else { 0 };
+        used += whole;
+        if used > budget / 2 {
+            break;
+        }
+        *floor = whole;
+    }
     let (mut first, mut room) = (0, budget);
     if floors.iter().sum::<usize>() > budget {
         room = room.saturating_sub(len16(&omitted_line(words.len())) + 1);
@@ -145,6 +155,7 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
             first -= 1;
         }
     }
+    // Oldest first: the floors fit `room`, so the cutting stops before it reaches the newest half.
     let kept = fitted(texts.get(first..).unwrap_or_default(), room.saturating_sub(frames.iter().skip(first).sum()));
     let mut lines: Vec<String> = kept
         .iter()
@@ -275,7 +286,7 @@ pub fn person_words_of_rows<'a>(rows: impl IntoIterator<Item = (&'a str, &'a str
         // carries its route: `byPerson` on the envelope says somebody typed it.
         // A row from before that mark is told by the channel's own envelope.
         let relayed =
-            role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && (b["byPerson"] == true || channel_message(text).is_some()));
+            role == "user" && marked(&|b| b["kind"] == "dispatched-envelope" && (b["byPerson"] == true || is_channel_message(text)));
         let row = json!({ "role": role, "content": text, "blocks": blocks });
         if text.is_empty() || (!relayed && !is_person_prompt(&row, None).unwrap_or(false)) {
             continue;

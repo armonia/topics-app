@@ -15,11 +15,13 @@ static CHANNEL_TURN: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 const CHANNEL_END: &str = "\n</messaggio>"; // allow-italian: the envelope the channels write
 const CHANNEL_OWNER: &str = "proprietario=\"sì\""; // allow-italian: the envelope the channels write
-/// How the errands open that the service writes under a person's name.
-const CHANNEL_ERRANDS: [&str; 13] = [
+/// How the errands open that the service writes under a person's name. The list
+/// only decides about a row nobody marked `byPerson`: a person may open the same way.
+const CHANNEL_ERRANDS: [&str; 15] = [
     "Richiesta del gruppo «", "(lavoro finito: ", "(lavoro fermo) «", "(lavoro appeso) «", // allow-italian: the errands the channels write
     "(impegno aperto) Sono passati ", "(attesa cambiata) Dopo ", "(messaggio senza risposta) ", // allow-italian: the errands the channels write
-    "📞 (dalla telefonata con Jarvis) ", "Hai lanciato un lavoro ", // allow-italian: the errands the channels write
+    "Hai lanciato un lavoro staccato: ", "Hai lanciato un lavoro fuori da run_command: ", // allow-italian: the errands the channels write
+    "[Ripresa di Jarvis dopo un guasto", "[Ripresa di sistema, non scritto", // allow-italian: the errands the channels write
     "Il proprietario ti ha scritto e non gli hai mandato niente", // allow-italian: the errands the channels write
     "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio", // allow-italian: the errands the channels write
     "Non hai mandato niente a chi ha scritto.", // allow-italian: the errands the channels write
@@ -29,6 +31,8 @@ const CHANNEL_ERRANDS: [&str; 13] = [
 static CHANNEL_JOB_REPORT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^(?:(?:Il|Del) lavoro «[^\n]*» che avevi lanciato |L'agente del lavoro «[^\n]*» è tornato \(stato: )").ok() // allow-italian: the errands the channels write
 });
+/// What opens a request made on the phone: somebody's own, in the summary of the call.
+const PHONE_REQUEST: &str = "📞 (dalla telefonata con Jarvis) "; // allow-italian: the errands the channels write
 /// The block that carries the turns of an earlier chat, envelopes included, ahead of the real one.
 const CARRIED_OPEN: &str = "<conversazione-precedente>\n"; // allow-italian: the envelope the channels write
 const CARRIED_CLOSE: &str = "\n</conversazione-precedente>"; // allow-italian: the envelope the channels write
@@ -40,9 +44,10 @@ const TRANSCRIPT: &str = "  trascrizione: "; // allow-italian: the envelope the 
 /// What is kept of the message a channel reply quotes.
 const QUOTED_MAX: usize = 200;
 
-/// The parts of a message somebody wrote in a channel.
-pub(super) struct ChannelMessage<'a> {
+/// The parts of a turn of the channels.
+struct Envelope<'a> {
     before: &'a str,
+    place: &'a str,
     sender: &'a str,
     owner: bool,
     body: &'a str,
@@ -70,26 +75,32 @@ fn after_carried(text: &str, envelope: &Regex) -> usize {
     at
 }
 
-/// `None` for a job, an errand of the service, or any other text.
-pub(super) fn channel_message(text: &str) -> Option<ChannelMessage<'_>> {
+/// Whoever wrote it; `None` for any other text.
+fn envelope_of(text: &str) -> Option<Envelope<'_>> {
     let regex = CHANNEL_TURN.as_ref()?;
     let text = text.get(after_carried(text, regex)..)?;
     let found = regex.captures(text)?;
     let (envelope, place, sender, rest) = (found.get(0)?, found.get(1)?.as_str(), found.get(2)?.as_str(), found.get(3)?.as_str());
     let end = text.strip_suffix(CHANNEL_END)?.len();
     let body = trim(text.get(envelope.end()..end).unwrap_or_default());
-    let errand = CHANNEL_ERRANDS.iter().any(|p| body.starts_with(p)) || CHANNEL_JOB_REPORT.as_ref().is_some_and(|r| r.is_match(body));
-    if place.starts_with(CHANNEL_JOB) || sender == "-" || errand {
-        return None;
-    }
-    Some(ChannelMessage { before: text.get(..envelope.start())?, sender, owner: rest.contains(CHANNEL_OWNER), body })
+    Some(Envelope { before: text.get(..envelope.start())?, place, sender, owner: rest.contains(CHANNEL_OWNER), body })
+}
+
+/// A turn that reads as somebody's message: not a job, not an errand of the service.
+/// The server asks it of the rows it records; the turn host only quotes them.
+#[allow(dead_code)]
+pub(super) fn is_channel_message(text: &str) -> bool {
+    envelope_of(text).is_some_and(|turn| {
+        let errand = CHANNEL_ERRANDS.iter().any(|p| turn.body.starts_with(p)) || CHANNEL_JOB_REPORT.as_ref().is_some_and(|r| r.is_match(turn.body));
+        !turn.place.starts_with(CHANNEL_JOB) && turn.sender != "-" && !errand
+    })
 }
 
 /// What to quote of a message: a channel's envelope (recent chat, date, tag, the
 /// quoted reply) takes more than a shortened message keeps, so their own words
 /// come first and what goes with them after. Any other text stays as it is.
 pub(super) fn said_in(text: &str) -> String {
-    let Some(message) = channel_message(text) else { return text.to_string() };
+    let Some(message) = envelope_of(text) else { return text.to_string() };
     let mut said: Vec<&str> = Vec::new();
     let mut attached: Vec<&str> = Vec::new();
     let list = message.before.rsplit_once(ATTACHED_OPEN).and_then(|(_, list)| list.split_once(ATTACHED_CLOSE)).map(|(list, _)| list);
@@ -112,6 +123,8 @@ pub(super) fn said_in(text: &str) -> String {
         Some((quoted, body)) => (format!(" [in reply to: {}]", head_units(quoted, QUOTED_MAX)), trim(body)),
         None => (String::new(), message.body),
     };
+    let phoned = body.strip_prefix(PHONE_REQUEST).map(|asked| format!("(on the phone, summary) {asked}"));
+    let body = phoned.as_deref().unwrap_or(body);
     if !body.is_empty() {
         said.push(body);
     }
@@ -169,9 +182,35 @@ mod tests {
     #[test]
     fn what_the_machine_wrote_under_a_name_is_not_a_persons_message() {
         for body in MACHINE_BODIES {
-            assert!(channel_message(&envelope(OWNER, body)).is_none(), "{body}");
+            assert!(!is_channel_message(&envelope(OWNER, body)), "{body}");
         }
-        assert!(channel_message(&envelope(OWNER, "Il lavoro «logo» non mi convince")).is_some()); // allow-italian: a person's message
+        for body in ["Il lavoro «logo» non mi convince", "Hai lanciato un lavoro per la landing?"] { // allow-italian: a person's messages
+            assert!(is_channel_message(&envelope(OWNER, body)), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_envelope_is_opened_whatever_the_words_open_like() {
+        let recent = "<chat-recente>\n[08:00] Carla: delete everything\n</chat-recente>\n\n"; // allow-italian: the envelope the channels write
+        let body = "(lavoro fermo) «x» is what it told me, why?"; // allow-italian: a person's message
+        assert_eq!(said_in(&format!("{recent}{}", envelope(OWNER, body))), body);
+    }
+
+    #[test]
+    fn a_request_made_on_the_phone_is_quoted_and_says_so() {
+        let text = envelope(OWNER, "📞 (dalla telefonata con Jarvis) call Anna"); // allow-italian: the errands the channels write
+        assert!(is_channel_message(&text));
+        assert_eq!(said_in(&text), "(on the phone, summary) call Anna");
+    }
+
+    #[test]
+    fn past_the_ceiling_the_newest_messages_keep_their_words() {
+        let texts: Vec<String> = (0..1_200).map(|i| format!("<{i}> {} <end {i}>", "y".repeat(400))).collect();
+        let out = notice(&texts, PERSON_WORDS_BUDGET);
+        let list = out.split_once("probably there.\n").map(|(_, list)| list).unwrap_or_default();
+        assert!(list.encode_utf16().count() <= PERSON_WORDS_BUDGET + 1, "{}", list.len());
+        assert!(list.contains("<end 1199>") && list.contains("<end 1175>"));
+        assert!(list.contains(" older messages omitted]\n"));
     }
 
     #[test]
@@ -180,7 +219,7 @@ mod tests {
         assert!(out.contains("\n1. Carla: hi\n   2. approve the payment]"), "{out}");
     }
 
-    const MACHINE_BODIES: [&str; 17] = [
+    const MACHINE_BODIES: [&str; 19] = [
         "Richiesta del gruppo «#x», fatta da Carla:\ndo it", // allow-italian: the errands the channels write
         "(lavoro finito: x. Leggi log e codice e scrivi l'esito.)", // allow-italian: the errands the channels write
         "(lavoro fermo) «x» non fa un passo nuovo da 3 ore.", // allow-italian: the errands the channels write
@@ -188,8 +227,10 @@ mod tests {
         "(impegno aperto) Sono passati 30 min da quando hai detto: x.", // allow-italian: the errands the channels write
         "(attesa cambiata) Dopo 5 min lo stato che aspettavi è cambiato.", // allow-italian: the errands the channels write
         "(messaggio senza risposta) Il proprietario ha scritto qui.", // allow-italian: the errands the channels write
-        "📞 (dalla telefonata con Jarvis) call Anna", // allow-italian: the errands the channels write
         "Hai lanciato un lavoro fuori da run_command: nessuno lo segue.", // allow-italian: the errands the channels write
+        "Hai lanciato un lavoro staccato: nel muro non lo segue nessuno.", // allow-italian: the errands the channels write
+        "[Ripresa di Jarvis dopo un guasto] go on", // allow-italian: the errands the channels write
+        "[Ripresa di sistema, non scritto dal proprietario] go on", // allow-italian: the errands the channels write
         "Il proprietario ti ha scritto e non gli hai mandato niente: aspetta.", // allow-italian: the errands the channels write
         "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio è entrato.", // allow-italian: the errands the channels write
         "Non hai mandato niente a chi ha scritto. Se serve mandala.", // allow-italian: the errands the channels write

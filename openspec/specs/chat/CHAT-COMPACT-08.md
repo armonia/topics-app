@@ -1,11 +1,11 @@
 ### Requirement: CHAT-COMPACT-08 — A compaction keeps every message the person wrote
 
-On the native engine, after a cut the request SHALL still hold the text of every
-message the person wrote in the chat: what is no longer in the history is quoted
-on the initial request, oldest first, with its date. The quote SHALL stay within
-24,000 characters: the oldest messages are shortened first and none is skipped.
-A shortened message keeps at least 80 characters, so past some 300 messages the
-quote grows with their number.
+On the native engine, after a cut what the person wrote in the chat and is no
+longer in the history SHALL be quoted on the initial request, oldest first, with
+its date. The quoted list SHALL stay within 24,000 characters. The oldest
+messages are shortened first, to no less than 80 characters; past that they are
+left out, and one line SHALL count them. Past the ceiling, the newest messages
+that fit in half of it SHALL keep their whole text.
 
 A row the machine wrote SHALL NOT count as the person's: a sub-agent's report,
 the end of a command, a message of another chat or agent, a scheduled job, a
@@ -16,12 +16,17 @@ trusted channel says a person typed it (`sender.kind: "person"`): the row says
 so (`byPerson`). A row written before this mark existed SHALL count when it is a
 channel's own envelope with a message in it: the turn's line, then the tag with
 the sender. The envelope of a job, one with no sender and an errand the service
-writes under somebody's name SHALL NOT.
+writes under somebody's name SHALL NOT. How an errand opens SHALL decide only for
+a row with no `byPerson`: a person's words may open the same way. The envelope
+of an earlier chat carried ahead of the turn is not the turn's own.
 
 Of a channel's envelope the quote SHALL hold what the person said, first: the
 transcript of a voice note and the text, with their name when they are not the
 owner. The reply they answered (200 characters) and the attached files come
-after. The recent chat, the date line and the tag SHALL NOT take that room.
+after. The recent chat, the date line and the tag SHALL NOT take that room, nor
+be quoted at all. A request made on the phone SHALL be quoted, marked as the
+summary of a call. A continuation line SHALL be set in, so that it does not read
+as an entry of its own.
 
 Next to each quoted message the quote SHALL name the files (images, video,
 audio, PDF, HTML) the replies since the person's previous message named, the
@@ -37,9 +42,17 @@ Both servers, the Rust engine and `turn-host` SHALL behave the same.
 - **AND** no notice SHALL be quoted as theirs
 
 #### Scenario: more words than the budget
-- **GIVEN** messages of the person that together pass 24,000 characters
+- **GIVEN** more messages of the person than 24,000 characters hold at 80 each
 - **WHEN** the history is compacted
-- **THEN** the oldest SHALL be shortened first and every one SHALL still be quoted
+- **THEN** the quoted list SHALL stay within 24,000 characters
+- **AND** a line SHALL count the oldest ones left out
+- **AND** the newest messages SHALL keep their whole text
+
+#### Scenario: a person whose words open like an errand
+- **GIVEN** a relayed row with `byPerson` whose message opens like an errand, after the recent chat
+- **WHEN** it is cut from the history
+- **THEN** the quote SHALL hold the message
+- **AND** nothing of the recent chat
 
 #### Scenario: a yes about a delivered file
 - **GIVEN** a reply that names a video, then the person writes «wow»
