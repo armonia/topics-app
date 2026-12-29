@@ -42,7 +42,7 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
 import { sendAttentionSeenItems } from '../../state/attention';
-import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
+import { isFailedRound, markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useOutsideAgents } from '../../state/atWork';
@@ -85,6 +85,7 @@ type Tab = 'now' | 'history';
 /** How each group is headed: its icon, its colour, its words. */
 const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
   blocked: { icon: Hand, label: 'bell.group.blocked' },
+  failed: { icon: CircleX, label: 'bell.group.failed' },
   account: { icon: KeyRound, label: 'bell.group.account' },
   ask: { icon: Hand, label: 'bell.group.ask' },
   irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
@@ -406,6 +407,8 @@ const SWIPE_COMMIT_PX = 72;
 
 /** The words of a row of Topics that waits: what it asks on top, where it is under it. */
 function decideText(item: InboxItem, tr: ReturnType<typeof useT>): { title: string; detail: string | null } {
+  // A job's title is what it waits on (its name, and the step when it is a workflow), or the job whose round failed.
+  if (item.kind === 'job') return { title: item.title, detail: tr(isFailedRound(item) ? 'bell.topics.jobFailed' : 'bell.topics.job') };
   switch (item.reason) {
     case 'question':
       return item.detail ? { title: item.detail, detail: item.title } : { title: item.title, detail: null };
