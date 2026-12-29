@@ -1,6 +1,7 @@
 //! `server/mail/waits/store.ts`: one row, one wake, once. This crate is the one
 //! writer of `mail_waits`.
 
+use super::batch::wake_stored;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -479,9 +480,15 @@ pub fn expire_due(db: &Connection, now_ms: i64) -> rusqlite::Result<Vec<MailWait
     Ok(done)
 }
 
-/// Withdraws an open wait. With `release` a card owner gets a pending wake.
+/// Withdraws an open wait, or the wake of a chat's ended wait that has not
+/// reached it. With `release` a card owner gets a pending wake.
 pub fn cancel_wait(db: &Connection, id: &str, now_ms: i64, note: &str, release: bool) -> rusqlite::Result<bool> {
-    let Some(wait) = get_wait(db, id)?.filter(|w| w.status == "open") else { return Ok(false) };
+    let Some(wait) = get_wait(db, id)? else { return Ok(false) };
+    if wait.status != "open" {
+        // A card's wake releases the card: it stays.
+        let owed = wait.owner_kind == WaitOwnerKind::Chat && wait.wake_state == "pending";
+        return Ok(owed && !wake_stored(db, &wait.owner_id, id)? && mark_wake(db, id, "dropped")?);
+    }
     let wake = (release && wait.owner_kind == WaitOwnerKind::Card).then(|| closing_text(&wait, "cancelled"));
     Ok(db.execute(
         "UPDATE mail_waits SET status = 'cancelled', resolved_at = ?, reject_note = ?, wake_state = CASE WHEN ? IS NULL THEN wake_state ELSE 'pending' END, wake_text = COALESCE(?, wake_text) WHERE id = ? AND status = 'open'",

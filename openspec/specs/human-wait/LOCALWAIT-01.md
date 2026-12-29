@@ -24,4 +24,12 @@ Una chat dichiara `wait_for_local` con uno solo fra `path` (il file esiste, cont
 
 #### Scenario: la chat è occupata quando le attese scattano
 - **WHEN** venti attese scattano mentre la chat ha un turno in corso
-- **THEN** nessuna richiesta parte verso la rotta della chat finché il turno non finisce, e poi ogni attesa consegna il suo messaggio una volta sola, una alla volta
+- **THEN** nessuna richiesta parte verso la rotta della chat finché il turno non finisce, e poi parte un messaggio solo che le nomina tutte
+
+#### Scenario: attese di tipo diverso in coda
+- **WHEN** la chat ha in coda la sveglia di un file, di una pull request e di una mail
+- **THEN** riceve un messaggio solo con tutte e tre
+
+#### Scenario: annullata dopo lo scatto
+- **WHEN** l'attesa è scattata, il suo messaggio non è ancora in chat e la si annulla
+- **THEN** l'attesa è segnata `dropped`, lo strumento risponde che la sveglia non arriverà e nessun messaggio arriva (vale anche per l'attesa di una mail fatta da una chat)

@@ -4,6 +4,8 @@
 //! A request from outside (an agent's `send_chat_message`, a channel) is
 //! answered at once with `held` and sent again when its turn comes. Its copy is
 //! written to disk, so a restart does not lose it.
+//!
+//! The messages one sender left in line for one chat go out TOGETHER, as one.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -109,6 +111,49 @@ impl HeldFile {
 /// Sends a message again: its session, its body and who sent it.
 pub type SendHeld = Arc<dyn Fn(String, String, Option<Value>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 
+/// `SERVER_FIELDS` of `user-row-marks.ts`.
+const SERVER_FIELDS: [&str; 8] = ["goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"];
+
+/// What two held messages must share to leave as one; `None` for one that goes alone.
+fn merge_key(turn: &HeldTurn) -> Option<String> {
+    let mut who = turn.sender.as_ref()?.as_object()?.clone();
+    if !["sessionKey", "party", "route"].iter().any(|k| who.get(*k).is_some_and(|v| !v.is_null())) {
+        return None;
+    }
+    // The sender's row in flight differs from one message to the next: the first one's stays.
+    who.remove("sourceMessageId");
+    let mut rest: Value = serde_json::from_str(&turn.payload).ok()?;
+    let body = rest.as_object_mut()?;
+    body.remove("clientMessageId");
+    // The server's own requests carry marks that mean one thing each.
+    if SERVER_FIELDS.iter().any(|k| body.contains_key(*k)) {
+        return None;
+    }
+    let messages = body.remove("messages")?;
+    let [message] = messages.as_array()?.as_slice() else { return None };
+    let said = message["content"].as_str()?;
+    if message["role"] != "user" || said.trim_start().starts_with('/') {
+        return None;
+    }
+    Some(serde_json::json!([turn.session_key, who, rest]).to_string())
+}
+
+/// The bodies of several held messages as the one of the first.
+fn merged(first: &HeldTurn, rest: &[HeldTurn]) -> Option<HeldTurn> {
+    let total = rest.len() + 1;
+    let said: Vec<String> = std::iter::once(first)
+        .chain(rest)
+        .enumerate()
+        .filter_map(|(i, turn)| {
+            let body: Value = serde_json::from_str(&turn.payload).ok()?;
+            Some(format!("[message {} of {total}]\n{}", i + 1, body["messages"][0]["content"].as_str()?))
+        })
+        .collect();
+    let mut body: Value = serde_json::from_str(&first.payload).ok()?;
+    body["messages"][0]["content"] = format!("{total} messages sent while this chat could not take them, oldest first.\n\n{}", said.join("\n\n")).into();
+    Some(HeldTurn { payload: body.to_string(), ..first.clone() })
+}
+
 /// The ceiling and the messages waiting at it. `ceiling` is `None` when it is
 /// off: messages parked before must still go.
 pub struct TurnDoor {
@@ -142,12 +187,36 @@ impl TurnDoor {
         let (place, door) = (ceiling.admit(&turn.session_key), self.clone());
         tokio::spawn(async move {
             place.await;
-            // Out before the send: a send the route parks again takes the entry back.
-            lock(&door.waiting).remove(&turn.id);
+            // Gone already: it left with another message of its sender.
+            if !lock(&door.waiting).contains(&turn.id) {
+                return;
+            }
             // The copy on disk is the newest: the same key may have been parked again with another body.
             let turn = door.held().into_iter().find(|t| t.id == turn.id).unwrap_or(turn);
+            let turn = door.take_the_rest(turn);
+            // Out before the send: a send the route parks again takes the entry back.
+            lock(&door.waiting).remove(&turn.id);
             door.deliver(turn, send).await;
         });
+    }
+
+    /// `turn`, carrying every other message of the same sender still in line for
+    /// the same chat. It is written before the others are taken off the disk: a
+    /// stop in between repeats a message, it loses none.
+    fn take_the_rest(&self, turn: HeldTurn) -> HeldTurn {
+        let Some(key) = merge_key(&turn) else { return turn };
+        let mut waiting = lock(&self.waiting);
+        let rest: Vec<HeldTurn> = self.held().into_iter().filter(|t| t.id != turn.id && waiting.contains(&t.id) && merge_key(t).as_ref() == Some(&key)).collect();
+        if rest.is_empty() {
+            return turn;
+        }
+        let Some(all) = merged(&turn, &rest) else { return turn };
+        self.file.change(&all.id, Some(&all));
+        for other in rest {
+            waiting.remove(&other.id);
+            self.file.change(&other.id, None);
+        }
+        all
     }
 
     async fn deliver(&self, turn: HeldTurn, send: SendHeld) {
@@ -258,6 +327,32 @@ mod tests {
         }
         assert_eq!(*sent.lock().unwrap(), [("topic:a".to_string(), "body".to_string(), from)]);
         assert!(after.held().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_messages_one_sender_left_in_line_leave_as_one() {
+        let dir = std::env::temp_dir().join(format!("turn-merge-{}", uuid::Uuid::new_v4()));
+        let host = Arc::new(Full(Mutex::new(vec!["busy".into()])));
+        let mut config = turn_ceiling_defaults(1, Some("1"));
+        config.poll_ms = 5;
+        let sent = Sent::default();
+        let door = Arc::new(TurnDoor::new(Some(Arc::new(TurnCeiling::new(host.clone(), config))), dir.join("held-turns.json")));
+        let body = |text: &str| serde_json::json!({ "messages": [{ "role": "user", "content": text }], "clientMessageId": text }).to_string();
+        let from = |key: &str, row: &str| Some(serde_json::json!({ "sessionKey": key, "sourceMessageId": row }));
+        for (key, text, who) in [("k1", "first", from("topic:x", "r1")), ("k2", "second", from("topic:x", "r2")), ("k3", "other", from("topic:y", "r3"))] {
+            assert!(door.hold("topic:a", key, body(text), who, sender(sent.clone())));
+        }
+        host.0.lock().unwrap().clear();
+        for _ in 0..400 {
+            if door.held().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let said: Vec<String> = sent.lock().unwrap().iter().map(|(_, payload, _)| payload.clone()).collect();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said.iter().any(|p| p.contains("first") && p.contains("second") && !p.contains("other")), "{said:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -14,7 +14,8 @@ use topics_server_core::{Db, DbError};
 use super::probe::{baseline_of, look, LocalKind, LocalProbes, LocalSubject};
 use crate::inbox::js::date_parse;
 use crate::ports::BoxFuture;
-use crate::post::waits::wake::{ChatWakeTarget, Wake, MAIL_WAKE_KEY_PREFIX};
+use crate::post::waits::batch::wake_stored;
+use crate::post::waits::wake::{ChatWakeTarget, Wake};
 
 const BEAT: Duration = Duration::from_secs(2);
 const MAX_WAIT_MS: f64 = 30.0 * 24.0 * 3_600_000.0;
@@ -135,11 +136,13 @@ pub fn wait_state(db: &Connection, table: &str, session_key: &str, now: i64) -> 
         return Ok("running");
     }
     // A wake whose message is already in the chat was delivered: only its mark is missing.
-    let owed = format!(
-        "SELECT 1 FROM {table} w WHERE w.session_key = ?1 AND w.wake_state = 'pending'
-           AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_key = ?1 AND m.client_message_id = ?2 || w.id)"
-    );
-    Ok(if db.query_row(&owed, [session_key, MAIL_WAKE_KEY_PREFIX], |_| Ok(())).optional()?.is_some() { "wake-queued" } else { "none" })
+    let mut owed = db.prepare(&format!("SELECT id FROM {table} WHERE session_key = ? AND wake_state = 'pending'"))?;
+    for id in owed.query_map([session_key], |r| r.get::<_, String>(0))? {
+        if !wake_stored(db, session_key, &id?)? {
+            return Ok("wake-queued");
+        }
+    }
+    Ok("none")
 }
 
 fn is_label(text: &str) -> bool {
@@ -280,8 +283,17 @@ impl LocalWaits {
         Ok(done)
     }
 
+    /// An open wait, or a fired one whose message is not in the chat yet: neither wakes anybody.
     pub async fn cancel(&self, id: &str) -> Result<bool, DbError> {
-        self.change(id, "UPDATE local_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'", vec![Some(id.into())]).await
+        if self.change(id, "UPDATE local_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'", vec![Some(id.into())]).await? {
+            return Ok(true);
+        }
+        let Some(fired) = self.get(id).await?.filter(|w| w.wake_state == "pending") else { return Ok(false) };
+        let (session, of) = (fired.session_key, id.to_string());
+        if self.db.read(move |db| wake_stored(db, &session, &of)).await? {
+            return Ok(false);
+        }
+        self.change(id, "UPDATE local_waits SET wake_state = 'dropped' WHERE id = ? AND wake_state = 'pending'", vec![Some(id.into())]).await
     }
 
     async fn close(&self, id: &str, state: &str, text: String) -> Result<bool, DbError> {
