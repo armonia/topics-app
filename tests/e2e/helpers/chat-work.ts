@@ -8,7 +8,10 @@ export const WORK_LINE = '[data-testid="chat-work-row"]:not([data-empty])';
 /** Opens the chat's work (the panel of a wide chat, the sheet of a narrow one) and gives it back. */
 export async function openChatWork(page: Page): Promise<Locator> {
   const surface = page.locator('[data-testid="chat-work-panel"], [data-testid="chat-work-sheet"]');
-  if (!(await surface.isVisible())) await page.getByTestId("chat-work-toggle").click();
+  const toggle = page.getByTestId("chat-work-toggle").filter({ visible: true }).first();
+  // Waited for first: a panel left open is drawn with the row, and a click on a toggle not yet there would shut it.
+  await expect(surface.or(toggle).first()).toBeVisible({ timeout: 20_000 });
+  if (!(await surface.isVisible())) await toggle.click();
   await expect(surface).toBeVisible();
   return surface;
 }

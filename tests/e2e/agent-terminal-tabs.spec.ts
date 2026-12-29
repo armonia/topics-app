@@ -28,8 +28,11 @@ import { createTopic, deleteAllTerminalSessions, deleteTopic, resetPaneStore } f
 import { E2E_BASE, daemonAuthHeaders } from "./helpers/test-server";
 import { closeTabViaCommand } from "./helpers/layout";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
+// Wide enough for the work of a chat to open as a panel beside it: the tabs stay reachable and it stays open across reloads.
+test.use({ viewport: { width: 1600, height: 900 } });
 
 // A real PTY, a real bridge, then xterm: the terminal family runs on 75 s.
 test.describe.configure({ timeout: 120_000 });
@@ -105,6 +108,7 @@ async function openSubAgentTab(page: Page): Promise<void> {
   await page.getByRole("treeitem", { name: new RegExp(TOPIC_NAME) }).first().click();
   const chat = page.locator(`[data-chat-topic-id="${topicId}"]`).first();
   await expect(chat).toBeVisible({ timeout: 20_000 });
+  await openChatWork(page);
   await chat.getByRole("button", { name: new RegExp(`^${AGENT_NAME}`) }).click();
   await expect(terminalTab(page)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-testid="single-terminal-pane"]:visible')).toBeVisible({ timeout: 20_000 });

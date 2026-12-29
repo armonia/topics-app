@@ -87,7 +87,9 @@ test.describe("Topics — the archive is off the boot path", () => {
     // key is written, and the live cache never holds the archived topic.
     expect(await archiveList, "the archive was fetched after the first frame").toBeTruthy();
     expect(await page.evaluate(() => window.localStorage.getItem("topics-archived-cache"))).toBeNull();
-    expect(await page.evaluate(() => window.localStorage.getItem("topics-cache") ?? "")).not.toContain(topic.id);
+    // The cache is written behind a two second window (`useTopics`): a copy left by the page before still
+    // holds the topic until the boot list has been written over it.
+    await expect.poll(() => page.evaluate(() => window.localStorage.getItem("topics-cache") ?? ""), { timeout: 8_000 }).not.toContain(topic.id);
 
     // «Mostra archiviati» (allow-italian: the UI label): the row is back. The
     // toggle sits in the menu under the user card, the one door of the chrome
