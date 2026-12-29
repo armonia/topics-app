@@ -255,6 +255,20 @@ describe('placePanel, a panel taller than the room on both sides', () => {
     expect(p).toEqual({ top: 8, left: 10, maxHeight: null });
   });
 
+  test('a list that gives up height hangs under its button, cut to the room there', () => {
+    const short = { viewportWidth: 1280, viewportHeight: 560 };
+    const button = { top: 260, bottom: 280, left: 100, right: 220 };
+    const branches = { width: 240, height: 320 };
+    expect(placePanel(button, branches, { ...short, cuts: true })).toEqual({ top: 284, left: 100, maxHeight: 268 });
+    // Without, it slides up over the button.
+    expect(placePanel(button, branches, short)).toEqual({ top: 232, left: 100, maxHeight: null });
+  });
+
+  test('with less than two rows on either side it keeps them, and slides by what is missing', () => {
+    const p = placePanel({ top: 60, bottom: 104, left: 10, right: 50 }, menu, { viewportWidth: 400, viewportHeight: 180, cuts: true });
+    expect(p).toEqual({ top: 76, left: 10, maxHeight: 96 });
+  });
+
   test('below, it slides up into the window and keeps its height', () => {
     const p = placePanel({ top: 300, bottom: 330, left: 10, right: 50 }, { width: 200, height: 500 }, vp);
     expect(p).toEqual({ top: 292, left: 10, maxHeight: null });
