@@ -230,7 +230,7 @@ describe('placePanel, a panel taller than the room on both sides', () => {
   // laid out again: the button at 261-305, the keyboard's edge at 312, a menu of seven rows (336 px).
   const plus = { top: 261, bottom: 305, left: 323, right: 367 };
   const menu = { width: 240, height: 336 };
-  const keyboardUp = { viewportWidth: 1180, viewportHeight: 312 };
+  const keyboardUp = { viewportWidth: 1180, viewportHeight: 312, cuts: true };
 
   test('above, it is cut to the room there and ends on its button, never under the keyboard', () => {
     const p = placePanel(plus, menu, keyboardUp);
@@ -248,6 +248,11 @@ describe('placePanel, a panel taller than the room on both sides', () => {
     const vpDown = { viewportWidth: 1180, viewportHeight: 734 };
     const at = { top: 365, bottom: 409, left: 323, right: 367 };
     expect(placePanel(at, menu, vpDown)).toEqual({ top: 25, left: 323, maxHeight: null });
+  });
+
+  test('with no keyboard it is never cut: it slides, and its own scroll and foot stay as it drew them', () => {
+    const p = placePanel({ top: 500, bottom: 530, left: 10, right: 50 }, { width: 200, height: 630 }, vp);
+    expect(p).toEqual({ top: 8, left: 10, maxHeight: null });
   });
 
   test('below, it slides up into the window and keeps its height', () => {

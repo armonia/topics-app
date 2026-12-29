@@ -114,19 +114,18 @@ export function computeMenuPosition(
 }
 
 /**
- * Place a panel that has to stay whole in what is visible: `computeMenuPosition`,
- * plus what to do when `menu` (its natural size) fits on neither side.
+ * Place a panel: `computeMenuPosition`, plus what to do when `menu` (its natural size) fits on neither side.
  *
- * Above, it is cut to the room there and scrolls. Uncut, it stopped at the top
- * margin and ran down over its own trigger, and on an iPad past the keyboard's
- * edge, with its last rows under the keys. Below, it slides up into the window,
- * and is cut only when the window itself is shorter than the panel.
- * `maxHeight` is null when the panel needs no cut.
+ * It keeps its height and slides into the window. Only with `cuts` it is cut to the room above and scrolls: over an
+ * on-screen keyboard, where uncut it ran down over its own trigger and under the keys, and above a control at the foot
+ * of its pane, which it cannot slide over. Nowhere else: two panels size their own body (the model selector, the
+ * changes of a card), and a second ceiling pushed their foot, or the file they had scrolled to, out of sight.
+ * `maxHeight` is null when the panel is not cut.
  */
 export function placePanel(
   anchor: AnchorRect,
   menu: MenuSize,
-  opts: ComputeMenuPositionOpts = {},
+  opts: ComputeMenuPositionOpts & { cuts?: boolean } = {},
 ): { top: number; left: number; maxHeight: number | null } {
   const margin = opts.margin ?? 8;
   const vh = opts.viewportHeight ?? visibleBottom();
@@ -139,7 +138,7 @@ export function placePanel(
   return {
     top: runsOffBottom ? Math.max(margin, vh - margin - menu.height) : next.top,
     left: next.left,
-    maxHeight: !beside && menu.height > ceiling ? ceiling : null,
+    maxHeight: opts.cuts && !beside && menu.height > ceiling ? ceiling : null,
   };
 }
 
