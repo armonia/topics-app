@@ -13,7 +13,7 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
-use crate::writer_watch::{held_here, inside_a_write, WriterHold};
+use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -194,10 +194,16 @@ impl Db {
         change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> impl Future<Output = Result<T, DbError>> + Send {
         let (db, at) = (self.clone(), Location::caller());
+        // Counted from here and not from the first poll: the shutdown waits for what was asked.
+        let asked = AskedWrite::note(at);
         async move {
             // Here too: the work runs on another thread, while this one waits inside its write.
             db.not_inside_its_own_write(at)?;
-            let work = move || off_the_loop_of(at, || db.write_here(at, change));
+            let work = move || {
+                // It goes with the work, which runs on even when nobody waits for its answer.
+                let _asked = asked;
+                off_the_loop_of(at, || db.write_here(at, change))
+            };
             tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()))?
         }
     }
@@ -206,6 +212,7 @@ impl Db {
     #[track_caller]
     pub fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let at = Location::caller();
+        let _asked = AskedWrite::note(at);
         off_the_loop_of(at, || self.write_here(at, change))
     }
 
