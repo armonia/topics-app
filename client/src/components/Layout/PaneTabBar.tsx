@@ -57,7 +57,7 @@ import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
-import { tabDensity, type TabDensityMode } from './tabDensity';
+import { tabDensity, type TabDensityMode, type TabDensityTab } from './tabDensity';
 import { useTabWants } from './tabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
@@ -91,8 +91,6 @@ const TAB_W_FILE = 200;
 const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
 const tabWidthOf = (type: string): number =>
   isBoardTab(type) ? TAB_W_BOARD : type === 'home-file' ? TAB_W_FILE : TAB_W;
-/** While a divider is dragged the strip is planned again once every so many pixels, not at each one. */
-const RESIZE_STEP = 96;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -176,6 +174,11 @@ function fromThisTab(e: React.SyntheticEvent): boolean {
 const ICONS: Record<string, React.FC<{ size: number; className?: string; style?: React.CSSProperties }>> = {
   MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText,
 };
+
+/** The strip's plan from what was measured; `atRest` leaves out what the long names ask for. */
+function planOf(m: { availablePx: number; gapPx: number; tabHeightPx: number; atRest: boolean }, tabs: readonly TabDensityTab[]) {
+  return tabDensity(m.availablePx, m.gapPx, m.tabHeightPx, m.atRest ? tabs.map((t) => ({ ...t, wantPx: undefined })) : tabs);
+}
 
 function px(value: string): number {
   const parsed = Number.parseFloat(value);
@@ -590,7 +593,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   })), [restTabs, wants, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
   useLayoutEffect(() => { naturalTabsRef.current = naturalTabs; }, [naturalTabs]);
-  const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
+  const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28, atRest: false });
   const [frozenDensity, setFrozenDensity] = useState<{
     mode: TabDensityMode;
     widthsByPaneId: Map<string, number>;
@@ -600,7 +603,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   } | null>(null);
   const pointerClosePaneRef = useRef<string | null>(null);
   const densityPlan = useMemo(
-    () => tabDensity(densityMeasure.availablePx, densityMeasure.gapPx, densityMeasure.tabHeightPx, naturalTabs),
+    () => planOf(densityMeasure, naturalTabs),
     [densityMeasure, naturalTabs],
   );
   // A title is one tab with the whole row: always full, never squeezed.
@@ -901,19 +904,20 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         availablePx: availableTabWidth(bar, strip),
         gapPx: px(style.columnGap) || px(style.gap),
         tabHeightPx: firstTab?.getBoundingClientRect().height || 28,
+        atRest: false,
       };
       // A new measure re-renders the bar only when it changes the PLAN: a
       // divider drag moves the width every frame, and a commit per pixel broke
       // the split budget (split-reorg-budget: 41 commits for 40 moves).
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
-        const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs);
+        const was = planOf(current, tabs);
         if (dragging) {
-          // Under a divider the tabs stay while they fit, then give way in steps: exact again when it is let go.
+          // Under a divider the tabs stay while they fit, then go to their width at rest, once: exact again when it is let go.
           if (was.widths.reduce((sum, w) => sum + w + next.gapPx, -next.gapPx) <= next.availablePx) return current;
-          next.availablePx = Math.floor(next.availablePx / RESIZE_STEP) * RESIZE_STEP;
+          next.atRest = true;
         }
-        const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs);
+        const now = planOf(next, tabs);
         return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
           ? current
           : next;
