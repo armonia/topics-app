@@ -502,22 +502,16 @@ mod tests {
         assert_eq!(posted[0]["messages"][0]["content"], "from another chat");
     }
 
-    /// An engine that is connecting again takes the message at its next try; one
-    /// that does not come back leaves it to the next boot.
+    /// An engine that is away takes the message when it is back, however late:
+    /// past the first tries it is only asked less often.
     ///
     /// @covers TURN-CEILING-01
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_message_waits_for_the_engine_and_then_for_the_next_boot() {
+    async fn a_held_message_reaches_an_engine_that_comes_back_late() {
         let rig = Rig::full("held-engine-back").await;
-        *rig.posted.down.lock().unwrap() = 3;
+        *rig.posted.down.lock().unwrap() = HELD_FAILURES as usize + 3;
         rig.park(message());
         assert_eq!(rig.free().await.len(), 1);
-
-        let gone = Rig::full("held-engine-gone").await;
-        *gone.posted.down.lock().unwrap() = usize::MAX;
-        let sent = send_held(gone.posted.clone(), Duration::from_millis(1), "s".into(), message(), None).await;
-        assert!(sent.is_err(), "nobody took it");
-        assert_eq!(*gone.posted.down.lock().unwrap(), usize::MAX - HELD_FAILURES as usize);
     }
 
     /// The route of the server, not a stand-in. A stop closes the engines before
@@ -529,6 +523,11 @@ mod tests {
     async fn a_message_in_line_while_the_server_closes_stays_on_disk() {
         let rig = Rig::full("held-closing").await;
         rig.app.services.put(Arc::new(Stopping(true.into())));
+        // The server of the test has no engine and would keep the copy anyway:
+        // the refusal has to be the closing one.
+        let body = serde_json::from_str(&message()).ok();
+        let answer = Again(rig.app.clone()).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
+        assert_eq!(answer.err().as_deref(), Some("the server is closing"));
         assert!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)));
         rig.busy.0.lock().unwrap().clear();
         tokio::time::sleep(Duration::from_millis(500)).await;

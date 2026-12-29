@@ -249,15 +249,16 @@ async fn a_returned_steer_is_sent_again_and_gives_up_after_five_refusals() {
 async fn a_held_turn_is_over_when_the_route_answers_not_while_the_chat_is_busy() {
     let route = FakeRoute::default();
     let cases = [
-        (Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))), Ok(false)),
-        (Ok(Answer::json(409, json!({ "code": "duplicate_message" }))), Ok(true)),
-        (Ok(Answer::json(202, json!({}))), Ok(true)),
-        (Ok(Answer::Sse { body: String::new() }), Ok(true)),
-        (Ok(Answer::json(403, json!({}))), Ok(true)),
-        (Ok(Answer::json(409, json!({ "code": "topics_routing_incompatible", "error": "no engine" }))), Err("HTTP 409 no engine".to_string())),
-        (Ok(Answer::json(503, json!({ "code": "provider_unavailable", "error": "no engine" }))), Err("HTTP 503 no engine".to_string())),
-        (Ok(Answer::Thrown("closing".into())), Err("closing".to_string())),
-        (Err("closing".into()), Err("closing".to_string())),
+        (Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))), HeldSend::Busy),
+        (Ok(Answer::json(409, json!({ "code": "duplicate_message" }))), HeldSend::Done),
+        (Ok(Answer::json(202, json!({}))), HeldSend::Done),
+        (Ok(Answer::json(202, json!({ "code": "project_paused" }))), HeldSend::Paused),
+        (Ok(Answer::Sse { body: String::new() }), HeldSend::Done),
+        (Ok(Answer::json(403, json!({}))), HeldSend::Done),
+        (Ok(Answer::json(409, json!({ "code": "topics_routing_incompatible", "error": "no engine" }))), HeldSend::Failed("HTTP 409 no engine".into())),
+        (Ok(Answer::json(503, json!({ "code": "provider_unavailable", "error": "no engine" }))), HeldSend::Failed("HTTP 503 no engine".into())),
+        (Ok(Answer::Thrown("closing".into())), HeldSend::Failed("closing".into())),
+        (Err("closing".into()), HeldSend::Failed("closing".into())),
     ];
     for (answer, over) in cases {
         if let Ok(mut answers) = route.answers.lock() {
