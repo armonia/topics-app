@@ -16,8 +16,8 @@
  *  - The GEOMETRY is what actually makes the exception true, and it is the only
  *    one that does not depend on what the pane happens to be showing. Every cell
  *    carries the full inset (`paneCellTopInset`, `var(--chrome-bar-h)`), and
- *    only the chat transcript takes it back with a negative margin
- *    (`.chat-under-chrome:first-child`). So for an excluded surface the check is
+ *    only the transcript and the app's own pages take it back with a negative
+ *    margin (`.chat-under-chrome`, `.under-chrome`). So for an excluded surface the check is
  *    that the inset is really there and that nothing inside the pane paints
  *    above the bottom edge of the bar. A pane with little content satisfies the
  *    second half cheaply, which is why the first half is asserted separately:
@@ -42,7 +42,8 @@
  */
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
-import { createTerminalSession, deleteTerminalSession, resetPaneStore } from "./helpers/api-fixtures";
+import { createTerminalSession, deleteTerminalSession, resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
+import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { AA_TESTO } from "./helpers/contrast";
 import {
@@ -239,11 +240,24 @@ test.afterEach(async ({ request }) => {
  * seven attempts at the race instead of two, which is the difference between a
  * retry loop and a decorative one.
  */
+/**
+ * A browser probe is a PAGE: with no address the pane is a new tab, which is one
+ * of the app's own pages and passes under the bar like them (CHROME-UNDER-01).
+ */
+async function seedProbe(request: APIRequestContext, probe: string): Promise<void> {
+  if (!probe.startsWith("browser:")) return resetPaneStore(request, [probe]);
+  await seedPaneStore(request, () => ({
+    panes: { [probe]: { id: probe, type: "browser", title: "Inventory", titleSource: "user", url: `${E2E_BASE}/favicon.ico`, openedAt: Date.now() } },
+    groups: { "group:default": { id: "group:default", paneIds: [probe], splitRatio: 1, splitAxis: "horizontal" } },
+    projects: {}, groupOrder: ["group:default"], closedStack: [],
+  }));
+}
+
 async function openProbePane(page: Page, request: APIRequestContext, probe: string): Promise<void> {
   // The probe's OWN shell, visible. Any visible shell would be satisfied by
   // the wrong pane, and then the measurement would be about that one.
   const shell = page.locator(`[data-pane-shell="${probe}"][data-pane-visible="1"]`);
-  await resetPaneStore(request, [probe]);
+  await seedProbe(request, probe);
   await goToApp(page);
   await expect
     .poll(
@@ -259,7 +273,7 @@ async function openProbePane(page: Page, request: APIRequestContext, probe: stri
         // whatever it flushes on the way out lands before the seed and not on
         // top of it.
         await page.goto("about:blank");
-        await resetPaneStore(request, [probe]);
+        await seedProbe(request, probe);
         await goToApp(page);
         return NO_SHELL;
       },
@@ -312,6 +326,10 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
         // trade a slow case for a flaky one.
         test.setTimeout(60_000);
 
+        // A page of the app starts at its top: something has to be left to
+        // scroll, and the sweep goes DOWN it.
+        if (surface.scrollsUnderChrome) await page.setViewportSize({ width: 1280, height: 420 });
+
         const probe = await liveProbeId(request, surface.probe!);
         await openProbePane(page, request, probe);
         await expect(bar(page)).toBeVisible({ timeout: 15_000 });
@@ -350,7 +368,7 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
           `la cella della superficie «${surface.id}» ha perso il rientro di \`--chrome-bar-h\`: senza quello il contenuto nasce dietro il vetro`,
         ).toBeGreaterThanOrEqual(barBox.height - 1);
 
-        if (Number.isFinite(geometry.highest)) {
+        if (Number.isFinite(geometry.highest) && !surface.scrollsUnderChrome) {
           expect(
             geometry.highest,
             `qualcosa dentro la pane «${surface.id}» (${geometry.culprit}) dipinge sopra il fondo della barra: la riga la dichiara eccezione, il DOM dice il contrario`,
@@ -361,12 +379,13 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
           bar: bar(page),
           body: cell(page),
           dark: theme === "dark",
+          ...(surface.scrollsUnderChrome ? { wheelStep: -40 } : {}),
         });
 
         // Printed whatever the verdict: the table records these numbers, and
         // whoever updates it should not have to re-run the suite to read them.
         console.log(
-          `\n[MISURA ${surface.id} ${theme}] ${sweep.samples.length} letture, fondale L=${sweep.worst.backdrop.toFixed(4)}, spread ${sweep.spread.toFixed(4)}, peggiori: ${sweep.card}\n`,
+          `\n[MISURA ${surface.id} ${theme}] ${sweep.samples.length} letture, fondale L=${sweep.worst.backdrop.toFixed(4)}, spread ${sweep.spread.toFixed(4)}, barra ${sweep.spreadBarra.toFixed(4)}, peggiori: ${sweep.card}\n`,
         );
         test.info().annotations.push({
           type: "misura",
@@ -374,8 +393,10 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
         });
 
         if (surface.scrollsUnderChrome) {
+          // Under a card or beside it: a pale page behind a nearly full card
+          // moves the label's ground by less than a level.
           expect(
-            sweep.spread,
+            Math.max(sweep.spread, sweep.spreadBarra),
             `la riga «${surface.id}» dice che il contenuto passa sotto il vetro, ma il fondale non cambia mai durante la passata`,
           ).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
         } else {

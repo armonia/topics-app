@@ -33,6 +33,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           confirmLabel={pending.opts.confirmLabel}
           cancelLabel={pending.opts.cancelLabel}
           tone={pending.opts.tone}
+          irreversible={pending.opts.irreversible}
           insidePopover={pending.opts.insidePopover}
           onConfirm={() => settle(true)}
           onCancel={() => settle(false)}

@@ -145,6 +145,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       title: tr('git.branch.deleteTitle'),
       confirmLabel: tr('git.branch.delete'),
       body: tr('git.branch.deleteBody', { name }),
+      irreversible: true,
     });
     if (!ok) return;
     let nonUnito = false;
@@ -168,6 +169,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       title: tr('git.branch.forceTitle'),
       confirmLabel: tr('git.branch.force'),
       body: tr('git.branch.forceBody', { name }),
+      irreversible: true,
     });
     if (!forza) return;
     try {

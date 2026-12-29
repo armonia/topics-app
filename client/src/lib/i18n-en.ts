@@ -2824,6 +2824,7 @@ const EN = {
   'palette.historyKind.all': 'All',
   'palette.historyKind.tab': 'Closed tabs',
   'palette.historyKind.page': 'Pages',
+  'palette.historyAgents': "Agents' pages",
   'palette.historyRangeGroup': 'Day',
   'palette.historyRange.all': 'Any time',
   'palette.historyRange.today': 'Today',

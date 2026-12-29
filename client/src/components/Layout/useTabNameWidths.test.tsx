@@ -16,6 +16,8 @@ const TIGHT = 700;
 /** Pane id to the width and the text of its label. */
 let tabs: Map<string, { px: number; text: string }>;
 let held: boolean;
+/** The tab with an address beside its name: the label is only as wide as its words. */
+let addressed: string | null = null;
 let harness: Harness | null = null;
 /** What the last render of the hook gave back. */
 const bar = () => harness!.last().hosts[0]!.props.value as ReturnType<typeof useTabNameWidths>;
@@ -24,7 +26,8 @@ const realDocument = globalThis.document;
 
 const strip = {
   querySelectorAll: () => [...tabs].map(([paneId, { px, text }]) => {
-    const label = { clientWidth: 100, px, textContent: text };
+    const beside = paneId === addressed;
+    const label = { clientWidth: beside ? 30 : 100, px, textContent: text, closest: () => (beside ? { clientWidth: 100 } : null) };
     return {
       dataset: { paneId, tabDensity: 'full' },
       offsetWidth: 100 + CHROME,
@@ -49,6 +52,7 @@ const changeTitle = (id: string, px: number, text = `${id} ${px}`) => {
 
 beforeEach(() => {
   held = true;
+  addressed = null;
   tabs = new Map([['a', 130], ['b', 260], ['c', 250], ['d', 100]].map(([id, px]) => [id as string, { px: px as number, text: id as string }]));
   (globalThis as { document: unknown }).document = {
     createRange: () => {
@@ -80,6 +84,14 @@ for (const [name, px] of [['wide', WIDE], ['squeezed', TIGHT]] as const) {
     expect(widths(px)).not.toEqual(before.slice(0, 3));
   });
 }
+
+test('an address beside the name asks for no room, so a change of tab moves nothing', () => {
+  harness = mount(<Bar />);
+  const before = widths(WIDE);
+  addressed = 'a';
+  harness.rerender();
+  expect(widths(WIDE)).toEqual(before);
+});
 
 test('a new order and a new width of the strip read the titles again', () => {
   harness = mount(<Bar />);

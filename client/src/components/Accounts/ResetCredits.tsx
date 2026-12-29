@@ -47,7 +47,7 @@ export function ResetCredits({ entry, name, reread }: { entry: AccountResets; na
   const held = last !== null && last.at === available && (last.outcome.ok || code === 'unknown');
 
   const askAndUse = async () => {
-    const yes = await confirm({ title: tr('accounts.resets.ask.title', { name }), body: tr('accounts.resets.ask.body', { n: available }), confirmLabel: tr('accounts.resets.use') });
+    const yes = await confirm({ title: tr('accounts.resets.ask.title', { name }), body: tr('accounts.resets.ask.body', { n: available }), confirmLabel: tr('accounts.resets.use'), irreversible: true });
     if (!yes) return;
     setBusy(true);
     setLast(null);

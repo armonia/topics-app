@@ -34,6 +34,7 @@ export function useAskBeforeArchiveProject(
         ),
         confirmLabel: tr('sidebar.archiveProject'),
         tone: 'default',
+        irreversible: false,
       });
       if (!agreed) return false;
     }

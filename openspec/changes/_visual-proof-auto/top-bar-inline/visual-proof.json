@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Browser/BrowserIsland.tsx",
+    "widths": {
+      "375": "island-newtab-375.jpg",
+      "768": "island-newtab-768.jpg",
+      "1440": "island-newtab-1440.jpg",
+      "3440": "island-newtab-3440.jpg"
+    },
+    "reference": "island-newtab-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneSkeletons.tsx",
+    "widths": {
+      "375": "skeleton-375.jpg",
+      "768": "skeleton-768.jpg",
+      "1440": "skeleton-1440.jpg",
+      "3440": "skeleton-3440.jpg"
+    },
+    "reference": "skeleton-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/TitleCommands.tsx",
+    "widths": {
+      "375": "commands-375.jpg",
+      "768": "commands-768.jpg",
+      "1440": "commands-1440.jpg",
+      "3440": "commands-3440.jpg"
+    },
+    "reference": "commands-before-1440.jpg"
+  }
+]
