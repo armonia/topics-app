@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const SRC = join(import.meta.dir, '..', '..', 'desktop-tauri', 'src-tauri', 'src');
 const code = (file: string) => readFileSync(join(SRC, file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-const panes = code('browser_panes.rs');
+const panes = ['browser_panes.rs', 'browser_panes/popups.rs'].map(code).join('\n');
 const body = (name: string) => {
   const from = panes.indexOf(`fn ${name}(`);
   expect(from, `${name} is gone`).toBeGreaterThan(-1);
