@@ -1,0 +1,13 @@
+[
+  [{}, "unmeasured"],
+  [{ "note": "all good" }, "unmeasured"],
+  [{ "note": "minore: a comment" }, "unmeasured"],
+  [{ "note": "fatta: the button (prova: a.ts)" }, "ok"],
+  [{ "note": "- scartata: the banner\nminore: a comment" }, "ok"],
+  [{ "note": "non visto qui: the export" }, "ok"],
+  [{ "requests": ["the button: done (a.ts)", "the export: covered by c2"] }, "ok"],
+  [{ "note": "fatta: the button\nnon fatta: the export" }, "unmeasured"],
+  [{ "note": "the button: done", "requests": ["the export: missing."] }, "unmeasured"],
+  [{ "note": "fatta: the warning on a file that is non fatta or missing (prova: a.ts)" }, "ok"],
+  [{ "requests": ["#2 the export: non fatta (no file)"] }, "unmeasured"]
+]

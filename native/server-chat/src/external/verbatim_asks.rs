@@ -4,7 +4,7 @@
 
 use topics_server_core::js::iso_time;
 use topics_server_core::rusqlite::{self, params, Connection};
-use topics_server_shared::shared::request_audit::origin_words;
+use topics_server_shared::shared::request_audit::{origin_words, person_text};
 
 use super::request_audit::card_origin_words;
 use super::util::js_trim;
@@ -16,50 +16,8 @@ const MAX_MESSAGES: usize = 8;
 const MAX_EACH: usize = 2000;
 const MAX_TOTAL: usize = 6000;
 
-const CHANNEL_KEY: &str = "channels-turn-";
-const CHANNEL_OPEN: &str = "<messaggio da=\""; // allow-italian: the tag the channels write
-const CHANNEL_CLOSE: &str = "</messaggio>"; // allow-italian: the tag the channels write
-
 const HEADING: &str = "## The person's own words in this chat (verbatim, oldest first)";
 const RULE: &str = "The mandate above is a paraphrase: where it differs from these words, these win. Do not widen your task, but end your answer by naming every request below that touches it and is left undone.";
-
-/// The keys a person's send carries: a UUID from the app (`steer-` mid-turn).
-/// Mandates, wakes and mail waits are machine text, stored with role `user` too.
-fn is_person_key(key: &str) -> bool {
-    let id = key.strip_prefix("steer-").unwrap_or(key);
-    id.len() == 36
-        && id.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
-        })
-}
-
-/// The messages people sent inside a channel turn; `da="-"` is a scheduled job.
-fn channel_messages(content: &str) -> String {
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = content[from..].find(CHANNEL_OPEN).map(|i| from + i) {
-        let body = at + CHANNEL_OPEN.len();
-        if content[body..].starts_with("-\"") {
-            from = body;
-            continue;
-        }
-        let Some(end) = content[body..].find(CHANNEL_CLOSE).map(|i| body + i + CHANNEL_CLOSE.len()) else { break };
-        found.push(&content[at..end]);
-        from = end;
-    }
-    found.join("\n")
-}
-
-fn person_text(content: &str, key: &str) -> String {
-    if is_person_key(key) {
-        js_trim(content).to_string()
-    } else if key.starts_with(CHANNEL_KEY) {
-        channel_messages(content)
-    } else {
-        String::new()
-    }
-}
 
 /// The mandate with the person's recent messages under it, verbatim and oldest
 /// first. In a card's chat (`task_id`) the message the card was born from leads.
@@ -84,7 +42,7 @@ pub fn with_person_asks(db: &Connection, parent_key: &str, prompt: &str, now: i6
         if !is_person_row(&content, marks.as_deref()) {
             continue;
         }
-        let text = person_text(&content, &row.get::<_, String>(2)?);
+        let text = person_text(js_trim(&content), &row.get::<_, String>(2)?);
         if text.is_empty() || origin.contains(&text) {
             continue;
         }

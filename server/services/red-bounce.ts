@@ -35,6 +35,8 @@ export const DELIVERY_REFUSED_NOTE = "Consegna rifiutata in background"; // allo
 export const NODE_PRE_REVIEW_RED_NOTE = "Consegna dal nodo non entrata in review: i check sono rossi"; // allow-italian: the agent-facing wording is the data
 /** The scheduled review's own note: its send-backs are not about a red bar, but they count in the same rounds. */
 export const SCHEDULED_BOUNCE_NOTE = "Rimandata dal ripasso a orario";
+/** The line of a card the scheduled review leaves to a person with no send-back left. It counts as no round. */
+export const REVIEW_CAPPED_NOTE = "Ripasso a orario fermo sul commit"; // allow-italian: note on the card
 /** First words of the reply the scheduled review gives to an agent's own question (sent as is, no round used). */
 export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; // allow-italian: the agent-facing wording is the data
 

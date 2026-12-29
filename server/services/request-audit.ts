@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 import { openerOf } from "../close-state/reader";
+import { personText } from "../lib/person-text";
 import type { SenseVerdict } from "./scheduled-review";
 
 export interface RequestSources {
@@ -24,6 +25,8 @@ export interface RequestSources {
   otherCards: string;
   /** What the person wrote afterwards: a newer decision replaces an older request. */
   later: string;
+  /** What the chat answered and ran from the person's message on: what needs no card. */
+  delivered?: string;
 }
 
 const MAX_REQUEST_CHARS = 16_000;
@@ -91,6 +94,12 @@ export const REQUEST_RULES: readonly string[] = [
   "For each missing request quote the person's own words, so that a card for it is already written. Never create the card.",
 ];
 
+/** How the card reviewer reads the chat its message was written in. */
+export const CARD_DELIVERED_RULE = `DELIVERED is what the chat of MESSAGE answered and ran from that message on. A request answered or done there is "done": it is not this card's work, and its absence from the diff is never a reason to reject. A line starting with ">" is a tool call that chat really ran ("[failed]" if it ended in error). An agent only saying it will do something proves nothing.`;
+
+/** What a send-back says of a request the card was never about. */
+export const OUTSIDE_CARD_NOTE = "Una richiesta del messaggio che non è di questa card si chiude nominando la card che la porta (l'id), o aprendone una, nella consegna o nel thread."; // allow-italian: the agent-facing wording is the data
+
 /** How the two blocks of a chat read: only the archive check gets them numbered. */
 const CHAT_RULE = `MESSAGE and DELIVERED are numbered by exchange: a request can be answered under its number or a later one. In DELIVERED a line starting with ">" is a tool call the agent really ran ("[failed]" if it ended in error), with what it wrote after "|": it is proof of what was done. "[...cut]" marks text left out to fit: a request is not missing only because its proof may be in a cut.`;
 
@@ -100,14 +109,25 @@ export function sourceBlocks(sources: RequestSources, nonce: string): string[] {
     fence("MESSAGE", nonce, squeeze(sources.requests, MAX_MESSAGE_CHARS)),
     sources.otherCards ? fence("OTHER-CARDS", nonce, sources.otherCards) : "",
     sources.later ? fence("LATER", nonce, tail(sources.later, MAX_LATER_CHARS)) : "",
+    sources.delivered ? fence("DELIVERED", nonce, sources.delivered) : "",
   ].filter(Boolean);
 }
 
-interface Row { role: string; content: unknown; marks: string | null; at: string | null }
+interface Row { role: string; content: unknown; marks: string | null; key: string | null; at: string | null }
+
+/**
+ * The words of a `user` row a person wrote, "" when it is nobody's. A row with no
+ * key of send (imported, older) says nothing about its author and stays theirs.
+ */
+function wordsOfRow(r: Row): string {
+  const text = decodeCol(r.content)?.trim() ?? "";
+  if (r.role !== "user" || !text || openerOf(text, r.marks) !== "person") return "";
+  return r.key === null ? text : personText(text, r.key);
+}
 
 const personWords = (rows: readonly Row[]): string[] => rows.flatMap((r) => {
-  const text = decodeCol(r.content)?.trim() ?? "";
-  return r.role === "user" && text && openerOf(text, r.marks) === "person" ? [`${dated(r.at)}${text}`] : [];
+  const text = wordsOfRow(r);
+  return text ? [`${dated(r.at)}${text}`] : [];
 });
 
 /** When the person wrote it, to the minute: a span like "the last 29 days" is counted from there. */
@@ -121,8 +141,10 @@ const MARKS = "CASE WHEN typeof(blocks) = 'text' THEN blocks END AS marks";
 /**
  * The cards that may cover a request of this chat: born from one of its messages,
  * born from the chat itself (`session:<key>`), or commented by its agent, whose
- * last comment says why. A done card also shows its outcome: the last comment of
- * its own agent, else of any agent.
+ * last comment says why; for a card, also those born from its own chat or named
+ * by id in its thread. A done card also shows its outcome: the last comment of
+ * its own agent, else of any agent. Those born from here come first; an archived
+ * card covers only what it delivered.
  */
 function cardsOf(db: Database, sessionKey: string, messageIds: readonly string[], exceptId: string): string {
   const born = [`session:${sessionKey}`, ...messageIds.map((id) => `message:${id}`)];
@@ -134,8 +156,11 @@ function cardsOf(db: Database, sessionKey: string, messageIds: readonly string[]
                WHERE o.task_id = k.id AND o.kind = 'comment' AND o.author LIKE 'agent:%'
                ORDER BY o.author IS 'agent:' || k.assigned_topic_id DESC, o.rowid DESC LIMIT 1) END AS outcome
        FROM tasks k LEFT JOIN said ON said.task_id = k.id
-      WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL) AND k.id <> ?3 AND k.archived = 0
-      ORDER BY k.rowid DESC LIMIT ${MAX_CARDS}`,
+      WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL
+             OR k.created_source IN (SELECT 'session:' || t.session_key FROM tasks own JOIN topics t ON t.id = own.assigned_topic_id WHERE own.id = ?3)
+             OR (length(k.id) >= 8 AND EXISTS (SELECT 1 FROM task_comments m WHERE m.task_id = ?3 AND instr(m.content, substr(k.id, 1, 8)) > 0)))
+        AND k.id <> ?3 AND (k.archived = 0 OR k.status = 'done')
+      ORDER BY k.created_source IN (SELECT value FROM json_each(?2)) DESC, k.rowid DESC LIMIT ${MAX_CARDS}`,
   ).all(sessionKey, JSON.stringify(born), exceptId) as Array<{ id: string; text: string; status: string; comment: string | null; outcome: string | null }>;
   const note = (label: string, text: string | null, max: number) => {
     const line = text?.replace(/\s+/g, " ").trim();
@@ -156,13 +181,24 @@ function cardOrigin(db: Database, taskId: string): { id: string; sessionKey: str
   return { id, sessionKey: origin.sessionKey, position: origin.position, requests: `${dated(origin.at)}${requests}` };
 }
 
+/** Does the card name a message that is not there any more? Its requests are then checked on the card alone. */
+export function cardOriginLost(db: Database, taskId: string): boolean {
+  const card = db.query("SELECT created_source AS source FROM tasks WHERE id = ?").get(taskId) as { source: string | null } | null;
+  return !!card?.source?.startsWith("message:") && card.source.slice("message:".length).trim() !== "" && !cardOrigin(db, taskId);
+}
+
 /** The sources of a card born from a message, or null when `cardOrigin` finds none. */
 export function cardRequestSources(db: Database, taskId: string): RequestSources | null {
   const origin = cardOrigin(db, taskId);
   if (!origin) return null;
-  const later = db.query(`SELECT role, content, timestamp AS at, ${MARKS} FROM messages WHERE session_key = ? AND role = 'user' AND sort_order > ? ORDER BY sort_order`)
-    .all(origin.sessionKey, origin.position) as Row[];
-  return { requests: origin.requests, otherCards: cardsOf(db, origin.sessionKey, [origin.id], taskId), later: personWords(later).join("\n\n") };
+  const after = rowsOf(db, origin.sessionKey, origin.position);
+  const delivered = deliveredFrom(exchangesOf(after, { asked: [origin.requests], ran: new Set(), said: [] }), 0);
+  return {
+    requests: origin.requests,
+    otherCards: cardsOf(db, origin.sessionKey, [origin.id], taskId),
+    later: personWords(after).join("\n\n"),
+    ...(delivered ? { delivered } : {}),
+  };
 }
 
 /** The message a card was born from, as a sub-agent's mandate quotes it (SUBAGENT-43). */
@@ -265,14 +301,20 @@ function stretchesOf(exchanges: readonly Exchange[]): Stretch[] {
 
 type ChatReading = RequestSources & { delivered: string; asks: number[] };
 
-/** A whole chat: every message of the person, what was run and answered, and the cards that may cover it. Empty = nobody asked anything. */
-function chatRequestSources(db: Database, sessionKey: string): ChatReading[] {
-  const rows = db.query(
-    `SELECT id, role, content, timestamp AS at, ${MARKS}, tool_calls AS toolCalls, CASE WHEN role = 'assistant' THEN blocks END AS blocks
-       FROM messages WHERE session_key = ? ORDER BY sort_order, rowid`,
-  ).all(sessionKey) as Array<Row & { id: string; toolCalls: unknown; blocks: unknown }>;
-  const exchanges: Exchange[] = [];
-  let answered = true;
+type ChatRow = Row & { id: string; toolCalls: unknown; blocks: unknown };
+
+/** The rows of a chat after `after`, in order. */
+function rowsOf(db: Database, sessionKey: string, after: number | null = null): ChatRow[] {
+  return db.query(
+    `SELECT id, role, content, timestamp AS at, ${MARKS}, client_message_id AS key, tool_calls AS toolCalls, CASE WHEN role = 'assistant' THEN blocks END AS blocks
+       FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2) ORDER BY sort_order, rowid`,
+  ).all(sessionKey, after) as ChatRow[];
+}
+
+/** The rows cut into exchanges; `first` is one already open, for a reading that starts at its message. */
+function exchangesOf(rows: readonly ChatRow[], first?: Exchange): Exchange[] {
+  const exchanges: Exchange[] = first ? [first] : [];
+  let answered = false;
   for (const row of rows) {
     const [words] = personWords([row]);
     const open = exchanges.at(-1);
@@ -289,6 +331,13 @@ function chatRequestSources(db: Database, sessionKey: string): ChatReading[] {
       if (text || commands.length > 0) answered = true;
     }
   }
+  return exchanges;
+}
+
+/** A whole chat: every message of the person, what was run and answered, and the cards that may cover it. Empty = nobody asked anything. */
+function chatRequestSources(db: Database, sessionKey: string): ChatReading[] {
+  const rows = rowsOf(db, sessionKey);
+  const exchanges = exchangesOf(rows);
   if (exchanges.length === 0) return [];
   const otherCards = cardsOf(db, sessionKey, rows.filter((r) => r.role === "user").map((r) => r.id), "");
   return stretchesOf(exchanges).map((s) => ({ ...s, otherCards }));
@@ -305,8 +354,12 @@ function buildChatAudit(sources: ChatReading, nonce: string): string {
     `Outcomes, with the keys in this order, so that the list is written before the verdict. Every line starts with the #N of its message and every #N of MESSAGE has at least one line ("#N: no request" when it asks for nothing): an answer that skips a number is discarded, "ok" or "reject". {"nonce":"...","requests":["#N <request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","missing":["..."],"why":"..."} when at least one does. Never "reject" with no missing line. "missing" holds one entry per missing request: the words of that request alone, copied exactly from MESSAGE. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them.`,
     "",
     ...sourceBlocks(sources, nonce),
-    fence("DELIVERED", nonce, sources.delivered),
   ].join("\n");
+}
+
+/** The newest row of a chat: it changes when anybody writes there. */
+function lastRow(db: Database, sessionKey: string): number {
+  return (db.query("SELECT coalesce(max(rowid), 0) AS n FROM messages WHERE session_key = ?").get(sessionKey) as { n: number }).n;
 }
 
 interface ChatAuditDeps {
@@ -405,14 +458,18 @@ export function createChatRequestAudit(deps: ChatAuditDeps) {
     running = true;
     const out = new Set<string>();
     try {
+      const read = new Map(sessionKeys.map((k) => [k, lastRow(deps.db, k)]));
+      // Judging takes time: a chat somebody wrote in since then is neither told nor archived in this pass.
+      const moved = (k: string) => lastRow(deps.db, k) !== read.get(k);
       for (const sessionKey of sessionKeys) {
         const lines: string[] = [];
         let failed: string | undefined;
         for (const sources of chatRequestSources(deps.db, sessionKey)) {
-          const read = await readStretch(sources);
-          if (read.line !== null) lines.push(read.line);
-          failed ??= read.unread;
+          const got = await readStretch(sources);
+          if (got.line !== null) lines.push(got.line);
+          failed ??= got.unread;
         }
+        if (moved(sessionKey)) continue;
         if (lines.length > 0) {
           unread.delete(sessionKey);
           out.add(sessionKey);
@@ -426,6 +483,8 @@ export function createChatRequestAudit(deps: ChatAuditDeps) {
           deps.log?.(`[request-audit] ${sessionKey}: no verdict (${tries}/${MAX_UNREAD}): ${failed}`);
         }
       }
+      // The chats judged first may have been written in while the last ones were.
+      for (const sessionKey of sessionKeys) if (moved(sessionKey)) out.add(sessionKey);
     } finally { running = false; }
     return out;
   };

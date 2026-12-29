@@ -447,6 +447,16 @@ pub trait ScheduledDoors {
     fn decided_since(&self) -> bool;
     fn bounce(&self, why: &str) -> bool;
     fn answer(&self, text: &str) -> bool;
+    /// Has the card used all its automatic send-backs?
+    fn rounds_spent(&self) -> bool {
+        false
+    }
+    /// Left to a person on this very commit with no send-back left, and nobody spoke since.
+    fn left_at_cap(&self) -> bool {
+        false
+    }
+    /// The line of a card that now waits for a person, once per commit.
+    fn say_capped(&self, _why: &str) {}
     fn close(&self, proof: &str) -> bool;
     fn close_with_proof(&self, proof: &str) -> bool;
     fn clear(&self, note: &str);

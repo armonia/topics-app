@@ -112,3 +112,29 @@ fn a_reviewer_is_not_started_on_a_red_or_running_pull_request() {
     let (outcome, trace) = pass(card(json!({})), script(json!({ "prCi": { "held": "running" } })));
     assert_eq!((outcome.as_str(), said(&trace, "inspect"), said(&trace, "sense")), ("held", 0, 0));
 }
+
+/// @covers KANBAN-REVIEW-REQUESTS-02
+/// The table Bun's `request-audit.test.ts` reads: the two servers take the same "ok".
+#[test]
+fn an_ok_answers_each_request_or_is_no_verdict() {
+    let cases: Vec<(Value, String)> = serde_json::from_str(include_str!("card-ok-cases.json")).expect("cases");
+    for (answer, kind) in cases {
+        let mut verdict = json!({ "kind": "ok", "note": "il diff fa ciò che chiede la card" }); // allow-italian: the default note
+        for (key, value) in answer.as_object().expect("an answer") {
+            verdict[key] = value.clone();
+        }
+        let read = call("review.cardVerdict", &json!({ "verdict": verdict })).expect("a review operation");
+        assert_eq!(read["kind"], kind.as_str(), "{answer}");
+    }
+}
+
+/// @covers KANBAN-REVIEW-REQUESTS-01
+#[test]
+fn a_send_back_refused_at_the_cap_is_a_persons_and_asks_nothing_more() {
+    let reject = json!({ "sense": [{ "ok": { "kind": "reject", "why": "the export is missing" } }], "bounce": false, "roundsSpent": true });
+    let (outcome, trace) = pass(card(json!({})), script(reject));
+    assert_eq!(outcome, "person");
+    assert!(trace.iter().any(|e| e[0] == "sayCapped" && e[1] == "the export is missing"));
+    let (outcome, trace) = pass(card(json!({})), script(json!({ "leftAtCap": true })));
+    assert_eq!((outcome.as_str(), said(&trace, "sense"), said(&trace, "record")), ("skipped", 0, 0));
+}
