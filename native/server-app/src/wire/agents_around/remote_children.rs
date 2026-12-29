@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
-use topics_server_agents_around::agents::subagent_bundle::{adopt_carried_branch, snapshot_parent_as_bundle};
+use topics_server_agents_around::agents::subagent_bundle::snapshot_parent_as_bundle;
 use topics_server_agents_around::ports::{BundleGit, GitOutput};
 use topics_server_claude_code::provider::models::{long_variant_of, newest_of_family};
 use topics_server_core::{dirs, js};
@@ -25,7 +25,7 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_shared::server::subagent_store as rows;
 use topics_server_shared::server::turn_ceiling::TurnCeiling;
 use topics_server_subagents::discovery::normalize_prompt_snippet;
-use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_log_offset, random_log_epoch, RemoteChildLog};
+use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_log_offset, is_child_voice, random_log_epoch, RemoteChildLog};
 pub use topics_server_subagents::UNREACHABLE_GIVE_UP_MS;
 use topics_server_subagents::{native_row, waiting_for_node, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
 use topics_server_core::playwright::PLAYWRIGHT_BROWSERS_TOOL;
@@ -62,6 +62,8 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())
 }
 
+mod branch;
+use branch::{fetch_branch, plant_branch, still_running};
 mod follow_up;
 use follow_up::remember;
 #[cfg(test)]
@@ -80,6 +82,8 @@ struct State {
     misses: Mutex<HashMap<String, u32>>,
     /// One follow-up at a time per child: two would start two runs for one row.
     following_up: Mutex<HashSet<String>>,
+    /// Held while a child's branch is planted and adopted: a follow-up reads the tip once it is done.
+    landing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     logs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<RemoteChildLog>>>>,
     epoch: i64,
     /// Held while queued children are being moved: one round at a time.
@@ -456,6 +460,10 @@ impl State {
 
     // ── The end ─────────────────────────────────────────────────────────────
 
+    fn landing_of(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        lock(&self.landing).entry(id.to_string()).or_default().clone()
+    }
+
     /// One more failed settle; true once it failed `SETTLE_TRIES` times in a row.
     fn missed(&self, id: &str) -> bool {
         let mut misses = lock(&self.misses);
@@ -517,9 +525,7 @@ impl State {
         }
         let Some(ending) = ending_of(&report) else { return Ok(()) };
         // Settled, stopped or followed up while the node was being asked.
-        let id = row.id.clone();
-        let now = app.ctx.db.read(move |c| Ok(rows::get_subagent(c, &id).map(|r| (r.state, r.remote_run_id)))).await.map_err(|e| e.to_string())?;
-        if !now.is_some_and(|(state, run)| state == "running" && run.as_deref() == Some(run_id)) {
+        if !still_running(&app, &row.id, run_id).await? {
             return Ok(());
         }
         let text = child_answer_of(&report.comments);
@@ -535,7 +541,20 @@ impl State {
         let mut delivered_row = row.clone();
         if let Some(branch) = row.branch.as_deref().filter(|b| !b.is_empty()) {
             let publish = branch.starts_with(ISOLATED_CHILD_BRANCH_PREFIX);
-            match bring_branch_home(&app, &road, run, &row.cwd, branch, report.delivery_branch.as_deref(), publish, false).await {
+            let fetched = fetch_branch(&road, run, publish, false).await;
+            // The run may have been replaced while the node was sending: its branch would
+            // sit where the next run's lands, and its failure is not the new run's.
+            let landing = self.landing_of(&row.id);
+            let _landing = landing.lock().await;
+            if !still_running(&app, &row.id, run_id).await? {
+                return Ok(());
+            }
+            let landed = match fetched {
+                Ok(Some(bytes)) => plant_branch(&app, &row.cwd, branch, report.delivery_branch.as_deref(), publish, bytes).await.map(|()| true),
+                Ok(None) => Ok(false),
+                Err(reason) => Err(reason),
+            };
+            match landed {
                 Ok(true) => {}
                 // An isolated child that committed nothing: there is no branch to hand over.
                 Ok(false) => delivered_row.branch = None,
@@ -572,10 +591,7 @@ impl State {
             .read(move |c| Ok((rows::get_subagent(c, &id).map_or(0, |r| r.turns_reported), rows::remote_mandate_of(c, &id))))
             .await
             .map_err(|e| e.to_string())?;
-        let carried = mandate.filter(|_| !failed && !text.is_empty()).map(|mandate| {
-            let answer: String = text.chars().take(CARRIED_ANSWER_CHARS).collect();
-            format!("{mandate}\n\nYour answer to it:\n{answer}")
-        });
+        let carried = mandate.filter(|_| !failed && !text.is_empty()).map(|mandate| follow_up::with_answer(&mandate, &text));
         let result = SubAgentResult {
             outcome: Outcome {
                 status: if failed { "failed" } else { "completed" }.into(),
@@ -668,7 +684,6 @@ impl State {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Ending {
     Delivered,
@@ -688,39 +703,6 @@ fn ending_of(report: &NodeRunReport) -> Option<Ending> {
     }
 }
 
-/// `settleRemoteChildBranch`: the bundle of the run becomes an ordinary branch of
-/// the parent's checkout, published on origin for an isolated child. The node
-/// delivers under a name of its own. `false`: the child committed nothing.
-/// `empty_ok`: a run with no commit past its fork is nothing to bring, not a bundle that is missing.
-#[allow(clippy::too_many_arguments)]
-async fn bring_branch_home(app: &Arc<App>, road: &NodeRoad, run: Run<'_>, repo: &str, branch: &str, delivered: Option<&str>, publish: bool, empty_ok: bool) -> Result<bool, String> {
-    let bytes = match road.client().fetch_bundle(run).await {
-        Ok(BundleResult::Bytes(bytes)) => bytes,
-        // The node knows the base it forked from and counts no commit past it.
-        Ok(BundleResult::Empty { base_sha: Some(_) }) if publish || empty_ok => return Ok(false),
-        Ok(BundleResult::Empty { .. }) => return Err("the node answered with no branch bundle".into()),
-        Err(error) => return Err(format!("the bundle did not arrive from the node: {error}")),
-    };
-    let source = delivered.filter(|d| !d.is_empty()).unwrap_or(branch).to_string();
-    let (git, repo, branch) = (snapshot_git(app), repo.to_string(), branch.to_string());
-    off_thread(move || {
-        // The node forked from origin as it is now: this checkout may not hold that base yet.
-        if publish {
-            child_git(&repo, &["fetch", "--no-tags", "origin"]);
-        }
-        trees::plant_carried_branch(&git.0, Path::new(&repo), &branch, &bytes, &source).map_err(|reason| format!("branchBundle: {reason}"))?;
-        adopt_carried_branch(&git, &repo, &branch)?;
-        if publish {
-            let (code, _, stderr) = child_git(&repo, &["push", "origin", &format!("refs/heads/{branch}:refs/heads/{branch}")]);
-            if code != 0 {
-                return Err(format!("branch {branch} is here but not published on origin: {}", stderr.trim()));
-            }
-        }
-        Ok(true)
-    })
-    .await?
-}
-
 impl Children {
     pub fn new(app: &Arc<App>, unreachable_give_up_ms: i64) -> Self {
         Self(Arc::new(State {
@@ -730,6 +712,7 @@ impl Children {
             settling: Mutex::default(),
             misses: Mutex::default(),
             following_up: Mutex::default(),
+            landing: Mutex::default(),
             logs: Mutex::default(),
             epoch: random_log_epoch(),
             moving: tokio::sync::Mutex::default(),

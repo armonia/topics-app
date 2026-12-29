@@ -17,7 +17,7 @@ import { normalizePromptSnippet } from "./claude-subagent-transcript";
 import { emitChildResult } from "./subagent-runtime";
 import {
   clearRemoteSilent, countRunningRemoteChildren, getSubagent, insertSubagent, markRemoteSilent, markSubagentRemote,
-  endRemoteRun, remoteMandateOf, reviveRemoteChild, runningSubagents, setRemoteMandate, SUBAGENT_RESUME_WINDOW_MS, type SubagentRow,
+  endRemoteRun, remoteMandateOf, resumeRemoteRun, reviveRemoteChild, runningSubagents, setRemoteMandate, SUBAGENT_RESUME_WINDOW_MS, type SubagentRow,
 } from "./subagent-store";
 import { settleRemoteChildBranch } from "./subagent-remote-return";
 import { isChildVoice } from "./subagent-remote-read";
@@ -136,6 +136,10 @@ export type SpawnRemoteChildAttemptResult =
   | { ok: true; agentId: string; name: string; cwd: string | null; branch: string; machine: string }
   | { ok: false; reason: string; status?: number };
 
+function withAnswer(mandate: string, answer: string): string {
+  return `${mandate}\n\nYour answer to it:\n${answer.slice(0, CARRIED_ANSWER_CHARS)}`;
+}
+
 /** The node answered and does not know the run: unlike silence, waiting changes nothing. */
 function isRunGone(err: unknown): boolean {
   return isNodeError(err) && err.reason === "not_found" && /run not found/i.test(err.message);
@@ -168,6 +172,8 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   const misses = new Map<string, number>();
   // One follow-up at a time per child: two would start two runs for one row.
   const followingUp = new Set<string>();
+  // A branch being planted and adopted, per child: a follow-up reads the tip once it is done.
+  const landing = new Map<string, Promise<void>>();
   // Seats of runs still starting, per node: their rows are written only once the node answers,
   // so without this a burst reads the same free seat for every child (SUBAGENT-27).
   const starting = new Map<string, number>();
@@ -346,6 +352,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   async function settleIfDone(row: SubagentRow, prefetched?: NodeRunReport): Promise<void> {
     if (!row.remoteMachineId || !row.remoteRunId || settling.has(row.id)) return;
     settling.add(row.id);
+    let landed = () => {};
     try {
       const r = road();
       const baseUrl = r.baseUrlOf(row.remoteMachineId);
@@ -386,8 +393,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       if (!ending && !cut) return; // still running
       const failed = ending !== "delivered";
       // Settled, stopped or followed up while the node was being asked.
-      const now = getSubagent(getDatabase(), row.id);
-      if (now?.state !== "running" || now.remoteRunId !== runId) return;
+      const current = () => {
+        const now = getSubagent(getDatabase(), row.id);
+        return now?.state === "running" && now.remoteRunId === runId;
+      };
+      if (!current()) return;
       const lastText = childAnswerOf(report.comments);
       if (failed) {
         const why = cut ? `the run ${runId} was archived on the node before it finished` : report.dispatchError || report.reason || "the node parked the run";
@@ -400,8 +410,16 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
           repoPath: row.cwd, branch: row.branch, deliveredBranch: report.deliveryBranch,
           fetchBundle: () => r.fetchBundle({ baseUrl, token, runId }),
           publish: row.branch.startsWith(ISOLATED_CHILD_BRANCH_PREFIX),
+          // Checked and claimed in one step: a follow-up that starts from here on waits for the branch.
+          stillWanted: () => {
+            if (!current()) return false;
+            landing.set(row.id, new Promise<void>((ok) => { landed = ok; }));
+            return true;
+          },
         });
         if (!settled.ok) {
+          // A run replaced meanwhile: its failure is not the new run's.
+          if (!current()) return;
           // A network hiccup must not lose the child's work: the row stays `running` and the next
           // tick fetches again. Only after SETTLE_TRIES does the parent hear it failed, with the
           // reason and the node's run still there to recover by hand.
@@ -422,6 +440,8 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
         console.warn(`[spawn] remote child ${row.id}: run ${runId} not archived on the node: ${err instanceof Error ? err.message : String(err)}`);
       });
     } finally {
+      landed();
+      landing.delete(row.id);
       settling.delete(row.id);
     }
   }
@@ -445,7 +465,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
     const turn = (getSubagent(getDatabase(), row.id)?.turnsReported ?? 0) + 1;
     const mandate = remoteMandateOf(getDatabase(), row.id);
     if (!outcome.failed && mandate && outcome.text) {
-      setRemoteMandate(getDatabase(), row.id, `${mandate}\n\nYour answer to it:\n${outcome.text.slice(0, CARRIED_ANSWER_CHARS)}`);
+      setRemoteMandate(getDatabase(), row.id, withAnswer(mandate, outcome.text));
     }
     emitChildResult(row.parentSessionKey, {
       status: outcome.failed ? "failed" : "completed",
@@ -461,28 +481,32 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   }
 
   /**
-   * A lost child's work may still sit on the node, and replacing its run throws it away.
+   * A lost child's run may still be going, or its work and its answer may still sit on the node,
+   * and replacing the run throws them away. `live`: the run is not over, so it stays the child's.
    * `refused`: there is work and it did not come home, so the old run stays. `unrecovered`:
-   * there is nothing that can be brought, and whoever goes on has to be told.
+   * there is nothing that can be brought, and whoever goes on has to be told. `answer`: what
+   * the run had written.
    */
-  async function recoverLostRun(row: SubagentRow, machineId: string, runId: string): Promise<{ refused: string } | { unrecovered: boolean }> {
+  async function recoverLostRun(row: SubagentRow, machineId: string, runId: string): Promise<{ live: true } | { refused: string } | { unrecovered: boolean; answer?: string }> {
     const r = road();
     const baseUrl = r.baseUrlOf(machineId);
     const token = r.tokenOf(machineId);
     // Unpaired: the run cannot be read, and it cannot be cancelled either.
-    if (!baseUrl || !token || !row.branch) return { unrecovered: true };
+    if (!baseUrl || !token) return { unrecovered: true };
     const kept = (why: string) => ({ refused: `its earlier work did not come back from the node ${nodeNameOf(machineId)}: ${why} (run ${runId} is kept, send again)` });
     try {
       const report = await r.readRun({ baseUrl, token, runId });
+      if (!endingOf(report) && !report.archived && report.status !== "done") return { live: true };
+      const answer = report.comments.some(isChildVoice) ? childAnswerOf(report.comments) : undefined;
       // A `reason` with no branch: the node holds work it will not hand over as it is.
-      if (!report.deliveryBranch) return report.reason ? kept(report.reason) : { unrecovered: true };
+      if (!row.branch || !report.deliveryBranch) return report.reason ? kept(report.reason) : { unrecovered: true, answer };
       const bundle = await r.fetchBundle({ baseUrl, token, runId });
-      if (bundle.empty && bundle.baseSha) return { unrecovered: false };
+      if (bundle.empty && bundle.baseSha) return { unrecovered: false, answer };
       const settled = await settleRemoteChildBranch({
         repoPath: row.cwd, branch: row.branch, deliveredBranch: report.deliveryBranch,
         fetchBundle: async () => bundle, publish: row.branch.startsWith(ISOLATED_CHILD_BRANCH_PREFIX),
       });
-      return settled.ok ? { unrecovered: false } : kept(settled.reason);
+      return settled.ok ? { unrecovered: false, answer } : kept(settled.reason);
     } catch (err) {
       return isRunGone(err) ? { unrecovered: true } : kept(err instanceof Error ? err.message : String(err));
     }
@@ -502,12 +526,21 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
     if (followingUp.has(id)) return no(409, "it is already being resumed: its result will arrive by itself");
     followingUp.add(id);
     try {
+      await landing.get(id);
       const isolated = !!row.branch?.startsWith(ISOLATED_CHILD_BRANCH_PREFIX);
-      const recovered = row.state === "lost" ? await recoverLostRun(row, remoteMachineId, remoteRunId) : { unrecovered: false };
+      const recovered = row.state === "lost" ? await recoverLostRun(row, remoteMachineId, remoteRunId) : { unrecovered: false, answer: undefined };
       if ("refused" in recovered) return no(502, recovered.refused);
-      const note = recovered.unrecovered
+      if ("live" in recovered) {
+        misses.delete(id);
+        resumeRemoteRun(getDatabase(), id, remoteRunId);
+        return no(409, `its run ${remoteRunId} on the node ${nodeNameOf(remoteMachineId)} is still going: it is waited for again and its result will arrive by itself. Nothing was sent: send again once it has`);
+      }
+      const lost = recovered.unrecovered
         ? `The work of the earlier run ${remoteRunId} was not recovered: its changes may be missing from this checkout.`
         : undefined;
+      // The parent never got it: the run was given up before it could be delivered.
+      const answer = recovered.answer ? `What the earlier run ${remoteRunId} had answered:\n${recovered.answer}` : undefined;
+      const note = [lost, answer].filter(Boolean).join("\n\n") || undefined;
       const tip = row.branch ? await runGit(["rev-parse", "--verify", "-q", `refs/heads/${row.branch}`], row.cwd) : null;
       const earlier = tip?.code === 0 ? tip.stdout.trim() : null;
       const isolatedBase = isolated ? (earlier ? row.branch : await originBaseBranch(row.cwd)) : null;
@@ -515,8 +548,9 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       // A run still alive on the node (a child given up while its node was silent) would be handed back as is.
       await cancelOnNode({ machineId: remoteMachineId, runId: remoteRunId });
       const home = homedir();
-      const mandate = remoteMandateOf(getDatabase(), id) ?? row.promptSnippet ?? "";
-      const prompt = `${mandate}\n\n---\nThe run above is over. Follow-up from the parent:\n${relativeToCheckout(input, row.cwd, home)}${note ? `\n\n${note}` : ""}`;
+      const told = remoteMandateOf(getDatabase(), id) ?? row.promptSnippet ?? "";
+      const mandate = recovered.answer ? withAnswer(told, recovered.answer) : told;
+      const prompt = `${mandate}\n\n---\nThe run above is over. Follow-up from the parent:\n${relativeToCheckout(input, row.cwd, home)}${lost ? `\n\n${lost}` : ""}`;
       const macOnly = macOnlyMatchOf(input, row.agentType);
       const origin = await runGit(["remote", "get-url", "origin"], row.cwd);
       // The node it ran on first: it has the checkout already.

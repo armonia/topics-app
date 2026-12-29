@@ -3,6 +3,19 @@
 
 use super::*;
 
+/// What a lost child's run still had on its node.
+enum Recovered {
+    /// The run is not over: it stays the child's.
+    Live,
+    /// `unrecovered`: there is nothing that can be brought. `answer`: what the run had written.
+    Over { unrecovered: bool, answer: Option<String> },
+}
+
+pub(super) fn with_answer(mandate: &str, answer: &str) -> String {
+    let answer: String = answer.chars().take(CARRIED_ANSWER_CHARS).collect();
+    format!("{mandate}\n\nYour answer to it:\n{answer}")
+}
+
 impl State {
     /// The node did not answer about a run. One it says it does not know is over;
     /// silence is not an end: the row stays `running`, up to the ceiling.
@@ -23,35 +36,39 @@ impl State {
 
     // ── A follow-up ─────────────────────────────────────────────────────────
 
-    /// A lost child's work may still sit on the node, and replacing its run throws it
-    /// away. `Err`: there is work and it did not come home, so the old run stays.
-    /// `Ok(true)`: there is nothing that can be brought, and whoever goes on is told.
-    async fn recover_lost_run(&self, app: &Arc<App>, road: &NodeRoad, row: &SubagentRow, machine_id: &str, run_id: &str) -> Result<bool, Refusal> {
+    /// A lost child's run may still be going, or its work and its answer may still sit
+    /// on the node, and replacing the run throws them away. `Err`: there is work and it
+    /// did not come home, so the old run stays.
+    async fn recover_lost_run(&self, app: &Arc<App>, road: &NodeRoad, row: &SubagentRow, machine_id: &str, run_id: &str) -> Result<Recovered, Refusal> {
+        let nothing = |answer| Ok(Recovered::Over { unrecovered: true, answer });
         let base_url = road.base_url_of(machine_id).map_err(|e| (500, e))?;
         // Unpaired: the run cannot be read, and it cannot be cancelled either.
-        let (Some(base_url), Some(token), Some(branch)) = (base_url, road.token_of(machine_id), row.branch.as_deref().filter(|b| !b.is_empty())) else {
-            return Ok(true);
-        };
+        let (Some(base_url), Some(token)) = (base_url, road.token_of(machine_id)) else { return nothing(None) };
         let kept = |why: String| (502, format!("its earlier work did not come back from the node {}: {why} (run {run_id} is kept, send again)", road.name_of(machine_id)));
         let run = Run { base_url: &base_url, token: &token, run_id, capability: None };
         let report = match road.client().read_run(run, None).await {
             Ok(report) => report,
-            Err(error) if is_run_gone(&error) => return Ok(true),
+            Err(error) if is_run_gone(&error) => return nothing(None),
             Err(error) => return Err(kept(error.to_string())),
         };
-        let Some(delivered) = report.delivery_branch.as_deref().filter(|d| !d.is_empty()) else {
+        if ending_of(&report).is_none() && !report.archived && report.status != "done" {
+            return Ok(Recovered::Live);
+        }
+        let answer = Some(&report.comments).filter(|all| all.iter().any(is_child_voice)).map(|all| child_answer_of(all));
+        let branch = row.branch.as_deref().filter(|b| !b.is_empty());
+        let (Some(branch), Some(delivered)) = (branch, report.delivery_branch.as_deref().filter(|d| !d.is_empty())) else {
             // A `reason` with no branch: the node holds work it will not hand over as it is.
             return match report.reason.filter(|r| !r.is_empty()) {
                 Some(reason) => Err(kept(reason)),
-                None => Ok(true),
+                None => nothing(answer),
             };
         };
         let run = Run { base_url: &base_url, token: &token, run_id, capability: None };
         let publish = branch.starts_with(ISOLATED_CHILD_BRANCH_PREFIX);
-        match bring_branch_home(app, road, run, &row.cwd, branch, Some(delivered), publish, true).await {
-            Ok(_) => Ok(false),
-            Err(reason) => Err(kept(reason)),
+        if let Some(bytes) = fetch_branch(road, run, publish, true).await.map_err(&kept)? {
+            plant_branch(app, &row.cwd, branch, Some(delivered), publish, bytes).await.map_err(&kept)?;
         }
+        Ok(Recovered::Over { unrecovered: false, answer })
     }
 
     /// A node run takes no more input, so a follow-up is a NEW run for the same
@@ -83,8 +100,23 @@ impl State {
         let _done = Done(&self, &row.id);
         let (app, road) = self.road().map_err(|e| (503, e))?;
         let isolated = row.branch.as_deref().is_some_and(|b| b.starts_with(ISOLATED_CHILD_BRANCH_PREFIX));
-        let unrecovered = row.state == "lost" && self.recover_lost_run(&app, &road, &row, &machine_id, &run_id).await?;
-        let note = unrecovered.then(|| format!("The work of the earlier run {run_id} was not recovered: its changes may be missing from this checkout."));
+        // A branch being brought home lands before its tip is read.
+        drop(self.landing_of(&row.id).lock().await);
+        let recovered = match row.state.as_str() {
+            "lost" => self.recover_lost_run(&app, &road, &row, &machine_id, &run_id).await?,
+            _ => Recovered::Over { unrecovered: false, answer: None },
+        };
+        let Recovered::Over { unrecovered, answer } = recovered else {
+            lock(&self.misses).remove(&row.id);
+            let subagents = app.services.find::<Subagents>().ok_or((500, "not wired: server-subagents::Subagents".to_string()))?;
+            subagents.resume_remote_child(&row, &run_id).await.map_err(|e| (500, e))?;
+            let name = road.name_of(&machine_id);
+            return Err((409, format!("its run {run_id} on the node {name} is still going: it is waited for again and its result will arrive by itself. Nothing was sent: send again once it has")));
+        };
+        let lost = unrecovered.then(|| format!("The work of the earlier run {run_id} was not recovered: its changes may be missing from this checkout."));
+        // The parent never got it: the run was given up before it could be delivered.
+        let told_back = answer.as_deref().map(|a| format!("What the earlier run {run_id} had answered:\n{a}"));
+        let note = Some([lost.clone(), told_back].into_iter().flatten().collect::<Vec<_>>().join("\n\n")).filter(|n| !n.is_empty());
         let (cwd, branch) = (row.cwd.clone(), row.branch.clone());
         let (earlier, base, (is_git_repo, origin_url)) = off_thread(move || {
             let tip = branch.filter(|b| !b.is_empty()).map(|b| child_git(&cwd, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]));
@@ -108,10 +140,13 @@ impl State {
         }
         let id = row.id.clone();
         let mandate = app.ctx.db.read(move |c| Ok(rows::remote_mandate_of(c, &id))).await.map_err(|e| (500, e.to_string()))?;
-        let mandate = mandate.or_else(|| row.prompt_snippet.clone()).unwrap_or_default();
+        let mut mandate = mandate.or_else(|| row.prompt_snippet.clone()).unwrap_or_default();
+        if let Some(answer) = &answer {
+            mandate = with_answer(&mandate, answer);
+        }
         let sent = relative_to_checkout(&input, &row.cwd, &dirs::home().to_string_lossy());
         let mut prompt = format!("{mandate}\n\n---\nThe run above is over. Follow-up from the parent:\n{sent}");
-        if let Some(note) = &note {
+        if let Some(note) = &lost {
             prompt = format!("{prompt}\n\n{note}");
         }
         let mac_only = mac_only_match_of(&input, row.agent_type.as_deref(), false, |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));

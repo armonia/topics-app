@@ -244,6 +244,12 @@ pub fn revive_remote_child(db: &Connection, wait: &dyn SubagentWaitEvents, id: &
     revived
 }
 
+/// A child given up while its run was still going on the node: the same run is waited for again.
+pub fn resume_remote_run(db: &Connection, wait: &dyn SubagentWaitEvents, id: &str, run_id: &str) {
+    run(db, "UPDATE subagents SET state = 'running', ended_at = NULL, remote_silent_since = NULL WHERE id = ? AND state = 'lost' AND remote_run_id = ?", [id, run_id]);
+    announce_child_change(db, wait, id);
+}
+
 pub fn count_running_local_children(db: &Connection) -> i64 {
     count(db, "SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id IS NULL AND state = 'running'", [])
 }
