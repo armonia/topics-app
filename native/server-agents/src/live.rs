@@ -73,7 +73,7 @@ mod tests {
         assert!(beat("ok").is_some(), "a turn is over");
         assert_eq!(beat("ok"), None);
         assert!(beat("down").is_some(), "the service went down");
-        // Windows removes no file that is still open.
+        // Windows does not delete an open file.
         drop(db);
         std::fs::remove_file(&path).unwrap();
     }

@@ -25,6 +25,7 @@ use topics_server_fleet::nodes::mem_signal::{self, MemSignal};
 use topics_server_metering::api::Fleet;
 use topics_server_metering::machine::fleet::{proc_footprint_kb, proc_resident_kb};
 use topics_server_metering::machine::governor::FreezableRun;
+use topics_server_shared::server::freeze_cause::FreezeCause;
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_prompt::memory_gate::MemoryPressureSignal;
 use topics_server_shared::server::swap_freeze_hold::{FreezerFacade, SwapFreezeHold};
@@ -129,7 +130,7 @@ fn freezable_run(root: &ToolRoot, started_at: i64, native: Option<NativeCommandE
                     *lock(&at) = Some(now_ms());
                     stop();
                 }) as Arc<dyn Fn() + Send + Sync>),
-                Some(Arc::new(move || thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64))) as Arc<dyn Fn() + Send + Sync>),
+                Some(Arc::new(move |cause| thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64), cause)) as Arc<dyn Fn(FreezeCause) + Send + Sync>),
             )
         }
         None => (None, None),
@@ -541,7 +542,7 @@ impl FreezerWorld for World<'_> {
         }
         if root.kind == ToolRootKind::Native {
             if let Some(command) = self.native(root.pid) {
-                (command.on_thaw)(frozen_ms as f64);
+                (command.on_thaw)(frozen_ms as f64, FreezeCause::Swap);
             }
         } else if let Some(path) = self.memory.outputs.remove(&root.pid) {
             probes::append_frozen_note(std::path::Path::new(&path), frozen_ms);

@@ -9,13 +9,14 @@
  * code, the sources fused into the row, the exact command or prompt, and the
  * run on GitHub.
  */
-import { ChevronRight, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { noIds } from '../../lib/automationGraph';
 import { usageTotal } from '../../lib/automationsHead';
 import { ifBrokenToYou, systemOf, type AutomationRow } from '../../lib/automations';
 import { durationWords, providerName, tokenWords, type Clock } from './automationsUi';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const DT = 'text-app-text-muted';
 const DD = 'm-0 text-app-text-body';
@@ -86,7 +87,7 @@ export function TechPart({ row, part, partTitle }: { row: AutomationRow; part: s
   return (
     <details className={`${part} group`} data-testid="automation-tech">
       <summary className={`${partTitle} mb-0 cursor-pointer list-none group-open:mb-2`}>
-        <ChevronRight size={12} className="group-open:rotate-90" aria-hidden="true" />{tr('auto.tech.title')}
+        <FoldArrow />{tr('auto.tech.title')}
       </summary>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-mini">
         <dt className={DT}>{tr('auto.tech.system')}</dt><dd className={DD}>{row.where ?? tr(`auto.source.${row.system}`)}</dd>

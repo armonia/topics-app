@@ -11,6 +11,7 @@
  * pushes layout when there's no data to show.
  */
 
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useMemo, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import type { WSMessage } from '../../types';
@@ -141,14 +142,14 @@ function PreviewTab({ preview }: { preview: { envelope: ContextEnvelope; payload
         <strong>{preview.envelope.history.length}</strong> historic turn(s) ·{' '}
         <strong>{preview.envelope.diagnostics.droppedHistoryTurns}</strong> dropped
       </div>
-      <details className="text-compact leading-4">
-        <summary className="cursor-pointer text-gray-500 dark:text-gray-400">Adaptation notes</summary>
+      <details className="group text-compact leading-4">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-gray-500 dark:text-gray-400"><FoldArrow />Adaptation notes</summary>
         <ul className="mt-1 list-disc list-inside text-gray-600 dark:text-gray-300 space-y-0.5">
           {preview.payload.adaptationNotes.map((n, i) => <li key={i}>{n}</li>)}
         </ul>
       </details>
-      <details className="text-compact leading-4">
-        <summary className="cursor-pointer text-gray-500 dark:text-gray-400">Raw envelope JSON</summary>
+      <details className="group text-compact leading-4">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-gray-500 dark:text-gray-400"><FoldArrow />Raw envelope JSON</summary>
         <pre className="mt-1 p-2 bg-gray-50 dark:bg-gray-800 rounded overflow-auto max-h-64 text-mini">
           {JSON.stringify(preview.envelope, null, 2)}
         </pre>

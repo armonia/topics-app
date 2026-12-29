@@ -191,7 +191,9 @@ function withEnded(rows: readonly LiveWorkRow[], gone: LiveCommandRow): readonly
   return at < 0 ? [...rows, gone] : [...rows.slice(0, at), gone, ...rows.slice(at)];
 }
 
-export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey }: { topicId: string; sessionKey?: string }) {
+export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey, max = Infinity }: { topicId: string; sessionKey?: string; /** The most rows shown before «n more». */ max?: number }) {
+  const tr = useT();
+  const [all, setAll] = useState(false);
   const dismissed = useDismissedSubAgents();
   // An ended child whose result card is already in the chat is told there, once, with how it really ended.
   const told = useSubagentResultIds(sessionKey);
@@ -203,8 +205,10 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   const ended = !!open && !live.some((r) => r.id === open.id);
   const rows = open && ended ? withEnded(live, open) : live;
   if (rows.length === 0) return null;
+  // One row over the limit is shown: «one more» would take its place.
+  const shown = all || rows.length <= max + 1 ? rows : rows.slice(0, max);
   // Two on a line where a finger needs tall rows and the strip is wide; one left over has the line to itself.
-  const agents = rows.filter((row) => row.kind === 'agent').length;
+  const agents = shown.filter((row) => row.kind === 'agent').length;
   const inPairs = agents - (agents % 2);
 
   const toggle = (row: LiveCommandRow, anchor: HTMLElement) => {
@@ -218,8 +222,8 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   return (
     <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} @container overflow-hidden`}>
       <div className="pointer-coarse:@lg:grid pointer-coarse:@lg:grid-cols-2">
-      {rows.map((row, at) => (row.kind === 'agent'
-        ? <SubAgentRow key={row.id} row={row} phone={phone} paired={at < inPairs} />
+      {shown.map((row, at) => (row.kind === 'agent'
+        ? <SubAgentRow key={row.id} row={row} stacked phone={phone} paired={at < inPairs} />
         : (
           <CommandRow
             key={row.id}
@@ -232,6 +236,11 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
           />
         )))}
       </div>
+      {shown.length < rows.length && (
+        <button type="button" data-testid="subagents-more" onClick={() => setAll(true)} className="w-full py-1 pl-7.5 pr-2.5 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">
+          {tr('chat.work.moreAgents', { n: String(rows.length - shown.length) })}
+        </button>
+      )}
     </div>
   );
 });

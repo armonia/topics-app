@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 /// `PARTIAL_ARGS_EMIT_MS`: how often a call being written is looked at.
 const ARGS_EVERY: Duration = Duration::from_millis(50);
+/// `PARTIAL_ARGS_CHARS_PER_MS`: every look sends the whole argument again, so a
+/// long one is looked at less often and the wire carries 20 KB/s at most.
+const ARGS_CHARS_PER_MS: usize = 20;
 /// `ACTIVITY_EVERY_MS`: how often it says it is alive; one line per fragment would be thousands.
 const ACTIVITY_EVERY: Duration = Duration::from_millis(500);
 /// Primary input fields, in priority order.
@@ -63,7 +66,8 @@ impl BeingWritten {
             call.alive_at = Some(now);
             out.push(json!({"e":"tool_activity","id":id}));
         }
-        if due(call.looked_at, ARGS_EVERY) {
+        let shown = call.shown.as_ref().map_or(0, String::len);
+        if due(call.looked_at, ARGS_EVERY.max(Duration::from_millis((shown / ARGS_CHARS_PER_MS) as u64))) {
             call.looked_at = Some(now);
             if let Some((key, value)) = primary(raw).filter(|(_, v)| call.shown.as_ref() != Some(v)) {
                 out.push(json!({"e":"tool_args","id":id,"args":{key:value.as_str()},"partial":true}));

@@ -14,29 +14,29 @@ use rusqlite::{Connection, OpenFlags};
 
 const READ: OpenFlags = OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE_OPEN_NO_MUTEX);
 
-/// `\\?\C:\x`, what `canonicalize` answers on Windows, is `C:\x` in a URL: the
-/// `?` of the prefix would be read as a folder.
-fn without_verbatim(bytes: &[u8]) -> &[u8] {
-    match bytes.strip_prefix(br"\\?\") {
-        Some(rest) if rest.get(1) == Some(&b':') => rest,
-        _ => bytes,
-    }
-}
-
 /// `pathToFileURL(path).href`, for an absolute path.
 fn file_url(path: &Path) -> String {
-    let mut bytes = path.as_os_str().as_encoded_bytes();
-    if cfg!(windows) {
-        bytes = without_verbatim(bytes);
-    }
+    encoded(path.as_os_str().as_encoded_bytes(), cfg!(windows))
+}
+
+fn encoded(mut path: &[u8], windows: bool) -> String {
     let mut url = String::from("file://");
-    if cfg!(windows) {
-        url.push('/');
+    if windows {
+        // The verbatim form `canonicalize` gives: SQLite opens no address with a `?` in it.
+        if let Some(share) = path.strip_prefix(br"\\?\UNC\") {
+            url.push_str("//");
+            path = share;
+        } else {
+            path = path.strip_prefix(br"\\?\").unwrap_or(path);
+            if !path.starts_with(br"\\") {
+                url.push('/');
+            }
+        }
     }
-    for &byte in bytes {
+    for &byte in path {
         match byte {
-            b'\\' if cfg!(windows) => url.push('/'),
-            b':' if cfg!(windows) => url.push(':'),
+            b'\\' if windows => url.push('/'),
+            b':' if windows => url.push(':'),
             b'/' | b'-' | b'_' | b'.' | b'~' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => url.push(char::from(byte)),
             _ => {
                 let _ = write!(url, "%{byte:02X}");
@@ -85,11 +85,13 @@ mod tests {
     }
 
     #[test]
-    fn a_verbatim_drive_path_loses_its_prefix_and_nothing_else_does() {
-        assert_eq!(without_verbatim(br"\\?\C:\a\c.sqlite"), br"C:\a\c.sqlite");
-        for kept in [&br"C:\a"[..], br"\\?\UNC\host\share", br"\\host\share", b"/a/b"] {
-            assert_eq!(without_verbatim(kept), kept);
-        }
+    fn a_windows_path_becomes_an_address_sqlite_opens() {
+        let of = |path: &str| encoded(path.as_bytes(), true);
+        assert_eq!(of(r"C:\Users\a b\c.sqlite"), "file:///C:/Users/a%20b/c.sqlite");
+        assert_eq!(of(r"\\?\C:\Users\c.sqlite"), "file:///C:/Users/c.sqlite");
+        assert_eq!(of(r"\\server\share\c.sqlite"), "file:////server/share/c.sqlite");
+        assert_eq!(of(r"\\?\UNC\server\share\c.sqlite"), "file:////server/share/c.sqlite");
+        assert_eq!(encoded(b"/tmp/a#1", false), "file:///tmp/a%231");
     }
 
     #[test]

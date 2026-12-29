@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useChannelTitles } from '../../state/agentGroups';
 import { apiFetch } from '../../lib/shell/net';
@@ -7,6 +7,7 @@ import { Select } from '../Shared/Select';
 import { Button, IconButton } from '../../ui/primitives/Button';
 import { setProjectChannels } from '../../lib/projectFamilyApi';
 import type { Project } from '../../types';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface ChannelMessage { id: number; thread: string | null; text: string; state: 'working' | 'failed' | 'done'; created: number; sender: string | null }
 
@@ -41,7 +42,8 @@ export function ProjectChannelView({ project, onChanged }: { project: Project; o
             return (
               <li key={chat} data-testid="project-channel-row">
                 <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="compact" icon={open === chat ? ChevronDown : ChevronRight} expanded={open === chat} className="min-w-0 flex-1 justify-start coarse:min-h-11" onClick={() => setPicked(open === chat ? null : chat)}>
+                  <Button variant="ghost" size="compact" expanded={open === chat} className="min-w-0 flex-1 justify-start coarse:min-h-11" onClick={() => setPicked(open === chat ? null : chat)}>
+                    <FoldArrow open={open === chat} />
                     <span className="min-w-0 truncate">{title}</span>
                   </Button>
                   <IconButton icon={X} label={tr('projectChannel.remove', { name: title })} className="coarse:h-11 coarse:w-11" onClick={busy ? false : () => { void save(chats.filter((c) => c !== chat)); }} />

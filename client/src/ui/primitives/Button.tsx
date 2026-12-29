@@ -2,7 +2,6 @@ import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
-import { FOCUS_RING } from '../shell/pressable';
 
 type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
@@ -92,7 +91,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       tabIndex={tabIndex}
       autoFocus={autoFocus}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors',
         SIZE[size],
         disabled ? DISABLED_LOOK : VARIANT[variant],
         disabled && variant === 'outline' && 'border border-app-border-light',
@@ -173,7 +172,6 @@ export function HelpButton({ label, title, expanded, controls, onClick, testId }
       className={clsx(
         'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover coarse:h-11 coarse:w-11',
         expanded ? 'text-app-text' : 'text-app-text-muted',
-        FOCUS_RING,
       )}
     ><CircleHelp className="h-3.5 w-3.5" aria-hidden="true" /></button>
   );
@@ -189,7 +187,7 @@ export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'
     <button
       type="button"
       {...rest}
-      className={clsx('w-full text-left transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 coarse:min-h-11', className)}
+      className={clsx('w-full text-left transition-colors hover:bg-app-hover coarse:min-h-11', className)}
     />
   );
 }

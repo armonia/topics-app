@@ -4,6 +4,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { noticeDetail, openNotices } from "./helpers/system-notice";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -43,6 +44,7 @@ test.describe("dev bundle: prompt to reload, never auto-reload", () => {
     await expect(toast).toBeVisible();
 
     // Clicking Ricarica performs a real (cache-busted) reload → sentinel wiped.
+    await openNotices(page);
     await page.locator('[data-testid="bundle-stale-reload"]').click();
     await expect
       .poll(
@@ -62,7 +64,8 @@ test.describe("dev bundle: prompt to reload, never auto-reload", () => {
     const toast = page.locator('[data-testid="bundle-stale-toast"]');
     await expect(toast).toBeVisible();
 
-    await toast.getByRole("button", { name: "Ignora" }).click();
+    await openNotices(page);
+    await noticeDetail(page, "build").getByRole("button", { name: "Chiudi", exact: true }).click();
     await expect(toast).toBeHidden();
 
     // A fresh signal (the bundle moved again) re-shows it.

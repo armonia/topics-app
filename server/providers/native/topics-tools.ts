@@ -95,6 +95,8 @@ export function topicsToolSpecs(profile?: string, opts: { hasProject?: boolean; 
     name: t.name,
     description: t.description,
     input_schema: t.inputSchema as ToolSpec["input_schema"],
+    // Its command shows while it is written, like `bash`'s (CHAT-TOOL-17).
+    ...(t.name === "run_command" ? { eager_input_streaming: true } : {}),
   }));
 }
 
