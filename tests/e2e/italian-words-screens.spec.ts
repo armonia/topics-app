@@ -252,3 +252,24 @@ test("the hint while choosing an element of a page", async ({ page, browserProce
     await deleteTopic(request, topic.id);
   }
 });
+
+test("the deck of questions above the composer", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  const full = await (await request.get(`/api/topics/${topicId}`)).json();
+  const questions = `/api/sessions/${encodeURIComponent(full.sessionKey ?? full.topic?.sessionKey)}/open-questions`;
+  const asked = await request.post(questions, {
+    data: { class: "decision", question: "Tengo la vecchia interfaccia?", options: [{ label: "Sì" }, { label: "No" }] },
+  });
+  expect(asked.status()).toBe(201);
+  const deck = page.getByTestId("questions-deck");
+  const open = async () => {
+    await openChat(page);
+    await expect(deck).toBeVisible({ timeout: 15_000 });
+  };
+  try {
+    await open();
+    await shootBoth(page, "questions", deck, open);
+  } finally {
+    for (const q of (await (await request.get(questions)).json()).questions ?? []) await request.delete(`${questions}/${q.id}`);
+  }
+});
