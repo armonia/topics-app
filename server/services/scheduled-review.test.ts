@@ -736,3 +736,21 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(lines.map((l) => l.role)).toEqual(["person", "agent"]);
   });
 });
+
+describe("scheduled review: a send-back refused because the rounds are spent", () => {
+  const reject = async (): Promise<SenseVerdict> => ({ kind: "reject", why: "the export is missing" });
+
+  test("is a person's card that says why, never a silent skip", async () => {
+    const told: string[] = [];
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { sense: reject, bounce: () => false, roundsSpent: () => true, sayCapped: (_c, why) => told.push(why) });
+    expect(await reviewScheduled(card(), deps)).toBe("person");
+    expect(told).toEqual(["the export is missing"]);
+  });
+
+  test("and a commit already left to them asks the model nothing", async () => {
+    let asked = 0;
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { sense: async () => { asked += 1; return { kind: "ok", note: "fatta: x" }; }, leftAtCap: () => true });
+    expect(await reviewScheduled(card(), deps)).toBe("skipped");
+    expect(asked).toBe(0);
+  });
+});

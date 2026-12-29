@@ -9,21 +9,22 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { cardRequestSources, createChatRequestAudit } from "./request-audit";
-import { buildSensePrompt, parseSense } from "./scheduled-review-sense";
+import { cardOriginLost, cardRequestSources, createChatRequestAudit } from "./request-audit";
+import { buildSensePrompt, parseSense, readCardVerdict } from "./scheduled-review-sense";
+import OK_CASES from "../../native/server-metering/src/review/card-ok-cases.json";
 
 const ASK = "1 blue button, 2 export csv, 3 dark mode, 4 faster search, 5 remove the banner";
 
 function world() {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT)");
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0, assigned_topic_id TEXT)");
   db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
   db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
   db.run("INSERT INTO topics VALUES ('t1', 's')");
   let order = 0;
   const say = (id: string, role: string, content: string, blocks: unknown[] | null = null) =>
-    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
+    db.query("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, NULL, NULL, NULL)").run(id, role, content, blocks && JSON.stringify(blocks), ++order);
   say("m1", "user", ASK);
   say("a1", "assistant", "Done: button, csv, dark mode, search. You can close it.");
   return { db, say };
@@ -36,7 +37,7 @@ describe("the card review reads the original message", () => {
     say("m2", "user", "forget the banner, keep it");
     say("n1", "user", "a background task ended", [{ kind: "background-notice" }]);
     const origin = cardRequestSources(db, "c1")!;
-    expect(origin).toEqual({ requests: ASK, otherCards: "c2 [todo] dark mode", later: "forget the banner, keep it" });
+    expect(origin).toEqual({ requests: ASK, otherCards: "c2 [todo] dark mode", later: "forget the banner, keep it", delivered: "#1\nDone: button, csv, dark mode, search. You can close it." });
     const prompt = buildSensePrompt({ title: "the buttons", description: "", thread: "", humanAsk: "", diff: "+x", nonce: "n0", origin });
     expect(prompt).toContain(`<<<MESSAGE-n0\n${ASK}\nMESSAGE-n0>>>`);
     expect(prompt).toContain("<<<OTHER-CARDS-n0\nc2 [todo] dark mode");
@@ -61,7 +62,7 @@ describe("the cards that may cover a request", () => {
     let seen = "";
     const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "", requests: ["#1 all: done"] }; } });
     await held(["s"]);
-    expect(seen).toContain("<<<OTHER-CARDS-n1\nc2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner\nOTHER-CARDS-n1>>>");
+    expect(seen).toContain("<<<OTHER-CARDS-n1\nc1 [done] the banner\nc2 [todo] search | this chat wrote there: also faster search\nOTHER-CARDS-n1>>>");
   });
 });
 
@@ -268,5 +269,91 @@ describe("what the judge needs to not stop a chat that is finished", () => {
     expect(seen).toContain("> Write report.md | # Report");
     expect(seen).toContain("LAST-ROW");
     expect(seen).toContain("> Read f39.ts");
+  });
+});
+
+describe("an ok of the card reviewer answers each request", () => {
+  const read = (answer: Record<string, unknown>) => readCardVerdict(parseSense(JSON.stringify({ nonce: "n1", verdict: "ok", ...answer }), "n1")).kind;
+
+  // The same table is read by the Rust server's test (`review/tests.rs`).
+  test("no list, or a list with an open request, is no verdict", () => {
+    for (const [answer, kind] of OK_CASES as unknown as Array<[Record<string, unknown>, string]>) expect<unknown>([answer, read(answer)]).toEqual([answer, kind]);
+  });
+});
+
+describe("what the card reviewer is told of the chat", () => {
+  test("what the chat answered and ran is shown, and a send-back says how a request outside the card is closed", () => {
+    const { db, say } = world();
+    db.run("INSERT INTO tasks (id, text, status, created_source) VALUES ('c1', 'the button', 'review', 'message:m1')");
+    say("a2", "assistant", "", [{ kind: "tool", toolCall: { name: "Bash", args: { command: "rm banner.tsx" } } }]);
+    const origin = cardRequestSources(db, "c1")!;
+    const prompt = buildSensePrompt({ title: "the button", description: "", thread: "", humanAsk: "", diff: "+x", nonce: "n0", origin });
+    expect(prompt).toContain("<<<DELIVERED-n0\n#1\n> Bash rm banner.tsx\nDone: button, csv, dark mode, search.");
+    expect(prompt).toContain("it is not this card's work");
+    const sent = readCardVerdict({ kind: "reject", why: "the export is missing" }, { origin: true });
+    expect(sent).toMatchObject({ why: expect.stringContaining("nominando la card che la porta") });
+  });
+
+  test("a card named in the thread, or born from the card's own chat, may cover a request", () => {
+    const { db } = world();
+    db.run("INSERT INTO topics VALUES ('w', 'topic:work')");
+    db.run("INSERT INTO tasks (id, text, status, created_source, assigned_topic_id) VALUES ('c1', 'the button', 'review', 'message:m1', 'w')");
+    db.run("INSERT INTO tasks (id, text, status, created_source) VALUES ('aaaaaaaa-1', 'the export', 'todo', NULL), ('bbbbbbbb-2', 'born at work', 'todo', 'session:topic:work'), ('cccccccc-3', 'elsewhere', 'todo', NULL)");
+    db.run("INSERT INTO task_comments VALUES ('c1', 'agent:w', 'The export is card aaaaaaaa.', 'comment')");
+    expect(cardRequestSources(db, "c1")!.otherCards).toBe("bbbbbbbb-2 [todo] born at work\naaaaaaaa-1 [todo] the export");
+  });
+
+  test("an archived card covers only what it delivered, and a message that is gone is told", () => {
+    const { db } = world();
+    db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'x', 'review', 'message:m1', 0), ('c2', 'dropped', 'todo', 'message:m1', 1), ('c3', 'shipped', 'done', 'message:m1', 1), ('c4', 'y', 'review', 'message:gone', 0)");
+    expect(cardRequestSources(db, "c1")!.otherCards).toBe("c3 [done] shipped");
+    expect([cardOriginLost(db, "c1"), cardOriginLost(db, "c4")]).toEqual([false, true]);
+    const noted = readCardVerdict({ kind: "ok", note: "fatta: y" }, { originLost: true });
+    expect(noted).toMatchObject({ note: expect.stringContaining("non c'è più") });
+  });
+});
+
+describe("only the person's words are requests", () => {
+  const seen = async (db: Database) => {
+    let prompt = "";
+    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { prompt = p; return { kind: "ok", note: "", requests: ["#1 all: done", "#2 all: done"] }; } });
+    await held(["s"]);
+    return prompt.split("<<<MESSAGE-n1\n")[1]!.split("\nMESSAGE-n1>>>")[0]!;
+  };
+
+  test("a mandate, another agent's steer and a channel envelope are not", async () => {
+    const { db, say } = world();
+    const uuid = "00000000-0000-4000-8000-000000000001";
+    const sent = (id: string, content: string, key: string, blocks: unknown[] | null = null) => {
+      say(id, "user", content, blocks);
+      db.run("UPDATE messages SET client_message_id = ? WHERE id = ?", [key, id]);
+      say(`r-${id}`, "assistant", "ok");
+    };
+    sent("m2", "do the whole board", "drive:1");
+    sent("m3", "rewrite everything", `steer-${uuid}`, [{ kind: "steered", byAgent: true }]);
+    sent("m4", "from the channel agent", uuid, [{ kind: "steered", route: { kind: "channel" } }]);
+    sent("m5", `<history>old ask</history><messaggio da="Ann">\nmove the panel\n</messaggio>`, "channels-turn-1");
+    const asked = await seen(db);
+    for (const absent of ["whole board", "rewrite everything", "channel agent", "old ask"]) expect(asked).not.toContain(absent);
+    expect(asked).toContain("move the panel");
+  });
+});
+
+describe("a person who writes while the model judges", () => {
+  test("is not told anything, and the chat is not archived in that pass", async () => {
+    for (const answer of ["ok", "reject"] as const) {
+      const { db, say } = world();
+      const said: string[] = [];
+      let turn = 0;
+      const held = createChatRequestAudit({
+        db, nonce: () => "n1", say: (_s, line) => said.push(line),
+        judge: async () => {
+          if (turn++ === 0) say("m2", "user", "wait, one more thing");
+          return answer === "ok" ? { kind: "ok", note: "", requests: ["#1 all: done"] } : { kind: "reject", why: "dark mode is open", missing: ["dark mode"], requests: ["#1 dark mode: missing"] };
+        },
+      });
+      expect([...(await held(["s"]))]).toEqual(["s"]);
+      expect(said).toEqual([]);
+    }
   });
 });

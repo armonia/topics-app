@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::request_audit::{build_chat_audit, squeeze_with, stretches_of, Exchange, RequestSources, LINE_CUT};
+use topics_server_shared::shared::request_audit::{build_chat_audit, delivered_from, person_text, squeeze_with, stretches_of, Exchange, RequestSources, LINE_CUT};
 
 use super::util::js_trim;
 use crate::close_state::tail::is_person_row;
@@ -40,6 +40,7 @@ struct Said {
     text: String,
     marks: Option<String>,
     at: Option<String>,
+    key: Option<String>,
 }
 
 /// When the person wrote it, to the minute: a span like "the last 29 days" is counted from there.
@@ -65,20 +66,32 @@ fn said(row: &Row) -> rusqlite::Result<Said> {
         text: content(row, 2)?,
         marks: row.get::<_, Option<String>>(3)?,
         at: row.get::<_, Option<String>>(4)?,
+        key: row.get::<_, Option<String>>(5)?,
     })
+}
+
+/// The words of a `user` row a person wrote, empty when it is nobody's. A row with no
+/// key of send (imported, older) says nothing about its author and stays theirs.
+fn words_of_row(r: &Said) -> String {
+    if r.role != "user" || r.text.is_empty() || !is_person_row(&r.text, r.marks.as_deref()) {
+        return String::new();
+    }
+    r.key.as_deref().map_or_else(|| r.text.clone(), |key| person_text(&r.text, key))
 }
 
 fn person_words(rows: &[Said]) -> Vec<String> {
     rows.iter()
-        .filter(|r| r.role == "user" && !r.text.is_empty() && is_person_row(&r.text, r.marks.as_deref()))
-        .map(|r| format!("{}{}", dated(r.at.as_deref()), r.text))
+        .filter_map(|r| Some((words_of_row(r), r)).filter(|(words, _)| !words.is_empty()))
+        .map(|(words, r)| format!("{}{words}", dated(r.at.as_deref())))
         .collect()
 }
 
 /// The cards that may cover a request of this chat: born from one of its
 /// messages, born from the chat itself (`session:<key>`), or commented by its
-/// agent, whose last comment says why. A done card also shows its outcome: the
-/// last comment of its own agent, else of any agent.
+/// agent, whose last comment says why; for a card, also those born from its own
+/// chat or named by id in its thread. A done card also shows its outcome: the
+/// last comment of its own agent, else of any agent. Those born from here come
+/// first; an archived card covers only what it delivered.
 fn cards_of(db: &Connection, session_key: &str, message_ids: &[&str], except: &str) -> rusqlite::Result<String> {
     let born: Vec<String> = std::iter::once(format!("session:{session_key}")).chain(message_ids.iter().map(|id| format!("message:{id}"))).collect();
     let sql = format!(
@@ -89,8 +102,11 @@ fn cards_of(db: &Connection, session_key: &str, message_ids: &[&str], except: &s
                    WHERE o.task_id = k.id AND o.kind = 'comment' AND o.author LIKE 'agent:%'
                    ORDER BY o.author IS 'agent:' || k.assigned_topic_id DESC, o.rowid DESC LIMIT 1) END
            FROM tasks k LEFT JOIN said ON said.task_id = k.id
-          WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL) AND k.id <> ?3 AND k.archived = 0
-          ORDER BY k.rowid DESC LIMIT {MAX_CARDS}"
+          WHERE (k.created_source IN (SELECT value FROM json_each(?2)) OR said.task_id IS NOT NULL
+                 OR k.created_source IN (SELECT 'session:' || t.session_key FROM tasks own JOIN topics t ON t.id = own.assigned_topic_id WHERE own.id = ?3)
+                 OR (length(k.id) >= 8 AND EXISTS (SELECT 1 FROM task_comments m WHERE m.task_id = ?3 AND instr(m.content, substr(k.id, 1, 8)) > 0)))
+            AND k.id <> ?3 AND (k.archived = 0 OR k.status = 'done')
+          ORDER BY k.created_source IN (SELECT value FROM json_each(?2)) DESC, k.rowid DESC LIMIT {MAX_CARDS}"
     );
     let born = serde_json::to_string(&born).unwrap_or_default();
     let note = |label: &str, text: &str, max: usize| {
@@ -139,13 +155,23 @@ pub fn card_origin_words(db: &Connection, task_id: &str) -> rusqlite::Result<Str
     Ok(card_origin(db, task_id)?.map(|o| o.requests).unwrap_or_default())
 }
 
+/// Does the card name a message that is not there any more? Its requests are then checked on the card alone.
+pub fn card_origin_lost(db: &Connection, task_id: &str) -> rusqlite::Result<bool> {
+    let source: Option<Option<String>> = db.query_row("SELECT created_source FROM tasks WHERE id = ?", [task_id], |r| r.get(0)).optional()?;
+    let source = source.flatten().unwrap_or_default();
+    let named = source.strip_prefix("message:").is_some_and(|id| !js_trim(id).is_empty());
+    Ok(named && card_origin(db, task_id)?.is_none())
+}
+
 /// The sources of a card born from a message, or `None` when `card_origin` finds none.
 pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<Option<RequestSources>> {
     let Some(Origin { id, session_key, position, requests }) = card_origin(db, task_id)? else { return Ok(None) };
-    let sql = format!("SELECT id, role, content, {MARKS}, timestamp FROM messages WHERE session_key = ? AND role = 'user' AND sort_order > ? ORDER BY sort_order");
-    let later: Vec<Said> = db.prepare(&sql)?.query_map(params![session_key, position], said)?.collect::<rusqlite::Result<_>>()?;
+    let after = rows_of(db, &session_key, position)?;
+    let first = Exchange { asked: vec![requests.clone()], ..Exchange::default() };
+    let delivered = delivered_from(&exchanges_of(&after, Some(first)), 0);
+    let later: Vec<String> = after.iter().flat_map(|(row, _)| person_words(std::slice::from_ref(row))).collect();
     let other_cards = cards_of(db, &session_key, &[&id], task_id)?;
-    Ok(Some(RequestSources { requests, other_cards, later: person_words(&later).join("\n\n") }))
+    Ok(Some(RequestSources { requests, other_cards, later: later.join("\n\n"), delivered }))
 }
 
 fn parsed(row: &Row, at: usize) -> rusqlite::Result<Vec<Value>> {
@@ -176,23 +202,25 @@ fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct ChatReading {
     pub sources: RequestSources,
-    pub delivered: String,
     pub asks: Vec<usize>,
 }
 
-/// A whole chat, one entry per reading: what the person asked and the cards that may
-/// cover it, and what was answered. Empty when nobody asked anything.
-pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<ChatReading>> {
+/// The rows of a chat after `after`, in order, each with the commands it ran.
+fn rows_of(db: &Connection, session_key: &str, after: Option<f64>) -> rusqlite::Result<Vec<(Said, Vec<String>)>> {
     let sql = format!(
-        "SELECT id, role, content, {MARKS}, timestamp, tool_calls, CASE WHEN role = 'assistant' THEN blocks END FROM messages WHERE session_key = ? ORDER BY sort_order, rowid"
+        "SELECT id, role, content, {MARKS}, timestamp, client_message_id, tool_calls, CASE WHEN role = 'assistant' THEN blocks END
+           FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2) ORDER BY sort_order, rowid"
     );
-    let rows: Vec<(Said, Vec<String>)> = db
-        .prepare(&sql)?
-        .query_map([session_key], |r| Ok((said(r)?, commands_of(parsed(r, 5)?, parsed(r, 6)?))))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut exchanges: Vec<Exchange> = Vec::new();
-    let mut answered = true;
-    for (row, commands) in &rows {
+    let mut query = db.prepare(&sql)?;
+    let rows = query.query_map(params![session_key, after], |r| Ok((said(r)?, commands_of(parsed(r, 6)?, parsed(r, 7)?))))?.collect();
+    rows
+}
+
+/// The rows cut into exchanges; `first` is one already open, for a reading that starts at its message.
+fn exchanges_of(rows: &[(Said, Vec<String>)], first: Option<Exchange>) -> Vec<Exchange> {
+    let mut exchanges: Vec<Exchange> = first.into_iter().collect();
+    let mut answered = false;
+    for (row, commands) in rows {
         if let Some(words) = person_words(std::slice::from_ref(row)).first() {
             match exchanges.last_mut() {
                 Some(open) if !answered => open.asked.push(words.clone()),
@@ -211,6 +239,14 @@ pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Res
             answered |= !row.text.is_empty() || !commands.is_empty();
         }
     }
+    exchanges
+}
+
+/// A whole chat, one entry per reading: what the person asked and the cards that may
+/// cover it, and what was answered. Empty when nobody asked anything.
+pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<ChatReading>> {
+    let rows = rows_of(db, session_key, None)?;
+    let exchanges = exchanges_of(&rows, None);
     if exchanges.is_empty() {
         return Ok(Vec::new());
     }
@@ -218,7 +254,7 @@ pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Res
     let other_cards = cards_of(db, session_key, &ids, "")?;
     Ok(stretches_of(&exchanges)
         .into_iter()
-        .map(|s| ChatReading { sources: RequestSources { requests: s.requests, other_cards: other_cards.clone(), later: s.later }, delivered: s.delivered, asks: s.asks })
+        .map(|s| ChatReading { sources: RequestSources { requests: s.requests, other_cards: other_cards.clone(), later: s.later, delivered: s.delivered }, asks: s.asks })
         .collect())
 }
 
@@ -299,6 +335,12 @@ fn read_stretch(prompt: &str, nonce: &str, asks: &[usize], judge: &dyn Fn(&str, 
     Ok(agreed_line(first, second))
 }
 
+/// The newest row of a chat: it changes when anybody writes there.
+fn last_row(db: &Connection, session_key: &str) -> i64 {
+    // A count that cannot be read never equals a later one by chance: -1 then 0 reads as moved.
+    db.query_row("SELECT coalesce(max(rowid), 0) FROM messages WHERE session_key = ?", [session_key], |r| r.get(0)).unwrap_or(-1)
+}
+
 /// The gate of the automatic archive. One instance per server: it counts the unread answers.
 #[derive(Default)]
 pub struct ChatRequestAudit {
@@ -319,14 +361,16 @@ impl ChatRequestAudit {
         log: &dyn Fn(String),
     ) -> HashSet<String> {
         let mut out = HashSet::new();
-        for session_key in session_keys {
+        let read: Vec<i64> = session_keys.iter().map(|key| last_row(db, key)).collect();
+        // Judging takes time: a chat somebody wrote in since then is neither told nor archived in this pass.
+        for (session_key, before) in session_keys.iter().zip(&read) {
             let mut lines = Vec::new();
             let mut failed: Option<String> = None;
             match chat_request_sources(db, session_key) {
                 Ok(stretches) => {
-                    for ChatReading { sources, delivered, asks } in stretches {
+                    for ChatReading { sources, asks } in stretches {
                         let read = match nonce() {
-                            Some(nonce) => read_stretch(&build_chat_audit(&sources, &delivered, &nonce), &nonce, &asks, judge),
+                            Some(nonce) => read_stretch(&build_chat_audit(&sources, &nonce), &nonce, &asks, judge),
                             None => Err("no randomness for a nonce".to_string()),
                         };
                         match read {
@@ -338,6 +382,9 @@ impl ChatRequestAudit {
                     }
                 }
                 Err(error) => failed = Some(error.to_string()),
+            }
+            if last_row(db, session_key) != *before {
+                continue;
             }
             if !lines.is_empty() {
                 self.unread.remove(session_key);
@@ -356,6 +403,8 @@ impl ChatRequestAudit {
                 self.unread.remove(session_key);
             }
         }
+        // The chats judged first may have been written in while the last ones were.
+        out.extend(session_keys.iter().zip(&read).filter(|(key, before)| last_row(db, key) != **before).map(|(key, _)| key.clone()));
         out
     }
 }
@@ -373,7 +422,7 @@ mod tests {
 
     fn say(db: &Connection, id: &str, role: &str, content: &str, blocks: Option<&str>) {
         db.execute(
-            "INSERT INTO messages VALUES (?1, 's', ?2, ?3, ?4, (SELECT COUNT(*) FROM messages) + 1, NULL, NULL)",
+            "INSERT INTO messages VALUES (?1, 's', ?2, ?3, ?4, (SELECT COUNT(*) FROM messages) + 1, NULL, NULL, NULL)",
             params![id, role, content, blocks],
         )
         .expect("row");
@@ -382,7 +431,7 @@ mod tests {
     fn world() -> Connection {
         let db = Connection::open_in_memory().expect("db");
         db.execute_batch(
-            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT);
+            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT);
              CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0, assigned_topic_id TEXT);
              CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT);
              CREATE TABLE topics (id TEXT, session_key TEXT);
@@ -457,7 +506,7 @@ mod tests {
         )
         .expect("cards");
         let sources = chat_request_sources(&db, "s").expect("read").remove(0).sources;
-        assert_eq!(sources.other_cards, "c2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner");
+        assert_eq!(sources.other_cards, "c1 [done] the banner\nc2 [todo] search | this chat wrote there: also faster search");
     }
 
     #[test]
@@ -492,7 +541,7 @@ mod tests {
         say(&db, "a2", "assistant", "", Some(r#"[{"kind":"tool","toolCall":{"name":"Bash","args":{"command":"rm  banner.tsx"}}}]"#));
         db.execute(r#"UPDATE messages SET tool_calls = '[{"name":"Edit","args":{"file_path":"theme.css"},"status":"error"}]' WHERE id = 'a1'"#, [])
             .expect("calls");
-        let delivered = chat_request_sources(&db, "s").expect("read").remove(0).delivered;
+        let delivered = chat_request_sources(&db, "s").expect("read").remove(0).sources.delivered;
         assert!(delivered.contains("> Edit theme.css [failed]\n> Bash rm banner.tsx"), "{delivered}");
     }
 
@@ -534,7 +583,7 @@ mod tests {
         say(&db, "a3", "assistant", "SMALL ANSWER", None);
         let readings = chat_request_sources(&db, "s").expect("read");
         let [first, second] = readings.as_slice() else { panic!("{} readings", readings.len()) };
-        let (newest, after, oldest, all) = (&first.sources, &first.delivered, &second.sources, &second.delivered);
+        let (newest, after, oldest, all) = (&first.sources, &first.sources.delivered, &second.sources, &second.sources.delivered);
         assert!(!newest.requests.contains("OLD ASK") && newest.requests.contains("LAST-ITEM") && newest.requests.contains("#3 SMALL ASK"));
         assert!(after.contains("#2\nFIRST-LINE") && after.contains("LAST-LINE") && after.contains("#3\nSMALL ANSWER"));
         assert!(oldest.requests.starts_with("#1 OLD ASK") && oldest.later.contains("SMALL ASK"));
@@ -595,5 +644,57 @@ mod tests {
         let mut audit = ChatRequestAudit::default();
         let held: Vec<bool> = (0..3).map(|_| run(&mut audit, &db, Judged::Unmeasured("not json".to_string())).0).collect();
         assert_eq!(held, [true, true, false]);
+    }
+
+    #[test]
+    fn the_card_reviewer_is_shown_what_the_chat_did_and_the_cards_its_thread_names() {
+        let db = world();
+        db.execute_batch(
+            "INSERT INTO topics VALUES ('w', 'topic:work');
+             INSERT INTO tasks (id, text, status, created_source, archived, assigned_topic_id) VALUES ('c1', 'the buttons', 'review', 'message:m1', 0, 'w'),
+               ('aaaaaaaa-1', 'the export', 'todo', NULL, 0, NULL), ('bbbbbbbb-2', 'born at work', 'todo', 'session:topic:work', 0, NULL),
+               ('cccccccc-3', 'shipped', 'done', 'message:m1', 1, NULL), ('dddddddd-4', 'dropped', 'todo', 'message:m1', 1, NULL), ('e', 'y', 'review', 'message:gone', 0, NULL);
+             INSERT INTO task_comments VALUES ('c1', 'agent:w', 'The export is card aaaaaaaa.', 'comment');",
+        )
+        .expect("cards");
+        let origin = card_request_sources(&db, "c1").expect("read").expect("sources");
+        assert_eq!(origin.delivered, "#1\nDone: button, csv, dark mode, search. You can close it.");
+        assert_eq!(origin.other_cards, "cccccccc-3 [done] shipped\nbbbbbbbb-2 [todo] born at work\naaaaaaaa-1 [todo] the export");
+        assert!(card_origin_lost(&db, "e").expect("read") && !card_origin_lost(&db, "c1").expect("read"));
+    }
+
+    #[test]
+    fn machine_text_is_no_request() {
+        let db = world();
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let turn = r#"<history>old ask</history><messaggio da="Ann">move the panel</messaggio>"#; // allow-italian: the tag the channels write
+        for (id, content, key, blocks) in [
+            ("m2", "do the whole board", "drive:1".to_string(), None),
+            ("m3", "rewrite everything", format!("steer-{uuid}"), Some(r#"[{"kind":"steered","byAgent":true}]"#)),
+            ("m4", turn, "channels-turn-1".to_string(), None),
+        ] {
+            say(&db, id, "user", content, blocks);
+            db.execute("UPDATE messages SET client_message_id = ?1 WHERE id = ?2", params![key, id]).expect("key");
+        }
+        let asked: String = chat_request_sources(&db, "s").expect("read").into_iter().map(|r| r.sources.requests).collect();
+        for absent in ["whole board", "rewrite everything", "old ask"] {
+            assert!(!asked.contains(absent), "{asked}");
+        }
+        assert!(asked.contains("move the panel"), "{asked}");
+    }
+
+    #[test]
+    fn a_chat_written_in_while_the_judge_reads_is_neither_told_nor_archived() {
+        for answer in [ok(), missing(&["dark mode"], "dark mode is open")] {
+            let db = world();
+            let said = RefCell::new(Vec::new());
+            let judge = |_: &str, _: &str| {
+                say(&db, "late", "user", "wait, one more thing", None);
+                answer.clone()
+            };
+            let held = ChatRequestAudit::default().held(&db, &["s".to_string()], &|| Some("n1".to_string()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {});
+            assert!(held.contains("s"), "{answer:?}");
+            assert!(said.into_inner().is_empty());
+        }
     }
 }
