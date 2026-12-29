@@ -1,16 +1,48 @@
 [
   {
-    "version": "2.5.182",
+    "version": "2.5.183",
     "date": "2026-12-29",
     "sections": {
       "new": [],
+      "fixes": [
+        {
+          "text": "two pieces of work never wait for each other without an end (#6439)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "a held message waits for a busy chat as long as it takes (#6449)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "seven small cures of the board, waits, previews and deliveries (#6453)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [
+        {
+          "text": "paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)",
+          "scope": "connections"
+        }
+      ],
       "fixes": [
         {
           "text": "one git counts every branch outside main (#6408)",
           "scope": "board"
         }
       ],
-      "perf": []
+      "perf": [
+        {
+          "text": "three reads that held the server no longer walk whole tables (#6407)",
+          "scope": "db"
+        }
+      ]
     }
   },
   {
