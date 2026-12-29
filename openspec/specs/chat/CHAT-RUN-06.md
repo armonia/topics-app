@@ -63,6 +63,14 @@ riceve e non trasporta la password. Rifiutata: «Annullato».
   20 righe da 30 caratteri, con le parole che vanno a capo intere e `M W m w @
   %` che valgono due. Il resto è rifiutato con una riga che dice di aprirlo nel
   terminale.
+- Quanto la finestra di macOS mostra davvero non è misurato. Un testo oltre le
+  8 righe, che di sicuro si vedono, SHALL aprire la finestra con l'avviso,
+  sopra il comando, di leggerlo tutto in Topics prima di confermare; l'avviso
+  conta nelle 20 righe.
+- L'esecuzione finisce quando finisce la shell del comando: un programma
+  lasciato in sottofondo resta vivo ma non tiene occupato il servizio, e ciò che
+  scrive dopo non arriva più al blocco. Il comando riceve solo i suoi tre
+  canali (ingresso vuoto, uscita, errori), nessun altro del servizio.
 - Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
 - Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il
   comando, o chiude subito la finestra se la domanda è ancora sullo schermo, e
@@ -149,6 +157,15 @@ può far comparire la finestra, non confermarla. `ssh`, `gpg` e le cartelle prot
 #### Scenario: un ospite, o un'altra finestra
 - **GIVEN** un'esecuzione che aspetta
 - **THEN** un ospite è rifiutato con 403 e un'altra finestra non ha il campo
+
+#### Scenario: un comando lungo
+- **GIVEN** il servizio del Mac installato
+- **WHEN** il testo della finestra supera le 8 righe
+- **THEN** prima del comando la finestra dice di leggerlo tutto in Topics
+
+#### Scenario: un programma lasciato in sottofondo
+- **WHEN** un comando con `sudo` lascia un processo vivo e finisce
+- **THEN** il blocco ha il suo codice d'uscita e il comando dopo riceve risposta
 
 #### Scenario: dal telefono
 - **GIVEN** la strada del telefono accesa, una passkey registrata e un blocco `sudo …`, dalla PWA fuori casa
