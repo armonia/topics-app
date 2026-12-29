@@ -100,7 +100,7 @@ function parse(source: string): Fn[] {
 
 function shellFunctions(): Fn[] {
   const out: Fn[] = [];
-  for (const file of readdirSync(SRC).filter((f) => f.endsWith(".rs"))) {
+  for (const file of readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".rs"))) {
     out.push(...parse(readFileSync(join(SRC, file), "utf8")));
   }
   return out;

@@ -52,7 +52,7 @@ type Engine = (typeof ENGINES)[number];
 function registeredOps(): string[] {
   const list = SHELL.slice(SHELL.indexOf("generate_handler!"));
   const end = list.indexOf("])");
-  return [...list.slice(0, end).matchAll(/^\s*(?:browser_panes::)?(browser_[a-z_0-9]+),/gm)].map((m) => m[1]).sort();
+  return [...list.slice(0, end).matchAll(/^\s*(?:browser_panes::(?:[a-z_]+::)?)?(browser_[a-z_0-9]+),/gm)].map((m) => m[1]).sort();
 }
 
 /**
