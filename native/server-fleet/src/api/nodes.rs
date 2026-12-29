@@ -15,6 +15,7 @@ pub use crate::nodes::client::{
     PairRequestResult, PairWaitResult, Run, RunUsage, NODE_RUN_BODY_LIMIT_BYTES, NODE_SESSION_COOKIE,
 };
 pub use crate::nodes::disk_entries::{usable_cache_dir, Located, Outcome as ToolOutcome, Places, RunOptions, RunTool, SpaceEntry, SystemTools, ToolAnswer, SPACE_ENTRIES};
+pub use crate::nodes::disk_rust::{build_folders, RustPlaces};
 pub use crate::nodes::disk_service::{disk_usage, Choice, DiskSpaceService, Sizer};
 pub use crate::nodes::disk_target::{clear_target, ClearRule, ClearTarget};
 pub use crate::nodes::disk_use::{is_held, is_tool_busy, read_machine_use, MachineUse, RunningCommand};

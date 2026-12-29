@@ -6,6 +6,7 @@ pub mod child_spawn;
 pub mod client;
 pub mod disk_entries;
 pub mod disk_map;
+pub mod disk_rust;
 pub mod disk_service;
 pub mod disk_target;
 pub mod disk_use;

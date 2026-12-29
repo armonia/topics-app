@@ -70,7 +70,7 @@ impl World {
     }
 
     fn service_in(&self, data: &str, entries: Vec<SpaceEntry>) -> Arc<DiskSpaceService<World, World, World>> {
-        let places = Places { home: self.root.join("home"), media_dir: self.root.join("media"), env: HashMap::new() };
+        let places = Places { home: self.root.join("home"), media_dir: self.root.join("media"), env: HashMap::new(), rust: None };
         Arc::new(DiskSpaceService::new(self.root.join(data), entries, places, self.clone(), self.clone(), self.clone()))
     }
 
@@ -438,7 +438,7 @@ async fn caches_found_without_their_tool_follow_the_variables() {
     }
     let found = |id: &'static str, name: &'static str, dir: &str| {
         let env = [(name.to_string(), w.root.join(dir).to_string_lossy().into_owned())].into();
-        let places = Places { home: w.root.join("home"), media_dir: w.root.join("media"), env };
+        let places = Places { home: w.root.join("home"), media_dir: w.root.join("media"), env, rust: None };
         let w = w.clone();
         async move {
             match topics_server_fleet::nodes::disk_entries::locate(&World::entry(id), &places, &w, &[]).await {

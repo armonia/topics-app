@@ -11,6 +11,7 @@ use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_core::{js, Db};
 use topics_server_fleet::api::machine::{capabilities_from_wire, requires_from_wire, Machine, MachineStore, SecurityCheck};
 use topics_server_fleet::machine::store::Reported;
+use topics_server_fleet::api::nodes::RustPlaces;
 use topics_server_fleet::nodes::transport::{FetchRequest, HttpTransport, Transport};
 use topics_server_fleet::ports::machine::{AlertBoard, AlertCard, CpuGate, Fut, HostGauges, MachineSettings, MemoryPressure, NodeAccess, Versions};
 use topics_server_fleet::ports::nodes::{DiskHost, MachineRow, NodeRegistry, NodeWiring, Volume};
@@ -25,6 +26,8 @@ use topics_server_system_around::security::services::Secrets as SecretService;
 use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::TaskError;
+
+use topics_server_worktrees::api::{cargo_target_dir, CargoRoots};
 
 use crate::wire::restart::Restarter;
 use crate::wire::tasks::Board;
@@ -257,6 +260,34 @@ impl HostGauges for Gauges {
     fn worktree_disk_pct(&self) -> Option<f64> {
         machine::host::volume(&worktree_root(&self.0)).and_then(|v| v.1)
     }
+}
+
+/// Where Rust may have been built for the projects Topics knows: their
+/// checkouts, and the folder their agents share (`disk-space-rust-checkouts.ts`).
+pub fn rust_places(db: Db, package_dir: PathBuf) -> RustPlaces {
+    let known = db.clone();
+    RustPlaces {
+        checkouts: Arc::new(move || {
+            let paths = column(&known, "SELECT path AS value FROM projects UNION SELECT abs_path AS value FROM worktrees");
+            paths.into_iter().map(PathBuf::from).collect()
+        }),
+        shared: Arc::new(move || {
+            let root = worktree_root(&db);
+            let roots = CargoRoots { shared: true, root: root.clone(), default_root: root };
+            column(&db, "SELECT slug AS value FROM projects").iter().filter_map(|slug| cargo_target_dir(&roots, slug)).collect()
+        }),
+        package_dir,
+    }
+}
+
+/// The non-empty texts of the one column `value`.
+fn column(db: &Db, sql: &str) -> Vec<String> {
+    let read = db.read_blocking(|db| {
+        let mut statement = db.prepare(sql)?;
+        let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()
+    });
+    read.inspect_err(|error| eprintln!("[disk-space] projects not read: {error}")).unwrap_or_default().into_iter().flatten().filter(|v| !v.is_empty()).collect()
 }
 
 pub struct Disk {
@@ -560,5 +591,35 @@ mod alert_board_tests {
         assert_eq!(alert_board(&projects, &board), Some(board.clone()));
         assert_eq!(alert_board(&projects, "uuid-2"), Some("uuid-2".into()));
         assert_eq!(alert_board(&projects, "topics-app-unknown"), None);
+    }
+}
+
+#[cfg(test)]
+mod rust_places_tests {
+    use super::*;
+
+    /// `rustCheckouts`: the checkouts of projects and worktrees, and one shared
+    /// build folder per project.
+    #[test]
+    fn the_checkouts_and_shared_folders_come_from_the_database() {
+        let file = std::env::temp_dir().join(format!("rust-places-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let writer = rusqlite::Connection::open(&file).unwrap();
+        writer
+            .execute_batch(
+                "CREATE TABLE app_settings (id INTEGER, worktree_root TEXT);
+                 CREATE TABLE projects (path TEXT, slug TEXT);
+                 CREATE TABLE worktrees (abs_path TEXT);
+                 INSERT INTO app_settings VALUES (1, '/roots');
+                 INSERT INTO projects VALUES ('/code/app', 'my app'), ('/code/app', NULL), (NULL, NULL);
+                 INSERT INTO worktrees VALUES ('/roots/app/wt');",
+            )
+            .unwrap();
+        let places = rust_places(Db::new(Some(file.clone()), []), PathBuf::from("/data/empty-cargo-package"));
+        let mut checkouts = (places.checkouts)();
+        checkouts.sort();
+        assert_eq!(checkouts, [PathBuf::from("/code/app"), PathBuf::from("/roots/app/wt")]);
+        assert_eq!((places.shared)(), [worktree_root(&Db::new(Some(file.clone()), [])).join("_cache/cargo/my-app")]);
+        let _ = std::fs::remove_file(file);
     }
 }

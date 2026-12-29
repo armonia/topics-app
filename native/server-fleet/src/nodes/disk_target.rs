@@ -28,6 +28,9 @@ pub struct ClearTarget {
     pub dir: PathBuf,
     pub argv: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// A build folder Cargo locks: holding that lock replaces looking for the
+    /// tool among the processes ([`crate::nodes::disk_rust::hold`]).
+    pub cargo_lock: bool,
 }
 
 fn lower_hex(name: &str, len: usize) -> bool {
@@ -86,7 +89,7 @@ impl ClearRule {
 /// True when only this account writes here: another account's programs cannot
 /// be read. A group of its own (same number as the user) shares nothing.
 #[cfg(unix)]
-fn only_ours(meta: &std::fs::Metadata) -> bool {
+pub(crate) fn only_ours(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
@@ -94,7 +97,7 @@ fn only_ours(meta: &std::fs::Metadata) -> bool {
 }
 
 #[cfg(not(unix))]
-fn only_ours(_: &std::fs::Metadata) -> bool {
+pub(crate) fn only_ours(_: &std::fs::Metadata) -> bool {
     false
 }
 
@@ -138,5 +141,5 @@ pub fn clear_target(named: &Path, rule: ClearRule) -> Option<ClearTarget> {
         return None;
     }
     let (argv, env) = rule.command(base.to_str()?);
-    Some(ClearTarget { dir, argv, env })
+    Some(ClearTarget { dir, argv, env, cargo_lock: false })
 }

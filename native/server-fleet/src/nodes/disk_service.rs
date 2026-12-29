@@ -13,7 +13,9 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use crate::api::processes::SpawnOptions;
-use crate::nodes::disk_entries::{locate, Located, Outcome, Places, RunOptions, RunTool, SpaceEntry, CLEAR_TIMEOUT};
+use crate::nodes::disk_entries::{locate, Located, Locate, Outcome, Places, RunOptions, RunTool, SpaceEntry, CLEAR_TIMEOUT};
+use crate::nodes::disk_rust::hold;
+use crate::nodes::disk_target::ClearTarget;
 use crate::nodes::disk_use::{is_held, is_tool_busy};
 use crate::nodes::jsval::{iso_time, parse_time, stringify};
 use crate::ports::nodes::{DiskHost, Runner};
@@ -24,6 +26,11 @@ const RETRY_MS: i64 = 60 * 60 * 1000;
 const AUTO_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 const LOG_KEPT: usize = 200;
 const LOG_SHOWN: usize = 50;
+const HOUR_MS: i64 = 60 * 60 * 1000;
+pub const MAX_QUIET_HOURS: u32 = 720;
+/// What an entry with several folders is said to have done: the first of these
+/// that happened to one of them.
+const OUTCOMES: &[&str] = &["cleared", "command-failed", "in-use", "use-unknown", "used-recently", "shown-only"];
 const TICK: Duration = Duration::from_secs(2 * 60);
 const MEASURE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -67,6 +74,7 @@ pub enum Choice {
     Unknown,
     ShownOnly,
     NotSaved,
+    NoQuietHours,
 }
 
 impl Choice {
@@ -79,6 +87,7 @@ impl Choice {
             Self::Unknown => "unknown",
             Self::ShownOnly => "shown-only",
             Self::NotSaved => "not-saved",
+            Self::NoQuietHours => "no-quiet-hours",
         }
     }
 }
@@ -89,6 +98,8 @@ struct Saved {
     /// The ids a person turned on. An unreadable file means none.
     auto: Vec<String>,
     log: Vec<Value>,
+    /// The quiet hours a person chose, by entry.
+    quiet: Map<String, Value>,
 }
 
 impl Saved {
@@ -97,11 +108,18 @@ impl Saved {
         let measures = saved.get_mut("measures").and_then(Value::as_object_mut).map(std::mem::take).unwrap_or_default();
         let auto = saved["auto"].as_array().map(|a| a.iter().filter_map(|id| id.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let log = saved.get_mut("log").and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
-        Self { measures, auto, log }
+        let quiet = saved.get_mut("quiet").and_then(Value::as_object_mut).map(std::mem::take).unwrap_or_default();
+        Self { measures, auto, log, quiet }
     }
 
     fn last(&self, id: &str) -> Option<&Value> {
         self.log.iter().rfind(|r| r["id"] == id)
+    }
+
+    /// A saved number out of range is as good as none: the entry's own value.
+    fn quiet_hours(&self, entry: &SpaceEntry) -> Option<u32> {
+        let chosen = self.quiet.get(entry.id).and_then(Value::as_f64).filter(|h| h.fract() == 0.0 && *h >= 1.0 && *h <= MAX_QUIET_HOURS as f64);
+        entry.quiet_hours.map(|own| chosen.map_or(own, |h| h as u32))
     }
 
     fn can_clear(&self, entry: &SpaceEntry) -> bool {
@@ -123,9 +141,10 @@ pub struct DiskSpaceService<T, S, H> {
 }
 
 impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
-    pub fn new(data_dir: PathBuf, entries: Vec<SpaceEntry>, places: Places, tools: T, sizer: S, host: H) -> Self {
+    pub fn new(data_dir: PathBuf, mut entries: Vec<SpaceEntry>, places: Places, tools: T, sizer: S, host: H) -> Self {
         let file = data_dir.join("disk-space.json");
         let saved = Mutex::new(Saved::read(&file));
+        entries.retain(|e| e.locate != Locate::RustBuilds || places.rust.is_some());
         Self { file, entries, places, tools, sizer, host, saved, busy: Arc::default() }
     }
 
@@ -141,7 +160,7 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
                 std::fs::create_dir_all(parent)?;
             }
             let tmp = self.file.with_extension("json.tmp");
-            std::fs::write(&tmp, stringify(&json!({ "measures": saved.measures, "auto": saved.auto, "log": saved.log })))?;
+            std::fs::write(&tmp, stringify(&json!({ "measures": saved.measures, "auto": saved.auto, "log": saved.log, "quiet": saved.quiet })))?;
             std::fs::rename(&tmp, &self.file)
         };
         write().inspect_err(|error| eprintln!("[disk-space] state not saved: {error}")).is_ok()
@@ -167,12 +186,12 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
         let found = self.locate(entry).await;
         let mut bytes = (found != Located::Silent).then_some(0u64);
         let mut shown_only = entry.shown_only;
-        if let Located::Found { paths, target } = &found {
+        if let Located::Found { paths, targets, why, .. } = &found {
             if paths.is_empty() {
                 bytes = None;
             }
-            if target.is_none() {
-                shown_only = shown_only.or(Some("not-recognized"));
+            if targets.is_empty() {
+                shown_only = shown_only.or(*why).or(Some("not-recognized"));
             }
             for path in paths {
                 bytes = match (bytes, self.sizer.size(path).await) {
@@ -188,23 +207,24 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
         found
     }
 
-    /// The last look before the command: the folder must still be the one just
-    /// measured, and nobody may use it.
-    async fn clear_entry(&self, entry: &SpaceEntry, measured: &Located) -> &'static str {
-        if !entry.regenerates || entry.command.is_none() || entry.shown_only.is_some() {
-            return "shown-only";
+    /// One folder: its tool's lock when it has one, then who uses it, then the
+    /// command.
+    async fn clear_folder(&self, entry: &SpaceEntry, target: &ClearTarget) -> &'static str {
+        let held = if target.cargo_lock {
+            let quiet = self.lock().quiet_hours(entry).unwrap_or(0);
+            match hold(&target.dir, i64::from(quiet) * HOUR_MS, self.host.now_ms()) {
+                Ok(held) => Some(held),
+                Err(left) => return left,
+            }
+        } else {
+            None
+        };
+        let Some(mut machine) = self.host.read_use().await else { return "use-unknown" };
+        // The locks are open in this very process.
+        if let Some(held) = &held {
+            machine.held_paths.retain(|path| !held.files.contains(path));
         }
-        let found = self.locate(entry).await;
-        if found == Located::Silent || *measured == Located::Silent {
-            return "tool-silent";
-        }
-        let (Located::Found { target, .. }, Located::Found { target: before, .. }) = (&found, measured) else { return "not-here" };
-        let (Some(target), Some(before)) = (target, before) else { return "shown-only" };
-        if target.dir != before.dir {
-            return "shown-only";
-        }
-        let Some(machine) = self.host.read_use().await else { return "use-unknown" };
-        if is_tool_busy(entry.id, &machine) || is_held(&target.dir.to_string_lossy(), &machine) {
+        if (held.is_none() && is_tool_busy(entry.id, &machine)) || is_held(&target.dir.to_string_lossy(), &machine) {
             return "in-use";
         }
         let argv: Vec<&str> = target.argv.iter().map(String::as_str).collect();
@@ -215,6 +235,34 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
         }
     }
 
+    /// The last look before the command: each folder must still be one just
+    /// measured. With several folders, also how many ended each way.
+    async fn clear_entry(&self, entry: &SpaceEntry, measured: &Located) -> (&'static str, Option<Map<String, Value>>) {
+        if !entry.regenerates || entry.command.is_none() || entry.shown_only.is_some() {
+            return ("shown-only", None);
+        }
+        let found = self.locate(entry).await;
+        if found == Located::Silent || *measured == Located::Silent {
+            return ("tool-silent", None);
+        }
+        let (Located::Found { targets, refused, .. }, Located::Found { targets: before, .. }) = (&found, measured) else { return ("not-here", None) };
+        let mut counts: Vec<(&'static str, u64)> = Vec::new();
+        let mut count = |result: &'static str, n: u64| match counts.iter_mut().find(|(r, _)| *r == result) {
+            Some((_, total)) => *total += n,
+            None => counts.push((result, n)),
+        };
+        if let Some(refused) = refused.filter(|n| *n > 0) {
+            count("shown-only", refused as u64);
+        }
+        for target in targets {
+            let one = if before.iter().any(|t| t.dir == target.dir) { self.clear_folder(entry, target).await } else { "shown-only" };
+            count(one, 1);
+        }
+        let result = OUTCOMES.iter().copied().find(|o| counts.iter().any(|(r, _)| r == o)).unwrap_or("shown-only");
+        let folders = refused.map(|_| counts.into_iter().map(|(r, n)| (r.to_string(), Value::from(n))).collect());
+        (result, folders)
+    }
+
     fn bytes_of(&self, id: &str) -> Option<u64> {
         self.lock().measures.get(id).and_then(|m| m["bytes"].as_u64())
     }
@@ -222,10 +270,11 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
     async fn clear(&self, entry: &SpaceEntry, by: &str) {
         let measured = self.measure(entry).await;
         let before = self.bytes_of(entry.id);
-        let result = self.clear_entry(entry, &measured).await;
+        let (result, folders) = self.clear_entry(entry, &measured).await;
         // A command that failed halfway may have freed something: only an
         // entry left alone skips the second reading.
-        let touched = matches!(result, "cleared" | "command-failed");
+        let failed_one = folders.as_ref().is_some_and(|f| f.contains_key("command-failed"));
+        let touched = matches!(result, "cleared" | "command-failed") || failed_one;
         if touched {
             self.measure(entry).await;
         }
@@ -234,7 +283,11 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
             (true, Some(before), Some(after)) => Some(before.saturating_sub(after)),
             _ => None,
         };
-        let line = json!({ "id": entry.id, "at": iso_time(self.host.now_ms()), "by": by, "result": result, "freedBytes": freed });
+        let mut line = json!({ "id": entry.id, "at": iso_time(self.host.now_ms()), "by": by, "result": result });
+        if let Some(folders) = folders {
+            line["folders"] = Value::Object(folders);
+        }
+        line["freedBytes"] = json!(freed);
         let mut saved = self.lock();
         saved.log.push(line);
         let extra = saved.log.len().saturating_sub(LOG_KEPT);
@@ -267,6 +320,23 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
         Choice::NotSaved
     }
 
+    /// The hours without use an entry waits for. Refused where the entry has
+    /// none, or out of range.
+    pub fn set_quiet_hours(&self, id: &str, hours: u32) -> Choice {
+        let Some(entry) = self.entries.iter().find(|e| e.id == id) else { return Choice::Unknown };
+        if entry.quiet_hours.is_none() || !(1..=MAX_QUIET_HOURS).contains(&hours) {
+            return Choice::NoQuietHours;
+        }
+        let mut saved = self.lock();
+        let before = saved.quiet.clone();
+        saved.quiet.insert(id.to_string(), Value::from(hours));
+        if self.save(&saved) {
+            return Choice::Saved;
+        }
+        saved.quiet = before;
+        Choice::NotSaved
+    }
+
     /// The chosen entry cleared longest ago, when a day has passed. One left in
     /// use is asked again an hour later.
     pub async fn auto_next(&self) -> bool {
@@ -275,7 +345,7 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
             let saved = self.lock();
             let due = |id: &str| {
                 let Some(last) = saved.last(id) else { return 0 };
-                let soon = matches!(last["result"].as_str(), Some("in-use" | "use-unknown" | "tool-silent"));
+                let soon = matches!(last["result"].as_str(), Some("in-use" | "use-unknown" | "used-recently" | "tool-silent"));
                 last["at"].as_str().and_then(parse_time).unwrap_or(0) + if soon { RETRY_MS } else { AUTO_EVERY_MS }
             };
             let now = self.host.now_ms();
@@ -329,6 +399,7 @@ impl<T: RunTool, S: Sizer, H: DiskHost> DiskSpaceService<T, S, H> {
                 json!({
                     "id": e.id, "label": e.label, "kind": e.kind, "effect": e.effect, "regenerates": e.regenerates,
                     "command": command, "shownOnly": shown_only, "managedBy": e.managed_by,
+                    "quietHours": saved.quiet_hours(e), "limit": e.limit,
                     "bytes": field("bytes"), "measuredAt": field("measuredAt"),
                     "auto": saved.auto.iter().any(|a| a == e.id) && saved.can_clear(e),
                     "lastClear": saved.last(e.id),

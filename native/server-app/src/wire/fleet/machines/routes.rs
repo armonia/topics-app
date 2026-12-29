@@ -848,6 +848,12 @@ fn disk_refusal(choice: Choice) -> Response {
     answer(status, json!({ "error": choice.word() }))
 }
 
+/// `isQuietHours`: a whole number from 1 to 720.
+fn quiet_hours(value: &Value) -> Option<u32> {
+    let hours = value.as_f64()?;
+    (hours.fract() == 0.0 && (1.0..=720.0).contains(&hours)).then_some(hours as u32)
+}
+
 /// Turning an entry on and "free now" remove files: they are the person's, by
 /// signature. `None` when the person asks.
 fn not_the_person(m: &Machines, ctx: &Ctx, method: &Method, uri: &Uri, headers: &HeaderMap, body: &[u8], what: &str) -> Option<Response> {
@@ -875,7 +881,21 @@ async fn disk_auto(Extension(m): St, ctx: Ctx, method: Method, uri: Uri, headers
     if method != Method::PUT || !is_entry_id(&id) {
         return not_found();
     }
-    let Some(on) = read_json(&body).as_ref().and_then(|b| b["auto"].as_bool()) else {
+    let asked = read_json(&body);
+    if let Some(hours) = asked.as_ref().and_then(|b| b.as_object()?.get("quietHours")) {
+        let alone = !asked.as_ref().is_some_and(|b| b.get("auto").is_some());
+        let Some(hours) = quiet_hours(hours).filter(|_| alone) else {
+            return answer(400, json!({ "error": "quietHours must be a whole number from 1 to 720, alone" }));
+        };
+        if let Some(refused) = not_the_person(&m, &ctx, &method, &uri, &headers, &body, "choosing when disk space is freed") {
+            return refused;
+        }
+        return match m.disk.set_quiet_hours(&id, hours) {
+            Choice::Saved => ok(m.disk.state()),
+            refused => disk_refusal(refused),
+        };
+    }
+    let Some(on) = asked.as_ref().and_then(|b| b["auto"].as_bool()) else {
         return answer(400, json!({ "error": "auto must be true or false" }));
     };
     // Turning one off removes nothing and stays open.
@@ -946,6 +966,14 @@ pub async fn repository_key_of_folder(path: &str) -> Option<String> {
 mod disk_tests {
     use super::*;
     use topics_server_system_around::security::person_key::PersonKeys;
+
+    /// `PUT /api/disk-space/entries/:id {quietHours}`: a whole number from 1 to 720.
+    #[test]
+    fn quiet_hours_are_a_whole_number_from_1_to_720() {
+        for (asked, taken) in [(json!(1), Some(1)), (json!(720), Some(720)), (json!(24.0), Some(24)), (json!(0), None), (json!(721), None), (json!(1.5), None), (json!("6"), None), (Value::Null, None)] {
+            assert_eq!(quiet_hours(&asked), taken, "{asked}");
+        }
+    }
 
     /// `disk-space-clear.test.ts`: turning an entry on and "free now" are the
     /// person's; turning one off stays open. Only ids that start nothing and
