@@ -135,7 +135,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
   });
   const dispatcher = {
-    deferWait: (taskId: string, reason: string, minutes?: number, by?: any) => svc.deferForWait({ taskId, reason, minutes, by }),
+    deferWait: (taskId: string, reason: string, minutes?: number, by?: any, _mail?: unknown, _untilTaskId?: string, keepBranch?: string | null) => svc.deferForWait({ taskId, reason, minutes, by, keepBranch }),
     onEnterTodo: (p: string, t: string) => note("enterTodo", p, t),
     onLeaveTodo: (t: string) => note("leaveTodo", t),
     onBlockerDone: (t: string) => note("blockerDone", t),
