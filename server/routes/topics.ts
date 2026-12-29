@@ -56,6 +56,7 @@ import { gitDiffBundle, gitDiffStat } from "../lib/git-diff-stat";
 import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import type { ChangeSet } from "../../shared/change-set";
 import { clearRetirement, recordRetirement } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
@@ -1058,6 +1059,7 @@ export function createTopicsRouter(
           // non timbra e' esattamente la strada da cui sono usciti i topic
           // «aperti» chiusi da settimane: il flag c'era, la data no.
           recordRetirement(ctx.db, "topic", topic.id, now, "bulk-archive");
+          announceChatArchived(ctx.db, topic.id);
           // The same step as the single path (T13): idle, rows seen.
           setClosed(topicSubject(topic.id), { archived: true });
         } else {

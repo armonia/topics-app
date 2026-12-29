@@ -9,6 +9,7 @@ mod bun;
 mod caller;
 mod channels_db;
 mod db;
+pub mod chat_evidence;
 pub mod dirs;
 mod events;
 pub mod js;
