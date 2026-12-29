@@ -979,24 +979,41 @@ fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Rou
         Err(error) => return Ok(Some(fail_in(call, &error))),
     };
     let wait = &made["wait"];
+    let matched = |wait: &Value| ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("matched"))), ("matchedMessageId", wait.get("matchedMessageId").cloned())]));
     if truthy(&made["matched"]) {
-        return ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("matched"))), ("matchedMessageId", wait.get("matchedMessageId").cloned())]));
+        return matched(wait);
     }
     if card {
-        let park = |call: &Call| -> Result<(), PortError> {
+        let park = |call: &Call| -> Result<Value, PortError> {
             let reason = format!("mail from {} on {}", field(wait, "fromMatch"), field(wait, "mailbox"));
-            if call.has("dispatcher")? {
+            Ok(if call.has("dispatcher")? {
                 let deadline = json!({ "until": wait["expiresAt"], "waitId": wait["id"] });
-                call.ports.dispatcher_defer_wait(json!(task_id), json!(reason), Value::Null, json!("agent"), deadline, Value::Null)?;
+                call.ports.dispatcher_defer_wait(json!(task_id), json!(reason), Value::Null, json!("agent"), deadline, Value::Null)?
             } else {
                 let task = call.ports.svc_defer_for_wait(json!({ "taskId": task_id, "reason": reason, "by": "agent", "until": wait["expiresAt"], "mailWaitId": wait["id"] }))?;
-                call.task_updated(project_id, task)?;
-            }
-            Ok(())
+                call.task_updated(project_id, task.clone())?;
+                task
+            })
         };
-        if let Err(error) = park(call) {
-            call.ports.mail_waits_cancel(wait["id"].clone())?;
-            return Ok(Some(fail_in(call, &error)));
+        let own = format!("mail-wait:{}", field(wait, "id"));
+        match park(call) {
+            Ok(task) if str_of(&task, "dispatchState") == Some("waiting") && str_of(&task, "waitReason") == Some(own.as_str()) => {}
+            // The card was moved, or taken by a person: no turn of it waits for this mail.
+            Ok(_) => {
+                call.ports.mail_waits_cancel(wait["id"].clone())?;
+                return ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("cancelled"))), ("parked", Some(json!(false)))]));
+            }
+            Err(error) => {
+                // The mail came while git answered: the card was not parked.
+                if error.code.as_deref() == Some("wait_over") {
+                    let now = call.ports.mail_waits_get(wait["id"].clone())?;
+                    if str_of(&now, "status") == Some("matched") {
+                        return matched(&now);
+                    }
+                }
+                call.ports.mail_waits_cancel(wait["id"].clone())?;
+                return Ok(Some(fail_in(call, &error)));
+            }
         }
     }
     call.broadcast(object([("type", Some(json!("mail-wait:changed"))), ("waitId", wait.get("id").cloned())]))?;
