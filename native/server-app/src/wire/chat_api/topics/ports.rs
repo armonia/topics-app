@@ -158,7 +158,10 @@ impl DefaultsHost for Defaults<'_> {
 
 impl ArchiveHost for &Host {
     fn drop_evidence(&self, topic_id: &str) {
-        crate::wire::worktrees::chat_archived(&self.app, topic_id);
+        // A deletion judged its files one by one: what stayed in the folder must not follow it to the Trash.
+        if self.retirement_reason != "delete" {
+            crate::wire::worktrees::chat_archived(&self.app, topic_id);
+        }
     }
     fn topic_by_id(&self, id: &str) -> Option<Value> {
         Host::topic_by_id(self, id)

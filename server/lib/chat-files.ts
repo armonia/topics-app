@@ -15,7 +15,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { Claims } from "./chat-mentions";
 import { survivingTables } from "./chat-rows";
-import { startupTexts } from "./startup-items";
+import { channelJobTexts, startupTexts } from "./startup-items";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -25,6 +25,8 @@ export interface ChatFileRoots {
   mediaDirs: string[];
   /** The person's LaunchAgents. */
   startupDir: string;
+  /** The home of the channel engine, where its scheduled jobs are. */
+  channelsHome: string;
 }
 
 export interface ChatFilesInput {
@@ -260,7 +262,7 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
   }
 
   const startup = new Claims(candidates, owned);
-  for (const said of startupTexts(roots.startupDir)) startup.read(said);
+  for (const said of [...startupTexts(roots.startupDir), ...channelJobTexts(roots.channelsHome)]) startup.read(said);
 
   const watched = (db.query("SELECT MAX(id) AS id FROM chat_deletion_watch").get() as { id: number | null }).id;
   let mark = 0;

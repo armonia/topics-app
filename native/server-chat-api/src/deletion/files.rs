@@ -8,6 +8,9 @@
 //! folder (`mentions.rs`), stays. So does one under a project's or another
 //! chat's folder, and one the machine starts on its own. In doubt the file stays.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -19,7 +22,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 use serde_json::Value;
 
 use super::mentions::Claims;
-use super::startup::startup_texts;
+use super::startup::{channel_job_texts, startup_texts};
 use super::tables::{surviving_tables, Surviving};
 
 /// A stored column as text. The host gives the one of the database crate, which
@@ -35,6 +38,8 @@ pub struct FileRoots {
     pub home: PathBuf,
     /// The person's LaunchAgents.
     pub startup: PathBuf,
+    /// The home of the channel engine, where its scheduled jobs are.
+    pub channels: PathBuf,
 }
 
 pub struct ChatRef<'a> {
@@ -405,7 +410,7 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
     let tables = surviving_tables(db).map_err(told)?;
     read_elsewhere(db, decode, roots, chat, &tables, &mut claims)?;
     let mut startup = Claims::new(&candidates, &owned);
-    for said in startup_texts(&roots.startup)? {
+    for said in startup_texts(&roots.startup)?.into_iter().chain(channel_job_texts(&roots.channels)?) {
         startup.read(&said);
     }
 

@@ -85,19 +85,20 @@ fn places(app: &App) -> Places {
     }
     claude.dedup();
     let keeper = app.ctx.db.read_blocking(|db| Ok(keeper_dir_for(db))).ok().flatten();
+    let engine_home = crate::wire::context::paths(app).engine_home;
     Places {
         claude_projects: claude_projects_home(&home.to_string_lossy(), config_dir.as_deref()),
-        engine_home: crate::wire::context::paths(app).engine_home,
         trash: topics_server_files::has_trash(&|name| std::env::var(name).ok())
             .then(|| -> TrashDoor { Arc::new(|path: &std::path::Path| topics_server_files::move_to_trash(path)) }),
         folders: Folders {
-            files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone(), startup: home.join("Library/LaunchAgents") },
+            files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone(), startup: home.join("Library/LaunchAgents"), channels: engine_home.clone() },
             topic_memory: state.join("memory"),
             legacy_sessions: set("SESSIONS_DIR").map_or_else(|| dirs::app_data_dir().join("agents/main/sessions"), PathBuf::from),
             legacy_messages: state.join("messages"),
             topics_home,
             transcripts: TranscriptHomes { claude, codex: set("CODEX_HOME").map_or_else(|| home.join(".codex"), PathBuf::from), jcode: home.join(".jcode"), keeper },
         },
+        engine_home,
     }
 }
 
