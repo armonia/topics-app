@@ -197,14 +197,27 @@ fn a_node_delivery_that_touches_the_interface_goes_to_the_prover() {
     world.plant("topics/ui", bundle);
     world.record("topics/ui", &commit);
 
-    // No `node_modules` in the checkout: the prover says so before it lends anything.
+    // The floor the prover waits on, open: nothing samples the memory here, so it would stay on its
+    // first reading for minutes, and how full the disk of the test runner is must not decide.
+    world.app.services.swap(Arc::new(topics_server_fleet::nodes::mem_signal::MemSignal::new(false, None, None)));
+    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
+    db.execute_batch("INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET worktree_disk_floor_gb = 1").unwrap();
+
+    // The project has no start command: the preparation ends with no picture and the branch stays.
     let tip = answer(super::prove_delivery(&world.app, "card", "topics/ui").expect("a prover")).unwrap();
     assert_eq!(tip, None);
-    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
-    let said: String = db
-        .query_row("SELECT content FROM task_comments WHERE task_id = 'card' AND author = 'verifier'", [], |r| r.get(0))
-        .expect("a note of the prover");
-    assert!(said.contains("Dipendenze non installate"), "{said}");
+    assert_eq!(git(&world.project(), &["rev-parse", "topics/ui"]), commit);
+    // Written only when a checkout was lent and the preparation in it is over.
+    let said: Vec<String> = db
+        .prepare("SELECT content FROM task_comments WHERE task_id = 'card' AND author = 'verifier'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(matches!(&said[..], [one] if one.contains("chiusa dopo la prova visiva")), "{said:?}"); // allow-italian: note on the card
+    // The borrowed checkout went back.
+    assert_eq!(git(&world.project(), &["worktree", "list"]).lines().count(), 1);
 }
 
 /// The preview of a delivered card photographs the checkout lent to its proof.

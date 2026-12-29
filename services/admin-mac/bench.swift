@@ -60,22 +60,37 @@ private func serve(socket path: String, requirement: String, log: String, rules:
     }
 }
 
-/// The service's own relay, on a command of the test's user.
+/// The service's own relay, on a command of the test's user. Started and waited
+/// for as `topics-admin.swift` does, not with `Process`: on Linux that takes a
+/// command for alive until every program it left behind has died, because each
+/// of them inherits the socket whose end it waits for.
 private func run(_ command: String, for client: Int32) {
-    let output = Pipe()
-    let shell = Process()
-    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
-    shell.arguments = ["-c", command]
-    shell.standardOutput = output
-    shell.standardError = output
-    guard (try? shell.run()) != nil else { exit(1) }
-    try? output.fileHandleForWriting.close()
+    var pipeEnds: [Int32] = [0, 0]
+    guard pipe(&pipeEnds) == 0 else { exit(1) }
+    // What the command leaves running holds neither the listener, nor the
+    // caller, nor a second end of the pipe.
+    for fd in Int32(3)..<256 { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+    #if canImport(Darwin)
+    var actions: posix_spawn_file_actions_t?
+    #else
+    var actions = posix_spawn_file_actions_t()
+    #endif
+    posix_spawn_file_actions_init(&actions)
+    posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 1)
+    posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 2)
+    let words: [String] = ["/bin/sh", "-c", command]
+    let argv: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) } + [nil]
+    var child: pid_t = 0
+    guard posix_spawn(&child, "/bin/sh", &actions, nil, argv, environ) == 0 else { exit(1) }
+    close(pipeEnds[1])
+    var status: Int32 = 0
     relayOutput(
-        output.fileHandleForReading.fileDescriptor, to: client,
-        ended: { !shell.isRunning },
-        stop: { shell.terminate() })
-    shell.waitUntilExit()
-    send(client, "X", Array(String(shell.terminationStatus).utf8))
+        pipeEnds[0], to: client,
+        ended: { waitpid(child, &status, WNOHANG) != 0 },
+        stop: { kill(child, SIGTERM) })
+    close(pipeEnds[0])
+    let code = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+    send(client, "X", Array(String(code).utf8))
 }
 
 private func append(_ text: String, to path: String) {
