@@ -153,6 +153,7 @@ async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boo
     db.prepare("UPDATE tasks SET checks_commit = ?, checks_state = 'pass' WHERE id = ?").run(commit, t.id);
   };
   const landIntent = () => read().task.landIntent;
+  const ask = (question: string | null) => { db.run("UPDATE tasks SET human_ask = ? WHERE id = ?", [question, t.id]); };
   // A person's «Landa», on a board with no CI phase.
   const personLands = async () => {
     await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
@@ -164,7 +165,7 @@ async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boo
   const sweep = async () => { await auto!.sweepAutoLand(); await Bun.sleep(600); };
   const originDown = () => git(repo, "remote", "set-url", "origin", join(root, "gone.git"));
   const originBack = () => git(repo, "remote", "set-url", "origin", origin);
-  return { land, personLands, sweep, originDown, originBack, read, say, release: () => release(), landIntent, deliverAgain, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { ask, land, personLands, sweep, originDown, originBack, read, say, release: () => release(), landIntent, deliverAgain, sweepWithReview, reviews: () => reviews, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 describe("an empty node delivery with a reviewer's verdict", () => {
@@ -267,6 +268,8 @@ describe("the hourly pass does not close work main took back", () => {
       expect(after.task.status).toBe("review");
       expect(after.task.checks?.filter((r) => r.cmd.includes("scheduled")) ?? []).toEqual([]);
       expect(after.comments.map((c) => c.content).join("\n")).not.toContain("niente da fondere");
+      // The thread says why the card stays, not only the table of outcomes.
+      expect(after.comments.some((c) => c.content.includes("annullato"))).toBe(true);
       expect(card.reviews()).toBe(0);
     } finally { card.done(); }
   }, 30_000);
@@ -304,6 +307,22 @@ describe("an origin that does not answer closes nothing and drops no decision", 
       expect(card.read().task.status).toBe("review");
       expect(card.landIntent()).toBe("human");
       card.originBack();
+      await card.sweep();
+      expect(card.read().task.status).toBe("done");
+    } finally { card.done(); }
+  }, 30_000);
+
+  test("a sweep that cannot queue the land keeps the reminder for the next one", async () => {
+    const card = await judgedCard({ history: "merged", origin: true, proofs: true, unjudged: true });
+    try {
+      card.originDown();
+      await card.personLands();
+      card.originBack();
+      // A question stops this sweep from asking the land.
+      card.ask("which one?");
+      await card.sweep();
+      expect(card.read().task.status).toBe("review");
+      card.ask(null);
       await card.sweep();
       expect(card.read().task.status).toBe("done");
     } finally { card.done(); }

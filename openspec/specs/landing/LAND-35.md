@@ -14,13 +14,17 @@ main non lo ha tutto, quando la usa il land, il ripasso a orario o una delle
 spazzate su pull request unita e ramo tutto su main: il confronto SHALL essere
 su tutto il lavoro del ramo dal punto in cui è partito, non sul solo ultimo
 commit, e un annullamento parziale tiene la card in review. Righe della card
-che main ha poi riscritto con righe nuove non sono un annullamento. Le altre
+che main ha poi riscritto con righe nuove non sono un annullamento, e un file
+binario che c'è nella consegna e su main, diverso sia da com'era prima della
+card sia da come la card l'ha lasciato, è lavoro successivo. Quando è il
+ripasso a orario a trovare il lavoro annullato, SHALL scriverlo nel thread. Le altre
 strade di chiusura (corsa vuota di un nodo, ripartenza dalla coda CI, land in
 attesa di pubblicazione) non fanno ancora questo controllo. Quando git non sa
 dire se il lavoro è ancora su main, anche perché il fetch di origin fallisce,
 la card NON SHALL chiudersi né essere detta annullata: il land SHALL tenere la
 decisione di unire e riprovare al giro dopo, e dopo il tetto di attesa passare
-a una persona. Il land è
+a una persona. Il promemoria del nuovo tentativo SHALL restare finché il land
+non è davvero accodato. Il land è
 automatico quando lo è la decisione registrata sulla card, anche se chiesto dopo
 la fase CI. Un verdetto e un «niente da atterrare» valgono per il commit che
 hanno giudicato: un commit consegnato dopo, nello stesso giro di review, NON
@@ -66,7 +70,17 @@ revisione.
 #### Scenario: ripasso a orario su un lavoro annullato
 - **GIVEN** un commit consegnato entrato su main con un merge e poi annullato, senza alcun verdetto
 - **WHEN** passa il ripasso a orario
-- **THEN** la card SHALL restare in review, senza riga verde del ripasso
+- **THEN** la card SHALL restare in review, senza riga verde del ripasso, e il thread SHALL dire che il lavoro è stato annullato
+
+#### Scenario: immagine aggiornata da un'altra card
+- **GIVEN** una card che ha portato su main un file binario, poi aggiornato da un'altra card
+- **WHEN** viene chiesto se il suo lavoro è ancora su main
+- **THEN** la risposta SHALL essere che c'è
+
+#### Scenario: giro che non può accodare il land
+- **GIVEN** un land di una persona in attesa di git, e un giro che non può ancora accodarlo
+- **WHEN** passa il giro successivo, senza più l'impedimento
+- **THEN** il land SHALL essere accodato
 
 #### Scenario: origin non risponde
 - **GIVEN** un lavoro su main e un origin il cui fetch fallisce

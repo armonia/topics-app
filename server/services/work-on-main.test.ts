@@ -90,3 +90,20 @@ test("an origin that does not answer → unclear, and no sweep reads it either w
     expect(await workOnPublishedMain(c.repo, c.tip)).toBe("there");
   } finally { c.done(); }
 });
+
+/** A branch that brought an image, landed by a merge; the bytes carry a NUL, as an image does. */
+test("an image of the work updated again by another card → there; put back as before → gone", async () => {
+  const c = landedBranch();
+  try {
+    c.commit("shot.png", "\0before", "the image as it was");
+    git(c.repo, "switch", "-q", "-c", "image");
+    c.commit("shot.png", "\0the card's", "the card's image");
+    const tip = git(c.repo, "rev-parse", "HEAD");
+    git(c.repo, "switch", "-q", "main");
+    git(c.repo, "merge", "-q", "--no-ff", "image", "-m", "merge task y");
+    c.commit("shot.png", "\0another card's", "another card updates it");
+    expect(await workOnMain(c.repo, tip, "main")).toBe("there");
+    c.commit("shot.png", "\0before", "back as it was");
+    expect(await workOnMain(c.repo, tip, "main")).toBe("gone");
+  } finally { c.done(); }
+});
