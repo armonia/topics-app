@@ -886,8 +886,8 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
             if let Some(pubdir) = bundled_public_dir(&app) {
                 c = c.env("TOPICS_PUBLIC_DIR", pubdir.to_string_lossy().to_string());
             }
-            // The Rust program takes the same variables; these two make it serve
-            // alone, with no checkout under it (`server-program`).
+            // The Rust program takes the same variables. These two tell it to run
+            // on its own, without Bun and without a checkout (`server-program`).
             if env!("TOPICS_SERVER_PROGRAM") == "rust" {
                 c = c.env("TOPICS_RUST_SOLO", "1").env("TOPICS_FRONT_ROOT", data_dir.to_string_lossy().to_string());
             }
