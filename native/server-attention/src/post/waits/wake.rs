@@ -1,5 +1,7 @@
 //! `card-wake.ts`, `chat-wake.ts` and `claim-hold.ts` of `server/mail/waits`.
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -14,6 +16,20 @@ use crate::post::js;
 pub const MAIL_WAIT_REASON_PREFIX: &str = "mail-wait:";
 pub const MAIL_WAKE_KEY_PREFIX: &str = "mail-wait:";
 pub const END_GRACE_MS: u64 = 20_000;
+/// How long a wake the chat route turned away as busy waits before it asks again
+/// (`BUSY_RETRY_MS` of `lib/unref-sleep.ts`).
+const BUSY_RETRY: Duration = Duration::from_secs(30);
+
+/// The chats of those wakes, and until when nothing is posted there: the rounds come every few seconds. By chat and
+/// not by wait: the message carries every wait the chat is owed, whichever one was asked for.
+static NOT_BEFORE: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+
+/// A wake of this chat was turned away as busy less than `BUSY_RETRY` ago.
+pub fn refused_lately(session: &str) -> bool {
+    let mut held = NOT_BEFORE.lock().unwrap_or_else(PoisonError::into_inner);
+    held.retain(|_, until| *until > Instant::now());
+    held.contains_key(session)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,7 +100,7 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
     if !ports.chat_open(session) {
         return Wake::Gone;
     }
-    if ports.is_busy(session) || ports.provider_held(session) {
+    if ports.is_busy(session) || ports.provider_held(session) || refused_lately(session) {
         return Wake::Retry;
     }
     let key = format!("{MAIL_WAKE_KEY_PREFIX}{}", wait.id);
@@ -97,7 +113,10 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
     if reply.status == 409 {
         return match reply.code.as_ref().and_then(Value::as_str) {
             Some("duplicate_message") => Wake::Done,
-            Some("stream_in_flight") => Wake::Retry,
+            Some("stream_in_flight") => {
+                NOT_BEFORE.lock().unwrap_or_else(PoisonError::into_inner).insert(session.to_string(), Instant::now() + BUSY_RETRY);
+                Wake::Retry
+            }
             code => {
                 ports.log(&format!("{}: the chat route answered 409 {}", wait.id, code.unwrap_or("without a code")));
                 Wake::Retry

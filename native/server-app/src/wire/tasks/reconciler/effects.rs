@@ -12,6 +12,7 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_landing::history::carried::OutsideMain;
+use topics_server_review::api::evidence as evidence_api;
 use topics_server_tasks::reconciler::{
     ActionKey, CardFacts, Decision, EffectPort, Fact, NoCodeVerdict, ReviewCi, ReviewState, Step, CONFLICT_BOUNCE_REASON, MAX_CI_ATTEMPTS, PR_CI_RED_REASON,
     REVIEW_CI_UNREAD_REASON,
@@ -24,6 +25,7 @@ use super::nocode::read_no_code;
 use super::standing::{standing_reason, STANDING_NOTE_PREFIX};
 use crate::wire::landing::{records, LandingDesk};
 use crate::wire::review::reconciler_reviews::{rejection_message, TopicsReviews};
+use crate::wire::review::ReviewHost;
 use crate::wire::review_ci;
 use crate::App;
 
@@ -85,6 +87,16 @@ impl TopicsEffects {
 
     fn desk(&self) -> Result<Arc<LandingDesk>, String> {
         self.app.services.find::<LandingDesk>().ok_or_else(|| "the land queue is not ready".to_string())
+    }
+
+    fn judged_already(&self, task: &Task, commit: &str) -> bool {
+        let read = || -> Option<bool> {
+            let review = self.app.services.find::<ReviewHost>()?;
+            let found = self.deps.board.read(|svc| svc.get(&task.id, None)).ok()??;
+            let card: evidence_api::HoldCard = serde_json::from_value(serde_json::to_value(&found).ok()?).ok()?;
+            Some(card.task.delivery_commit.as_deref() == Some(commit) && evidence_api::judged_with_nothing_to_land(&*review, &card))
+        };
+        read().unwrap_or(false)
     }
 
     fn reviews(&self) -> Result<Arc<TopicsReviews>, String> {
@@ -177,7 +189,10 @@ impl EffectPort for TopicsEffects {
                 self.say(&task.id, said, Some(MACHINE_RED_NOTE))
             }
             Step::Review => {
-                self.reviews()?.request(&task.id, &key.commit)?;
+                // A commit a reviewer already judged, whose land found nothing to merge, gets no second review.
+                if !self.judged_already(&task, &key.commit) {
+                    self.reviews()?.request(&task.id, &key.commit)?;
+                }
                 if reason == REVIEW_CI_UNREAD_REASON {
                     self.say(&task.id, format!("{} {REVIEW_CI_UNREAD_NOTE}", review_ci::NOTE_PREFIX), Some(review_ci::NOTE_PREFIX))?;
                 }

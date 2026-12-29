@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNode, type Ref, type RefObject } from 'react';
+import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
-import { capSezione, clampSidebarWidth, projectSidebarWidthKey, readProjectSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { capSezione, clampSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { useProjectSidebarWidth } from './useProjectSidebarWidth';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FileExplorer, type FileExplorerHandle } from './FileExplorer';
 import { useScripts } from '../../hooks/useScripts';
@@ -33,10 +35,9 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 // pane and as `panePreload`: `warm` remembers a module by the identity of the
 // function that loaded it.
 const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-// Same treatment for the process runner: it only mounts inside
-// `expandedSections.processes`, and it carries `useDetectedScripts` and the
-// relay crypto helpers with it. One const for BOTH mount sites below, so the
-// mobile and desktop layouts resolve the same module and the same chunk.
+// Same treatment for the process runner: it only mounts inside `expandedSections.processes`,
+// and it carries `useDetectedScripts` and the relay crypto helpers with it. One const for BOTH
+// mount sites below, so the mobile and desktop layouts resolve the same module and chunk.
 const ScriptRunner = lazy(async () => {
   const { ScriptRunner: C } = await import('./ScriptRunner');
   return { default: C };
@@ -167,8 +168,7 @@ function ProjectCard({
   // the design system's floating-over-content token, plus the bar's blur. Open
   // it lives in the sidebar header, on the sidebar's own fill, and there the
   // row surface is right - a tab-weight fill would read as a card sitting on a
-  // card. Same component, same box, two materials because there are two
-  // grounds.
+  // card. Same component, same box, two materials because there are two grounds.
   const cardCls = `group edge-lit flex items-center gap-1.5 ${ROW_PX} h-9 md:h-7 ${TAB_LABEL} ${collapsed ? `tab-glass ${TAB_RESTING_SURFACE}` : RESTING_SURFACE} rounded-lg transition-colors select-none min-w-0`;
   if (trailing) {
     return (
@@ -703,19 +703,7 @@ export function ProjectSidebar({
     onToggleCollapse();
   };
 
-  // ── Larghezza della barra ────────────────────────────────────────────────
-  // Per progetto, come apertura e altezze: un albero di file profondo e uno
-  // piatto non vogliono la stessa colonna, e la misura giusta è quella che hai
-  // scelto lì.
-  // The number and its reader live in `projectSidebarHeights`, not here: now
-  // that this column is a lazy chunk, the Suspense placeholder waiting for it
-  // has to read the width BEFORE the component exists, or it would reserve the
-  // wrong one - which is a layout shift.
-  const WIDTH_KEY = projectSidebarWidthKey(projectPath);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readProjectSidebarWidth(projectPath));
-  useEffect(() => {
-    writeLayout(WIDTH_KEY, String(sidebarWidth));
-  }, [WIDTH_KEY, sidebarWidth]);
+  const [sidebarWidth, setSidebarWidth] = useProjectSidebarWidth(projectPath, writeLayout);
 
   // ── Bottom sections (Git, Processes) — ancorate in fondo, altezza AUTOMATICA ──
   //
@@ -741,6 +729,12 @@ export function ProjectSidebar({
     writeLayout(HEIGHTS_KEY, JSON.stringify(bottomHeights));
   }, [HEIGHTS_KEY, bottomHeights]);
 
+  // A number on the project's tab opens its section here (LAYOUT-TABS-02).
+  useProjectSectionRequest(projectPath, (section) => {
+    if (effectiveCollapsed) { autoClosedRef.current = false; onToggleCollapse(); }
+    ensureUsefulHeight(section);
+    setExpandedSections(prev => ({ ...prev, [section]: true }));
+  });
   const widthDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   // Un divisore ha SEMPRE un sotto e un sopra, e alzarlo fa crescere quello
@@ -1290,7 +1284,9 @@ export function ProjectSidebar({
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
       // (SECTION_ISLAND) on the window's ground.
-      className={`flex-shrink-0 flex flex-col overflow-hidden ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
+      // With its commands on the title row (`inlineBare`) the project starts
+      // behind that row: the column steps below it by itself.
+      className={`flex-shrink-0 flex flex-col overflow-hidden ${inlineBare ? 'mt-chrome-bar' : ''} ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
       style={{ width: over ? `min(${sidebarWidth}px, 80%)` : sidebarWidth }}
     >
       {/* Maniglia sul bordo destro: invisibile, si annuncia col cursore.

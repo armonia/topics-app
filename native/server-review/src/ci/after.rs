@@ -446,9 +446,14 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
         }
     }
 
-    /// A card in the CI phase whose thread has been silent past the threshold is
-    /// raised to a person with its cause, without leaving the queue.
+    /// A card in the CI phase whose thread has been silent past the threshold, and
+    /// that GitHub's merge queue does not hold, is raised to a person with its
+    /// cause, without leaving the queue. A question already raised comes down once
+    /// the pull request is in GitHub's queue.
     pub async fn raise_stalled_path(&self, now: i64) -> Got<usize> {
+        for old in self.d.path.queued_stall_asks().await? {
+            self.swap_stall_ask(&old.project_id, &old.task_id, Some(&old.ask), "").await;
+        }
         let projects = self.d.db.read(|db| {
             let sql = "SELECT DISTINCT project_id FROM tasks WHERE archived = 0 AND stage = 'ci' AND land_intent IS NOT NULL";
             db.prepare(sql)?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()
@@ -458,12 +463,24 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
         let mut raised = 0;
         for c in self.d.path.stalled(now, &queued).await? {
             let question = format!("Fase CI ferma da {} min (oltre {}): {}", c.silent_minutes, self.d.path.stall_minutes(), c.cause);
-            match self.ask(&c.project_id, &c.task_id, js::cut(&question, 400)).await {
-                Ok(()) => raised += 1,
-                Err(e) => eprintln!("[landing-path] {} non segnalata: {e}", short(&c.task_id)),
-            }
+            raised += usize::from(self.swap_stall_ask(&c.project_id, &c.task_id, None, &js::cut(&question, 400)).await);
         }
         Ok(raised)
+    }
+
+    /// `false`: the card refused it, or its question changed meanwhile.
+    async fn swap_stall_ask(&self, project_id: &str, task_id: &str, from: Option<&str>, to: &str) -> bool {
+        match self.d.path.swap_ask(project_id, task_id, from, to).await {
+            Ok(Some(task)) => {
+                self.tell(project_id, task);
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                eprintln!("[landing-path] {} non segnalata: {e}", short(task_id));
+                false
+            }
+        }
     }
 }
 

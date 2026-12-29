@@ -9,6 +9,7 @@ use crate::App;
 
 pub(super) mod money;
 pub(crate) mod schedule;
+pub(super) use money::forget_quota_use;
 pub(super) use money::heat;
 pub(super) use schedule::test_advance;
 

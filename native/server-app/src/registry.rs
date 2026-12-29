@@ -21,6 +21,13 @@ impl Registry {
         assert!(before.is_none(), "{} is installed twice", type_name::<T>());
     }
 
+    /// The service of this type, built by `make` the first time it is asked for.
+    pub fn get_or_put<T: Any + Send + Sync>(&self, make: impl FnOnce() -> T) -> Arc<T> {
+        let mut services = self.services.write().unwrap_or_else(|p| p.into_inner());
+        let found = services.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(make())).clone();
+        found.downcast().unwrap_or_else(|_| panic!("{} is kept under another type", type_name::<T>()))
+    }
+
     /// Puts a service of the test in the place of the one `install` built.
     #[cfg(test)]
     pub fn swap<T: Any + Send + Sync>(&self, service: Arc<T>) {

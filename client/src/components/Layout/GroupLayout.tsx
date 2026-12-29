@@ -46,6 +46,7 @@ const NO_PANE_TYPES: never[] = [];
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { getProjectPathFromPaneId } from '../../state/pane/adapters';
 import { usePaneZoomChord } from './usePaneZoomChord';
+import '../../lib/i18n-surface-words';
 
 /** No cell revealed: the resting state, and a stable ref so the memo downstream
  *  does not invalidate on every render while there is no zoom. */
@@ -1258,7 +1259,7 @@ export function GroupLayout({
     const prevRows = rows;
     const prevHeights = rowHeights;
     pushUndo({
-      description: 'Reimposta pannelli',
+      description: tr('layout.undo.resetPanels'),
       undo: () => {
         exitZoom();
         onUpdateRows(prevRows);
@@ -1272,7 +1273,7 @@ export function GroupLayout({
     });
     onUpdateRows(flat.rows);
     onUpdateRowHeights(flat.rowHeights);
-  }, [rows, rowHeights, groupMap, onUpdateRows, onUpdateRowHeights, exitZoom]);
+  }, [rows, rowHeights, groupMap, onUpdateRows, onUpdateRowHeights, exitZoom, tr]);
 
   // Global "Reimposta pannelli" ('topics:reset-split-layout') is fired ONLY by the
   // header Topics menu and the ⌘K palette — a broad "tidy my layout" action with no
@@ -1315,7 +1316,8 @@ export function GroupLayout({
   if (rows.length === 0) {
     const emptyAvailableTypes = availableTypesForGroup('chat', '');
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-chrome-bar' : ''}`}>
+        <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
         {/* Match the populated branch's chrome row (h-10) so the empty
             project tab bar aligns with the sidebar header. */}
         <div className={barraSub(true)}>
@@ -1339,17 +1341,18 @@ export function GroupLayout({
         {/* Unknown is not absent: the chrome row stays, the claim waits. */}
         {emptyTrusted && groups.length === 0 && panes.length === 0 && (
         <div data-testid="group-layout-empty" className="flex-1 flex flex-col items-center justify-center gap-3 text-app-text-muted">
-          <div className="text-body-lg leading-5">No chats open</div>
+          <div className="text-body-lg leading-5">{tr('layout.empty.noChats')}</div>
           {onNewChatInGroup && (
             <button
               onClick={() => onNewChatInGroup('')}
               className="px-3 py-1.5 text-compact leading-4 rounded-md bg-app-surface border border-app-border hover:bg-app-hover transition-colors text-app-text"
             >
-              New Chat
+              {tr('layout.empty.newChat')}
             </button>
           )}
         </div>
         )}
+        </div>
       </div>
     );
   }
@@ -1399,6 +1402,10 @@ export function GroupLayout({
     const isFullyFocused = isFocusedGroup && isAppFocused;
     // No bar at all (see `chromeless`): the body starts at the top of the cell.
     const bareLead = chromeless && soloGroup && gid === leadingGid;
+    // Its bar is the window's title row, over the whole project: the height to
+    // clear is that row's, inherited, and the panes pass under it (CHROME-UNDER-01).
+    const underTitle = bareLead && tabsBeside;
+    const card = underTitle ? { className: '', style: undefined } : cardVar(rowIdx === 0);
     const edgeDrop = edgeDropTarget?.groupId === gid ? edgeDropTarget.edge : null;
     // Shared split gating (splitRules.ts, one predicate with the standalone
     // surface): splitting the only pane of a group into itself is a visual
@@ -1504,7 +1511,7 @@ export function GroupLayout({
           />
     );
     return (
-      <div data-split-card className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(rowIdx === 0).className}`} style={cardVar(rowIdx === 0).style}>
+      <div data-split-card className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${card.className}`} style={card.style}>
         {/* Per-group tab bar — h-10 to match the project sidebar header
             and the StandaloneChatGroup header (consistent chrome row). */}
         {!bareLead && <div className={barraSub(rowIdx === 0)} onDragOverCapture={handleTabBarDragOver(gid)}>
@@ -1523,7 +1530,7 @@ export function GroupLayout({
             di fascia vuota, misurati. La condizione è la STESSA della riga qui
             sopra, o si azzererebbe in gruppi che la riga non ce l'hanno. */}
         <div
-          className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${(belowSlot && gid === leadingGid) || bareLead ? CHROME_BAR_CONSUMED : ''}`}
+          className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${(belowSlot && gid === leadingGid) || (bareLead && !underTitle) ? CHROME_BAR_CONSUMED : ''}`}
           data-pane-content=""
           onMouseDownCapture={contentHandlers.onMouseDownCapture}
           onDragOver={contentHandlers.onDragOver}
@@ -1554,7 +1561,7 @@ export function GroupLayout({
             if (visiblePanes.length === 0) {
               return (
                 <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">
-                  No pane selected
+                  {tr('layout.empty.noPane')}
                 </div>
               );
             }
@@ -1877,7 +1884,8 @@ export function GroupLayout({
       // The panes this window holds: the top-level grid leaves a row of the
       // column for one of them to this window (SPLIT-01).
       data-project-panes={heldPaneIds}
-      className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative"
+      // Several cells: each has a bar of its own, below the window's title row.
+      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${tabsBeside && !soloGroup ? 'mt-chrome-bar' : ''}`}
       onDragEnd={resetDndOverlays}
       onDragEnterCapture={(e) => { if (isPaneTabDrag(e)) setDragActive(true); }}
     >

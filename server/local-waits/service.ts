@@ -12,8 +12,7 @@
  * as the turn it opens, and the other waits are looked at meanwhile.
  */
 import type { Database } from "bun:sqlite";
-import { MAIL_WAKE_KEY_PREFIX } from "../mail/waits/chat-wake";
-import { rowStoredUnderKey } from "../lib/client-message-key";
+import { wakeStored } from "../mail/waits/wake-batch";
 import { baselineOf, look, systemProbes, type LocalKind, type LocalProbes, type LocalSubject } from "./probe";
 
 export interface LocalWait extends LocalSubject {
@@ -78,7 +77,7 @@ export function localWaitState(db: Database, sessionKey: string, now: Date): "ru
   try {
     if (db.query("SELECT 1 FROM local_waits WHERE session_key = ? AND state = 'open' AND expires_at > ?").get(sessionKey, now.toISOString())) return "running";
     const owed = db.query("SELECT id FROM local_waits WHERE session_key = ? AND wake_state = 'pending'").all(sessionKey) as Array<{ id: string }>;
-    return owed.some((w) => !rowStoredUnderKey(db, sessionKey, `${MAIL_WAKE_KEY_PREFIX}${w.id}`)) ? "wake-queued" : "none";
+    return owed.some((w) => !wakeStored(db, sessionKey, w.id)) ? "wake-queued" : "none";
   } catch { return "none"; }
 }
 
@@ -130,8 +129,13 @@ export function createLocalWaits(options: LocalWaitsOptions) {
     return { wait: get(id)!, happened: first.happened };
   }
 
+  /** An open wait, or a fired one whose message is not in the chat yet: neither wakes anybody. */
   function cancel(id: string): boolean {
-    const r = db.query("UPDATE local_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'").run(id);
+    let r = db.query("UPDATE local_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'").run(id);
+    const fired = r.changes > 0 ? null : get(id);
+    if (fired?.wakeState === "pending" && !wakeStored(db, fired.sessionKey, id)) {
+      r = db.query("UPDATE local_waits SET wake_state = 'dropped' WHERE id = ? AND wake_state = 'pending'").run(id);
+    }
     if (r.changes > 0) changed(id);
     return r.changes > 0;
   }

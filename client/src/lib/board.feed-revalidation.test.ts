@@ -99,3 +99,38 @@ describe('boardApi.listAll revalidation', () => {
     expect(await boardApi.listAll()).toBe(held);
   });
 });
+
+/** @covers FEEDCOST-06 */
+describe('a list is read a page at a time', () => {
+  function page(tag: string, ids: string[], next: number | null, headEnd?: number): Response {
+    const body = { tasks: ids.map((id) => ({ id })), doneTotal: 9, next, ...(headEnd === undefined ? {} : { headEnd }) };
+    return new Response(JSON.stringify(body), { status: 200, headers: { ETag: tag } });
+  }
+  const unchanged = () => new Response(null, { status: 304 });
+  const offsets = () => sent.map((s) => Number(new URL(s.url, 'http://x').searchParams.get('from')));
+
+  test('every page of the feed is followed, each revalidated on its own, and only a changed one is replaced', async () => {
+    queue.push(page('"p0"', ['a'], 1), page('"p1"', ['b'], null));
+    const first = await boardApi.listAll();
+    expect(first.map((t) => t.id)).toEqual(['a', 'b']);
+    queue.push(unchanged(), unchanged());
+    expect(await boardApi.listAll()).toBe(first);
+    queue.push(unchanged(), page('"p2"', ['b', 'c'], null));
+    expect((await boardApi.listAll()).map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(offsets()).toEqual([0, 1, 0, 1, 0, 1]);
+    expect(sent.slice(2, 4).map((s) => s.ifNoneMatch)).toEqual(['"p0"', '"p1"']);
+  });
+
+  test('a board stops at its head, and reads the older pages it is asked for', async () => {
+    queue.push(page('"p0"', ['open'], 1, 2), page('"p1"', ['d1'], 2, 2));
+    const head = await boardApi.listPage('shop', { doneLimit: 120 });
+    expect(head).toEqual({ tasks: [{ id: 'open' }, { id: 'd1' }] as BoardTask[], doneTotal: 9 });
+    expect(offsets()).toEqual([0, 1]);
+
+    queue.push(unchanged(), unchanged(), page('"o0"', ['d2'], 3, 2));
+    expect((await boardApi.listPage('shop', { doneLimit: 120, olderPages: 1 })).tasks.map((t) => t.id)).toEqual(['open', 'd1', 'd2']);
+    queue.push(unchanged(), unchanged(), unchanged(), page('"o1"', ['d3'], null, 2));
+    expect((await boardApi.listPage('shop', { doneLimit: 120, olderPages: Infinity })).tasks.map((t) => t.id)).toEqual(['open', 'd1', 'd2', 'd3']);
+    expect(offsets().slice(-4)).toEqual([0, 1, 2, 3]);
+  });
+});

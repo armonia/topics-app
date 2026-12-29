@@ -2224,7 +2224,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // pane, mirroring handleTopicClick — otherwise they appear as ghost tabs.
     // A `standalone` non-task topic is the exception: a loose tab by design.
     const topic = topicsRef.current[topicId];
-    if (opensAsProjectPane(topic)) {
+    // So is a chat that is a tab of THIS window, popped out or torn off: a click
+    // in it opened its project beside it, and hid the chat the click was in.
+    const ownTab = (isDetached || isWindowSpace(spaceWindowId())) && visiblePanelsRef.current.includes(topicId);
+    if (opensAsProjectPane(topic) && !ownTab) {
       const projectPaneId = createPaneId('project', topic!.projectPath!);
       ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath: topic!.projectPath!, title: topic!.name });
       setOpenPanels((prev) => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
@@ -2245,7 +2248,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
     setFocusedPanelId(topicId);
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: topicId } });
-  }, [openPanel, openPanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents, setPendingProjectFocus, setPendingProjectPane]);
+  }, [openPanel, isDetached, openPanelsRef, visiblePanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents, setPendingProjectFocus, setPendingProjectPane]);
 
   // Reorders arrive from the VISIBLE surface (PanelGrid gets visiblePanels),
   // so `panels` may be a SUBSET of openPanels — panes hidden in other Spazi

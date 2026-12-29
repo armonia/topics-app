@@ -28,6 +28,7 @@ import { ProjectPickerBody } from './ProjectPicker';
 import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../shared/project-family';
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
+import '../../lib/i18n-card-words';
 
 export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr, turnChip }: {
   /** Whose turn the card is, on the identity row. */

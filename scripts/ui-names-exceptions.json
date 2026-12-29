@@ -32,14 +32,9 @@
       "why": "A unit of measure."
     },
     {
-      "file": "client/src/components/Sidebar/AppearanceLevelBody.tsx",
+      "file": "client/src/components/Sidebar/LanguageRow.tsx",
       "text": "Lingua · Language",
       "why": "Both languages at once: the control that changes the language has to be found from either."
-    },
-    {
-      "file": "client/src/components/Sidebar/UserMenuTopicsNav.tsx",
-      "text": "Topics",
-      "why": "The name of the product."
     },
     {
       "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",

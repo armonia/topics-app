@@ -9,6 +9,7 @@
  * wait make one winner. The wake is written by the same statement that
  * completes the wait and is delivered later with the wait id as its key.
  */
+import { wakeStored } from "./wake-batch";
 import type { Database } from "bun:sqlite";
 import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
@@ -269,13 +270,17 @@ export function expireDue(db: Database, now: Date): MailWait[] {
 }
 
 /**
- * Withdraws an open wait. False when it was not open any more (already completed: the wake owns it). With `release`
+ * Withdraws an open wait, or the wake of a chat's ended wait that has not reached it. False otherwise. With `release`
  * a card owner gets a pending wake that puts it back in the queue: the card is parked on this wait, and a withdrawn
  * wait that left it parked would hold it until the deadline. A chat withdraws its own wait and needs no turn for it.
  */
 export function cancelWait(db: Database, id: string, now: Date, note = "cancelled", release = false): boolean {
   const wait = getWait(db, id);
-  if (!wait || wait.status !== "open") return false;
+  if (!wait) return false;
+  // A chat withdraws an ended wait too, while its message is not in the chat yet. A card's wake releases the card: it stays.
+  if (wait.status !== "open") {
+    return wait.ownerKind === "chat" && wait.wakeState === "pending" && !wakeStored(db, wait.ownerId, id) && markWake(db, id, "dropped");
+  }
   const wake = release && wait.ownerKind === "card"
     ? wakeText({ kind: "cancelled", waitId: wait.id, mailbox: wait.mailbox, from: wait.fromMatch, subject: wait.subjectContains ?? "", receivedAt: wait.expiresAt, messageId: "" })
     : null;

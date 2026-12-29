@@ -169,6 +169,8 @@ const steps: Step[] = [
   { name: "create on auto names a project", method: "POST", path: "/api/boards/_auto/tasks", body: { text: "Fix alpha-project header" }, headers: interfaceMark },
   { name: "board list", method: "GET", path: b("/tasks") },
   { name: "board list capped", method: "GET", path: b("/tasks?doneLimit=0&status=todo") },
+  { name: "board page of the open cards alone", method: "GET", path: b("/tasks?doneLimit=0&from=0") },
+  { name: "board page past the open cards", method: "GET", path: b("/tasks?doneLimit=0&from=500") },
   { name: "board list with a broken cap", method: "GET", path: b("/tasks?doneLimit=abc&labels=nope,bugfix&archived=1") },
   { name: "board list of a status that does not exist", method: "GET", path: b("/tasks?status=nowhere") },
   { name: "card", method: "GET", path: b("/tasks/{main}") },
@@ -355,6 +357,9 @@ const steps: Step[] = [
   { name: "agent withdraws the wait", method: "DELETE", path: s("/mail-waits/wait-1") },
   { name: "agent withdraws a wait not there", method: "DELETE", path: s("/mail-waits/nothing") },
   { name: "the screen withdraws a wait", method: "DELETE", path: "/api/mail-waits/wait-3" },
+  { name: "create closed", method: "POST", path: s("/tasks"), body: { text: "A card closed before its wait is written" }, keep: "closed" },
+  { name: "a card that ends up not waiting withdraws its mail wait", method: "POST", path: s("/mail-waits"), body: { task_id: "{closed}", mailbox: "work", from: "them@example.org" }, before: (side) => void worlds[side].db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [kept[side].closed!]) },
+  { name: "mail waits listed without the withdrawn one", method: "GET", path: "/api/mail-waits" },
   { name: "pr wait", method: "POST", path: s("/pr-waits"), body: { repo: "a/b", number: "12", until: "merged", expires_at: "2030-01-01" } },
   { name: "pr wait refused", method: "POST", path: s("/pr-waits"), body: {} },
   // ── The delivery gates ──

@@ -141,7 +141,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
           {waits.map((item) => (
             <Line key={item.id} icon={<Repeat size={15} className={WARNING_TEXT} />} title={item.title} detail={why(item)} onOpen={() => open(item)}>
               {item.job?.waitsForSwitchOn && <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="now-remove" onClick={() => actions.remove(item)}>{tr('ag.takeAway')}</Button>}
-              {item.job?.waitsForSwitchOn && <Button variant="primary" size="compact" className="coarse:min-h-11" testId="now-switch-on" onClick={() => actions.enable(item, true)}>{tr('sj.switchOnShort')}</Button>}
+              {item.job?.waitsForSwitchOn && <Button variant="primary" size="compact" className="coarse:min-h-11" testId="now-switch-on" onClick={actions.held(item) ? false : () => actions.enable(item, true)}>{tr('sj.switchOnShort')}</Button>}
               {fix(item)}
             </Line>
           ))}

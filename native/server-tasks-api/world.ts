@@ -10,6 +10,7 @@ import { basename, join } from "node:path";
 import { freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 import { createTaskService, commentAsksHuman, isLandActionLabel, isPublishActionLabel, projectIdForPath, AUTO_PROJECT_ID, UNASSIGNED_PROJECT_ID } from "../../server/services/tasks";
 import { assertArchiveQuote } from "../../server/services/owner-request";
+import { createTasksReap } from "../../server/routes/tasks-reap";
 import { createTaskAttemptStore } from "../../server/services/task-attempts";
 import { makeSheetWriter } from "../../server/services/delivery-sheet";
 import { branchAheadOfMain } from "../../server/services/own-branch";
@@ -125,6 +126,8 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     getMessageById: () => null,
     isStreaming: () => null,
     saveSingleTopic: () => {},
+    loadUnread: () => ({}),
+    saveUnreadEntries: () => {},
     isPathAllowed: (p: string) => p.startsWith("/allowed/"),
     imageShapeOf: () => null,
   });
@@ -135,7 +138,8 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
   });
   const dispatcher = {
-    deferWait: (taskId: string, reason: string, minutes?: number, by?: any) => svc.deferForWait({ taskId, reason, minutes, by }),
+    deferWait: (taskId: string, reason: string, minutes?: number, by?: any, mail?: { until: string; waitId: string }, _untilTaskId?: string, keepBranch?: string | null) =>
+      svc.deferForWait({ taskId, reason, minutes, by, until: mail?.until, mailWaitId: mail?.waitId, keepBranch }),
     onEnterTodo: (p: string, t: string) => note("enterTodo", p, t),
     onLeaveTodo: (t: string) => note("leaveTodo", t),
     onBlockerDone: (t: string) => note("blockerDone", t),
@@ -240,7 +244,6 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     worktree_ready: () => null,
     step_timeout_ms: () => null,
     stop_card_processes: (id) => opts.stopCardProcesses(id),
-    stop_session_processes: (key) => opts.stopSessionProcesses(key),
     teardown_task_browser_state: () => null,
     teardown_preview: (id) => opts.teardownPreview(id),
     prepare_preview: (id, o) => opts.preparePreview(id, o ?? undefined),
@@ -302,7 +305,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     live_agent_start_capability: (principals, projectId) =>
       liveAgentStartCapability(db, { principals, projectId, canonicalLocalMachineId: ctx.machineStore.upsertLocal().id }),
     queue_delegated_run: (input) => queueDelegatedRun(db, input),
-    dispatcher_defer_wait: (id, reason, minutes, by) => dispatcher.deferWait(id, reason, minutes ?? undefined, by),
+    dispatcher_defer_wait: (id, reason, minutes, by, mail) => dispatcher.deferWait(id, reason, minutes ?? undefined, by, mail ?? undefined),
     parked_edge_event: () => null,
     request_signer: (headers) => resolveRequestSigner(request(headers), db).author,
     is_verified_person: (headers) => isVerifiedPerson(request(headers), db),
@@ -316,6 +319,9 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
 
     topic_by_session_key: (key) => ctx.getTopicBySessionKey(key),
     topic_by_id: (id) => ctx.getTopicById(id),
+    // Bun's own steps for a discarded attempt, so both sides leave the same rows and frames.
+    archive_topic_fully: (id) => createTasksReap({ ctx, opts, svc, attempts, broadcastToAll: ctx.broadcastToAll } as never)
+      .reapAttemptWorkspace({ taskId: "", topicId: id } as never),
     stream_of: (key) => ctx.activeStreams.get(key) ?? null,
     streaming_message_id: (key) => ctx.isStreaming(key)?.messageId ?? null,
     machine_get: (id) => ctx.machineStore.get(id),

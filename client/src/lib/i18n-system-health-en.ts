@@ -4,6 +4,7 @@ const SYSTEM_HEALTH_EN: Dict = {
   'systemHealth.unavailable': 'Subsystem health is unavailable.',
   'systemHealth.section': 'Subsystems',
   'systemHealth.openTabs': 'Open tabs',
+  'systemHealth.unpricedModels': 'Models with no quota',
   'systemHealth.name.server': 'Server',
   'systemHealth.name.rust-front': 'Rust front server',
   'systemHealth.name.pty-bridge': 'PTY bridge',

@@ -51,7 +51,7 @@ export function UnfinishedSave({ path, filename, aside, dirty, dark, onUse, onGo
 
   const use = async (text: string) => {
     if (dirty && !await confirm({
-      title: tr('homeFiles.unfinished.cover.title'), body: tr('homeFiles.unfinished.cover.body', { name: filename }), confirmLabel: tr('homeFiles.unfinished.use'),
+      title: tr('homeFiles.unfinished.cover.title'), body: tr('homeFiles.unfinished.cover.body', { name: filename }), confirmLabel: tr('homeFiles.unfinished.use'), irreversible: true,
     })) return;
     onUse(text);
     setSeen(null);

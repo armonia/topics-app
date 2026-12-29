@@ -145,7 +145,7 @@ describe("a wake in line under the machine ceiling", () => {
   test("a restart finds it still owed: neither settled nor marked delivered", async () => {
     const { sessionKey } = newChat("restart-wake");
     const seen = subagentWake(sessionKey);
-    const mail = chatWake({ route, isBusy: (sk) => ctx.activeStreams.has(sk), chatOpen: () => true, pollMs: 20 });
+    const mail = chatWake({ db: ctx.db, route, isBusy: (sk) => ctx.activeStreams.has(sk), chatOpen: () => true, pollMs: 20 });
     const { sessionKey: mailKey } = newChat("restart-mail");
     let exit: string | undefined;
     const { sessionKey: exitKey, topicId: exitTopic } = newChat("restart-exit");

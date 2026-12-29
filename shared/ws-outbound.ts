@@ -270,6 +270,13 @@ const topicArchivedSchema = z.object({
   topic: topicObjectShape,
 });
 
+/** «Delete forever»: the chat is gone, every window drops it and what it cached of it. */
+const topicDeletedSchema = z.looseObject({
+  type: z.literal('topic:deleted'),
+  topicId: z.string(),
+  sessionKey: z.string(),
+});
+
 const topicSwitchCompleteSchema = z.looseObject({
   type: z.literal('topic:switch:complete'),
 });
@@ -1052,6 +1059,13 @@ const planForecastSchema = z.looseObject({
   forecast: z.looseObject({ computedAt: z.string(), failed: z.boolean() }),
 });
 
+/** A comment was written on a version: its panel reads the conversation again. */
+const planCommentSchema = z.looseObject({
+  type: z.literal('plan:comment'),
+  projectId: z.string(),
+  title: z.string(),
+});
+
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
 const mailWaitChangedSchema = z.looseObject({
   type: z.literal('mail-wait:changed'),
@@ -1561,6 +1575,7 @@ const OUTBOUND_SCHEMAS = {
   'topic:updated': topicUpdatedSchema,
   'background:changed': backgroundChangedSchema,
   'topic:archived': topicArchivedSchema,
+  'topic:deleted': topicDeletedSchema,
   'topic:switch:complete': topicSwitchCompleteSchema,
   // Task / board
   // Worktree
@@ -1636,6 +1651,7 @@ const OUTBOUND_SCHEMAS = {
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
   'plan:forecast': planForecastSchema,
+  'plan:comment': planCommentSchema,
   'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
@@ -1741,6 +1757,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'goal:updated': 'global',
   'open-questions:updated': 'global',
   'plan:forecast': 'board',
+  'plan:comment': 'board',
   'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
@@ -1812,6 +1829,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'terminal:activity': 'global',
   'terminal:sessions': 'global',
   'topic:archived': 'global',
+  'topic:deleted': 'global',
   'topic:created': 'global',
   'topic:switch': 'global',
   'topic:switch:complete': 'global',

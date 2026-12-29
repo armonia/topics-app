@@ -436,8 +436,7 @@
       "approxK",
       "hljsReady",
       "resto",
-      "ripreso",
-      "woken"
+      "ripreso"
     ],
     "client/src/components/MessageParts.tsx": [
       "adesso",
@@ -792,7 +791,6 @@
     ],
     "client/src/components/Terminal/SingleTerminalPane.tsx": [
       "buf",
-      "fitAddon",
       "obs",
       "raf",
       "xterm"
@@ -1190,8 +1188,7 @@
     ],
     "client/src/lib/boardTasksStore.test.ts": [
       "nuovo",
-      "vecchio",
-      "woken"
+      "vecchio"
     ],
     "client/src/lib/browserForgetSite.ts": [
       "rec"
@@ -1368,9 +1365,6 @@
     "client/src/lib/haptics.test.ts": [
       "cliccato",
       "creati"
-    ],
-    "client/src/lib/i18n-lazy.test.ts": [
-      "woken"
     ],
     "client/src/lib/i18n-perf-keys.test.ts": [
       "informativa",
@@ -1711,11 +1705,6 @@
       "dst",
       "neighbourActive"
     ],
-    "client/src/state/taskSessions.test.ts": [
-      "woken",
-      "wokenA",
-      "wokenB"
-    ],
     "client/src/state/topicPreviews.test.ts": [
       "corto",
       "mostro",
@@ -1748,10 +1737,6 @@
     ],
     "scripts/bench/ai-latency-shape.ts": [
       "summarise"
-    ],
-    "scripts/bench/cache-first-paint.ts": [
-      "med",
-      "mss"
     ],
     "scripts/bench/concurrency.ts": [
       "finiti",
@@ -2358,9 +2343,6 @@
     "server/boot/governor.ts": [
       "MEMSIG_EVERY_MS",
       "memsigAt"
-    ],
-    "server/boot/headless-turns.ts": [
-      "runHeadlessWoken"
     ],
     "server/boot/heartbeat.ts": [
       "flipped",
@@ -3474,13 +3456,8 @@
       "risveglio"
     ],
     "server/providers/claude/woken-turn.ts": [
-      "WOKEN_BUFFER_MAX",
-      "WokenSlot",
       "buf",
-      "bufferWoken",
-      "cartelloRisveglio",
-      "drainWoken",
-      "isWokenTurnLine"
+      "cartelloRisveglio"
     ],
     "server/providers/codex.ts": [
       "errObj",
@@ -3757,8 +3734,7 @@
       "adottaTurnoVivo",
       "chatIdempotency",
       "idempotencyKey",
-      "idempotencySlot",
-      "isWoken"
+      "idempotencySlot"
     ],
     "server/routes/context-preview.test.ts": [
       "pathnameParts"

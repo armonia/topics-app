@@ -1,9 +1,9 @@
 /**
  * The painted-backdrop gate.
  *
- *   bun run check:painted            # after `cd landing && bun run build`
+ *   bun run check painted            # after `cd landing && bun run build`
  *
- * `check:contrast` computes a ratio by walking each text node's ANCESTORS and
+ * `check contrast` computes a ratio by walking each text node's ANCESTORS and
  * compositing their background colours. That model is right for a page made of
  * nested boxes, and this page stopped being one the day it grew an ink ground:
  * the aurora is a blurred pseudo-element on an absolutely-positioned SIBLING of
@@ -23,7 +23,7 @@
  * background, overlay, image and blur exactly where it was, and reads the real
  * pixels under each text rectangle off a canvas.
  *
- * It is deliberately not merged into check:contrast. That gate walks nine pages
+ * It is deliberately not merged into check contrast. That gate walks nine pages
  * at two widths and answers "is the palette legal"; this one walks one page and
  * answers "is the palette what the screen shows". Two questions, two answers,
  * and when they disagree the disagreement is the finding.
@@ -97,7 +97,7 @@ const COLLECT = () => {
     if (el.closest('[aria-hidden="true"]')) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-    /* A gradient-filled headline paints no solid colour; check:contrast
+    /* A gradient-filled headline paints no solid colour; check contrast
        resolves those from the gradient stops and this gate cannot, so it says
        so rather than inventing a number. */
     if (cs.webkitTextFillColor === 'rgba(0, 0, 0, 0)' || cs.color === 'rgba(0, 0, 0, 0)') continue;

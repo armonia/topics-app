@@ -78,5 +78,11 @@ export function browserTabSubtitle(input: BrowserTabLabelInput): string {
   const label = browserTabLabel(input);
   const named = (input.title ?? '').trim();
   const candidates = [tabAddress(input.url), named];
-  return candidates.find((c) => c && c !== label) ?? '';
+  return candidates.find((c) => c && spoken(c) !== spoken(label)) ?? '';
+}
+
+/** What two strings say, whatever their spelling: a page titled «Example.com»
+ *  at `http://www.example.com/` has one thing to say, not two. */
+function spoken(text: string): string {
+  return text.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
 }

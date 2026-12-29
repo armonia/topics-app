@@ -17,10 +17,14 @@ import { mount, type Harness } from '../../test/reactHarness';
 import { adoptQuotaRate } from '../../state/quotaRate';
 import { WindowTrail } from '../Accounts/AccountInsights';
 import { ProjectUsagePanel } from '../Sidebar/ProjectUsagePanel';
-import { ByAccount } from './HubUsageBoxes';
+import { readProxyAccounts } from '../../lib/accountQuotas';
+import HUB_USAGE_IT from '../../lib/i18n-hub-usage-it';
+import { quotaAnswer } from '../../lib/quotaUse';
+import { UsageLeft } from './UsageLeft';
 import { ByRepo } from './HubUsageMore';
 
 addCatalogue('it', ACCOUNTS_IT);
+addCatalogue('it', HUB_USAGE_IT);
 const ESTIMATE = /≈|<0,01%/;
 const tr = (key: string, vars?: Record<string, string | number>) => `${key} ${Object.values(vars ?? {}).join(' ')}`;
 // What the surfaces used to be handed; spread, so a component that no longer takes it still compiles.
@@ -41,12 +45,14 @@ let harness: Harness | null = null;
 afterEach(() => { harness?.unmount(); harness = null; globalThis.fetch = realFetch; adoptQuotaRate(null); });
 
 describe('one quota per fact', () => {
-  test('an account says its read week, and what it carried in tokens', () => {
-    const profiles = { profiles: [{ name: 'p1', label: 'lavoro@example.com', active: true, rateLimits: { sevenD: { utilization: 0.65, reset: Date.now() / 1000 + 86_400 } } }] };
-    const props = { profiles, usage, pace: null, gates: null, tr, ...estimate };
-    const html = renderToStaticMarkup(createElement(ByAccount, props as ComponentProps<typeof ByAccount>));
-    expect(html).toContain('65%');
-    expect(html).toContain('750');
+  test('an account says what is left of its read week, and no estimate beside it', () => {
+    const now = Date.now();
+    const accounts = readProxyAccounts({ profiles: [{ name: 'p1', label: 'lavoro@example.com', isActive: true, rateLimits: { sevenD: { utilization: 0.65, reset: now / 1000 + 86_400 } } }] }, now)!.accounts;
+    const pace = { pointsPerHour: 1, hoursRead: 24, lastReadMs: now, reliable: true };
+    const props = { accounts, metered: [], answer: quotaAnswer(accounts, pace, now), pace, switches: true, source: { state: 'ok', reread: () => {} }, now };
+    const html = renderToStaticMarkup(createElement(UsageLeft, props as ComponentProps<typeof UsageLeft>));
+    expect(html).toContain('35%');
+    expect(html).toContain('La quota basta fino al rinnovo');
     expect(html).not.toMatch(ESTIMATE);
   });
 

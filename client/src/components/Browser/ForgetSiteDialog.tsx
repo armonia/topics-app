@@ -4,6 +4,7 @@ import { Cookie, Database, HardDrive } from 'lucide-react';
 import { ConfirmDialog } from '../Shared/ConfirmDialog';
 import { forgetSite as forgetVisits, siteKeyOf } from '../../state/browserSiteHistory';
 import { planForgetSite, forgetSite, type ForgetSitePlan, type SiteDataBackend, type SiteDataGroup } from '../../lib/browserForgetSite';
+import '../../lib/i18n-surface-words';
 
 /**
  * Il dialogo di «Dimentica questo sito»: prima l'elenco, poi il tasto.
@@ -88,6 +89,7 @@ export function ForgetSiteDialog({ contextId, url, backend, onClose, onForgotten
     <ConfirmDialog
       title={plan ? tr('forget.titleHost', { host: plan.host }) : tr('forget.title')}
       confirmLabel={busy ? tr('forget.working') : tr('forget.action')}
+      irreversible
       cancelLabel={nothing || unsupported ? tr('common.close') : tr('common.cancel')}
       confirmDisabled={blocked}
       onConfirm={confirm}
@@ -114,8 +116,8 @@ export function ForgetSiteDialog({ contextId, url, backend, onClose, onForgotten
                   <li key={item.group} className="flex items-start gap-2" data-testid={`forget-site-item-${item.group}`}>
                     <Icon size={13} className="shrink-0 mt-0.5 text-app-text-tertiary" aria-hidden />
                     <span>
-                      <span className="text-app-text-heading">{item.label}</span>{' '}
-                      <span className="text-app-text-muted">{item.detail}</span>
+                      <span className="text-app-text-heading">{tr(`browser.forget.${item.group}.label`)}</span>{' '}
+                      <span className="text-app-text-muted">{tr(`browser.forget.${item.group}.detail`)}</span>
                     </span>
                   </li>
                 );

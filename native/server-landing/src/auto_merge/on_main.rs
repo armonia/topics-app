@@ -4,12 +4,29 @@
 use super::service::MergePorts;
 use super::text::{filled, head};
 use crate::api::CommitStatus;
-use crate::ports::Answer;
+use crate::ports::{Answer, WorkOnMain};
 
 /// Does a merged pull request of `branch` carry `sha`. GitHub silent proves nothing.
 pub(super) fn carried_by_merged_pull_request(ports: &MergePorts, repo: &str, branch: &str, sha: &str) -> Answer<bool> {
     let got = ports.pulls.merged_of(repo, branch.strip_prefix("origin/").unwrap_or(branch)).unwrap_or_else(|thrown| Err(format!("Error: {}", thrown.0)));
     ports.steps.merged_pull_request_carries(&got, sha, &|sha, head| ports.holds(repo, &["merge-base", "--is-ancestor", sha, head]))
+}
+
+/// Why the delivery of `sha` closes nothing.
+pub(crate) const WORK_UNCLEAR: &str = "git non riesce a leggere se il lavoro consegnato è ancora su main"; // allow-italian: reason on the card
+
+/// The commit reached `main` and its change, or a part of it, was taken back
+/// afterwards (`Gone`), or git cannot say (`Unclear`). `None`: nothing says it was taken back.
+pub(super) fn taken_back(ports: &MergePorts, repo: &str, sha: &str, main: &str) -> Answer<Option<WorkOnMain>> {
+    let commits = ports.commits.as_ref();
+    if commits.commit_status(repo, sha, main)? == CommitStatus::Reverted {
+        return Ok(Some(WorkOnMain::Gone));
+    }
+    // A partial revert leaves no `Reverted`: on a commit main holds, the whole work is asked.
+    if commits.commit_is_in(repo, sha, main)? != Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(commits.work_on_main(repo, sha, main)?).filter(|work| *work != WorkOnMain::There))
 }
 
 /// Why `sha` is not on `main`; `None` when it is, by descent, by content, or

@@ -1,7 +1,7 @@
 /**
  * @covers GATE-07
  *
- * `check:instance-strings`: no tracked file may carry strings that belong to ONE
+ * `check instance-strings`: no tracked file may carry strings that belong to ONE
  * installation (a person's home, the private harness folder, an account, a
  * phone, a long numeric id, an IP) and would be wrong on any other machine.
  *
@@ -21,7 +21,7 @@
  * hook) limits the scan to the files a push carries: a per-file count can only
  * rise in a file that changed, so the ratchet stays exact. Touching any
  * `openspec/` file brings in all of them, since that layer is one total.
- * Unset (CI, `bun run check:instance-strings`) = every tracked file.
+ * Unset (CI, `bun run check instance-strings`) = every tracked file.
  *
  * Agent ids are never written here: set `TOPICS_INSTANCE_IDS` (comma list, read
  * by the caller from its own settings) and they are searched as literals.

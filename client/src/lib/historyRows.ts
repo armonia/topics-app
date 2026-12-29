@@ -36,6 +36,8 @@ export interface HistoryRow {
   /** The URL, when the row has one (pages and browser tabs). */
   url?: string;
   favicon?: string;
+  /** A page an agent opened: its browser context. */
+  agent?: string;
   /** The pane type, for the icon: only on rows that come from a tab. */
   paneType?: PaneType;
   /** The original record, the thing that actually reopens the tab. */
@@ -130,6 +132,7 @@ export function buildHistoryRows(input: {
       at: p.at,
       url: p.url,
       favicon: p.favicon || undefined,
+      agent: p.agent,
     });
   }
 

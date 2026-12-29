@@ -479,3 +479,76 @@ fn the_merged_pull_requests_are_listed_once_and_a_fork_is_not_ours() {
     assert_eq!(got["topics/x"].iter().map(|p| p.number).collect::<Vec<_>>(), [2, 1]);
     assert!(index.read("o/r", &|_| GitResult { code: 1, stdout: String::new(), stderr: "rate limited".into() }).is_err());
 }
+
+/// LAND-35: what reached main and was taken back, whole or in part, is not there.
+#[test]
+fn work_taken_back_from_main_is_not_read_as_there() {
+    const WORK: &str = "node work\n1\n2\n3\n4\n5\n6\n7\n8\nmore node work\n";
+    for (history, expected) in [
+        ("merged", WorkOnMain::There),
+        ("squashed", WorkOnMain::There),
+        ("rewritten", WorkOnMain::There),
+        ("reverted", WorkOnMain::Gone),
+        ("squash-reverted", WorkOnMain::Gone),
+        ("partly-reverted", WorkOnMain::Gone),
+    ] {
+        let w = world();
+        let write = |text: &str, message: &str| {
+            fs::write(w.work.join("work.txt"), text).expect("write");
+            sh(&w.work, &["add", "-A"]);
+            sh(&w.work, &["commit", "-qm", message]);
+        };
+        sh(&w.work, &["checkout", "-q", "-b", "topics/two", "main"]);
+        // Two commits on one file: the last patch alone cannot speak for the work.
+        write("node work\n", "first");
+        write(WORK, "second");
+        let tip = sh(&w.work, &["rev-parse", "HEAD"]);
+        sh(&w.work, &["checkout", "-q", "main"]);
+        if matches!(history, "squashed" | "squash-reverted") {
+            sh(&w.work, &["merge", "-q", "--squash", "topics/two"]);
+            sh(&w.work, &["commit", "-qm", "a group (#1)"]);
+        } else {
+            sh(&w.work, &["merge", "-q", "--no-ff", "topics/two", "-m", "merge task x"]);
+        }
+        match history {
+            "reverted" => drop(sh(&w.work, &["revert", "--no-edit", "-m", "1", "HEAD"])),
+            "squash-reverted" => drop(sh(&w.work, &["revert", "--no-edit", "HEAD"])),
+            "partly-reverted" => write(&WORK.replace("more node work\n", ""), "take one part back"),
+            "rewritten" => write(&WORK.replace("node work", "main's own words"), "later work"),
+            _ => {}
+        }
+        assert_eq!(work_on_main(&w.work, &tip, "main"), expected, "{history}");
+    }
+}
+
+/// LAND-35: a binary file main updated again is later work; put back as before, it is an undo.
+#[test]
+fn an_image_another_card_updated_is_still_there() {
+    let w = world();
+    let write = |bytes: &str, message: &str| {
+        fs::write(w.work.join("shot.png"), bytes).expect("write");
+        sh(&w.work, &["add", "-A"]);
+        sh(&w.work, &["commit", "-qm", message]);
+    };
+    write("\0before", "the image as it was");
+    sh(&w.work, &["checkout", "-q", "-b", "topics/image", "main"]);
+    write("\0the card's", "the card's image");
+    let tip = sh(&w.work, &["rev-parse", "HEAD"]);
+    sh(&w.work, &["checkout", "-q", "main"]);
+    sh(&w.work, &["merge", "-q", "--no-ff", "topics/image", "-m", "merge task y"]);
+    write("\0another card's", "another card updates it");
+    assert_eq!(work_on_main(&w.work, &tip, "main"), WorkOnMain::There);
+    write("\0before", "back as it was");
+    assert_eq!(work_on_main(&w.work, &tip, "main"), WorkOnMain::Gone);
+}
+
+/// LAND-35: an origin that does not answer leaves an old main behind: nothing is judged on it.
+#[test]
+fn an_origin_that_does_not_answer_is_unclear() {
+    let w = world();
+    let tip = sh(&w.work, &["rev-parse", "HEAD"]);
+    sh(&w.work, &["remote", "remove", "origin"]);
+    assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::There);
+    sh(&w.work, &["remote", "add", "origin", w.work.join("gone.git").to_str().expect("path")]);
+    assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::Unclear);
+}

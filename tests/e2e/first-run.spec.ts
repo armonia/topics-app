@@ -2,9 +2,9 @@
  * @covers FIRST-RUN-02
  * @covers FIRST-RUN-03
  */
+import { openSettingsFromMenu } from './helpers/user-menu';
 import { expect, test, type Page } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
-import { openProfileMenu } from './helpers/open-perf-panel';
 
 hermetic(test);
 
@@ -87,7 +87,7 @@ test.describe('first-run @covers FIRST-RUN-01', () => {
     await clearFirstRun(page);
     await page.getByTestId('first-run-skip').click();
     await expect(page.getByTestId('first-run')).toHaveCount(0);
-    await openProfileMenu(page);
+    await openSettingsFromMenu(page, 'appearance');
     await page.getByTestId('open-first-run-settings').click();
     await expect(page.getByTestId('first-run')).toBeVisible();
   });

@@ -128,6 +128,8 @@ function securityScript(): string {
   const path = join(root, "bin", "security");
   put(path, `#!/bin/sh
 cmd=$1; shift
+# \`security -i\`: the command is one quoted line on stdin.
+if [ "$cmd" = -i ]; then IFS= read -r line; eval "set -- $(printf '%s' "$line" | sed 's/[$\`]/\\\\&/g')"; cmd=$1; shift; fi
 acct=""; secret=0; value=""
 while [ $# -gt 0 ]; do
   case "$1" in

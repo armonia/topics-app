@@ -46,6 +46,10 @@ impl Chats for World {
         Self: 'z,
     {
         self.woken.lock().unwrap().push(session_key.to_string());
+        // A turn that does not end within the test.
+        if session_key == "long" {
+            return Box::pin(std::future::pending());
+        }
         Box::pin(async { Ok(Wake::Done) })
     }
 }
@@ -119,4 +123,31 @@ async fn the_same_wait_asked_again_is_renewed_and_twins_become_one() {
     assert_eq!((old.state.as_str(), &old.expires_at), ("open", &longest));
     assert_eq!(waits.get("new").await.unwrap().unwrap().state, "cancelled");
     let _ = std::fs::remove_file(&file);
+}
+
+/// The round awaited each chat wake: one long turn kept the wakes of every other
+/// chat waiting for its end. The rounds the server starts must not.
+#[tokio::test(start_paused = true)]
+async fn a_long_turn_does_not_hold_the_wake_of_another_chat() {
+    let file = std::env::temp_dir().join(format!("long-turn-pulls-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let schema = include_str!("../../../server/db/migrations/20261221182438-pr-waits.sql");
+    topics_server_core::rusqlite::Connection::open(&file).unwrap().execute_batch(&format!("PRAGMA journal_mode = WAL; {schema}")).unwrap();
+    let world = Arc::new(World::default());
+    let waits = Arc::new(PrWaits::new(Db::new(Some(file.clone()), [PR_WAITS_TABLE.to_string()]), world.clone(), world.clone(), Arc::new(|_: &str| {})));
+    let later = topics_server_core::js::iso_time(topics_server_core::js::now_ms() + 3_600_000);
+    for (chat, number) in [("long", 2.0), ("other", 3.0)] {
+        waits.create(NewPrWait { session_key: chat.into(), repo: "o/waited".into(), pr_number: number, until: "merged".into(), expires_at: later.clone() }).await.unwrap();
+    }
+    waits.start();
+    for _ in 0..200 {
+        if world.woken.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    waits.stop();
+    let mut woken = world.woken.lock().unwrap().clone();
+    woken.sort();
+    assert_eq!(woken, ["long", "other"]);
 }

@@ -255,6 +255,10 @@ impl ports::Priority for Nice {
     }
 
     fn lower_priority(&self, pid: u32) {
+        if cfg!(windows) {
+            use topics_server_shared::server::low_priority;
+            return low_priority::lower_priority(i64::from(pid), low_priority::platform(), low_priority::knobs());
+        }
         let run = |program: &str, args: &[&str]| {
             if std::path::Path::new(program).exists() {
                 let _ = std::process::Command::new(program).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();

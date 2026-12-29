@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" font-family="-apple-system, sans-serif" font-size="15" role="img" aria-label="The words of the cards leave the opening and travel with the board, no pixel changes">
+  <rect width="720" height="260" fill="#ffffff"/>
+  <text x="24" y="32" font-weight="600">Same words, same screens: only the file they come from changes</text>
+  <g fill="none" stroke="#8a8f98"><rect x="24" y="56" width="300" height="76" rx="8"/><rect x="396" y="56" width="300" height="76" rx="8"/><rect x="24" y="160" width="300" height="76" rx="8"/><rect x="396" y="160" width="300" height="76" rx="8"/></g>
+  <text x="40" y="84" font-weight="600">Before: the opening</text><text x="40" y="110">i18n-it.ts, with the 622 card words</text>
+  <text x="412" y="84" font-weight="600">The board</text><text x="412" y="110">reads them from the opening</text>
+  <text x="40" y="188" font-weight="600">After: the opening</text><text x="40" y="214">i18n-it.ts, without them (-11 KB)</text>
+  <text x="412" y="188" font-weight="600">The board</text><text x="412" y="214">brings i18n-card-it.ts with itself</text>
+  <g stroke="#3b6fd4" stroke-width="2"><path d="M324 94H390"/><path d="M546 132V154" stroke-dasharray="4 4"/></g>
+</svg>

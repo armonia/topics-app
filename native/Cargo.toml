@@ -26,3 +26,9 @@ unicode-normalization = "0.1.25"
 
 [build-dependencies]
 napi-build = "2.6.0"
+
+[profile.release]
+# Cargo strips debug info after the link when a profile has none, and that leaves the string
+# table of the library misaligned: macOS 27 refuses to load it (29/12, "mis-aligned LINKEDIT
+# string pool"). There is no debug info of ours to strip.
+strip = false

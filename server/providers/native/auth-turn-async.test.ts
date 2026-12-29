@@ -16,6 +16,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as auth from "./auth";
+import { securityArgs } from "../../../tests/helpers/security-stdin";
 
 const PLATFORM = Object.getOwnPropertyDescriptor(process, "platform")!;
 const HOME_BEFORE = process.env.HOME;
@@ -34,7 +35,8 @@ let asyncCalls: string[][];
 let holdNext: boolean;
 let release: (() => void) | null;
 
-function security(cmd: string, args: string[]): auth.KeychainRunResult {
+function security(cmd: string, argv: string[], stdin?: string): auth.KeychainRunResult {
+  const args = securityArgs(argv, stdin);
   if (cmd !== "security") return { status: 127, stdout: "", stderr: "not found" };
   if (locked) return { status: 36, stdout: "", stderr: "User interaction is not allowed." };
   if (args[0] === "find-generic-password") {
@@ -49,9 +51,9 @@ function security(cmd: string, args: string[]): auth.KeychainRunResult {
   return { status: 1, stdout: "", stderr: "unexpected" };
 }
 
-function syncSecurity(cmd: string, args: string[]): auth.KeychainRunResult {
+function syncSecurity(cmd: string, args: string[], stdin?: string): auth.KeychainRunResult {
   syncCalls.push([cmd, ...args]);
-  return security(cmd, args);
+  return security(cmd, args, stdin);
 }
 
 async function asyncSecurity(cmd: string, args: string[]): Promise<auth.KeychainRunResult> {

@@ -13,6 +13,7 @@ import { saveDispatchDefaults, useGlobalDispatchCap } from '../../state/globalDi
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
 import { FALLBACK_ENGINES } from '../../../../shared/fallback-engines';
 import type { DispatchDefaults } from '../../lib/board';
+import '../../lib/i18n-card-words';
 
 export function DispatchDefaultsControl() {
   const tr = useT();

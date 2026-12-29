@@ -21,6 +21,8 @@ mod js_path;
 mod js_text;
 mod json_text;
 mod live_checkout;
+#[cfg(test)]
+mod live_checkout_tests;
 mod compaction;
 mod deferral;
 mod delegation;
@@ -64,7 +66,7 @@ mod write_roots;
 
 use futures_util::FutureExt;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -87,6 +89,12 @@ fn log(msg: &str) {
 /// The journal of a turn whose spec cannot be read. No history in `end`: the server keeps its own.
 fn unreadable_spec(e: &serde_json::Error) -> [Value; 2] {
     [serde_json::json!({"e":"error","msg":format!("turn host failed: unreadable spec: {e}")}), serde_json::json!({"e":"end"})]
+}
+
+/// The journal of a Stop that came with no turn under its id: its spec was lost
+/// on the way. Taken for a spec, it opened a turn with no model on the API.
+fn stopped_before_the_spec(cause: &str) -> [Value; 2] {
+    [serde_json::json!({"e":"aborted","m":{"result":"","turnEnd":{"end":"cancelled","cause":cause}}}), serde_json::json!({"e":"end"})]
 }
 
 /// A lock whose holder crashed is still good: what these guard is replaced whole, never half written.
@@ -137,6 +145,12 @@ async fn run_single() -> ! {
             continue;
         }
         match json_text::parse(&line) {
+            Ok(msg) if msg["t"].is_string() => {
+                if let Some(Control::Abort(cause)) = control_of(&msg) {
+                    stopped_before_the_spec(&cause).iter().for_each(|ev| print(&ev.to_string()));
+                    std::process::exit(0);
+                }
+            }
             Ok(spec) => break spec,
             Err(e) => {
                 unreadable_spec(&e).iter().for_each(|ev| print(&ev.to_string()));
@@ -175,6 +189,16 @@ async fn run_single() -> ! {
 
 type Turns = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Control>>>>;
 
+/// Far more turns than one host is ever given (its lifetime is 40), so a resend always finds its tag.
+const SERVED_TAGS_KEPT: usize = 1_000;
+
+fn remember(served: &mut VecDeque<String>, id: &str) {
+    if served.len() == SERVED_TAGS_KEPT {
+        served.pop_front();
+    }
+    served.push_back(id.to_string());
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     // Not a turn: the two commands the server and the worktree hook run (src/worktree_add.rs).
@@ -193,6 +217,9 @@ async fn main() {
     let client = reqwest::Client::builder().build().expect("http client");
     let turns: Turns = Arc::default();
     let killed: Arc<Mutex<HashSet<String>>> = Arc::default();
+    // The broker never gives a tag twice: a spec under one already served is a resend
+    // that crossed the turn's end, and running it would do the work again.
+    let mut served: VecDeque<String> = VecDeque::new();
     let mut running = tokio::task::JoinSet::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
@@ -232,9 +259,19 @@ async fn main() {
             }
             continue;
         }
-        if lock(&killed).contains(id) {
+        if served.iter().any(|tag| tag == id) || lock(&killed).contains(id) {
             continue;
         }
+        // A control line is never a spec.
+        if msg["t"].is_string() {
+            if let Some(Control::Abort(cause)) = control_of(&msg) {
+                remember(&mut served, id);
+                stopped_before_the_spec(&cause).iter().for_each(|ev| write_line(id, &ev.to_string()));
+                write_line(id, &format!("{FRAME}exit 0"));
+            }
+            continue;
+        }
+        remember(&mut served, id);
         let (tx, rx) = mpsc::unbounded_channel();
         lock(&turns).insert(id.to_string(), tx);
         let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());

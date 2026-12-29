@@ -719,7 +719,7 @@ test.describe("First send in a new topic", () => {
       Object.assign(p, { frames: [], mutations: [], running: true, sendBusyMs });
     }, sendBusyMs);
     await newEmptyChat(page);
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeFocused({ timeout: 10_000 });
     const block = page.locator('[data-testid="chat-input-area"]').filter({ has: composer });
     await expect(block).toHaveAttribute("data-composer-centered", "true");
@@ -748,7 +748,7 @@ test.describe("First send in a new topic", () => {
     await expect(assistant).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="chat-streaming-indicator"]')).toHaveCount(0, { timeout: 15_000 });
     // …and the tab has its real name: the rename is part of the gesture.
-    await expect(page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/)).toHaveCount(0, { timeout: 15_000 });
     // Sixty more frames at rest: whatever settles late is inside the window.
     const n = await page.evaluate(() => (window as unknown as { __firstSend: Probe }).__firstSend.frames.length);
     await page.waitForFunction((k) => (window as unknown as { __firstSend: Probe }).__firstSend.frames.length >= k + 60, n);

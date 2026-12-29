@@ -34,7 +34,7 @@ test('cross-origin rrweb frames are labeled and do not relay input', async ({ pa
     const placeholder = dom.getByTestId('browser-cross-origin-frame');
     await expect(placeholder).toHaveCount(1);
     await expect(placeholder).toContainText(`Contenuto di ${otherOrigin}`);
-    await expect(placeholder).toContainText('Si usa sul Mac');
+    await expect(placeholder).toContainText('Usa sul Mac');
     await expect(placeholder).not.toContainText('token=private');
 
     await placeholder.click();

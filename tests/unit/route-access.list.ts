@@ -26,6 +26,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/auth/account": "owner",
   "POST /api/auth/account/code": "owner",
   "POST /api/auth/account/verify": "owner",
+  // server/routes/agent-config.ts
+  "POST /api/agent-config/chat": "owner",
+  "POST /api/agent-config/job": "owner",
+  "POST /api/agent-config/persona": "owner",
+  "POST /api/agent-config/route": "owner",
   // server/routes/agents.ts
   "POST /api/agents": "owner",
   // server/routes/app-settings.ts
@@ -109,6 +114,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/sessions/:sessionKey/move-chat": "agent",
   "POST /api/topics/:id/move": "owner",
   "PUT /api/sessions/:sessionKey/move-grant": "owner",
+  // server/routes/delete-chat.ts
+  "POST /api/topics/:id/deletion": "owner",
   // server/routes/chat.ts
   "POST /api/chat": "owner",
   // server/routes/checkpoints.ts
@@ -265,6 +272,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   // server/routes/history.ts
   "POST /api/history-find": "owner",
   "POST /api/history-prompts": "owner",
+  // Reads a session's history, never writes.
+  "POST /api/history/*": "owner",
   // server/routes/hub.ts
   "POST /api/hub/attesa": "owner",
   // server/routes/license.ts
@@ -397,6 +406,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "PATCH /api/plan/areas/:id": "owner",
   "PATCH /api/plan/milestones/:id": "owner",
   "POST /api/plan/areas": "owner",
+  "POST /api/plan/comments": "owner",
   "POST /api/plan/milestones": "owner",
   "POST /api/plan/sources": "owner",
   "PUT /api/plan/big-cards": "owner",
@@ -635,7 +645,6 @@ export const INDIRECT_ACCESS: Readonly<Record<string, readonly [Caller | "none",
   [String.raw`server-rs/src/files_slice.rs :: router.route(path, on(*method, move |ctx: Ctx, req: Request| answer(shared, ctx, req)))`]: ["owner", "the file routes of Bun, behind the same gate"],
   [String.raw`server-rs/src/metering_slice.rs :: .fold(Router::new(), |router, path| router.route(path, get(answer)))`]: ["none", "reads only"],
   [String.raw`server-rs/src/tasks_api_slice.rs :: router.route(path, on(filter, move |ctx: Ctx, req: Request| answer(api, ctx, req)))`]: ["owner", "the task routes of Bun, behind the same gate"],
-  [String.raw`server/routes/agent-config.ts :: if (method !== "POST") return null;`]: ["owner", "POST /api/agent-config/{chat,job,persona,route}"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "POST") {`]: ["owner", "POST /api/auth/agent-start-capabilities, owner role checked by the handler"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "DELETE") {`]: ["owner", "DELETE /api/auth/agent-start-capabilities, owner role checked by the handler"],
   [String.raw`server/routes/free-router.ts :: if (method === "POST" && rest === "/import-keys") {`]: ["owner", "POST <free router>/import-keys"],

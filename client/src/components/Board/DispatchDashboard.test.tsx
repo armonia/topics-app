@@ -106,12 +106,12 @@ describe('cruscotto auto-dispatch', () => {
     const unknown = text(renderToStaticMarkup(<DispatchDashboardView capacity={capacity} snapshot={snapshot} queue={queue} dispatchOn={null} now={NOW} />));
     expect(unknown).not.toContain('partono da sole');
     const off = text(renderToStaticMarkup(<DispatchDashboardView capacity={capacity} snapshot={snapshot} queue={queue} dispatchOn={false} now={NOW} />));
-    expect(off).toContain('Auto-dispatch spento: le 2 in coda partono quando lo accendi.');
+    expect(off).toContain('Avvio automatico spento: le 2 in coda partono quando lo accendi.');
     expect(off).not.toContain('partono da sole');
     // and with dispatch off the memory row does not promise that another one starts
     expect(off).not.toContain('Ne parte un’altra');
     // Off with an empty queue still says so: the switch is what to turn back on.
-    expect(text(renderToStaticMarkup(<DispatchSummaryView capacity={capacity} snapshot={snapshot} queue={[]} dispatchOn={false} />))).toContain('Auto-dispatch spento');
+    expect(text(renderToStaticMarkup(<DispatchSummaryView capacity={capacity} snapshot={snapshot} queue={[]} dispatchOn={false} />))).toContain('Avvio automatico spento');
     const none = text(renderToStaticMarkup(<DispatchDashboardView capacity={capacity} snapshot={snapshot} queue={[]} now={NOW} />));
     expect(none).toContain('Nessuna card è ferma per un guasto.');
   });
@@ -232,7 +232,7 @@ describe('cruscotto auto-dispatch', () => {
     expect(renderToStaticMarkup(<DispatchSummaryView capacity={capacity} snapshot={snapshot} queue={queue} dispatchOn={false} />)).not.toContain('dispatch-dashboard-turn-on');
   });
   test('un solo motivo per stato: uguale per tutte sta nell\'intestazione, diverso sta sulla riga', () => {
-    const mk = (id: string, reason: string) => card({ id, title: `Card ${id}`, reason, memoryWaiter: false, detail: 'Idonea, ma l\'auto-dispatch è spento' });
+    const mk = (id: string, reason: string) => card({ id, title: `Card ${id}`, reason, memoryWaiter: false, detail: 'Idonea, ma l\'avvio automatico è spento' });
     const same = renderToStaticMarkup(<DispatchDetailsView capacity={capacity} snapshot={snapshot} queue={[mk('1', 'ferma: dispatch spento'), mk('2', 'ferma: dispatch spento')]} now={NOW} />);
     // the generic state word is dropped and the reason is written ONCE, not on every row
     expect(same.match(/dispatch spento/g)?.length).toBe(1);
@@ -240,7 +240,7 @@ describe('cruscotto auto-dispatch', () => {
     expect(text(same)).not.toContain('Idonea, ma');
     const mixed = renderToStaticMarkup(<DispatchDetailsView capacity={capacity} snapshot={snapshot} queue={[mk('1', 'ferma: dispatch spento'), mk('2', 'aspetta memoria libera')]} now={NOW} />);
     expect(mixed.match(/data-testid="dispatch-dashboard-queue-reason"/g)?.length).toBe(2);
-    expect(mixed).toContain('title="Idonea, ma l&#x27;auto-dispatch è spento"');
+    expect(mixed).toContain('title="Idonea, ma l&#x27;avvio automatico è spento"');
   });
   test('nessuna riga della coda resta alla sola testa generica («ferma», «in coda», «rinviata», «in attesa»)', () => {
     const it = readFileSync(join(import.meta.dir, '../../lib/i18n-it.ts'), 'utf8');
@@ -269,7 +269,7 @@ describe('cruscotto auto-dispatch', () => {
     const html = renderToStaticMarkup(<DispatchSummaryView capacity={capacity} snapshot={snapshot} queue={queue} broken={b.total} brokenList={b} dispatchOn={false} onTurnOn={() => {}} />);
     expect(html).toContain('data-testid="dispatch-dashboard-ok" data-tone="bad"');
     expect(html).toContain('data-testid="dispatch-dashboard-off" data-tone="warn"');
-    expect(text(html)).toContain('Auto-dispatch spento: le 2 in coda partono quando lo accendi.');
+    expect(text(html)).toContain('Avvio automatico spento: le 2 in coda partono quando lo accendi.');
     expect(html.indexOf('dispatch-dashboard-turn-on')).toBeGreaterThan(html.indexOf('dispatch-dashboard-off'));
     expect(html.match(/dispatch-dashboard-turn-on/g)?.length).toBe(1);
     // on, or state unknown: no amber box
@@ -380,7 +380,7 @@ describe('regressioni della verifica avversaria', () => {
     expect(ul).toMatch(/class="[^"]*\bmin-w-0\b/);
   });
   test('card in coda senza motivo dal server: la riga dice perché e il tooltip non è vuoto', () => {
-    const it = ['i18n-it.ts', 'i18n-board-it.ts'].map((f) => readFileSync(join(import.meta.dir, '../../lib', f), 'utf8')).join('\n');
+    const it = ['i18n-it.ts', 'i18n-board-it.ts', 'i18n-card-it.ts'].map((f) => readFileSync(join(import.meta.dir, '../../lib', f), 'utf8')).join('\n');
     const tr = (k: string) => it.match(new RegExp(`'${k.replace(/\./g, '\\.')}': '([^']*)'`))?.[1] ?? '';
     const [c] = queuedCards([{ id: 'n', text: 'n', status: 'in_progress', dispatchState: 'queued', parentTaskId: null, priority: 1, createdAt: '2026-10-28T10:00:00Z', updatedAt: '2026-10-28T11:00:00Z', projectId: 'p', queueReason: null } as unknown as BoardTask], tr, NOW);
     expect(c!.reason).toBe('in coda: aspetta un posto libero');
@@ -444,7 +444,7 @@ describe('regressioni della verifica avversaria', () => {
     expect(cap).toContain('if (quiet) return <CapChoice');
     expect(renderToStaticMarkup(<GlobalCapControl quiet />)).not.toContain('checks-floor-control');
     expect(renderToStaticMarkup(<GlobalCapControl />)).toContain('checks-floor-control');
-    for (const f of ['i18n-it.ts', 'i18n-en.ts']) {
+    for (const f of ['i18n-card-it.ts', 'i18n-en.ts']) {
       const line = readFileSync(join(import.meta.dir, '../../lib', f), 'utf8').split('\n').find((l) => l.includes("'board.checksFloor.fold'"))!;
       expect(line).not.toMatch(/Avanzate|Advanced/);
     }

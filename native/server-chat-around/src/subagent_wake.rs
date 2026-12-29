@@ -165,6 +165,8 @@ pub struct WakeOptions {
     pub quiet_ms: Option<i64>,
     pub max_wait_ms: Option<i64>,
     pub poll_ms: Option<i64>,
+    /// After the chat route answered it is busy (`BUSY_RETRY_MS`).
+    pub busy_retry_ms: Option<i64>,
     pub end_grace_ms: Option<i64>,
 }
 
@@ -192,6 +194,7 @@ pub struct SubagentWake {
     quiet_ms: i64,
     max_wait_ms: i64,
     poll_ms: i64,
+    busy_retry_ms: i64,
     grace_ms: i64,
     state: Mutex<State>,
 }
@@ -207,6 +210,7 @@ impl SubagentWake {
             quiet_ms,
             max_wait_ms,
             poll_ms: options.poll_ms.unwrap_or(500),
+            busy_retry_ms: options.busy_retry_ms.unwrap_or(30_000),
             grace_ms: options.end_grace_ms.unwrap_or(20_000),
             state: Mutex::default(),
         }
@@ -452,7 +456,7 @@ impl SubagentWake {
             if reply.as_ref().is_some_and(|r| r.status == 409 && r.code.as_deref() == Some("stream_in_flight")) {
                 // Somebody took the session first: the batch goes back, in front.
                 self.put_back(parent, batch);
-                self.host.sleep(self.poll_ms).await;
+                self.host.sleep(self.busy_retry_ms).await;
                 continue;
             }
             let ok: Option<&WakeReply> = reply.as_ref().filter(|r| (200..300).contains(&r.status));

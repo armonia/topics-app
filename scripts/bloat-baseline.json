@@ -288,12 +288,18 @@
     "24/10, the native prompt-cache keep-alive (PR #437). server/providers/native/provider.ts 1022 -> 1162: +140 the",
     "ping every 4.5 minutes after a turn (keepCacheWarm, its checks when a late timer fires, the round request built",
     "once for the turn and the ping), measured at -45% of the cold cache writes on the log of 18-24/10. Recorded by",
-    "hand, this row only."
+    "hand, this row only.",
+    "",
+    "2026-12-28, words standard (I18N-06): `client/src/lib/i18n-en.ts` 4058 -> 4277. Design works and the standard's keys",
+    "meet main's folders and mentions in the English catalogue. Recorded by hand, this row only.",
+    "29/12: duplication recorded 654 -> 668, by hand. Two blocks are twins on purpose, 23 and 22 lines: the person's",
+    "words kept by a compaction (user_words.rs) and the question whether the Keychain is unlocked. One copy is the",
+    "server's, the other the turn-host's, a program of its own that links none of the server's crates."
   ],
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 706,
+  "duplicated_lines": 668,
   "clone_groups": 26,
   "max_over_files": 236,
   "files": {
@@ -384,7 +390,7 @@
     "client/src/lib/buildSidebarItems.ts": 1298,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 4058,
+      "lines": 4277,
       "why": [
         "2026-12-20, changed-files strip (D6): 4060 measured after merging main (4055 there); +5 strings for the branch and base summary and its Merge / Discard actions.",
         "2026-12-20, refused cloud as a queue brake (card 987a542f): 3860 -> 4055 measured after merging main. Main alone grew it 3860 -> 4052 since the last record (other cards' strings); this branch +3: the «cloud refused until HH:MM» brake text. --update-baseline refuses on the other files main grew past 800 lines, so the entry is raised by hand, as in the earlier records.",
@@ -396,8 +402,9 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 3140,
+      "lines": 2544,
       "why": [
+        "2026-12-29: 2544 measured, down from 3140. The words only the board's cards say moved to `i18n-card-it.ts`, which travels with the board.",
         "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
         "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",
@@ -450,9 +457,8 @@
 
     "native/server-app/src/wire/chat_api/topics/ports.rs": 913,
 
-    "native/server-app/src/wire/chat_api/turn/intake.rs": 809,
+    "native/server-app/src/wire/chat_api/turn/intake.rs": 933,
 
-    "native/server-app/src/wire/chat_api/turn/stream.rs": 1265,
 
     "native/server-app/src/wire/chat_around/wakes.rs": 822,
 
@@ -524,7 +530,6 @@
 
     "native/server-landing/src/testing/flow.rs": 865,
 
-    "native/server-metering/parity_money.test.ts": 801,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -951,10 +956,6 @@
       "why": "2026-12-27: grown past its ceiling on main by pull requests already merged, when the ceiling still followed main (#5750 stopped that); every merge group was red on it. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
-    "native/server-metering/parity_money.test.ts": {
-      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
     "client/src/lib/i18n-en.ts": {
       "why": "2026-12-27: grown past its ceiling on main by pull requests already merged, when the ceiling still followed main (#5750 stopped that); every merge group was red on it. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -998,11 +999,6 @@
     },
 
     "native/server-app/src/wire/chat_api/turn/intake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/server-app/src/wire/chat_api/turn/stream.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
