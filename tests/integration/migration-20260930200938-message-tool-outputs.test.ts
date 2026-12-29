@@ -53,7 +53,7 @@ function dbBefore(): Database {
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
-    if (f.endsWith(".sql") && f !== NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
+    if (f.endsWith(".sql") && f < NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
   }
   const db = initDatabase(tmpRoot);
   const insert = db.prepare("INSERT INTO messages (id, session_key, role, content, blocks, timestamp, sort_order) VALUES (?, 's', 'assistant', '', ?, '2026-09-01', ?)");

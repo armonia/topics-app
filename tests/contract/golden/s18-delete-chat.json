@@ -1,0 +1,365 @@
+{
+ "POST create gone": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST create other": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST upload only-of-this-chat.txt": {
+  "request": "POST /api/upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "filename": "only-of-this-chat.txt",
+   "path": "<scratch>/uploads/<ms>-only-of-this-chat.txt",
+   "size": 8
+  }
+ },
+ "POST upload of-both-the-chats.txt": {
+  "request": "POST /api/upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "filename": "of-both-the-chats.txt",
+   "path": "<scratch>/uploads/<ms>-of-both-the-chats.txt",
+   "size": 8
+  }
+ },
+ "POST the chat names both files": {
+  "request": "POST /api/test/topics/<uuid>/session-row",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "message": {
+    "authorDeviceId": "null",
+    "authorPersonId": "null",
+    "branchIndex": "number",
+    "content": "string",
+    "id": "string",
+    "parentId": "null",
+    "role": "string",
+    "timestamp": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "POST the other names one": {
+  "request": "POST /api/test/topics/<uuid>/session-row",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "message": {
+    "authorDeviceId": "null",
+    "authorPersonId": "null",
+    "branchIndex": "number",
+    "content": "string",
+    "id": "string",
+    "parentId": "null",
+    "role": "string",
+    "timestamp": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "GET asked by an agent": {
+  "request": "GET /api/topics/<uuid>/deletion",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "only a person can delete a chat, from the app"
+  }
+ },
+ "GET asked with a session token": {
+  "request": "GET /api/topics/<uuid>/deletion",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "only a person can delete a chat, from the app"
+  }
+ },
+ "GET asked in the name of a session": {
+  "request": "GET /api/topics/<uuid>/deletion",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "only a person can delete a chat, from the app"
+  }
+ },
+ "GET a chat that is not there": {
+  "request": "GET /api/topics/nobody/deletion",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "GET what would go": {
+  "request": "GET /api/topics/<uuid>/deletion",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cardsWithoutOrigin": 0,
+   "childChats": 0,
+   "memoryCards": [],
+   "messages": 1,
+   "name": "Chat gone",
+   "openCards": [],
+   "runningSubagents": 0,
+   "subagents": 0,
+   "token": "<hex>",
+   "topicId": "<uuid>",
+   "trash": false,
+   "turnRunning": false,
+   "unreachableEngines": []
+  }
+ },
+ "POST confirmed before the files were listed": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "confirmation_required",
+   "error": "the confirmation has expired: open it again"
+  }
+ },
+ "GET the files without a confirmation": {
+  "request": "GET /api/topics/<uuid>/deletion/files",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "confirmation_required",
+   "error": "the confirmation has expired: open it again"
+  }
+ },
+ "GET the files that go and the one that stays": {
+  "request": "GET /api/topics/<uuid>/deletion/files",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "files": [
+    {
+     "folder": "<scratch>/uploads",
+     "name": "only-of-this-chat.txt"
+    }
+   ],
+   "sharedFiles": [
+    {
+     "folder": "<scratch>/uploads",
+     "name": "of-both-the-chats.txt"
+    }
+   ]
+  }
+ },
+ "POST removed with no browser": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "only a person can delete a chat, from the app"
+  }
+ },
+ "POST removed by an agent": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "only a person can delete a chat, from the app"
+  }
+ },
+ "POST removed with a token nobody gave": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "confirmation_required",
+   "error": "the confirmation has expired: open it again"
+  }
+ },
+ "POST removed with no body": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "confirmation_required",
+   "error": "the confirmation has expired: open it again"
+  }
+ },
+ "POST removed": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET asked again after": {
+  "request": "GET /api/topics/<uuid>/deletion",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "POST removed again": {
+  "request": "POST /api/topics/<uuid>/deletion",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "POST what the search finds of it": {
+  "request": "POST /api/search",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": []
+  }
+ },
+ "POST a message sent late": {
+  "request": "POST /api/chat",
+  "status": 410,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "chat_deleted",
+   "error": "this chat was deleted"
+  }
+ },
+ "GET the other chat is whole": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": [
+    {
+     "activeBranchIndex": "number",
+     "branchIndex": "number",
+     "content": "string",
+     "id": "string",
+     "role": "string",
+     "siblingCount": "number",
+     "timestamp": "string"
+    }
+   ],
+   "topicName": "string",
+   "total": "number"
+  }
+ }
+}

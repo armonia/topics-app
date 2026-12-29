@@ -5,6 +5,7 @@ import type { EmbeddedMigration } from "./db/migrations-embedded";
 import { MIGRATION_STEPS } from "./db/migration-steps";
 import { LIVE_DB_NAME, resolveDataDir, RETIRED_DB_NAME } from "./lib/data-dir";
 import { instrumentSlowStatements } from "./lib/db-slow-log";
+import "./lib/sqlite-changes";
 import { splitSql } from "./db/split-sql";
 
 let _db: Database | null = null;

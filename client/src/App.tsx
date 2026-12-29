@@ -86,6 +86,7 @@ import { useSpaceGroups } from './app/useSpaceGroups';
 import { useTopicsMenu } from './app/useTopicsMenu';
 import { AppSidebar } from './app/AppSidebar';
 import { TopicsMenuPortal } from './app/TopicsMenuPortal';
+import { useForgetDeletedChats } from './hooks/useForgetDeletedChats';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
@@ -292,6 +293,7 @@ function App() {
     applyTopicFromWS,
     ensureTopic,
     ensureArchivedTopics,
+    dropTopic,
   } = useTopics();
   // Archive affordances can outlive the render that created them (for example a
   // pending-action commit). Read the current server-projected coordinator marker
@@ -327,6 +329,7 @@ function App() {
 
 
   const { status: wsStatus, sendWS, onMessage: onWSMessage, lastConnectedAt } = useWebSocket();
+  useForgetDeletedChats(onWSMessage, dropTopic);
 
   // Live count of active (non-done) tasks across all projects, gates the
   // "General board" sidebar row and shows its badge.

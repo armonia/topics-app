@@ -2138,10 +2138,10 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     }]);
     const r = resultsOf(ev);
     expect(r[0]!.r).toBe("     1\tfine\n\nremember the style guide");
-    expect(r[1]!.r).toBe("scritto w.txt (1 byte)");
+    expect(r[1]!.r).toBe("creato w.txt (1 byte)");
     const res = lastResults(fake, "hook-post");
     expect(resultText(res[0]!.content)).toBe("     1\tfine\n\nremember the style guide");
-    expect(resultText(res[1]!.content)).toBe("scritto w.txt (1 byte)");
+    expect(resultText(res[1]!.content)).toBe("creato w.txt (1 byte)");
   }, 40_000);
 
   test("a pre-tool hook runs after the permission and never for a tool the permission denied", async () => {
