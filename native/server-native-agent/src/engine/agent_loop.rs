@@ -300,8 +300,8 @@ impl Turn<'_> {
             }
         }
         let workspace = options.tool_context.workspace.as_str();
-        scope.cwd = (name == "bash").then(|| {
-            let cwd = match input.get("cwd") {
+        scope.cwd = Some({
+            let cwd = match input.get("cwd").filter(|_| name == "bash") {
                 None | Some(Value::Null) => workspace.to_string(),
                 value => string_of(value),
             };

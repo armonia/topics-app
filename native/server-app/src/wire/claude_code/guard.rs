@@ -1,7 +1,7 @@
 //! The live checkout guard of a dispatched session without Bun. The rules are
 //! the Rust port of `live-checkout-branch-guard.ts` in `server-worktrees`; the
 //! `PreToolUse` hook is a shell line that asks this server and, when no verdict
-//! comes back, refuses every command that names git.
+//! comes back, refuses every command that names git and every file write.
 
 use std::path::{Path, PathBuf};
 
@@ -46,16 +46,17 @@ fn quoted(text: &str) -> String {
 pub(super) fn hooks(base: &str, header_file: &Path) -> Value {
     let (header, url) = (quoted(&header_file.to_string_lossy()), quoted(&format!("{base}{PATH}")));
     let command = format!(
-        "p=$(cat); a=$(printf '%s' \"$p\" | curl --silent --insecure --noproxy '*' --max-time 10 --header @{header} \
+        "( p=$(cat); a=$(printf '%s' \"$p\" | curl --silent --insecure --noproxy '*' --max-time 10 --header @{header} \
          --header 'Content-Type: application/json' --header \"{HOME_HEADER}: $HOME\" --data-binary @- {url} 2>/dev/null); \
          case \"$a\" in ALLOW) exit 0;; 'REFUSE '*) printf '%s\\n' \"${{a#REFUSE }}\" >&2; exit 2;; esac; \
-         case \"$p\" in *git*) echo 'Refused: the live checkout guard got no verdict from the server, so git commands are refused to board agents.' >&2; exit 2;; esac; exit 0"
+         case \"$p\" in *git*|*'\"file_path\"'*|*'\"notebook_path\"'*) echo 'Refused: the live checkout guard got no verdict from the server, so git commands and file writes are refused to board agents.' >&2; exit 2;; esac; exit 0 ); \
+         s=$?; case $s in 0|2) exit $s;; esac; echo 'Refused: the live checkout guard did not run, so this call is refused to board agents.' >&2; exit 2"
     );
-    json!({ "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": command }] }] })
+    json!({ "PreToolUse": [{ "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": command }] }] })
 }
 
 /// `ALLOW` or `REFUSE <why>`. Anything else makes the hook refuse git.
-pub(super) fn answer(headers: &HeaderMap, body: &[u8], token: Option<&str>) -> Response {
+pub(super) fn answer(headers: &HeaderMap, body: &[u8], token: Option<&str>, live_root: Option<&str>) -> Response {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     if !is_loopback_host(header("host")) {
         return (StatusCode::FORBIDDEN, "localhost only").into_response();
@@ -65,20 +66,19 @@ pub(super) fn answer(headers: &HeaderMap, body: &[u8], token: Option<&str>) -> R
     }
     let Ok(text) = std::str::from_utf8(body) else { return (StatusCode::BAD_REQUEST, "not text").into_response() };
     let Ok(request) = serde_json::from_str::<Value>(text) else { return (StatusCode::BAD_REQUEST, "not JSON").into_response() };
-    let command = request["tool_input"]["command"].as_str().unwrap_or_default();
-    if command.contains("git") {
-        // Without a folder, or with another `~`, the rules would judge the wrong place.
-        if !request["cwd"].is_string() {
-            return "REFUSE Refused: the live checkout guard was not told the folder of this git command.".into_response();
-        }
-        let names_home = command.contains('~') || command.contains("HOME");
-        let theirs = headers.get(HOME_HEADER).map(|v| v.as_bytes().to_vec());
-        let ours = std::env::var_os("HOME").map(|v| v.into_encoded_bytes());
-        if names_home && theirs != ours {
-            return "REFUSE Refused: your HOME is not the server's, so the live checkout guard cannot follow `~`. Name the folder by its full path.".into_response();
-        }
+    let input = &request["tool_input"];
+    let named = ["command", "file_path", "notebook_path"].into_iter().filter_map(|key| input[key].as_str()).collect::<Vec<_>>().join("\n");
+    // Without a folder, or with another `~`, the rules would judge the wrong place.
+    if !request["cwd"].is_string() {
+        return "REFUSE Refused: the live checkout guard was not told the folder of this call.".into_response();
     }
-    match live_checkout_guard_hook(text, "") {
+    let names_home = named.contains('~') || named.contains("HOME");
+    let theirs = headers.get(HOME_HEADER).map(|v| v.as_bytes().to_vec());
+    let ours = std::env::var_os("HOME").map(|v| v.into_encoded_bytes());
+    if names_home && theirs != ours {
+        return "REFUSE Refused: your HOME is not the server's, so the live checkout guard cannot follow `~`. Name the folder by its full path.".into_response();
+    }
+    match live_checkout_guard_hook(text, "", live_root) {
         Ok(None) => "ALLOW".into_response(),
         Ok(Some(why)) => format!("REFUSE {why}").into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
@@ -111,7 +111,7 @@ mod tests {
     }
 
     async fn serve(token: &'static str) -> String {
-        let route = axum::routing::post(move |headers: HeaderMap, body: axum::body::Bytes| async move { answer(&headers, &body, Some(token)) });
+        let route = axum::routing::post(move |headers: HeaderMap, body: axum::body::Bytes| async move { answer(&headers, &body, Some(token), None) });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("address"));
         let router: axum::Router = axum::Router::new().route(PATH, route);
@@ -126,6 +126,24 @@ mod tests {
         assert_eq!(run(&hook, &here, "git checkout -b x"), Some(2));
         assert_eq!(run(&hook, &here, "x=$(git stash)"), Some(2));
         assert_eq!(run(&hook, &here, "ls -la"), Some(0));
+    }
+
+    /// The raw hook input, for a tool that is no `Bash`.
+    fn run_raw(hook: &str, input: &str) -> Option<i32> {
+        let mut child = Command::new("sh").args(["-c", hook]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        child.stdin.take()?.write_all(input.as_bytes()).ok()?;
+        child.wait().ok()?.code()
+    }
+
+    #[test]
+    fn without_a_server_no_file_is_written_and_any_failure_refuses() {
+        let hook = command_of(&hooks("http://127.0.0.1:1", Path::new("/nonexistent/header")));
+        for key in ["file_path", "notebook_path"] {
+            let input = json!({ "tool_name": "Write", "tool_input": { key: "a.ts" }, "cwd": "/" }).to_string();
+            assert_eq!(run_raw(&hook, &input), Some(2), "{key}");
+        }
+        // Whatever stops the hook before its verdict is a refusal too.
+        assert_eq!(run_raw(&hook.replacen("p=$(cat);", "p=$(cat); exit 127;", 1), "{}"), Some(2));
     }
 
     #[tokio::test(flavor = "multi_thread")]
