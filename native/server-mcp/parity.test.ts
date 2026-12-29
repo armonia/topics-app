@@ -253,12 +253,13 @@ add("list_global_tasks", [{ args: {}, replies: [ok({ tasks: [] })] }, { args: { 
 add("create_global_task", [{ args: {} }, { args: { board_id: "b" } }, { args: { board_id: " b ", text: "t", bar: "x", priority: 2, allow_duplicate: true }, replies: [ok({ id: "n" })] }]);
 add("comment_global_task", [{ args: {} }, { args: { task_id: "t", content: " " } }, { args: { task_id: "t", content: "c", options: ["a", " ", 2] }, replies: [ok({ id: "m" })] }]);
 add("wait_for_condition", [
-  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", reason: "r", minutes: 3, until_task_id: " u " }, replies: [ok({ dispatchDeferredUntil: "2030-01-01T00:00:00Z" })] },
-  { args: { task_id: "t", reason: "r" }, replies: [ok({ dispatchState: "waited_out" })] },
+  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", reason: "r", minutes: 3, until_task_id: " u " }, replies: [ok({ dispatchState: "waiting", dispatchDeferredUntil: "2030-01-01T00:00:00Z" })] },
+  { args: { task_id: "t", reason: "r" }, replies: [ok({ dispatchState: "waited_out" })] }, { args: { task_id: "t", reason: "r" }, replies: [ok({ status: "review", dispatchState: null })] },
 ]);
 add("wait_for_mail", [
   { args: {} }, { args: { mailbox: "m" } }, { args: { mailbox: "m", from: "f" } },
   { args: { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t" }, replies: [ok({ waitId: "w", parked: true })] },
+  { args: { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t" }, replies: [ok({ waitId: "w", status: "cancelled", parked: false })] },
   { args: { mailbox: "m", from: "f", expires_at: "2030-01-01", since: "s" }, replies: [ok({ waitId: "w", status: "matched" })] },
 ]);
 add("wait_for_pr", [
