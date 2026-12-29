@@ -46,7 +46,10 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     // they take is not the page's, or its commands would cut the names.
     const tabs = row.querySelector<HTMLElement>('[data-tab-list]');
     const strip = row.matches('[data-command-row="strip"]');
+    // Under a divider the commands stay as they are: one drawing when it is let go, with the tabs'.
+    let dragging = false;
     const read = (commit: (apply: () => void) => void) => {
+      if (dragging) return;
       // At their width at rest: what a tab takes beyond it for a long name is the room the commands leave.
       const widthOf = (el: HTMLElement) => Number(el.dataset.restWidth) || el.offsetWidth;
       const names = tabs ? Array.from(tabs.children).reduce((sum, el) => sum + widthOf(el as HTMLElement) + TAB_GAP, PLUS_ROOM) : 0;
@@ -68,7 +71,16 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     const mo = new MutationObserver(() => read((apply) => apply()));
     if (tabs) mo.observe(tabs, { childList: true, subtree: true, attributeFilter: ['data-rest-width'] });
     read((apply) => apply());
-    return () => { ro.disconnect(); mo.disconnect(); };
+    const onResizeStart = () => { dragging = true; };
+    const onResizeEnd = () => { dragging = false; read((apply) => apply()); };
+    window.addEventListener('topics:pane-resize-start', onResizeStart);
+    window.addEventListener('topics:pane-resize-end', onResizeEnd);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('topics:pane-resize-start', onResizeStart);
+      window.removeEventListener('topics:pane-resize-end', onResizeEnd);
+    };
   }, [slot, key, reserve, usesSpare]);
   return measured.slot === slot ? measured.room : NO_ROOM;
 }
