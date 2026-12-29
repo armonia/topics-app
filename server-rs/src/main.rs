@@ -13,6 +13,19 @@ fn main() {
         println!("{}", topics_server_rs::program::identity());
         return;
     }
+    // The same check as `server/sidecar-entry.ts`, which CI runs on the shipped
+    // program: the git code is linked in and reads the checkout it stands in.
+    if std::env::args().nth(1).as_deref() == Some("--native-selftest") {
+        let here = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        match topics_server_files::git_head_commit_id(here.clone()) {
+            Some(commit) => println!("native ok {} {commit}", topics_server_files::native_version()),
+            None => {
+                eprintln!("native selftest failed: HEAD not found in {here}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // The process of one round of the disk map: nothing of the server starts.
     if std::env::args().nth(1).as_deref() == Some(topics_server_fleet::nodes::disk_map::round::ROUND_FLAG) {
         if let Err(error) = topics_server_fleet::nodes::disk_map::round::run_child() {
