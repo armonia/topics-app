@@ -35,10 +35,9 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 // pane and as `panePreload`: `warm` remembers a module by the identity of the
 // function that loaded it.
 const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-// Same treatment for the process runner: it only mounts inside
-// `expandedSections.processes`, and it carries `useDetectedScripts` and the
-// relay crypto helpers with it. One const for BOTH mount sites below, so the
-// mobile and desktop layouts resolve the same module and the same chunk.
+// Same treatment for the process runner: it only mounts inside `expandedSections.processes`,
+// and it carries `useDetectedScripts` and the relay crypto helpers with it. One const for BOTH
+// mount sites below, so the mobile and desktop layouts resolve the same module and chunk.
 const ScriptRunner = lazy(async () => {
   const { ScriptRunner: C } = await import('./ScriptRunner');
   return { default: C };

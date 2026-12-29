@@ -360,6 +360,7 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Board/FloatingTaskComposer.tsx#option': 'a choice in the composer\'s picker',
   'components/Board/FilterTokenField.tsx#option': 'a suggestion while typing a filter',
   'components/Chat/ChatInput.tsx#option': 'a suggestion while typing a message',
+  'components/Shared/SuggestField.tsx#option': 'a name proposed while typing',
   'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
   // View switches: a tab of a segmented control is a filter on the pane, not a thing.
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',

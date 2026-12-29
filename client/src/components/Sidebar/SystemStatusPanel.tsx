@@ -81,7 +81,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
           {(status.server.unpricedModels?.length ?? 0) > 0 && (
             <StatusRow
               icon={<Gauge size={12} />}
-              label="Modelli senza quota"
+              label={tr('systemHealth.unpricedModels')}
               value={`${status.server.unpricedModels!.length}`}
               detail={status.server.unpricedModels!.join(', ')}
               color="yellow"

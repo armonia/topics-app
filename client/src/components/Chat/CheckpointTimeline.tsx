@@ -90,7 +90,7 @@ export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProp
           {error && <p className="text-red-500 text-mini mb-2">{error}</p>}
 
           <div className="flex items-center justify-between mb-2">
-            <span className="text-mini font-medium text-app-text-secondary">Checkpoints</span>
+            <span className="text-mini font-medium text-app-text-secondary">{tr('surface.checkpoints')}</span>
             <button
               onClick={handleCreate}
               data-testid="checkpoint-save"
