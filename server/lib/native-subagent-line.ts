@@ -39,7 +39,8 @@ export async function sendInLine(o: {
     if (resp?.status !== 409 || !(waited || o.retryBusy)) return resp;
     const code = ((await resp.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
     if (code !== "stream_in_flight") return resp;
-    await sleep(o.busyRetryMs ?? BUSY_RETRY_MS);
+    // Read as busy too: its end is seen at the poll's pace. Read as free, the route knows better: ask rarely.
+    if (!o.isBusy(o.sessionKey)) await sleep(o.busyRetryMs ?? BUSY_RETRY_MS);
     while (o.isBusy(o.sessionKey)) await sleep(o.pollMs ?? 1_000);
     if (o.stopped()) throw new Error("stopped while waiting for the chat to be free");
   }
