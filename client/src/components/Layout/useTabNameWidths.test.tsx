@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mount, type Harness } from '../../test/reactHarness';
 import { endInlineRename, startInlineRename, useInlineRename } from '../../state/inlineRename';
 import { tabDensity } from './tabDensity';
-import { useTabNameWidths } from './useTabNameWidths';
+import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 
 const CHROME = 40;
 const WIDE = 2_000;
@@ -145,4 +145,31 @@ test('a terminal is held from the first real name on', () => {
   expect(widthOf('a')).toBe(241);
   changeTitle('a', 130);
   expect(widthOf('a')).toBe(241);
+});
+
+test('a tab already wearing the name just typed does not take it from the renamed one', () => {
+  tabs.set('b', { px: 90, text: 'Build' });
+  harness = mount(<Bar />);
+  const Field = () => <input onChange={useInlineRename('tab:a') as never} />;
+  startInlineRename('tab:a', () => {});
+  const field = mount(<Field />);
+  (field.last().hosts[0]!.props.onChange as (name: string) => void)('Build');
+  endInlineRename('tab:a');
+  field.unmount();
+  // The strip draws again before the server answers.
+  harness.rerender();
+  changeTitle('a', 200, 'Build');
+  expect(widthOf('a')).toBe(241);
+});
+
+test('a chat takes the room of every name it gets, a page and a terminal keep theirs', () => {
+  const sessions = [{ id: 's1', name: 'zsh' }];
+  const holds = (type: string, title: string, terminalSessionId?: string) => holdsTitleWidth({ id: `${type}:1`, type, title, terminalSessionId }, sessions);
+  expect(holds('chat', 'New Chat')).toBe(false);
+  expect(holds('chat', 'Listino stampa')).toBe(false);
+  expect(holds('browser', 'Listino stampa')).toBe(true);
+  expect(holds('terminal', 'zsh', 's1')).toBe(true);
+  // Its session has not loaded: the title is a stand-in.
+  expect(holds('terminal', 'Terminal', 's1')).toBe(false);
+  expect(holds('terminal', 'zsh', 's2')).toBe(false);
 });
