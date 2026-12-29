@@ -193,6 +193,8 @@ test.describe("the one panel of automations", () => {
       await page.route((url) => url.pathname === "/api/scheduled-jobs", async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const response = await route.fetch();
+        // A list the page already holds comes back as 304 with no body.
+        if (response.status() === 304) return route.fulfill({ response });
         const body = await response.json() as { jobs: Array<{ id: string; createdBy: string }> };
         for (const job of body.jobs) if (job.id === "e2e-sites") job.createdBy = "importer";
         await route.fulfill({ response, json: body });
