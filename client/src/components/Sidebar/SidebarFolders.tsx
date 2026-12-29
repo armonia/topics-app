@@ -112,16 +112,15 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           data-attention={counts.tier ?? undefined}
           className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ inline: true })}`}
         >
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); toggle(); }}
+          <DisclosureRowButton
+            testId={`folder-chevron-${folder.name}`}
+            label={tr(open ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: folder.name })}
+            open={open}
+            onClick={toggle}
             className={`${ROW_CHEVRON_SLOT} coarse:h-11 coarse:-my-0.5 coarse:self-center text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
-            data-testid={`folder-chevron-${folder.name}`}
-            aria-label={tr(open ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: folder.name })}
-            aria-expanded={open}
           >
             <FoldArrow open={open} />
-          </button>
+          </DisclosureRowButton>
           <DisclosureRowButton
             testId={`folder-toggle-${folder.name}`}
             open={open}
