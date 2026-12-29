@@ -1684,6 +1684,13 @@ un iPad in verticale, che non si posizionano da un rettangolo.
 - **THEN** il pannello SHALL restare attaccato al suo bottone e SHALL stare tutto
   sopra la tastiera: se è più alto dello spazio che resta, si accorcia e scorre
 
+#### Scenario: il bottone di una riga sparisce mentre il mouse va al menu
+- **GIVEN** un menu aperto da un bottone che c'è solo sotto il puntatore
+- **WHEN** il puntatore lascia la riga per raggiungere una voce
+- **THEN** il menu SHALL restare dov'è e la voce SHALL essere cliccabile; un
+  pannello guidato dalla sua pagina (la scheda di una card, i suggerimenti di un
+  campo) SHALL invece sparire quando quella pagina non è più a schermo
+
 #### Scenario: la finestra del browser del topic con la tastiera su
 - **GIVEN** la stessa tastiera aperta
 - **WHEN** è aperto il foglio di una tab della finestra, o si apre il suo menu «+»

@@ -5421,6 +5421,11 @@ a un modello. A riquadro chiuso non SHALL partire alcun polling.
 - **WHEN** si passa sulla card senza aprire la sessione
 - **THEN** il riquadro SHALL mostrare lo stato e le ultime righe, e SHALL aggiornarle mentre il turno avanza
 
+#### Scenario: il riquadro aperto non consuma il clic successivo
+- **GIVEN** il riquadro aperto su una card
+- **WHEN** si preme un controllo fuori dalla card, per esempio «Approva» nel cassetto
+- **THEN** il controllo SHALL rispondere a quel primo clic
+
 #### Scenario: una card senza sessione non mostra la sbirciata
 - **GIVEN** una card senza sessione assegnata
 - **WHEN** si passa sulla card

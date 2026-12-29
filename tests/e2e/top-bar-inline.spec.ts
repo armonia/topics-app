@@ -259,13 +259,15 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
     expect(await fill(), `${name}: at rest the title has no fill`).toBe("rgba(0, 0, 0, 0)");
     expect(await veil(), `${name}: at rest there is no veil`).toBe(0);
 
-    // Somewhere on the way a line of text is behind the bar.
-    let passed: string[] = [];
-    for (const by of [20, 40, 60, 90, 120, 160]) {
-      const now = await behindTheBar(page, by);
-      if (now.behind.length > 0) { passed = now.behind; break; }
-    }
-    expect(passed, `${name}: the content passes under the bar`).not.toEqual([]);
+    // Somewhere on the way a line of text is behind the bar. Swept again while the page is still being drawn, as above.
+    await expect(async () => {
+      let passed: string[] = [];
+      for (const by of [20, 40, 60, 90, 120, 160]) {
+        const now = await behindTheBar(page, by);
+        if (now.behind.length > 0) { passed = now.behind; break; }
+      }
+      expect(passed, `${name}: the content passes under the bar`).not.toEqual([]);
+    }).toPass({ timeout: 10_000 });
     // One veil over the whole row, never a card of the title's own: a card cuts the words where it ends.
     await expect.poll(veil, { message: `${name}: with text behind it the row has its veil` }).toBe(1);
     expect(await fill(), `${name}: and the title has no box`).toBe("rgba(0, 0, 0, 0)");
@@ -379,8 +381,9 @@ test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below th
 for (const dark of [true, false]) {
   test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the title stays readable over the worst that passes behind it`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
-    await page.setViewportSize({ width: 900, height: 700 });
     for (const pane of [{ id: ids.chat!, type: "chat", topicId: ids.chat! }, { id: "__dashboard__", type: "dashboard" }] as SeededPane[]) {
+      // Usage is three answers with the rest folded (USAGE-40): it scrolls past the bar only in a low window.
+      await page.setViewportSize({ width: 900, height: pane.type === "chat" ? 700 : 500 });
       await leave(page);
       await seed(request, [pane]);
       await page.goto("/");
@@ -389,8 +392,8 @@ for (const dark of [true, false]) {
       await setTheme(page, dark);
       const sweep = await sweepChromeLabels(page, {
         bar: bar(page), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
-        // A chat opens at its end and is read upwards, a page downwards.
-        wheelStep: pane.type === "chat" ? 45 : -45,
+        // Both start scrolled and are read back upwards: a page this short has nothing left below.
+        wheelStep: 45,
         labels: '[data-testid="cell-title-tab"] [data-testid="pane-tab-label"]',
       });
       console.log(`[TITLE ${pane.type} ${dark ? "dark" : "light"}] worst ${sweep.worst!.ratio.toFixed(2)}:1, spread ${sweep.spread.toFixed(4)}, bar ${sweep.spreadBarra.toFixed(4)}, ${sweep.card}`);

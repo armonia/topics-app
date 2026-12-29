@@ -103,6 +103,9 @@ export interface MenuProps {
    *  concentric corners. 'none' stays anchored, with no veil: a list driven by
    *  a field of the page, which a sheet would cover. */
   sheet?: 'fit' | 'door' | 'none';
+  /** The panel gives up height to the room beside its anchor, where a plain
+   *  menu slides over it: a list that scrolls inside, under a bar in use. */
+  shrinks?: boolean;
   /** Phone 'door' sheet: the header title. Without it the content brings
    *  its own `DoorSheetHeader` (the Waiting panel, which has tabs in it). */
   sheetTitle?: string;
@@ -135,6 +138,7 @@ export function Menu({
   dataAttrs,
   hostRefs,
   sheet = 'fit',
+  shrinks = false,
   sheetTitle,
   closeLabel,
 }: MenuProps) {
@@ -167,15 +171,17 @@ export function Menu({
     const anchor = anchorRef.current;
     const panel = panelRef.current;
     if (!anchor || !panel) return;
-    // The anchor is in a pane that is not on screen: there is nothing to hang from.
-    if (anchor.getClientRects().length === 0) { setPos(null); return; }
+    // Nothing to hang from. A panel its page drives goes with it: that page is
+    // not on screen. A menu stays where it opened: a row's button is there only
+    // under the pointer, and it is gone while the pointer walks to the menu.
+    if (anchor.getClientRects().length === 0) { if (sheet === 'none') setPos(null); return; }
     const p = panel.getBoundingClientRect();
     const cut = parseFloat(panel.style.maxHeight) || null;
     if (cut === null) wholeRef.current = { height: p.height, max: parseFloat(getComputedStyle(panel).maxHeight) || Infinity };
     const height = naturalHeight({ height: p.height, scroll: panel.scrollHeight + panel.offsetHeight - panel.clientHeight }, cut, wholeRef.current);
-    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap, cuts: keyboardUp || side === 'top' });
+    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap, cuts: shrinks || keyboardUp || side === 'top' });
     setPos({ ...toFixed(at), maxHeight });
-  }, [anchorRef, align, side, gap, keyboardUp]);
+  }, [anchorRef, align, side, gap, keyboardUp, sheet, shrinks]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {

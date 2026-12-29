@@ -6,6 +6,7 @@
 import { MAIN_AGENT, agentName } from '../../../../shared/agent-home';
 import type { BoardTask } from '../../lib/board';
 import { cardOwner, ownerKindOfKey, type OwnerKey, type OwnerKind } from './cardOrigin';
+import '../../lib/i18n-card-words';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 

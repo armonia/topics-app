@@ -96,6 +96,7 @@ import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+import '../../lib/i18n-card-words';
 
 // A goal's panel is downloaded the first time one is opened.
 const GoalPanel = lazy(async () => {

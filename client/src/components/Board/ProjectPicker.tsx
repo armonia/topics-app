@@ -9,6 +9,7 @@ import { POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { Spinner } from '../Shared/Spinner';
 import { WeeklyBudgetMeter } from '../Shared/WeeklyBudgetMeter';
 import '../../lib/i18n-surface-words';
+import '../../lib/i18n-card-words';
 
 /**
  * Menu content shared by OGNI superficie «scegli un progetto»: il chip del

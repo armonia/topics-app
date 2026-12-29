@@ -67,6 +67,7 @@ import { TaskComposer, ThreadRows } from './TaskThread';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import { refreshReplyDrafts } from '../../lib/replyDrafts';
 import '../../lib/i18n-surface-words';
+import '../../lib/i18n-card-words';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];

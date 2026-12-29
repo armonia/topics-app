@@ -29,6 +29,7 @@ import { OriginChipView } from './OriginChipView';
 import { ownerChip } from './ownerChip';
 import { ProjectGlyph } from './ProjectGroupHeader';
 import { UpdatedAgo } from './UpdatedAgo';
+import '../../lib/i18n-card-words';
 
 /** A cell's box; `flex` (always shown) or the layout's `extra` (shown once the pane is wide) is added by the caller. */
 const CELL = 'min-w-0 items-center gap-1.5 px-2';

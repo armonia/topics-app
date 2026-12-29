@@ -14,6 +14,7 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { MISSIONS, type Mission } from '../../lib/missions';
 import '../../lib/i18n-surface-words';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * DELIVERY, IN A SINGLE CONTROL.
