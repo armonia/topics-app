@@ -78,17 +78,20 @@ export const MENU_WIDTH = {
   viewer: 736,
 } as const;
 
-/** A role of the scale, or the trigger's own width (`Select`, as a native one does). */
-export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number };
+/** A role of the scale; the trigger's own width, inside bounds (`Select`, as a
+ *  native one does); the width of the field a list is typed into; or of the
+ *  card a panel describes (`SessionPeek`: as wide as it, column or phone). */
+export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number } | { field: number } | { card: number };
 
 /** How far a list may follow its trigger. */
 const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
 
 /** The width in px, before the window's ceiling. */
 export function menuWidthPx(width: MenuWidth): number {
-  return typeof width === 'string'
-    ? MENU_WIDTH[width]
-    : Math.round(Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, width.anchor)));
+  if (typeof width === 'string') return MENU_WIDTH[width];
+  if ('field' in width) return Math.round(width.field);
+  if ('card' in width) return Math.round(width.card);
+  return Math.round(Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, width.anchor)));
 }
 
 /** The CSS width: never wider than the window minus its margins. */

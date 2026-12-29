@@ -14,6 +14,7 @@ import { shortcut } from '@/lib/shortcutLabel';
 import { SELECTED_SURFACE } from '@/lib/selectionStyles';
 import { Spinner } from '../Shared/Spinner';
 import { useT } from '@/hooks/useT';
+import '../../lib/i18n-code-words';
 
 /**
  * FileSearch: the TEXT of the files, in the project in front and the open ones
@@ -93,7 +94,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
       return;
     }
     if (useRegex) {
-      try { new RegExp(q); } catch (e: unknown) { setRegexError((e instanceof Error && e.message) || 'Invalid regex'); setResults([]); return; }
+      try { new RegExp(q); } catch (e: unknown) { setRegexError((e instanceof Error && e.message) || tr('files.search.badRegex')); setResults([]); return; }
     }
     setLoading(true);
     try {
@@ -118,7 +119,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
     } finally {
       if (seq === searchSeqRef.current) setLoading(false);
     }
-  }, [projects, useRegex, caseSensitive]);
+  }, [projects, useRegex, caseSensitive, tr]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);

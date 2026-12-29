@@ -140,7 +140,7 @@ test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il 
   await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
 });
 
-test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ page }) => {
+test("MOBILE-CHROME-07b: il menu del titolo ha un piano solo", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
 
@@ -149,21 +149,10 @@ test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ 
   const tools = page.locator('[data-testid="profile-home-tools"]');
   await expect(tools).toBeVisible();
   await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
-  const entry = page.locator('[data-testid="user-menu-topics-entry"]');
-  await expect(entry).toBeVisible();
+  // ONE floor: the Settings row, the activity and the version are all here.
+  await expect(page.locator('[data-testid="topics-menu-settings-sidebar"]')).toBeVisible();
   await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
-  await expect(page.locator('[data-testid="user-menu-topics-back"]')).toHaveCount(0);
-
-  // The entry goes down to the Topics level: back + the rows.
-  await entry.tap();
-  await expect(page.locator('[data-testid="user-menu-topics-back"]')).toBeVisible();
-  await expect(page.locator('[data-testid="topics-menu-view"]')).toBeVisible();
-  await expect(entry).toHaveCount(0);
-
-  // And back climbs to the root.
-  await page.locator('[data-testid="user-menu-topics-back"]').tap();
-  await expect(entry).toBeVisible();
-  await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
+  await expect(page.locator('[data-testid="user-menu-topics-entry"]')).toHaveCount(0);
 });
 
 /** Rectangle, glyph centre, radii and word of every key in the row. */

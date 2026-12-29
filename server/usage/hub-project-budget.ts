@@ -274,7 +274,7 @@ export function weeklyBudgetRefusal(p: HubBudgetedProject): string {
     `In pausa: il progetto ${p.name} ha superato il suo budget settimanale (${p.claudePct}% della settimana, budget ${p.budgetPct}%).`,
     "Si fermano solo i nuovi sottoagenti e i messaggi ai sottoagenti di questo progetto; i turni di una persona, i commenti e i cambi di stato restano liberi.",
     "Decide una persona, dalla striscia nella chat o sulla bacheca, o dall'hub dei consumi:",
-    "- Prosegui questa volta (vale per un solo turno, entro un'ora)",
+    "- Prosegui stavolta (vale per un solo turno, entro un'ora)",
     `- Alza il tetto a ${raise}% fino a fine settimana (poi torna da solo al tetto di prima)`,
     "- Lascia fermo",
     "Riferisci queste tre scelte a chi ti segue, senza provare a sbloccarti da solo.",

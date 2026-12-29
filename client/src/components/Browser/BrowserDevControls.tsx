@@ -252,7 +252,7 @@ export function ConsoleBadge({
                     ? 'border-primary/50 bg-primary/10 text-app-text'
                     : 'border-app-border text-app-text-tertiary hover:bg-app-hover'}`}
                 >
-                  {f.label}
+                  {t(f.labelKey)}
                   <span className="tabular-nums opacity-70">{counts[f.id]}</span>
                 </button>
               ))}

@@ -55,6 +55,7 @@
  * The browser group also measures the tab's sheet opened by the right click
  * and its Tab level (TABSHEET-01), on both viewports.
  */
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
@@ -95,6 +96,8 @@ interface Exception {
   why: string;
 }
 const EXCEPTIONS: Exception[] = [
+  { kind: "text-size", selector: /testid=app-picture$/, why: "a scale drawing of the app window (AppPreview, aria-hidden): its words are shapes of the picture, the choice they illustrate is named beside it" },
+  { kind: "contrast", selector: /testid=app-picture$/, why: "same drawing: it shows the colours of a theme, it is not text to read" },
   { kind: "text-size", selector: /identity-glyph/, why: "a monogram inside the fixed 14px avatar (IDENTITY_GLYPH_BOX): a picture of a name that is written out in the title, `text-nano` reserved by check:typography" },
   { kind: "target-size", selector: /group\/proj\.row-card\.flex > but/, floor: { w: 12, h: 34 }, why: "the accordion chevron of a project row, 12px column shared by every sidebar row (ROW_CHEVRON_SLOT); WCAG 2.5.8 «equivalent»: the project name beside it toggles the same accordion on a second click" },
   // `[^>]*`: with more than one project in the sidebar axe names the row by its classes too (`.group\/proj.mx-1\.5...`).
@@ -106,8 +109,7 @@ const EXCEPTIONS: Exception[] = [
   { kind: "target-steal", selector: /testid=scroll-to-bottom$/, viewport: "phone", why: "the arrow floats over the transcript: its 44px area takes that square from the full-width row under it, which stays tappable on both sides" },
   { kind: "target-size", selector: /row-card\.@container\/row testid=sidebar-timeline$|testid=project-(chevron|toggle|board)-/, viewport: "phone", floor: { w: 44, h: 40 }, why: "drawn and answering 40 tall under a finger so a phone holds sixteen rows of the column (LAYOUT-47, sidebar-row-anatomy)" },
   { kind: "target-size", selector: /testid=sidebar-(agents|board-generale)$/, viewport: "phone", floor: { w: 44, h: 39 }, why: "the column's two doors lie 2px over the first row, whose item then covers their last 5px; without the overlap a phone shows 15 rows of the column instead of 16 (LAYOUT-43, sidebar-row-anatomy)" },
-  // (The board toolbar's two phone exceptions are gone since 05/10: under a finger its
-  // controls are 44 tall themselves, KANBAN-MOBILE-02.)
+  // (No phone exception for the board toolbar: under a finger its controls are 44 tall, KANBAN-MOBILE-02.)
 ];
 
 interface Violation {
@@ -584,19 +586,10 @@ function groups(vp: Viewport) {
     });
     for (const [surface, row] of [
       ["system menu (status level)", "menu-system-status"],
-      ["settings: appearance", "topics-menu-appearance"],
-      ["settings: notifications", "topics-menu-notifications"],
-      ["settings: view", "topics-menu-view"],
       ["settings: devices", "profile-menu-devices"],
     ] as const) {
       await recorder.step(surface, async () => {
         await openProfileMenu(page);
-        // On the phone the topics rows live on the Topics floor (A1): walk
-        // down from the root before looking at them. Status and devices stay
-        // at the root and need nothing.
-        if (isPhone(vp) && row.startsWith("topics-menu-")) {
-          await page.getByTestId("user-menu-topics-entry").click();
-        }
         const trigger = page.getByTestId(row);
         await expect(trigger).toBeVisible({ timeout: 10_000 });
         await trigger.click();
@@ -608,6 +601,13 @@ function groups(vp: Viewport) {
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0, { timeout: 5_000 }).catch(() => {});
+      });
+    }
+    for (const name of ["appearance", "notifications", "view"] as const) {
+      await recorder.step(`settings: ${name}`, async () => {
+        const section = await openSettingsFromMenu(page, name);
+        await expect(section.locator("button, [role=switch], [role=radio]").first()).toBeVisible({ timeout: 15_000 });
+        await recorder.measure(`settings: ${name}`, '[data-testid="settings-pane"]');
       });
     }
     recorder.assertClean();
@@ -714,7 +714,7 @@ function groups(vp: Viewport) {
     });
     await recorder.step("board settings popover", async () => {
       await openBoardSheet(page);
-      await page.getByTitle("Impostazioni auto-dispatch").click();
+      await page.getByTitle("Impostazioni avvio automatico").click();
       await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");

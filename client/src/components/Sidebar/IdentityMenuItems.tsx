@@ -8,12 +8,11 @@
  * and revoke only through the Settings panel; two hosts of one component cannot
  * drift.
  *
- * THREE GROUPS, hairline between them. What you are and what you pay (the
- * account, the plan right under it), who is around (friends, groups), and the
- * machines (the devices, with the nodes the board spans and the requests from
- * other computers as the Machines section inside the same level: both are
- * computers). The plan and the machines are the only forms left in the menu,
- * because they ARE the account and its computers (SETHOME-01).
+ * THREE GROUPS, hairline between them. What you are and what you have used,
+ * who is around (friends, groups), and the machines (the devices, with the
+ * nodes the board spans and the requests from other computers as the Machines
+ * section inside the same level: both are computers). The plan is on the
+ * Settings page: it is looked at now and then, not every day (USERMENU-01).
  *
  * The data comes from `useIdentityMenuData`, which each host calls once: the
  * desktop card needs it for the card itself, the phone only while its menu is
@@ -22,12 +21,11 @@
 import '../../lib/i18n-first-run-words';
 import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
-import { Building2, Compass, LifeBuoy, Users, Wrench } from 'lucide-react';
+import { Building2, Compass, LifeBuoy, Users } from 'lucide-react';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { FaceStack, MenuAction, PresenceList } from './PresenceList';
 import { AccountPanel } from './AccountPanel';
 import { DevicesLevel } from './DevicesLevel';
-import { PlanLevel } from './FormLevels';
 import { AccountQuotasRow } from './AccountQuotasRow';
 import { UsageRow } from './UsageRow';
 import { CHIP_INK_DIM, ORG_MARKS_IN_CHIP } from './identityChip';
@@ -36,7 +34,7 @@ import { mergePeople } from './orgPresence';
 import type { OrgWithPresence } from '@/hooks/useIdentityPresence';
 import type { FriendPresence } from '@/hooks/useFriendPresence';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
-import { openUserMenu, type UserMenuLevel } from '@/lib/openUserMenu';
+import type { UserMenuLevel } from '@/lib/openUserMenu';
 import { apriProfilo } from '@/state/profileTarget';
 import { useT } from '@/hooks/useT';
 import { openFirstRun } from '@/lib/openFirstRun';
@@ -47,8 +45,8 @@ import { menuRowClass } from './menuRow';
 /**
  * THE USER MENU'S OWN ROWS, as pieces. The phone's sheet stacks them in the
  * order it always had (`IdentityMenuItems`); the desktop card's menu places
- * them in its own groups (`ProfileMenu`, 18/12): account and plan, people,
- * view, system, the app. Pieces rather than a second list, so a row exists
+ * them in its own groups (`ProfileMenu`, 18/12): account and usage, people,
+ * settings, system. Pieces rather than a second list, so a row exists
  * once whichever host shows it.
  */
 /** The row of the levels around these (`SubmenuItem`): same gap and padding,
@@ -74,11 +72,10 @@ export function AccountHeader({ data, onClose }: Pick<IdentityMenuPieceProps, 'd
   return <AccountPanel who={data.who} onOpenProfile={() => { onClose(); apriProfilo('profile'); }} />;
 }
 
-/** What you pay and what you have used: plan, quotas, usage. */
-export function PlanRows({ onClose, openLevel = null }: Pick<IdentityMenuPieceProps, 'onClose' | 'openLevel'>) {
+/** What you have used: the quotas (where the hub is) and the usage. */
+export function UsageRows({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>) {
   return (
     <>
-      <PlanLevel defaultOpen={openLevel === 'plan'} />
       <AccountQuotasRow onClose={onClose} />
       <UsageRow onClose={onClose} />
     </>
@@ -108,24 +105,16 @@ export function PeopleRows({ data, onClose }: Pick<IdentityMenuPieceProps, 'data
   );
 }
 
-/** The machines and what the agents can reach: devices, agent tools. */
-export function MachineRows({ data, onClose, openLevel = null }: IdentityMenuPieceProps) {
-  const tr = useT();
+/** The machines: the devices, with the nodes inside. */
+export function MachineRows({ data, openLevel = null }: Pick<IdentityMenuPieceProps, 'data' | 'openLevel'>) {
   return (
-    <>
-      <DevicesLevel
-        devices={data.devices}
-        failed={data.devicesFailed}
-        onReadDevices={data.readDevices}
-        defaultOpen={openLevel === 'devices' || openLevel === 'nodes'}
-        machinesOpen={openLevel === 'nodes'}
-      />
-      {/* The agents' tools are a section of the System page now: this row opens it. */}
-      <button type="button" data-testid="topics-menu-agent-tools" onClick={() => { onClose(); openUserMenu('tools'); }} className={ROW}>
-        <Wrench size={14} className="flex-shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-left">{tr('agentTools.row')}</span>
-      </button>
-    </>
+    <DevicesLevel
+      devices={data.devices}
+      failed={data.devicesFailed}
+      onReadDevices={data.readDevices}
+      defaultOpen={openLevel === 'devices' || openLevel === 'nodes'}
+      machinesOpen={openLevel === 'nodes'}
+    />
   );
 }
 
@@ -150,17 +139,13 @@ export function IdentityMenuItems({ data, onClose, openLevel = null }: IdentityM
   return (
     <>
       <AccountHeader data={data} onClose={onClose} />
-      <FirstRunRow onClose={onClose} />
-      <PlanRows onClose={onClose} openLevel={openLevel} />
+      <UsageRows onClose={onClose} />
 
       <div className="border-t border-app-border" />
       <PeopleRows data={data} onClose={onClose} />
 
       <div className="border-t border-app-border" />
-      <MachineRows data={data} onClose={onClose} openLevel={openLevel} />
-
-      <div className="border-t border-app-border" />
-      <SupportRow onClose={onClose} />
+      <MachineRows data={data} openLevel={openLevel} />
     </>
   );
 }

@@ -127,7 +127,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
     <>
       {menu && (
         <ContextMenuPortal open contain x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="card-menu" ariaLabel={task.text}>
-          {menu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} layout="menu" />}
+          {menu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} />}
           {/* "Open" alone did not say WHICH of the two surfaces: this is the card, the next one is the session. */}
           {row(<ClipboardList className={GLYPH} />, tr('board.task.openCard'), () => onOpen(task.id), { title: tr('board.task.openCardTitle') })}
           {canOpenSession && row(<MessageSquare className={GLYPH} />, tr('board.task.openSession'), () => onOpenTopic!(task.assignedTopicId!), { title: tr('board.task.openSessionTitle') })}

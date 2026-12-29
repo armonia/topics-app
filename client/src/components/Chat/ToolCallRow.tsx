@@ -43,6 +43,7 @@ import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDo
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
+import '../../lib/i18n-surface-words';
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -273,8 +274,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isQueued = toolCall.status === 'pending';
   // A shell call with no command yet is not waiting for its turn: it is being
   // written, even before the first piece of the command has arrived.
-  // Claude Code announces its calls `running`, clock included, while the model
-  // still writes them: the row says the same words there.
+  // Claude Code announces a call `running` while the model still writes it: same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
   const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
   const held = heldCommandOf(toolCall);
@@ -430,8 +430,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     if (!waitFor) {
       setUserToggled(true);
       // What is SHOWN flips, not the stored click: a sub-agent row is open
-      // by default with `open` still false, and flipping `open` made the first
-      // click on it a no-op.
+      // by default with `open` still false, and flipping `open` made the first click on it a no-op.
       setOpen(opening);
       return;
     }
@@ -439,8 +438,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     const bound = new Promise<void>((resolve) => { setTimeout(resolve, DETAIL_REVEAL_WAIT_MS); });
     void Promise.race([waitFor, bound]).then(() => {
       setRevealing(false);
-      // Held again from the moment the body really changes: the wait may have
-      // outlasted the first hold.
+      // Held again from the moment the body really changes: the wait may have outlasted the first hold.
       if (anchor.isConnected) disclose(anchor);
       setUserToggled(true);
       setOpen(true);
@@ -787,7 +785,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               printed anything has only the error to say why (CHAT-TOOL-10). */}
           {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && sendOutcome !== 'expired' && (
             <div className="mt-1.5">
-              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
+              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">{tr('chat.tool.error')}</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">
                 {toolCall.error}
               </pre>
