@@ -23,7 +23,7 @@ SHALL fallire quando ne nasce uno fuori dall'elenco.
 
 #### Scenario: i rami di un progetto
 - **WHEN** premo il nome del ramo nel pannello git
-- **THEN** si apre il menu con «Rami locali», nella lingua dell'app, dentro la finestra
+- **THEN** si apre il menu con «Locali» e quanti sono, nella lingua dell'app, dentro la finestra
 - **WHEN** premo Esc
 - **THEN** è chiuso
 
@@ -47,7 +47,7 @@ SHALL fallire quando ne nasce uno fuori dall'elenco.
 
 #### Scenario: una finestra vuota
 - **GIVEN** nessuna chat aperta e l'app in italiano
-- **THEN** leggo «Benvenuto in Topics» e, in una finestra di progetto vuota, «Nessuna chat aperta» e «Nuova chat»
+- **THEN** leggo «Ti diamo il benvenuto in Topics» e, in una finestra di progetto vuota, «Nessuna chat aperta» e «Nuova chat»
 
 #### Scenario: un testo scritto a mano
 - **GIVEN** un componente che scrive `<p>Nothing here</p>`
