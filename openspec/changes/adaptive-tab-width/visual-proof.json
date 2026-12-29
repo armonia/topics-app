@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": { "375": "tabs-375.jpg", "768": "tabs-768.jpg", "1440": "tabs-1440.jpg", "3440": "tabs-3440.jpg" },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectTabNumbers.tsx",
+    "widths": { "375": "tabs-375.jpg", "768": "tabs-768.jpg", "1440": "tabs-1440.jpg", "3440": "tabs-3440.jpg" },
+    "reference": "before-1440.jpg"
+  }
+]

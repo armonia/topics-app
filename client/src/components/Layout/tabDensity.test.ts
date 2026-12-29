@@ -90,3 +90,41 @@ describe('tabDensity', () => {
     expect(tabDensity(0, gapPx, tabHeightPx, [])).toEqual({ mode: 'full', widths: [] });
   });
 });
+
+/** @covers LAYOUT-TABS-01 */
+describe('tabDensity, squeezing tabs that are as wide as their names', () => {
+  const tabs = (active: number, weights: number[] = []): TabDensityTab[] =>
+    [200, 200, 200].map((naturalPx, index) => ({ naturalPx, active: index === active, weight: weights[index] }));
+
+  it('takes most from the least recently used', () => {
+    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [158, 150, 142] });
+  });
+
+  it('cuts the long names first and leaves a short one whole, however old', () => {
+    const mixed = [320, 280, 160].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: index + 1 }));
+    const [first, second, short] = tabDensity(600, 0, 28, mixed, true).widths;
+    expect(short).toBe(160);
+    expect(first! + second!).toBeCloseTo(440, 0);
+    expect(first).toBeGreaterThan(second!);
+  });
+
+  it('takes the long names down to 96 before a short one, even one wider than what is left of them', () => {
+    const mixed = [96, 146, 239, 312].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
+    expect(tabDensity(460, 0, 28, mixed, true).widths).toEqual([96, 146, 109, 109]);
+  });
+
+  it('cuts the short names only once the long ones are at 96', () => {
+    const mixed = [146, 146, 300].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
+    expect(tabDensity(340, 0, 28, mixed, true).widths).toEqual([122, 122, 96]);
+  });
+
+  it('gives the same widths whichever tab is in front', () => {
+    // 330px: under the active tab's own floor of 120, the case a change of tab used to move.
+    const widths = [0, 1, 2].map((active) => tabDensity(330, 0, 28, tabs(active), true).widths);
+    expect(widths).toEqual([[110, 110, 110], [110, 110, 110], [110, 110, 110]]);
+  });
+
+  it('keeps 120px for the active tab when the strip cannot give every tab 96', () => {
+    expect(tabDensity(280, 0, 28, tabs(1), true).widths).toEqual([80, 120, 80]);
+  });
+});

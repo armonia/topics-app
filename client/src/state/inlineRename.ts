@@ -18,7 +18,16 @@ function set(next: typeof current): void {
   for (const listener of listeners) listener();
 }
 
-export function startInlineRename(id: string, save: Save): void { set({ id, save }); }
+export function startInlineRename(id: string, save: Save): void {
+  set({ id, save: (name) => { noteGivenName(name); return save(name); } });
+}
+
+/** The last name a person typed, wherever they typed it: the tab that takes it
+ *  may change width, one whose title changed by itself may not (LAYOUT-TABS-01).
+ *  Kept as text because a terminal's new name comes back from the server later. */
+let givenName: string | null = null;
+export function noteGivenName(name: string): void { givenName = name; }
+export const lastGivenName = (): string | null => givenName;
 
 export function endInlineRename(id: string): void { if (current?.id === id) set(null); }
 
