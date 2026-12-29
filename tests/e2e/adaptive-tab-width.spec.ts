@@ -78,6 +78,43 @@ test("three names give three widths, none cut, and hovering moves nothing", asyn
   }
 });
 
+test("while a drag resizes the bar the names stay in their tabs, and the release gives the widths of a still bar", async ({ page }) => {
+  const bar = await open(page, chats.slice(0, 5));
+  const tabs = bar.locator("[data-pane-id]");
+  const resize = (width: number) => page.setViewportSize({ width, height: 900 });
+  const settled = async () => {
+    let last = "";
+    await expect.poll(async () => { const now = String(await widths(bar)); const same = now === last; last = now; return same; }, { intervals: [300] }).toBe(true);
+    return last.split(",").map(Number);
+  };
+  const start = await settled();
+  // What every divider says around its drag; the window's own edge moves the bar.
+  await page.evaluate(() => window.dispatchEvent(new Event("topics:pane-resize-start")));
+  let live = 0;
+  for (let width = 1420; width >= 900; width -= 20) {
+    await resize(width);
+    const frame = await tabs.evaluateAll((all) => all.map((tab) => {
+      const label = tab.querySelector('[data-testid="pane-tab-label"]')!.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      return { out: Math.max(label.right - box.right, box.left - label.left), live: (tab as HTMLElement).style.getPropertyValue("--tab-live-width") };
+    }));
+    for (const tab of frame) expect(tab.out).toBeLessThanOrEqual(0);
+    if (frame.every((tab) => tab.live !== "")) live += 1;
+  }
+  expect(live).toBeGreaterThan(10);
+  const dragged = await settled();
+  expect(dragged).not.toEqual(start);
+  await page.evaluate(() => window.dispatchEvent(new Event("topics:pane-resize-end")));
+  const released = await settled();
+  expect(released).toEqual(dragged);
+  expect(await tabs.evaluateAll((all) => all.filter((tab) => (tab as HTMLElement).style.getPropertyValue("--tab-live-width")).length)).toBe(0);
+  // The same bar, brought to the same width with no drag.
+  await resize(1000);
+  await settled();
+  await resize(900);
+  expect(await settled()).toEqual(released);
+});
+
 test("the project numbers show with two tabs and not with twelve", async ({ page }) => {
   const two = await open(page, [chats[0]!, project]);
   await expect(two.getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
