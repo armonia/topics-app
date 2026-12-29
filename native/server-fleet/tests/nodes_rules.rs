@@ -119,6 +119,9 @@ fn blocks_expire_and_children_are_told_apart() {
     assert!(is_node_child_run(Some("node-run:1"), Some("topics-child-1"), None));
     assert!(!is_node_child_run(Some("node-run:1"), Some("topics-child-1"), Some("heavy")));
     assert!(!is_node_child_run(Some("node-run:"), Some("topics-child-"), None));
+    // A follow-up's snapshot, and not another child whose id only starts the same.
+    assert!(is_node_child_run(Some("node-run:1"), Some("topics-child-1-next-1700000000000"), None));
+    assert!(!is_node_child_run(Some("node-run:1"), Some("topics-child-12"), None));
     assert!(!is_node_child_run(Some("node-run:1"), Some("task/1"), None));
 }
 

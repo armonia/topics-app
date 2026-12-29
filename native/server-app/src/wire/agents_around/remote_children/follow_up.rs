@@ -23,10 +23,42 @@ impl State {
 
     // ── A follow-up ─────────────────────────────────────────────────────────
 
+    /// A lost child's work may still sit on the node, and replacing its run throws it
+    /// away. `Err`: there is work and it did not come home, so the old run stays.
+    /// `Ok(true)`: there is nothing that can be brought, and whoever goes on is told.
+    async fn recover_lost_run(&self, app: &Arc<App>, road: &NodeRoad, row: &SubagentRow, machine_id: &str, run_id: &str) -> Result<bool, Refusal> {
+        let base_url = road.base_url_of(machine_id).map_err(|e| (500, e))?;
+        // Unpaired: the run cannot be read, and it cannot be cancelled either.
+        let (Some(base_url), Some(token), Some(branch)) = (base_url, road.token_of(machine_id), row.branch.as_deref().filter(|b| !b.is_empty())) else {
+            return Ok(true);
+        };
+        let kept = |why: String| (502, format!("its earlier work did not come back from the node {}: {why} (run {run_id} is kept, send again)", road.name_of(machine_id)));
+        let run = Run { base_url: &base_url, token: &token, run_id, capability: None };
+        let report = match road.client().read_run(run, None).await {
+            Ok(report) => report,
+            Err(error) if is_run_gone(&error) => return Ok(true),
+            Err(error) => return Err(kept(error.to_string())),
+        };
+        let Some(delivered) = report.delivery_branch.as_deref().filter(|d| !d.is_empty()) else {
+            // A `reason` with no branch: the node holds work it will not hand over as it is.
+            return match report.reason.filter(|r| !r.is_empty()) {
+                Some(reason) => Err(kept(reason)),
+                None => Ok(true),
+            };
+        };
+        let run = Run { base_url: &base_url, token: &token, run_id, capability: None };
+        let publish = branch.starts_with(ISOLATED_CHILD_BRANCH_PREFIX);
+        match bring_branch_home(app, road, run, &row.cwd, branch, Some(delivered), publish, true).await {
+            Ok(_) => Ok(false),
+            Err(reason) => Err(kept(reason)),
+        }
+    }
+
     /// A node run takes no more input, so a follow-up is a NEW run for the same
     /// child, told the earlier mandate again and started from the branch the child
     /// brought home, when there is one.
-    pub(super) async fn follow_up(self: Arc<Self>, row: SubagentRow, input: String) -> Result<String, Refusal> {
+    /// The node's name, and what of the earlier run did not come along.
+    pub(super) async fn follow_up(self: Arc<Self>, row: SubagentRow, input: String) -> Result<(String, Option<String>), Refusal> {
         let (Some(machine_id), Some(run_id)) = (row.remote_machine_id.clone(), row.remote_run_id.clone()) else {
             return Err((409, "the sub-agent does not run on a node".into()));
         };
@@ -51,15 +83,8 @@ impl State {
         let _done = Done(&self, &row.id);
         let (app, road) = self.road().map_err(|e| (503, e))?;
         let isolated = row.branch.as_deref().is_some_and(|b| b.starts_with(ISOLATED_CHILD_BRANCH_PREFIX));
-        // A lost child's work may still sit on the node: bring it home before its card is replaced.
-        if let (true, Some(branch)) = (row.state == "lost", row.branch.as_deref().filter(|b| !b.is_empty())) {
-            if let (Ok(Some(base_url)), Some(token)) = (road.base_url_of(&machine_id), road.token_of(&machine_id)) {
-                let run = Run { base_url: &base_url, token: &token, run_id: &run_id, capability: None };
-                if let Err(error) = bring_branch_home(&app, &road, run, &row.cwd, branch, None, isolated).await {
-                    eprintln!("[spawn] remote child {}: its earlier work stayed on the node: {error}", row.id);
-                }
-            }
-        }
+        let unrecovered = row.state == "lost" && self.recover_lost_run(&app, &road, &row, &machine_id, &run_id).await?;
+        let note = unrecovered.then(|| format!("The work of the earlier run {run_id} was not recovered: its changes may be missing from this checkout."));
         let (cwd, branch) = (row.cwd.clone(), row.branch.clone());
         let (earlier, base, (is_git_repo, origin_url)) = off_thread(move || {
             let tip = branch.filter(|b| !b.is_empty()).map(|b| child_git(&cwd, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]));
@@ -85,7 +110,10 @@ impl State {
         let mandate = app.ctx.db.read(move |c| Ok(rows::remote_mandate_of(c, &id))).await.map_err(|e| (500, e.to_string()))?;
         let mandate = mandate.or_else(|| row.prompt_snippet.clone()).unwrap_or_default();
         let sent = relative_to_checkout(&input, &row.cwd, &dirs::home().to_string_lossy());
-        let prompt = format!("{mandate}\n\n---\nThe run above is over. Follow-up from the parent:\n{sent}");
+        let mut prompt = format!("{mandate}\n\n---\nThe run above is over. Follow-up from the parent:\n{sent}");
+        if let Some(note) = &note {
+            prompt = format!("{prompt}\n\n{note}");
+        }
         let mac_only = mac_only_match_of(&input, row.agent_type.as_deref(), false, |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
         let asked = ChildSpawnInput {
             id: row.id.clone(),
@@ -119,13 +147,14 @@ impl State {
             return Err((500, error));
         }
         drop(launch);
+        lock(&self.misses).remove(&row.id);
         // The child's log goes on under the new run, so the reader's cursor stays good.
         let log = lock(&self.logs).remove(&format!("{machine_id}:{run_id}"));
         if let Some(log) = log {
             log.lock().await.last_at = None;
             lock(&self.logs).insert(format!("{next_machine}:{next_run}"), log);
         }
-        Ok(road.name_of(&next_machine))
+        Ok((road.name_of(&next_machine), note))
     }
 }
 

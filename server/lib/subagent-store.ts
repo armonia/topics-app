@@ -364,6 +364,19 @@ export function setSubagentState(db: Db, id: string, state: SubagentState, at = 
   announceChildChange(db, id);
 }
 
+/**
+ * Closes a node child's run: only while the row is still `running` it. `false`: a stop, another
+ * check or a follow-up got there first, and this end is no longer news.
+ */
+export function endRemoteRun(db: Db, id: string, runId: string, state: SubagentState, at = new Date().toISOString()): boolean {
+  const ended = attempt(false, () => db.run(
+    "UPDATE subagents SET state = ?, ended_at = ? WHERE id = ? AND state = 'running' AND remote_run_id = ?",
+    [state, at, id, runId],
+  ).changes > 0);
+  if (ended) announceChildChange(db, id);
+  return ended;
+}
+
 export function setSubagentSessionId(db: Db, id: string, claudeSessionId: string): void {
   attempt(undefined, () => {
     db.run("UPDATE subagents SET claude_session_id = ? WHERE id = ?", [claudeSessionId, id]);

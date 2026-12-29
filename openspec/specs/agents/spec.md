@@ -998,7 +998,11 @@ A child that may go remote SHALL take the first online paired node with a free s
 
 A silent node SHALL NOT fail its child: while the node does not answer about the run, the row SHALL stay `running`, waiting for the node (the first silent moment kept on the row, so a restart does not reset it), `read_agent` SHALL answer what it already read and `list_agents` SHALL show the child, both saying it waits for the node. When the node answers again, the run SHALL be read by the same id and its result delivered whole, once. The child SHALL fail only when the node answers that it does not know the run (404 `run not found`) or has archived it before it ended, or after 24 hours of silence.
 
-A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the child is running. On a child whose run is over (finished, stopped or lost, ended less than 24 hours ago) it SHALL start a NEW run for the same child: the earlier mandate and answer are told again with the follow-up, the run starts from the branch the child brought home when there is one, the same node is asked first, the result is the child's next turn, and its usage is counted from zero.
+An end SHALL close only the run it was read from: the row is closed, the parent told and the mandate extended only while the row is still `running` that same run id. A check that returns after a stop, after another check or after a follow-up started a new run SHALL change nothing and tell nothing. `stop_agent` SHALL mark the child stopped before it tells the node.
+
+A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the child is running. On a child whose run is over (finished, stopped or lost, ended less than 24 hours ago) it SHALL start a NEW run for the same child: the earlier mandate and answer are told again with the follow-up, the run starts from the branch the child brought home when there is one, the same node is asked first, the result is the child's next turn, and its usage is counted from zero. Its seat is the node's: this machine's memory SHALL NOT refuse it.
+
+Replacing the run of a lost child cancels it on the node, so its work SHALL come home first, from the branch the node delivered it under (`deliveryBranch`). When there is delivered work and it does not come home (the node does not answer, the bundle does not arrive or does not apply), or the node holds work it will not deliver as it is, the follow-up SHALL be refused and the old run kept. When there is nothing that can be brought (the node no longer knows the run, delivered no branch, or is no longer paired), the follow-up goes on, and both the parent (`note`) and the new run SHALL be told the earlier work was not recovered. A node SHALL count the new run of a child, whose snapshot is `topics-child-<id>-next-<ms>`, as a child run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
@@ -1029,6 +1033,16 @@ A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the
 - **GIVEN** a remote child that delivered its result
 - **WHEN** the parent calls `send_to_agent` on it
 - **THEN** a new run starts for the same child, told the mandate and the follow-up, and its result reaches the parent as a second turn
+
+#### Scenario: A run replaced while its end was on the way
+- **GIVEN** a remote child whose run is over and whose branch is still travelling
+- **WHEN** the parent stops it and sends a follow-up before the branch arrives
+- **THEN** the new run SHALL stay `running` and the parent SHALL hear nothing of the old one
+
+#### Scenario: A follow-up to a lost child whose work does not come back
+- **GIVEN** a lost remote child whose node delivered under its own branch and whose bundle does not arrive
+- **WHEN** the parent calls `send_to_agent` on it
+- **THEN** the route SHALL refuse, the old run SHALL NOT be cancelled and no new run SHALL start
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer

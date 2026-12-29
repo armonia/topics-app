@@ -1140,7 +1140,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             }
             if (!input) return errorResponse(400, "input (string) is required");
             if (row.state !== "running") {
-              const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) });
+              // The run is the node's: its slots hold it, not this machine's memory.
+              const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) }, { skipMemory: true });
               if (refusal) return errorResponse(429, refusal);
             }
             const priorKey = `${row.remoteMachineId}:${row.remoteRunId}`;
@@ -1154,7 +1155,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               remoteChildLogs.delete(priorKey);
               remoteChildLogs.set(`${now.remoteMachineId}:${now.remoteRunId}`, log);
             }
-            return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), resumed: true, machine: next.machine, ...(raised === undefined ? {} : { raised }) });
+            return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), resumed: true, machine: next.machine, note: next.note, ...(raised === undefined ? {} : { raised }) });
           }
           if (row?.runtime === "topics") {
             // A native child is a chat anyone can already write into with
@@ -1323,13 +1324,14 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // there is the whole of "stop" for it.
           if (row?.remoteMachineId && row.remoteRunId) {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
+            // Before the node is told: a check that lands meanwhile finds no run to fail.
+            setSubagentState(getDatabase(), agentId, "stopped");
             await stopRemoteChild({
               machineId: row.remoteMachineId,
               runId: row.remoteRunId,
               ...remoteRoad(),
             });
             remoteChildLogs.delete(`${row.remoteMachineId}:${row.remoteRunId}`);
-            setSubagentState(getDatabase(), agentId, "stopped");
             return json({ ok: true, branch: row.branch });
           }
           if (row?.runtime === "topics") {

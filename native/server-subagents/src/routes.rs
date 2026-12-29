@@ -794,13 +794,17 @@ impl Subagents {
                 }
                 // A node run takes no input mid-run; once over, a follow-up starts a new one.
                 if row.state != "running" {
-                    if let Some(refusal) = inner.limit_refusal(&inner.terminals.list()?, key, false) {
+                    // The run is the node's: its slots hold it, not this machine's memory.
+                    if let Some(refusal) = inner.limit_refusal(&inner.terminals.list()?, key, true) {
                         return Err(refusal);
                     }
                 }
                 let Some(remote) = inner.server.remote_children() else { return Err(not_wired("server-fleet::machines (the node client)").into()) };
-                let machine = remote.follow_up(row.clone(), input.to_string()).await.map_err(|(status, error)| Answer::error(status, format!("cannot resume sub-agent \"{}\": {error}", row.name)))?;
+                let (machine, note) = remote.follow_up(row.clone(), input.to_string()).await.map_err(|(status, error)| Answer::error(status, format!("cannot resume sub-agent \"{}\": {error}", row.name)))?;
                 let mut out = json!({ "ok": true, "sent": input.len(), "resumed": true, "machine": machine });
+                if let Some(note) = note {
+                    out["note"] = note.into();
+                }
                 if let Some(raised) = raised {
                     out["raised"] = raised.into();
                 }
