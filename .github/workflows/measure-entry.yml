@@ -1,0 +1,22 @@
+name: measure-entry
+on:
+  push:
+    branches: [topics/lighter-opening-measure]
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ae2c982544fb170d2a1cee5c97b7ac92d095d257, e50a7cebeb360dcd9e6dd6a0c8ffac931e15496c]
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref }}' }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.2 }
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - run: bun run build:client
+      - run: bun run check:bundle || true
