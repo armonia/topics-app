@@ -16,6 +16,7 @@ import {
   closeAllBrowserContexts, createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
 import { calls, openAsked, openWindow, tabOf } from "./helpers/two-windows";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -169,9 +170,9 @@ async function askProjectFromTorn(context: BrowserContext, press: (torn: Page) =
 
 test("the «+» on the row of a project that is in the main window", async ({ context }) => {
   const { main, torn } = await askProjectFromTorn(context, async (page) => {
-    const row = page.getByTestId("project-toggle-studio");
-    await row.hover();
-    await page.locator('[aria-label="Topics sidebar"]').getByRole("button", { name: "Aggiungi nel progetto" }).filter({ visible: true }).first().click();
+    const name = projectRow(page, "studio");
+    await name.hover();
+    await name.locator('xpath=ancestor::*[.//button[@data-testid="new-tab-button"]][1]').getByTestId("new-tab-button").first().click();
   });
   await expect(studioWindow(main).getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
   await expect(newTabs(torn), "nothing opened here").toHaveCount(0);
