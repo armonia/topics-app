@@ -29,6 +29,9 @@ import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
  * disk error throws, and the spawn fails rather than start unguarded.
  */
 export function writeLiveCheckoutGuard(home: string = topicsHome()): string {
+  // runtime-dep-ok: the hook command runs it with the `bun` of the machine, as
+  // the inline `bun -e` did before it. Without one the hook exits 127, which the
+  // CLI reports and lets through: Bash keeps working, the guard does not run.
   const path = join(home, "claude-hooks", "live-checkout-guard.mjs");
   const content = liveCheckoutGuardSource();
   let same = false;
