@@ -29,16 +29,16 @@ test('a number that fits beside a name takes its room and needs React', () => {
 });
 
 test('the live width is written on the tab, and gone at the release', () => {
-  const vars = new Map<string, string>();
+  const written = new Map<string, string>();
   const tab = {
     dataset: { paneId: 'a' },
-    style: { setProperty: (k: string, v: string) => vars.set(k, v), removeProperty: (k: string) => vars.delete(k) },
+    style: { setProperty: (k: string, v: string) => written.set(k, v), removeProperty: (k: string) => written.delete(k) },
   };
   const strip = { querySelectorAll: () => [tab] } as unknown as HTMLElement;
   writeLiveWidths(strip, tabs, [150, 100]);
-  const [[name, value]] = [...vars] as [[string, string]];
+  const [[name, value]] = [...written] as [[string, string]];
   expect(value).toBe('150px');
   expect(liveTabWidth(260)).toBe(`var(${name}, 260px)`);
   clearLiveWidths(strip);
-  expect(vars.size).toBe(0);
+  expect(written.size).toBe(0);
 });
