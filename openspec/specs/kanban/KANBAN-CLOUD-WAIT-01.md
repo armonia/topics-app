@@ -12,4 +12,4 @@ Una sessione cloud non ha `wait_for_condition`: il suo primo messaggio SHALL dir
 - **GIVEN** una sessione cloud finita che ha spinto il suo ramo senza dichiarare attese
 - **THEN** il report SHALL essere `review` + `delivered`
 
-> Tests: `server/providers/claude-cloud/node.test.ts`, `server/services/task-dispatcher-remote-node-wait.test.ts`, `native/server-remote-agents/tests/cloud_resume.rs`, `native/server-dispatcher/parity-remote.test.ts`.
+> Tests: `server/providers/claude-cloud/node-declared-wait.test.ts`, `server/services/task-dispatcher-remote-node-wait.test.ts`, `native/server-remote-agents/tests/cloud_resume.rs`, `native/server-dispatcher/parity-remote.test.ts`.
