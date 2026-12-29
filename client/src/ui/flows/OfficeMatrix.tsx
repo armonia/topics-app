@@ -78,7 +78,7 @@ export function OfficeMatrix({ model, copy, onOpenStep, onOpenView, phone }: {
                       role="button"
                       className={clsx(
                         'min-w-0 cursor-pointer break-words rounded-lg border border-app-border bg-surface px-3 py-2 transition-colors',
-                        'hover:border-primary/50 hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.05]',
+                        'hover:border-primary/50 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]',
                       )}
                     >
                       <ActorChip actor={c.actor} copy={copy} />

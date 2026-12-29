@@ -9,7 +9,7 @@
  *
  * @covers CHAT-MOVE-02
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -35,7 +35,8 @@ test.beforeAll(async () => {
   fake = await startFakeAnthropic({ handdone: [{ text: "HAND-REPORT the build is green" }] });
   undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
   workspace = mkdtempSync(join(tmpdir(), "chat-move-"));
-  projectDir = mkdtempSync(join(tmpdir(), "chat-move-project-"));
+  // On macOS the temporary folder is reached through a link, and a project registered by its link keeps the folder's name.
+  projectDir = realpathSync(mkdtempSync(join(tmpdir(), "chat-move-project-")));
   expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
 });
 
@@ -130,13 +131,61 @@ test("a chat opened by hand: dragged under another, it reports to it, detaches w
     const project = projectRow(page, new RegExp(projectName));
     await expect(project, "the project the chat moved into is not in the sidebar").toBeVisible({ timeout: 15_000 });
     await expect(row(page, hand.name)).toBeVisible({ timeout: 15_000 });
-    const projectBox = (await project.boundingBox())!;
-    const handBox = (await row(page, hand.name).boundingBox())!;
-    expect(handBox.y, "the chat is not listed under its new project").toBeGreaterThan(projectBox.y);
-    expect(handBox.x, "the chat is not indented under its new project").toBeGreaterThan(projectBox.x);
+    // Names share one column (LAYOUT-47): what says «inside» is the project's card, drawn around its rows.
+    const card = page.locator("[data-project-shell]").filter({ has: page.locator('[data-testid^="project-toggle-"]').filter({ hasText: new RegExp(projectName) }) });
+    await expect(card.getByRole("treeitem", { name: hand.name, exact: true }), "the chat is not in its project's card").toBeVisible();
+    // The rows slide to their place (useSidebarRowFlip): measured together, until they stand still.
+    await expect(async () => {
+      const [projectBox, handBox, cardBox] = await Promise.all([project, row(page, hand.name), card].map(async (l) => (await l.boundingBox())!));
+      expect(handBox!.y, "the chat is not listed under its new project").toBeGreaterThan(projectBox!.y);
+      expect(handBox!.x, "the chat sticks out of its project's card").toBeGreaterThan(cardBox!.x);
+      expect(handBox!.y + handBox!.height, "the chat hangs below its project's card").toBeLessThanOrEqual(cardBox!.y + cardBox!.height);
+    }).toPass({ timeout: 5_000 });
     await page.screenshot({ path: test.info().outputPath("in-project-1440.png") });
   } finally {
     await deleteTopic(request, hand.id).catch(() => {});
     await deleteTopic(request, parent.id).catch(() => {});
+  }
+});
+
+test("a list read before a move and arrived after it leaves the chat where it was moved", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHAT-MOVE-02" });
+  const parent = await nativeTopic(request, "E2E madre");
+  const hand = await nativeTopic(request, "E2E a mano");
+  const witness = await nativeTopic(request, "E2E testimone");
+  await resetPaneStore(request, [parent.id, hand.id, witness.id]);
+  // The second reading (the one of the first open) is answered by the server at once and
+  // travels slowly: it reaches the window after the move. The witness's name says it landed.
+  const landed = "E2E lista arrivata";
+  let readings = 0;
+  let answered = () => {};
+  const read = new Promise<void>((resolve) => { answered = resolve; });
+  let deliver = () => {};
+  const released = new Promise<void>((resolve) => { deliver = resolve; });
+  await page.route((url) => url.pathname === "/api/topics" && url.search === "", async (route) => {
+    if (route.request().method() !== "GET" || ++readings !== 2) return route.fallback();
+    const response = await route.fetch();
+    const list = (await response.json()) as { topics: Record<string, ApiTopic> };
+    list.topics[witness.id]!.name = landed;
+    answered();
+    await released;
+    await route.fulfill({ response, json: list });
+  });
+
+  try {
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await expect(row(page, parent.name)).toBeVisible({ timeout: 15_000 });
+    await read;
+    const box = (await row(page, parent.name).boundingBox())!;
+    await row(page, hand.name).dragTo(row(page, parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
+    const toggle = row(page, parent.name).getByTestId("subagents-accordion");
+    await expect(toggle, "the move never reached the column").toBeVisible();
+    deliver();
+    await expect(row(page, landed), "the late list never landed").toBeVisible();
+    await expect(toggle, "the late list put the chat back where it was").toBeVisible({ timeout: 1_000 });
+  } finally {
+    deliver();
+    for (const t of [hand, parent, witness]) await deleteTopic(request, t.id).catch(() => {});
   }
 });

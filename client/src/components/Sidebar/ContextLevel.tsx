@@ -32,6 +32,7 @@ import { PALLINO_ATTESA, PALLINO_OK } from './chromeSignals';
 import { Files, SECTION, SECTION_HINT, type Tr } from './ContextFiles';
 import { shortTokens } from '../../lib/formatTokens';
 import { Spinner } from '../Shared/Spinner';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 addCatalogue('it', HUB_CONTEXT_IT);
 addCatalogue('en', HUB_CONTEXT_EN);
@@ -386,8 +387,8 @@ function RuleText({ text, className }: { text: string; className: string }) {
       onClick={() => setOpen((v) => !v)}
       className={`flex w-full min-w-0 items-start gap-1 text-left disabled:cursor-default ${canOpen ? 'cursor-pointer' : ''} ${className}`}
     >
+      {canOpen && <FoldArrow open={open} className="mt-0.5 text-app-text-muted" />}
       <span ref={ref} className={`min-w-0 flex-1 ${open ? 'whitespace-pre-line break-words' : 'truncate'}`}>{text}</span>
-      {canOpen && <ChevronDown size={12} className={`mt-0.5 flex-none text-app-text-muted ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
     </button>
   );
 }

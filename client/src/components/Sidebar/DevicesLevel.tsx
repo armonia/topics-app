@@ -363,7 +363,7 @@ function DeviceRow({ device: d, people, locale, run }: {
             if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') e.stopPropagation();
             if (e.key === 'Enter') { e.preventDefault(); void save(); }
           }}
-          className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text outline-none focus:border-primary coarse:text-compact"
+          className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text coarse:text-compact"
         />
         <button type="button" aria-label={tr('devices.saveName')} onClick={() => void save()} className={ICON_BUTTON}>
           <Check size={12} />

@@ -204,7 +204,9 @@ describe("2. una sola porta alle impostazioni", () => {
     const code = codeWithoutComments(PANE);
     const menu = code.match(/<Menu\s[^>]*open=\{showSettings\}[^>]*>/s)?.[0];
     expect(menu, "nessun <Menu open={showSettings}>: il pannello non e' un dropdown").toBeTruthy();
-    expect(menu).toMatch(/anchorRef=\{settingsBtnRef\}/);
+    // The gear when it is drawn; on a tablet it is in the sheet, and the sheet's button stands in for it.
+    expect(menu).toMatch(/anchorRef=\{settingsAnchor\}/);
+    expect(code).toMatch(/settingsAnchor\][^;]*return settingsBtnRef\.current \?\? sheetBtnRef\.current/);
     expect(code).toMatch(/ref=\{settingsBtnRef\}/);
     // And no other surface still shows the panel as a band.
     expect(code).not.toMatch(/\{showSettings\s*&&/);

@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
 
 /** A real folder: the board of a project exists only once a chat is bound to its path. */
 const PROJECT_DIR = mkdtempSync(join(tmpdir(), "work-countdown-"));
@@ -406,7 +407,8 @@ test.describe("Board: countdown and weight of work in progress", () => {
         // The topic helper reloads and picks the chat from the sidebar: the sheet comes back first.
         if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "closed") await page.keyboard.press("ControlOrMeta+b");
         await openTopic(page, new RegExp(chatTopic.name));
-        const strip = page.getByTestId("subagents-strip");
+        // The sub-agents live in the chat's work: a panel on a wide chat, a sheet on a narrow one.
+        const strip = (await openChatWork(page)).getByTestId("subagents-strip");
         await expect(strip).toBeVisible({ timeout: 15_000 });
         // On the phone the row keeps the name and the time left: no line, no preview.
         if (width < 768) {

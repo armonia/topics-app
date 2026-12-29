@@ -455,7 +455,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
    * STESSA altezza e lo STESSO bordo sinistro: il ritmo verticale non salta a
    * ogni cambio di tipo, e la colonna del testo è una.
    */
-  test("SIDEBAR-CHROME-02: tutte le righe hanno la stessa altezza (44) e lo stesso bordo sinistro", async ({ page }) => {
+  test("SIDEBAR-CHROME-02: le righe hanno due altezze sole (40, e 48 con due testi) e lo stesso bordo sinistro", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
     await openSidebarOnPhone(page);
     const rows = page.locator(`${SIDEBAR} [role="treeitem"]`);
@@ -474,9 +474,9 @@ test.describe("Sidebar col dito — audit misurato", () => {
 
     // The nav tiles (Automations, Agents, Board) stack glyph, name and status
     // line on purpose (card 76c69af7), so they are taller than a row: they only
-    // have to stay at or above the 44 px tap target. Every other row is 44.
+    // have to stay at or above the 44 px tap target. Every other row is 40, 48 with two texts (LAYOUT-47).
     const heights = [...new Set(geom.filter((g) => !g.inNav).map((g) => g.h))];
-    expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual([44]);
+    expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual(heights.filter((h) => h === 40 || h === 48));
     const tileHeights = geom.filter((g) => g.inNav).map((g) => g.h);
     for (const h of tileHeights) expect(h, `tessera sotto il tap target: ${JSON.stringify(geom)}`).toBeGreaterThanOrEqual(44);
 
@@ -484,22 +484,14 @@ test.describe("Sidebar col dito — audit misurato", () => {
     expect(lefts, `bordi sinistri disallineati: ${JSON.stringify(geom)}`).toHaveLength(1);
   });
 
-  /**
-   * LA RIGA DICE SEMPRE QUALCOSA. `SessionActivity` si auto-nasconde appena la
-   * sessione è ferma — cioè quasi sempre — e la riga restava muta: per sapere di
-   * cosa parlasse una chat bisognava aprirla. Qui la sessione è ferma per
-   * costruzione (nessun turno in corso), quindi sotto al nome deve esserci
-   * l'ultimo messaggio.
-   */
-  test("SIDEBAR-SUBLINE-01: a sessione ferma sotto al nome c'è l'ultimo messaggio", async ({ page }) => {
+  /** A chat at rest is one line of words, its name and when it was last touched: the last message is there while it is news (LAYOUT-47). */
+  test("SIDEBAR-SUBLINE-01: a chat at rest is its name and its time", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
     await openSidebarOnPhone(page);
     const row = page.getByRole("treeitem", { name: topicName });
     await expect(row).toBeVisible({ timeout: 10_000 });
-
-    const preview = row.locator('[data-testid="topic-preview"]');
-    await expect(preview).toBeVisible({ timeout: 10_000 });
-    await expect(preview).toHaveText(new RegExp(LAST_MESSAGE.slice(0, 40)));
+    await expect(row.locator(".row-end-time")).toBeVisible();
+    await expect(row.getByTestId("topic-preview")).toHaveCount(0);
   });
 
   /**
@@ -727,6 +719,10 @@ test.describe("Sidebar col dito — audit misurato", () => {
       .filter((t) => t.w > 0 && t.h > 0);
     }, selettori);
 
+    // A row at rest shows no command to a finger; the one in front keeps its close.
+    await row.tap();
+    await openSidebarOnPhone(page);
+    await expect(row).toHaveAttribute("aria-selected", "true");
     const verdict = await misura([`${SIDEBAR} [role="treeitem"] button`]);
     await closeSidebarOnPhone(page);
     // E la striscia non ricompare a colonna chiusa: è la meta' del brief che

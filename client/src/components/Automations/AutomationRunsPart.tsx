@@ -9,6 +9,7 @@
  * A workflow's runs carry their cost, read only when asked. Any other row
  * shows the runs of its last day as the hub keeps them.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useCallback, useEffect, useState } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
@@ -19,7 +20,7 @@ import { prettyModel, readCronRuns, readRunCost, runsSummary, type CronRun } fro
 import { noIds } from '../../lib/automationGraph';
 import { BUTTON, runWhen, secondsWords, tokenWords, type Clock } from './automationsUi';
 
-const RUN = 'grid min-h-7 grid-cols-[14px_96px_minmax(0,1fr)_auto] items-center gap-2 text-mini text-app-text-body @max-2xl:min-h-9';
+const RUN = 'grid min-h-7 grid-cols-[12px_14px_96px_minmax(0,1fr)_auto] items-center gap-2 text-mini text-app-text-body @max-2xl:min-h-9';
 const PRE = 'm-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-app-border-subtle bg-app-inset p-2 font-mono text-mini text-app-text-body';
 
 function RunMark({ outcome }: { outcome: RunOutcome | null | 'running' }) {
@@ -49,10 +50,10 @@ function CronRunRow({ r, now, clock }: { r: CronRun; now: number; clock: Clock }
     </>
   );
   const more = r.output || r.error || r.report || r.model;
-  if (!more) return <div className={`${RUN} border-t border-app-border-subtle first:border-t-0`} data-testid="automation-run-row" data-outcome={r.outcome ?? 'none'}>{head}</div>;
+  if (!more) return <div className={`${RUN} border-t border-app-border-subtle first:border-t-0`} data-testid="automation-run-row" data-outcome={r.outcome ?? 'none'}><span aria-hidden="true" />{head}</div>;
   return (
     <details className="group border-t border-app-border-subtle first:border-t-0" data-testid="automation-run-row" data-outcome={r.outcome ?? 'none'}>
-      <summary className={`${RUN} cursor-pointer list-none`}>{head}</summary>
+      <summary className={`${RUN} cursor-pointer list-none`}><FoldArrow className="text-app-text-muted" />{head}</summary>
       <div className="mb-2 ml-5.5 flex flex-col gap-1.5" data-testid="automation-run-more">
         {r.output && <div><span className="text-app-text-muted">{tr('auto.run.output')}</span><pre className={PRE}>{noIds(r.output, true)}</pre></div>}
         {r.error && <div><span className={DANGER_TEXT}>{tr('auto.run.errorFull')}</span><pre className={PRE} data-testid="automation-run-error">{noIds(r.error, true)}</pre></div>}

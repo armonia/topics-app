@@ -58,7 +58,7 @@ export function StandardList({ groups, labels, ariaLabel }: {
               aria-selected={r.selected}
               {...pressable(r.onOpen)}
               className={clsx(
-                'flex cursor-pointer flex-col gap-1.5 border-b border-app-border px-3 py-2.5 text-prose leading-5 transition-colors last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60',
+                'flex cursor-pointer flex-col gap-1.5 border-b border-app-border px-3 py-2.5 text-prose leading-5 transition-colors last:border-b-0',
                 GRID,
                 r.selected ? 'bg-sky-500/[0.08]' : 'hover:bg-app-hover',
               )}

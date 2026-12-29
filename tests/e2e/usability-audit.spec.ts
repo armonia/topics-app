@@ -70,6 +70,9 @@ import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
+import { openBoardSheet } from "./helpers/board-sheet";
+import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
+import { clickModel, openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -101,6 +104,8 @@ const EXCEPTIONS: Exception[] = [
   { kind: "target-size", selector: /topic-row-(archive|close)/, viewport: "desktop", floor: { w: 22, h: 28 }, why: "the sidebar resize handle (App.tsx, `left: sidebarWidth - 8`) covers the last 6px of the row's circle (archive, or close on an open tab): its band sits INSIDE the sidebar because a native WKWebView pane flush on the content side eats every pixel past the edge, so moving it out would leave nothing to grab next to a browser pane (pre-existing on main, seen once rows were measured hovered)" },
   { kind: "target-size", selector: /mobile-pane-find|sidebar-reopen/, viewport: "phone", floor: { w: 36, h: 36 }, why: "the pane's chrome row is 40 tall (CHROME-METRIC-01): a 44 box does not fit in it, and its overflow clips the projected area" },
   { kind: "target-steal", selector: /testid=scroll-to-bottom$/, viewport: "phone", why: "the arrow floats over the transcript: its 44px area takes that square from the full-width row under it, which stays tappable on both sides" },
+  { kind: "target-size", selector: /row-card\.@container\/row testid=sidebar-timeline$|testid=project-(chevron|toggle|board)-/, viewport: "phone", floor: { w: 44, h: 40 }, why: "drawn and answering 40 tall under a finger so a phone holds sixteen rows of the column (LAYOUT-47, sidebar-row-anatomy)" },
+  { kind: "target-size", selector: /testid=sidebar-(agents|board-generale)$/, viewport: "phone", floor: { w: 44, h: 39 }, why: "the column's two doors lie 2px over the first row, whose item then covers their last 5px; without the overlap a phone shows 15 rows of the column instead of 16 (LAYOUT-43, sidebar-row-anatomy)" },
   // (The board toolbar's two phone exceptions are gone since 05/10: under a finger its
   // controls are 44 tall themselves, KANBAN-MOBILE-02.)
 ];
@@ -323,8 +328,9 @@ class Recorder {
   }
 
   /** The banner's close glyph: its numbers, whatever the verdict. */
-  async measureBannerClose(surface: string, bannerTestid: string): Promise<void> {
-    const close = this.page.getByTestId(bannerTestid).getByRole("button", { name: "Ignora" });
+  async measureBannerClose(surface: string, notice: string): Promise<void> {
+    await openNotices(this.page);
+    const close = noticeDetail(this.page, notice).getByRole("button", { name: "Chiudi", exact: true });
     await expect(close).toBeVisible();
     const m = await close.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -349,7 +355,7 @@ class Recorder {
       await setTheme(this.page, dark);
       await twoFrames(this.page);
       const slug = `banner-${this.report.group}-${this.vp.name}-${surface}-${dark ? "dark" : "light"}`.replace(/[^a-z0-9-]+/gi, "_");
-      await this.page.getByTestId(bannerTestid).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
+      await noticePanel(this.page).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
     }
   }
 
@@ -439,8 +445,8 @@ const isPhone = (vp: Viewport) => vp === PHONE;
  * which only passes the testid.
  */
 const SHARED_OWNER: Record<string, string> = {
-  "bundle-stale-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
-  "updater-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
+  "bundle-stale-toast": "client/src/components/DevBundleToast.tsx",
+  "updater-toast": "client/src/components/UpdaterToast.tsx",
 };
 
 /** Surfaces drawn in a portal with no testid on their rows: who draws them. */
@@ -515,7 +521,7 @@ function groups(vp: Viewport) {
     await recorder.step("banner: bundle rebuilt", async () => {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:bundle-stale")));
       await recorder.measure("banner: bundle rebuilt", '[data-testid="bundle-stale-toast"]');
-      await recorder.measureBannerClose("banner: bundle rebuilt", "bundle-stale-toast");
+      await recorder.measureBannerClose("banner: bundle rebuilt", "build");
     });
     recorder.assertClean();
   });
@@ -554,17 +560,16 @@ function groups(vp: Viewport) {
       });
       await expect(toast).toBeVisible({ timeout: 10_000 });
       await recorder.measure("banner: update available", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update available", "updater-toast");
+      await recorder.measureBannerClose("banner: update available", "release");
     });
     await recorder.step("banner: update error", async () => {
       await page.evaluate(() => {
         (window as unknown as { __updaterMode?: string }).__updaterMode = "error";
         window.dispatchEvent(new CustomEvent("topics:check-for-updates"));
       });
-      // The error tone is the card's own tint (`tone="error"` in SidebarUpdateBanner).
-      await expect(toast).toHaveClass(/bg-red-500/, { timeout: 10_000 });
+      await expect(noticeBar(page)).toHaveAttribute("data-tone", "danger", { timeout: 10_000 });
       await recorder.measure("banner: update error", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update error", "updater-toast");
+      await recorder.measureBannerClose("banner: update error", "release");
     });
     recorder.assertClean();
   });
@@ -644,7 +649,7 @@ function groups(vp: Viewport) {
       await recorder.measure("chat (tools open)", '[data-testid="chat-panel"]');
     });
     await recorder.step("model selector", async () => {
-      await page.getByTestId("session-profile-pill").first().click();
+      await clickModel(page);
       await recorder.measure("model selector", '[data-testid="model-selector-panel"]');
       await page.keyboard.press("Escape");
     });
@@ -664,6 +669,7 @@ function groups(vp: Viewport) {
     await recorder.step("changes strip (diff open)", async () => {
       await page.goto(`/tab/chat/${stripTopicId}`);
       await freezeMotion(page);
+      await openChatWork(page);
       const chip = page.getByTestId("chat-changes-chip");
       await expect(chip).toBeVisible({ timeout: 20_000 });
       await chip.click();
@@ -707,7 +713,8 @@ function groups(vp: Viewport) {
       await page.keyboard.press("Escape");
     });
     await recorder.step("board settings popover", async () => {
-      await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+      await openBoardSheet(page);
+      await page.getByTitle("Impostazioni auto-dispatch").click();
       await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");
