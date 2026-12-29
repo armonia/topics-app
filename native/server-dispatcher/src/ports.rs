@@ -129,6 +129,9 @@ pub trait TaskStore: Send + Sync {
     fn remember_attempt_branch(&self, _task_id: &str, _branch: &str) -> PortResult<()> {
         Ok(())
     }
+    fn set_delivery_branch(&self, _task_id: &str, _branch: &str) -> PortResult<()> {
+        Ok(())
+    }
     fn record_delivery(&self, _args: Value) -> PortResult<()> {
         Ok(())
     }

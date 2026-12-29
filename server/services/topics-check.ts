@@ -22,6 +22,7 @@ import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
 import { pausedBoardNotes } from "./topics-check-silent-nodes";
 import { greenNotQueuedCards } from "./topics-check-green-review";
+import { inheritedRedCheck } from "./red-bounce";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
@@ -306,11 +307,22 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     if (r.stay_local && !(r.stay_local_until && ms(r.stay_local_until) <= now)) return "stay-local";
     return noSeats ? "seats" : "unknown";
   };
-  /** A parent that declared a wait, is held by a person, or carries an owner's name in its title waits legitimately. */
+  /** A parent in a declared wait, held by a person, or carrying an owner's name in its title waits legitimately. */
   const parentWaitsOnPurpose = (parentId: string): boolean => {
-    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (TaskSampleRow & { text: string | null }) | null;
+    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (Omit<TaskSampleRow, "status"> & { status: string; text: string | null; work_hold_reason: string | null }) | null;
     if (!p) return false;
-    if (p.dispatch_state === "needs_input" || p.dispatch_state === "waiting") return true;
+    // A finished parent waits for nothing: an open blocker or a held clock keeps only one that is not done.
+    if (p.status !== "done") {
+      if (p.work_hold_reason) return true;
+      if (p.blocked_by_task_id && db.query("SELECT 1 FROM tasks WHERE id = ? AND status != 'done' AND archived = 0").get(p.blocked_by_task_id)) return true;
+    }
+    // A declared wait lasts until its date; an inherited red has none and ends when main is green again.
+    const until = ms(p.dispatch_deferred_until);
+    if (p.wait_reason && (until ? until > now : inheritedRedCheck(p.wait_reason) !== null)) return true;
+    // Past its date, or with a reason and no window (a turn restarted since), the chip and the note a wait left
+    // behind say nothing any more.
+    const over = until ? until <= now : !!p.wait_reason;
+    if (p.dispatch_state === "needs_input" || (p.dispatch_state === "waiting" && !over)) return true;
     // A parent merely sitting in review is idle: only a question or an ask held by a person counts.
     const w = waitOnPerson({ status: p.status, stage: p.stage, description: p.description, human_ask: p.human_ask, human_ask_class: p.human_ask_class }, [], { ownerNames });
     if (w && w.reason !== "review") return true;
@@ -318,7 +330,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     const title = (p.text ?? "").toLowerCase();
     if (ownerNames.some((n) => title.includes(n.toLowerCase()))) return true;
     const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND kind != 'status' ORDER BY created_at DESC LIMIT 1").get(parentId) as { content: string } | null;
-    return !!last && /^In attesa:/.test(last.content.trim()); // allow-italian: the wait note the board writes
+    return !over && !!last && /^In attesa:/.test(last.content.trim()); // allow-italian: the wait note the board writes
   };
   /** Why a card past its threshold has not moved, or null when its wait is one somebody chose. */
   const classify = (r: TaskSampleRow, reason: QueueReason | null, pinnedOff: boolean): StuckCause | null => {
