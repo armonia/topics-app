@@ -72,6 +72,18 @@ pub struct QuotaCall {
     pub points: Option<f64>,
     /// The same spend also sits on a row of `messages`: whoever counts those rows skips this call.
     pub on_message: bool,
+    /// The model that answered, when the source names one.
+    pub model: Option<String>,
+    /// Whose words asked for this call. Not part of `to_value`.
+    pub asked: Option<Asked>,
+}
+
+/// Where to look for the request behind a call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub session_key: String,
+    pub at_ms: f64,
+    pub record_id: Option<String>,
 }
 
 impl Weighed for QuotaCall {
@@ -195,6 +207,7 @@ struct Sub {
     claude_id: Option<String>,
     cwd: String,
     model: Option<String>,
+    created_at: String,
 }
 
 #[derive(Default)]
@@ -261,7 +274,7 @@ fn load_owners(db: &Connection, workspace: &dyn Workspace) -> rusqlite::Result<O
             })
         })?;
         o.topics = rows.collect::<rusqlite::Result<_>>()?;
-        let mut stmt = db.prepare("SELECT parent_session_key, session_key, claude_session_id, cwd, runtime, model FROM subagents")?;
+        let mut stmt = db.prepare("SELECT parent_session_key, session_key, claude_session_id, cwd, runtime, model, created_at FROM subagents")?;
         let rows = stmt.query_map([], |r| {
             Ok(Sub {
                 parent: column_text(r, 0)?.unwrap_or_default(),
@@ -269,6 +282,7 @@ fn load_owners(db: &Connection, workspace: &dyn Workspace) -> rusqlite::Result<O
                 claude_id: column_text(r, 2)?,
                 cwd: column_text(r, 3)?.unwrap_or_default(),
                 model: column_text(r, 5)?,
+                created_at: column_text(r, 6)?.unwrap_or_default(),
             })
         })?;
         o.subs = rows.collect::<rusqlite::Result<_>>()?;
@@ -387,6 +401,8 @@ impl Collect<'_> {
             project_path,
             points: None,
             on_message,
+            model: None,
+            asked: None,
         }
     }
 
@@ -426,7 +442,9 @@ impl Collect<'_> {
             let tokens = CallTokens { input: (p - cr - cw).max(0.0), output: out, cache_write: cw, cache_read: cr, cache_write1h: cw1h };
             let weight = self.weight(model.as_deref(), tokens);
             let surface = self.chat_surface(root.topic, root.via_subagent);
-            let call = self.call(ts, weight, surface, root.topic, root.sub.map(|s| s.cwd.as_str()), false, true);
+            let mut call = self.call(ts, weight, surface, root.topic, root.sub.map(|s| s.cwd.as_str()), false, true);
+            call.model = model;
+            call.asked = Some(Asked { session_key: sk.clone(), at_ms: ts, record_id: None });
             self.calls.push(call);
         }
         Ok(())
@@ -446,18 +464,29 @@ impl Collect<'_> {
             let root = sk.map(|s| self.owners.root_of(s)).or_else(|| sub.map(|s| self.owners.root_of(&s.parent)));
             let subagent = file.nested || sub.is_some() || root.as_ref().is_some_and(|r| r.via_subagent);
             let topic = root.and_then(|r| r.topic);
+            // A subagent answers to whoever was speaking when it was born, not to whoever writes while it works.
+            let born = sub.map_or(f64::NAN, |s| js::parse_date(&s.created_at));
+            let asker = filled(sk.map(String::as_str).or_else(|| sub.map(|s| s.parent.as_str())));
             for c in reader.read(&file.path) {
                 if c.ts <= o.since_ms || c.ts > o.until_ms {
                     continue;
                 }
                 let weight = self.weight(c.model.as_deref(), c.tokens);
-                out.push(match topic {
+                let asked = asker.map(|session| Asked {
+                    session_key: session.to_string(),
+                    at_ms: if born.is_finite() && sk.is_none() { born } else { c.ts },
+                    record_id: None,
+                });
+                let mut call = match topic {
                     Some(topic) => {
                         let folder = c.cwd.as_deref().or_else(|| sub.map(|s| s.cwd.as_str()));
                         self.call(c.ts, weight, self.chat_surface(Some(topic), subagent), Some(topic), folder, false, !subagent)
                     }
                     None => self.call(c.ts, weight, "outside", None, c.cwd.as_deref(), true, false),
-                });
+                };
+                call.model = c.model.as_deref().map(str::to_string);
+                call.asked = asked;
+                out.push(call);
             }
         }
         self.calls.append(&mut out);
@@ -468,7 +497,7 @@ impl Collect<'_> {
         let mut stmt = db.prepare(
             "SELECT u.timestamp ts, u.purpose purpose, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
         COALESCE(u.input_tokens,0) i, COALESCE(u.output_tokens,0) o, COALESCE(u.cache_read_tokens,0) cr,
-        COALESCE(u.cache_creation_tokens,0) cw, COALESCE(u.cache_creation_1h_tokens,0) cw1h
+        COALESCE(u.cache_creation_tokens,0) cw, COALESCE(u.cache_creation_1h_tokens,0) cw1h, u.id id
      FROM usage_records u WHERE u.timestamp > ? AND u.timestamp <= ? AND u.measured = 1",
         )?;
         let mut rows = stmt.query(params![js::bind(o.since_ms), js::bind(o.until_ms)])?;
@@ -484,7 +513,9 @@ impl Collect<'_> {
             let topic = by_id.or_else(|| self.owners.root_of(&sk).topic);
             let input = if purpose.as_deref() == Some("subagent") { (i - cr - cw).max(0.0) } else { i };
             let weight = self.weight(model.as_deref(), CallTokens { input, output: out, cache_write: cw, cache_read: cr, cache_write1h: cw1h });
-            let call = self.call(ts, weight, "single", topic, filled(folder.as_deref()), false, purpose.as_deref() == Some("subagent"));
+            let mut call = self.call(ts, weight, "single", topic, filled(folder.as_deref()), false, purpose.as_deref() == Some("subagent"));
+            call.model = model;
+            call.asked = Some(Asked { session_key: sk.clone(), at_ms: ts, record_id: column_text(r, 11)? });
             self.calls.push(call);
         }
         Ok(())
@@ -523,6 +554,8 @@ impl Collect<'_> {
                         project_path: project_path.clone(),
                         points: None,
                         on_message: false,
+                        model: None,
+                        asked: None,
                     });
                 }
             }

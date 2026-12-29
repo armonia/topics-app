@@ -17,7 +17,7 @@ import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
 import { RecapLine } from '../Chat/QuestionAnswer';
-import { cardQuestion } from './cardQuestion';
+import { cardConsent, cardQuestion } from './cardQuestion';
 import { answeredQuestionOf } from './taskAnswerRecap';
 import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
@@ -442,6 +442,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
                   className="mt-2 flex"
                   question={cardQuestion(item.comment.id, '', replyOptions.map(stripMarkdown))}
                   allowOther={false}
+                  consent={cardConsent(task, replyOptions, pending.question)}
                   disabled={sending || busy || uploading}
                   optionsTestId="task-question-options"
                   // The buttons show plain words, the answer sent is the option as written

@@ -74,6 +74,7 @@ export function WorktreesPreview() {
           body: t(`worktrees.${key}.body`, { from: check.from, to: check.to ?? '' }),
           confirmLabel: t(`worktrees.${key}`),
           tone: action === 'remove' ? 'danger' : 'default',
+          irreversible: action === 'remove',
         });
         if (!ok) return;
       }

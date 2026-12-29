@@ -73,11 +73,11 @@ impl Call {
     }
 }
 
-struct Mark {
-    ts: f64,
-    person_id: Option<String>,
-    message_id: Option<String>,
-    text: String,
+pub(super) struct Mark {
+    pub(super) ts: f64,
+    pub(super) person_id: Option<String>,
+    pub(super) message_id: Option<String>,
+    pub(super) text: String,
 }
 
 /// Who was speaking at `ts`: binary search on the line of user messages.
@@ -134,7 +134,7 @@ pub fn transcript_reader<'a>(
     }
 }
 
-struct Sub {
+pub(super) struct Sub {
     parent: String,
     session: Option<String>,
     claude_id: Option<String>,
@@ -143,7 +143,7 @@ struct Sub {
     created: f64,
 }
 
-struct Authors {
+pub(super) struct Authors {
     lines: HashMap<String, Vec<Mark>>,
     /// child session → (parent session, when it was born)
     parent: HashMap<String, (String, f64)>,
@@ -160,7 +160,7 @@ impl Authors {
     }
 
     /// The author at that instant; a subagent inherits it from its parent at birth.
-    fn at(&self, sk: &str, ts: f64) -> Option<&Mark> {
+    pub(super) fn at(&self, sk: &str, ts: f64) -> Option<&Mark> {
         let (mut k, mut t) = (sk, ts);
         for _ in 0..MAX_DEPTH {
             if k.is_empty() {
@@ -188,8 +188,8 @@ impl Authors {
     }
 }
 
-/// Every call in the window, each with its author.
-pub fn collect_calls(db: &Connection, since_ms: f64, until_ms: f64, read: &mut ReadTranscript<'_>) -> rusqlite::Result<Vec<Call>> {
+/// The messages that say who asked, and the subagents that inherit them.
+pub(super) fn author_index(db: &Connection, since_ms: f64, until_ms: f64) -> rusqlite::Result<(Vec<Sub>, Authors)> {
     let week = 7.0 * 24.0 * HOUR_MS;
     // Rows written by the machine continue the work of whoever asked for it.
     let mut lines: HashMap<String, Vec<Mark>> = HashMap::new();
@@ -241,7 +241,13 @@ pub fn collect_calls(db: &Connection, since_ms: f64, until_ms: f64, read: &mut R
         .iter()
         .filter_map(|s| filled(s.session.as_deref()).map(|sk| (sk.to_string(), (s.parent.clone(), s.created))))
         .collect();
-    let authors = Authors { lines, parent };
+    Ok((subs, Authors { lines, parent }))
+}
+
+/// Every call in the window, each with its author.
+pub fn collect_calls(db: &Connection, since_ms: f64, until_ms: f64, read: &mut ReadTranscript<'_>) -> rusqlite::Result<Vec<Call>> {
+    let week = 7.0 * 24.0 * HOUR_MS;
+    let (subs, authors) = author_index(db, since_ms, until_ms)?;
 
     let mut calls = Vec::new();
     // The native engine: chats and subagents.

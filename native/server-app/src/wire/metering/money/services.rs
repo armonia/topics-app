@@ -18,6 +18,7 @@ use topics_server_metering::money::project_quota::{with_limits, QuotaSources};
 
 use topics_server_metering::money::ports::{ContextTable, DeviceClock, PlanLogin};
 
+use super::quota_use::shared_quota_use;
 use super::host::{MeteringClock, MeteringContext, MeteringLogin, MeteringWorkspace};
 use super::{e2e, quiet_skip};
 use crate::App;
@@ -88,6 +89,7 @@ pub fn install(app: &Arc<App>) {
     let hub_budget = Arc::new(hub_budget);
     let quota = Arc::new(shared_quota(db.clone(), home, history_file.clone()));
     let sampler: Arc<Mutex<QuotaSampler>> = Arc::default();
+    app.services.put(Arc::new(shared_quota_use(db.clone(), app.ctx.home.clone(), history_file.clone())));
     app.services.put(hub_budget.clone());
     app.services.put(quota.clone());
     app.services.put(sampler.clone());
