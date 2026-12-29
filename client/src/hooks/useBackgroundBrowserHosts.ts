@@ -12,6 +12,7 @@ import {
   endTurnOfPage, getOffScreenPages, holdOffScreenPage, markPageMirrored, releaseOffScreenPages, subscribeOffScreenPages,
   touchOffScreenPage,
 } from '../state/offScreenAgentPages';
+import { noteAgentOp } from '../state/pageAudio';
 import { signalsActions } from '../state/signals';
 import { startNativeExecutorSocket, type NativeExecutorSocketRun } from './nativeExecutorSocket';
 import { BACKGROUND_HOST_PARAM, type BackgroundHostKind } from '../../../shared/browser-ws-messages';
@@ -81,6 +82,7 @@ const loadHosts = async () => {
     },
     runOp: async (contextId, tool, args, pageUrl) => {
       touchOffScreenPage(contextId);
+      noteAgentOp(contextId, tool, args);
       const outcome = await executeOnFrontWindow(contextId, tool, args, tauriInvoke, pageUrl);
       void readers.get(contextId)?.();
       // Once more: a click or a submit navigates after the op has answered, and
