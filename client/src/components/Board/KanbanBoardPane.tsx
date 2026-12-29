@@ -59,6 +59,8 @@ import {
 import { laneDropId } from './boardLanes';
 import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector } from './BoardViewControls';
 import { BoardColumn } from './BoardColumn';
+import { columnOfCard, reviewPlaceOf } from '../../lib/reviewPlace';
+import { decideWhenOf, type DecideWhen } from '../../../../shared/review-place';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
 import { GoalCard, GoalsLoadError } from './GoalCard';
@@ -656,7 +658,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     const out = new Map<string, BoardTask[]>(boardColumns.map((c) => [c.id, []]));
     for (const s of TASK_STATUSES) {
       for (const t of byStatus[s]) {
-        const col = columnOfTask(boardColumns, t);
+        const col = columnOfCard(boardColumns, t);
         if (col) out.get(col.id)?.push(t);
       }
     }
@@ -664,7 +666,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   }, [byStatus, boardColumns]);
 
   const motionKey = useMemo(
-    () => TASK_STATUSES.map((s) => byStatus[s].map((t) => t.id).join(',')).join('|'),
+    () => TASK_STATUSES.map((s) => byStatus[s].map((t) => (reviewPlaceOf(t)?.section === 'moving' ? `${t.id}~` : t.id)).join(',')).join('|'),
     [byStatus],
   );
   // Le card che hanno appena cambiato COLONNA, e in quale sono arrivate: il
@@ -1011,6 +1013,15 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       />
     );
   }, [tasksById, openTask, refetch, onOpenTopic, cardError, onCardError, resolveSession, projectId, settings, projectPathById, liveUsage, awaitingHuman, cardDensity]);
+  // «When do you want to decide?» is the project's own merge switch, said from the reader's side. Offered where that
+  // switch exists: the general board has none of its own, and a project that works without worktrees merges nothing.
+  const decideWhen = useMemo(() => (mode !== 'all' && settings?.dispatchUseWorktree ? {
+    value: decideWhenOf(settings.dispatchAutoMerge), everyProject: false,
+    onChange: (next: DecideWhen) => {
+      void boardApi.updateSettings(projectId, { dispatchAutoMerge: next === 'needed' }).then(setSettings)
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    },
+  } : undefined), [mode, settings, projectId]);
   const goalCards = useMemo(() => (goalsShown && goalsFailed && goals.length === 0 ? <GoalsLoadError key="goals-failed" onRetry={() => void reloadGoals()} /> : goalsShown && columnGoals.length > 0 ? columnGoals.map((goal) => (
     <GoalCard
       key={goal.key} goal={goal} forecast={forecasts.get(goal.key)} showProject={mode === 'all'}
@@ -1063,6 +1074,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onOpenTopic={onOpenTopic}
       onShowAll={filters.forYou ? showAll : undefined}
       foldEmpty={foldEmpty}
+      decideWhen={columnKey === 'review' ? decideWhen : undefined}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
       paneBoardId={projectId}
       paneSettings={settings}

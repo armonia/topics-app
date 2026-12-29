@@ -11,18 +11,20 @@ import { ChainEditor } from './ChainEditor';
  * that holds it. Silent for a card with no chain and nothing to wait for, and
  * for an answer from a server that sends none of it.
  */
-export function CardChain({ task, onOpen, editor = true }: {
+export function CardChain({ task, onOpen, editor = true, wait = true }: {
   task: BoardTask; onOpen: OpenTask;
   /** Off where the edit already has a fixed place (the open card's identity row). */
   editor?: boolean;
+  /** Off where the card already says where it has got to (its place in Review). */
+  wait?: boolean;
 }) {
   const tr = useT();
   const locale = useLocale();
   const { blockers = [], blocking = [], waitsOn } = task;
   const linked = blockers.length > 0 || blocking.length > 0;
-  if (!waitsOn && !linked) return null;
+  if (!linked && !(waitsOn && (wait || waitsOn.holding))) return null;
   // Cards it waits for are already the «before» row: no sentence repeats them.
-  const line = waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
+  const line = wait && waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
   const holding = waitsOn?.holding;
   const WaitIcon = waitsOn?.kind === 'time' ? Timer : CirclePause;
   return (

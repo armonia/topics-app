@@ -145,6 +145,12 @@ const linesInside = (l: Locator) => l.evaluate((el) => {
   return { above: Math.min(...parts.map((r) => r.top)) - row.top, below: row.bottom - Math.max(...parts.map((r) => r.bottom)) };
 });
 
+/** A card that asks in Review is its question and its answers (KANBAN-REVIEW-CARD-01): its chat's chip is on the card of any other column. */
+async function outOfReview(request: APIRequestContext): Promise<void> {
+  const res = await request.patch(`${E2E_BASE}/api/boards/${card![0]}/tasks/${card![1]}`, { data: { status: "backlog" } });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
 /**
  * A card in review wakes the chat that opened it, about 1.5 s later: a real turn, whose end is a real
  * «finished» that took the place of the state staged by the first test after this setup.
@@ -302,6 +308,9 @@ test("a question of a chat with no row stays in sight on the open project", asyn
 });
 
 test("the tab, the Agents page and the board card draw the same chip", async ({ page, request }) => {
+  await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await pin(request, AGENT, QUESTIONS[1]!);
@@ -333,6 +342,9 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
 });
 
 test("a press on the board's card opens its chat, not the one the project was left on", async ({ page, request }) => {
+  await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await seedTabs(request, [QUIET, STOPPED]);

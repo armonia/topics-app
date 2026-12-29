@@ -12,6 +12,7 @@ import type { Database } from "bun:sqlite";
 import { hangBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecordedTodoWait, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
@@ -214,7 +215,7 @@ export function createCures(deps: CureDeps) {
       bound: !!row.delegated || !!row.cid?.startsWith("node-run:"),
       personPin: !!task.machineId && !row.overflowed,
       stayLocal: task.stayLocal && !(row.stayLocalUntil && Date.parse(row.stayLocalUntil) <= now()),
-      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.waitOnPerson || task.stage === "human_review" || personAssignee,
+      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || cardWaitsOnPerson(task) || task.stage === "human_review" || personAssignee,
       awaitsCi: task.status === "in_progress" && Date.parse(row.reviewWait ?? "") > now(),
     };
   }
@@ -229,7 +230,7 @@ export function createCures(deps: CureDeps) {
         // A working card whose run is open on a machine that is off: that run will never report back. Close it and
         // requeue the card, then let the dispatcher move it to a machine that answers. A machine a person chose,
         // a delegated card, or one a person holds is not ours.
-        if (p.cause !== "offline" || task.status !== "in_progress" || !runOpen || bound || personPin || !task.machineId || task.waitOnPerson || task.stage === "human_review") return false;
+        if (p.cause !== "offline" || task.status !== "in_progress" || !runOpen || bound || personPin || !task.machineId || cardWaitsOnPerson(task) || task.stage === "human_review") return false;
         db.query("UPDATE tasks SET node_run_open = 0 WHERE id = ?").run(task.id);
         const requeued = svc.release({
           taskId: task.id, requeue: true, by: UNKNOWN_CURE_AUTHOR,

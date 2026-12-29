@@ -402,10 +402,11 @@ describe('the card is the containing block of its frost', () => {
  * back mute.
  */
 describe('la riga delle scelte e il menu', () => {
-  const row = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TaskChoiceRow.tsx'), 'utf8');
+  const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), 'utf8');
+  const row = read('TaskChoiceRow.tsx');
 
   test('il runner legge exclude, e lo passano sia la riga sia il menu', () => {
-    expect(row).toContain('const choices = taskChoices(task, { exclude, t: tr });');
+    expect(read('useTaskChoiceRunner.tsx')).toContain('const choices = taskChoices(task, { exclude, t: tr });');
     expect(row.split('useTaskChoiceRunner(task, { exclude, onDone, onError, onNeedText, pendingText, onLanding })').length - 1).toBe(2);
   });
 });

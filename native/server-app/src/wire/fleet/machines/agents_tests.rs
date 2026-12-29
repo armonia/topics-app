@@ -27,7 +27,7 @@ fn fresh() -> Connection {
         "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
          CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, session_key TEXT NOT NULL, project_path TEXT, worktree_id TEXT, archived INTEGER NOT NULL DEFAULT 0);
-         CREATE TABLE tasks (project_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, machine_id TEXT, dispatch_state TEXT,
+         CREATE TABLE tasks (id TEXT, project_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, machine_id TEXT, dispatch_state TEXT,
            dispatch_error TEXT, human_ask TEXT, human_ask_class TEXT, stage TEXT, delivery_commit TEXT, ai_review_person_commit TEXT,
            ai_review_reminded_at TEXT, description TEXT, in_progress_at TEXT, review_at TEXT, updated_at TEXT NOT NULL,
            created_by_topic_id TEXT, assigned_topic_id TEXT, archived INTEGER NOT NULL DEFAULT 0);
@@ -81,8 +81,29 @@ fn read_with(db: &Connection, open: &[(&str, Option<i64>)], parked: &[&str], own
         parked_chats: parked.iter().map(|k| k.to_string()).collect(),
         now: NOW,
         owner_names: Some(owners.iter().map(|o| o.to_string()).collect()),
+        review_waits: ReviewWaits::new(),
     };
     read_machine_agents(db, &input).expect("agents")
+}
+
+#[test]
+fn a_card_in_review_waits_for_a_person_only_when_the_board_says_so() {
+    let db = fresh();
+    card(&db, json!({ "id": "goes-on", "text": "goes on", "status": "review", "human_ask": "?" }));
+    card(&db, json!({ "id": "asks", "text": "asks", "status": "review" }));
+    assert_eq!(listed(&read(&db)[MAC]), ["waiting:goes on", "review:asks"]);
+    let review_waits = ReviewWaits::from([("goes-on".to_string(), None), ("asks".to_string(), Some("question".to_string()))]);
+    let input = Input {
+        machines: vec![(MAC.to_string(), false)],
+        local_id: Some(MAC.to_string()),
+        open_chats: vec![],
+        parked_chats: vec![],
+        now: NOW,
+        owner_names: Some(vec![]),
+        review_waits,
+    };
+    let out = read_machine_agents(&db, &input).expect("agents");
+    assert_eq!(listed(&out[MAC]), ["waiting:asks", "review:goes on"]);
 }
 
 fn read(db: &Connection) -> HashMap<String, Value> {

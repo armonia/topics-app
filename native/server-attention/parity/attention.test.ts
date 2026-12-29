@@ -217,7 +217,7 @@ async function bunScript(script: Json, dbPath: string | null): Promise<Json> {
       case "drained": return ends.drained(s, now);
       case "tick": await sleep(90); return null;
       case "cardMethod": {
-        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, get: taskGet } as never, () => false);
+        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, cardsByIds: (ids: string[]) => ids.map((id) => taskGet(id).task) } as never, () => false);
         (service as Json)[step.method](step.arg);
         return null;
       }
@@ -439,12 +439,15 @@ describe("the store, Rust against Bun", () => {
 
   test("the card sync reads the row back, its descendants and a failing service", async () => {
     await parity({
-      sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits" }, broken: ["c4"] },
+      sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits", c6: "review", c7: "review", c8: "review" }, broken: ["c4"] },
       steps: [
         { op: "cardMethod", method: "update", arg: { taskId: "c1" }, result: null },
         { op: "cardMethod", method: "claim", arg: null, result: [{ id: "c2", status: "backlog" }, { intoTaskId: "c4" }] },
         { op: "cardMethod", method: "archive", arg: { taskIds: ["c1"] }, result: { task: { id: "c3", status: "x" }, children: [{ id: "c5", status: "todo" }] } },
         { op: "cardMethod", method: "update", arg: { taskId: "gone" }, result: null },
+        { op: "cardMethod", method: "addComment", arg: { taskId: "c6" }, result: { id: "m1", taskId: "c6" } },
+        { op: "cardMethod", method: "clearChecksCommit", arg: "c7", result: null },
+        { op: "cardMethod", method: "clearStaleChecksRuns", arg: null, result: ["c8", "c4"] },
         { op: "init" },
       ],
     }, (db) => {
@@ -453,6 +456,7 @@ describe("the store, Rust against Bun", () => {
       insert(db, "tasks", { id: "c3", project_id: "p1", text: "", status: "review", updated_at: "2026-01-03T00:00:00.000Z", archived: 0, parent_task_id: "c2" });
       insert(db, "tasks", { id: "c4", project_id: "p1", text: "four", status: "review", updated_at: "u", archived: 0 });
       insert(db, "tasks", { id: "c5", project_id: "p1", text: "five", status: "todo", updated_at: "u", archived: 0 });
+      for (const id of ["c6", "c7", "c8"]) insert(db, "tasks", { id, project_id: "p1", text: id, status: "review", updated_at: "u", archived: 0 });
     });
   });
 
