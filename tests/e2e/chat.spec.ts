@@ -7,6 +7,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -860,8 +861,8 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
 
       // The effort lives in the session profile panel (card 2e4d42e3).
       const trigger = page.getByTestId("session-profile-pill");
-      await expect(trigger, "the composer offers a config control").toBeVisible({ timeout: 10_000 });
-      await trigger.click();
+      await expect(modelDoor(page), "the composer offers a config control").toBeVisible({ timeout: 10_000 });
+      await clickModel(page);
 
       const panel = page.getByTestId("session-profile-panel");
       await expect(panel).toBeVisible({ timeout: 5_000 });

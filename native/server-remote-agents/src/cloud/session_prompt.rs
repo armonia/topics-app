@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 
+use super::declared_wait::WAIT_INSTRUCTIONS;
 use super::js;
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -67,6 +68,7 @@ pub fn session_prompt(body: &CreateRunBody, branch: &str, revision: &str, bridge
             ));
         }
     }
+    lines.push(WAIT_INSTRUCTIONS.into());
     lines.push("Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.".into());
     lines.join("\n")
 }

@@ -464,6 +464,10 @@ impl Engine {
             let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": content }));
         }
 
+        if let Some(note) = carried.as_ref().and_then(|c| c.card_note.as_deref()) {
+            let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": note }));
+        }
+
         let branch = carried.as_ref().and_then(|c| c.carried_branch.clone()).filter(|b| !b.is_empty());
         let conflict = carried.as_ref().and_then(|c| c.merge_conflict.clone()).unwrap_or_default();
         let conflict_note = branch.as_deref().filter(|_| !conflict.is_empty()).map(|b| carry::merge_conflict_note(b, &base_branch, &conflict));

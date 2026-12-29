@@ -218,7 +218,7 @@ test.describe.serial("Permission policy", () => {
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
     // The topic follows the default: nothing in the composer, and the old picker is gone.
-    await expect(page.getByTestId("composer-permission-policy")).toHaveCount(0);
+    await expect(page.getByTestId("composer-add-menu")).not.toHaveAttribute("data-departs");
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 
     // Override from the topic's settings (context menu on its tab).
@@ -236,10 +236,18 @@ test.describe.serial("Permission policy", () => {
     await expect(radios.getByTestId("permission-policy-ask")).toHaveAttribute("aria-checked", "true");
     await page.getByRole("button", { name: "Salva", exact: true }).click();
 
+    // The «+» is lit while the chat departs from the usual permissions, and says which ones in its first rows.
+    const more = page.getByTestId("composer-add-menu");
+    await expect(more).toHaveAttribute("data-departs", "", { timeout: 10_000 });
+    // Saved, the settings stay open over the chat: closed first, as a person would.
+    await page.keyboard.press("Escape");
+    await expect(radios).toHaveCount(0);
+    await more.click();
     const label = page.getByTestId("composer-permission-policy");
     await expect(label).toBeVisible({ timeout: 10_000 });
     await expect(label).toContainText(IT["permissionPolicy.ask.label"]);
     await proofShots(page, "composer-label");
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
   });
 

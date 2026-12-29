@@ -17,7 +17,7 @@ import { useSyncExternalStore } from 'react';
 
 type LinkState = 'connecting' | 'reconnecting' | 'offline' | 'connected';
 
-interface ConnectionProgress {
+export interface ConnectionProgress {
   link: LinkState;
   /** No socket of this page has opened yet. */
   firstBoot: boolean;

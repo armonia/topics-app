@@ -4,7 +4,6 @@ import type { UiCopy } from '../copy/types';
 import { Chip } from '../primitives/Chip';
 import { EmptyState } from '../primitives/EmptyState';
 import { Table } from '../primitives/Table';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface DocPointModel {
   id: string;
@@ -61,7 +60,7 @@ export function DocSummary({ points, fields, page, copy, onOpenPoint, onOpenFiel
                   type="button"
                   onClick={() => onOpenPoint?.(p.id)}
                   aria-current={on ? 'true' : undefined}
-                  className={clsx('flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors', FOCUS_RING, on ? 'bg-sky-500/[0.08] ring-1 ring-sky-500/30' : 'hover:bg-app-hover')}
+                  className={clsx('flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors', on ? 'bg-sky-500/[0.08] ring-1 ring-sky-500/30' : 'hover:bg-app-hover')}
                 >
                   <span className={clsx('mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-mini font-semibold tabular-nums', on ? 'bg-primary text-white' : 'bg-black/[0.07] text-app-text-secondary dark:bg-white/[0.12]')}>{i + 1}</span>
                   <span className="min-w-0 flex-1 text-body-lg leading-6 text-app-text">

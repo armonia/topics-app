@@ -5,7 +5,8 @@
  * @covers TDRAFT-01
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { __resetTextDrafts, clearFieldDraft, expireOldDrafts, getFieldDraft, setFieldDraft } from './textDrafts';
+import { cardQuestion } from '../components/Board/cardQuestion';
+import { __resetTextDrafts, clearFieldDraft, expireOldDrafts, getFieldDraft, pruneQuestionDrafts, questionDraftKey, setFieldDraft } from './textDrafts';
 
 const disk = new Map<string, string>();
 const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -42,6 +43,25 @@ describe('field drafts', () => {
     clearFieldDraft('task:t2:reply', 'first, and more typed while sending ');
     __resetTextDrafts();
     expect(getFieldDraft('task:t2:reply')).toBeNull();
+  });
+});
+
+describe('the answer being written to a card', () => {
+  const first = questionDraftKey(cardQuestion('task-ask:one', 'Which background?', []));
+  const second = questionDraftKey(cardQuestion('task-ask:two', 'Which background?', []));
+
+  test('stays with its card', () => {
+    setFieldDraft(first, 'the warm grey');
+    expect(getFieldDraft(second)).toBeNull();
+  });
+
+  test('outlives a fresh list of the open questions of the chats', () => {
+    const chat = questionDraftKey({ id: 'q1', topicId: 'chat' });
+    setFieldDraft(first, 'the warm grey');
+    setFieldDraft(chat, 'answered elsewhere');
+    pruneQuestionDrafts([], null);
+    expect(getFieldDraft(first)).toBe('the warm grey');
+    expect(getFieldDraft(chat)).toBeNull();
   });
 });
 

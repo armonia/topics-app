@@ -25,7 +25,7 @@ pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
 pub use provider::{end_request, finish_scope, resolve_turn_provider};
 pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan, setup_failed};
 pub use saving::{paint_panel, settle_panel, store_user_row};
-pub use steering::{replay_returned_steer, resend_held_chat, steered_taken, ReplayOutcome, Route, SteerItem, SteerMeta};
+pub use steering::{replay_returned_steer, resend_held_chat, steered_taken, ReplayOutcome, Route, SteerItem, SteerMeta, HELD_CHAT_RETRY};
 
 /// The route's answer.
 #[derive(Debug, Clone, PartialEq)]

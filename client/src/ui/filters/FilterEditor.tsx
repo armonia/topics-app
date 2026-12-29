@@ -147,7 +147,7 @@ export function FilterEditor({ copy, fields, valuesOf, initial, step: first, onC
             aria-label={copy.back}
             data-tip={copy.back}
             onClick={back}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
           >
             <ArrowLeft size={14} aria-hidden="true" />
           </button>

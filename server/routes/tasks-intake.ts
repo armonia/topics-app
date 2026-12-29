@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { titoloMigliore } from "../services/task-title";
 import { loadRegisteredProjects } from "../services/project-display-name";
+import { boardIdOfProjectRow } from "../lib/board-alias";
 import { AUTO_PROJECT_ID, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID } from "../services/tasks";
 import type { TasksCore } from "./tasks-scope";
 
@@ -61,12 +62,7 @@ export function createTasksIntake(core: TasksCore) {
    * `projects.id` keep working (see `server/lib/tab-resolver.ts`).
    */
   function boardIdFromProjectRowId(projectId: string): string {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) return projectId;
-    try {
-      const row = db.query("SELECT path FROM projects WHERE id = ?").get(projectId) as { path?: string } | null;
-      if (row?.path) return projectIdForPath(row.path);
-    } catch { /* best-effort: an untranslatable id stays as it is */ }
-    return projectId;
+    return boardIdOfProjectRow(db, projectId);
   }
 
   /**

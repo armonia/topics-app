@@ -117,12 +117,7 @@ test.describe("Drafts of a card and of a worktree", () => {
   function descriptionOf(page: Page) {
     const field = page.getByRole("textbox", { name: "Descrizione" });
     const edit = async () => {
-      const drawer = page.getByTestId("task-detail-drawer");
-      const section = drawer.getByTestId("task-section-desc");
-      const body = drawer.getByTestId("task-desc-body");
-      if (!(await shown(section, 2_000))) await drawer.getByTestId("task-details-toggle").click();
-      await expect(section).toBeVisible();
-      if (!(await shown(body, 1_000))) await section.click();
+      const body = page.getByTestId("task-detail-drawer").getByTestId("task-desc-body");
       await body.click();
     };
     return { field, edit };

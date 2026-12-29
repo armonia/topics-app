@@ -24,6 +24,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -286,7 +287,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
 
     const split = page.getByTestId("message-usage").last();
     await expect(split).toBeVisible({ timeout: 10_000 });
-    const bar = page.getByTestId("goal-bar");
+    const bar = page.locator(WORK_LINE);
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await split.scrollIntoViewIfNeeded();
     // The box of EVERY piece of the strip, not only the breakdown: the whole
