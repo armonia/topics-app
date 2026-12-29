@@ -121,7 +121,7 @@ impl<P: ReviewPolicy + ?Sized> ReviewDoors for Simulated<'_, P> {
     // The reviewer model, replaced by a rule of the card's own words.
     fn sense(&mut self, _: &ScheduledReviewCard, _: &[String], o: Option<&SenseOptions>) -> Result<SenseVerdict, String> {
         if o.is_some_and(|o| some(&o.must_decide).is_some()) {
-            return Ok(SenseVerdict::Ok { note: "simulated decision".into() });
+            return Ok(SenseVerdict::Ok { note: "simulated decision".into(), requests: Vec::new() });
         }
         let c = self.card;
         if let Some(class) = c.human_ask_class.as_deref().filter(|k| !k.is_empty() && self.policy.person_ask_classes().iter().any(|p| p == k)) {
@@ -133,7 +133,7 @@ impl<P: ReviewPolicy + ?Sized> ReviewDoors for Simulated<'_, P> {
         if o.is_some_and(|o| o.technical_ask) {
             return Ok(SenseVerdict::Answer { text: "simulated technical answer".into() });
         }
-        Ok(SenseVerdict::Ok { note: "simulated: nothing a person must judge".into() })
+        Ok(SenseVerdict::Ok { note: "simulated: nothing a person must judge".into(), requests: Vec::new() })
     }
     fn covers(&mut self, _: &str) -> Vec<String> {
         self.covers.to_vec()
