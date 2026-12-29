@@ -33,7 +33,7 @@ import { SidechainTracker, isSubAgentToolName } from "./claude/sidechain-tracker
 import { parseCompactBoundary } from "./claude/compaction";
 import { foldRowTurns, isDeliveryMark, isNotificationTurnEnd, isWakeMark, rowTurn, wakeMark } from "./claude/row-turn";
 import { autonomousCompactWindow, buildClaudeArgs, resolveToolTrim } from "./claude/args";
-import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath } from "../lib/topics-hook-script";
+import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath, writeLiveCheckoutGuard } from "../lib/topics-hook-script";
 import { nativeSubagentToolPolicy } from "../lib/subagent-tool-policy";
 import { checkClaudeCliCompat, type ClaudeCliCompat } from "./claude/cli-compat";
 import { applyJobQuota } from "../services/agent-job-quota";
@@ -1675,7 +1675,7 @@ export class ClaudeCodeProvider implements AIProvider {
       // sta accanto all'opzione, in `claude/args.ts`.
       blockImageReads: overrides.dispatched,
       // A card agent never moves HEAD of a live checkout (lib/live-checkout-branch-guard.ts).
-      guardLiveCheckout: overrides.dispatched,
+      liveCheckoutGuardPath: overrides.dispatched ? writeLiveCheckoutGuard() : null,
       // Card agents never sign their commits (LAND-13).
       noAttribution: overrides.dispatched,
       // Topics' hooks travel with the spawn, no longer from the user's global
