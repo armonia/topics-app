@@ -9,6 +9,7 @@
  * app inside those seconds means it never left, and the card is as it was.
  */
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from 'react';
+import { cardTurns, type TurnCard } from '../../../shared/person-turns';
 import type { BoardTask } from '../lib/board';
 
 /** The pause before a choice that cannot be undone. */
@@ -123,7 +124,10 @@ export function cancelHeld(): void {
 }
 
 /** What a held choice was made on. When the card says something else, the choice is not about it any more. */
-const askedOf = (t: BoardTask): string => JSON.stringify([t.status, t.archived, t.reviewPlace, t.deliveryCommit]);
+const askedOf = (t: BoardTask): string => (t.openQuestions?.length
+  // The agent goes on meanwhile and may deliver: the question is the same as long as its row is.
+  ? JSON.stringify([t.archived, t.openQuestions.map((q) => q.id)])
+  : JSON.stringify([t.status, t.archived, t.reviewPlace, t.deliveryCommit]));
 
 /** The held choices whose card has changed meanwhile, or is gone: given up, and returned to be told. */
 export function giveUpChanged(live: ReadonlyMap<string, BoardTask>): string[] {
@@ -157,9 +161,9 @@ const all = (): ReadonlyMap<string, CardDecision> => decisions;
 
 export const useDecision = (id: string): CardDecision | undefined => useSyncExternalStore(subscribe, () => decisions.get(id), () => undefined);
 
-/** How many of these cards still wait: an answered one keeps its place, not its number. */
-export function useStillAsking(tasks: readonly { id: string }[]): number {
-  const count = useCallback(() => tasks.filter((t) => { const p = decisions.get(t.id)?.phase; return !p || p === 'held'; }).length, [tasks]);
+/** How many things these cards still ask (`cardTurns`): an answered one keeps its place, not its number. */
+export function useStillAsking(tasks: readonly (TurnCard & { id: string })[]): number {
+  const count = useCallback(() => tasks.filter((t) => { const p = decisions.get(t.id)?.phase; return !p || p === 'held'; }).reduce((n, t) => n + Math.max(1, cardTurns(t)), 0), [tasks]);
   return useSyncExternalStore(subscribe, count, count);
 }
 

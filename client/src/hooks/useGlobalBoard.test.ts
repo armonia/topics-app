@@ -259,6 +259,25 @@ describe('useGlobalBoard: the frame is the answer', () => {
     b.unmount();
   });
 
+  /** @covers KANBAN-ASK-WORKING-01 */
+  test('a read that left before a frame does not write the old row back over it', async () => {
+    const b = mountBoard();
+    await settle();
+    let answer: (rows: BoardTask[]) => void = () => {};
+    boardApi.listAll = (() => { reads++; return new Promise<BoardTask[]>((resolve) => { answer = resolve; }); }) as typeof boardApi.listAll;
+    const owed = [{ id: 'q1', question: 'Warm or cool?', answer: 'Cool' }];
+    b.send({ type: 'task:created', projectId: 'p1', task: row('c') });
+    flushCoalescer();
+    b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { text: 'the agent has read it' }) });
+    answer([row('a', { owedAnswers: owed }), row('b'), row('c')]);
+    await settle();
+    const a = getBoardTasks().find((t) => t.id === 'a')!;
+    expect(a.text).toBe('the agent has read it');
+    expect(a.owedAnswers).toBeUndefined();
+    expect(getBoardTasks().map((t) => t.id), 'and the read brought its rows').toEqual(['a', 'b', 'c']);
+    b.unmount();
+  });
+
   test('a status that moved, and an id nobody has, still read', async () => {
     const b = mountBoard();
     await settle();

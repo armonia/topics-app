@@ -5,7 +5,7 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub } from './bellGroups';
+import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
 import { bellTimeLabel } from './bellTime';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
@@ -97,6 +97,23 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(l.total).toBe(201);
     expect(l.top.length + bellSum(l.groups)).toBe(201);
     expect(new Set(keys(all(l))).size).toBe(201);
+  });
+
+  test('a card that asks while it works is one row per question, answered from the bell; its approval does not add one', () => {
+    const asks = (id: string, question: string) => ({ id, topicId: 'chat-a', taskId: 'a', question, class: 'visual' as const, options: [], createdAt: '2026-12-29T10:00:00Z' });
+    const two = [asks('q1', 'Warm or cool?'), asks('q2', 'Which size?')];
+    const working = { ...card('a', undefined), projectId: 'p', text: 'The palette', status: 'in_progress', waitOnPerson: { reason: 'question' as const, detail: 'Warm or cool?' }, reviewPlace: undefined, openQuestions: two };
+    // The attention row of the card says the same question again: it is not one more thing.
+    const row: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', detail: 'Warm or cool?' };
+    const bell = (one: typeof working, waiting: InboxItem[] = [row]) => layout({ cards: [one], openQuestions: questionsOfCards([one as never]), model: { waiting, finished: [] } });
+    expect(keys(all(bell(working)))).toEqual(['open-question:q1', 'open-question:q2']);
+    expect(bell(working).top[0]).toMatchObject({ card: { id: 'a', projectId: 'p' }, chatName: 'The palette' });
+    const delivered = { ...working, status: 'review', reviewPlace: { section: 'you' as const, lands: false, reason: { key: 'board.review.ask.question', vars: { question: 'Warm or cool?' } } } };
+    expect(bell(delivered as never, []).total).toBe(2);
+    // Stopped on another question meanwhile: that is one more thing to answer.
+    expect(bell(working, [{ ...row, detail: 'Delete it?' }]).total).toBe(3);
+    // The chat's own list has the card's questions too, and leaves them to the card.
+    expect(questionsOfLiveChats(two, { 'chat-a': { name: 'A', sessionKey: 'topic:chat-a' } as never })).toEqual([]);
   });
 
   test('one question said by two sources counts once; two different ones count twice', () => {

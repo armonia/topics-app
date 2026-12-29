@@ -173,9 +173,10 @@ export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boo
 
 /**
  * The server sends these only while they are true: missing from a whole row, they
- * are over. Kept like any other missing field, a stopped clock ran on in this window.
+ * are over. Kept like any other missing field, a stopped clock ran on in this window,
+ * and a card went on asking a question its agent had withdrawn.
  */
-const WHILE_TRUE = ['workSince', 'workHeld'] as const;
+const WHILE_TRUE = ['workSince', 'workHeld', 'openQuestions', 'owedAnswers', 'waitOnPerson'] as const;
 
 /**
  * Writes the frame's row over the one in the store, when it is absorbable.

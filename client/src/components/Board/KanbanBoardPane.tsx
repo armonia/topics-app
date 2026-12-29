@@ -9,7 +9,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useDecidedRows } from '../../state/cardDecisions';
-import { waitsOnPerson } from '../../lib/waitsOnPerson';
+import { cardTurns } from '../../../../shared/person-turns';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
 import { useHeldDraft } from './useHeldDraft';
@@ -60,7 +60,7 @@ import {
 import { laneDropId } from './boardLanes';
 import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector } from './BoardViewControls';
 import { BoardColumn } from './BoardColumn';
-import { columnOfCard, reviewPlaceOf } from '../../lib/reviewPlace';
+import { columnOfCard, reviewPlaceOf, splitWorking } from '../../lib/reviewPlace';
 import { decideWhenOf, type DecideWhen } from '../../../../shared/review-place';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
@@ -1029,8 +1029,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   )) : null), [goalsShown, goalsFailed, reloadGoals, goals.length, columnGoals, forecasts, mode, openGoal, setSelectedId]);
   // The questions of the cards at work, for the line at the foot of «Up to you».
   const elsewhere = useMemo(() => {
-    const asking = byStatus.in_progress.filter((t) => awaitingHuman.has(t.id) || t.awaitingAnswer || waitsOnPerson(t));
-    return asking.length ? { count: asking.length, column: STATUS_LABEL.in_progress, onGo: () => setScrollTarget(asking[0]!.id) } : undefined;
+    const asking = splitWorking(byStatus.in_progress, awaitingHuman).yours;
+    return asking.length ? { count: asking.reduce((n, t) => n + Math.max(1, cardTurns(t)), 0), column: STATUS_LABEL.in_progress, onGo: () => setScrollTarget(asking[0]!.id) } : undefined;
   }, [byStatus, awaitingHuman, setScrollTarget]);
   const shownGoal = openGoal && openGoal !== 'new' ? goals.find((g) => g.key === openGoal.key) ?? null : null;
   // Closing gives the focus back to the card that opened the panel.

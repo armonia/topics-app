@@ -37,7 +37,9 @@ import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
 import { useStillAsking } from '../../state/cardDecisions';
-import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
+import { askedWhileWorking, reviewPlaceOf, reviewPlaceText, splitReview, splitWorking } from '../../lib/reviewPlace';
+import { OwedAnswers } from './AgentNow';
+import { WorkingParts } from './WorkingParts';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
@@ -224,7 +226,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // REVIEW IS IN TWO PARTS (KANBAN-REVIEW-PARTS-01), and only its own column: the CI phase and the archive stay one list.
   // The pages are of the cards that ask; the rows of the others are short and all there.
   const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
-  const paged = parts ? parts.yours : tasks;
+  const working = useMemo(() => (colKey === 'in_progress' && !archived ? splitWorking(tasks, awaitingHuman) : null), [colKey, archived, tasks, awaitingHuman]);
+  const paged = parts ? parts.yours : working ? working.yours : tasks;
   const stillAsking = useStillAsking(paged);
   const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
@@ -241,9 +244,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // SortableContext value, which re-renders every `useSortable` card under it
   // at identical props. Same ids in the same order = the same array.
   const virtualized = status === 'backlog' || status === 'todo' || status === 'in_progress';
-  const readyTasks = split ? split.ready : tasks;
+  const readyTasks = split ? split.ready : working ? working.moving : tasks;
   const waitingTasks = split && waitingOpen ? split.waiting : [];
-  const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;
+  const sortableRows = virtualized ? [...(working?.yours ?? []), ...readyTasks, ...waitingTasks] : slice.rows;
   const idsKey = sortableRows.map((t) => t.id).join('\n');
   const itemIds = useMemo(() => (idsKey ? idsKey.split('\n') : []), [idsKey]);
   const onVirtualScroll = useCallback((element: HTMLDivElement | null) => {
@@ -449,12 +452,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
-            <VirtualizedCards
-              tasks={readyTasks}
-              activeId={activeId}
-              viewport={virtualViewport}
-              renderCard={renderCard}
-            />
+            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard}>
+              <VirtualizedCards tasks={readyTasks} activeId={activeId} viewport={virtualViewport} renderCard={renderCard} />
+            </WorkingParts>
           ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
             <ReviewSections
               yours={slice.rows} yoursTotal={stillAsking} elsewhere={elsewhere} moving={parts.moving} renderCard={renderCard}
@@ -767,7 +767,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // In review the server says whose the card is and what it asks: nothing here decides it again.
   const place = reviewPlaceOf(task);
   const goesOn = place?.section === 'moving';
-  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : askedWhileWorking(task);
   // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
   const peeks = !!task.assignedTopicId && asked === null;
   // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
@@ -1925,6 +1925,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           {showsQuestion && notesOfMachine && lastComment && <SystemNoteFold note={lastComment} />}
         </div>
       )}
+      {!compact && <OwedAnswers task={task} className="mt-2" />}
       {/* THE CARD'S FOOT: what is happening to the turn, and what it has cost
           so far. The same place in every column.
           ═══════════════════════════════════════════════════════════════════
@@ -2101,8 +2102,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         </div>
       )}
       {/* Steer a WORKING agent right from the card ("anche da kanban"): the
-          message is buffered and handed to the agent at the next turn. */}
-      {!compact && agentBusy && (
+          message is buffered and handed to the agent at the next turn. Not on a
+          card that asks: «Other» is its field, and two would ask twice. */}
+      {!compact && agentBusy && asked === null && (
         <div className="mt-2" onClick={(e) => e.stopPropagation()}>
           {/* UNA riga sola. «Ferma» e «Consegna quello che hai» stavano qui
               sopra come due bottoni pieni: azioni rare, disegnate col peso di

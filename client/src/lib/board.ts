@@ -101,6 +101,7 @@ import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
+import type { CardAsks } from '../../../shared/open-questions';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -578,7 +579,7 @@ export interface CardWait {
   holding?: CardWait & { id: string; text: string };
 }
 
-export interface BoardTask extends CardWorkFields {
+export interface BoardTask extends CardWorkFields, CardAsks {
   /** Every card this one comes after. */
   blockers?: ChainCard[];
   /** The cards that come after this one. */
@@ -1427,6 +1428,9 @@ export const boardApi = {
    *  for a message nobody read. */
   comment: (projectId: string, taskId: string, content: string, opts?: { mentions?: string[]; media?: string[]; quiet?: boolean; answerTo?: string }) =>
     req<import('../../../shared/task-comment-ack').TaskCommentAcknowledgement>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/comments`, { method: 'POST', body: JSON.stringify({ content, mentions: opts?.mentions, media: opts?.media, quiet: opts?.quiet, answerTo: opts?.answerTo }) }),
+  /** The answers to what a card asks while its agent works, all in one call. 409 `question_closed` when one is gone. */
+  answer: (projectId: string, taskId: string, answers: readonly { id: string; answer: string }[]) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/answers`, { method: 'POST', body: JSON.stringify({ answers }) }),
   /** `force` scavalca il gate sui checks rossi: è una scelta esplicita dell'umano,
    *  mai il default (il server risponde 409 `checks_failed` senza). */
   review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean }) =>

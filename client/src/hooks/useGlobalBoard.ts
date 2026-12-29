@@ -157,6 +157,9 @@ export function useGlobalBoard(
   // When the last full read of the feed left. Absorbed frames do not reset it:
   // it is what makes the safety read above RARE and not per-frame.
   const lastFullRead = useRef(0);
+  // Frames absorbed since the latest read left. Its answer can be older than they are: written over them with no
+  // later event to correct it, a card went on saying that its agent had still to read an answer it had read.
+  const sinceRead = useRef<BoardTask[]>([]);
 
   // One coalescer per mount: `useRef` and not `useMemo`, because React is free
   // to discard a `useMemo` value whenever it likes and this one owns a timer
@@ -178,6 +181,7 @@ export function useGlobalBoard(
           const noticed = changeNoticed.current;
           changeNoticed.current = false;
           lastFullRead.current = Date.now();
+          sinceRead.current = [];
           try {
             const rows = await boardApi.listAll(undefined, noticed ? undefined : { ttlMs: BOOT_READ_TTL_MS });
             return { ok: true, rows };
@@ -191,7 +195,11 @@ export function useGlobalBoard(
             return { ok: false, message: e instanceof Error ? e.message : 'failed to load the board' };
           }
         },
-        apply: (out) => { if (out.ok) setBoardTasks(out.rows); else markBoardTasksFailed(out.message); },
+        apply: (out) => {
+          if (!out.ok) { markBoardTasksFailed(out.message); return; }
+          setBoardTasks(out.rows);
+          for (const task of sinceRead.current) applyBoardTaskFrame(task);
+        },
       });
     }
     return coalescer.current;
@@ -235,8 +243,9 @@ export function useGlobalBoard(
       // would only confirm it. What the frame cannot say is what happened to the
       // OTHER rows, so the read still leaves on everything else and, rarely, on
       // a timer (see FULL_READ_INTERVAL_MS).
-      if (t === 'task:updated' && applyBoardTaskFrame(m.task)
-        && Date.now() - lastFullRead.current < FULL_READ_INTERVAL_MS) return;
+      const absorbed = t === 'task:updated' && applyBoardTaskFrame(m.task);
+      if (absorbed) sinceRead.current.push(m.task!);
+      if (absorbed && Date.now() - lastFullRead.current < FULL_READ_INTERVAL_MS) return;
       ensure().trigger();
     });
   }, [onMessage, ensure]);

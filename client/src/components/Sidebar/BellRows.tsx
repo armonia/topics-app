@@ -39,6 +39,7 @@ import { healthSentence } from '../System/healthSentence';
 import { healthTarget } from '../System/systemNav';
 import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
+import { boardApi } from '../../lib/board';
 import { openChatSubject } from '../../lib/openSubject';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
@@ -351,7 +352,8 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     }
     case 'open-question': {
       // A question an agent pinned in a chat: answered here as in the chat (options and «Other»).
-      const { question, chatName, sessionKey } = entry;
+      const { question, chatName, sessionKey, card } = entry;
+      const open = () => (card ? openTaskInApp({ taskId: card.id }) : openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName));
       return (
         <RowShell
           attrs={{ ...attrs, 'data-open-question': question.id }}
@@ -361,13 +363,13 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={question.question}
           at={Date.parse(question.createdAt)}
           full={question.question}
-          verbs={[openVerb(() => openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName))]}
+          verbs={[openVerb(open)]}
           second={(
             <>
               <AskClassChip askClass={question.class} />
               <button
                 type="button"
-                onClick={() => { onNavigate?.(); openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName); }}
+                onClick={() => { onNavigate?.(); open(); }}
                 className="tap-expand min-w-0 truncate hover:text-app-text hover:underline"
                 data-testid="bell-open-question-chat"
               >
@@ -383,7 +385,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               pictures={false}
               className="flex"
               onAnswer={async (answer) => {
-                const sent = await answerOpenQuestion(question, sessionKey, answer);
+                const sent = card ? await boardApi.answer(card.projectId, card.id, [{ id: question.id, answer }]).then(() => true) : await answerOpenQuestion(question, sessionKey, answer);
                 if (!sent) throw new Error('not sent');
               }}
             />
