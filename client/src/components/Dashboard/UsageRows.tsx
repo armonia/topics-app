@@ -4,9 +4,10 @@
  * place; its lines hang from one rail and never open further.
  */
 import type { ReactNode } from 'react';
-import { ChevronRight, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { RowButton } from '../Shared/RowButton';
+import { RowButton } from '../../ui/primitives/Button';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** Name, note, bar, figure, inside `@container/who`. Where the list is narrow the note goes under the name. */
 export const WHO_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_132px_44px] items-center gap-x-3 pl-2 pr-3 @max-2xl/who:grid-cols-[minmax(0,1fr)_132px_44px] @max-md/who:grid-cols-[minmax(0,1fr)_64px_42px] @max-md/who:gap-x-2.5';
@@ -24,12 +25,12 @@ export function MeterBar({ pct, tone = 'use', mark = null }: { pct: number; tone
 }
 
 export function Chevron({ open }: { open: boolean | null }) {
-  return <ChevronRight size={12} aria-hidden="true" className={`mr-0.5 flex-none text-app-text-muted ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />;
+  return <FoldArrow open={!!open} className={`mr-0.5 text-app-text-muted ${open === null ? 'invisible' : ''}`} />;
 }
 
 export function OpenRow({ grid, open, onToggle, testId, dataKey, children }: { grid: string; open: boolean; onToggle: () => void; testId: string; dataKey: string; children: ReactNode }) {
   return (
-    <RowButton testId={testId} dataKey={dataKey} expanded={open} onClick={onToggle} className={`${grid} ${ROW} ${open ? 'bg-app-hover/60' : ''}`}>{children}</RowButton>
+    <RowButton data-testid={testId} data-key={dataKey} aria-expanded={open} onClick={onToggle} className={`${grid} ${ROW} ${open ? 'bg-app-hover/60' : ''}`}>{children}</RowButton>
   );
 }
 
@@ -49,7 +50,7 @@ export function PartRow({ icon: Icon, name, pct, width, onOpen }: { icon: Lucide
   );
   const look = `${WHO_GRID} ${ROW} bg-app-hover/60`;
   return onOpen
-    ? <RowButton testId="usage-part" className={`${look} group/part`} onClick={onOpen}>{inside}</RowButton>
+    ? <RowButton data-testid="usage-part" className={`${look} group/part`} onClick={onOpen}>{inside}</RowButton>
     : <div data-testid="usage-part" className={`${look} w-full`}>{inside}</div>;
 }
 
