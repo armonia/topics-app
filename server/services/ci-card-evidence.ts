@@ -47,24 +47,41 @@ export function collectEvidenceFiles(dir: string, limit: number = CARD_EVIDENCE_
 /** Folds a path or name to lowercase letters and digits, so `BoardCard` matches `board-card`. */
 const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** A template literal, or the basename of a path, that may compose a shot name: `file-hover-${name}-${theme}`. */
+const COMPOSED_NAME = /[`/]((?:[A-Za-z0-9_-]|\$\{[^{}`]*\})+)(?:\.png)?`/g;
+
+/** The shot names a spec composes, each `${...}` a variable part. One that is nearly all variable names nothing. */
+function composedNames(text: string): RegExp[] {
+  return [...text.matchAll(COMPOSED_NAME)]
+    .filter((m) => m[1]!.includes("${"))
+    .map((m) => m[1]!.split(/\$\{[^{}`]*\}/))
+    .filter((parts) => fold(parts.join("")).length >= 4)
+    .map((parts) => new RegExp(`^${parts.join(".+")}$`));
+}
+
 /**
  * The picture, among the CI ones, that shows the surface the card touched, or null.
  * A shot qualifies when its path names the view of the diff (`pickPreviewView`) or a
  * touched client component; no match means the card says so instead of showing the
  * generic example topic. The 1440 width wins among equals.
+ * When the card wrote or changed a related spec, only its specs are asked.
  */
 export function pickEvidencePreview(paths: readonly string[], touched: readonly string[], specs: readonly { file: string; text: string; rank: number }[] = []): string | null {
   const ui = touched.filter((f) => f.startsWith("client/src/") && !/\.(test|spec)\./.test(f));
   if (!ui.length) return null;
   // First choice: the shots a related spec WRITES. A shot belongs to a spec when the spec source
-  // names its stem (`visual-proof/<stem>`, width suffix dropped); specs come strongest link first.
+  // names its stem (`visual-proof/<stem>`, width suffix dropped), whole or composed; specs come
+  // strongest link first. The card's own specs, when it has any, are the only ones: a shot of a
+  // spec it did not touch shows another surface.
   if (specs.length) {
     const pngs = [...paths].filter((p) => /\.png$/i.test(p)).sort();
-    for (const spec of [...specs].sort((a, b) => a.rank - b.rank)) {
-      const mine = pngs.filter((p) => {
-        const stem = basename(p, extname(p)).replace(/-\d{3,4}$/, "");
-        return stem.length >= 5 && spec.text.includes(stem);
-      });
+    const own = specs.filter((s) => touched.includes(s.file));
+    for (const spec of [...(own.length ? own : specs)].sort((a, b) => a.rank - b.rank)) {
+      const stemOf = (p: string) => basename(p, extname(p)).replace(/-\d{3,4}$/, "");
+      const named = pngs.filter((p) => stemOf(p).length >= 5 && spec.text.includes(stemOf(p)));
+      const composed = named.length ? [] : composedNames(spec.text);
+      // A composed name may carry the width in its middle: the whole file name is tried too.
+      const mine = named.length ? named : pngs.filter((p) => stemOf(p).length >= 5 && composed.some((re) => re.test(stemOf(p)) || re.test(basename(p, extname(p)))));
       if (mine.length) return mine.find((p) => /1440/.test(p)) ?? mine[0]!;
     }
     return null;

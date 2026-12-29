@@ -32,6 +32,10 @@ pub trait CiFirst: Send + Sync {
     /// Pushes the delivered branch: GitHub lists no run for a commit nobody pushed.
     /// `Ok(Some)` is a refusal, and the conclusion of the landing acts on it.
     fn publish(&self, task_id: &str) -> Result<Option<String>, String>;
+    /// Brings the pictures of the CI run of `commit` onto the card. A green CI lets the card
+    /// in review with no check run here, so nothing else would do it before the reviewer
+    /// looks. Best effort.
+    fn attach_evidence(&self, task_id: &str, commit: &str);
     /// How often a CI still running is read again.
     fn poll(&self) -> Duration;
 }
@@ -152,6 +156,7 @@ impl NodeDeliveryMeter {
             match &ci {
                 DeliveryCi::Green => {
                     self.give_up(task_id, &format!("CI di GitHub verde su `{short}`: va in review senza rimisurarla qui")); // allow-italian: note on the card
+                    gate.attach_evidence(task_id, &commit);
                     gate.write_wait(task_id, None);
                     return First::Done(BeforeReview::Pass);
                 }

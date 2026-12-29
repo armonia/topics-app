@@ -9,12 +9,14 @@ pub(super) struct Hub {
     on_push: Mutex<Option<DeliveryCi>>,
     wait: Mutex<Option<(String, i64)>>,
     pushes: AtomicUsize,
+    /// The commits whose pictures were brought onto the card.
+    pictured: Mutex<Vec<String>>,
     asked: AtomicUsize,
 }
 
 impl Hub {
     fn new(ci: DeliveryCi) -> Arc<Self> {
-        Arc::new(Self { ci: Mutex::new(Ok(ci)), on_push: Mutex::default(), wait: Mutex::default(), pushes: AtomicUsize::new(0), asked: AtomicUsize::new(0) })
+        Arc::new(Self { ci: Mutex::new(Ok(ci)), on_push: Mutex::default(), wait: Mutex::default(), pictured: Mutex::default(), pushes: AtomicUsize::new(0), asked: AtomicUsize::new(0) })
     }
     fn says(&self, ci: Result<DeliveryCi, String>) {
         *self.ci.lock().unwrap() = ci;
@@ -43,6 +45,9 @@ impl CiFirst for Door {
             self.0.says(Ok(ci));
         }
         Ok(None)
+    }
+    fn attach_evidence(&self, _: &str, commit: &str) {
+        self.0.pictured.lock().unwrap().push(commit.to_owned());
     }
     fn poll(&self) -> Duration {
         Duration::from_millis(5)
@@ -87,6 +92,13 @@ fn a_verdict_of_github_takes_no_place_and_an_inherited_red_is_no_reason_to_hold_
         assert_eq!((board.count("checkout a"), hub.wait()), (0, None));
         assert_eq!(board.trace().iter().any(|l| l.contains("ereditato da main")), inherited); // allow-italian: the note under test
     }
+}
+
+#[test]
+fn a_green_ci_brings_the_pictures_of_the_delivered_commit_onto_the_card_once() {
+    let (_, hub, meter) = delivery(DeliveryCi::Green, 1);
+    assert_eq!(meter.measure_before_review("a", None, CEILING), BeforeReview::Pass);
+    assert_eq!(*hub.pictured.lock().unwrap(), ["c1"]);
 }
 
 #[test]
