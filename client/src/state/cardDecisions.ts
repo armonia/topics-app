@@ -8,7 +8,7 @@
  * Nothing is written anywhere: a held choice is this window's memory and its timer. Closing the board, the tab or the
  * app inside those seconds means it never left, and the card is as it was.
  */
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 import type { BoardTask } from '../lib/board';
 
 /** The pause before a choice that cannot be undone. */
@@ -47,12 +47,24 @@ export interface NewDecision extends Pick<Decision, 'task' | 'question' | 'said'
   send: () => Promise<boolean>;
 }
 
+type Order = ReadonlyMap<string, string>;
+
 let decisions: ReadonlyMap<string, Decision> = new Map();
+/** The rows each open board was given last. */
+const feeds = new Map<string, readonly BoardTask[]>();
+/**
+ * The last word of every review card when the first decision was made. The column is ordered by it, newest first, and a
+ * card the server touches meanwhile would climb and push the others under the finger.
+ */
+let order: Order = new Map();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 
+export const orderOf = (tasks: readonly BoardTask[]): Order => new Map(tasks.filter((t) => t.status === 'review').map((t) => [t.id, t.updatedAt]));
+
 function write(id: string, next: Decision | null): void {
   const map = new Map(decisions);
+  if (next && map.size === 0) order = orderOf([...feeds.values()].flat());
   if (next) map.set(id, next); else map.delete(id);
   decisions = map;
   for (const l of listeners) l();
@@ -123,12 +135,18 @@ export function giveUpChanged(live: ReadonlyMap<string, BoardTask>): string[] {
   return stale;
 }
 
-/** The board's rows, with every decided card still where it was decided. */
-export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<string, Decision>): readonly BoardTask[] {
+/** The board's rows, with every decided card still where it was decided, and Review in the order it had then. */
+export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<string, Decision>, was: Order): readonly BoardTask[] {
   if (decided.size === 0) return tasks;
   const here = new Set(tasks.map((t) => t.id));
+  // One that arrived since waits its turn at the foot.
+  const last = [...was.values()].reduce<string | undefined>((min, at) => (min === undefined || at < min ? at : min), undefined);
+  const still = (t: BoardTask): BoardTask => {
+    const at = t.status === 'review' ? was.get(t.id) ?? last : undefined;
+    return at === undefined || at === t.updatedAt ? t : { ...t, updatedAt: at };
+  };
   return [
-    ...tasks.map((t) => decided.get(t.id)?.task ?? t),
+    ...tasks.map((t) => decided.get(t.id)?.task ?? still(t)),
     // Approved and closed: the list no longer has it.
     ...[...decided.values()].map((d) => d.task).filter((t) => !here.has(t.id)),
   ];
@@ -151,13 +169,15 @@ if (typeof window !== 'undefined') window.addEventListener?.('pagehide', cancelH
 /** The rows a board draws. `onStale`: a card changed under a choice that had not left yet. */
 export function useDecidedRows(feed: readonly BoardTask[], onStale: (taskId: string) => void): readonly BoardTask[] {
   const decided = useSyncExternalStore(subscribe, all, all);
+  const board = useId();
+  useEffect(() => { feeds.set(board, feed); return () => { feeds.delete(board); }; }, [board, feed]);
   // With the last board closed nobody can press «Undo».
   useEffect(() => { boards++; return () => { if (--boards === 0) cancelHeld(); }; }, []);
   useEffect(() => {
     if (![...decided.values()].some((d) => d.phase === 'held')) return;
     giveUpChanged(new Map(feed.map((t) => [t.id, t]))).forEach(onStale);
   }, [feed, decided, onStale]);
-  return useMemo(() => withDecisions(feed, decided), [feed, decided]);
+  return useMemo(() => withDecisions(feed, decided, order), [feed, decided]);
 }
 
 /** @internal Tests only. */
