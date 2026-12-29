@@ -1,7 +1,100 @@
 [
   {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "replies are short, plain and say what is up to the person (#6208)",
+          "en": "",
+          "scope": "context",
+          "breaking": false
+        }
+      ],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.179",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "two false holds that stopped the cards of the Mac and of the cloud (#6184)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "a project closed long ago opens again, and stays open (#6170)",
+          "en": "",
+          "scope": "tabs",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "A browser pane gets current pages and shows no white before them (#6096)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The trains of 28/12: the delivered cards and five cures, in one round (#6262)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the steady transcript asks for frames per command, not for a fast machine (#6317)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.178",
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "sections": {
       "new": [],
       "fixes": [
@@ -9,6 +102,24 @@
           "it": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
           "en": "",
           "scope": "worktrees",
+          "breaking": false
+        },
+        {
+          "it": "a goal nudge that waited is dropped when its goal no longer runs (#6103)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "the transcript never goes back while commands run (#6063)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "what the Rust server lacked on 27/12, in one tree (#6153)",
+          "en": "",
+          "scope": "server-on-rust",
           "breaking": false
         }
       ],
@@ -19,6 +130,11 @@
           "en": "",
           "scope": "server-on-rust",
           "breaking": false
+        },
+        {
+          "it": "Design group 3: the column, a project's channels, the bell and the consumption tree (#6022)",
+          "en": "",
+          "scope": null
         }
       ]
     }

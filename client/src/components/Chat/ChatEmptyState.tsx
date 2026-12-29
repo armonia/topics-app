@@ -1,3 +1,4 @@
+import { useProjectNames } from '../../lib/projectLabel';
 import type { Topic } from '../../types';
 import { useT } from '../../hooks/useT';
 import { contextBits } from './emptyStateContext';
@@ -72,6 +73,7 @@ export function ChatEmptyState({
    */
   fading: boolean;
 }) {
+  useProjectNames();
   const t = useT();
   const starters = topic.projectPath ? PROJECT_STARTERS : PLAIN_STARTERS;
   const showStarters = paneHeight >= H_WITH_STARTERS;

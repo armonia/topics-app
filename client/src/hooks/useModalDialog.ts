@@ -186,6 +186,9 @@ export function useModalDialog({
       // La card stessa (tabIndex -1, focus iniziale) conta come "fuori": da lì
       // il Tab deve entrare nel primo elemento, non uscire dal dialogo.
       const active = raw && raw !== panel && panel.contains(raw) ? raw : null;
+      // A field with a use of its own for Tab (⌘K): moving first, the focus passed
+      // through the next control and left its tip over what Tab opened.
+      if (active?.dataset.ownTab !== undefined && !e.shiftKey) return;
       const stops = oneStopPerGroup(items, active, (el) => (isRadio(el) ? el.name : null), (el) => isRadio(el) && el.checked);
       const target = nextTrapFocus(stops, active, e.shiftKey);
       if (target) { e.preventDefault(); target.focus(); }

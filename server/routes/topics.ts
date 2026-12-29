@@ -1,4 +1,5 @@
 import { blocksForGuest } from "../lib/message-route";
+import { stopChatProcesses } from "../lib/chat-processes";
 import { hasGrant } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
@@ -55,6 +56,7 @@ import { gitDiffBundle, gitDiffStat } from "../lib/git-diff-stat";
 import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import type { ChangeSet } from "../../shared/change-set";
 import { clearRetirement, recordRetirement } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
@@ -983,13 +985,15 @@ export function createTopicsRouter(
     // POST /api/topics/bulk-archive
     if (method === "POST" && pathname === "/api/topics/bulk-archive") {
       const body = await readJSON(req);
-      if (!body || !body.projectPath || typeof body.archived !== 'boolean') {
+      if (!body || typeof body.projectPath !== "string" || !body.projectPath || typeof body.archived !== 'boolean') {
         return json({ error: "projectPath and archived (boolean) required" }, 400);
       }
       const { projectPath, archived } = body;
       // Only the project's topics, on `idx_topics_project_path`: the whole
       // table was built (archive included, relations included) to keep these.
-      const projectTopicIds = typeof projectPath === "string" ? topicIdsInProject(projectPath) : [];
+      // A project with no chats (just created, or a folder of other projects)
+      // is not an error: it answers 200 with nothing done, so it can be archived.
+      const projectTopicIds = topicIdsInProject(projectPath);
       const unread: UnreadData = {};
       const updatedTopics: Topic[] = [];
       const now = new Date().toISOString();
@@ -1009,7 +1013,6 @@ export function createTopicsRouter(
           }
         }
       }
-      if (updatedTopics.length === 0) return json({ error: "no topics found for projectPath" }, 404);
       if (!archived) {
         try {
           for (const topic of updatedTopics) {
@@ -1038,6 +1041,7 @@ export function createTopicsRouter(
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
           extra.stopTopicProcesses?.(topic.id);
+          void stopChatProcesses(topic.sessionKey);
           // Stesso passo 4 del percorso singolo (services/archive-topic.ts).
           // È QUESTA la strada che ha prodotto la perdita misurata: le 28
           // sessioni rimaste vive su chat chiuse portavano tutte la data di
@@ -1055,6 +1059,7 @@ export function createTopicsRouter(
           // non timbra e' esattamente la strada da cui sono usciti i topic
           // «aperti» chiusi da settimane: il flag c'era, la data no.
           recordRetirement(ctx.db, "topic", topic.id, now, "bulk-archive");
+          announceChatArchived(ctx.db, topic.id);
           // The same step as the single path (T13): idle, rows seen.
           setClosed(topicSubject(topic.id), { archived: true });
         } else {

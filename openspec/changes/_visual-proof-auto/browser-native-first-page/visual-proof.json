@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Browser/NativeBrowserPlaceholder.tsx",
+    "widths": {
+      "375": "first-page-375-light.png",
+      "768": "first-page-768-light.png",
+      "1440": "first-page-1440-light.png",
+      "3440": "first-page-3440-light.png"
+    },
+    "reference": "before-1440-light.png"
+  },
+  {
+    "component": "client/src/components/Browser/NativePageWait.tsx",
+    "widths": {
+      "375": "first-page-375-light.png",
+      "768": "first-page-768-light.png",
+      "1440": "first-page-1440-light.png",
+      "3440": "first-page-3440-light.png"
+    },
+    "reference": "before-1440-light.png"
+  }
+]

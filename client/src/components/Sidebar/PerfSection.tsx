@@ -1,3 +1,4 @@
+import '../../lib/i18n-perf-words';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, HardDrive } from 'lucide-react';
 import { useFps, useFpsHistory, type FpsSample } from '@/lib/fpsMonitor';
@@ -18,6 +19,7 @@ import { setNativeFileTreeEnabled, useNativeFileTreeEnabled } from '@/state/nati
 import { SwitchRow } from './PreferenceRow';
 import { BrowserStoreReapRows } from './BrowserStoreReapRows';
 import { InteractionRows } from './InteractionRows';
+import { RefreshRateRow } from './RefreshRateRow';
 import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '@/lib/settings';
 
 /**
@@ -330,6 +332,7 @@ export function PerfSection() {
         <FpsSparkline data={history} sampling={tr('perf.sampling')} />
       </div>
 
+      <RefreshRateRow />
       <InteractionRows />
 
       {/* 2 · QUANTO COSTA? UN numero, non cinque tessere.

@@ -5,6 +5,7 @@
 //! `crypto.randomUUID`, the console) comes in through [`Env`]; the database is
 //! a parameter.
 
+mod container_records;
 mod database;
 mod env;
 mod error;
@@ -14,6 +15,7 @@ mod split_sql;
 mod steps;
 
 pub mod activity_log;
+pub mod auto_model;
 pub mod compaction_markers;
 pub mod message_tree;
 pub mod notification_log;

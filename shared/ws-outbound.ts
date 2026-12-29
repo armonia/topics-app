@@ -373,6 +373,11 @@ const projectDeletedSchema = z.looseObject({
   payload_version: z.optional(z.number()),
 });
 
+/** The sidebar's folders changed: no name, no path; a window reads its own view. */
+const sidebarFoldersUpdatedSchema = z.looseObject({
+  type: z.literal('sidebar-folders:updated'),
+});
+
 // ---- Error envelope --------------------------------------------------------
 
 const errorMessageSchema = z.looseObject({
@@ -1308,6 +1313,12 @@ const boardSettingsSchema = z.looseObject({
   settings: z.looseObject({}),
 });
 
+// A decision of the placement triage was made or changed (`shared/triage.ts`).
+const triageUpdatedSchema = z.looseObject({
+  type: z.literal('triage:updated'),
+  projectId: z.string(),
+});
+
 // ---- Dev bundle hot-delivery ----------------------------------------------
 
 // Il bundle client è cambiato su disco. `rev` (i nomi ordinati di /assets/*)
@@ -1564,6 +1575,7 @@ const OUTBOUND_SCHEMAS = {
   'project:archived': projectArchivedSchema,
   'project:updated': projectUpdatedSchema,
   'project:deleted': projectDeletedSchema,
+  'sidebar-folders:updated': sidebarFoldersUpdatedSchema,
   // Provider
   'providers:snapshot': providersSnapshotSchema,
   // Errors
@@ -1650,6 +1662,7 @@ const OUTBOUND_SCHEMAS = {
   'provider:hold': providerHoldSchema,
   'provider:usage': providerUsageSchema,
   'board:settings': boardSettingsSchema,
+  'triage:updated': triageUpdatedSchema,
   // The swap freeze: which trees are stopped right now, as a whole list.
   'swap-freeze:state': swapFreezeStateSchema,
   'memory:pressure': memoryPressureSchema,
@@ -1701,6 +1714,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'board:dispatch': 'board',
   'board:global-cap': 'board',
   'board:settings': 'board',
+  'triage:updated': 'board',
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
@@ -1747,6 +1761,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'presence:windows': 'global',
   'project:archived': 'project',
   'project:deleted': 'project',
+  'sidebar-folders:updated': 'global',
   'project:icon': 'project',
   'project:quota': 'project',
   'project:new': 'project',

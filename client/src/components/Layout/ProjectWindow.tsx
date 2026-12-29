@@ -3,12 +3,16 @@ import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
 import { LazyPane } from './LazyPane';
+import { getProjectLabel } from '../../lib/projectLabel';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
+import { ChatOpening } from './ChatOpening';
 import { loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
+import { useFingerNarrow } from '../../hooks/useFingerNarrow';
+import { useLayoutMobile } from '../../hooks/useMobile';
 import {
   createPaneId,
   getTerminalSessionFromPaneId,
@@ -291,7 +295,20 @@ export function ProjectWindowPane({
   const pinPaneById = layout.handlers.pinPaneById;
   const previewSendRef = useRefMirror({ pin: pinPaneById, sendMessage });
   const [previewSenderFor] = useState(() => createPreviewSenders(previewSendRef));
-  const handleOpenFile = layout.handlers.openFile;
+  const openFile = layout.handlers.openFile;
+  // Where the window is too narrow for the panel AND the work, the panel lies
+  // over the work and starts closed. Its own state, not the saved one: turned
+  // back on its side, the tablet has the panel as it was left there.
+  const [windowBox, setWindowBox] = useState<HTMLDivElement | null>(null);
+  const fingerNarrow = useFingerNarrow(windowBox);
+  const panelOver = !useLayoutMobile() && fingerNarrow;
+  const [panelOverOpen, setPanelOverOpen] = useState(false);
+  if (!panelOver && panelOverOpen) setPanelOverOpen(false);
+  const panelCollapsed = panelOver ? !panelOverOpen : sidebarCollapsed;
+  const handleOpenFile = useCallback((path: string) => {
+    setPanelOverOpen(false);
+    openFile(path);
+  }, [openFile]);
   const handleOpenProcessLog = layout.handlers.openProcessLog;
   const handleAddPaneToGroup = layout.handlers.addToGroup;
   const handleAddPaneWhenEmpty = layout.handlers.addWhenEmpty;
@@ -472,7 +489,7 @@ export function ProjectWindowPane({
   const startMission = useCallback((mission: Mission): string | null => {
     const topicId = pickMissionSession({ projectPath, topics, panes, groups, focusedGroupId });
     if (!topicId) return 'Nessuna chat di progetto a cui dare la missione: aprine una e riprova.';
-    const text = missionPrompt(mission, projectPath.split('/').filter(Boolean).pop() || projectPath);
+    const text = missionPrompt(mission, getProjectLabel(projectPath));
     let seeded = text;
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';
@@ -518,7 +535,7 @@ export function ProjectWindowPane({
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
         return (
           <div className="contents" onPointerDownCapture={pinOnInteract} onKeyDownCapture={pinOnInteract} data-preview-tab={pane.preview ? 'true' : undefined}>
-          <Suspense fallback={<div className="flex-1 min-h-0" aria-busy="true" />}>
+          <Suspense fallback={<ChatOpening topicId={topic.id} sessionKey={topic.sessionKey} isMobile={window.innerWidth < 768} />}>
             <ChatPane
               topic={topic}
               // No `ChatPanel` above this one: the topic's browser window is
@@ -646,7 +663,7 @@ export function ProjectWindowPane({
           come «il diff è nella finestra giusta» non è nemmeno esprimibile —
           si può solo contare. È il gancio che rende verificabile lo scoping
           per progetto (tests/e2e/diff-project-scope.spec.ts). */}
-      <div data-testid="project-window" data-project-path={projectPath} className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
+      <div ref={setWindowBox} data-testid="project-window" data-project-path={projectPath} className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
         {/* THE PLACEHOLDER HOLDS THE COLUMN, it is not a `null`. Collapsed,
             the bar takes no width at all (its controls live in a portal inside
             the tab row), so there the right placeholder really is nothing;
@@ -654,7 +671,7 @@ export function ProjectWindowPane({
             would make it appear by pushing everything sideways - the very
             shift this work exists to remove. The width comes from
             `readProjectSidebarWidth`, the same reader the column uses. */}
-        <Suspense fallback={sidebarCollapsed ? null : (
+        <Suspense fallback={panelCollapsed || panelOver ? null : (
           <div
             aria-hidden
             className="chrome-glass flex-shrink-0 bg-app-chrome border-r border-app-border"
@@ -664,8 +681,9 @@ export function ProjectWindowPane({
           <ProjectSidebar
             projectPath={projectPath}
             displayName={taskDisplayName}
-            collapsed={sidebarCollapsed}
-            onToggleCollapse={() => setSidebarCollapsed(prev => !prev)}
+            collapsed={panelCollapsed}
+            over={panelOver}
+            onToggleCollapse={() => (panelOver ? setPanelOverOpen(prev => !prev) : setSidebarCollapsed(prev => !prev))}
             onOpenFile={handleOpenFile}
             onWSMessage={onWSMessage}
             onOpenProcessLog={handleOpenProcessLog}

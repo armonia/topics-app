@@ -702,11 +702,17 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // The project's shown name on the first frames after a reload, on the desktop shell's engine.
+        "**/project-display-name.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
+        // An iPad is Safari: the edges a finger drags, and a chat with its strips.
+        "**/tablet-edges.spec.ts",
+        "**/tablet-chat.spec.ts",
+        "**/tablet-bar.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
         // Thirty commands at the bottom of a chat: every body that opens and closes by itself moved it (CHAT-SCROLL-02).
         "**/chat-scroll-steady.spec.ts",

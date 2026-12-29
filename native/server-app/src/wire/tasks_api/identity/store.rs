@@ -55,7 +55,12 @@ pub(super) fn topic_by_session_key(env: &Env, session_key: &str) -> Answer {
 
 /// `ctx.saveSingleTopic`.
 pub(super) fn archive_topic(env: &Env, topic: Value) -> Answer {
-    write(env, move |db| topics::save_single_topic(db, &topic)).map(|()| Value::Null)
+    let session_key = topic["sessionKey"].as_str().unwrap_or_default().to_string();
+    let id = topic["id"].as_str().unwrap_or_default().to_string();
+    write(env, move |db| topics::save_single_topic(db, &topic))?;
+    crate::wire::tasks::close_asked_session(&env.app, &session_key, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
+    crate::wire::worktrees::chat_archived(&env.app, &id);
+    Ok(Value::Null)
 }
 
 /// The turn in flight is memory of the chat area: its registry, if it put it here.

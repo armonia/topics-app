@@ -641,11 +641,11 @@ test.describe.serial("Chat Input Features", () => {
     // Wait for the placeholder to change (indicates projectPath was received)
     await expect(textarea).toHaveAttribute(
       "placeholder",
-      /@ per citare un file/,
+      /@ per citare/,
       { timeout: 10_000 }
     );
 
-    // Type @ to trigger FileMentionMenu
+    // Type @ to trigger the @ menu
     await textarea.click();
     await textarea.fill("@");
 
@@ -654,7 +654,7 @@ test.describe.serial("Chat Input Features", () => {
     await expect(mentionMenu).toBeVisible({ timeout: 10_000 });
 
     // Assert menu contains at least one file suggestion button
-    const fileSuggestions = mentionMenu.locator("button[data-mention-idx]");
+    const fileSuggestions = mentionMenu.locator("[data-mention-idx]");
     await expect(fileSuggestions.first()).toBeVisible({ timeout: 5_000 });
     expect(await fileSuggestions.count()).toBeGreaterThan(0);
 

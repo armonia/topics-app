@@ -157,6 +157,9 @@ impl DefaultsHost for Defaults<'_> {
 }
 
 impl ArchiveHost for &Host {
+    fn drop_evidence(&self, topic_id: &str) {
+        crate::wire::worktrees::chat_archived(&self.app, topic_id);
+    }
     fn topic_by_id(&self, id: &str) -> Option<Value> {
         Host::topic_by_id(self, id)
     }
@@ -186,6 +189,9 @@ impl ArchiveHost for &Host {
     }
     fn stop_processes(&self, topic_id: &str) {
         Ports(self).stop_topic_processes(topic_id);
+    }
+    fn stop_chat_processes(&self, topic_id: &str) {
+        crate::wire::shared::stop_chat_processes(&self.app, topic_id);
     }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         Ports(self).record_retirement(topic_id, at, self.retirement_reason);
@@ -333,6 +339,9 @@ impl TopicsPorts for Ports<'_> {
     fn bind_claude_session(&self, session: &AdoptedSession) {
         let session = session.clone();
         self.0.write(move |db| bind_session(db, &session));
+    }
+    fn drop_evidence(&self, id: &str) {
+        crate::wire::worktrees::chat_archived(&self.0.app, id);
     }
     fn save_topics_and_unread(&self, topics: &[Value], unread: &[String], now: &str) {
         let (topics, unread, now) = (topics.to_vec(), unread.to_vec(), now.to_string());
@@ -819,6 +828,9 @@ impl TopicsPorts for Ports<'_> {
             Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
             None => self.0.skipped("server-review::ChatPreviewWiring"),
         }
+    }
+    fn stop_session_processes(&self, session_key: &str) {
+        crate::wire::shared::stop_session_processes(&self.0.app, session_key);
     }
     /// `parkTopicSession`: the tracked session goes dormant, no process is touched.
     fn park_topic_session(&self, session_key: &str) {

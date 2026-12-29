@@ -14,10 +14,11 @@
  *   TOPICS_WATCHDOG_LOG_DIR       default ~/.topics/logs/server-watchdog
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readState } from "../server/services/daemon-state";
+import { sampleProcess } from "./process-sample";
 import { DEFAULT_WATCHDOG_CONFIG, watchdogTick, type WatchdogDeps, type WatchdogState } from "../server/lib/loop-watchdog";
 
 const dryRun = process.argv.includes("--dry-run");
@@ -68,22 +69,7 @@ const deps: WatchdogDeps = {
     }
   },
   kill9: (pid) => process.kill(pid, "SIGKILL"),
-  async takeSample(pid) {
-    if (process.platform !== "darwin") return null;
-    const path = join(logDir, `sample-${new Date().toISOString().replace(/[:.]/g, "-")}-pid${pid}.txt`);
-    // Header: process state (U = waiting in the kernel) and network mounts, the usual causes of a frozen loop.
-    const ps = spawnSync("/bin/ps", ["-o", "pid,stat,etime,time,%cpu,command", "-p", String(pid)], { encoding: "utf8", timeout: 10_000 }).stdout;
-    const mounts = String(spawnSync("/sbin/mount", { encoding: "utf8", timeout: 10_000 }).stdout ?? "")
-      .split("\n").filter((l) => !l.startsWith("/dev")).join("\n");
-    const files = spawnSync("/usr/sbin/lsof", ["-nP", "-p", String(pid)], { encoding: "utf8", timeout: 30_000 }).stdout;
-    writeFileSync(path, `# ps\n${ps}\n# mounts outside /dev\n${mounts}\n# open files\n${files}\n\n`);
-    run(["/usr/bin/sample", String(pid), "10", "-mayDie", "-file", `${path}.sample`], 70_000);
-    if (existsSync(`${path}.sample`)) {
-      appendFileSync(path, readFileSync(`${path}.sample`, "utf8"));
-      unlinkSync(`${path}.sample`);
-    }
-    return path;
-  },
+  takeSample: async (pid) => sampleProcess(pid, logDir, 10),
   async forceRestart() {
     if (process.platform !== "darwin") return 127;
     return run(["/bin/launchctl", "kickstart", "-k", `gui/${process.getuid?.() ?? 0}/${label}`], 60_000);

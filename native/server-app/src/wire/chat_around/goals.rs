@@ -23,7 +23,7 @@ use crate::App;
 const MAX_IMAGES: usize = 4;
 
 /// `shared/ask-images.ts`: non-empty strings, four at most.
-struct Images;
+pub(crate) struct Images;
 
 impl AskImages for Images {
     fn clean_image_ref(&self, value: Option<&Value>) -> Option<String> {
@@ -152,6 +152,7 @@ async fn pin_question(ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Respon
             class: Some(class),
             images: Images.clean_image_refs(body.get("images")),
             options: Value::Array(questions::normalize_options(&Images, &body["options"])),
+            declared: false,
         };
         let created = questions::ask_open_question(db, &Images, &topic, question, &extras).map_err(text)?;
         announce_questions(&announced, db, &topic)?;

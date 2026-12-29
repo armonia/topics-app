@@ -29,6 +29,7 @@ import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
 import type { JournalEvent } from "./turn-journal";
 import { recordEndedJob } from "../../lib/server-jobs";
+import { recordProcesses } from "../../lib/chat-processes";
 
 /** A control line the server sends to the host on stdin. */
 export type HostControl =
@@ -36,7 +37,7 @@ export type HostControl =
   | { t: "freeze"; pid: number }
   | { t: "thaw"; pid: number; frozenMs: number }
   /** A message the person wrote meanwhile, for the next round (`lib/turn-steer.ts`). */
-  | { t: "steer"; item: SteerItem };
+  | { t: "steer"; item: SteerItem & { prompt?: string } };
 
 /**
  * Server side: applies a turn's journaled effects. `control` reaches the host
@@ -92,6 +93,9 @@ export function applyTurnEffects(sessionKey: string, control: (msg: HostControl)
         }));
         return;
       }
+      case "procs_started":
+        recordProcesses(sessionKey, ev.list);
+        break;
       case "cmd_end": {
         commands.get(ev.pid)?.();
         commands.delete(ev.pid);

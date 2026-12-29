@@ -51,6 +51,7 @@ use super::shared::SharedPorts;
 use crate::wire::chat_around::person::Person;
 use crate::App;
 
+mod account_resets;
 mod bridge;
 mod forecast;
 mod health;
@@ -256,6 +257,7 @@ impl GoalsStore for Goals<'_> {
             class: parse_person_ask_class(&Value::from(class)),
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
+            declared: false,
         };
         sql(questions::ask_open_question(self.db, &Pictures, topic, question, &body))
     }
@@ -652,6 +654,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
         .merge(jobs::router(app))
         .merge(status::router(app))
+        .merge(account_resets::router(app))
         .merge(bridge::router(app))
         .merge(health::router(app))
         .merge(hub_live::router(app))

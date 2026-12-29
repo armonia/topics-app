@@ -15,6 +15,8 @@ use crate::ports::ci::{Contract, ReviewCheck, E2E_CI_CMD, GATES_CI_CMD, UNIT_CI_
 pub const CI_CONFIG_PATH: &str = ".github/workflows/ci.yml";
 /// The workflow of the visual screens: its jobs are not in ci.yml.
 pub const VISUAL_WORKFLOW: &str = "visual.yml";
+/// The workflow that builds and tests the Rust server; ci.yml runs neither.
+pub const RUST_WORKFLOW: &str = "server-rs.yml";
 /// The job of ci.yml that runs the specs a pull request touched.
 pub const PR_SCREENS_JOB: &str = "e2e screens (pull request)";
 pub const UNIT_JOB: &str = "check";
@@ -68,6 +70,13 @@ pub enum CiEvidence {
 }
 
 impl CiEvidence {
+    /// The run this outcome was read from.
+    pub(super) fn run(&self) -> Option<&GithubRun> {
+        match self {
+            Self::Pending { run } | Self::NotMeasured { run, .. } => run.as_ref(),
+            Self::Pass { run, .. } | Self::Fail { run, .. } | Self::Deferred { run, .. } => Some(run),
+        }
+    }
     fn pending(run: &GithubRun) -> Self {
         Self::Pending { run: Some(run.clone()) }
     }
@@ -344,6 +353,28 @@ pub fn read_visual_evidence(sha: &str, runs: &[GithubRun], jobs_of_run: &JobsOfR
     None
 }
 
+pub(super) fn is_rust_run(run: &GithubRun) -> bool {
+    run.path.split('@').next() == Some(format!(".github/workflows/{RUST_WORKFLOW}").as_str())
+}
+
+/// The «Rust server» run of `sha` as a verdict on any row; `None` when there is
+/// none or it passed.
+pub fn read_rust_evidence(sha: &str, runs: &[GithubRun], jobs_of_run: &JobsOfRun) -> Option<CiEvidence> {
+    let run = latest_ci_run(sha, runs, Some(RUST_WORKFLOW))?;
+    if !over(&run.status) {
+        return Some(CiEvidence::pending(run));
+    }
+    match run.conclusion.as_deref() {
+        Some("success") => None,
+        Some("failure" | "timed_out") => {
+            let jobs = jobs_of_run.get(&run.id).cloned().unwrap_or_default();
+            let failed = jobs.iter().filter(|j| is(&j.conclusion, "failure") || is(&j.conclusion, "timed_out")).cloned().collect();
+            Some(CiEvidence::fail(run, jobs, failed))
+        }
+        _ => Some(CiEvidence::unmeasured(run, format!("the Rust server run of this commit concluded {}", ended(&run.conclusion)))),
+    }
+}
+
 /// Which reader a declared row has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum RowKind {
@@ -362,16 +393,17 @@ pub(super) fn row_kind(contract: &dyn Contract, check: &ReviewCheck) -> RowKind 
     }
 }
 
-/// The outcome a declared CI row reads from the same runs.
+/// The outcome a declared CI row reads from the runs of its commit.
 pub fn read_ci_evidence(contract: &dyn Contract, check: &ReviewCheck, sha: &str, runs: &[GithubRun], jobs: &[GithubJob], jobs_of_run: &JobsOfRun) -> CiEvidence {
-    match row_kind(contract, check) {
+    let base = match row_kind(contract, check) {
         RowKind::Unit => read_unit_evidence(sha, runs, jobs),
         RowKind::Gates => read_gates_evidence(sha, runs, jobs),
         RowKind::Job(name) => read_job_evidence(&name, sha, runs, jobs, contract.workflow(&check.cmd).as_deref(), jobs_of_run),
-        RowKind::E2e => {
-            let base = read_e2e_evidence(sha, runs, jobs);
-            let settled = matches!(base, CiEvidence::Pass { .. } | CiEvidence::Deferred { .. }) && js::trim(&check.cmd) == E2E_CI_CMD;
-            settled.then(|| read_visual_evidence(sha, runs, jobs_of_run)).flatten().unwrap_or(base)
-        }
+        RowKind::E2e => read_e2e_evidence(sha, runs, jobs),
+    };
+    if !matches!(base, CiEvidence::Pass { .. } | CiEvidence::Deferred { .. }) {
+        return base;
     }
+    let visual = (js::trim(&check.cmd) == E2E_CI_CMD).then(|| read_visual_evidence(sha, runs, jobs_of_run)).flatten();
+    visual.or_else(|| read_rust_evidence(sha, runs, jobs_of_run)).unwrap_or(base)
 }

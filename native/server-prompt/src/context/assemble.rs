@@ -20,7 +20,7 @@ const FS_SNAPSHOT_TTL_MS: u128 = 10_000;
 pub const MEMORY_INDEX_MAX_LINES: usize = 200;
 pub const MEMORY_INDEX_MAX_BYTES: usize = 25_000;
 pub const REPLY_SHAPE_LINE: &str =
-    "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+    "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";
 
 /// `Math.round(text.length / 4)`.
 pub fn estimate_tokens(text: &str) -> u64 {
@@ -261,8 +261,8 @@ pub fn cap_memory_index(content: &str, path: &str) -> String {
     )
 }
 
-pub fn browser_instruction_content() -> &'static str {
-    include_str!("browser_instruction.txt")
+pub fn browser_instruction_content(evidence_dir: &str) -> String {
+    include_str!("browser_instruction.txt").replace("{evidence_dir}", evidence_dir)
 }
 
 pub fn project_markers_content() -> &'static str {
@@ -329,6 +329,13 @@ fn push_blocks(
             Ok(_) => {}
             Err(error) => eprintln!("[assemble] goal block skipped: {error}"),
         }
+        match ports.open_questions_context(&topic.id) {
+            Ok(Some(content)) if !content.is_empty() => {
+                blocks.push("synthetic:open-questions", "Open questions", Synthetic, content);
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("[assemble] open questions block skipped: {error}"),
+        }
     }
     if ordinary && !lean && topic.mcp_policy.as_deref() != Some("bridge-only") {
         // A failing query says nothing: the tools would fail anyway.
@@ -362,7 +369,7 @@ fn push_blocks(
             blocks.push_toggled(&format!("file:{path}"), base_name(path), File, content).source_uri = Some(path.clone());
         }
         push_project_template(blocks, topic, ports, false);
-        blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content());
+        blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content(&ports.evidence_folder(&topic.id, &topic.session_key)));
         blocks.push("synthetic:project-markers", "Project create/open markers", Synthetic, project_markers_content());
         blocks.push_toggled("synthetic:topic-switch-directory", "Topic switching", Synthetic, topic_switch_content(topic));
         blocks.push("synthetic:output-language", "Output language", Synthetic, ports.language_directive());

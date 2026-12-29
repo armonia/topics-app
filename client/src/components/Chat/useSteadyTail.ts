@@ -35,6 +35,16 @@ export function dropOf(before: number, now: number): number {
   return drop >= 0.5 ? drop : 0;
 }
 
+/**
+ * Whether putting the rows back up by `drop` still leaves the reader something to read: the last row must end in the
+ * lower half of the view. A strip or a command that goes is a few rows; the room a whole turn leaves when the next
+ * message arrives is as tall as its open commands were. Held as empty room it took 58% of a 760 px view after an
+ * answer to a question (28/12), with the answer pushed up. Then the end comes down, as in any list.
+ */
+export function staysInSight(lastRowBottom: number, drop: number, viewHeight: number): boolean {
+  return lastRowBottom - drop >= viewHeight / 2;
+}
+
 export interface SteadyTail {
   /** Remembers where the last rows rest. After every pin too: a growth is seen before its pin, with the view still short of the bottom. */
   record(el: HTMLElement): void;
@@ -64,7 +74,8 @@ export function useSteadyTail(): SteadyTail {
         // The lowest row still there: every row above the loss came down by the same amount.
         const kept = rest.rows.find(({ row }) => row.isConnected);
         const drop = kept ? dropOf(kept.top, topOf(kept.row)) : 0;
-        if (drop > 0) moveTo(el, el.scrollTop + drop);
+        const last = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
+        if (drop > 0 && last && staysInSight(last.getBoundingClientRect().bottom - el.getBoundingClientRect().top, drop, el.clientHeight)) moveTo(el, el.scrollTop + drop);
       }
       record(el);
     },

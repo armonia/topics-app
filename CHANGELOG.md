@@ -2,13 +2,47 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.178 — 2026-12-27
+## 2.5.181 — 2026-12-28
+
+### Correzioni
+- **chat** · a reader who climbs slowly is not taken back to the bottom (#6337)
+
+### Sotto il cofano
+- The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)
+
+## 2.5.180 — 2026-12-28
+
+### Novità
+- **context** · replies are short, plain and say what is up to the person (#6208)
+
+### Sotto il cofano
+- The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)
+
+## 2.5.179 — 2026-12-28
+
+### Novità
+- the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)
+
+### Correzioni
+- **board** · two false holds that stopped the cards of the Mac and of the cloud (#6184)
+- **tabs** · a project closed long ago opens again, and stays open (#6170)
+
+### Sotto il cofano
+- A browser pane gets current pages and shows no white before them (#6096)
+- The trains of 28/12: the delivered cards and five cures, in one round (#6262)
+- **e2e** · the steady transcript asks for frames per command, not for a fast machine (#6317)
+
+## 2.5.178 — 2026-12-28
 
 ### Correzioni
 - **worktrees** · the nightly sweep removes finished worktrees Topics had locked (#6079)
+- **server-on-rust** · a goal nudge that waited is dropped when its goal no longer runs (#6103)
+- **chat** · the transcript never goes back while commands run (#6063)
+- **server-on-rust** · what the Rust server lacked on 27/12, in one tree (#6153)
 
 ### Sotto il cofano
 - **server-on-rust** · a pull request builds the Rust server on Linux only (#6108)
+- Design group 3: the column, a project's channels, the bell and the consumption tree (#6022)
 
 ## 2.5.177 — 2026-12-27
 

@@ -50,9 +50,10 @@ import { beginAsk, cancelAsk, waitForAnswer, AskWaitError } from "./ask-user-bri
 import { routeAskToTaskThread, closeRoutedAsk, type AskRoutingDeps } from "../services/board-ask-routing";
 import { boardTaskForSession } from "../services/agent-census";
 import type { UserInputSchema } from "../types";
+import { CONFIRM_LABEL } from "../../shared/outbound-confirm";
 
 /** The word that sends. Anything else, including silence, does not. */
-export const CONFIRM_LABEL = "Conferma";
+export { CONFIRM_LABEL };
 /** Why a send on a turn nobody opened was refused, in words the model can act on. */
 export const UNATTENDED_REASON = "nobody opened this turn (an automatic wake), so nobody can confirm: nothing was sent. Put what you want to send in your reply and end the turn; the confirmation will come as a new message";
 /** The word that stops it. Present so refusing is one click, not a free text. */
@@ -399,6 +400,8 @@ function schemaFor(request: ConfirmRequest): UserInputSchema {
       {
         question: confirmQuestion(request.summary, request.digest),
         header: request.header,
+        // The panel words its free-text box for a send: what is typed there stops it.
+        confirmation: true,
         options: [
           { label: CONFIRM_LABEL, description: "L'azione parte adesso, una volta sola." },
           { label: REFUSE_LABEL, description: "Non parte niente." },

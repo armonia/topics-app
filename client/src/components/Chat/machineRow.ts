@@ -17,7 +17,7 @@ import type { MachineStopCause } from '../../../../shared/types';
 import type { useT } from '../../hooks/useT';
 export type { MachineStopCause } from '../../../../shared/types';
 
-const MACHINE_KINDS = new Set(['goal-nudge', 'hook-nudge', 'goal-stop', 'dispatched-envelope', 'machine-stop', 'background-notice', 'process-exit', 'subagent-result', 'scheduled-job']);
+const MACHINE_KINDS = new Set(['goal-nudge', 'hook-nudge', 'goal-stop', 'dispatched-envelope', 'machine-stop', 'background-notice', 'process-exit', 'subagent-result', 'scheduled-job', 'card-born']);
 
 export function isMachineRow(blocks: readonly ContentBlock[] | undefined | null): boolean {
   if (!blocks || blocks.length === 0) return false;
@@ -66,6 +66,14 @@ export type SubagentResultBlock = Extract<ContentBlock, { kind: 'subagent-result
 export function subagentResultOf(blocks: readonly ContentBlock[] | undefined | null): SubagentResultBlock | null {
   const b = blocks?.find((x) => x.kind === 'subagent-result');
   return b && b.kind === 'subagent-result' ? b : null;
+}
+
+export type CardBornBlock = Extract<ContentBlock, { kind: 'card-born' }>;
+
+/** The card this row says the chat's request became, or null (server/services/card-origin-notice.ts). */
+export function cardBornOf(blocks: readonly ContentBlock[] | undefined | null): CardBornBlock | null {
+  const b = blocks?.find((x) => x.kind === 'card-born');
+  return b && b.kind === 'card-born' ? b : null;
 }
 
 /** The background notice this row is, or null (server/lib/background-notice.ts). */

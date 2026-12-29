@@ -194,9 +194,9 @@ impl QuotaBrake for Brake {
         folder.map(str::to_string)
     }
 
-    /// The weekly budgets come from a hub, which this server does not read yet.
+    /// Never asked: the gate puts the hub's weekly budget to `agent-spawn` and
+    /// `child-send` alone, as in Bun, and those two pass through `agents_around.rs`.
     fn weekly_budget_overrun(&self, _db: &Connection, _folder: Option<&str>, _now_ms: i64) -> Option<(String, String)> {
-        skipped("server-metering::weekly_budget_overrun (no hub budget is checked)");
         None
     }
 

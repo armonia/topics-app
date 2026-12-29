@@ -600,6 +600,14 @@ impl TaskStore for Fake {
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool> {
         Ok(self.rule("projectPaused", json!([project_id])).and_then(|v| v.as_bool()) == Some(true))
     }
+    fn chain_heal(&self, busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+        // The cards a test asks about, answered as the store would hear it.
+        if let Some(Value::Array(ids)) = self.rule("chainAsks", json!([])) {
+            let held: Vec<&str> = ids.iter().filter_map(Value::as_str).filter(|id| busy(id)).collect();
+            self.rule("chainBusy", json!(held));
+        }
+        Ok(self.rule("chainHeal", json!([])).unwrap_or(Value::Null))
+    }
     fn sweep_machine_waited_out(&self, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         Ok(Vec::new())
     }
@@ -777,6 +785,15 @@ impl HostPorts for Fake {
             });
         }
         Some(later(Ok(true)))
+    }
+    fn live_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<crate::ports::LiveWorktree>>>> {
+        let read = self.answer("liveWorktree", task_id);
+        if read.is_null() {
+            return None;
+        }
+        self.note("liveWorktree", json!(task_id));
+        let live = crate::ports::LiveWorktree { dirty: read["dirty"].as_bool(), branch: read["branch"].as_str().map(str::to_string) };
+        Some(Box::pin(async move { Ok(Some(live)) }))
     }
     fn uncommitted_in_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<Vec<String>>>>> {
         if !self.scripted("uncommitted") {

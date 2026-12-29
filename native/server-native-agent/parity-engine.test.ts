@@ -241,13 +241,29 @@ describe("long window, user words, repair", () => {
   });
 
   test("notices and the person's words", async () => {
-    for (const [n, w] of [[1, []], [12, ["a", "b\nc"]]] as const) expect(await rust("droppedNotice", n, w)).toBe(words.droppedNotice(n, [...w]));
+    // Past the budget, past one message's own ceiling, with and without a date.
+    const many = Array.from({ length: 40 }, (_, k) => ({ ...(k % 2 ? { at: "2026-12-25T18:03:09.000Z" } : {}), text: `${k} ${"è😀".repeat(k === 39 ? 3_000 : 300)}` }));
+    for (const [n, w] of [[1, []], [12, [{ text: "a" }, { at: "2026-12-25T18:03:09.000Z", text: "b\nc" }]], [3, many]] as const) {
+      for (const budget of [words.PERSON_WORDS_BUDGET, 0]) expect(await rust("droppedNotice", n, w, budget)).toBe(words.droppedNotice(n, w, budget));
+    }
     const msgs: Msg[] = [
       { role: "user", content: "  first  " }, { role: "assistant", content: "no" }, { role: "user", content: "x".repeat(299) + "😀😀" },
       { role: "user", content: [{ type: "tool_result", content: "r" }] }, { role: "user", content: [{ type: "text", text: " a " }, { type: "text", text: "b " }] },
-      { role: "user", content: "\ufeff \n" },
+      { role: "user", content: "\ufeff \n" }, { role: "user", content: "<system-reminder>x" }, { role: "user", content: words.MAX_TOKENS_RESUME_PROMPT },
     ];
-    for (const m of [msgs, msgs.slice(0, 2), [], ...HISTORIES]) expect(await rust("recentUserWords", m)).toEqual(words.recentUserWords(m));
+    for (const m of [msgs, msgs.slice(0, 2), [], ...HISTORIES]) expect(await rust("wordsInHistory", m)).toEqual(words.wordsInHistory(m));
+    const said = [{ text: "first" }, { text: "a" }, { text: "a" }, { text: "gone", at: "2026-01-01T00:00:00Z" }];
+    expect(await rust("wordsNotIn", said, msgs)).toEqual(words.wordsNotIn(said, msgs));
+    const rows = [
+      { role: "user", content: " typed ", timestamp: "2026-12-25T18:03:09.000Z" }, { role: "assistant", content: "no" },
+      { role: "user", content: "report", blocks: [{ kind: "subagent-result", results: [] }] },
+      { role: "user", content: "from a chat", blocks: [{ kind: "agent-message", route: {} }] },
+      { role: "user", content: "steered", blocks: [{ kind: "steered" }] }, { role: "user", content: "by an agent", blocks: [{ kind: "steered", byAgent: true }] },
+      { role: "user", content: "resume", blocks: [{ kind: "tool-budget-resume" }] }, { role: "user", content: "LAST TURN on `x`" },
+      { role: "user", content: "  " },
+    ];
+    expect(await rust("personWordsOfThread", rows)).toEqual(words.personWordsOfThread(rows));
+    expect(words.personWordsOfThread(rows).map((w) => w.text)).toEqual(["typed", "steered"]);
   });
 
   test("dangling tool calls", async () => {
@@ -286,6 +302,26 @@ describe("compaction", () => {
     }
     for (const m of ["claude-opus-5", "claude-opus-5[1m]", "claude-sonnet-4-1m", "claude-sonnet-5-5", "unknown-model", "opus", "gpt-4o"]) {
       expect(await rust("windowFor", m)).toBe(comp.windowFor(m));
+    }
+  });
+
+  test("a cut with the record of the person's words, then a cut of what was cut", async () => {
+    const prose: Msg[] = [{ role: "user", content: "request" }];
+    for (let i = 0; i < 60; i++) {
+      prose.push({ role: "assistant", content: `work ${i} ${"x".repeat(1_000)}` });
+      prose.push({ role: "user", content: i % 3 ? `notice ${i}` : `wow ${i}` });
+    }
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "request" }, ...Array.from({ length: 20 }, (_, i) => ({ text: `wow ${i * 3}` }))];
+    for (const windowTokens of [20_000, 4_000]) {
+      const o = { windowTokens, personWords };
+      const once = comp.compact(clone(prose), o);
+      expect(once.droppedMessages).toBeGreaterThan(0);
+      expect(await rust("compact", prose, o)).toEqual({ ...once, messages: J(once.messages) });
+      const tighter = { windowTokens: windowTokens / 4, personWords };
+      const twice = comp.compact(clone(once.messages), tighter);
+      expect(await rust("compact", once.messages, tighter)).toEqual({ ...twice, messages: J(twice.messages) });
+      const budget = comp.compactToBudget(clone(prose), windowTokens, personWords);
+      expect(await rust("compactToBudget", prose, windowTokens, personWords)).toEqual({ ...budget, messages: J(budget.messages) });
     }
   });
 

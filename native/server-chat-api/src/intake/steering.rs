@@ -63,8 +63,23 @@ impl SteerItem {
     }
 }
 
-pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: bool) -> Value {
+/// What the replayed turn of a steered message declares of its sender.
+fn declared_again(meta: &SteerMeta) -> Option<Value> {
+    let mut sender = Map::new();
+    if let Some(route) = &meta.route {
+        sender.insert("route".into(), route.clone());
+    }
+    if meta.replay["byPerson"] == true {
+        sender.insert("byPerson".into(), true.into());
+    }
+    (!sender.is_empty()).then_some(Value::Object(sender))
+}
+
+pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: bool, by_person: bool) -> Value {
     let mut out = Map::new();
+    if by_person {
+        out.insert("byPerson".into(), true.into());
+    }
     if recall_trusted && (body["recall"].is_object() || body["recall"].is_array()) {
         out.insert("recall".into(), body["recall"].clone());
         out.insert("recallTrusted".into(), true.into());
@@ -83,7 +98,7 @@ pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: b
     Value::Object(out)
 }
 
-pub(crate) struct SteerRequest {
+pub(crate) struct SteerRequest<'a> {
     pub key: Option<String>,
     pub slot: Option<String>,
     pub dispatched: bool,
@@ -91,11 +106,14 @@ pub(crate) struct SteerRequest {
     pub live_message_id: Option<Value>,
     pub sent_by_agent: bool,
     pub route: Option<Value>,
+    pub by_person: bool,
+    /// The text with what its mentions refer to, for this writer.
+    pub told: &'a dyn Fn(&str) -> String,
 }
 
 /// `None` when the turn takes no messages: the caller answers the usual 409.
 /// The row is written when the loop takes the message, not now.
-pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeState, req: &ChatRequest, body: &Value, session_key: &str, m: SteerRequest) -> Option<Answer> {
+pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeState, req: &ChatRequest, body: &Value, session_key: &str, m: SteerRequest<'_>) -> Option<Answer> {
     let last = body["messages"].as_array().and_then(|a| a.last())?;
     let text = if last["role"] == "user" { last["content"].as_str().unwrap_or("") } else { "" };
     // A slash command is a command to the route, not words for the model.
@@ -104,9 +122,12 @@ pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeStat
     }
     let meta = SteerMeta {
         key: m.key, dispatched: m.dispatched, dispatched_for: m.dispatched_for, author: req.author(port),
-        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false), route: m.route,
+        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false, m.by_person), route: m.route,
     };
-    let id = port.offer_steer(session_key, text, meta.json())?;
+    let mut queued = meta.json();
+    // What the model reads, worked out now that the writer is known.
+    queued["prompt"] = (m.told)(text).into();
+    let id = port.offer_steer(session_key, text, queued)?;
     if let Some(slot) = m.slot {
         state.pending().insert(slot, id.clone());
     }
@@ -121,7 +142,7 @@ pub fn steered_taken(port: &impl IntakePort, state: &IntakeState, session_key: &
     let content = Value::from(item.text.as_str());
     let mut marks: Vec<Value> = port
         // Never the marks of an equal row before it: words steered in are new.
-        .user_row_marks(json!({ "dispatched": item.meta.dispatched, "commentIds": item.meta.dispatched_for }))
+        .user_row_marks(json!({ "dispatched": item.meta.dispatched, "commentIds": item.meta.dispatched_for, "byPerson": item.meta.replay["byPerson"] == true }))
         .and_then(|m| m.as_array().cloned())
         .unwrap_or_default();
     // Read by the turn of `into`, though written after its row.
@@ -200,7 +221,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
             let request = ChatRequest {
                 body: Some(payload.clone()),
                 replay_author: Some(item.meta.author.clone()),
-                declared_sender: item.meta.route.as_ref().map(|route| json!({ "route": route })),
+                declared_sender: declared_again(&item.meta),
                 trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
                 ..ChatRequest::default()
             };

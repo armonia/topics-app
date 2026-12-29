@@ -134,6 +134,11 @@ struct State {
     driven_keys: HashMap<String, String>,
     /// Driven keys whose turn the chat route opened.
     started_keys: HashSet<String>,
+    /// Children whose task waits its place: no turn of theirs is open yet.
+    task_in_line: HashSet<String>,
+    /// The spend watch of a turn the chat opened by itself (a wake, a resume):
+    /// a driven one has its own.
+    turn_watches: HashMap<String, AbortHandle>,
     /// The one open turn of each child's chat, oldest first.
     open: Vec<(String, OpenTurn)>,
     /// Stopped children and the turn whose result the Stop still owes
@@ -163,6 +168,12 @@ impl State {
 
     fn close_open(&mut self, id: &str) {
         self.open.retain(|(k, _)| k != id);
+    }
+
+    fn stop_turn_watch(&mut self, id: &str) {
+        if let Some(watch) = self.turn_watches.remove(id) {
+            watch.abort();
+        }
     }
 }
 
@@ -218,6 +229,7 @@ impl Drop for Driven {
         }
         let mut state = self.subagents.state();
         state.driving.remove(&self.id);
+        state.task_in_line.remove(&self.id);
         state.driven_keys.remove(&self.id);
         state.started_keys.remove(&self.key);
     }
@@ -698,6 +710,9 @@ impl NativeSubagents {
             state.driving.insert(id.to_string());
             state.driven_keys.insert(id.to_string(), key.clone());
             state.stop_turns.remove(id);
+            if restarted {
+                state.task_in_line.insert(id.to_string());
+            }
         }
         self.store().set_state(id, "running");
         // Until the chat opens the turn: a restart sends it again.
@@ -946,10 +961,12 @@ impl NativeSubagents {
     }
 
     /// The chats of children that are over and nobody will come back to: the
-    /// parent's chat is archived, or the resume window has passed.
+    /// parent's chat is archived, or the resume window has passed. A chat whose tab is
+    /// open in a saved layout stays until the tab is closed.
     pub fn archive_ended_child_chats(&self, now: Option<i64>) -> usize {
         let _turn = self.inner.runtime.turn();
         let now = now.unwrap_or_else(|| self.now());
+        let Some(open_tabs) = self.store().open_chat_tabs() else { return 0 };
         let mut archived = 0;
         for row in self.store().ended_native() {
             let Some(session_key) = row.session_key.as_deref() else { continue };
@@ -964,6 +981,9 @@ impl NativeSubagents {
             }
             let swept = (|| -> Result<bool, HostError> {
                 let Some(topic) = self.topic(session_key)?.filter(|t| !flag(t, "archived") && !holds_project(t)) else { return Ok(false) };
+                if topic.get("id").and_then(Value::as_str).is_some_and(|id| open_tabs.contains(id)) {
+                    return Ok(false);
+                }
                 let past = row.ended_at.as_deref().and_then(parse_iso).is_some_and(|at| now - at > RESUME_WINDOW_MS);
                 let parent_archived = self.topic(&row.parent_session_key)?.is_some_and(|p| p.get("archived") == Some(&Value::Bool(true)));
                 if !past && !parent_archived {
@@ -1154,6 +1174,14 @@ impl NativeSubagents {
 
     // ── Turn events ─────────────────────────────────────────────────────────
 
+    /// The task of this child waits its place on the machine (`onQueued`).
+    pub fn note_task_in_line(&self, session_key: &str) {
+        let _turn = self.inner.runtime.turn();
+        if let Some(row) = self.store().by_session_key(session_key) {
+            self.state().task_in_line.insert(row.id);
+        }
+    }
+
     /// A turn opened on a chat (`key` is the send's own, `by_person` a message a
     /// person typed). On a stopped child only a person reopens it.
     pub fn on_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: Option<&str>) -> Result<(), HostError> {
@@ -1162,9 +1190,21 @@ impl NativeSubagents {
         let driven = {
             let mut state = self.state();
             let driven = state.driving.contains(&row.id) && key.is_some() && state.driven_keys.get(&row.id).map(String::as_str) == key;
+            // The task is still in line: whatever else opens on the chat is not its turn, and reports nothing.
+            if !driven && state.task_in_line.contains(&row.id) {
+                return Ok(());
+            }
             if let (true, Some(key)) = (driven, key) {
                 state.started_keys.insert(key.to_string());
+                state.task_in_line.remove(&row.id);
                 self.store().set_queued_prompt(&row.id, None);
+            }
+            state.stop_turn_watch(&row.id);
+            // The ceiling holds mid-turn for the turns nobody drives too. A person's own message is theirs to spend.
+            if !driven && !by_person && row.state != "stopped" {
+                state.cap_hits.remove(&row.id);
+                let watch = self.watch_spend(&row.id);
+                state.turn_watches.insert(row.id.clone(), watch);
             }
             state.set_open(&row.id, OpenTurn { turn_id: turn_id.to_string(), driven, suspended: false });
             driven
@@ -1209,6 +1249,7 @@ impl NativeSubagents {
         }
         let end = {
             let mut state = self.state();
+            state.stop_turn_watch(&row.id);
             // The engine was removed under it: no resume comes.
             let engine_gone = state.removed_engine_turns.remove(&row.id) && info.cause == Some(StopCause::ServerShutdown);
             if info.cause == Some(StopCause::ServerShutdown) && !engine_gone {
@@ -1417,6 +1458,9 @@ impl NativeSubagents {
         let mut state = self.state();
         for (_, timer) in state.wait_watches.drain() {
             timer.abort();
+        }
+        for (_, watch) in state.turn_watches.drain() {
+            watch.abort();
         }
         *state = State::default();
     }

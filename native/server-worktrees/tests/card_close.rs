@@ -164,7 +164,13 @@ fn merged_work_leaves_nothing_behind_and_the_attachment_still_opens() {
     let logged: Vec<Value> = register.lines().map(|l| serde_json::from_str(l).expect("line")).collect();
     assert_eq!(logged.iter().map(|l| l["path"].clone()).collect::<Vec<_>>(), [json!(text(&b.wt)), json!(text(&b.evidence))]);
     assert_eq!((&logged[1]["road"], &logged[1]["repo"], &logged[1]["head"]), (&json!("card-close"), &json!(""), &Value::Null));
-    let report = fs::read_to_string(b.base.join("reports/cleanup-last-card-close.json")).expect("report");
+    // The report is written after the two folders are gone, which is all `close` waits for.
+    let last = b.base.join("reports/cleanup-last-card-close.json");
+    let end = Instant::now() + Duration::from_secs(60);
+    while !last.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let report = fs::read_to_string(last).expect("report");
     assert!(report.contains("dal Cestino"));
     let media: Vec<String> = serde_json::from_str(&b.one("SELECT media FROM task_comments")).expect("media");
     assert!(media[0].contains("card-attachments"));
@@ -401,4 +407,33 @@ fn the_evidence_left_by_a_server_that_was_down_goes_at_the_next_round() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!b.evidence.exists() && !b.wt.exists());
+}
+
+/// An archived chat's folder goes by the same closer (WORKTREE-23): not while a
+/// terminal works in it, and at the next round when the server was down.
+#[test]
+fn an_archived_chat_loses_its_folder_at_the_next_round_and_an_open_one_keeps_it() {
+    let b = Bench::new();
+    b.sql(
+        "ALTER TABLE subagents ADD COLUMN parent_session_key TEXT;
+         ALTER TABLE subagents ADD COLUMN adopted_at TEXT;
+         INSERT INTO topics VALUES ('gone', NULL, NULL, 1, 'kg'), ('open', NULL, NULL, 0, 'ko');
+         UPDATE tasks SET status = 'review';",
+    );
+    let folder = |id: &str| b.base.join("data/media/chat-evidence").join(id);
+    write(&folder("gone").join("frame.png"), "png");
+    write(&folder("open").join("frame.png"), "png");
+
+    let host = Arc::new(b.host(json!({ "liveCwds": [text(&folder("gone"))] })));
+    b.closer(&host).close_chat("gone");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(folder("gone").exists());
+
+    let host = Arc::new(b.host(json!({})));
+    b.closer(&host).close_leftovers();
+    let end = Instant::now() + Duration::from_secs(60);
+    while folder("gone").exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!folder("gone").exists() && folder("open").exists());
 }

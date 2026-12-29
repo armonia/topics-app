@@ -171,3 +171,19 @@ fn ending_a_turn_leaves_the_question_open_and_brings_back_the_shadowed_one() {
     assert_eq!(saved["toolCalls"][1]["status"], "waiting_for_input");
     assert_eq!(saved["toolCalls"][1]["askerGone"], true);
 }
+
+/// @covers OUTBOUND-06
+#[test]
+fn ending_a_turn_expires_its_google_confirmation() {
+    let (db, ports) = (database(), Fake::default());
+    let thread = Thread::new(&db, &ports);
+    let row = thread.create_partial_message("s", "assistant").unwrap();
+    let id = row["id"].as_str().unwrap();
+    let call = json!({ "id": "g1", "name": "mcp__topics__google_call", "status": "waiting_for_input" });
+    thread.add_tool_call_to_last_message("s", &call, false, None).unwrap();
+    let mut streams = StreamRegistry::default();
+    streams.start_stream(&thread, "s", id, None, false, false);
+    assert_eq!(streams.end_stream(&thread, "s", &EndStreamOpts::default()).len(), 1);
+    let saved = thread.get_message_by_id(id).unwrap().unwrap();
+    assert_eq!(saved["toolCalls"][0]["status"], "error");
+}

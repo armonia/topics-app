@@ -24,7 +24,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use axum::Router;
@@ -35,11 +35,10 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
-use topics_server_core::{Caller, Ctx, Db, Role};
+use topics_server_core::{Ctx, Db};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
-use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_prompt::service::PromptService;
-use topics_server_review::api::ci::{self as ci_api, commit_ci_green, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
+use topics_server_review::api::ci::{self as ci_api, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
 use topics_server_system_around::integrations::backlog_triage;
 use topics_server_tasks_api::own_changes_between;
@@ -83,8 +82,6 @@ const IDLE_SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 /// The timers of `onAutoLand` in `server/boot/tasks-router.ts`.
 const MAIN_WATCH_FIRST: Duration = Duration::from_secs(90);
 const MAIN_WATCH_EVERY: Duration = Duration::from_secs(600);
-/// The name Bun gives to every wake at `whenResumeAllowed`.
-const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 /// `MACHINE_ROW_SQL` of `shared/board-questions.ts`, a fixed SQL fragment.
 const MACHINE_ROW_SQL: &str = "typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"command-wake\"%')";
 const REMEASURE_COLUMNS: RetryColumns =
@@ -130,15 +127,11 @@ pub(crate) fn on_board<T: Send + 'static>(
         return Err("the board's writer is already held by this thread".into());
     }
     let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
-    std::thread::scope(|scope| {
-        scope
-            .spawn(move || {
-                let _inside = runtime.enter();
-                board.write(change).map_err(|e| e.to_string())
-            })
-            .join()
-            .map_err(|_| "the write stopped".to_string())?
-    })
+    let write = move || {
+        let _inside = runtime.enter();
+        board.write(change).map_err(|e| e.to_string())
+    };
+    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())?
 }
 
 /// The `task:updated` frame of a card.
@@ -164,13 +157,11 @@ struct Inner {
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
     stale_checks: checks_api::StaleChecksNoter,
-    /// Every area's routes, for the in-process chat wake.
-    routes: OnceLock<Router<Ctx>>,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), routes: OnceLock::new() }))
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -270,9 +261,9 @@ impl ReviewHost {
     fn write_now<T: Send + 'static>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static) -> Result<T, String> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
         let db = self.db().clone();
-        std::thread::scope(|scope| {
-            scope.spawn(move || runtime.block_on(db.write(change))).join().map_err(|_| "the write stopped".to_string())?.map_err(|e| e.to_string())
-        })
+        let write = move || runtime.block_on(db.write(change));
+        let written = topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join()));
+        written.map_err(|_| "the write stopped".to_string())?.map_err(|e| e.to_string())
     }
 
     /// One optional text column of one card.
@@ -675,9 +666,8 @@ impl cp::ReviewDesk for ReviewHost {
         let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
         let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        std::thread::scope(|scope| {
-            scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
-        })
+        let bounce = move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how));
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(bounce).join())).map_err(|_| "the bounce stopped".to_string())
     }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
@@ -709,9 +699,8 @@ impl cp::ReviewDesk for ReviewHost {
             if commit.is_empty() {
                 return false;
             }
-            let found = desk.clone();
-            let Ok(Some(found)) = tokio::task::spawn_blocking(move || found.delivery_ref(&task_id)).await else { return false };
-            commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
+            let asked = tokio::task::spawn_blocking(move || desk.delivery_ref(&task_id).is_some_and(|found| desk.commit_ci_green(&found.repo_path, &commit)));
+            asked.await.unwrap_or(false)
         })
     }
     fn conflict_for_person(&self, task_id: &str, decided_land: bool) -> bool {
@@ -983,7 +972,7 @@ impl ci::Integration for ReviewHost {
 /// `landing-path.ts`.
 const STALL_MINUTES: i64 = 60;
 
-/// `commit_ci_green` of review on the landing's runner.
+/// Review's `Spawn` on the landing's runner.
 pub(crate) struct RunnerSpawn(pub Arc<BoundedRunner>);
 
 impl Spawn for RunnerSpawn {
@@ -1129,28 +1118,18 @@ impl ci::Chats for ReviewHost {
             Err(_) => true,
         }
     });
-    // One turn through the server's own chat route, where Bun allows a resume:
-    // not on a quiet copy, only on the primary.
+    // One turn through the server's own chat route.
     asynk!(fn wake<'a, 'b, 'c>(&'z self, wait_id: &'a str, session_key: &'b str, text: Option<&'c str>) -> ci::Got<ci::Wake> {
         let app = self.0.app.upgrade().ok_or("the server is closing")?;
-        if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
-            return Ok(ci::Wake::Retry);
-        }
-        let routes = self.0.routes.get_or_init(|| crate::wire::chat_api::turn::own_routes(&app)).clone();
-        let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let host = self.clone();
-        // `chat_open` of the door: a chat that cannot be read is not given up, the route answers for it.
+        // A chat that cannot be read is not given up, the route answers for it.
         let open = Arc::new(move |key: &str| {
             let key = key.to_string();
             host.read_now(|db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, Option<i64>>(0)).optional())
                 .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
         });
         let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
-        // Over the machine ceiling the wake stays owed, its place in line kept.
-        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
-            return Ok(ci::Wake::Retry);
-        }
-        Ok(match topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
+        Ok(match crate::wire::chat_wakes::wake_chat(&app, &target, open).await {
             ChatWake::Done => ci::Wake::Done,
             ChatWake::Retry => ci::Wake::Retry,
             ChatWake::Gone => ci::Wake::Gone,

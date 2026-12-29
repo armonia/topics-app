@@ -149,6 +149,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
+    stopSessionProcesses: (key: string) => note("stopSessionProcesses", key),
     closeDelivery: async (i: { branch: string; closePr: boolean }) => {
       note("closeDelivery", i.branch, i.closePr);
       return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
@@ -237,6 +238,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     worktree_ready: () => null,
     step_timeout_ms: () => null,
     stop_card_processes: (id) => opts.stopCardProcesses(id),
+    stop_session_processes: (key) => opts.stopSessionProcesses(key),
     teardown_task_browser_state: () => null,
     teardown_preview: (id) => opts.teardownPreview(id),
     prepare_preview: (id, o) => opts.preparePreview(id, o ?? undefined),

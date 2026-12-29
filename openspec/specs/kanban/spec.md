@@ -3684,6 +3684,11 @@ dell'utente restano vivi sempre. Un check congelato SHALL fermare anche il PROPR
 orologio, perché un'attesa nostra non è uno stallo, e SHALL essere detto nel
 thread della card («congelata per carico, riprende da sola»).
 
+Finché un check di una card è congelato, nessuna card nuova SHALL partire su
+questa macchina: il posto liberato è suo. Il comando di una chat fermato dallo
+stesso controllo NON SHALL trattenere la coda: sopra il budget ce n'è sempre uno
+fermo, e la coda non ripartirebbe più.
+
 **La lettura del controllo è SOLO la CPU, e la memoria NON SHALL congelare
 niente** — con l'unica eccezione di KANBAN-85, che sotto swap sostenuto congela
 un COMANDO di un agente (mai una corsa di check, mai un CLI) con regole sue di
@@ -4195,6 +4200,13 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL entrare in `review` senza chiedere un posto
 - **AND** una CI verde su un altro commit SHALL NOT valere
 
+#### Scenario: il verde vuole anche i test Rust
+- **GIVEN** un commit consegnato con `ci.yml` verde e una run «Rust server»
+- **THEN** il verde SHALL valere solo se anche quella è conclusa bene
+- **AND** annullata SHALL essere rilanciata una volta e attesa come in corso (senza rilancio possibile nessun esito), rossa SHALL essere rossa coi suoi job, in corso SHALL essere in corso
+- **AND** anche le righe `github-ci:*` SHALL leggere la run «Rust server» del commit
+- **AND** un commit senza run «Rust server» SHALL restare giudicato da `ci.yml`
+
 #### Scenario: CI rossa per colpa della card
 - **GIVEN** una consegna di nodo il cui commit ha la CI rossa, non ereditata da main
 - **THEN** la card SHALL tornare all'agente col nome del controllo, contando nei rimandi
@@ -4418,9 +4430,11 @@ della macchina e la memoria libera grezza non ci sono: descrivevano le app di ch
 sta al computer e non decidevano niente.
 
 MISURA: `client/src/components/Board/dispatchLoad.test.ts` per la lettura pura
-(sotto, al, oltre il tetto; sonda muta; tetto spento; numero fisso) ed e2e
-`tests/e2e/board-dispatch-load-gauge.spec.ts` per i tre stati a schermo, il
-popover e la stessa lettura nel pannello.
+(sotto, al, oltre il tetto; sonda muta; tetto spento; numero fisso);
+`client/src/components/Board/DispatchLoadGauge.test.tsx` per i tre stati
+disegnati e il pannello senza secondo indicatore; ed e2e
+`tests/e2e/board-dispatch-load-gauge.spec.ts` per il popover, i due freni, il
+tetto di spesa, la geometria e la larghezza del telefono.
 
 #### Scenario: sotto il tetto l'anello è parziale e la parola è neutra
 - **GIVEN** la sonda risponde 2 agenti in volo su un tetto di 4
@@ -5480,7 +5494,14 @@ card chiusa che il land riporta in review SHALL aspettare la persona.
 
 Quando una card è aperta da una chat o dal coordinatore, la chat d'origine SHALL ricevere una riga
 d'assistente «È diventata una card» con titolo e link, senza avviare nessun turno, e il log attività
-SHALL registrare da quale chat è arrivata.
+SHALL registrare da quale chat è arrivata. La riga SHALL essere una riga di servizio: nata a turno
+aperto, sta sotto il resoconto e SHALL NOT contare come ultima parola della chat (verdetto di chiusura,
+archiviazione automatica, anteprima).
+
+#### Scenario: la card nasce a metà turno
+- **GIVEN** un turno aperto che apre una card e poi chiude con «puoi chiuderla»
+- **WHEN** il verdetto di chiusura legge la chat
+- **THEN** SHALL leggere il resoconto del turno, non la riga della card
 
 #### Scenario: la chat che ha chiesto lo sa
 - **GIVEN** una chat di un progetto aperta

@@ -6367,7 +6367,8 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
 dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo
@@ -6823,7 +6824,7 @@ il comando va negli appunti e un avviso lo dice. Nessun byte di controllo
 diverso da tab e a capo SHALL arrivare alla shell: un `\r` diventa a capo, gli
 altri (C0, DEL) si tolgono, perché un `ESC[201~` chiuderebbe il bracketed paste
 e farebbe girare le righe dopo. È l'uscita per ciò che
-l'esecuzione in linea non può fare: `sudo`, login, prompt, modificare il
+l'esecuzione in linea non può fare: un `sudo` senza il canale di CHAT-RUN-06, login, prompt, modificare il
 comando prima di lanciarlo.
 
 #### Scenario: sudo va nel terminale

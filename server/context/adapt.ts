@@ -42,10 +42,12 @@ export type SystemSlotId =
   | "browser"
   | "project-markers"
   | "topic-switch"
+  | "language"
   | "reply-shape"
   | "memory"
   | "pinned"
   | "goal"
+  | "open-questions"
   | "plan-mode"
   | "global-board";
 
@@ -66,10 +68,12 @@ const SLOT_LABELS: Record<SystemSlotId, string> = {
   browser: "browser instructions",
   "project-markers": "project controls",
   "topic-switch": "topic directory",
+  "language": "output language",
   "reply-shape": "reply shape",
   memory: "memory",
   pinned: "pinned messages",
   goal: "goal",
+  "open-questions": "open questions",
   "plan-mode": "plan mode",
   "global-board": "global board snapshot",
 };
@@ -79,7 +83,7 @@ const SLOT_LABELS: Record<SystemSlotId, string> = {
  * Plan mode costs a few hundred tokens and is worth restating on every turn it
  * is active, rather than trusting the model to remember it.
  */
-const VOLATILE_SLOTS: ReadonlySet<SystemSlotId> = new Set<SystemSlotId>(["plan-mode", "global-board"]);
+const VOLATILE_SLOTS: ReadonlySet<SystemSlotId> = new Set<SystemSlotId>(["open-questions", "plan-mode", "global-board"]);
 
 /** Same estimate as the rest of the envelope (`SystemBlock.tokens`). */
 function estimateTokens(text: string): number {
@@ -447,7 +451,7 @@ function adaptInlineSystem(
  *   3. project template aggregated (`template:project-awareness` + `template:NAME`)
  *   4. `synthetic:browser-instruction`
  *   5. `synthetic:project-markers`
- *   6. `synthetic:topic-switch-directory`, then `synthetic:reply-shape`
+ *   6. `synthetic:topic-switch-directory`, `synthetic:output-language`, `synthetic:reply-shape`
  *   7. `memory:topic`
  *   8. `pinned:messages` aggregated under "Pinned messages from this conversation"
  *   9. `synthetic:plan-mode`
@@ -531,6 +535,9 @@ export function composeSystemSlots(blocks: SystemBlock[]): SystemSlot[] {
   const topicSwitch = enabled.find((b) => b.id === "synthetic:topic-switch-directory");
   if (topicSwitch) push("topic-switch", topicSwitch.content);
 
+  const language = enabled.find((b) => b.id === "synthetic:output-language");
+  if (language) push("language", language.content);
+
   const replyShape = enabled.find((b) => b.id === "synthetic:reply-shape");
   if (replyShape) push("reply-shape", replyShape.content);
 
@@ -564,6 +571,10 @@ export function composeSystemSlots(blocks: SystemBlock[]): SystemSlot[] {
   const goal = enabled.find((b) => b.id === "synthetic:goal")
     ?? enabled.find((b) => b.id === "synthetic:goal-hint");
   if (goal) push("goal", goal.content);
+
+  // The questions the agent pinned and nobody answered yet (OPENQ-15).
+  const openQuestions = enabled.find((b) => b.id === "synthetic:open-questions");
+  if (openQuestions) push("open-questions", openQuestions.content);
 
   // ── 10. Plan mode ──
   const plan = enabled.find((b) => b.id === "synthetic:plan-mode");

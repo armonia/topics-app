@@ -8,6 +8,7 @@ import { providerSurvivesRestart } from "../lib/quiescence";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { turnEnded, turnStarted } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
+import { citedFilesBlock, toldWithMentions } from "../lib/mention-facts";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 
 /** A spawned child's chat, where an edit would rewrite an answer its parent already got. An adopted one is a person's. */
@@ -112,6 +113,8 @@ export function createEditRouter(ctx: AppContext, deps: EditDeps): RouteHandler 
      * sono: lì resta il vincolo da solo, che è comunque ciò che mancava.
      */
     const promptBlock = regenerationPromptBlock(opts?.evidenceCalls);
+    // No tools here, so a cited file is read for the model and handed over whole.
+    const cited = citedFilesBlock(activeThread.filter(m => m.role === "user").map(m => m.content), ctx.resolveProjectPath);
 
     let finalMessages: ChatMessage[];
     if (matchedTopic) {
@@ -119,7 +122,7 @@ export function createEditRouter(ctx: AppContext, deps: EditDeps): RouteHandler 
         sessionKey,
         providerName: topicProvider.name,
         providerStrategy: "history-aware",
-        userMessageOverride: { content: userContent, messageId: newUserMsgId },
+        userMessageOverride: { content: cited + toldWithMentions(ctx.db, userContent, { kind: "person" }, { topicId: matchedTopic.id, projectPath: matchedTopic.projectPath }), messageId: newUserMsgId },
         includeLastUserInHistory: false,
         historyOverride: activeThread,
       });
@@ -129,7 +132,7 @@ export function createEditRouter(ctx: AppContext, deps: EditDeps): RouteHandler 
       // Nessun topic su questa sessione: non c'è contesto da assemblare, resta il
       // thread nudo (era il comportamento anche prima, per la guardia `if (matchedTopic)`).
       finalMessages = activeThread.map(m => ({ role: m.role, content: m.content }));
-      finalMessages.push({ role: "user", content: promptBlock });
+      finalMessages.push({ role: "user", content: cited + promptBlock });
     }
 
     try {

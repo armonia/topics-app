@@ -100,6 +100,10 @@ impl HistoryPorts for Fake {
             })
             .collect()
     }
+    fn message_ids(&self, sql: &str, key: &str) -> Option<Vec<String>> {
+        let read = |db: rusqlite::Connection| -> rusqlite::Result<Vec<String>> { db.prepare(sql)?.query_map([key], |r| r.get(0))?.collect() };
+        self.db().and_then(|db| read(db).ok())
+    }
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         self.some("get_message_by_id", id)
     }
@@ -300,6 +304,10 @@ impl AbortPorts for Fake {
     }
     fn stop_cause(&self, _: &HeaderMap, cause: &Value) -> String {
         cause.as_str().unwrap_or("user").into()
+    }
+    // Every request of the driver comes from outside.
+    fn is_internal_request(&self, _: &HeaderMap) -> bool {
+        false
     }
     fn is_machine_stop(&self, cause: &str) -> bool {
         cause != "user" && cause != "send-now"
@@ -667,7 +675,7 @@ async fn run(case: Value) -> Value {
     let db = fake.db();
     let answer = |a: Option<Answer>| a.map(|a| (a.status, js::stringify(&a.body)));
     let out: Option<(u16, String)> = match case["router"].as_str().unwrap_or("") {
-        "history" => db.as_ref().and_then(|db| answer(sessions::history::history(&fake, db, method, path, &query, &post_body))),
+        "history" => db.as_ref().and_then(|_| answer(sessions::history::history(&fake, method, path, &query, &post_body))),
         "tool_detail" => db.as_ref().and_then(|db| answer(sessions::history::tool_detail(&fake, db, method, path))),
         "find" => answer(sessions::history::history_find(&fake, method, path, &post_body)),
         "move" => answer(sessions::chat_move::chat_move(&fake, method, path, &headers, &body)),

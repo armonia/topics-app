@@ -8,6 +8,7 @@
  * and the file pane open that room is 3px, and the buttons pushed the bar past
  * its right edge.
  */
+import '../../lib/i18n-board-words';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Layers, Plus, Target } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
@@ -111,7 +112,7 @@ function GoalRows({ others, showProject, onNew, onOpen, close }: Pick<GoalComman
             {g.title}
             {showProject && <span className="block truncate text-mini text-app-text-muted">{g.projectName}</span>}
           </span>
-          <span className="shrink-0 text-app-text-secondary">{tr(g.total === 0 ? 'board.goal.empty' : 'board.goal.finished')}</span>
+          <span className="shrink-0 text-app-text-secondary">{tr(g.closed ? 'board.goal.closed' : g.total === 0 ? 'board.goal.empty' : 'board.goal.finished')}</span>
         </RowButton>
       ))}
     </div>

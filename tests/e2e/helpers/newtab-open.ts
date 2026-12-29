@@ -3,6 +3,8 @@ import { expect, type Page } from "@playwright/test";
 import { goToApp } from "../helpers";
 import { fixtureSnapshot } from "./newtab-field";
 
+export type Sites = ReturnType<typeof fixtureSnapshot>["sites"];
+
 export interface NewTabMocks {
   mockBrowserWs: () => Promise<void>;
   mockBrowserContexts: (c: never[]) => Promise<void>;
@@ -16,7 +18,7 @@ export interface NewTabMocks {
  * registered, so it wins over the fixture's broader mock with the same
  * shape) records the REST fallback. Returns the scope plus the recording.
  */
-export async function openNewTabPane(page: Page, mocks: NewTabMocks, projectDir: string, contextId: string) {
+export async function openNewTabPane(page: Page, mocks: NewTabMocks, projectDir: string, contextId: string, sites?: Sites) {
   await mocks.mockBrowserWs();
   await mocks.mockBrowserContexts([]);
   await mocks.mockRemoteBrowserPane();
@@ -37,7 +39,7 @@ export async function openNewTabPane(page: Page, mocks: NewTabMocks, projectDir:
   await page.addInitScript(({ sites, pages }) => {
     localStorage.setItem("topics:browser-sites:v1", JSON.stringify(sites));
     localStorage.setItem("topics:browser-pages:v1", JSON.stringify(pages));
-  }, history);
+  }, { ...history, sites: sites ?? history.sites });
   await goToApp(page);
   // The project is a top-level tab once seeded: open it there, not through
   // the sidebar, whose section toggle has no language-free handle.

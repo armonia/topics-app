@@ -66,7 +66,7 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   useEffect(() => { goalsRef.current = goals; }, [goals]);
 
   const readForecasts = useCallback(async (only?: ReadonlySet<string>) => {
-    const asked = goalsRef.current.filter((g) => !only || only.has(g.projectId));
+    const asked = goalsRef.current.filter((g) => !g.closed && (!only || only.has(g.projectId)));
     const entries = await Promise.all(asked.map(async (g): Promise<[string, GoalForecast | null]> => {
       const query = new URLSearchParams({ projectId: g.projectId, title: g.title });
       try {
@@ -96,10 +96,13 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     return () => { refresh.dispose(); off?.(); };
   }, [onMessage, projectId, reload, readForecasts, readBigCards]);
 
+  /** The tree and the cards with no area: a card can be placed in either. */
+  const reloadAll = useCallback(async () => { await Promise.all([reload(), readBigCards()]); }, [reload, readBigCards]);
+
   // Every write re-reads, also after a failure: a half-done write must show as it is.
   const write = useCallback(async (run: () => Promise<unknown>) => {
-    try { await run(); } finally { await Promise.all([reload(), readBigCards()]); }
-  }, [reload, readBigCards]);
+    try { await run(); } finally { await reloadAll(); }
+  }, [reloadAll]);
 
   const actions = useMemo(() => {
     const areaNamed = async (project: string, name: string): Promise<string> => {
@@ -115,6 +118,11 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     const putBigCard = (goal: Goal, change: Record<string, unknown>) =>
       req('/plan/big-cards', { method: 'PUT', body: JSON.stringify({ projectId: goal.projectId, title: goal.title, ...change }) });
     const placed = (goal: Goal) => goal.groups.filter((g): g is GoalGroup & { milestoneId: string } => g.milestoneId !== null);
+    // A goal made only of cards with no area has no milestone: its date and its end go on the big card.
+    const eachBranch = async (goal: Goal, milestone: Record<string, unknown>, bigCard: Record<string, unknown>) => {
+      if (placed(goal).length === 0) { await putBigCard(goal, bigCard); return; }
+      for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, patch(milestone));
+    };
     return {
       create: (project: string, title: string, areaName: string) => write(() => addMilestone(project, title, areaName)),
       addGroup: (goal: Goal, areaName: string) => write(() => addMilestone(goal.projectId, goal.title, areaName)),
@@ -125,6 +133,17 @@ export function useGoals({ projectId, tasksById, onMessage }: {
       dissolve: (goal: Goal) => write(async () => {
         for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, { method: 'DELETE' });
         if (hasLoose(goal)) await putBigCard(goal, { branches: [{ area: null, remove: true }] });
+      }),
+      setDate: (goal: Goal, targetDate: string | null) => write(() => eachBranch(goal, { targetDate }, { targetDate })),
+      // Closing and reopening are one write per branch; the cards stay where they are.
+      setClosed: (goal: Goal, closed: boolean) => write(() => eachBranch(goal, { status: closed ? 'done' : 'open' }, { closed })),
+      /** Into the branch of the same area there, else its first one, else a new one. */
+      moveToGoal: (taskId: string, areaName: string, target: Goal) => write(async () => {
+        const branches = placed(target);
+        const branch = branches.find((g) => g.areaName === areaName) ?? branches[0];
+        const milestoneId = branch?.milestoneId
+          ?? (await req<{ id: string }>('/plan/milestones', post({ areaId: await areaNamed(target.projectId, areaName), title: target.title }))).id;
+        await req(`/plan/links/${taskId}`, { method: 'PUT', body: JSON.stringify({ milestoneId }) });
       }),
       removeGroup: (milestoneId: string) => write(() => req(`/plan/milestones/${milestoneId}`, { method: 'DELETE' })),
       swapAreas: (a: { areaId: string | null; areaPosition: number }, b: { areaId: string | null; areaPosition: number }) => write(async () => {
@@ -143,7 +162,7 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     };
   }, [tree, write]);
 
-  return { tree, goals, forecasts, loadFailed, reload, readForecasts, actions };
+  return { tree, goals, forecasts, loadFailed, reload, reloadAll, readForecasts, actions };
 }
 
 export type GoalActions = ReturnType<typeof useGoals>['actions'];

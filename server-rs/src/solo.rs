@@ -1,9 +1,9 @@
 //! The server without Bun (`TOPICS_RUST_SOLO=1`).
 //!
 //! Whatever still asks Bun something, by proxy or by `Bun::call`, reaches a
-//! listener of this process. A route of Bun still to port (`NOT_PORTED`) answers
-//! 501 and says so in the log: it is seen, never hidden. Anything else is the 404
-//! Bun gives a path nobody serves. When `NOT_PORTED` is empty, the port is done.
+//! listener of this process. A route Bun serves and no area here claimed is said in
+//! the log and to the sentinel: it is seen, never hidden. An address Bun does not
+//! know either is the 404 Bun gives it, and nothing else.
 
 use std::path::{Path, PathBuf};
 
@@ -37,25 +37,78 @@ pub async fn stand_in() -> Result<u16, Error> {
     Ok(port)
 }
 
-/// The routes Bun serves and this server does not yet: the whole gap, by name.
-const NOT_PORTED: [&str; 0] = [];
+/// What Bun serves, read off its routers by `scripts/rust-port/bun-routes.ts`.
+const BUN_ROUTES: &str = include_str!("bun-routes.txt");
 
-/// Test-only routes of Bun, and the internal calls between the two processes.
+enum Shape {
+    Exact(&'static str),
+    /// One segment per `:name`, never an empty one.
+    Pattern(Vec<&'static str>),
+    Prefix(&'static str),
+    Regex(regex::Regex),
+}
+
+struct BunRoute {
+    /// `None`: the reader of the routers could not tell, so any.
+    methods: Option<Vec<&'static str>>,
+    shape: Shape,
+}
+
+impl BunRoute {
+    /// A line of the list: `METHODS KIND VALUE`.
+    fn read(line: &'static str) -> Option<Self> {
+        let mut parts = line.splitn(3, ' ');
+        let (methods, kind, value) = (parts.next()?, parts.next()?, parts.next()?);
+        let shape = match kind {
+            "exact" => Shape::Exact(value),
+            "pattern" => Shape::Pattern(value.split('/').collect()),
+            "prefix" => Shape::Prefix(value),
+            "regex" => Shape::Regex(regex::Regex::new(value).ok()?),
+            _ => return None,
+        };
+        Some(Self { methods: (methods != "ANY").then(|| methods.split('|').collect()), shape })
+    }
+
+    fn serves(&self, method: &str, path: &str) -> bool {
+        self.methods.as_ref().is_none_or(|m| m.contains(&method))
+            && match &self.shape {
+                Shape::Exact(value) => *value == path,
+                Shape::Prefix(value) => path.starts_with(value),
+                Shape::Regex(value) => value.is_match(path),
+                Shape::Pattern(segments) => {
+                    let mut asked = path.split('/');
+                    segments.iter().all(|s| asked.next().is_some_and(|a| if s.starts_with(':') { !a.is_empty() } else { *s == a })) && asked.next().is_none()
+                }
+            }
+    }
+}
+
+fn bun_routes() -> &'static [BunRoute] {
+    static ROUTES: std::sync::OnceLock<Vec<BunRoute>> = std::sync::OnceLock::new();
+    ROUTES.get_or_init(|| BUN_ROUTES.lines().filter(|l| !l.starts_with('#')).filter_map(BunRoute::read).collect())
+}
+
+/// Would Bun answer this request? Its test routes only on a test server.
+fn bun_serves(method: &Method, path: &str, e2e: bool) -> bool {
+    // No route of Bun answers `OPTIONS`: outside the desktop shell the 404 is its answer.
+    method != Method::OPTIONS && (e2e || !path.starts_with("/api/test/")) && bun_routes().iter().any(|r| r.serves(method.as_str(), path))
+}
+
+/// The internal calls between the two processes, and Bun's test routes.
 const NOT_PORTED_UNDER: [&str; 2] = ["/api/test/", "/__"];
 
+/// What nobody here answered.
 async fn not_ported(request: Request) -> Response {
     let path = request.uri().path();
-    if !NOT_PORTED.contains(&path) && !NOT_PORTED_UNDER.iter().any(|p| path.starts_with(p)) {
-        // An API route no area claimed answers 404 as in Bun, and is still said:
-        // the sentinel counts them, and a route left behind would look like this.
-        // No route of Bun answers `OPTIONS` either: outside the desktop shell this 404 is its answer.
-        if path.starts_with("/api/") && request.method() != Method::OPTIONS {
-            topics_server_app::say_not_ported(&format!("{} {path}", request.method()));
-        }
+    let e2e = std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1");
+    if !bun_serves(request.method(), path, e2e) {
         return bun_not_found();
     }
-    let line = format!("{} {}", request.method(), request.uri().path());
+    let line = format!("{} {path}", request.method());
     topics_server_app::say_not_ported(&line);
+    if !NOT_PORTED_UNDER.iter().any(|p| path.starts_with(p)) {
+        return bun_not_found();
+    }
     let body = json!({ "error": format!("not ported: {line}") }).to_string();
     (StatusCode::NOT_IMPLEMENTED, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -131,3 +184,6 @@ pub fn gate_info(database: &std::path::Path) -> Value {
         "allowedOrigins": std::env::var("TOPICS_ALLOWED_ORIGINS").unwrap_or_default(),
     })
 }
+
+#[cfg(test)]
+mod tests;

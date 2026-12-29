@@ -137,7 +137,7 @@ esegui() {
 STATICI=(check:any check:any-budget check:ref-callbacks check:nul check:eol check:eslint-disable
          check:test-skips check:emdash check:backup-residue check:bloat check:route-shadowing check:typography check:ui-language check:text-drafts check:ui-fixtures check:ui-isolation check:comment-language
          check:identifier-language check:names check:sleeps check:tmp-canonical
-         check:api-door
+         check:api-door check:conflict-markers
          check:untraced-tests check:module-mock-restore check:gates-orfani check:spec-coverage
          check:migrations check:security check:deadcode check:deadcode-prod
          check:dup check:safe-area-source check:primary-role check:e2e-quarantine)
