@@ -136,11 +136,14 @@ impl RuntimeHost for Host {
         }
     }
 
-    fn admit_local_child(&self, parent_session_key: &str, live_here: usize) -> Option<String> {
+    fn machine_room(&self) -> Option<ChildRoom> {
+        self.inner.upgrade()?.server.machine_room()
+    }
+
+    fn admit_local_child(&self, parent_session_key: &str, live_here: usize, room: Option<&ChildRoom>) -> Option<String> {
         let inner = self.inner.upgrade()?;
-        let room: Option<ChildRoom> = inner.server.machine_room();
         let now = js::now_ms() as f64;
-        let refusal = lock(&inner.births).admit(&Rows(&inner), parent_session_key, live_here, room.as_ref(), now);
+        let refusal = lock(&inner.births).admit(&Rows(&inner), parent_session_key, live_here, room, now);
         refusal
     }
 

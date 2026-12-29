@@ -11,7 +11,7 @@ use topics_server_chat::api::{turn_gate, GateScope, HeldTurns, TurnOrigin};
 use topics_server_chat::checks::permission_policy;
 use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::ports::{QuotaBrake, SessionControlHost, TurnMedia};
-use topics_server_chat_api::api::resend_held_chat;
+use topics_server_chat_api::api::HELD_CHAT_RETRY;
 use topics_server_chat_api::ports::TopicsPorts;
 use topics_server_chat_api::topics::projects;
 use topics_server_chat_around::control_tools::{self, ControlToolError};
@@ -27,6 +27,7 @@ use topics_server_core::dirs;
 use topics_server_shared::ports::BoardIds;
 
 use super::ports::{lock, skipped, Ports};
+use crate::wire::turn_ceiling::send_held;
 use crate::App;
 
 /// A port method may call a neighbour that blocks on the runtime (the one
@@ -227,8 +228,11 @@ pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key
     let (app, session_key, runtime, sender) = (Arc::downgrade(app), session_key.to_string(), tokio::runtime::Handle::current(), sender.clone());
     held.hold_until_resumed(project_id, hold_key, move || {
         let app = app.upgrade().ok_or("the server is closing")?;
-        let inner = runtime.clone();
-        runtime.spawn_blocking(move || inner.block_on(resend_held_chat(&super::Again(app), &session_key, &payload, Some(&sender))));
+        runtime.spawn(async move {
+            if let Err(error) = send_held(super::Again(app), HELD_CHAT_RETRY, session_key.clone(), payload, Some(sender)).await {
+                eprintln!("[solo] the held turn of {session_key} did not start: {error}");
+            }
+        });
         Ok(())
     });
 }
