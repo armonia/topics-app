@@ -3,6 +3,8 @@ import { dashboardApi, type DashboardKPIs, type TimeSeriesPoint } from '../lib/a
 import { readDashboardSnapshot, writeDashboardSnapshot } from '../lib/dashboardSnapshotCache';
 import type { WSMessage } from '../types';
 import { isDocumentVisible, startVisibleInterval } from '../state/documentVisibility';
+import '../lib/i18n-surface-words';
+import { tNow } from './useT';
 
 const REFRESH_INTERVAL_MS = 60_000;
 
@@ -42,7 +44,7 @@ export function useDashboard(onMessage?: (handler: (msg: WSMessage) => void) => 
     } catch (err: unknown) {
       if (!mountedRef.current) return;
       console.error('[Dashboard] Fetch error:', err);
-      setError((err instanceof Error ? err.message : null) || 'Failed to load dashboard data');
+      setError((err instanceof Error ? err.message : null) || tNow('dashboard.loadFailed'));
     } finally {
       if (mountedRef.current) setLoading(false);
     }

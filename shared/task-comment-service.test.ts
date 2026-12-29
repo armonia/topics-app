@@ -62,6 +62,9 @@ describe('isLegacyDispatcherNote', () => {
       "Turno concluso dall'agente senza portare il task in review: l'agent continua sulla stessa sessione (tentativo 2/3).",
       'Errore del provider: riprovo tra 30s sulla stessa sessione (tentativo 2/3, non conteggiato).',
       "L'agent ha lavorato 3 turni ma non ha spostato il task in review da solo. L'ho portato io in review.",
+      // The switch changed its name: rows of before and of after both fold.
+      'Auto-dispatch fermato: la cartella del progetto di questa board non si trova.',
+      'Avvio automatico fermato: la cartella del progetto di questa board non si trova.',
     ]) {
       expect(isLegacyDispatcherNote(row({ content }))).toBe(true);
     }

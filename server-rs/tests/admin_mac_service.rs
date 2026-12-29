@@ -156,10 +156,65 @@ fn the_command_comes_first_and_is_refused_when_it_does_not_fit() {
     }
     assert_eq!(service.windows().len(), 1, "a window was opened for what it cannot show");
 
-    // At the limit it is shown: 17 rows of command and the 3 of the frame.
-    assert!(service.call("/tmp", &["true"; 17].join("\n")).contains("A \n"));
-    let over = service.call("/tmp", &["true"; 18].join("\n"));
+    // At the limit it is shown: 16 rows of command and the 4 of the frame.
+    assert!(service.call("/tmp", &["true"; 16].join("\n")).contains("A \n"));
+    let over = service.call("/tmp", &["true"; 17].join("\n"));
     assert!(over.contains("R \n"), "{over}");
+}
+
+/// @covers CHAT-RUN-06
+#[test]
+fn a_long_command_says_to_read_it_in_topics_first() {
+    let Some(service) = start("long", false) else { return };
+    let fits = ["true"; 5].join("\n");
+    let long = ["true"; 6].join("\n");
+    assert!(service.call("/tmp", &fits).contains("A \n"));
+    assert!(service.call("/tmp", &long).contains("A \n"));
+    let windows = service.windows();
+    assert_eq!(windows[0], format!("run as administrator:\n{fits}\n\nin folder /tmp"));
+    assert_eq!(windows[1], format!("run as administrator (long):\nread it all in Topics first.\n{long}\n\nin folder /tmp"));
+}
+
+/// The program left behind keeps the command's output open: the run still ends
+/// with the command, and the next caller is answered.
+/// @covers CHAT-RUN-06
+#[test]
+fn a_program_left_in_the_background_holds_nobody_up() {
+    let Some(service) = start("left", false) else { return };
+    let began = Instant::now();
+    let first = service.call("/tmp", "sh:sleep 15 & echo $!");
+    let took = began.elapsed();
+    let left = first.lines().find_map(|l| l.strip_prefix("O ")).expect("the pid of what was left").trim().to_string();
+    let alive = Command::new("kill").args(["-0", &left]).status().unwrap().success();
+    let next = service.call("/tmp", "sh:echo answered");
+    let _ = Command::new("kill").arg(&left).status();
+    assert!(first.contains("X 0") && took < Duration::from_secs(10), "waited {took:?}: {first}");
+    assert!(alive, "the program left behind was killed");
+    assert!(next.contains("O answered") && next.contains("X 0"), "{next}");
+}
+
+/// The command ends with its last output still in the pipe: a caller that reads
+/// slowly gets all of it, not what fits in the last moments.
+/// @covers CHAT-RUN-06
+#[test]
+fn a_slow_reader_gets_everything_the_command_printed() {
+    let Some(service) = start("slow", false) else { return };
+    let mut server = service.connect();
+    let (_, challenge) = frame(&mut server).unwrap();
+    // More than the socket and the pipe hold together, on Linux too.
+    let command = b"window\0/tmp\0sh:head -c 600000 /dev/zero | tr '\\0' x\0";
+    server.write_all(&[&challenge[..], command].concat()).unwrap();
+    let mut got = 0;
+    let mut code = String::new();
+    while let Some((kind, data)) = frame(&mut server) {
+        match kind {
+            'O' => got += data.len(),
+            'X' => code = String::from_utf8_lossy(&data).into_owned(),
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!((got, code.as_str()), (600_000, "0"));
 }
 
 #[test]

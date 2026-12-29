@@ -818,7 +818,7 @@ describe("perché questa card è ferma", () => {
 
   test("interruttore spento e board senza directory: due «non partirà», detti diversi", () => {
     expect(reason({}, { autoDispatch: false })).toMatchObject({
-      kind: "dispatch_off", tone: "stalled", detail: "dispatch spento",
+      kind: "dispatch_off", tone: "stalled", detail: "avvio automatico spento",
     });
     // Senza progetto non c'è cwd: vale anche a interruttore acceso, e vince.
     expect(reason({}, { projectless: true, autoDispatch: true }).kind).toBe("no_project");

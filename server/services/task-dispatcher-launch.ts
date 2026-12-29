@@ -206,7 +206,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         if (!agentCwd) {
           ctx.queue.releaseAndEmit({
             taskId, requeue: false, parkState: CHIP_BLOCKED,
-            reason: `Auto-dispatch fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
+            reason: `Avvio automatico fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
           });
           return;
         }
@@ -221,7 +221,7 @@ export function createLaunch(ctx: DispatcherCtx) {
             requeue: false,
             parkState: CHIP_BLOCKED,
             reason:
-              "Auto-dispatch fermato: worktree richiesto ma il progetto non è un repo git registrato. " +
+              "Avvio automatico fermato: worktree richiesto ma il progetto non è un repo git registrato. " +
               "Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place.",
           });
           return;

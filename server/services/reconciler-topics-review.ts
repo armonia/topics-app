@@ -17,7 +17,7 @@ import { SCHEDULED_BOUNCE_NOTE } from "./red-bounce";
 import { readWorkflowRules } from "./board-workflow";
 import { deliveryDiff, newSenseNonce, senseModelFor } from "./scheduled-review-sense";
 import { cardWorkDirs } from "./card-work-dirs";
-import { sightDelegatedNow } from "./visual-ok-gate";
+import { judgedWithNothingToLand, sightDelegatedNow } from "./visual-ok-gate";
 import { isHeld, markPersonLook } from "./step-owners";
 import { readE2eScreens } from "./reconciler-topics-e2e-screens";
 import { askReviewerModel, mergeBaseOf, openCheckout } from "./reconciler-topics-review-doors";
@@ -105,7 +105,7 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
     };
   }
 
-  const runs = createReviewRuns({
+  const inner = createReviewRuns({
     db,
     canStart: () => deps.isActive() && !deps.machineBlock() && !quotaSpent() && reviewsToday() < MAX_REVIEWS_PER_DAY,
     quotaSpent,
@@ -163,5 +163,13 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
     },
     log: (line) => console.warn(line),
   });
-  return runs;
+  return {
+    ...inner,
+    // A commit a reviewer already judged, whose land found nothing to merge, gets no second review.
+    request(cardId, commit) {
+      const got = svc.get(cardId);
+      if (got && got.task.deliveryCommit === commit && judgedWithNothingToLand(got)) return;
+      inner.request(cardId, commit);
+    },
+  };
 }

@@ -149,6 +149,7 @@ fn topics_deps(app: &Arc<App>) -> Deps {
             let call = |argv: &[&str], cwd: &str| proof(argv, carry(argv, cwd));
             carried_by_main(&call, repo, commit, branch, &main_ref(repo))
         }),
+        work_on_main: Box::new(|repo, commit| topics_server_worktrees::api::work_on_published_main(Path::new(repo), commit)),
         outside_main: Box::new(move |repo, branch, commit| {
             let call = |argv: &[&str], cwd: &str| proof(argv, outside(argv, cwd));
             let main = main_ref(repo);

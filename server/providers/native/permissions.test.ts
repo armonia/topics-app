@@ -305,9 +305,14 @@ describe("il checkout di produzione non cambia ramo", () => {
     expect(v.allow).toBe(false);
   });
 
-  test("nel proprio worktree il ramo si cambia, e in produzione si ripristinano i file", () => {
+  test("the worktree changes branch, production takes no restore, the file tools follow", () => {
     expect(decide("bash", { command: "git checkout topics/card" }, "yolo", { cwd: wt, productionRoot: root }).allow).toBe(true);
-    expect(decide("bash", { command: "git checkout -- README.md" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
+    expect(decide("bash", { command: "git checkout -- README.md" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(false);
+    for (const tool of ["write_file", "edit_file"]) {
+      expect(decide(tool, { path: join(root, "a.ts") }, "yolo", { cwd: wt, productionRoot: root }).allow).toBe(false);
+      expect(decide(tool, { path: "a.ts" }, "auto-apply", { cwd: root, productionRoot: root }).allow).toBe(false);
+      expect(decide(tool, { path: "a.ts" }, "auto-apply", { cwd: wt, productionRoot: root }).allow).toBe(true);
+    }
     expect(decide("bash", { command: "git status" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
   });
 

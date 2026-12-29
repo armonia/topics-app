@@ -10,7 +10,7 @@
  */
 import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, startHost, startSingle } from "./turn-host-harness";
+import { events, spec, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -26,14 +26,6 @@ import { spiegaErrore } from "./long-window";
 import { splitHeldLine } from "../../../shared/held-command";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-function spec(key: string): string {
-  return JSON.stringify({
-    v: 1, sessionKey: key, model: "claude-sonnet-4-5",
-    history: [{ role: "user", content: "hi" }], tools: [], mcpTools: [],
-    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
-  });
-}
 
 describe("turn host pool protocol", () => {
   test("a turn answers start first, end last, then the exit frame, every line tagged with its id", async () => {
@@ -612,7 +604,8 @@ describe("turn host pool protocol, compaction", () => {
     const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
     for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
     const cap = 4_000;
-    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" },
+      { text: "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n[In risposta a questo messaggio: «done»]\nbigger logo\n</messaggio>" }]; // allow-italian: the envelope the channels write
     const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
     const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
     expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");
@@ -2165,10 +2158,10 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     }]);
     const r = resultsOf(ev);
     expect(r[0]!.r).toBe("     1\tfine\n\nremember the style guide");
-    expect(r[1]!.r).toBe("scritto w.txt (1 byte)");
+    expect(r[1]!.r).toBe("creato w.txt (1 byte)");
     const res = lastResults(fake, "hook-post");
     expect(resultText(res[0]!.content)).toBe("     1\tfine\n\nremember the style guide");
-    expect(resultText(res[1]!.content)).toBe("scritto w.txt (1 byte)");
+    expect(resultText(res[1]!.content)).toBe("creato w.txt (1 byte)");
   }, 40_000);
 
   test("a pre-tool hook runs after the permission and never for a tool the permission denied", async () => {

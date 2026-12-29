@@ -1,7 +1,7 @@
 /**
  * Contrast gate for the landing site.
  *
- *   bun run check:contrast            # after `cd landing && bun run build`
+ *   bun run check contrast            # after `cd landing && bun run build`
  *
  * Reads the BUILT pages in a real browser and measures every text node against
  * the colour actually painted behind it, rather than against the colour the

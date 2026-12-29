@@ -438,3 +438,10 @@ export async function dropTurnCheckpoints(projectPath: string, sessionKey: strin
   for (const c of all) await runGit(["update-ref", "-d", c.ref, c.commit], projectPath);
   return all.length;
 }
+
+/** `dropTurnCheckpoints` for an archive step: not awaited, and a ref that stays never fails it. */
+export function dropTurnCheckpointsInBackground(projectPath: string, sessionKey: string): void {
+  void dropTurnCheckpoints(projectPath, sessionKey).catch((err) =>
+    console.warn(`[topics] checkpoint sweep failed for ${sessionKey}:`, err),
+  );
+}

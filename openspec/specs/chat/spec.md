@@ -2559,6 +2559,18 @@ lì il danno è totale, perché la riadozione l'ha già svuotata per riusarla.
 - **GIVEN** la morte del processo intermedio
 - **THEN** il turno SHALL finire, non restare appeso
 
+#### Scenario: la richiesta del turno si perde col collegamento
+- **GIVEN** un turno nativo la cui richiesta è andata persa mentre il collegamento con l'intermediario cadeva: il processo è vivo e il giornale è vuoto
+- **THEN** la richiesta SHALL ripartire da sola appena il collegamento torna, finché vive il server che l'ha mandata
+- **AND** dopo un riavvio di quel server il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio, che resta scritto nella chat
+- **AND** la stessa richiesta arrivata due volte SHALL far lavorare il turno una volta sola, anche se la seconda arriva a turno finito
+- **AND** se il processo continua a non dire di averla ricevuta, dopo due nuovi invii il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio
+- **AND** un turno che ha detto di essere partito NON SHALL mai essere chiuso per il suo silenzio
+
+#### Scenario: un avviso aspetta una chat occupata
+- **GIVEN** un avviso automatico rifiutato perché la chat ha un turno in volo
+- **THEN** SHALL riprovare non prima di 30 secondi, e NON SHALL andare perso
+
 #### Scenario: la scansione supera il tetto mentre la ritrasmissione arriva ancora
 - **GIVEN** un riavvio sotto carico, e l'attesa della scansione dello store che scade al tetto assoluto mentre i suoi byte scorrono
 - **THEN** la riadozione SHALL aspettare la conferma in ritardo e proseguire: il turno aperto SHALL arrivare intero nella sua riga
@@ -2600,6 +2612,13 @@ Quando la sessione sul disco non esiste più, il messaggio successivo SHALL esse
 preceduto da un RIEPILOGO ricostruito dalle righe salvate, così il modello vede
 il filo del discorso.
 
+Lo stesso SHALL valere per una sessione che su disco c'è ma non ha la storia:
+interrotta dopo aver preso il primo messaggio e prima di registrarlo, ha un
+transcript senza risposte del modello e senza riepilogo. Il riepilogo SHALL
+restare dovuto finché il messaggio che lo porta non è scritto alla sessione, e
+un messaggio rifiutato perché la sessione da riprendere non esiste SHALL essere
+rimandato da sé su una sessione nuova.
+
 Il riepilogo SHALL essere costruito solo quando c'è davvero qualcosa da
 ricostruire: nessun messaggio, o il solo turno appena scritto, NON SHALL
 produrlo.
@@ -2612,6 +2631,11 @@ fornitori SHALL essere SALTATE: sono nostre, non fanno parte della conversazione
 
 Oltre un tetto di turni SHALL essere TRONCATO, e l'omissione SHALL essere
 DICHIARATA. Sotto il tetto NON SHALL essere troncato niente.
+
+#### Scenario: chiusura forzata prima che il messaggio sia registrato
+- **GIVEN** un turno bloccato su una sessione nuova, chiuso a forza
+- **WHEN** arriva il messaggio successivo
+- **THEN** la richiesta al modello SHALL contenere i messaggi precedenti
 
 #### Scenario: rami fratelli
 - **GIVEN** una conversazione con rami alternativi

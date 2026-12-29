@@ -16,7 +16,7 @@
  *   each tick is O(file). This reader keeps a per-path byte offset and parses
  *   only appended bytes (transcripts are append-only).
  */
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { apiCallCostUsd } from "../usage/pricing";
 
@@ -88,7 +88,11 @@ function freshState(): PathState {
   return { byteOffset: 0, partial: Buffer.alloc(0), seenIds: new Set(), totals: { input: 0, output: 0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 }, costUsd: 0, lastCall: null };
 }
 
-export function createTranscriptUsageReader(): { read(path: string): SessionUsage } {
+export function createTranscriptUsageReader(): {
+  read(path: string): SessionUsage;
+  /** `null`: a file is there, it cannot be read, and nothing of it was ever counted. */
+  tryRead(path: string): SessionUsage | null;
+} {
   const states = new Map<string, PathState>();
 
   function accountLine(state: PathState, line: string): void {
@@ -146,9 +150,13 @@ export function createTranscriptUsageReader(): { read(path: string): SessionUsag
     };
   }
 
-  return {
-    read(path: string): SessionUsage {
-      if (!existsSync(path)) {
+  function tryRead(path: string): SessionUsage | null {
+      let size: number;
+      try { size = statSync(path).size; } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+          const known = states.get(path);
+          return known && known.byteOffset > 0 ? toUsage(known) : null;
+        }
         // Vanished transcript: drop state so a recreated file re-reads from 0.
         states.delete(path);
         return ZERO_USAGE;
@@ -162,16 +170,16 @@ export function createTranscriptUsageReader(): { read(path: string): SessionUsag
           if (oldest !== undefined && oldest !== path) states.delete(oldest);
         }
       }
-      let size: number;
-      try { size = statSync(path).size; } catch { return toUsage(state); }
       if (size < state.byteOffset) {
         // Transcript replaced/truncated (compaction): recount from scratch.
         Object.assign(state, freshState());
       }
       if (size === state.byteOffset) return toUsage(state);
+      /** What was counted, or `null` when nothing ever was. */
+      const counted = () => (state.byteOffset > 0 ? toUsage(state) : null);
 
       let fd: number;
-      try { fd = openSync(path, "r"); } catch { return toUsage(state); }
+      try { fd = openSync(path, "r"); } catch { return counted(); }
       try {
         const buf = Buffer.alloc(Math.min(READ_CHUNK, size - state.byteOffset));
         while (state.byteOffset < size) {
@@ -185,10 +193,13 @@ export function createTranscriptUsageReader(): { read(path: string): SessionUsag
           state.partial = Buffer.from(chunk.subarray(lastNl + 1));
           for (const line of chunk.toString("utf8", 0, lastNl).split("\n")) accountLine(state, line);
         }
+      } catch {
+        // Unreadable past this point: what was counted stands.
       } finally {
         closeSync(fd);
       }
-      return toUsage(state);
-    },
-  };
+      return counted();
+  }
+
+  return { tryRead, read: (path: string) => tryRead(path) ?? ZERO_USAGE };
 }

@@ -68,9 +68,10 @@ function roundedRate(tokens: number, elapsedMs: number): number | null {
   return Math.round((tokens * 1_000 / elapsedMs) * 10) / 10;
 }
 
-export function refreshStreamTokenRate(sessionKey: string, now = Date.now()): void {
+/** Publish the rate of this moment. False once no text is left in the window: the next look would read the same. */
+export function refreshStreamTokenRate(sessionKey: string, now = Date.now()): boolean {
   const entry = entries.get(sessionKey);
-  if (!entry?.live || entry.firstChunkAt == null) return;
+  if (!entry?.live || entry.firstChunkAt == null) return false;
 
   const cutoff = now - TOKEN_RATE_WINDOW_MS;
   while (entry.samples.length > 1 && entry.samples[1].at <= cutoff) entry.samples.shift();
@@ -89,16 +90,18 @@ export function refreshStreamTokenRate(sessionKey: string, now = Date.now()): vo
     elapsedMs: Math.max(0, now - entry.firstChunkAt),
   };
   const previous = entry.snapshot;
+  // `elapsedMs` moves at every look and nothing draws it before the turn ends: compared
+  // here, it redrew the row four times a second for as long as a tool was running.
   if (
     previous.mode !== next.mode ||
     previous.streaming !== next.streaming ||
     previous.tokensPerSecond !== next.tokensPerSecond ||
-    previous.estimatedTokens !== next.estimatedTokens ||
-    previous.elapsedMs !== next.elapsedMs
+    previous.estimatedTokens !== next.estimatedTokens
   ) {
     entry.snapshot = next;
     notify(entry);
   }
+  return tokensInWindow > 0;
 }
 
 function schedulePublish(sessionKey: string): void {
@@ -106,8 +109,7 @@ function schedulePublish(sessionKey: string): void {
   if (!entry?.live || entry.timer != null) return;
   entry.timer = setTimeout(() => {
     entry.timer = null;
-    refreshStreamTokenRate(sessionKey);
-    schedulePublish(sessionKey);
+    if (refreshStreamTokenRate(sessionKey)) schedulePublish(sessionKey);
   }, TOKEN_RATE_PUBLISH_MS);
 }
 

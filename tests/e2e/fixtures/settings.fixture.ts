@@ -1,6 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { closeProfileMenu } from "../helpers/open-perf-panel";
-import { openHomePanel, openUserMenuLevel } from "../helpers/user-menu";
+import { openHomePanel, openSettingsFromMenu } from "../helpers/user-menu";
 
 export class SettingsPage {
   constructor(private page: Page) {}
@@ -86,38 +86,37 @@ export class SettingsPage {
     }).toPass({ timeout: 10_000 });
   }
 
-  // --- The appearance controls, which live in the user menu now ---
+  // --- The appearance controls, which live on the Settings page ---
 
   /**
-   * Opens the user menu's Appearance level: theme, text size, chat width and
-   * density moved there from the panel (`sidebar-menu-settings`), as direct
-   * controls applied on change. Hands back the level.
+   * Opens the «Appearance» page through the user menu: theme, text size, chat
+   * width and density, direct controls applied on change. Hands back the page.
    */
   async openAppearance() {
-    return openUserMenuLevel(this.page, "appearance");
+    return openSettingsFromMenu(this.page, "appearance");
   }
 
-  /** Closes the user menu, one level per Escape. */
+  /** Closes the user menu if it is still open (a page leaves none). */
   async closeMenu() {
     await closeProfileMenu(this.page);
   }
 
   themeRadio(mode: "light" | "dark" | "system") {
-    return this.page.getByTestId(`appearance-theme-${mode}`);
+    return this.page.getByTestId(`settings-theme-${mode}`);
   }
 
   densityRadio(density: "compact" | "comfortable") {
-    return this.page.getByTestId(`appearance-density-${density}`);
+    return this.page.getByTestId(`settings-density-${density}`);
   }
 
-  /** The text size, a spinbutton: right and left move it one step. */
+  /** The text size, a slider: right and left move it one step. */
   get fontSizeStepper() {
-    return this.page.getByTestId("appearance-font-size");
+    return this.page.locator('[data-testid="settings-pane"] [data-setting="fontSize"] [role="slider"]');
   }
 
-  /** The other stepper of the level: the ceiling of the chat column. */
+  /** The other slider of the page: the ceiling of the chat column. */
   get chatWidthStepper() {
-    return this.page.getByTestId("appearance-chat-width");
+    return this.page.locator('[data-testid="settings-pane"] [data-setting="chatWidth"] [role="slider"]');
   }
 }
 

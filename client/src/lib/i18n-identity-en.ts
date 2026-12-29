@@ -60,7 +60,7 @@ const IDENTITY_EN: Dict = {
   'identity.deletePersonConfirm': 'Delete “{nome}” from the address book? Removing from a group can be undone, this cannot: they disappear from every list and cannot be put back.',
   'identity.footnote': 'Adding a person does not give them access to this machine: it gives them a name to share with. To get in they still have to connect a device of their own and you have to approve it. They stay a guest and see only what you shared with them. The email is a label, not a login.',
   // ── The account: attaching a remote identity to the person already here.
-  'account.notLinked': 'No account linked',
+  'account.notLinked': 'Not linked',
   'account.emailLabel': 'Email',
   'account.emailPlaceholder': 'Your email',
   'account.codeLabel': 'Code received by email',
@@ -260,7 +260,7 @@ const IDENTITY_EN: Dict = {
   'devices.youAreHere': 'you are here',
   'devices.ofPerson': 'of {nome}',
   'devices.loadFailed': 'I cannot read the list of devices.',
-  'devices.retry': 'Try again',
+  'devices.retry': 'Retry',
   'devices.connectedNow': 'connected now',
   'devices.seen': 'seen {quando}',
   'devices.fromIp': 'from {ip}',

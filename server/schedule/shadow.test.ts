@@ -18,7 +18,7 @@ import { jobsInput } from "../routes/system-health";
 import { jobsWithoutProof } from "../services/topics-check-daily";
 
 const MIGRATIONS = join(import.meta.dir, "../db/migrations");
-const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261202010151-scheduled-job-handovers.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql"];
+const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261202010151-scheduled-job-handovers.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql", "20261228130000-automation-workflows.sql"];
 const COMMAND = { kind: "command", argv: ["echo"], stdin: null, cwd: "/tmp", env: {}, timeoutSec: 60 };
 
 let db: Database;
@@ -115,10 +115,25 @@ describe("old routes refuse an id that lives in Topics", () => {
       expect(((await res.json()) as { error: string }).error).toContain("/api/scheduled-jobs/mine");
     }
     expect(calls).toEqual([]);
-    // a job that is not Topics' still goes through, and the list shows each id once
+    // AUTO-06: the Jarvis copy can always be switched off, and the list carries it with its state.
+    expect((await send("PATCH", "/api/cron/jobs/mine", { enabled: false })).status).toBe(200);
     expect((await send("PATCH", "/api/cron/jobs/theirs", { enabled: true })).status).toBe(200);
-    const listed = (await (await send("GET", "/api/cron/jobs")).json()) as { jobs: { id: string }[] };
-    expect(listed.jobs.map((j) => j.id)).toEqual(["theirs"]);
+    const listed = (await (await send("GET", "/api/cron/jobs")).json()) as { jobs: { id: string; enabled: boolean }[] };
+    expect(listed.jobs.map((j) => [j.id, j.enabled])).toEqual([["mine", true], ["theirs", true]]);
+  });
+
+  test("a copy that is off in Topics leaves the old routes to run Jarvis's job (AUTO-06)", async () => {
+    addJob("mine", 0);
+    db.run("UPDATE scheduled_jobs SET enabled = 0 WHERE id = 'mine'");
+    const calls: string[][] = [];
+    const router = createCronRouter({ readJSON: (r: Request) => r.json(), json, matchRoute, broadcastToAll: () => {}, db } as never,
+      async (args) => { calls.push(args); return { ok: true, stdout: args[0] === "list" ? '{"jobs":[{"id":"mine"}]}' : '{"ok":true}' }; });
+    for (const [method, path, body] of [["PATCH", "/api/cron/jobs/mine", { enabled: true }], ["POST", "/api/cron/jobs/mine/run"], ["DELETE", "/api/cron/jobs/mine"]] as const) {
+      const url = new URL(`http://x${path}`);
+      const res = (await router(new Request(url, body === undefined ? { method } : { method, body: JSON.stringify(body) }), url, url.pathname, method))!;
+      expect(res.status).toBe(200);
+    }
+    expect(calls.filter((args) => args[0] !== "list").map((args) => args[0])).toEqual(["enable", "run", "rm"]);
   });
 
   test("the job write of agent-config refuses it too", async () => {

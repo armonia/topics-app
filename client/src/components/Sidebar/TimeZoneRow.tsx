@@ -12,6 +12,7 @@ import { useT } from '@/hooks/useT';
 import { appSettingsApi } from '../../lib/apiSystem';
 import { fallbackTimeZone } from '../../../../shared/schedule';
 import { Select, type SelectOption } from '../Shared/Select';
+import { usePageRows } from '../Shared/rowLook';
 import { PreferenceRow } from './PreferenceRow';
 
 /** Stands for «NULL, the device's own zone». Not a zone name, so it cannot clash with one. */
@@ -37,15 +38,17 @@ export function TimeZoneRow() {
     return () => { live = false; };
   }, []);
 
+  // On the page the zone is in the line under the name: in the select it would be cut on a phone.
+  const page = usePageRows() !== null;
   const options = useMemo<ReadonlyArray<SelectOption<string>>>(() => {
     const zones = knownZones();
     // A stored name the list omits (UTC, a legacy alias) must still be shown as chosen.
     if (chosen && !zones.includes(chosen)) zones.unshift(chosen);
     return [
-      { value: DEVICE, label: tr('appearance.timeZone.device', { zone: fallbackTimeZone() }) },
+      { value: DEVICE, label: page ? tr('settingsPage.timeZone.device') : tr('appearance.timeZone.device', { zone: fallbackTimeZone() }) },
       ...zones.map((zone) => ({ value: zone, label: zone })),
     ];
-  }, [chosen, tr]);
+  }, [chosen, page, tr]);
 
   const handle = (next: string) => {
     const before = chosen;
@@ -55,7 +58,7 @@ export function TimeZoneRow() {
   };
 
   return (
-    <PreferenceRow label={tr('appearance.timeZone')} hint={tr('appearance.timeZone.hint')}>
+    <PreferenceRow setting="timeZone" label={tr('appearance.timeZone')} hint={page ? `${fallbackTimeZone()}. ${tr('appearance.timeZone.hint')}` : tr('appearance.timeZone.hint')}>
       <Select<string>
         value={chosen ?? DEVICE}
         onChange={handle}

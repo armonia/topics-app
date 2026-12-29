@@ -13,10 +13,10 @@ use topics_server_core::rusqlite::{self, Connection};
 use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
 use crate::flow::{Flow, FlowOptions, FlowPorts};
-use crate::github::node_delivery_meter::MeterLimits;
+use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryCheckout};
 use crate::github::same_red_redelivery::CommitFiles;
 use crate::ports::flow::*;
-use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
+use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown, WorkOnMain};
 use super::{LocalRunner, NoPulls};
 use crate::records::queue::LandingQueue;
 
@@ -430,6 +430,13 @@ impl FlowHost for World {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
     }
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
+        let said = self.answer("workThere");
+        match said.as_bool() {
+            Some(there) => Some(if there { WorkOnMain::There } else { WorkOnMain::Gone }),
+            None => serde_json::from_value(said).ok(),
+        }
+    }
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let out = self.answer("files");
         Some(Ok(serde_json::from_value(out).ok()))
@@ -482,6 +489,9 @@ impl FlowHost for World {
     fn sight_ok_hold(&self, _card: Option<&CardBundle>, _task_id: &str, _project_id: &str) -> Result<Option<String>, String> {
         self.thrown("sight").map(|v| v.as_str().map(str::to_owned))
     }
+    fn merge_verdict_stands(&self, _task_id: &str, _project_id: &str) -> bool {
+        self.thrown("mergeVerdict").is_ok_and(|v| v == Value::Bool(true))
+    }
     fn sight_delegated(&self, _task_id: &str, _project_id: &str) -> bool {
         self.yes("delegated")
     }
@@ -503,7 +513,10 @@ impl FlowHost for World {
         serde_json::from_value(self.answer("commitsSince")).ok()
     }
     fn can_node_checkout(&self) -> bool {
-        false
+        self.yes("nodeCheckout")
+    }
+    fn node_checkout(&self, _task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
+        Ok(Some(Arc::new(Lent)))
     }
     fn integration_repo(&self, _task_id: &str) -> Option<String> {
         self.answer("integrationRepo").as_str().map(str::to_owned)
@@ -511,6 +524,22 @@ impl FlowHost for World {
     fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
         self.do_call(json!(["capture", task_id]))
     }
+}
+
+/// A checkout of a node delivery: the folder of the tests, always there.
+struct Lent;
+
+impl NodeDeliveryCheckout for Lent {
+    fn cwd(&self) -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+    fn head(&self) -> Option<String> {
+        None
+    }
+    fn reattach(&self, _commit: &str) -> Option<bool> {
+        None
+    }
+    fn release(&self) {}
 }
 
 /// `auto_merge` hands out the merger as its own object: the same world.
@@ -646,6 +675,7 @@ impl FlowScheduled for World {
                 "close" => json!(doors.close("proof")),
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
+                "onMain" => json!(format!("{:?}", doors.on_main()?)),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
@@ -667,7 +697,7 @@ impl FlowScheduled for World {
         Ok(None)
     }
     fn on_main(&self, _repo: &str, _commit: &str) -> Result<Option<bool>, String> {
-        Ok(None)
+        Ok(self.answer("onMain").as_bool())
     }
     fn delivery_diff(&self, _repo: &str, _commit: &str) -> Option<String> {
         self.answer("diff").as_str().map(str::to_owned)

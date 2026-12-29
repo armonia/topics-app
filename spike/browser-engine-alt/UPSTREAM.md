@@ -20,7 +20,7 @@ righe e la patch non si applica più. Non è un rischio da sperare che non capit
 rischio da **misurare**:
 
 ```bash
-bun run obscura:check     # esce non-zero se una patch non regge più
+bun run obscura check     # esce non-zero se una patch non regge più
 ```
 
 Tre esiti, tutti e tre provati:
@@ -44,9 +44,9 @@ ci avvisa il giorno in cui smette di esserlo.
 ## Uso
 
 ```bash
-bun run obscura:status    # dove sta upstream, cosa abbiamo di nostro
-bun run obscura:check     # gate: le patch reggono ancora? (per la CI)
-bun run obscura:build     # clona/aggiorna, applica la pila, compila il binario
+bun run obscura status    # dove sta upstream, cosa abbiamo di nostro
+bun run obscura check     # gate: le patch reggono ancora? (per la CI)
+bun run obscura build     # clona/aggiorna, applica la pila, compila il binario
 ```
 
 Il checkout vive in `~/.cache/topics/obscura-src` (`OBSCURA_WORKDIR` per spostarlo) e
@@ -69,7 +69,7 @@ che si dimentica per prima.
   muore, si torna indietro cambiando un endpoint.
 - **Le PR esterne passano.** 85% dei PR chiusi vengono mergiati, mediana **4.9 ore**.
   Mandare upstream non è una scommessa.
-- **La patch è l'assicurazione.** Se upstream rifiutasse o sparisse, `obscura:build` la
+- **La patch è l'assicurazione.** Se upstream rifiutasse o sparisse, `bun run obscura build` la
   riapplica e ricompila senza dipendere da nessuno.
 - **Apache-2.0 senza CLA.** Quello che è già stato concesso non si può revocare: nel
   peggiore dei casi resta l'ultima versione buona, ed è nostra da usare.

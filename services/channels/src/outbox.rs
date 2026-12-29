@@ -656,6 +656,10 @@ impl Outbox {
                 .unwrap();
                 first.get_or_insert(tx.last_insert_rowid());
             }
+            // delivery empties the text: what an agent sent is kept here for the round of a joined question (`turn::joined_sends`)
+            if let Some(n) = first.filter(|_| (m.origin.starts_with("invio:") || m.origin.starts_with("manda:")) && !m.text.is_empty()) {
+                tx.execute("INSERT INTO log (t, what, detail) VALUES (?1, 'invio_testo', ?2)", (now, format!("outbox:{n} {}", m.text))).unwrap();
+            }
             if let Some(k) = once {
                 tx.execute("INSERT OR IGNORE INTO outbox_once (key, t) VALUES (?1, ?2)", (k, now)).unwrap();
             }

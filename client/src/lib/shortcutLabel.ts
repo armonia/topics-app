@@ -43,10 +43,7 @@ export const MOD = usesCtrl ? 'Ctrl' : '\u2318';
 export const SHIFT = usesCtrl ? 'Shift' : '\u21e7';
 /** Alt / Option. */
 export const ALT = usesCtrl ? 'Alt' : '\u2325';
-/** Return.
- *  @knipignore used via `await import()` in shortcutLabel.test.ts, which reloads
- *  the module with `navigator.platform` simulated and reads its members through a
- *  namespace (`m.ENTER`): the reference is not static and knip cannot see it. */
+/** Return. */
 export const ENTER = usesCtrl ? 'Enter' : '\u21b5';
 
 /**
@@ -114,3 +111,7 @@ export function shortcut(
   parts.push(key);
   return parts.join(SEP);
 }
+
+/** Cmd+Enter as this system writes it, and as `aria-keyshortcuts` wants it. */
+export const MOD_ENTER = shortcut(ENTER);
+export const ARIA_MOD_ENTER = usesCtrl ? 'Control+Enter' : 'Meta+Enter';

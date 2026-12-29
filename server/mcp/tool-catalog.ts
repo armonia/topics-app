@@ -504,7 +504,7 @@ export const TOOLS = [
   {
     name: "review_task",
     description:
-      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
     inputSchema: {
       type: "object",
       properties: {
@@ -897,7 +897,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        topic_id: { type: "string", description: "Chat topic id to read." },
+        topic_id: { type: "string", description: "Chat topic id to read (its first 8 characters work)." },
         limit: { type: "number", description: "Max messages to return from the end (default 30, max 200)." },
       },
       required: ["topic_id"],

@@ -1,7 +1,7 @@
 //! A change of model, engine, autonomy or effort on a chat whose CLI is up
 //! (`refreshAndSay` of `server/lib/background-notice.ts`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -17,17 +17,26 @@ use super::host::Host;
 use super::ports::provider_for;
 use crate::App;
 
+/// Weak: the one holding these notices lives inside the server it points to.
 struct Notices {
-    app: Arc<App>,
+    app: Weak<App>,
+}
+
+/// The one holder of the chats' notices: the stop notice of a turn takes the
+/// closed work that is still waiting from the same place it was posted to.
+fn notices_of(app: &Arc<App>) -> Arc<BackgroundNotices> {
+    app.services.get_or_put(|| BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: Arc::downgrade(app) })))
 }
 
 impl NoticeContext for Notices {
     fn has_active_stream(&self, session_key: &str) -> bool {
-        self.app.services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some())
+        let prompt = self.app.upgrade().and_then(|app| app.services.find::<PromptService>());
+        prompt.is_some_and(|p| p.streams().is_streaming(session_key).is_some())
     }
 
     fn append_local_message(&self, session_key: &str, role: &str, content: &str, blocks: &[Value]) -> Result<String, String> {
-        let host = Host::new(&self.app, self.app.ctx.clone());
+        let app = self.app.upgrade().ok_or("the server is closing")?;
+        let host = Host::new(&app, app.ctx.clone());
         let (key, role, content) = (session_key.to_string(), role.to_string(), content.to_string());
         let blocks = Value::Array(blocks.to_vec());
         let row = host.thread_write(move |t| t.append_local_message(&key, &role, &content, &Author::default(), Some(&blocks), None));
@@ -35,13 +44,15 @@ impl NoticeContext for Notices {
     }
 
     fn broadcast_to_all(&self, frame: Value) {
-        self.app.ctx.events.publish(frame);
+        if let Some(app) = self.app.upgrade() {
+            app.ctx.events.publish(frame);
+        }
     }
 }
 
 /// Says in the chat that the background work of a reaped session was closed.
 pub(crate) fn post_closed_work(app: &Arc<App>, session_key: &str, topic_id: &str, closed: &[(Vec<String>, String, bool)]) {
-    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let notices = notices_of(app);
     let target = NoticeTarget { session_key: session_key.to_string(), topic_id: topic_id.to_string() };
     for (tasks, why, cron) in closed {
         let mut facts = serde_json::json!({ "kind": "background-notice", "event": "closed", "tasks": tasks, "why": why });
@@ -60,7 +71,7 @@ pub(crate) fn post_closed_work(app: &Arc<App>, session_key: &str, topic_id: &str
 /// Says in the chat which changes its running CLI has not taken yet
 /// (`observeConfigOwed`). Inside a runtime, off its async threads.
 pub(crate) fn post_owed_changes(app: &Arc<App>, session_key: &str, topic_id: &str, changes: &[String]) {
-    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let notices = notices_of(app);
     let target = NoticeTarget { session_key: session_key.to_string(), topic_id: topic_id.to_string() };
     if let Err(error) = notices.notice_owed_changes(&target, Some("deferred-background"), changes) {
         eprintln!("[topics] {session_key}: the owed changes are not said: {error}");
@@ -83,7 +94,7 @@ pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &
     let before = serde_json::json!({ "autonomy": autonomy_before, "model": model_before });
     let owed = owed_changes_of(&before, topic, effort_changed);
     let target = NoticeTarget { session_key, topic_id: text("id") };
-    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: host.app.clone() })));
+    let notices = notices_of(&host.app);
     let refresh = |key: &str, changes: &[String]| {
         Ok(provider.refresh_session_config(key, changes).and_then(|r| (r == ConfigRefresh::DeferredBackground).then(|| "deferred-background".to_string())))
     };
@@ -101,7 +112,7 @@ pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &
 pub(crate) fn refresh_and_say_change(app: &Arc<App>, topic: &Value, provider: &dyn Provider, what: &str) -> Option<&'static str> {
     let text = |name: &str| topic[name].as_str().unwrap_or_default().to_string();
     let target = NoticeTarget { session_key: text("sessionKey"), topic_id: text("id") };
-    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let notices = notices_of(app);
     let refresh = |key: &str, changes: &[String]| {
         Ok(provider.refresh_session_config(key, changes).and_then(|r| (r == ConfigRefresh::DeferredBackground).then(|| "deferred-background".to_string())))
     };
@@ -161,5 +172,19 @@ mod tests {
         chat.streaming.store(false, Ordering::SeqCst);
         tokio::time::timeout(Duration::from_secs(10), writing).await.expect("the timer runs").unwrap();
         assert_eq!(*chat.rows.lock().unwrap(), ["topic:a"]);
+    }
+
+    /// A stop that lands while the closed work still waits for its turn takes it
+    /// into the stop notice: it looks where the notice was posted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closed_work_that_waits_is_found_where_the_stop_looks() {
+        let app = crate::wire::nodes::test_app("one-notice-holder");
+        crate::wire::prompt::start(&app);
+        let prompt = app.services.get::<PromptService>();
+        let writer = prompt.clone();
+        app.ctx.db.write(move |db| Ok(writer.streams().start_stream(&writer.thread(db), "topic:a", "m1", None, false, false))).await.expect("open turn");
+        post_closed_work(&app, "topic:a", "a", &[(vec!["build".into()], "idle".into(), false)]);
+        let held = app.services.find::<BackgroundNotices>().expect("installed").take_closed_notices("topic:a");
+        assert_eq!(held.len(), 1, "{held:?}");
     }
 }

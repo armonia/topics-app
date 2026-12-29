@@ -228,6 +228,24 @@ async fn a_lost_get_is_sent_again_once_and_a_lost_post_is_not() {
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
+/// The card was moved, or taken by a person, while its wait was being written.
+#[tokio::test]
+async fn an_agent_is_not_told_that_a_moved_card_waits() {
+    let (wait, mail) = (json!({ "task_id": "t", "reason": "CI" }), json!({ "mailbox": "m", "from": "f", "expires_in_minutes": 5, "task_id": "t" }));
+    for (tool, args, answer) in [
+        ("wait_for_condition", &wait, r#"{"status":"review","dispatchState":null}"#),
+        ("wait_for_condition", &wait, r#"{"status":"in_progress","dispatchState":"working"}"#),
+        ("wait_for_mail", &mail, r#"{"waitId":"w","status":"cancelled","parked":false}"#),
+    ] {
+        let (url, ..) = serve(vec![Reply::Json(200, answer)]).await;
+        let (failed, text) = text_of(&bridge(url), tool, args.clone()).await;
+        assert!(!failed && text.contains("NOT waiting") && text.contains("Your turn is done"), "{text}");
+        assert!(!text.contains("released to the queue") && !text.contains("parked"), "{text}");
+    }
+    let (url, ..) = serve(vec![Reply::Json(200, r#"{"status":"todo","dispatchState":"waiting"}"#)]).await;
+    assert!(text_of(&bridge(url), "wait_for_condition", wait).await.1.contains("released to the queue"));
+}
+
 #[tokio::test]
 async fn a_silent_server_is_given_up_on() {
     let (url, _, _) = serve(vec![Reply::Silent]).await;
@@ -384,4 +402,14 @@ fn the_catalog_built_into_the_binary_reads() {
     assert!(tools.len() > 50);
     let spawn = tools.iter().find(|t| t["name"] == "spawn_agent").unwrap();
     assert_eq!(spawn["inputSchema"]["properties"]["agent_type"]["description"], "d");
+}
+
+/// @covers KANBAN-REVIEW-TOOL-01
+#[test]
+fn the_review_verdict_tool_says_how_to_wait_on_ci_and_test_one_file() {
+    let tools = tools_for_profile(None, "linux", String::new);
+    let review = tools.iter().find(|t| t["name"] == "review_task").unwrap();
+    let text = review["description"].as_str().unwrap();
+    assert!(text.contains("wait_for_pr with until=checks_done and end your turn"), "{text}");
+    assert!(text.contains("review-test command, if present on this machine"), "{text}");
 }

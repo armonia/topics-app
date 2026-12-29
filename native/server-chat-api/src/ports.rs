@@ -81,6 +81,10 @@ pub trait IntakePort {
     fn touch_topic_activity(&self, id: &str, updated_at: &str) -> Option<Value>;
     fn update_unread_count(&self, id: &str);
     fn worktree_archived(&self, worktree_id: &str) -> bool;
+    /// `isDeletedChat`: the chat of this session was deleted for good.
+    fn chat_deleted(&self, _session_key: &str) -> bool {
+        false
+    }
     fn running_task_owns_topic(&self, topic_id: &str) -> bool;
     fn is_global_orchestrator_topic(&self, topic_id: &str) -> bool;
     fn is_eligible_orchestrator_session(&self, key: &str) -> bool;
@@ -403,8 +407,6 @@ pub trait TopicsPorts: Send + Sync {
     fn bind_claude_session(&self, session: &AdoptedSession);
     /// In one transaction; `unread` topics are marked read at `now`.
     fn save_topics_and_unread(&self, topics: &[serde_json::Value], unread: &[String], now: &str);
-    /// The evidence folder of an archived chat goes (`announceChatArchived`).
-    fn drop_evidence(&self, id: &str);
     /// `sort_order` and `updated_at` only, in one transaction.
     fn reorder_topics(&self, order: &[serde_json::Value], now: &str);
     /// The frame-ready purge and reopen services (`services/archive-topic.ts`),
@@ -508,8 +510,6 @@ pub trait TopicsPorts: Send + Sync {
     // Closing a chat.
     fn drop_turn_checkpoints(&self, project: &str, session_key: &str);
     fn stop_topic_processes(&self, topic_id: &str);
-    /// `stopChatProcesses`: what the chat's commands left running.
-    fn stop_session_processes(&self, session_key: &str);
     fn park_topic_session(&self, session_key: &str);
     fn record_retirement(&self, topic_id: &str, at: &str, why: &str);
     fn clear_retirement(&self, topic_id: &str);
