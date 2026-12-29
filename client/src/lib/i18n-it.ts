@@ -296,16 +296,6 @@ const IT: Dict = {
   'tool.live.exit': 'uscita {code}',
   'tool.live.ended': 'terminata',
   'tool.runningTail.more': "Sopra c'è altro output",
-  'tool.shell.silent': 'Sta girando da {elapsed}, non ha ancora scritto niente',
-  'tool.shell.silentNow': 'Sta girando, non ha ancora scritto niente',
-  'tool.shell.waiting': "Sta girando da {elapsed}, l'uscita non è ancora arrivata",
-  'tool.shell.waitingNow': "Sta girando, l'uscita non è ancora arrivata",
-  'tool.shell.queued': 'Parte quando finiscono i comandi prima di lui',
-  'tool.shell.line': 'In fila da {elapsed}: il Mac è carico, parte da solo',
-  'tool.shell.lineNow': 'In fila: il Mac è carico, parte da solo',
-  'tool.shell.frozen': 'Fermo da {elapsed}: il Mac è carico, riprende da solo',
-  'tool.shell.frozenNow': 'Fermo: il Mac è carico, riprende da solo',
-  'tool.shell.sleepLeft': ' · sleep: mancano {left}',
   'tool.result.showAll': 'Mostra tutto ({size})',
   'tool.readable.readable': 'Leggibile',
   'tool.readable.original': 'Originale',
@@ -597,7 +587,6 @@ const IT: Dict = {
   'tool.failed': 'fallita',
   'tool.awaitingYou': 'In attesa della tua risposta',
   'tool.queued': 'in coda',
-  'tool.writingInput': 'sta scrivendo il comando…',
   'tool.freeMode.pre': 'Questa chat è passata in',
   'tool.freeMode.name': 'modalità libera',
   'tool.freeMode.by': ' · da {who}',
@@ -1309,8 +1298,6 @@ const IT: Dict = {
   //    Con due lingue che pluralizzano allo stesso modo, un plurale a regole
   //    (Intl.PluralRules, categorie `few`/`many`) sarebbe macchinario per una
   //    distinzione che qui è un `=== 1`.
-  'board.task.checks.running': 'Checks pre-review in corso…',
-  'board.task.checks.runningProgress': 'Checks pre-review {done}/{total}',
   'board.task.checks.numbered': 'check {n}',
   'board.task.checks.pass': 'Checks verdi',
   'board.task.checks.fail': 'Checks ROSSI',

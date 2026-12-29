@@ -710,6 +710,10 @@ export default defineConfig({
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».
         "**/chat-command-never-empty.spec.ts",
+        // What is being written, fetched or checked grows on screen: no scroll anchoring here, so what moves shows.
+        "**/chat-file-being-written.spec.ts",
+        "**/chat-call-progress.spec.ts",
+        "**/board-checks-live.spec.ts",
         "**/title-no-plus.spec.ts",
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.

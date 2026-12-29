@@ -70,6 +70,7 @@ export type {
 // filtra niente, sullo stesso modello di `BoardSettings`.
 export { CLOSER_LABELS, KIND_LABELS, whoCloses } from '../../../shared/task-labels';
 export type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
+import type { CheckStep } from '../../../shared/check-steps';
 import type { ChannelKind, ChannelPlace } from '../../../shared/channel-origin';
 import type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
 import type {
@@ -672,7 +673,7 @@ export interface BoardTask extends CardWorkFields {
    *  sulla card, servito via /api/media. */
   /** A che punto e' la corsa dei controlli, mentre `checksState` e' `running`.
    *  Assente da un server piu' vecchio: la card torna a dire «check in corso». */
-  checksProgress?: { done: number; total: number } | null;
+  checksProgress?: { done: number; total: number; steps?: CheckStep[] } | null;
   /** The pull request and the run a `github-ci:` row is waiting on, while it
    *  waits. Absent from an older server: the card stays without links. */
   checksCi?: { prUrl: string; runUrl?: string } | null;

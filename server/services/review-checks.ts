@@ -334,6 +334,9 @@ export function failureTail(text: string, lines = TAIL_LINES): string {
     : body;
 }
 
+/** `queued` behind other gates of this machine, `frozen` under load. */
+type CheckUnderWay = "running" | "queued" | "frozen";
+
 interface RunOpts {
   cwd: string;
   timeoutMs?: number;
@@ -341,6 +344,8 @@ interface RunOpts {
   spawn?: typeof runOne;
   /** Chiamato dopo ogni comando: serve a mostrare l'avanzamento senza aspettare la fine. */
   onProgress?: (run: CheckRun, index: number, total: number) => void;
+  /** What a check under way is doing: from the moment it starts, and at every wait of its own. */
+  onStep?: (index: number, state: CheckUnderWay) => void;
   signal?: AbortSignal;
   /**
    * Which install roots still need `bun install`, injected by the tests so they
@@ -385,6 +390,7 @@ interface RunOneOpts {
   treeSampleMs?: number;
   /** Called with every tree reading, so the round can keep its peak. */
   onTreeKB?: (kb: number) => void;
+  onState?: (state: CheckUnderWay) => void;
   /** The memory wait a node-bound check pays only if it falls back here (`remote-check.ts`). */
   localGate?: LocalGate;
 }
@@ -512,7 +518,9 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
       throwIfStopping();
       throwIfInterrupted(opts.taskId);
       if (opts.signal?.aborted) break;
+      opts.onStep?.(i, "running");
       run = await exec(check, {
+        onState: (state) => opts.onStep?.(i, state),
         cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
         sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
@@ -672,11 +680,13 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
             frozenAt = Date.now();
             if (timer) clearTimeout(timer);
             timer = null;
+            opts.onState?.("frozen");
           },
           onThaw: () => {
             if (!frozenAt) return;
             clockFrom += Date.now() - frozenAt;
             frozenAt = 0;
+            opts.onState?.(queued ? "queued" : "running");
             armTimer();
           },
         }
@@ -707,13 +717,17 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
     let slotScan = 0;
     let queuedAgainAt = 0;
     let slowdown: number | null = null;
+    const setQueued = (on: boolean) => {
+      queued = on;
+      if (entry) entry.queued = on;
+      opts.onState?.(on ? "queued" : "running");
+    };
     const resumeAfterQueueAgain = () => {
       if (queueAgainWatch) clearInterval(queueAgainWatch);
       queueAgainWatch = null;
       clockFrom += Date.now() - queuedAgainAt;
       queuedAgainAt = 0;
-      queued = false;
-      if (entry) entry.queued = false;
+      setQueued(false);
       armTimer();
     };
     // `slot.ts` DEAD IN THAT QUEUE leaves its command stopped in a group of its
@@ -741,15 +755,13 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
         const q = parseSlotAcquired(err);
         if (q !== null) {
           queuedMs = q;
-          queued = false;
-          if (entry) entry.queued = false;
+          setQueued(false);
           clockFrom = Date.now();
           const first = parseSlotRun(err);
           if (first) { slotRun = first.run; slotScan = first.end; }
           armTimer();
         } else if (!queued && hasSlotWaiting(err)) {
-          queued = true;
-          if (entry) entry.queued = true;
+          setQueued(true);
           if (timer) clearTimeout(timer);
         }
       }
@@ -766,8 +778,7 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
           const again = findSlotQueuedAgain(rest, slotRun);
           if (!again) break;
           queuedAgainAt = Date.now();
-          queued = true;
-          if (entry) entry.queued = true;
+          setQueued(true);
           if (timer) clearTimeout(timer);
           slotScan += again.end;
           watchQueueAgain(again.pid, again.group);

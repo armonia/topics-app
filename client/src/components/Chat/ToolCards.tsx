@@ -18,7 +18,7 @@ import { startVisibleInterval } from '../../state/documentVisibility';
 
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, CircleDot, Circle, Check, X } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { TaskToolCard } from './TaskToolCard';
 import type { Components } from 'react-markdown';
 import { AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
@@ -38,7 +38,10 @@ import { useWaitedProcess } from '../../hooks/useWaitedProcess';
 import { useFollowEnd } from './useFollowEnd';
 import { LaunchedProcessTail, LiveShellTail } from './LiveShellTail';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { liveShellTail } from './runningShellTail';
+import { RunningTail } from './RunningTail';
+import { FileBeingWritten } from './FileBeingWritten';
+import { useShowsAsTail } from './useShowsAsTail';
+import '../../lib/i18n-live-words';
 import { durationText } from '../../../../shared/duration';
 import { subAgentBodyDescription } from './toolDetail';
 import { friendlyModelLabel } from '../../lib/modelLabel';
@@ -62,7 +65,6 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
   const liveShellId = background && !isError ? parseShellIdFromStartResult(output) : undefined;
   const live = useBackgroundShell(liveShellId, sessionKey);
   const tail = liveResult || (preview && !background ? output : '');
-  const running = tail ? liveShellTail(tail) : null;
   return (
     <div className="space-y-1">
       <HighlightedPre
@@ -77,16 +79,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
       {cwd && <div className="text-mini font-mono text-app-text-muted truncate">cwd: {cwd}</div>}
       {/* CHAT-TOOL-08: the last lines only, one row each, so the body keeps its
           height while the output flows and the chat does not jump. */}
-      {running ? (
-        <div data-testid="shell-running-tail">
-          {running.hiddenAbove && <div className="text-mini text-app-text-muted mb-0.5">{tr('tool.runningTail.more')}</div>}
-          <div className="text-mini font-mono text-app-text-secondary bg-app-hover/40 rounded px-2 py-1.5">
-            {running.lines.map((line, i) => (
-              <div key={i} data-testid="shell-running-tail-line" className="overflow-hidden text-ellipsis whitespace-pre">{line || '\u00a0'}</div>
-            ))}
-          </div>
-        </div>
-      ) : output && (
+      {tail ? <RunningTail text={tail} /> : output && (
         <div>
           {typeof exitCode === 'number' && exitCode !== 0 && (
             <div className="text-mini font-mono text-red-500 mb-0.5">exit {exitCode}</div>
@@ -131,9 +124,13 @@ export function ReadCard({ filePath, content, offset, limit }: {
 
 // ── Edit ────────────────────────────────────────────────────────────────────
 
-export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
+export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbove, isWriting, preview }: {
   filePath: string; oldString?: string; newString?: string; unifiedDiff?: string;
+  linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
+  if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
+    return <FileBeingWritten text={newString ?? oldString} linesAbove={linesAbove} side={newString ? 'after' : 'before'} />;
+  }
   return (
     <div className="space-y-1">
       <div data-testid="tool-call-args" className="text-mini font-mono text-app-text-secondary truncate">{filePath}</div>
@@ -182,7 +179,12 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff }: {
 
 // ── Write ───────────────────────────────────────────────────────────────────
 
-export function WriteCard({ filePath, content }: { filePath: string; content?: string }) {
+export function WriteCard({ filePath, content, linesAbove, isWriting, preview }: {
+  filePath: string; content?: string; linesAbove?: number; isWriting?: boolean; preview?: boolean;
+}) {
+  if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
+    return <FileBeingWritten text={content} linesAbove={linesAbove} />;
+  }
   return (
     <div className="space-y-1">
       <div data-testid="tool-call-args" className="text-mini font-mono text-app-text-secondary truncate">
@@ -236,6 +238,7 @@ export function SearchCard({ query, content, mode, numFiles, numMatches }: {
 export function FetchCard({ url, prompt, result, statusCode, bytes }: {
   url: string; prompt?: string; result?: string; statusCode?: number; bytes?: number;
 }) {
+  const locale = useLocale();
   return (
     <div className="space-y-1">
       <div className="flex items-baseline gap-2 min-w-0">
@@ -253,7 +256,7 @@ export function FetchCard({ url, prompt, result, statusCode, bytes }: {
           <span className={`text-mini font-mono flex-shrink-0 ${statusCode >= 400 ? 'text-red-500' : 'text-green-500'}`}>{statusCode}</span>
         )}
         {typeof bytes === 'number' && (
-          <span className="text-mini text-app-text-muted flex-shrink-0">{(bytes / 1024).toFixed(1)} KB</span>
+          <span className="text-mini text-app-text-muted flex-shrink-0">{formatBytes(bytes, locale)}</span>
         )}
       </div>
       {prompt && (
@@ -441,6 +444,7 @@ export function ClampedPre({ text: raw, testId = 'tool-call-result', maxH = 'max
   text: string; testId?: string; maxH?: string;
 }) {
   const tr = useT();
+  const locale = useLocale();
   const disclose = useDisclosureToggle();
   const [expanded, setExpanded] = useState(false);
   // I messaggi VECCHI portano il risultato ancora nella forma grezza del filo —
@@ -472,7 +476,7 @@ export function ClampedPre({ text: raw, testId = 'tool-call-result', maxH = 'max
       {oversized && (
         <button type="button" aria-expanded={expanded} data-testid={`${testId}-toggle`} className="text-mini text-blue-500 hover:underline"
           onClick={(e) => { disclose(e.currentTarget); setExpanded((v) => !v); }}>
-          {expanded ? tr('tool.result.showLess') : tr('tool.result.showAll', { size: formatBytes(length) })}
+          {expanded ? tr('tool.result.showLess') : tr('tool.result.showAll', { size: formatBytes(length, locale) })}
         </button>
       )}
     </div>
@@ -719,7 +723,7 @@ export function ToolCardBody(props: Parameters<typeof ToolCardBodyDetail>[0]) {
       {/* What a call that is not a shell says while it runs (a card's checks,
           a Muse tool), until its own answer takes the place (CHAT-TOOL-18). */}
       {props.isRunning && props.liveResult && props.detail.type !== 'shell' && !cardCarries(props.detail, props.liveResult) && (
-        <ClampedPre text={props.liveResult} testId="tool-call-partial" />
+        <div className="mt-1"><ClampedPre text={props.liveResult} testId="tool-call-partial" /></div>
       )}
     </div>
   );
@@ -734,7 +738,7 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
   liveResult?: string;
   /** The body opened by itself and will close by itself (CHAT-TOOL-03): a shell keeps showing its tail. */
   preview?: boolean;
-  /** The model is still writing the call (CHAT-TOOL-17): only a shell says it in its body. */
+  /** The model is still writing the call: a shell (CHAT-TOOL-17) and a file (CHAT-TOOL-19) say it in their body. */
   isWriting?: boolean;
   /** The row's one-line summary is really clipped on screen (measured in ToolCallRow). */
   summaryCut?: boolean;
@@ -745,9 +749,9 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'read':
       return <ReadCard filePath={detail.filePath} content={detail.content} offset={detail.offset} limit={detail.limit} />;
     case 'edit':
-      return <EditCard filePath={detail.filePath} oldString={detail.oldString} newString={detail.newString} unifiedDiff={detail.unifiedDiff} />;
+      return <EditCard filePath={detail.filePath} oldString={detail.oldString} newString={detail.newString} unifiedDiff={detail.unifiedDiff} linesAbove={detail.linesAbove} isWriting={isWriting} preview={preview} />;
     case 'write':
-      return <WriteCard filePath={detail.filePath} content={detail.content} />;
+      return <WriteCard filePath={detail.filePath} content={detail.content} linesAbove={detail.linesAbove} isWriting={isWriting} preview={preview} />;
     case 'search':
       return <SearchCard query={detail.query} toolName={detail.toolName} content={detail.content} mode={detail.mode} numFiles={detail.numFiles} numMatches={detail.numMatches} />;
     case 'fetch':

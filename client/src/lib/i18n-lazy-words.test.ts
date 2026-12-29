@@ -7,6 +7,7 @@ import BOARD_TOOLS_IT from './i18n-board-it';
 import CODE_IT from './i18n-code-it';
 import DISK_IT from './i18n-disk-it';
 import FIRST_RUN_IT from './i18n-first-run-it';
+import LIVE_IT from './i18n-live-it';
 import MODALS_IT from './i18n-modals-it';
 import PEOPLE_IT from './i18n-people-it';
 import PERF_IT from './i18n-perf-it';
@@ -21,7 +22,7 @@ import SHARE_IT from './i18n-share-it';
  * @covers I18N-01
  */
 const SRC = join(import.meta.dir, '..');
-const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, disk: DISK_IT,
+const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, disk: DISK_IT, live: LIVE_IT,
   modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT };
 
 function sources(dir: string): string[] {

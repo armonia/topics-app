@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { formatDurationMs } from './toolGrouping';
+import { formatTurnElapsed } from '../../state/turnClock';
 import { formatTimeLeft, sleepLeftMs, type ShellPhase } from './silentShell';
-import { startVisibleInterval } from '../../state/documentVisibility';
+import { useElapsedMs } from './useElapsedMs';
+import '../../lib/i18n-live-words';
 
 /** The sentence of each phase, with its time and before there is one. */
 const WORDS = {
@@ -22,20 +22,13 @@ const WORDS = {
  */
 export function SilentShellStatus({ phase, since, command }: { phase: ShellPhase; since?: number; command: string }) {
   const tr = useT();
-  // Elapsed lives in state and is advanced by the interval: render stays pure.
-  const [ms, setMs] = useState(0);
-  useEffect(() => {
-    if (since === undefined) return;
-    const update = () => setMs(Date.now() - since);
-    update();
-    return startVisibleInterval(update, 1000);
-  }, [since]);
+  const ms = useElapsedMs(since);
   const [timed, untimed] = WORDS[phase];
   const running = phase === 'silent' || phase === 'waiting';
   const left = running && since !== undefined ? sleepLeftMs(command, ms) : undefined;
   return (
     <div data-testid="shell-silent-status" data-phase={phase} className="mt-1 text-mini text-app-text-muted tabular-nums">
-      {since !== undefined && ms >= 1000 ? tr(timed, { elapsed: formatDurationMs(ms) }) : tr(untimed)}
+      {since !== undefined && ms >= 1000 ? tr(timed, { elapsed: formatTurnElapsed(ms) }) : tr(untimed)}
       {left !== undefined && (
         <span data-testid="shell-sleep-countdown">{tr('tool.shell.sleepLeft', { left: formatTimeLeft(left) })}</span>
       )}

@@ -105,7 +105,7 @@ use topics_server_providers::host::codex::Server;
 use topics_server_providers::host::{HostContext, Plugs};
 use topics_server_providers::openai::ask_user::detect_user_input_request;
 use topics_server_providers::openai::handoff::handoff_from_store;
-use topics_server_providers::openai::partial_tool_input::{extract_primary_tool_arg, PARTIAL_ARGS_EMIT_MS};
+use topics_server_providers::openai::partial_tool_input::{extract_partial_tool_args, PARTIAL_ARGS_EMIT_MS};
 use topics_server_providers::openai::ports::ApproveTaskIds;
 use topics_server_providers::registry::small::{fast_mode_command, read_fast_mode, FastModeStatus};
 use topics_server_providers::registry::snapshot::SnapshotManager;
@@ -1060,8 +1060,8 @@ impl InputHost for Around {
     fn partial_args_emit_ms(&self) -> i64 {
         PARTIAL_ARGS_EMIT_MS as i64
     }
-    fn extract_primary_tool_arg(&self, buf: &str) -> Option<(String, String)> {
-        extract_primary_tool_arg(buf, true).map(|(k, v)| (k.to_owned(), v))
+    fn extract_partial_tool_args(&self, name: &str, buf: &str) -> Option<serde_json::Map<String, Value>> {
+        extract_partial_tool_args(name, buf)
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {
         detect_user_input_request(name, input, &ApproveIds).and_then(|s| serde_json::to_value(s).ok())

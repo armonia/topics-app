@@ -2,7 +2,7 @@
 //! that outlive their request.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -102,6 +102,33 @@ struct Round {
     queue: crate::ports::QueueMode,
     /// What this delivery owes the card's red, when the CI of its commit decides.
     same_red: Option<SameRed>,
+    board: Mutex<Steps>,
+}
+
+/// What the card shows of a round while it goes on.
+#[derive(Default)]
+struct Steps {
+    steps: Vec<CheckStep>,
+    /// The green local rows, once the round only waits on what comes after them:
+    /// they let a restart resume that wait instead of running the commands again.
+    settled: Option<Vec<CheckRun>>,
+}
+
+impl Round {
+    /// False when the check is already in that state.
+    fn set_step(&self, check_cmd: &str, step: CheckStep) -> bool {
+        let Some(i) = self.checks.iter().position(|c| c.cmd == check_cmd) else { return false };
+        let mut board = lock(&self.board);
+        if board.steps[i].state == step.state {
+            return false;
+        }
+        board.steps[i] = CheckStep { name: self.checks[i].name.clone(), ..step };
+        true
+    }
+
+    fn started(state: &str) -> CheckStep {
+        CheckStep { state: state.into(), since: Some(js::now_ms()), ..CheckStep::default() }
+    }
 }
 
 impl Flow {
@@ -489,7 +516,9 @@ impl Flow {
         let is_ci = |c: &ReviewCheck| self.ports.thread_rules.is_ci_evidence(&c.cmd);
         let local = checks.iter().filter(|c| !is_ci(c) && touched.as_ref().is_none_or(|t| t.cmd != c.cmd)).cloned().collect();
         let ci = checks.iter().filter(|c| is_ci(c)).cloned().collect();
-        Round { task: task_id.to_owned(), project: project_id.to_owned(), at, checks, local, ci, touched, same_delivery, queue, same_red: None }
+        let steps = checks.iter().map(|c| CheckStep { name: c.name.clone(), state: "waiting".into(), ..CheckStep::default() }).collect();
+        let board = Mutex::new(Steps { steps, settled: None });
+        Round { task: task_id.to_owned(), project: project_id.to_owned(), at, checks, local, ci, touched, same_delivery, queue, same_red: None, board }
     }
 
     /// `throwIfStopping`.
@@ -500,13 +529,20 @@ impl Flow {
         lane.interrupted().map_or(Ok(()), |_| Err(Interrupt::Cancelled))
     }
 
-    fn lamp(&self, round: &Round, done: usize, runs: Option<Vec<CheckRun>>, ci: Option<CiLinks>) {
+    /// The card follows each check: written at once with every declared one on it,
+    /// then each time one starts, waits, or ends.
+    fn lamp(&self, round: &Round, ci: Option<CiLinks>) {
+        let (steps, runs) = {
+            let board = lock(&round.board);
+            (board.steps.clone(), board.settled.as_deref().map(rows_json))
+        };
+        let done = steps.iter().filter(|s| s.is_over()).count();
         let record = ChecksRecord {
             task_id: &round.task,
             state: Some("running"),
             commit: round.at.commit.as_deref(),
-            runs: runs.map(|r| rows_json(&r)),
-            progress: Some(Progress { done, total: round.checks.len() }),
+            runs,
+            progress: Some(Progress { done, total: round.checks.len(), steps }),
             ci,
         };
         // A lamp that fails to write never stops a delivery.
@@ -515,13 +551,26 @@ impl Flow {
         }
     }
 
+    /// Puts on the card what the round says of the checks of `list`.
+    fn follow<'a>(&'a self, round: &'a Round, list: &'a [ReviewCheck]) -> impl FnMut(usize, CheckNews) + 'a {
+        move |i, news| {
+            let Some(check) = list.get(i) else { return };
+            let step = match news {
+                CheckNews::Doing(state) => Round::started(state),
+                CheckNews::Over(run) => CheckStep::of_run(&run),
+            };
+            if round.set_step(&check.cmd, step) {
+                self.lamp(round, None);
+            }
+        }
+    }
+
     /// The rows of the CI evidence; a reader that fails measured nothing.
-    fn read_ci(&self, round: &Round, local_rows: &[CheckRun], lane: &dyn Lane) -> Result<Vec<CheckRun>, Interrupt> {
+    fn read_ci(&self, round: &Round, lane: &dyn Lane) -> Result<Vec<CheckRun>, Interrupt> {
         let unread = |reason: &str, transient: bool| round.ci.iter().map(|c| self.ports.checks.ci_not_measured(c, reason, transient)).collect::<Vec<_>>();
         let Some(commit) = round.at.commit.as_deref().filter(|c| !c.is_empty()) else { return Ok(unread("the worktree has no commit", false)) };
         let ask = CiAsk { cwd: &round.at.cwd, sha: commit, task_id: &round.task, checks: &round.ci };
-        // The local rows travel with the links: a restart resumes the wait on them.
-        let mut on_wait = |links: CiLinks| self.lamp(round, round.local.len(), Some(local_rows.to_vec()), Some(links));
+        let mut on_wait = |links: CiLinks| self.lamp(round, Some(links));
         match self.ports.checks.ci_evidence(&ask, lane, &mut on_wait) {
             None => Ok(unread("no CI evidence reader on this server", false)),
             Some(Err(CiFailure::Interrupted(interrupt))) => Err(interrupt),
@@ -551,27 +600,34 @@ impl Flow {
         let resumed = commit
             .filter(|c| !c.is_empty() && !round.ci.is_empty() && round.same_delivery && restored.as_deref() == Some(c))
             .and_then(|c| self.local_rows_awaiting_ci(task, c, &round.local));
-        self.lamp(round, 0, None, None);
+        for row in resumed.iter().flatten() {
+            round.set_step(&row.cmd, CheckStep::of_run(row));
+        }
+        self.lamp(round, None);
         let mut runs = match resumed {
             Some(rows) => rows,
             None => {
                 let batch = LocalRun { checks: &round.local, cwd: &round.at.cwd, task_id: task, commit };
-                checks.run(&batch, lane, &mut |i| self.lamp(round, i + 1, None, None))?
+                checks.run(&batch, lane, &mut self.follow(round, &round.local))?
             }
         };
         self.stop_point(lane)?;
         if !round.ci.is_empty() && runs.len() == round.local.len() && runs.iter().all(|r| r.ok) {
             // Waiting on GitHub holds no CPU.
             lane.release();
-            let local_rows = runs.clone();
-            let mut ci_runs = self.read_ci(round, &local_rows, lane)?;
+            lock(&round.board).settled = Some(runs.clone());
+            for check in &round.ci {
+                round.set_step(&check.cmd, Round::started("running"));
+            }
+            self.lamp(round, None);
+            let mut ci_runs = self.read_ci(round, lane)?;
             // A round with no verdict is measured again, not handed back.
             let mut again = 1;
             while again <= CI_REMEASURES && checks.ci_remeasurable(&ci_runs) {
                 self.stop_point(lane)?;
                 let why = ci_runs.iter().find(|r| r.transient).map_or("no verdict", |r| r.tail.split('\n').next().unwrap_or(""));
                 self.log(&format!("[checks] {}: CI senza verdetto ({why}), la rimisuro sulla stessa testa ({again}/{CI_REMEASURES})", head(task, 8))); // allow-italian: line of the server log
-                ci_runs = self.read_ci(round, &local_rows, lane)?;
+                ci_runs = self.read_ci(round, lane)?;
                 again += 1;
             }
             // One row per declared CI check, whatever the reader answered.
@@ -579,6 +635,10 @@ impl Flow {
                 let row = ci_runs.iter().find(|r| r.cmd == check.cmd).cloned();
                 runs.push(row.unwrap_or_else(|| checks.ci_not_measured(check, "the CI evidence reader returned no row for it", false)));
             }
+            for row in &runs {
+                round.set_step(&row.cmd, CheckStep::of_run(row));
+            }
+            self.lamp(round, None);
             self.stop_point(lane)?;
         }
         if let Some(touched) = &round.touched {
@@ -673,8 +733,7 @@ impl Flow {
         }
         let only = std::slice::from_ref(touched);
         let batch = LocalRun { checks: only, cwd: &round.at.cwd, task_id: task, commit };
-        let done = round.checks.len().saturating_sub(1);
-        let ran = checks.run(&batch, lane, &mut |_| self.lamp(round, done, None, None))?;
+        let ran = checks.run(&batch, lane, &mut self.follow(round, only))?;
         runs.extend(ran.into_iter().take(1));
         self.stop_point(lane)
     }
