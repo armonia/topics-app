@@ -5,8 +5,9 @@
  * that must agree with it. It is off: flipping it is a change of its own.
  */
 import { describe, it, expect } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
@@ -29,15 +30,50 @@ describe("server program of the desktop app", () => {
     expect(RELEASE).toContain("--config src-tauri/tauri.rust-server.conf.json");
   });
 
-  it("ships the chat daemon only with the Rust server", () => {
+  it("ships the Rust server and its chat daemon beside Bun, only when it is on", () => {
     const base = bins("desktop-tauri/src-tauri/tauri.conf.json");
-    expect(base).not.toContain("binaries/topics-ai-bridge");
-    expect(bins("desktop-tauri/src-tauri/tauri.rust-server.conf.json")).toEqual([...base, "binaries/topics-ai-bridge"]);
+    expect(base).toContain("binaries/topics-server");
+    expect(base).not.toContain("binaries/topics-server-rust");
+    expect(bins("desktop-tauri/src-tauri/tauri.rust-server.conf.json")).toEqual([...base, "binaries/topics-server-rust", "binaries/topics-ai-bridge"]);
   });
 
-  it("closes the chat daemon before an install and requires it of no build", () => {
-    expect(HOOKS).toContain('!define TOPICS_OPTIONAL_SIDECAR_1 "topics-ai-bridge.exe"');
-    expect(HOOKS.match(/TopicsCloseSidecar "\$\{TOPICS_OPTIONAL_SIDECAR_1\}"/g)).toHaveLength(2);
-    expect(HOOKS).toMatch(/\$\{If\} \$\{FileExists\} "\$INSTDIR\\\$\{TOPICS_OPTIONAL_SIDECAR_1\}"\s+!insertmacro TopicsVerifySidecar/);
+  it("closes both before an install and requires them of no build", () => {
+    for (const [n, name] of [["1", "topics-ai-bridge.exe"], ["2", "topics-server-rust.exe"]]) {
+      expect(HOOKS).toContain(`!define TOPICS_OPTIONAL_SIDECAR_${n} "${name}"`);
+      expect(HOOKS.split(`TopicsCloseSidecar "\${TOPICS_OPTIONAL_SIDECAR_${n}}"`)).toHaveLength(3);
+      expect(HOOKS).toMatch(new RegExp(String.raw`\$\{If\} \$\{FileExists\} "\$INSTDIR\\\$\{TOPICS_OPTIONAL_SIDECAR_${n}\}"\s+!insertmacro TopicsVerifySidecar`));
+    }
+  });
+
+  // The release smokes the copy inside the signed bundle: building another one
+  // would pass while the shipped file is broken.
+  it.skipIf(process.platform === "win32")("smokes the Rust program it is handed and builds none", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rust-smoke-"));
+    const fake = (name: string, body: string) => {
+      const path = join(dir, name);
+      writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    fake("cargo", "exit 9");
+    fake("curl", `case "$*" in *-w*) printf 200 ;; */api/version*) echo '{"version":"0.0.0-smoke"}' ;; esac`);
+    const binary = fake("handed", `echo ran >> "${join(dir, "ran")}"; exec sleep 30`);
+    try {
+      const run = Bun.spawnSync(["bash", resolve(ROOT, "scripts/build-server-sidecar.sh"), "smoke"], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir, TOPICS_SERVER_PROGRAM: "rust", SMOKE_BIN: binary },
+      });
+      expect(run.stdout.toString()).toContain("[smoke] OK");
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(dir, "ran"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the Rust server a round of its own on the three systems", () => {
+    const smoke = read(".github/workflows/sidecar-smoke.yml");
+    const job = smoke.slice(smoke.indexOf("  smoke-rust:"));
+    expect(job).toContain("TOPICS_SERVER_PROGRAM: rust");
+    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(job).toContain(os);
   });
 });

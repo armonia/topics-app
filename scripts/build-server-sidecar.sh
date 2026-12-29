@@ -50,21 +50,22 @@ if [ -z "$OS" ]; then
   esac
 fi
 
-# WHICH PROGRAM the app carries as topics-server: `bun` or `rust`. One tracked
-# word, overridable for a trial build; the shell's build.rs reads the same two.
+# WHICH SERVER the app starts: `bun` or `rust`. One tracked word, overridable
+# for a trial build; the shell's build.rs reads the same two. A `rust` build
+# carries both: Bun is what the shell goes back to when Rust does not start.
 PROGRAM="${TOPICS_SERVER_PROGRAM:-$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)}"
 case "$PROGRAM" in
   bun|rust) ;;
   *) echo "unknown server program '$PROGRAM' (want bun|rust)" >&2; exit 1 ;;
 esac
 
-# $1 = target triple, $2 = `.exe` or empty. The server, and beside it the daemon
-# of the Claude Code chats (tauri.rust-server.conf.json ships both).
+# $1 = target triple, $2 = `.exe` or empty. The Rust server, and beside it the
+# daemon of the Claude Code chats (tauri.rust-server.conf.json ships both).
 build_rust() {
   echo "[sidecar] cargo build (Rust server) for $1"
   cargo build --release --locked --target "$1" --manifest-path server-rs/Cargo.toml
   cargo build --release --locked --target "$1" --manifest-path native/server-claude-code/Cargo.toml --bin topics-ai-bridge
-  cp "${CARGO_TARGET_DIR:-server-rs/target}/$1/release/topics-server-rs$2" "$OUT_DIR/topics-server-$1$2"
+  cp "${CARGO_TARGET_DIR:-server-rs/target}/$1/release/topics-server-rs$2" "$OUT_DIR/topics-server-rust-$1$2"
   cp "${CARGO_TARGET_DIR:-native/server-claude-code/target}/$1/release/topics-ai-bridge$2" "$OUT_DIR/topics-ai-bridge-$1$2"
 }
 
@@ -96,10 +97,16 @@ compile() {
 if [ "$OS" = "smoke" ] && [ "$PROGRAM" = "rust" ]; then
   # The same isolation as the Bun smoke below, and the variables the shell sets.
   # The work folder is left in the system's temporary directory and named.
-  EXE=""
-  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
-  TRIPLE="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
-  build_rust "$TRIPLE" "$EXE"
+  # SMOKE_BIN: smoke a binary that already exists (the one inside the signed
+  # bundle) instead of building one.
+  BIN="${SMOKE_BIN:-}"
+  if [ -z "$BIN" ]; then
+    EXE=""
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
+    TRIPLE="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+    build_rust "$TRIPLE" "$EXE"
+    BIN="$OUT_DIR/topics-server-rust-$TRIPLE$EXE"
+  fi
   WORK="$(mktemp -d)"
   PORT="${SMOKE_PORT:-13460}"
   mkdir -p "$WORK/data" "$WORK/fakehome"
@@ -107,7 +114,7 @@ if [ "$OS" = "smoke" ] && [ "$PROGRAM" = "rust" ]; then
     TOPICS_DATA_DIR="$WORK/data" DATA_DIR="$WORK/data/data" TOPICS_HOME="$WORK/home" \
     TOPICS_DISABLE_PTY_BRIDGE=1 TOPICS_EMBEDDED=1 TOPICS_APP_VERSION=0.0.0-smoke \
     HOME="$WORK/fakehome" USERPROFILE="$WORK/fakehome" \
-    "$OUT_DIR/topics-server-$TRIPLE$EXE" > "$WORK/smoke.log" 2>&1 &
+    "$BIN" > "$WORK/smoke.log" 2>&1 &
   SMOKE_PID=$!
   cleanup_smoke() { kill "$SMOKE_PID" 2>/dev/null; wait "$SMOKE_PID" 2>/dev/null || true; echo "[smoke] work folder: $WORK"; }
   trap cleanup_smoke EXIT
@@ -215,24 +222,6 @@ if [ "$OS" = "smoke" ]; then
   exit 0
 fi
 
-if [ "$PROGRAM" = "rust" ]; then
-  case "$OS" in
-    macos)
-      build_rust aarch64-apple-darwin ""
-      build_rust x86_64-apple-darwin ""
-      for name in topics-server topics-ai-bridge; do
-        lipo -create "$OUT_DIR/$name-aarch64-apple-darwin" "$OUT_DIR/$name-x86_64-apple-darwin" \
-          -output "$OUT_DIR/$name-universal-apple-darwin"
-      done ;;
-    windows) build_rust x86_64-pc-windows-msvc .exe ;;
-    linux) build_rust x86_64-unknown-linux-gnu "" ;;
-    *) echo "unknown OS '$OS' (want macos|windows|linux)" >&2; exit 1 ;;
-  esac
-  echo "[sidecar] done:"
-  ls -lh "$OUT_DIR"
-  exit 0
-fi
-
 case "$OS" in
   macos)
     # Universal (arm64 + x86_64), matching the universal .app. lipo the two slices.
@@ -261,6 +250,22 @@ case "$OS" in
     exit 1
     ;;
 esac
+
+# The Bun server above ships in every build; a `rust` one adds the Rust server.
+if [ "$PROGRAM" = "rust" ]; then
+  case "$OS" in
+    macos)
+      build_rust aarch64-apple-darwin ""
+      build_rust x86_64-apple-darwin ""
+      for name in topics-server-rust topics-ai-bridge; do
+        lipo -create "$OUT_DIR/$name-aarch64-apple-darwin" "$OUT_DIR/$name-x86_64-apple-darwin" \
+          -output "$OUT_DIR/$name-universal-apple-darwin"
+      done ;;
+    windows) build_rust x86_64-pc-windows-msvc .exe ;;
+    linux) build_rust x86_64-unknown-linux-gnu "" ;;
+    *) echo "unknown OS '$OS' (want macos|windows|linux)" >&2; exit 1 ;;
+  esac
+fi
 
 echo "[sidecar] done:"
 ls -lh "$OUT_DIR"

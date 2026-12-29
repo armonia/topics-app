@@ -3,6 +3,11 @@
 //! Moved out of lib.rs verbatim.
 
 use super::*;
+use crate::server_fallback::{self, Program, Running};
+use std::sync::atomic::Ordering;
+
+/// Set once the app is going away: no server is started after that.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Loopback port the WKWebView reaches the data server through (plain HTTP/WS).
 /// FIXED — the client hardcodes this (client/src/lib/shell/net.ts DESKTOP_SERVER_HOST),
@@ -697,6 +702,173 @@ pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
     bin.exists().then_some(bin)
 }
 
+/// The command of the server, with the environment that keeps it to itself.
+fn server_command(
+    app: &tauri::AppHandle,
+    program: Program,
+    port: u16,
+    data_dir: &std::path::Path,
+) -> Result<tauri_plugin_shell::process::Command, tauri_plugin_shell::Error> {
+    use tauri_plugin_shell::ShellExt;
+    // The bundled Rust PTY-bridge sidecar (binaries/pty-bridge → Contents/MacOS/
+    // pty-bridge). Present → this "standalone" sidecar can run a REAL PTY bridge, so
+    // shell/claude-code tabs work on a virgin install. Absent (Windows stub / older
+    // bundle / dev build without the sidecar) → None, keeping today's kill-switch.
+    let bridge_bin = bundled_pty_bridge_bin();
+    // Same story for the WebRTC bridge: present → the browser pane's shared-session
+    // <video> transport works on a virgin install; absent → server/webrtc-bridge.ts
+    // reports available()==false and the pane uses the DOM fallback.
+    let webrtc_bin = bundled_webrtc_bridge_bin();
+    let c = app.shell().sidecar(program.sidecar())?;
+    let mut c = c
+        .env("NO_TLS", "1")
+        .env("BUN_PORT", port.to_string())
+        // Bind IPv4 loopback explicitly: the proxy connects to 127.0.0.1 and a
+        // bare "::" bind is IPv6-only on some Bun/macOS combos (see server.ts).
+        .env("SERVER_HOST", "127.0.0.1")
+        // ── ISOLATION (all partition keys, not just one) ─────────────────
+        // The server partitions its mutable state across SEPARATE env vars,
+        // and setting only TOPICS_DATA_DIR is NOT enough — this is the
+        // 2026-07-02 incident: the PTY-bridge socket path is md5(cwd) when
+        // `DATA_DIR` is unset (server/routes/terminal.ts getSocketPath). A
+        // sidecar sharing a checkout's cwd hashed to the SAME socket as the
+        // live launchd server and, with its own empty DB, reconciled the live
+        // PTYs as "orphans" and KILLED them. So isolate EVERY state root:
+        //   • DATA_DIR / TOPICS_DATA_DIR / TOPICS_HOME — db + browser state;
+        //     daemon lock, ui-state backups, events. DATA_DIR being set ALSO
+        //     makes getSocketPath derive a DISTINCT, short `/tmp/topics-pty-
+        //     bridge-<hash>.sock` (hash of cwd\0DATA_DIR) that a real server
+        //     (DATA_DIR unset) can never collide with — so the sidecar's
+        //     bridge is structurally isolated WITHOUT pinning a long,
+        //     bind-unfriendly socket path under Application Support (a unix
+        //     socket path >104 bytes fails to bind with EINVAL).
+        //   • TOPICS_EMBEDDED=1 — self-contained-bundle flag: keeps the
+        //     gateway/journal integrations off. It ALSO disables the PTY
+        //     bridge UNLESS a bundled bridge re-enables it (see below).
+        //
+        // NO APP_DATA_DIR here, deliberately (card 211605ee). The root
+        // for media/ and workspace/ is resolved server-side by one rule
+        // (server/lib/data-dir.ts `resolveAppDataDir`): an explicit
+        // variable, else the legacy root in the home when this machine
+        // already has one, else TOPICS_HOME — which the line below
+        // already sets. A fourth variable saying the same thing is one
+        // more place for the two to disagree.
+        .env("TOPICS_DATA_DIR", data_dir.to_string_lossy().to_string())
+        .env("DATA_DIR", data_dir.join("data").to_string_lossy().to_string())
+        .env("TOPICS_HOME", data_dir.join("home").to_string_lossy().to_string())
+        .env("TOPICS_EMBEDDED", "1")
+        // The version, told by WHOEVER KNOWS IT.
+        //
+        // The server read it from a `package.json` resolved next to its
+        // own source file: inside a compiled binary that file does not
+        // exist, so `/api/version` answered `0.0.0` on every installed
+        // build, and the little number at the bottom of the sidebar
+        // showed that. The shell carries it baked in
+        // (`CARGO_PKG_VERSION`, which tauri.conf and Cargo.toml keep in
+        // step), so it has nothing to read: it just passes it along.
+        .env("TOPICS_APP_VERSION", env!("CARGO_PKG_VERSION"));
+    // WHERE THE PAGE LIVES. Without this the sidecar looks for `public/`
+    // beside its own executable, finds nothing, and answers 503 on `/` —
+    // the grey window (see `bundled_public_dir`). Set only when the
+    // resource is really there, so an older bundle behaves as before.
+    if let Some(pubdir) = bundled_public_dir(&app) {
+        c = c.env("TOPICS_PUBLIC_DIR", pubdir.to_string_lossy().to_string());
+    }
+    // The Rust program takes the same variables. These two tell it to run
+    // on its own, without Bun and without a checkout (`server-program`).
+    if program == Program::Rust {
+        c = c.env("TOPICS_RUST_SOLO", "1").env("TOPICS_FRONT_ROOT", data_dir.to_string_lossy().to_string());
+    }
+    match &bridge_bin {
+        // Bundled Rust bridge present: hand the server the binary to spawn.
+        // This flips isPtyBridgeDisabled() to false (terminal.ts) so terminals
+        // work, while the DATA_DIR-derived socket above keeps them isolated
+        // from any real server.
+        Some(bin) => {
+            c = c.env("TOPICS_PTY_BRIDGE_BIN", bin.to_string_lossy().to_string());
+        }
+        // No bundled bridge (older bundle / dev build without the sidecar):
+        // keep the hard kill-switch — a virgin machine has no external
+        // bridge and Bun can't run one itself, so terminals answer 503.
+        None => {
+            c = c.env("TOPICS_DISABLE_PTY_BRIDGE", "1");
+        }
+    }
+    match &webrtc_bin {
+        // Bundled WebRTC bridge present: hand the server the binary to spawn
+        // lazily on the first SDP offer (resolveBin() in webrtc-bridge.ts).
+        Some(bin) => {
+            c = c.env("TOPICS_WEBRTC_BRIDGE_BIN", bin.to_string_lossy().to_string());
+        }
+        // No bundled bridge (Windows stub / older bundle): say so explicitly
+        // rather than letting the server probe a dev-checkout path that only
+        // exists on a developer's machine.
+        None => {
+            c = c.env("TOPICS_DISABLE_WEBRTC_BRIDGE", "1");
+        }
+    }
+    // Every native turn runs in the bundled turn host: the server gets its path.
+    if let Some(bin) = bundled_turn_host_bin() {
+        c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
+    }
+    Ok(c)
+}
+
+/// A server started from the bundle. Its handle stays in `SIDECAR_CHILD`, so
+/// the exit of the app ends it too.
+struct Bundled {
+    exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Running for Bundled {
+    fn has_exited(&mut self) -> bool {
+        // A server ended by the quit of the app did not fail to start.
+        !QUITTING.load(Ordering::SeqCst) && self.exited.load(Ordering::SeqCst)
+    }
+    fn kill(&mut self) {
+        if let Some(child) = SIDECAR_CHILD.lock().ok().and_then(|mut slot| slot.take()) {
+            let _ = child.kill();
+        }
+    }
+}
+
+fn launch_server(app: &tauri::AppHandle, program: Program, port: u16, data_dir: &std::path::Path) -> Option<Box<dyn Running + Send>> {
+    let cmd = server_command(app, program, port, data_dir)
+        .map_err(|e| eprintln!("[sidecar] {} resolve failed: {e}", program.sidecar()))
+        .ok()?;
+    // Under the lock: a quitting app must not leave behind a server started late.
+    let mut slot = SIDECAR_CHILD.lock().ok()?;
+    if QUITTING.load(Ordering::SeqCst) {
+        return None;
+    }
+    let (mut rx, child) = cmd.spawn().map_err(|e| eprintln!("[sidecar] {} spawn failed: {e}", program.sidecar())).ok()?;
+    *slot = Some(child);
+    let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ended = exited.clone();
+    // Drain the sidecar's stdout/stderr so its pipe never fills (which would
+    // block the child); log lines to our stderr for field diagnosis.
+    tauri::async_runtime::spawn(async move {
+        use tauri_plugin_shell::process::CommandEvent;
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                CommandEvent::Stdout(line) => {
+                    eprintln!("[sidecar] {}", String::from_utf8_lossy(&line).trim_end());
+                }
+                CommandEvent::Stderr(line) => {
+                    eprintln!("[sidecar!] {}", String::from_utf8_lossy(&line).trim_end());
+                }
+                CommandEvent::Terminated(payload) => {
+                    eprintln!("[sidecar] terminated: code={:?} signal={:?}", payload.code, payload.signal);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        ended.store(true, Ordering::SeqCst);
+    });
+    Some(Box::new(Bundled { exited }))
+}
+
 /// Boot decision: if a Topics server already answers on :3333 (external launchd /
 /// dev — try TLS first, then plain), defer to it. Otherwise spawn the bundled
 /// sidecar on a free plain-HTTP port with an isolated data dir, wait until it's
@@ -814,188 +986,40 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
     }
 
     // 2) Nothing external — spawn the bundled sidecar (plain HTTP, isolated data).
-    use tauri_plugin_shell::ShellExt;
     let port = pick_free_port();
     let data_dir = sidecar_data_dir(&app);
     eprintln!(
         "[sidecar] no external server; spawning bundled sidecar on :{port} (data: {})",
         data_dir.display()
     );
-    // The bundled Rust PTY-bridge sidecar (binaries/pty-bridge → Contents/MacOS/
-    // pty-bridge). Present → this "standalone" sidecar can run a REAL PTY bridge, so
-    // shell/claude-code tabs work on a virgin install. Absent (Windows stub / older
-    // bundle / dev build without the sidecar) → None, keeping today's kill-switch.
-    let bridge_bin = bundled_pty_bridge_bin();
-    // Same story for the WebRTC bridge: present → the browser pane's shared-session
-    // <video> transport works on a virgin install; absent → server/webrtc-bridge.ts
-    // reports available()==false and the pane uses the DOM fallback.
-    let webrtc_bin = bundled_webrtc_bridge_bin();
-    let cmd = match app.shell().sidecar("topics-server") {
-        Ok(c) => {
-            let mut c = c
-                .env("NO_TLS", "1")
-                .env("BUN_PORT", port.to_string())
-                // Bind IPv4 loopback explicitly: the proxy connects to 127.0.0.1 and a
-                // bare "::" bind is IPv6-only on some Bun/macOS combos (see server.ts).
-                .env("SERVER_HOST", "127.0.0.1")
-                // ── ISOLATION (all partition keys, not just one) ─────────────────
-                // The server partitions its mutable state across SEPARATE env vars,
-                // and setting only TOPICS_DATA_DIR is NOT enough — this is the
-                // 2026-07-02 incident: the PTY-bridge socket path is md5(cwd) when
-                // `DATA_DIR` is unset (server/routes/terminal.ts getSocketPath). A
-                // sidecar sharing a checkout's cwd hashed to the SAME socket as the
-                // live launchd server and, with its own empty DB, reconciled the live
-                // PTYs as "orphans" and KILLED them. So isolate EVERY state root:
-                //   • DATA_DIR / TOPICS_DATA_DIR / TOPICS_HOME — db + browser state;
-                //     daemon lock, ui-state backups, events. DATA_DIR being set ALSO
-                //     makes getSocketPath derive a DISTINCT, short `/tmp/topics-pty-
-                //     bridge-<hash>.sock` (hash of cwd\0DATA_DIR) that a real server
-                //     (DATA_DIR unset) can never collide with — so the sidecar's
-                //     bridge is structurally isolated WITHOUT pinning a long,
-                //     bind-unfriendly socket path under Application Support (a unix
-                //     socket path >104 bytes fails to bind with EINVAL).
-                //   • TOPICS_EMBEDDED=1 — self-contained-bundle flag: keeps the
-                //     gateway/journal integrations off. It ALSO disables the PTY
-                //     bridge UNLESS a bundled bridge re-enables it (see below).
-                //
-                // NO APP_DATA_DIR here, deliberately (card 211605ee). The root
-                // for media/ and workspace/ is resolved server-side by one rule
-                // (server/lib/data-dir.ts `resolveAppDataDir`): an explicit
-                // variable, else the legacy root in the home when this machine
-                // already has one, else TOPICS_HOME — which the line below
-                // already sets. A fourth variable saying the same thing is one
-                // more place for the two to disagree.
-                .env("TOPICS_DATA_DIR", data_dir.to_string_lossy().to_string())
-                .env("DATA_DIR", data_dir.join("data").to_string_lossy().to_string())
-                .env("TOPICS_HOME", data_dir.join("home").to_string_lossy().to_string())
-                .env("TOPICS_EMBEDDED", "1")
-                // The version, told by WHOEVER KNOWS IT.
-                //
-                // The server read it from a `package.json` resolved next to its
-                // own source file: inside a compiled binary that file does not
-                // exist, so `/api/version` answered `0.0.0` on every installed
-                // build, and the little number at the bottom of the sidebar
-                // showed that. The shell carries it baked in
-                // (`CARGO_PKG_VERSION`, which tauri.conf and Cargo.toml keep in
-                // step), so it has nothing to read: it just passes it along.
-                .env("TOPICS_APP_VERSION", env!("CARGO_PKG_VERSION"));
-            // WHERE THE PAGE LIVES. Without this the sidecar looks for `public/`
-            // beside its own executable, finds nothing, and answers 503 on `/` —
-            // the grey window (see `bundled_public_dir`). Set only when the
-            // resource is really there, so an older bundle behaves as before.
-            if let Some(pubdir) = bundled_public_dir(&app) {
-                c = c.env("TOPICS_PUBLIC_DIR", pubdir.to_string_lossy().to_string());
-            }
-            // The Rust program takes the same variables. These two tell it to run
-            // on its own, without Bun and without a checkout (`server-program`).
-            if env!("TOPICS_SERVER_PROGRAM") == "rust" {
-                c = c.env("TOPICS_RUST_SOLO", "1").env("TOPICS_FRONT_ROOT", data_dir.to_string_lossy().to_string());
-            }
-            match &bridge_bin {
-                // Bundled Rust bridge present: hand the server the binary to spawn.
-                // This flips isPtyBridgeDisabled() to false (terminal.ts) so terminals
-                // work, while the DATA_DIR-derived socket above keeps them isolated
-                // from any real server.
-                Some(bin) => {
-                    c = c.env("TOPICS_PTY_BRIDGE_BIN", bin.to_string_lossy().to_string());
-                }
-                // No bundled bridge (older bundle / dev build without the sidecar):
-                // keep the hard kill-switch — a virgin machine has no external
-                // bridge and Bun can't run one itself, so terminals answer 503.
-                None => {
-                    c = c.env("TOPICS_DISABLE_PTY_BRIDGE", "1");
-                }
-            }
-            match &webrtc_bin {
-                // Bundled WebRTC bridge present: hand the server the binary to spawn
-                // lazily on the first SDP offer (resolveBin() in webrtc-bridge.ts).
-                Some(bin) => {
-                    c = c.env("TOPICS_WEBRTC_BRIDGE_BIN", bin.to_string_lossy().to_string());
-                }
-                // No bundled bridge (Windows stub / older bundle): say so explicitly
-                // rather than letting the server probe a dev-checkout path that only
-                // exists on a developer's machine.
-                None => {
-                    c = c.env("TOPICS_DISABLE_WEBRTC_BRIDGE", "1");
-                }
-            }
-            // Every native turn runs in the bundled turn host: the server gets its path.
-            if let Some(bin) = bundled_turn_host_bin() {
-                c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
-            }
-            c
-        }
-        Err(e) => {
-            eprintln!("[sidecar] sidecar() resolve failed: {e} — falling back to external target");
-            let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port: DEFAULT_UPSTREAM_PORT, tls: true });
-            return;
-        }
-    };
-    match cmd.spawn() {
-        Ok((mut rx, child)) => {
-            if let Ok(mut slot) = SIDECAR_CHILD.lock() {
-                *slot = Some(child);
-            }
-            // Point the proxy at the sidecar NOW (before the health wait) so it can
-            // start piping the moment the server binds; a connection before then just
-            // fails and the client retries.
-            let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port, tls: false });
-            // Drain the sidecar's stdout/stderr so its pipe never fills (which would
-            // block the child); log lines to our stderr for field diagnosis.
-            tauri::async_runtime::spawn(async move {
-                use tauri_plugin_shell::process::CommandEvent;
-                while let Some(ev) = rx.recv().await {
-                    match ev {
-                        CommandEvent::Stdout(line) => {
-                            eprintln!("[sidecar] {}", String::from_utf8_lossy(&line).trim_end());
-                        }
-                        CommandEvent::Stderr(line) => {
-                            eprintln!("[sidecar!] {}", String::from_utf8_lossy(&line).trim_end());
-                        }
-                        CommandEvent::Terminated(payload) => {
-                            eprintln!("[sidecar] terminated: code={:?} signal={:?}", payload.code, payload.signal);
-                            break;
-                        }
-                        _ => {}
-                    }
-                }
-            });
-        }
-        Err(e) => {
-            eprintln!("[sidecar] spawn failed: {e} — falling back to external target");
-            let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port: DEFAULT_UPSTREAM_PORT, tls: true });
-            return;
-        }
-    }
+    // Point the proxy at the sidecar NOW (before the health wait) so it can
+    // start piping the moment the server binds; a connection before then just
+    // fails and the client retries.
+    let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port, tls: false });
 
-    // 3) Wait for the sidecar to become healthy (cold DB init + migrations take a
-    // moment), up to ~20s — but FIRE-AND-FORGET so it does NOT delay the caller,
+    // 3) Start it and wait for it to become healthy (cold DB init + migrations
+    // take a moment) — but FIRE-AND-FORGET so it does NOT delay the caller,
     // which starts run_tls_proxy the instant we return. UPSTREAM is already set
     // (above), so the proxy can bind and start piping immediately; a connection
     // that lands before the server itself binds just fails and the client retries.
     // Previously this wait ran inline before the caller reached run_tls_proxy, so
     // a virgin machine sat on "connecting" for the full cold-start (up to 20s)
-    // because the proxy hadn't bound yet. The wait's only jobs are logging health
-    // and nudging a reload for a client that connected mid-cold-start — both fine
-    // to do off the boot path.
-    let app_health = app.clone();
-    let health_port = port;
+    // because the proxy hadn't bound yet. The wait's jobs are going back to Bun
+    // when the Rust server does not start, and nudging a reload for a client that
+    // connected mid-cold-start — both fine to do off the boot path.
+    let app = app.clone();
+    let built = if env!("TOPICS_SERVER_PROGRAM") == "rust" { Program::Rust } else { Program::Bun };
     tauri::async_runtime::spawn(async move {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        let mut healthy = false;
-        while std::time::Instant::now() < deadline {
-            if probe_topics_server(Loopback::V4, health_port, false).await {
-                healthy = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        }
-        eprintln!("[sidecar] health after wait: {healthy} (:{health_port})");
+        let marker = data_dir.join(server_fallback::MARKER);
+        let launch = |program| launch_server(&app, program, port, &data_dir);
+        let probe = || probe_topics_server(Loopback::V4, port, false);
+        let healthy = server_fallback::start(built, &marker, env!("CARGO_PKG_VERSION"), server_fallback::LIMITS, launch, probe).await;
+        eprintln!("[sidecar] health after wait: {healthy:?} (:{port})");
         // Nudge the webview to reload now that the upstream is live, so a client
         // that connected during the cold start (and cached a failed fetch) re-fetches.
-        if healthy {
-            let h = app_health.clone();
-            let _ = app_health.run_on_main_thread(move || {
+        if healthy.is_some() {
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
                 eval_in_main_webview(&h, COLD_START_RELOAD_JS);
             });
         }
@@ -1092,6 +1116,7 @@ pub(crate) async fn watch_upstream(app: tauri::AppHandle) {
 /// Kill the sidecar if we spawned one. Called on app exit so no orphan server
 /// process survives the shell. Idempotent (the slot is taken).
 pub(crate) fn kill_sidecar() {
+    QUITTING.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = SIDECAR_CHILD.lock() {
         if let Some(child) = slot.take() {
             eprintln!("[sidecar] killing on exit");
