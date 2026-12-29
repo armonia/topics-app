@@ -2,11 +2,11 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::json;
 use topics_server_attention::api::{system_subject, AttentionStore};
 use topics_server_core::js;
-use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
@@ -23,6 +23,17 @@ use super::super::landing::LandingDesk;
 use super::super::review::{card_worktree, hostname, on_board, updated_frame, Previews};
 use super::super::tasks::Board;
 use super::host::{Branches, Neighbours};
+
+/// How long the cleanup waits for the dispatcher to say if a card has a turn. It asks
+/// while it holds the project's place in the worktree queue. A sub-agent coming back to
+/// its checkout waits for that place holding the turn of the sub-agents, and the
+/// dispatcher may be waiting for that turn: without a limit none of the three moves.
+///
+/// Ten seconds is the beat of the dispatcher's own pass (`RECONCILE_BEAT`): a card in hand
+/// keeps it for seconds, and one that has not answered for a whole beat is on something
+/// slow (a git command there may take 30 seconds) or stuck. Too short costs little: the
+/// folder stays and a later attempt or round asks again. Too long keeps the others still.
+pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 
 pub struct Collector(pub Arc<Neighbours>);
 
@@ -220,12 +231,9 @@ impl RunnerPorts for Collector {
         self.0.chat_active(session_key)
     }
     /// Only the dispatcher knows its turns: with none, or with one that no
-    /// longer answers, every card is taken as having one.
+    /// longer answers or is too busy to, every card is taken as having one.
     fn is_in_flight(&self, task_id: &str) -> bool {
-        match self.0.find::<Handle>() {
-            Some(dispatcher) => dispatcher.call(|_| ()).is_none() || dispatcher.is_in_flight(task_id),
-            None => true,
-        }
+        self.0.find::<Handle>().and_then(|dispatcher| dispatcher.in_flight_within(task_id, ANSWER_WITHIN)).unwrap_or(true)
     }
     fn turn_running(&self, session_key: &str) -> bool {
         self.0.find::<PromptService>().is_none_or(|prompt| prompt.streams().is_streaming(session_key).is_some())
