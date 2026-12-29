@@ -25,7 +25,7 @@ export const PreviewTail = memo(function PreviewTail({ topicId, isMobile, fontSi
       <div className={`chat-measure flex ${isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]'} ${mine ? 'justify-end' : ''}`}>
         <div
           data-preview-words
-          className={`text-prose leading-relaxed text-app-text ${mine ? 'max-w-[85%] rounded-2xl px-3 py-2 user-bubble bg-app-user-bubble' : 'w-full'}`}
+          className={`text-prose leading-relaxed text-app-text ${mine ? 'max-w-[85%] rounded-2xl px-3 py-2 user-bubble bg-app-user-bubble' : 'max-w-full'}`}
           style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
         >
           {preview.text}

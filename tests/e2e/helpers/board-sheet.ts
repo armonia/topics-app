@@ -30,3 +30,11 @@ export async function chooseOnBoard(page: Page, testId: string): Promise<void> {
   await expect(command).toHaveAttribute("aria-checked", "true");
   await closeBoardSheet(page);
 }
+
+/** The board's settings, from the gear wherever this bar keeps it. With the sheet open a press on the bar only closes the sheet, so it is opened only when the gear is in it. */
+export async function openBoardSettings(page: Page): Promise<void> {
+  const gear = page.getByTitle(/Impostazioni auto-dispatch|Auto-dispatch settings/).first();
+  await expect(page.getByTestId("board-filters-open").first()).toBeVisible();
+  if (!(await gear.isVisible())) await openBoardSheet(page);
+  await gear.click();
+}

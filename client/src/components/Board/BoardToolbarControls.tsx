@@ -138,7 +138,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
       >
         <span>{tr('board.toolbar.delivery')}</span>
         {unlanded.length > 0 && (
-          <span data-testid="delivery-unlanded-count" className="flex items-center gap-0.5 rounded bg-rose-500/25 px-1 font-medium tabular-nums text-rose-800 dark:text-rose-200">
+          <span data-testid="delivery-unlanded-count" className="flex items-center gap-0.5 rounded bg-rose-500/25 px-1 font-medium tabular-nums text-rose-900 dark:text-rose-200">
             <AlertTriangle className="h-3 w-3 shrink-0" />{unlanded.length}
           </span>
         )}
@@ -148,7 +148,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
           </span>
         )}
         {total > 0 && (
-          <span data-testid="delivery-publish-count" className="flex items-center gap-0.5 rounded bg-amber-500/25 px-1 font-medium tabular-nums text-amber-800 dark:text-amber-200">
+          <span data-testid="delivery-publish-count" className="flex items-center gap-0.5 rounded bg-amber-500/25 px-1 font-medium tabular-nums text-amber-900 dark:text-amber-200">
             <UploadCloud className="h-3 w-3 shrink-0" />{total}
           </span>
         )}

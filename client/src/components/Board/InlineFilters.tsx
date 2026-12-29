@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters } from './constants';
+import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, toolbarGlyphClass, type BoardFilters } from './constants';
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
@@ -15,14 +15,16 @@ interface FilterPanelProps {
   mode: 'project' | 'all';
   /** The project picker sits in the sheet with the other filters. */
   searchOnly?: boolean;
+  /** A row with no room to spare: the reset is in the sheet too. */
+  resetInSheet?: boolean;
 }
 
 /** Something is on among the search field's axes and the project. */
 const hasFieldFilters = (filters: BoardFilters) => filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
 
 /** Clears the search field's axes and the project, and is there only when one is on; who follows the card and the
- *  channel have their own chips (`OriginFilterBar`) and stay. */
-function FilterReset({ filters, onFiltersChange }: Pick<FilterPanelProps, 'filters' | 'onFiltersChange'>) {
+ *  channel have their own chips (`OriginFilterBar`) and stay. `named` spells it out, in the sheet. */
+export function FilterReset({ filters, onFiltersChange, named = false }: Pick<FilterPanelProps, 'filters' | 'onFiltersChange'> & { named?: boolean }) {
   const tr = useT();
   if (!hasFieldFilters(filters)) return null;
   return (
@@ -32,9 +34,9 @@ function FilterReset({ filters, onFiltersChange }: Pick<FilterPanelProps, 'filte
       data-testid="filter-reset"
       // `h-6 w-6` and not `p-0.5`: a 12px icon with 2px of padding is a
       // 16px target, the smallest on the row.
-      className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
+      className={`${named ? toolbarGlyphClass(true) : `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded`} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
     >
-      <X className="h-3 w-3" />
+      <X className="h-3 w-3" />{named && tr('board.filter.reset')}
     </button>
   );
 }
@@ -43,7 +45,7 @@ function FilterReset({ filters, onFiltersChange }: Pick<FilterPanelProps, 'filte
  *  as the task composer (`Menu` chip + dropdown), just multi-select - no separate
  *  bespoke widgets. Priority/assignee/project have no "auto" entry: filtering by
  *  "let the agent decide" makes no sense, so it's dropped. */
-export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false }: FilterPanelProps) {
+export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false, resetInSheet = false }: FilterPanelProps) {
   const tr = useT();
   const assignees = Array.from(new Set(tasks.map((t) => t.assignedTo).filter(Boolean) as string[])).sort();
   // Built from `lastActorPersonName`/`lastActorDeviceName` - the same
@@ -91,7 +93,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
         fit={fit}
       />
 
-      <FilterReset filters={filters} onFiltersChange={onFiltersChange} />
+      {!resetInSheet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} />}
 
       {/* PROJECT: the chip with the menu AND its suggestions, a single block.
           See `ProjectFilterPicker.tsx`. It sits at the end of the row because it

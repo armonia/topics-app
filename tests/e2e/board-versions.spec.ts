@@ -19,7 +19,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 import type { TriageDecision, TriageModes } from "../../shared/triage";
 
@@ -160,7 +160,7 @@ test.describe("Versions", () => {
 
   test("«no version» counts the loose card and filters on it", async ({ page }) => {
     await openBoard(page);
-    const chip = page.getByTestId("board-unversioned");
+    const chip = await boardCommand(page, "board-unversioned");
     await expect(chip).toContainText("1");
     await chip.click();
     await expect(columns(page).getByText(LOOSE)).toBeVisible();
@@ -209,7 +209,7 @@ test.describe("Versions", () => {
       await route.fulfill({ json: {} });
     });
     await openBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await openBoardSettings(page);
     await page.getByTestId("board-settings-menu").getByText("Questa board", { exact: true }).last().click();
     const off = page.getByTestId("triage-mode-duplicate-off");
     await off.click();
@@ -220,7 +220,7 @@ test.describe("Versions", () => {
   test("an accepted proposal moves the card and its row stays readable", async ({ page }) => {
     await stubTriage(page);
     await openBoard(page);
-    await page.getByTestId("board-proposals").click();
+    await (await boardCommand(page, "board-proposals")).click();
     const row = page.getByTestId("triage-row");
     await expect(row.getByTestId("triage-reason")).toHaveText("Its title is in the notes of 1.5");
     await row.getByTestId("triage-accept").click();
@@ -229,13 +229,14 @@ test.describe("Versions", () => {
     await expect(row).toContainText(NEXT);
     await expect(row.getByTestId("triage-undo")).toBeVisible();
     await expect(columns(page).getByText(LOOSE)).toHaveCount(0);
-    await expect(page.getByTestId("board-unversioned")).toContainText("0");
+    await expect(await boardCommand(page, "board-unversioned")).toContainText("0");
   });
 
   test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
     await openBoard(page, BARE_PATH);
     await page.getByRole("button", { name: "Tutti i progetti" }).click();
-    await page.getByTestId("board-unversioned").click();
+    await (await boardCommand(page, "board-unversioned")).click();
+    await closeBoardSheet(page);
     await expect(columns(page).getByText(ASKS)).toHaveCount(0);
     await page.getByRole("button", { name: "Questo progetto" }).click();
     await expect(columns(page).getByText(BARE_CARD)).toBeVisible();

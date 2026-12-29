@@ -12,7 +12,7 @@
 import '../../lib/i18n-pane-commands';
 import { SlidersHorizontal } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { usePaneAlive } from '../../state/paneLiveness';
 import { Button } from '../../ui/primitives/Button';
@@ -22,6 +22,9 @@ import { TitleCommandsSlot } from './titleCommandsSlot';
 /** The project before the name, on a title that also carries the project's tools. */
 const PROJECT_CRUMB = 150;
 const TAB_GAP = 6;
+/** What the steps leave to a title and its air, and what the strip's «+» keeps at the end of the tabs. */
+const TITLE_ROOM = 146;
+const PLUS_ROOM = 40;
 
 /** How many steps the bar reaches, and the pixels it has past the last of them. */
 interface Room { tier: number; spare: number; strip: boolean }
@@ -30,6 +33,7 @@ const NO_ROOM: Room = { tier: 0, spare: 0, strip: false };
 function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: number): Room {
   // Kept with the bar it was read on: on another one, or on none, it says nothing.
   const [measured, setMeasured] = useState<{ slot: HTMLElement | null; room: Room }>({ slot: null, room: NO_ROOM });
+  const shown = useRef(measured);
   const key = tiers.join();
   useLayoutEffect(() => {
     const row = slot?.closest('[data-command-row]');
@@ -38,28 +42,32 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     // Inside a project the same row holds its tools and its name too: what they
     // take is not the page's, or its commands would squeeze the title away.
     const tools = row.querySelector<HTMLElement>('[data-testid="title-project-tools"]');
-    // On a strip the tabs keep their own width: the first counts as the name a
-    // title has, what the others take is not the page's.
+    // On a strip the tabs keep their own width: past the room of a title, what
+    // they take is not the page's, or its commands would cut the names.
     const tabs = row.querySelector<HTMLElement>('[data-tab-list]');
     const strip = row.matches('[data-command-row="strip"]');
-    const read = () => {
+    const read = (commit: (apply: () => void) => void) => {
       // At their width at rest: what a tab takes beyond it for a long name is the room the commands leave.
-      const widthOf = (el: HTMLElement) => Math.min(el.offsetWidth, Number(el.dataset.restWidth) || Infinity);
-      const others = tabs ? Array.from(tabs.children).slice(1).reduce((sum, el) => sum + widthOf(el as HTMLElement) + TAB_GAP, 0) : 0;
-      const taken = strip ? others : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
+      const widthOf = (el: HTMLElement) => Number(el.dataset.restWidth) || el.offsetWidth;
+      const names = tabs ? Array.from(tabs.children).reduce((sum, el) => sum + widthOf(el as HTMLElement) + TAB_GAP, PLUS_ROOM) : 0;
+      const taken = strip ? Math.max(0, names - TITLE_ROOM) : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
       const wide = row.clientWidth - taken - reserve;
       const tier = steps.filter((w) => wide >= w).length;
       // In steps of 20: a window dragged by a pixel draws nothing again.
       const spare = Math.max(0, Math.floor((wide - (steps[tier - 1] ?? 0)) / 20) * 20);
-      setMeasured((was) => (was.slot === slot && was.room.tier === tier && was.room.spare === spare && was.room.strip === strip ? was : { slot, room: { tier, spare, strip } }));
+      const now = shown.current;
+      if (now.slot === slot && now.room.tier === tier && now.room.spare === spare && now.room.strip === strip) return;
+      shown.current = { slot, room: { tier, spare, strip } };
+      commit(() => setMeasured(shown.current));
     };
-    const ro = new ResizeObserver(read);
+    // In the frame of the change (`flushSync`): a task later, the bar would be painted once past its edge.
+    const ro = new ResizeObserver(() => read(flushSync));
     ro.observe(row);
     if (tools) ro.observe(tools);
     // A tab opened or closed moves the room without resizing the row.
-    const mo = new MutationObserver(read);
+    const mo = new MutationObserver(() => read((apply) => apply()));
     if (tabs) mo.observe(tabs, { childList: true });
-    read();
+    read((apply) => apply());
     return () => { ro.disconnect(); mo.disconnect(); };
   }, [slot, key, reserve]);
   return measured.slot === slot ? measured.room : NO_ROOM;

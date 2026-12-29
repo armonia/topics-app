@@ -25,6 +25,7 @@ import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { haloFaults } from "./helpers/halo-room";
 import { openThisBoard } from "./helpers/open-this-board";
+import { openBoardSettings } from "./helpers/board-sheet";
 import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
@@ -132,7 +133,7 @@ test.describe("il fuoco su un filtro della board", () => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const { read, faults } = await haloFaults(page);
     expect(faults).toEqual([]);
