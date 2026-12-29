@@ -389,7 +389,8 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
         }
     }
 
-    for dir in roots.of_chat(chat.topic_id) {
+    // A link leads to the files of something else.
+    for dir in roots.of_chat(chat.topic_id).into_iter().filter(|dir| !dir.is_symlink()) {
         for file in files_under(&dir)? {
             found.add(file);
         }
@@ -425,7 +426,8 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
     let mut claims = Claims::new(&candidates, &owned, &containers);
     let tables = surviving_tables(db).map_err(told)?;
     read_elsewhere(db, decode, roots, chat, &tables, &mut claims)?;
-    let mut startup = Claims::new(&candidates, &owned, &containers);
+    // Without the containers: a job that runs through every chat's folder runs this one's too.
+    let mut startup = Claims::new(&candidates, &owned, &[]);
     for said in startup_texts(&roots.startup)?.into_iter().chain(channel_job_texts(&roots.channels)?) {
         startup.read(&said);
     }

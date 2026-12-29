@@ -214,7 +214,11 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     after = rows[rows.length - 1]!.rowid;
   }
 
-  for (const dir of chatFolders(roots, chat.topicId)) for (const file of filesUnder(dir)) found.add(resolve(file));
+  for (const dir of chatFolders(roots, chat.topicId)) {
+    // A link leads to the files of something else.
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    for (const file of filesUnder(dir)) found.add(resolve(file));
+  }
   const previewShot = `chat-${chat.topicId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}.png`;
   const context = chat.browserContextId?.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40);
   for (const dir of roots.mediaDirs) {
@@ -270,7 +274,8 @@ export async function collectChatFiles(db: Database, roots: ChatFileRoots, chat:
     claims.under(join(roots.contextDir, id));
   }
 
-  const startup = new Claims(candidates, owned, containers);
+  // Without the containers: a job that runs through every chat's folder runs this one's too.
+  const startup = new Claims(candidates, owned);
   for (const said of [...startupTexts(roots.startupDir), ...channelJobTexts(roots.channelsHome)]) startup.read(said);
 
   const watched = (db.query("SELECT MAX(id) AS id FROM chat_deletion_watch").get() as { id: number | null }).id;

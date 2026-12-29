@@ -40,6 +40,7 @@ import {
   dropNativeViewOpen,
   isNativeViewOpened,
   movingNativeViews,
+  noteNativeViewAsk,
   settleNativeViewOpen,
   takeNativeViewMove,
   installHideOnPageExit,
@@ -359,8 +360,9 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
    * meaningful recovery. Non-structural commands pass through uncounted.
    */
   const paneInvoke = useCallback(
-    (cmd: string, args: Record<string, unknown>): Promise<boolean> =>
-      tauriInvoke(cmd, args).then(
+    (cmd: string, args: Record<string, unknown>): Promise<boolean> => {
+      noteNativeViewAsk(cmd, args);
+      return tauriInvoke(cmd, args).then(
         () => {
           if (STRUCTURAL_COMMANDS.has(cmd)) commitFault(recordPaneOk(faultRef.current));
           return true;
@@ -375,7 +377,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
           }
           return false;
         },
-      ),
+      );
+    },
     [commitFault, id],
   );
 
