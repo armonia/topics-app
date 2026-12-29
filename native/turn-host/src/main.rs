@@ -64,7 +64,7 @@ mod write_roots;
 
 use futures_util::FutureExt;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -187,6 +187,16 @@ async fn run_single() -> ! {
 
 type Turns = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Control>>>>;
 
+/// Far more turns than one host is ever given (its lifetime is 40), so a resend always finds its tag.
+const SERVED_TAGS_KEPT: usize = 1_000;
+
+fn remember(served: &mut VecDeque<String>, id: &str) {
+    if served.len() == SERVED_TAGS_KEPT {
+        served.pop_front();
+    }
+    served.push_back(id.to_string());
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     // Not a turn: the two commands the server and the worktree hook run (src/worktree_add.rs).
@@ -207,7 +217,7 @@ async fn main() {
     let killed: Arc<Mutex<HashSet<String>>> = Arc::default();
     // The broker never gives a tag twice: a spec under one already served is a resend
     // that crossed the turn's end, and running it would do the work again.
-    let mut served: HashSet<String> = HashSet::new();
+    let mut served: VecDeque<String> = VecDeque::new();
     let mut running = tokio::task::JoinSet::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
@@ -247,19 +257,19 @@ async fn main() {
             }
             continue;
         }
-        if served.contains(id) || lock(&killed).contains(id) {
+        if served.iter().any(|tag| tag == id) || lock(&killed).contains(id) {
             continue;
         }
         // A control line is never a spec.
         if msg["t"].is_string() {
             if let Some(Control::Abort(cause)) = control_of(&msg) {
-                served.insert(id.to_string());
+                remember(&mut served, id);
                 stopped_before_the_spec(&cause).iter().for_each(|ev| write_line(id, &ev.to_string()));
                 write_line(id, &format!("{FRAME}exit 0"));
             }
             continue;
         }
-        served.insert(id.to_string());
+        remember(&mut served, id);
         let (tx, rx) = mpsc::unbounded_channel();
         lock(&turns).insert(id.to_string(), tx);
         let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());
