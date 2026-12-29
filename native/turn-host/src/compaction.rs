@@ -13,7 +13,7 @@
 
 use serde_json::{json, Value};
 
-use crate::user_words::{user_texts, with_notice, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET};
+use crate::user_words::{said_words, user_texts, with_notice, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET};
 
 pub const COMPACT_AT: f64 = 0.85;
 pub const COMPACT_AT_UNMEASURED: f64 = 0.75;
@@ -287,13 +287,14 @@ fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64, per
     };
     let last_cut = n - KEEP_RECENT;
     let mut best = None;
+    let quoted = person_words.map(said_words);
     for i in 2..last_cut {
         if messages[i]["role"] != "assistant" {
             continue;
         }
         best = Some(i);
         // Weighed with every word quoted: at most what the kept request will carry.
-        let noticed = match person_words {
+        let noticed = match &quoted {
             Some(words) => with_notice(&head, before + i - 1, words, budget),
             None => with_notice(&head, before + i - 1, &words_in_history(&messages[1..i]), budget),
         };

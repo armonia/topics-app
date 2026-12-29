@@ -612,7 +612,8 @@ describe("turn host pool protocol, compaction", () => {
     const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
     for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
     const cap = 4_000;
-    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" },
+      { text: "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n[In risposta a questo messaggio: «done»]\nbigger logo\n</messaggio>" }]; // allow-italian: the envelope the channels write
     const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
     const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
     expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");

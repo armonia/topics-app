@@ -254,6 +254,20 @@ describe("long window, user words, repair", () => {
     for (const m of [msgs, msgs.slice(0, 2), [], ...HISTORIES]) expect(await rust("wordsInHistory", m)).toEqual(words.wordsInHistory(m));
     const said = [{ text: "first" }, { text: "a" }, { text: "a" }, { text: "gone", at: "2026-01-01T00:00:00Z" }];
     expect(await rust("wordsNotIn", said, msgs)).toEqual(words.wordsNotIn(said, msgs));
+    // The channels' envelope: a reply, a voice note with a picture, a guest, a job, an errand, an empty one.
+    const channel = (place: string, from: string, text: string, before = "") =>
+      `${before}(turno 7 · ${place} · now)\n\n<messaggio da=${from}>\n${text}\n</messaggio>`; // allow-italian: the envelope the channels write
+    const relayed = [
+      channel("discord · g", '"A (1)" proprietario="sì"', `[In risposta a questo messaggio: «${"q😀".repeat(200)}»]\n said `, "<chat-recente>\nx\n</chat-recente>\n\n"), // allow-italian: the envelope the channels write
+      channel("whatsapp · p", '"A (1)" proprietario="sì"', "", "<allegati>\n- vocale /a.ogg\n  trascrizione: one\ntwo\n- immagine /b.png\n</allegati>\n\n"), // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "logo"), channel("discord · g", '"(2)"', "x"), channel("discord · g", '"-"', "x"),
+      channel("lavoro programmato, x", '"A (1)"', "x"), channel("discord · g", '"M (2)"', "(lavoro finito: x"), // allow-italian: the envelope the channels write
+      "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n</messaggio>", // allow-italian: the envelope the channels write
+    ];
+    const envelopes = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope" }] }));
+    expect(await rust("personWordsOfThread", envelopes)).toEqual(words.personWordsOfThread(envelopes));
+    const texts = relayed.map((text) => ({ text }));
+    for (const budget of [words.PERSON_WORDS_BUDGET, 0]) expect(await rust("droppedNotice", 1, texts, budget)).toBe(words.droppedNotice(1, texts, budget));
     const rows = [
       { role: "user", content: " typed ", timestamp: "2026-12-25T18:03:09.000Z" }, { role: "assistant", content: "no" },
       { role: "user", content: "report", blocks: [{ kind: "subagent-result", results: [] }] },
