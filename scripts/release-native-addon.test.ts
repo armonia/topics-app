@@ -68,7 +68,7 @@ function fixture() {
   };
   const good = command("good.sh", `cc ${link} -o "$out/${library}" "${join(root, "addon.c")}"`);
   const failing = command("failing.sh", "echo 'error[E0425]: nope' >&2; exit 101");
-  const unloadable = command("unloadable.sh", `echo 'not a library' > "$out/${library}"`);
+  const notLibrary = command("not-library.sh", `echo 'not a library' > "$out/${library}"`);
 
   const git = (...args: string[]) => {
     const r = spawnSync("git", ["-C", repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: gitEnv() });
@@ -95,7 +95,7 @@ function fixture() {
   const addon = (rev: string) => join(releases, rev, "native/topics_native.node");
   const builds = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").length : 0);
   const log = () => readFileSync(join(root, "release.log"), "utf8");
-  return { root, repo, releases, sha, commit, build, addon, builds, log, env, good, failing, unloadable };
+  return { root, repo, releases, sha, commit, build, addon, builds, log, env, good, failing, notLibrary };
 }
 
 describe.skipIf(process.platform === "win32")("the native addon in a release built by release.sh", () => {
@@ -124,7 +124,7 @@ describe.skipIf(process.platform === "win32")("the native addon in a release bui
     const f = fixture();
     expect(f.build(f.sha, f.failing).status).not.toBe(0);
     expect(f.log()).toContain("NOT BUILT: the build exited 101");
-    expect(f.build(f.sha, f.unloadable).status).not.toBe(0);
+    expect(f.build(f.sha, f.notLibrary).status).not.toBe(0);
     expect(f.log()).toContain("NOT BUILT: the addon does not load");
     expect(existsSync(join(f.releases, f.sha))).toBe(false);
     const r = f.build(f.sha);
