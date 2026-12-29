@@ -29,12 +29,12 @@ import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
 
-/** Le tab «New Chat» VISIBILI nella barra: sono le bozze non ancora promosse. */
+/** Le tab «Nuova chat» VISIBILI nella barra: sono le bozze non ancora promosse. */
 function draftTabs(page: import("@playwright/test").Page) {
   return page
     .locator('[data-testid="panel-tab-bar"]')
     .first()
-    .getByText(/^New Chat$/);
+    .getByText(/^Nuova chat$/);
 }
 
 test.describe.serial("Bozza · aperta ma non aperta", () => {
@@ -66,7 +66,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
 
     // 1. Il fuoco è nel composer della bozza: si può scrivere subito, senza
     //    prima cliccare dentro.
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await expect(composer).toBeFocused({ timeout: 5_000 });
 
@@ -107,7 +107,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     // ── con del testo → resta, e questo non cambierà mai ────────────────
     await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("questo non deve sparire");
     await page.waitForTimeout(800);
@@ -167,7 +167,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await page.waitForTimeout(2000);
       await expect(draftTabs(page)).toHaveCount(1);
       await expect(
-        page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ }),
+        page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ }),
       ).toBeFocused({ timeout: 5_000 });
     } finally {
       await deleteTopic(request, other.id);

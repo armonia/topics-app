@@ -138,7 +138,8 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
   });
   const dispatcher = {
-    deferWait: (taskId: string, reason: string, minutes?: number, by?: any, _mail?: unknown, _untilTaskId?: string, keepBranch?: string | null) => svc.deferForWait({ taskId, reason, minutes, by, keepBranch }),
+    deferWait: (taskId: string, reason: string, minutes?: number, by?: any, mail?: { until: string; waitId: string }, _untilTaskId?: string, keepBranch?: string | null) =>
+      svc.deferForWait({ taskId, reason, minutes, by, until: mail?.until, mailWaitId: mail?.waitId, keepBranch }),
     onEnterTodo: (p: string, t: string) => note("enterTodo", p, t),
     onLeaveTodo: (t: string) => note("leaveTodo", t),
     onBlockerDone: (t: string) => note("blockerDone", t),
@@ -304,7 +305,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     live_agent_start_capability: (principals, projectId) =>
       liveAgentStartCapability(db, { principals, projectId, canonicalLocalMachineId: ctx.machineStore.upsertLocal().id }),
     queue_delegated_run: (input) => queueDelegatedRun(db, input),
-    dispatcher_defer_wait: (id, reason, minutes, by) => dispatcher.deferWait(id, reason, minutes ?? undefined, by),
+    dispatcher_defer_wait: (id, reason, minutes, by, mail) => dispatcher.deferWait(id, reason, minutes ?? undefined, by, mail ?? undefined),
     parked_edge_event: () => null,
     request_signer: (headers) => resolveRequestSigner(request(headers), db).author,
     is_verified_person: (headers) => isVerifiedPerson(request(headers), db),

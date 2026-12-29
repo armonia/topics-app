@@ -940,6 +940,111 @@
   },
   "body": "Not Found"
  },
+ "GET comments without a title": {
+  "request": "GET /api/plan/comments",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId and title are required"
+  }
+ },
+ "GET comments of a version that is not there": {
+  "request": "GET /api/plan/comments",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "version not found"
+  }
+ },
+ "POST a comment with nothing in it": {
+  "request": "POST /api/plan/comments",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "content is required"
+  }
+ },
+ "POST comment on a version": {
+  "request": "POST /api/plan/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "string",
+   "content": "string",
+   "createdAt": "string",
+   "id": "string",
+   "media": [],
+   "projectId": "string"
+  }
+ },
+ "POST an unmarked caller signs as an agent": {
+  "request": "POST /api/plan/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "author": "string",
+   "content": "string",
+   "createdAt": "string",
+   "id": "string",
+   "media": [
+    "string"
+   ],
+   "projectId": "string"
+  }
+ },
+ "POST an attachment outside the allowed folders": {
+  "request": "POST /api/plan/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": "keys",
+   "media": [],
+   "projectId": "contract"
+  }
+ },
+ "GET the conversation of the version": {
+  "request": "GET /api/plan/comments",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "string",
+     "content": "string",
+     "createdAt": "string",
+     "id": "string",
+     "media": [
+      "string"
+     ],
+     "projectId": "string"
+    }
+   ]
+  }
+ },
  "PUT a second big card": {
   "request": "PUT /api/plan/big-cards",
   "status": 200,

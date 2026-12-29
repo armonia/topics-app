@@ -23,7 +23,7 @@ import type { TaskService } from "../services/tasks-service-types";
 import type { ListTasksInput } from "../services/task-shapes";
 import type { TaskStatus } from "../../shared/board-base";
 import { toProjectListTask } from "../../shared/board-feed";
-import { takePage } from "../../shared/list-page";
+import { parseFrom, takePage } from "../../shared/list-page";
 
 /** The highest cap a caller may ask for; above it, ask for the whole list. */
 const MAX_DONE_LIMIT = 5000;
@@ -90,4 +90,16 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): BoardListBod
     .map(toProjectListTask);
   const page = takePage(older, q.from - headEnd);
   return { tasks: page.rows, ...count, next: page.next === null ? null : headEnd + page.next, headEnd };
+}
+
+/**
+ * `?from=N` of the global feed (FEEDCOST-06): one page, cut in id order so that a
+ * card that moves changes its own page and leaves the others a 304. Without it
+ * the whole feed, as it always was.
+ */
+export function feedPage<T extends { id: string }>(tasks: readonly T[], raw: string | null): { tasks: readonly T[]; next?: number | null } {
+  const from = parseFrom(raw);
+  if (from === undefined) return { tasks };
+  const page = takePage([...tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), from);
+  return { tasks: page.rows, next: page.next };
 }

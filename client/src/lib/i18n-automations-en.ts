@@ -413,7 +413,7 @@ const AUTOMATIONS_EN: Dict = {
   'pl.review': 'Review',
   'pl.choose': 'Choose',
   'pl.close': 'Close',
-  'pl.rest': 'No clear project: {what}',
+  'pl.rest': 'Unclear: {what}',
   'pl.pick': 'Choose the project',
   'pl.projectOf': 'Project of {name}',
   'pl.reason.name': 'from the name',

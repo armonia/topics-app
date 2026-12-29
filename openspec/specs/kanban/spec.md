@@ -4373,7 +4373,20 @@ flotta e il desktop erano alla stessa priorità. Con questa regola la flotta ral
 quando la persona scrive, e non il contrario.
 
 Ogni demozione SHALL essere best-effort: un binario mancante non ferma il lavoro che
-doveva rallentare. Windows resta com'è.
+doveva rallentare.
+
+Su Windows, che ha le classi di priorità al posto di `nice`, i processi di un agente
+(CLI, comandi del runtime nativo e, su un nodo, il Chromium dei suoi strumenti) SHALL
+scendere sotto il normale appena nati, così che i figli nascano lì. Il servizio di un
+nodo appaiato (`TOPICS_NODE_SERVICE=1`) SHALL portarsi sopra il normale, e l'attività
+pianificata che lo avvia SHALL girare a priorità normale: il segnale di vita del nodo
+non deve aspettare dietro al lavoro pesante (28/12: un PC al 100% di CPU per prove
+browser dato per offline, e due agenti persi).
+
+#### Scenario: un nodo Windows carico resta raggiungibile
+- **GIVEN** il server di un nodo Windows avviato con `TOPICS_NODE_SERVICE=1`
+- **THEN** il suo processo è sopra il normale e la CLI di una card sotto il normale
+- **AND** un server avviato da quel nodo per conto di un agente non si alza a sua volta
 
 #### Scenario: un check di consegna nasce a priorità bassa
 - **GIVEN** un check di `review_checks` che parte in un worktree

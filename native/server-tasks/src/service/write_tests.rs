@@ -77,3 +77,22 @@ fn a_card_that_changes_board_leaves_the_versions_of_the_old_one() {
     let value = all("SELECT value FROM triage_decisions WHERE id = 'n'");
     assert!(!value[0].contains("root") && value[0].contains("stays"), "{value:?}");
 }
+
+#[test]
+fn the_last_card_of_a_version_with_no_area_takes_its_conversation_to_nobody_else() {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('a', 'a', 'a', '/w/a', '{T0}', '{T0}'), ('b', 'b', 'b', '/w/b', '{T0}', '{T0}');
+         INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('one', 'a', 'one', 'todo', '{T0}', '{T0}'), ('two', 'a', 'two', 'todo', '{T0}', '{T0}');
+         INSERT INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES ('one', 'a', 'Next', '{T0}'), ('two', 'a', 'Next', '{T0}');
+         INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES ('c', 'a', 'next', 'user', 'old talk', '{T0}');"
+    ))
+    .unwrap();
+    let left = || -> i64 { db.query_row("SELECT COUNT(*) FROM plan_version_comments", [], |r| r.get(0)).unwrap() };
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    svc.move_to_project("one", "b", None).unwrap();
+    assert_eq!(left(), 1, "the other card still holds the version");
+    svc.move_to_project("two", "b", None).unwrap();
+    assert_eq!(left(), 0);
+}

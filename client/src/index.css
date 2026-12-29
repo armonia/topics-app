@@ -240,6 +240,19 @@
   background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
 }
 
+/* The title bar's height as room above a box that starts below it: the columns
+ * that do not pass under (the project's rail, a split's groups). */
+@utility mt-chrome-bar {
+  margin-top: var(--chrome-bar-h, 0px);
+}
+
+/* The page folded its fixed column on top: what scrolls below has no bar over
+ * it, so it gives no room back. `--chat-gutter` is registered and starts at 0:
+ * whoever reads it needs no fallback. */
+@utility chat-gutter-none {
+  --chat-gutter: 0px;
+}
+
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
 @utility meter-road {
   background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);
@@ -2902,6 +2915,19 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   pointer-events: none;
   transition: opacity 100ms ease;
 }
+/* The name and the address of a page on one line (`TabWords`). The wrap is the
+ * order of giving way: the address shrinks to its floor, then falls to a second
+ * line the fixed height hides, and only then does the name start to be cut. */
+.tab-words {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  height: 1lh;
+  min-width: 0;
+  overflow: hidden;
+}
+.tab-words > [data-testid='pane-tab-label'] { flex: 0 1 auto; max-width: 100%; }
+.tab-words > [data-testid='pane-tab-address'] { flex: 1 1 6ch; min-width: 6ch; max-width: max-content; }
 /* Nelle tab dense resta solo l'accesso alla sheet: Take Control c'è anche lì.
  * Un bersaglio da 44px a sinistra lascia libero il centro e la X a destra. */
 .tab-extras-dense {
@@ -2931,6 +2957,12 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   position: static;
   transform: none;
 }
+/* One place for the browser's signal and its dots: at rest the signal stands
+ * where the first of its commands comes up under the pointer, right after the
+ * words, or it would float past the room they keep. 26 is one command (16), the
+ * gap (8) and the slot's side (2); 24 more with «take back control». */
+.tab-as-title > .tab-extras ~ .tab-slot > .tab-slot-signal { transform: translateX(-26px); }
+.tab-as-title > .tab-extras:has(> :nth-child(2)) ~ .tab-slot > .tab-slot-signal { transform: translateX(-50px); }
 .tab-slot:has(> .tab-slot-command[data-pending='true']) > .tab-slot-signal { opacity: 0; }
 @media (hover: hover) {
   [role='tab']:hover > .tab-slot > .tab-slot-command,
@@ -2942,13 +2974,13 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   }
   [role='tab']:hover > .tab-slot > .tab-slot-signal,
   [role='tab']:has(:focus-visible) > .tab-slot > .tab-slot-signal { opacity: 0; }
-  [role='tab'][data-tab-extras]:not(.tab-as-title):hover > [data-testid='pane-tab-label'] {
+  [role='tab'][data-tab-extras]:not(.tab-as-title):hover > :is([data-testid='pane-tab-label'], .tab-words) {
     -webkit-mask-image: linear-gradient(to left, transparent 20px, #000 32px);
     mask-image: linear-gradient(to left, transparent 20px, #000 32px);
   }
   /* Two extras (take back control + the dots, 16 + 8 + 16): the fade moves
    * left by one command and its gap, or the label shows through the first. */
-  [role='tab'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :nth-child(2)):hover > [data-testid='pane-tab-label'] {
+  [role='tab'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :nth-child(2)):hover > :is([data-testid='pane-tab-label'], .tab-words) {
     -webkit-mask-image: linear-gradient(to left, transparent 44px, #000 56px);
     mask-image: linear-gradient(to left, transparent 44px, #000 56px);
   }
@@ -2960,11 +2992,11 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
     pointer-events: auto;
   }
   [role='tab'][data-active='true'] > .tab-slot > .tab-slot-signal { opacity: 0; }
-  [role='tab'][data-active='true'][data-tab-extras]:not(.tab-as-title) > [data-testid='pane-tab-label'] {
+  [role='tab'][data-active='true'][data-tab-extras]:not(.tab-as-title) > :is([data-testid='pane-tab-label'], .tab-words) {
     -webkit-mask-image: linear-gradient(to left, transparent 20px, #000 32px);
     mask-image: linear-gradient(to left, transparent 20px, #000 32px);
   }
-  [role='tab'][data-active='true'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :nth-child(2)) > [data-testid='pane-tab-label'] {
+  [role='tab'][data-active='true'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :nth-child(2)) > :is([data-testid='pane-tab-label'], .tab-words) {
     -webkit-mask-image: linear-gradient(to left, transparent 44px, #000 56px);
     mask-image: linear-gradient(to left, transparent 44px, #000 56px);
   }
@@ -4502,6 +4534,95 @@ html.native-frost:not(.dark) .chrome-glass {
   --chat-gutter: var(--chrome-bar-h, 0px);
 }
 
+/* EVERY OTHER PANE GOES UNDER THE BAR THE SAME WAY (CHROME-UNDER-01), and it is
+ * the chat's two halves with a name each:
+ *  - `.under-chrome` RISES: the first box of the pane takes the cell's inset
+ *    back. It is the scroller itself, or the row that holds a scroller beside a
+ *    fixed column. It must be a flex child that grows (`flex-1`), never
+ *    `h-full`: a full height that rises leaves the same strip empty at the foot;
+ *  - `.under-chrome-scroll` GIVES THE ROOM BACK inside what scrolls, as the
+ *    chat's list does with its `Header`: a block before the content, so the
+ *    first row rests under the bar and then slides behind it. Whatever jumps or
+ *    sticks in there stops at the same line (`scroll-padding`, and `top:
+ *    var(--chat-gutter)` on a sticky head), and the bar's own thumb starts
+ *    below the tabs.
+ * From 768px up: on a phone the content fades out under the title instead
+ * (MOBILE-CHROME-15) and already starts below it. */
+@media (min-width: 768px) {
+  .under-chrome { --chat-gutter: 0px; }
+  .under-chrome:first-child {
+    margin-top: calc(-1 * var(--chrome-bar-h, 0px));
+    --chat-gutter: var(--chrome-bar-h, 0px);
+  }
+  .browser-cell:has([data-new-tab-page]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    margin: calc(-1 * var(--chrome-bar-h, 0px)) 0 0;
+    border-radius: 0 !important;
+    --chat-gutter: var(--chrome-bar-h, 0px);
+  }
+  .under-chrome-scroll {
+    scroll-padding-top: var(--chat-gutter, 0px);
+    /* The standard properties cannot inset a scroll bar, and while either is
+     * set both engines ignore the pseudo-elements that can. */
+    scrollbar-width: auto !important;
+    scrollbar-color: auto !important;
+  }
+  .under-chrome-scroll::before {
+    content: '';
+    display: block;
+    flex: none;
+    height: var(--chat-gutter, 0px);
+  }
+  .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
+  .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
+}
+
+/* THE TITLE ROW GETS ITS GLASS WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
+ * With the tabs at the side the title has no fill at rest, and text scrolling
+ * under bare letters cannot be read. `lib/contentUnderBar.ts` marks the card
+ * while the pane in front is scrolled: then one veil lies over the whole strip
+ * and goes away at the top. One veil and not a card per piece: a card cuts the
+ * words where it ends, and half a word at its edge reads as a mistake.
+ *
+ * It is drawn by the card, not by the bar: a filter on the bar would be the
+ * backdrop root of the cards inside it and switch theirs off (CHROME-01), and
+ * the bar clips what goes past its foot. The strip of tabs has its own cards
+ * and no veil. */
+[data-split-card]:has(> .pane-chrome-bar .tab-as-title)::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--chrome-bar-h) + 16px);
+  /* Over the pane, under the bar (20). */
+  z-index: 19;
+  pointer-events: none;
+  opacity: 0;
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  /* Whole as far as the title goes, then out past the foot of the bar. */
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 20px);
+  mask-image: linear-gradient(to top, transparent, #000 20px);
+  transition: opacity 120ms ease;
+}
+[data-content-under]:has(> .pane-chrome-bar .tab-as-title)::after { opacity: 1; }
+[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg-app) 78%, transparent); }
+/* Against the chat's line it ends with the bar: faded, it would leave half letters in between. */
+[data-line-under]:has(> .pane-chrome-bar .tab-as-title)::after {
+  height: var(--chrome-bar-h);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* The veil is the glass: the title's own would draw its box over it. */
+.pane-chrome-bar .tab-as-title:not(:hover) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
  * but it rises OUT of its parent, and every wrapper between the pane cell and
@@ -5726,7 +5847,7 @@ details[open] > :not(summary) {
   /* The defaults: a plain scroller fades into its own edges. */
   .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column { --edge-t0: 0px; --edge-b0: 100%; }
   /* A door sheet's list at rest sits below its header: no top fade until it scrolls (lib/doorSheet atTopAttrs). */
-  .edge-fade[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
+  :is(.edge-fade, .scroll-under-chrome)[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
 
   /* The chat transcript rises under the pane's header (`.chat-under-chrome`):
    * hidden under the header row, so the title has nothing behind it, and the

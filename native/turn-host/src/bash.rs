@@ -130,8 +130,7 @@ fn signal_guard_dir() -> Option<PathBuf> {
 }
 
 /// Windows cannot tell whose a process is (no `ps -axo`, no `lsof`), so its
-/// guard lets a signal reach only the shell's own jobs. `taskkill` is not covered,
-/// on any platform.
+/// guard lets a signal reach only the shell's own jobs. `taskkill` is not covered, on any platform.
 #[cfg(windows)]
 fn signal_guard_dir() -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("topics-signal-guard-rs-{}", std::process::id()));
@@ -263,8 +262,7 @@ impl LiveTail {
 /// A wait in the heavy line shorter than this is not shown.
 const QUEUE_SHOWN_AFTER: Duration = Duration::from_secs(1);
 
-/// The last line of a running tail while Topics holds the command (`heldLine`,
-/// `shared/held-command.ts`): the row turns it into words (CHAT-TOOL-16).
+/// The tail's last line while Topics holds it (`heldLine`, `shared/held-command.ts`, CHAT-TOOL-16).
 fn held_line(state: &str, since: u64) -> String {
     format!("[topics: {state} since {since}]")
 }
@@ -410,8 +408,7 @@ pub(crate) async fn run_command(
             tokio::pin!(place);
             tokio::select! {
                 got = &mut place => got,
-                // The row reads «running» already: it says the command stands in line, until it starts.
-                () = tokio::time::sleep(QUEUE_SHOWN_AFTER), if live.is_some() => {
+                () = tokio::time::sleep(QUEUE_SHOWN_AFTER), if live.is_some() => { // says it stands in line, until it starts
                     emit(json!({"e":"tool_update","id":live,"r":held_line("queued", asked_at)}));
                     let got = place.await;
                     emit(json!({"e":"tool_update","id":live,"r":""}));
@@ -496,8 +493,7 @@ pub(crate) async fn run_command(
                 None => {
                     streams_open = false;
                     // Every pipe is closed: nothing more can come. A killed command still
-                    // has to be seen exiting: the pipes close before the process is gone.
-                    // `finish_at` caps the wait.
+                    // has to be seen exiting: the pipes close before the process is gone. `finish_at` caps the wait.
                     if exited {
                         break;
                     }

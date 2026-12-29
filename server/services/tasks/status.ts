@@ -8,7 +8,7 @@ import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { assignAgentInTodo } from "./agent-in-todo";
 import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP } from "./shared";
-import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, missingReviewCardFields } from "../../../shared/board";
+import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
@@ -759,7 +759,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // under the "project folder not found" park, says it is held on purpose:
         // the sign goes, so the automatic return does not requeue it.
         if (patch.status === "backlog" && current === "backlog" && actor === "human"
-          && row.dispatch_state === "blocked" && (row.dispatch_error === UNRESOLVED_PROJECT_PARK_REASON
+          && row.dispatch_state === "blocked" && (row.dispatch_error === UNRESOLVED_PROJECT_PARK_REASON || row.dispatch_error === FORMER_UNRESOLVED_PROJECT_PARK_REASON
             || row.dispatch_error === LEGACY_UNRESOLVED_PROJECT_PARK_REASON)) {
           put("dispatch_state", null);
           put("dispatch_error", null);
@@ -1754,8 +1754,8 @@ sweepUnresolvedProjectParked(this: TaskService, { resolvable }): Task[] {
       try {
         rows = db.prepare(
           `SELECT id, project_id FROM tasks
-            WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?`,
-        ).all(UNRESOLVED_PROJECT_PARK_REASON) as typeof rows;
+            WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)`,
+        ).all(UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON) as typeof rows;
       } catch { return []; }
       const out: Task[] = [];
       const answers = new Map<string, boolean>();
@@ -1765,8 +1765,8 @@ sweepUnresolvedProjectParked(this: TaskService, { resolvable }): Task[] {
         if (!ok) continue;
         const res = db.prepare(
           `UPDATE tasks SET status = 'todo', dispatch_state = NULL, dispatch_error = NULL, dispatch_attempts = 0, updated_at = ?
-            WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?`,
-        ).run(ts, r.id, UNRESOLVED_PROJECT_PARK_REASON);
+            WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)`,
+        ).run(ts, r.id, UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON);
         if (!res.changes) continue;
         logStatus(r.id, "backlog", "todo", "dispatcher");
         try {

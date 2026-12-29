@@ -56,7 +56,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, run, clock, reset
 
   const archive = async () => {
     setMenu(false);
-    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm') });
+    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm'), irreversible: false });
     if (yes) await act({ kind: 'archive', name: a.name });
   };
 

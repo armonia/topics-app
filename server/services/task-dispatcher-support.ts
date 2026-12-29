@@ -291,6 +291,14 @@ export const RESUME_WAIT_OPENINGS: readonly string[] = [
 export const BOOT_QUEUED_NOTE = "Server ripartito mentre la card aspettava uno slot"; // allow-italian: opening of the boot note
 
 /**
+ * The two other resume notes that repeat while a card waits for a seat, each as
+ * its own slot: every restart wrote one again (269 rejection rows on 5 cards in
+ * two days). The rejection words themselves travel in the resume envelope.
+ */
+export const REJECTION_RESUME_NOTE = "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato."; // allow-italian: note a person reads
+export const NO_LIVE_TURN_NOTE = "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato."; // allow-italian: note a person reads
+
+/**
  * The note of a card left waiting on its person's answer, as a slot. Both the
  * boot and the 10 s poll reach it, so it names no restart: it wrote one every
  * three minutes, past the claim window (147 on c0d574dd). The second opening is

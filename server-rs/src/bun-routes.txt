@@ -242,6 +242,7 @@ GET exact /api/usage/live-weights
 GET exact /api/usage/people
 GET exact /api/usage/projects
 GET exact /api/usage/projects/quota
+GET exact /api/usage/quota
 GET exact /api/usage/quota-rate
 GET exact /api/usage/sessions
 GET exact /api/usage/top-sessions
@@ -317,6 +318,7 @@ GET|POST exact /api/nodes/delegated-requests
 GET|POST exact /api/notifications
 GET|POST exact /api/person-key
 GET|POST exact /api/person-passkey
+GET|POST exact /api/plan/comments
 GET|POST exact /api/project-links
 GET|POST exact /api/projects
 GET|POST exact /api/projects/quota-limit

@@ -49,7 +49,7 @@ export function GoalHead({ goal, fallback, onClose, onEdit, onStopLoop, onPromot
     try { await onEdit(next); clearDraft(next); setEditing(false); } catch { /* the toast is the caller's; the words stay */ } finally { setSaving(false); }
   };
   const drop = async () => {
-    if (await confirm({ title: tr('goal.dropTitle'), body: goal.content, confirmLabel: tr('goal.menu.drop'), tone: 'danger' })) onClose('abandoned');
+    if (await confirm({ title: tr('goal.dropTitle'), body: goal.content, confirmLabel: tr('goal.menu.drop'), tone: 'danger', irreversible: true })) onClose('abandoned');
   };
   const items: MenuItemModel[] = [
     { id: 'edit', label: tr('goal.menu.edit'), icon: Pencil },

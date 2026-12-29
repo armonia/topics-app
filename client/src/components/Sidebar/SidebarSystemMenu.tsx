@@ -155,18 +155,15 @@ export interface SidebarSystemMenuProps {
   onNavigate?: () => void;
   /** A level asked for by a door (the palette, HUBBR-19): System opens on it. */
   openLevel?: UserMenuLevel | null;
-  /** Rows the host puts above «Performance and agents» (the desktop menu: the
-   *  «Sistema» door). Absent on the phone, whose sheet is unchanged. */
-  leading?: ReactNode;
   /** Rows the host puts between that level and the version, which stays last
-   *  (the desktop menu: devices and tools, then the app's own rows). */
+   *  (the desktop menu: the devices). */
   beforeVersion?: ReactNode;
   /** Where the version row is drawn, when the host pins it below its scrolling
    *  body (the desktop menu): the body scrolls, the last row stays in sight. */
   versionHost?: HTMLElement | null;
 }
 
-export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, leading, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
+export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
   const tr = useT();
   // The machine's Processes read the usage hub: without it the row does not exist (HUBBR-04).
   const hubPresent = useHubEverRead();
@@ -359,7 +356,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
 
   return (
     <div data-testid="sidebar-system-menu">
-      {leading}
       {/* ONE ROW FOR THE WORK AND ITS COST, and a LEVEL, not an accordion.
           «Active agents» and «performance» were two rows one above the other,
           and they are the same question at two zooms: who is working, and what

@@ -33,6 +33,7 @@ const SRC = join(import.meta.dir, '..', '..');
 const ESENZIONI: Record<string, string> = {
   // Questo file: il cancello deve poter NOMINARE ciò che vieta.
   'components/Shared/Select.test.tsx': 'è il cancello stesso',
+  'lib/nativeControls.test.ts': 'the rail on every native dropdown, which names what it forbids',
 };
 
 /**

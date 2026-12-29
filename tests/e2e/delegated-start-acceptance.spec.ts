@@ -322,7 +322,7 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     await page.getByRole('option', { name: new RegExp(projectName) }).click();
     await pending.getByRole('combobox', { name: 'Identità locale' }).click();
     await page.getByRole('option', { name: new RegExp(owner!.name) }).click();
-    await pending.getByRole('button', { name: 'Approva sul computer' }).click();
+    await pending.getByRole('button', { name: 'Approva qui' }).click();
 
     const authorization = surface.getByTestId('remote-node-authorization');
     await expect(authorization).toContainText('example.test/team/live-node');

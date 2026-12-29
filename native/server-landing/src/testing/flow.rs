@@ -15,9 +15,8 @@ use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, Delivery
 use crate::flow::{Flow, FlowOptions, FlowPorts};
 use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryCheckout};
 use crate::github::same_red_redelivery::CommitFiles;
-use crate::history::carried::OutsideMain;
 use crate::ports::flow::*;
-use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
+use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown, WorkOnMain};
 use super::{LocalRunner, NoPulls};
 use crate::records::queue::LandingQueue;
 
@@ -435,6 +434,13 @@ impl FlowHost for World {
         self.log_call(json!(["outside", repo, branch, commit]));
         Some(self.thrown("outside").map_or(OutsideMain::Unknown, |v| v.as_str().map_or(OutsideMain::Nothing, |sha| OutsideMain::Commit(sha.to_owned()))))
     }
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
+        let said = self.answer("workThere");
+        match said.as_bool() {
+            Some(there) => Some(if there { WorkOnMain::There } else { WorkOnMain::Gone }),
+            None => serde_json::from_value(said).ok(),
+        }
+    }
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let out = self.answer("files");
         Some(Ok(serde_json::from_value(out).ok()))
@@ -486,6 +492,9 @@ impl FlowHost for World {
     }
     fn sight_ok_hold(&self, _card: Option<&CardBundle>, _task_id: &str, _project_id: &str) -> Result<Option<String>, String> {
         self.thrown("sight").map(|v| v.as_str().map(str::to_owned))
+    }
+    fn merge_verdict_stands(&self, _task_id: &str, _project_id: &str) -> bool {
+        self.thrown("mergeVerdict").is_ok_and(|v| v == Value::Bool(true))
     }
     fn sight_delegated(&self, _task_id: &str, _project_id: &str) -> bool {
         self.yes("delegated")
@@ -670,6 +679,7 @@ impl FlowScheduled for World {
                 "close" => json!(doors.close("proof")),
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
+                "onMain" => json!(format!("{:?}", doors.on_main()?)),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
@@ -691,7 +701,7 @@ impl FlowScheduled for World {
         Ok(None)
     }
     fn on_main(&self, _repo: &str, _commit: &str) -> Result<Option<bool>, String> {
-        Ok(None)
+        Ok(self.answer("onMain").as_bool())
     }
     fn delivery_diff(&self, _repo: &str, _commit: &str) -> Option<String> {
         self.answer("diff").as_str().map(str::to_owned)

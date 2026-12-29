@@ -79,6 +79,7 @@ describe("a delivery reviewed by the reconciler", () => {
       } as never,
       confirmLandedOnMain: async () => true,
       deliveryCarried: async () => !!k.carriedAtLand,
+      workOnMain: async () => "there",
       stampLanding: async (taskId: string, verdict: string) => {
         if (verdict !== "ask") svc.recordLandingState({ taskId, state: verdict as never, checkedAt: new Date().toISOString(), witnessed: true });
       },

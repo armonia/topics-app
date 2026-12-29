@@ -158,7 +158,7 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTitle("Impostazioni auto-dispatch");
+const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 /** Writes the checks floor and waits for the PATCH that carries it to answer.
  *  The field commits on blur and does not await the call, so without this a

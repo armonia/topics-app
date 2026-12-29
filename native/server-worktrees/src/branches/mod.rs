@@ -17,6 +17,7 @@ mod projects_check;
 mod status;
 mod stray;
 mod support;
+mod work_on_main;
 mod work_probe;
 
 pub use base_ref::*;
@@ -34,4 +35,5 @@ pub use own_commits::*;
 pub use projects_check::*;
 pub use status::*;
 pub use stray::*;
+pub use work_on_main::*;
 pub use work_probe::*;

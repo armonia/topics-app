@@ -71,10 +71,10 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const shown = route.view === 'agent' ? agents.find((a) => a.id === route.agentId) : undefined;
 
   return (
-    <div ref={root} data-testid="agents-pane" data-place={route.view} className="@container h-full min-h-0 bg-surface">
+    <div ref={root} data-testid="agents-pane" data-place={route.view} className="under-chrome @container min-h-0 flex-1 bg-surface">
       <div className="flex h-full min-h-0 @max-3xl:flex-col">
         <PlacesNav page={page} agents={agents} route={route} go={go} />
-        <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="under-chrome-scroll @max-3xl:chat-gutter-none min-h-0 min-w-0 flex-1 overflow-y-auto">
           {/* A reading width, whatever the window: a name and its commands stay together. */}
           <div className="@container mx-auto max-w-5xl px-8 pb-10 pt-6 @max-3xl:px-4 @max-3xl:pt-4">
             {route.view === 'automations' ? <AutomationsView page={page} />
@@ -117,7 +117,7 @@ function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: 
   };
   const count = (n: number) => (n > 0 ? <span className="text-mini font-normal tabular-nums text-app-text-muted">{n}</span> : null);
   return (
-    <nav ref={attach} style={style} onScroll={onScroll} aria-label={tr('agents.open')} data-testid="agents-places" className="w-56 flex-none scroll-px-8 overflow-y-auto border-r border-app-border-subtle p-2 @max-3xl:flex @max-3xl:w-full @max-3xl:gap-1 @max-3xl:overflow-x-auto @max-3xl:border-b @max-3xl:border-r-0">
+    <nav ref={attach} style={style} onScroll={onScroll} aria-label={tr('agents.open')} data-testid="agents-places" className="w-56 flex-none scroll-px-8 scroll-pt-(--chat-gutter) overflow-y-auto border-r border-app-border-subtle p-2 pt-[calc(var(--chat-gutter)+0.5rem)] @max-3xl:flex @max-3xl:w-full @max-3xl:gap-1 @max-3xl:overflow-x-auto @max-3xl:border-b @max-3xl:border-r-0">
       {place({ view: 'now' }, 'agents-place-now', Activity, tr('agents.now'), waiting > 0 && <span className={`text-mini font-semibold tabular-nums ${STATUS_INK.wait}`} title={tr('ag.toLook', { n: waiting })}>{waiting}</span>)}
       {place({ view: 'automations' }, 'agents-place-automations', Repeat, tr('automations.open'), count(items.length))}
       {place({ view: 'channels' }, 'agents-place-channels', Hash, tr('ag.channels'), count(channels.length))}
