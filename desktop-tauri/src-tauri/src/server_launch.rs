@@ -7,8 +7,9 @@ use crate::server_fallback::{self, Exit, Program, Running, Server};
 use crate::sidecar_boot::*;
 use crate::*;
 
-/// Set once the app is going away: no server is started after that.
-pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
+/// Set once the exit ends the server: none is started after that. Not
+/// `crate::QUITTING`, which the tray and Cmd+Q raise to let the windows close.
+pub(crate) static SERVER_CLOSING: AtomicBool = AtomicBool::new(false);
 /// Set while an update is installed: on Windows the installer ends the server.
 pub(crate) static UPDATING: AtomicBool = AtomicBool::new(false);
 
@@ -41,7 +42,7 @@ impl Running for Bundled {
         self.database_ready.load(Ordering::SeqCst)
     }
     fn closing(&self) -> bool {
-        QUITTING.load(Ordering::SeqCst) || UPDATING.load(Ordering::SeqCst)
+        SERVER_CLOSING.load(Ordering::SeqCst) || UPDATING.load(Ordering::SeqCst)
     }
 }
 
@@ -51,7 +52,7 @@ fn launch_server(app: &tauri::AppHandle, program: Program, port: u16, data_dir: 
         .ok()?;
     // Under the lock: a quitting app must not leave behind a server started late.
     let mut slot = SIDECAR_CHILD.lock().ok()?;
-    if QUITTING.load(Ordering::SeqCst) {
+    if SERVER_CLOSING.load(Ordering::SeqCst) {
         return None;
     }
     let (mut rx, child) = cmd.spawn().map_err(|e| eprintln!("[sidecar] {} spawn failed: {e}", program.sidecar())).ok()?;
