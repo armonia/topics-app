@@ -5,6 +5,7 @@
       "binaries/pty-bridge",
       "binaries/webrtc-bridge",
       "binaries/turn-host",
+      "binaries/topics-server-rust",
       "binaries/topics-ai-bridge"
     ]
   }

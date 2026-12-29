@@ -119,6 +119,7 @@ mod browser_background;
 mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
+mod server_fallback;
 mod sidecar_boot;
 mod updater_background;
 mod refresh_rate;

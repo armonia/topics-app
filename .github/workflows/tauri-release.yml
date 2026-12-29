@@ -215,6 +215,8 @@ jobs:
             desktop-tauri/pty-bridge
             desktop-tauri/webrtc-bridge
             native/turn-host
+            server-rs
+            native/server-claude-code
 
       - name: Linux WebKitGTK + tray build deps
         if: runner.os == 'Linux'
@@ -233,12 +235,15 @@ jobs:
       # match the universal .app. See scripts/build-server-sidecar.sh + PORTING-PLAN
       # W-A. The script also regenerates the embedded-migrations manifest first.
       # `desktop-tauri/src-tauri/server-program` says which server the app
-      # carries. A Rust build ships one file more, declared by an extra config.
+      # starts; `TOPICS_SERVER_PROGRAM` wins over it, as in the build scripts. A
+      # Rust build carries Bun too and two files more, declared by an extra config.
       - name: Server program of this build
         id: server
         shell: bash
         run: |
-          if [ "$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)" = rust ]; then
+          program="${TOPICS_SERVER_PROGRAM:-$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)}"
+          echo "program=$program" >> "$GITHUB_OUTPUT"
+          if [ "$program" = rust ]; then
             echo "args=--config src-tauri/tauri.rust-server.conf.json" >> "$GITHUB_OUTPUT"
           fi
 
@@ -544,7 +549,10 @@ jobs:
         run: |
           server="$PWD/desktop-tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos/Topics.app/Contents/MacOS/topics-server"
           codesign -dv "$server" 2>&1 | grep -E 'flags=|Signature=' || true
-          SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
+          TOPICS_SERVER_PROGRAM=bun SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
+          if [ "${{ steps.server.outputs.program }}" = rust ]; then
+            TOPICS_SERVER_PROGRAM=rust SMOKE_BIN="$server-rust" SMOKE_PORT=13461 SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
+          fi
 
 
   publish:

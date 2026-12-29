@@ -89,7 +89,7 @@ use topics_server_claude_code::provider::events;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_fleet::processes::executable::probe_binary_path;
 use topics_server_mcp::gateway::gateway_server_spec;
-use topics_server_mcp::topics_mcp_bridge_launch;
+use topics_server_mcp::bridge_launch_or_own;
 use topics_server_metering::machine::session_token::issue_session_token_file;
 use topics_server_metering::money::pricing::model_price;
 use topics_server_native_agent::access::usage_window::{Usage, Window};
@@ -1092,15 +1092,6 @@ impl TurnTranscripts for Around {
     }
 }
 
-/// The bridge as a second run of `server`. A program that cannot name itself
-/// leaves a command the CLI reports as failed to start.
-fn own_bridge_launch(flags: &[String], server: Option<PathBuf>) -> (String, Vec<String>) {
-    let server = server.map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|| "topics-server".into());
-    let mut args = vec![crate::MCP_BRIDGE_FLAG.to_string()];
-    args.extend_from_slice(flags);
-    (server, args)
-}
-
 impl McpHost for Around {
     fn topics_home(&self) -> String {
         dirs::topics_home().to_string_lossy().into_owned()
@@ -1111,14 +1102,9 @@ impl McpHost for Around {
     fn bridge_launch(&self, flags: &[String]) -> (String, Vec<String>) {
         let env = |name: &str| std::env::var(name).ok();
         let root = &self.server.ctx.root;
-        if let Some(bun) = which("bun", &env) {
-            let (command, args) = topics_mcp_bridge_launch(flags, &root.join("server").join("lib"), &bun, |p| p.exists());
-            if args.first().map(String::as_str) == Some("run") {
-                return (command, args);
-            }
-        }
+        let bun = which("bun", &env);
         // No Bun or no source tree: this program is the bridge itself.
-        own_bridge_launch(flags, std::env::current_exe().ok())
+        bridge_launch_or_own(flags, &root.join("server").join("lib"), bun.as_deref(), std::env::current_exe().ok(), |p| p.exists())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let found = Inheritance.resolve();
@@ -1293,19 +1279,5 @@ mod tests {
         assert_eq!(launch.cmd, "node");
         assert!(launch.args[0].ends_with("ai-bridge.mjs"));
         assert!(daemon_launch(Path::new("/nonexistent")).is_none());
-    }
-}
-
-#[cfg(test)]
-mod bridge_tests {
-    use super::*;
-
-    /// @covers RUSTSRV-13
-    #[test]
-    fn without_bun_the_server_program_is_the_bridge() {
-        let flags = ["--base-url".to_string(), "http://x".to_string()];
-        let (command, args) = own_bridge_launch(&flags, Some(PathBuf::from("/app/topics-server")));
-        assert_eq!(command, "/app/topics-server");
-        assert_eq!(args, ["--topics-mcp-bridge", "--base-url", "http://x"]);
     }
 }

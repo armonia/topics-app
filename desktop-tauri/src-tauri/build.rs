@@ -18,11 +18,12 @@ mod sidecar_fingerprint {
 /// hooks and the Tauri config drift apart.
 const SIDECARS: &[&str] = &["topics-server", "pty-bridge", "webrtc-bridge", "turn-host"];
 
-/// Shipped only with the Rust server, by `tauri.rust-server.conf.json`: the
-/// daemon of the Claude Code chats, which the Bun server has inside itself.
-const RUST_SERVER_SIDECARS: &[&str] = &["topics-ai-bridge"];
+/// Shipped only with the Rust server, by `tauri.rust-server.conf.json`, beside
+/// the Bun one it falls back to: the server, and the daemon of the Claude Code
+/// chats, which the Bun server has inside itself.
+const RUST_SERVER_SIDECARS: &[&str] = &["topics-server-rust", "topics-ai-bridge"];
 
-/// Which program `binaries/topics-server` is, `bun` or `rust`: the same choice
+/// Which server the app starts first, `bun` or `rust`: the same choice
 /// `scripts/build-server-sidecar.sh` makes, so the shell starts what was built.
 fn emit_server_program() {
     println!("cargo:rerun-if-env-changed=TOPICS_SERVER_PROGRAM");
