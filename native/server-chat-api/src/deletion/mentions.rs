@@ -22,6 +22,8 @@ use super::files::lexical;
 const DISTINCTIVE_NAME: usize = 8;
 /// Long enough for a list of many chats in braces.
 const SEGMENT_MAX: usize = 4000;
+/// A piece in the middle of a pattern says which chat from this length on: a dash or one letter is in every id.
+const PIECE_MIN: usize = 4;
 
 #[allow(clippy::unwrap_used)] // Constant patterns, compiled by the tests.
 fn pattern(text: &str) -> Regex {
@@ -119,8 +121,14 @@ fn means_chat(c: &Citation, reading: &str, lines: bool, chat: &str) -> bool {
         return true;
     }
     c.patterns.iter().any(|p| {
-        (p.contains('$') && reading.contains(chat))
-            || VARIABLE.replace_all(p, "*").split(['*', '?', '[', ']', '{', '}', ',']).any(|piece| !piece.is_empty() && chat.contains(piece))
+        if p.contains('$') && reading.contains(chat) {
+            return true;
+        }
+        let plain = VARIABLE.replace_all(p, "*");
+        let mut pieces = plain.split(['*', '?', '[', ']', '{', '}', ',']);
+        let start = pieces.next().unwrap_or_default();
+        (!start.is_empty() && chat.starts_with(start))
+            || pieces.any(|piece| piece.chars().count() >= PIECE_MIN && piece.contains(char::is_alphanumeric) && chat.contains(piece))
     })
 }
 
