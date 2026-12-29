@@ -5,7 +5,7 @@
  *   bun run sidebar-folders:restore <path-to-topics.db>
  */
 import { Database } from "bun:sqlite";
-import { restoreSidebarFolders } from "../server/services/sidebar-folder-restore";
+import { restoreSidebarFolders } from "./sidebar-folder-restore";
 
 const file = process.argv[2];
 if (!file) {
