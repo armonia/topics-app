@@ -37,10 +37,12 @@ project's folder or under another chat's working or context folder SHALL stay
 (a chat born as a sub-agent of this one too),
 named or not (a folder that holds every folder of the app, like the home, says
 nothing, and neither does the one that holds the evidence of every chat, or a
-pattern that spans them all, or a plain list of them; a pattern that holds a
-piece of the chat's id, or a variable beside that id, and a path that starts
-from the id, SHALL keep its evidence, under the name the folder had before the
-chat was archived too). A file named by something the person's machine starts on its own, a
+pattern that spans them all, or a plain list of them; a pattern that starts
+like the chat's id or holds four characters of it in a row, a variable beside
+that id, and a path that starts from the id, with its slash, SHALL keep its
+evidence, under the name the folder had before the chat was archived too.
+Accepted limit: the id with no slash after it, or cut short with no wildcard,
+keeps nothing). A file named by something the person's machine starts on its own, a
 LaunchAgent or a scheduled job of the channel engine (paused too, and its last
 good copy), itself or through a pattern that spans every chat's evidence, SHALL stay, listed with that reason; when one of these is there and
 cannot be read, nothing SHALL be removed, transcript and memory included: who
