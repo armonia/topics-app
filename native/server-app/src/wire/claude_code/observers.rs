@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Weak};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_attention::api::{topic_subject, ProcessEnd};
 use topics_server_chat::api::{run_headless_woken, TurnSource};
@@ -139,6 +139,7 @@ impl EngineObservers for Observers {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use std::sync::Mutex;
     use std::time::Duration;
 
