@@ -13,7 +13,7 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
-use crate::writer_watch::WriterHold;
+use crate::writer_watch::{inside_a_write, WriterHold};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -152,8 +152,9 @@ impl Db {
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         let mut pool = lock(&inner.readers);
         // Who holds a reader and asks for another gets one more: as many of them as there
-        // are readers would wait for each other for ever.
-        while pool.0.is_empty() && pool.1 >= READERS && HELD.get() == 0 {
+        // are readers would wait for each other for ever. So does who holds the writer:
+        // all the readers may be held by queries that wait to write.
+        while pool.0.is_empty() && pool.1 >= READERS && HELD.get() == 0 && !inside_a_write() {
             pool = inner.returned.wait(pool).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         let idle = pool.0.pop();
@@ -331,6 +332,51 @@ mod tests {
         }
         let pool = lock(&db.inner.readers);
         assert!(pool.0.len() <= READERS && pool.1 == pool.0.len(), "{} idle of {}", pool.0.len(), pool.1);
+    }
+
+    /// Every reader held by a query that waits to write, and the write that runs asks for
+    /// a reader of the same file, from its own pool or from another one.
+    ///
+    /// @covers RUSTSRV-10
+    #[test]
+    fn a_write_does_not_wait_for_the_readers_that_wait_for_it() {
+        let path = fixture("writer-reads");
+        let db = Db::new(Some(path.clone()), ["mine".to_string()]);
+        let side = Db::new(Some(path), []);
+        let (inside, began) = std::sync::mpsc::channel();
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        let (told, answers) = std::sync::mpsc::channel();
+        let (writer, pools, ended) = (db.clone(), [db.clone(), side.clone()], told.clone());
+        std::thread::spawn(move || {
+            let read = writer.write_blocking(|_| {
+                inside.send(()).unwrap();
+                wait.recv().unwrap();
+                Ok(pools.map(|pool| pool.read_blocking(|c| c.query_row("SELECT 7", [], |r| r.get::<_, i64>(0))).unwrap()))
+            });
+            ended.send(read.unwrap() == [7, 7]).unwrap();
+        });
+        began.recv_timeout(Duration::from_secs(20)).unwrap();
+        let held = Arc::new(std::sync::Barrier::new(2 * READERS + 1));
+        for pool in [&db, &side].into_iter().flat_map(|pool| [pool; READERS]) {
+            let (pool, db, held, told) = (pool.clone(), db.clone(), held.clone(), told.clone());
+            std::thread::spawn(move || {
+                let wrote = pool.read_blocking(|_| {
+                    held.wait();
+                    Ok(db.write_blocking(|c| c.execute("INSERT INTO mine VALUES (1)", [])).unwrap())
+                });
+                told.send(wrote.unwrap() == 1).unwrap();
+            });
+        }
+        held.wait();
+        go_on.send(()).unwrap();
+        for _ in 0..=2 * READERS {
+            assert_eq!(answers.recv_timeout(Duration::from_secs(20)), Ok(true), "the writer and the readers wait for each other");
+        }
+        assert!(!inside_a_write());
+        for pool in [&db, &side] {
+            let pool = lock(&pool.inner.readers);
+            assert!(pool.0.len() <= READERS && pool.1 == pool.0.len(), "{} idle of {}", pool.0.len(), pool.1);
+        }
     }
 
     /// Two async threads, both asked for a slow read: the rest of the server goes on.

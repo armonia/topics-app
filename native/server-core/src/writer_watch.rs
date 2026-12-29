@@ -1,6 +1,7 @@
 //! There is one writer, so a write that never ends stops all the others, and from
 //! outside they all look alike: waiting. This names the one that holds it.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::panic::Location;
 use std::sync::{Mutex, MutexGuard, Once};
@@ -23,6 +24,16 @@ fn holds() -> MutexGuard<'static, (u64, BTreeMap<u64, Hold>)> {
     HOLDS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+thread_local! {
+    /// How many writes this thread is inside: two databases can be written one in the other.
+    static HERE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Is this thread inside a write: every other write waits for it, so it must wait for nobody.
+pub fn inside_a_write() -> bool {
+    HERE.get() > 0
+}
+
 /// The writer is held, from here until this is dropped, by the write asked for at `at`.
 pub(crate) struct WriterHold(u64);
 
@@ -43,12 +54,14 @@ impl WriterHold {
         let id = holds.0;
         holds.0 += 1;
         holds.1.insert(id, Hold { at, since: Instant::now(), told: false });
+        HERE.set(HERE.get() + 1);
         Self(id)
     }
 }
 
 impl Drop for WriterHold {
     fn drop(&mut self) {
+        HERE.set(HERE.get() - 1);
         let ended = holds().1.remove(&self.0);
         if let Some(hold) = ended.filter(|hold| hold.told) {
             eprintln!("[db] the write of {}:{} let the writer go after {} ms", hold.at.file(), hold.at.line(), hold.since.elapsed().as_millis());
