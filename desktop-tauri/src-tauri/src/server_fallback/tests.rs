@@ -68,6 +68,7 @@ const SHORT: Limits = Limits {
     end: Duration::from_secs(10),
     pause: Duration::from_millis(20),
     watch: Duration::from_millis(20),
+    misses: 3,
     busy_tries: 2,
     busy_pause: Duration::from_millis(20),
 };
@@ -83,6 +84,14 @@ struct Scene {
 const EXITS: Scene = Scene { spawn: exits_at_once, answers: false };
 const SILENT: Scene = Scene { spawn: never_answers, answers: false };
 
+/// What a test does to the run from inside: on every event, on the Rust server.
+struct Hooks<'a> {
+    after: &'a dyn Fn(Event, &mut Fake),
+    /// Does the Rust server still answer the probe?
+    rust_answers: Arc<AtomicBool>,
+    bun_answers: bool,
+}
+
 struct Run {
     told: Vec<Event>,
     launched: Vec<Program>,
@@ -90,8 +99,12 @@ struct Run {
     rust_gone_before_bun: Option<bool>,
 }
 
-/// Bun always answers the probe; `after` runs on every event, on the Rust server.
 fn run_with(built: Program, rust: Scene, marker: &Path, version: &str, limits: Limits, after: impl Fn(Event, &mut Fake)) -> Run {
+    let hooks = Hooks { after: &after, rust_answers: Arc::new(AtomicBool::new(rust.answers)), bun_answers: true };
+    run_hooked(built, rust, marker, version, limits, hooks)
+}
+
+fn run_hooked(built: Program, rust: Scene, marker: &Path, version: &str, limits: Limits, hooks: Hooks) -> Run {
     let launched = Arc::new(Mutex::new(Vec::new()));
     let gone = Arc::new(Mutex::new(None));
     let first: Arc<Mutex<Option<Fake>>> = Arc::default();
@@ -116,7 +129,7 @@ fn run_with(built: Program, rust: Scene, marker: &Path, version: &str, limits: L
         }
     };
     let probe = || {
-        let up = bun_up.load(SeqCst) || rust.answers;
+        let up = if bun_up.load(SeqCst) { hooks.bun_answers } else { hooks.rust_answers.load(SeqCst) };
         async move { up }
     };
     let mut told = Vec::new();
@@ -124,7 +137,7 @@ fn run_with(built: Program, rust: Scene, marker: &Path, version: &str, limits: L
     let tell = |event| {
         told.push(event);
         if let Some(server) = first.lock().unwrap().as_mut() {
-            after(event, server);
+            (hooks.after)(event, server);
         }
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -143,7 +156,7 @@ fn run(built: Program, rust: Scene, marker: &Path, version: &str, limits: Limits
     run_with(built, rust, marker, version, limits, |_, _| {})
 }
 
-const BACK_TO_BUN: [Event; 2] = [Event::FellBack, Event::Answered(Program::Bun)];
+const BACK_TO_BUN: [Event; 2] = [Event::Answered(Program::Bun), Event::FellBack];
 
 fn marker(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("server-fallback-{name}-{}", std::process::id()));
@@ -188,7 +201,7 @@ fn a_rust_server_that_answers_and_then_dies_gives_way_to_bun() {
             rust.kill();
         }
     });
-    assert_eq!(run.told, [Event::Answered(Program::Rust), Event::FellBack, Event::Answered(Program::Bun)]);
+    assert_eq!(run.told, [Event::Answered(Program::Rust), Event::Answered(Program::Bun), Event::FellBack]);
     assert_eq!(run.launched, [Program::Rust, Program::Bun]);
     assert_eq!(run.rust_gone_before_bun, Some(true));
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "1.0.0");
@@ -210,13 +223,86 @@ fn a_server_the_app_closes_itself_is_not_a_failure() {
 
 /// @covers RUSTSRV-13
 #[test]
-fn a_server_that_was_asked_to_stop_is_not_a_failure() {
-    let marker = marker("asked");
-    let answers = Scene { spawn: || spawn(if cfg!(windows) { "cmd" } else { "sh" }, &[if cfg!(windows) { "/C" } else { "-c" }, if cfg!(windows) { "ping -n 2 127.0.0.1 >nul & exit 0" } else { "sleep 0.5; exit 0" }]), answers: true };
-    let run = run(Program::Rust, answers, &marker, "1.0.0", SHORT);
-    assert_eq!(run.launched, [Program::Rust]);
-    assert_eq!(run.told, [Event::Answered(Program::Rust)]);
+fn a_rust_server_that_answers_and_then_goes_silent_gives_way_to_bun() {
+    let marker = marker("hangs");
+    let answers = Scene { spawn: never_answers, answers: true };
+    let rust_answers = Arc::new(AtomicBool::new(true));
+    let still = rust_answers.clone();
+    // Alive all along: only the probe stops getting an answer.
+    let after = move |event, _: &mut Fake| {
+        if event == Event::Answered(Program::Rust) {
+            still.store(false, SeqCst);
+        }
+    };
+    let hooks = Hooks { after: &after, rust_answers, bun_answers: true };
+    let run = run_hooked(Program::Rust, answers, &marker, "1.0.0", SHORT, hooks);
+    assert_eq!(run.told, [Event::Answered(Program::Rust), Event::Answered(Program::Bun), Event::FellBack]);
+    assert_eq!(run.launched, [Program::Rust, Program::Bun]);
+    assert_eq!(run.rust_gone_before_bun, Some(true));
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "1.0.0");
+    let _ = std::fs::remove_file(marker);
+}
+
+/// Answers, then ends with `code` after half a second.
+fn ends_later(code: i32) -> Fake {
+    if cfg!(windows) {
+        spawn("cmd", &["/C", &format!("ping -n 2 127.0.0.1 >nul & exit {code}")])
+    } else {
+        spawn("sh", &["-c", &format!("sleep 0.5; exit {code}")])
+    }
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_restart_that_was_asked_for_starts_the_rust_server_again() {
+    let marker = marker("restart");
+    let starts = Arc::new(AtomicBool::new(false));
+    let answers = Scene { spawn: || ends_later(0), answers: true };
+    // The second start stays up until the app closes it.
+    let after = move |event, rust: &mut Fake| {
+        if event == Event::Answered(Program::Rust) && starts.swap(true, SeqCst) {
+            rust.closing.store(true, SeqCst);
+            rust.kill();
+        }
+    };
+    let run = run_with(Program::Rust, answers, &marker, "1.0.0", SHORT, after);
+    assert_eq!(run.launched, [Program::Rust, Program::Rust]);
+    assert_eq!(run.told, [Event::Answered(Program::Rust); 2]);
     assert!(!marker.exists());
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_server_stopped_by_the_system_is_neither_a_failure_nor_a_restart() {
+    let marker = marker("signalled");
+    let answers = Scene { spawn: never_answers, answers: true };
+    let run = run_with(Program::Rust, answers, &marker, "1.0.0", SHORT, |_, rust| {
+        #[cfg(unix)]
+        {
+            let pid = rust.child.lock().unwrap().id().to_string();
+            assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        }
+        // Windows has no signal: the quit of the app stands for it.
+        #[cfg(not(unix))]
+        {
+            rust.closing.store(true, SeqCst);
+            rust.kill();
+        }
+    });
+    assert_eq!(run.launched, [Program::Rust]);
+    assert!(!marker.exists());
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn the_way_back_is_not_announced_before_bun_answers() {
+    let marker = marker("mute-bun");
+    let limits = Limits { prepare: Duration::from_millis(600), ..SHORT };
+    let hooks = Hooks { after: &|_, _| {}, rust_answers: Arc::default(), bun_answers: false };
+    let run = run_hooked(Program::Rust, EXITS, &marker, "1.0.0", limits, hooks);
+    assert_eq!(run.launched, [Program::Rust, Program::Bun]);
+    assert_eq!(run.told, []);
+    let _ = std::fs::remove_file(marker);
 }
 
 /// @covers RUSTSRV-13

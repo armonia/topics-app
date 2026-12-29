@@ -1,9 +1,10 @@
 //! Which server the app starts, and the one way back to Bun.
 //!
 //! A build with the Rust server carries the Bun server too. If the Rust one does
-//! not start, or dies later, the shell closes it, waits until it is gone, starts
-//! Bun, once, and remembers that for this version of the app. A server ended on
-//! purpose (quit, update, a stop it was asked for) is not a failure.
+//! not start, dies later or stops answering, the shell closes it, waits until it
+//! is gone, starts Bun, once, and remembers that for this version of the app. A
+//! server ended by a quit, an update or a signal is not a failure, and one that
+//! ends with code 0 asked to be started again.
 
 use std::future::Future;
 use std::path::Path;
@@ -42,11 +43,11 @@ pub(crate) struct Exit {
 }
 
 impl Exit {
-    /// Ended by somebody's choice. The server answers a stop with code 0; the
-    /// rest is HUP, INT, TERM and what Windows gives a process at logoff.
-    fn asked_to_stop(self) -> bool {
+    /// Ended by the system: HUP, INT, TERM and what Windows gives a process at
+    /// logoff.
+    fn stopped_from_outside(self) -> bool {
         const WINDOWS_LOGOFF: [i32; 2] = [0x4001_0004, 0xC000_013A_u32 as i32];
-        matches!(self.signal, Some(1 | 2 | 15)) || self.code.is_some_and(|code| code == 0 || WINDOWS_LOGOFF.contains(&code))
+        matches!(self.signal, Some(1 | 2 | 15)) || self.code.is_some_and(|code| WINDOWS_LOGOFF.contains(&code))
     }
 }
 
@@ -75,6 +76,8 @@ pub(crate) struct Limits {
     pub(crate) pause: Duration,
     /// Between two looks at a server that has answered.
     pub(crate) watch: Duration,
+    /// How many looks in a row with no answer make it a server that hangs.
+    pub(crate) misses: u32,
     /// How many times to try again while another server holds the data.
     pub(crate) busy_tries: u32,
     pub(crate) busy_pause: Duration,
@@ -86,7 +89,8 @@ pub(crate) const LIMITS: Limits = Limits {
     bun: Duration::from_secs(20),
     end: Duration::from_secs(30),
     pause: Duration::from_millis(300),
-    watch: Duration::from_secs(1),
+    watch: Duration::from_secs(5),
+    misses: 12,
     busy_tries: 12,
     busy_pause: Duration::from_secs(5),
 };
@@ -215,11 +219,42 @@ where
     }
 }
 
-/// Looks at a server that answers until it ends: did it fail?
-async fn failed_later(server: &mut Server, every: Duration) -> bool {
+/// Why the look after an answering server is over.
+enum Later {
+    /// Ended on purpose: nothing to start.
+    Stopped,
+    /// Ended with code 0, as after a restart it was asked for: somebody has to
+    /// start it again, and in the app that is the shell.
+    Restart,
+    /// It died, or it is alive and no longer answers.
+    Failed,
+}
+
+/// Looks at a server that answers, until it ends or goes silent.
+async fn watch_over<P, F>(server: &mut Server, probe: &P, every: Duration, misses: u32) -> Later
+where
+    P: Fn() -> F,
+    F: Future<Output = bool>,
+{
+    let mut missed = 0;
     loop {
         if let Some(exit) = server.exit() {
-            return !server.closing() && !exit.asked_to_stop();
+            return if server.closing() || exit.stopped_from_outside() {
+                Later::Stopped
+            } else if exit.code == Some(0) {
+                Later::Restart
+            } else {
+                Later::Failed
+            };
+        }
+        if server.closing() || probe().await {
+            missed = 0;
+        } else {
+            missed += 1;
+            if missed >= misses {
+                eprintln!("[sidecar] the Rust server is running but gave no answer {misses} times in a row");
+                return Later::Failed;
+            }
         }
         tokio::time::sleep(every).await;
     }
@@ -246,19 +281,22 @@ where
     N: FnMut(Event),
 {
     let Started { program, mut server, fell_back } = started;
-    if fell_back {
-        tell(Event::FellBack);
-    }
     if program == Program::Rust {
         let mut busy = 0;
         loop {
             match first_answer(&mut server, &probe, limits.prepare, limits.rust, limits.pause).await {
                 First::Answered => {
                     tell(Event::Answered(Program::Rust));
-                    if !failed_later(&mut server, limits.watch).await {
-                        return;
+                    busy = 0;
+                    match watch_over(&mut server, &probe, limits.watch, limits.misses).await {
+                        Later::Stopped => return,
+                        Later::Failed => break,
+                        Later::Restart => {
+                            eprintln!("[sidecar] the Rust server ended with code 0: starting it again");
+                            let Some(again) = launch(Program::Rust) else { break };
+                            server = again;
+                        }
                     }
-                    break;
                 }
                 First::Failed => break,
                 First::Closed => return,
@@ -284,10 +322,27 @@ where
         }
         let Some(bun) = launch(Program::Bun) else { return };
         server = bun;
-        tell(Event::FellBack);
+        return bun_after_rust(server, &probe, limits, tell).await;
+    }
+    if fell_back {
+        return bun_after_rust(server, &probe, limits, tell).await;
     }
     if let First::Answered = first_answer(&mut server, &probe, limits.bun, limits.bun, limits.pause).await {
         tell(Event::Answered(Program::Bun));
+    }
+}
+
+/// The person reads "you can keep working": said once Bun answers, and it gets
+/// as long as the database may need.
+async fn bun_after_rust<P, F, N>(mut server: Server, probe: &P, limits: Limits, mut tell: N)
+where
+    P: Fn() -> F,
+    F: Future<Output = bool>,
+    N: FnMut(Event),
+{
+    if let First::Answered = first_answer(&mut server, probe, limits.prepare, limits.prepare, limits.pause).await {
+        tell(Event::Answered(Program::Bun));
+        tell(Event::FellBack);
     }
 }
 
