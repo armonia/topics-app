@@ -78,6 +78,44 @@ test("three names give three widths, none cut, and hovering moves nothing", asyn
   }
 });
 
+test("while an edge is dragged the names stay in their tabs, and the release gives the widths of a still bar", async ({ page }) => {
+  const bar = await open(page, chats.slice(0, 4));
+  await page.setViewportSize({ width: 900, height: 900 });
+  const grip = (await page.getByTestId("column-grip").boundingBox())!;
+  const x = grip.x + grip.width / 2;
+  const y = 450;
+  const start = await widths(bar);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  let live = 0;
+  for (let i = 1; i <= 20; i += 1) {
+    await page.mouse.move(x + i * 6, y);
+    const frame = await bar.locator("[data-pane-id]").evaluateAll((tabs) => tabs.map((tab) => {
+      const label = tab.querySelector('[data-testid="pane-tab-label"]')!.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      return { out: Math.max(label.right - box.right, box.left - label.left), live: (tab as HTMLElement).style.getPropertyValue("--tab-live-width") };
+    }));
+    for (const tab of frame) expect(tab.out).toBeLessThanOrEqual(0);
+    if (frame.every((tab) => tab.live !== "")) live += 1;
+  }
+  expect(live).toBeGreaterThan(10);
+  await page.mouse.up();
+  await expect.poll(() => bar.locator("[data-pane-id]").evaluateAll((tabs) =>
+    tabs.filter((tab) => (tab as HTMLElement).style.getPropertyValue("--tab-live-width")).length)).toBe(0);
+  const settled = async () => {
+    let last = "";
+    await expect.poll(async () => { const now = String(await widths(bar)); const same = now === last; last = now; return same; }, { intervals: [300] }).toBe(true);
+    return last.split(",").map(Number);
+  };
+  const released = await settled();
+  expect(released).not.toEqual(start);
+  // The same bar, brought to the same width with no drag.
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await settled();
+  await page.setViewportSize({ width: 900, height: 900 });
+  expect(await settled()).toEqual(released);
+});
+
 test("the project numbers show with two tabs and not with twelve", async ({ page }) => {
   const two = await open(page, [chats[0]!, project]);
   await expect(two.getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
