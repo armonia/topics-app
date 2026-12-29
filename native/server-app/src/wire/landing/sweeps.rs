@@ -342,7 +342,8 @@ impl BootPasses for Sweeps {
                 reopened_at: c.reopened_at.clone(),
             })
             .collect();
-        settle_merged_pull_requests(&asked, self, &mut |card, pull_request, commit| {
+        let outside = |card: &MergedPrCandidate| self.desk.outside_main(&card.repo_path, &card.branch, card.delivery_commit.as_deref());
+        settle_merged_pull_requests(&asked, self, &outside, &mut |card, pull_request, commit| {
             // A merged pull request says the work arrived, not that it is still there.
             let delivered = card.delivery_commit.as_deref().filter(|c| !c.is_empty());
             if delivered.is_some_and(|c| trees::work_on_published_main(Path::new(&card.repo_path), c) != trees::WorkOnMain::There) {
