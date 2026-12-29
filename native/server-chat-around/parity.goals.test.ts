@@ -283,11 +283,38 @@ test("hook chain, last row, repeated marks and wake rows", async () => {
   expect(await rust("chain", empty, "s", [])).toEqual(hookChainLength(new Database(empty), "s"));
 });
 
+test("a nudge and a result, 12 times over: the total ceiling is the same on both", async () => {
+  const result = [{ kind: "subagent-result", results: [], wake: true }];
+  const rows: Row[] = [["u", "user", "go", null]];
+  const kinds = [...MACHINE_ROW_KINDS];
+  const count = async (extra: Row[] = []) => {
+    const { path, db } = thread([...rows, ...extra]);
+    const got = await rust<number>("chain", path, "s", kinds);
+    expect(got).toBe(hookChainLength(db, "s"));
+    return got;
+  };
+  const sent: boolean[] = [];
+  for (let i = 0; i < 12; i++) {
+    const chain = await count();
+    const goes = chain < 3;
+    sent.push(goes);
+    if (goes) rows.push([`h${i}`, "user", "again", hook]);
+    rows.push([`r${i}`, "user", "result", result]);
+  }
+  expect(sent).toEqual([...Array(10).fill(true), false, false]);
+  expect(await count([["p", "user", "carry on", null]])).toBe(0);
+  expect(await count([["p", "user", "steer", [{ kind: "steered", byAgent: true }]]])).toBe(10);
+  expect(await count([["p", "user", "relayed", [{ kind: "dispatched-envelope", byPerson: true }]]])).toBe(0);
+  // Events past one page must not push older continuations out of the total.
+  for (let i = 0; i < 60; i++) rows.push([`e${i}`, "user", "result", result]);
+  expect(await count()).toBe(10);
+});
+
 test("the turn-end hook under its brakes", async () => {
   const base = { sessionKey: "s", subagentChat: false, text: "do the retro", chainLength: 0, turnLastRowId: "a1", endedCleanly: true, pendingAsk: false, goalOwnsTurn: false };
   const inputs = [
     base, { ...base, endedCleanly: false }, { ...base, pendingAsk: true }, { ...base, subagentChat: true }, { ...base, goalOwnsTurn: true },
-    { ...base, chainLength: 3 }, { ...base, turnLastRowId: "old" }, { ...base, turnLastRowId: null },
+    { ...base, chainLength: 3 }, { ...base, chainLength: 10 }, { ...base, turnLastRowId: "old" }, { ...base, turnLastRowId: null },
   ];
   const { path, db } = thread([["u1", "user", "go", null], ["a1", "assistant", "done", null]]);
   for (const input of inputs) {

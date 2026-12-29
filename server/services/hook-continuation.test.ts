@@ -5,7 +5,7 @@
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { HOOK_CONTINUATION_LIMIT, continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "./hook-continuation";
+import { HOOK_CONTINUATION_LIMIT, HOOK_CONTINUATION_TOTAL_LIMIT, continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "./hook-continuation";
 
 function db() {
   const d = new Database(":memory:");
@@ -104,6 +104,57 @@ describe("hookChainLength: counted on the rows, reset by the person and by an ou
     add("user", RESULT); add("assistant", [{ kind: "ripreso" }]);
     expect(hookChainLength(d, "s")).toBe(0);
   });
+
+  test("a nudge and a result, 12 times over: nothing past the tenth, until the person writes", async () => {
+    const { d, add } = db();
+    add("user");
+    const sent: string[] = [];
+    const log: string[] = [];
+    // The route's own order: count, last row, then the hook's request under the brakes.
+    const turnEnds = () => continueAfterTurnEndHook(
+      { ...base, chainLength: hookChainLength(d, "s"), turnLastRowId: add("assistant") },
+      { db: d, resend: async () => { add("user", HOOK); add("assistant"); }, log: (m) => log.push(m) },
+    );
+    for (let i = 0; i < 12; i++) {
+      sent.push(await turnEnds());
+      add("user", RESULT);
+    }
+    expect(sent).toEqual([...Array(HOOK_CONTINUATION_TOTAL_LIMIT).fill("sent"), "capped", "capped"]);
+    expect(log.at(-1)).toContain("total ceiling");
+    // Still a chain for the hook to see: `stop_hook_active` stays true.
+    expect(hookChainLength(d, "s")).toBe(HOOK_CONTINUATION_TOTAL_LIMIT);
+    add("user");
+    expect(hookChainLength(d, "s")).toBe(0);
+    expect(await turnEnds()).toBe("sent");
+  });
+
+  test("the total outlives a page of events between two continuations", () => {
+    const { d, add } = db();
+    add("user");
+    for (let i = 0; i < HOOK_CONTINUATION_TOTAL_LIMIT; i++) {
+      add("user", HOOK);
+      for (let j = 0; j < 20; j++) add("user", RESULT);
+    }
+    expect(hookChainLength(d, "s")).toBe(HOOK_CONTINUATION_TOTAL_LIMIT);
+  });
+
+  const REOPENS: Array<[string, unknown[] | undefined, number]> = [
+    ["the person's words", undefined, 0],
+    ["a person's words relayed by a channel", [{ kind: "dispatched-envelope", byPerson: true }], 0],
+    ["the person steering", [{ kind: "steered" }], 0],
+    ["an agent steering", [{ kind: "steered", byAgent: true }], HOOK_CONTINUATION_TOTAL_LIMIT],
+    ["another chat's message", [{ kind: "agent-message", route }], HOOK_CONTINUATION_TOTAL_LIMIT],
+    ["a scheduled job", [{ kind: "scheduled-job", jobId: "j", runId: "r" }], HOOK_CONTINUATION_TOTAL_LIMIT],
+  ];
+  for (const [name, mark, expected] of REOPENS) {
+    test(`past the total ceiling, ${name} leaves the count at ${expected}`, () => {
+      const { d, add } = db();
+      add("user");
+      for (let i = 0; i < HOOK_CONTINUATION_TOTAL_LIMIT; i++) add("user", HOOK);
+      add("user", mark);
+      expect(hookChainLength(d, "s")).toBe(expected);
+    });
+  }
 
   test("the person's words reset it", () => {
     const { d, add } = db();
