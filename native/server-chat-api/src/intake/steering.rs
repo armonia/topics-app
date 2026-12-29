@@ -265,8 +265,9 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
 /// One try at a turn the project pause or the machine ceiling held. `true`: the
 /// route answered and this message is over. `false`: the chat still answers an
 /// earlier one. Whoever holds the message asks again after [`HELD_CHAT_RETRY`],
-/// however long that lasts: giving up loses it. `Err`: the route threw, and a
-/// copy on disk has to stay.
+/// however long that lasts: giving up loses it. `Err`: nobody took it, because
+/// the route failed or the chat's engine is not there, and a copy on disk has to
+/// stay.
 ///
 /// The body lost the marks of the server's wakes when it came from outside, so
 /// the ones it still has are the server's; the credential that named its sender
@@ -274,10 +275,15 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
 pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> Result<bool, String> {
     let body = serde_json::from_str(payload).ok();
     match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), ..ChatRequest::default() }).await? {
-        // Busy: the turn in flight ends by itself. Any other 409 is an answer.
+        // Busy: the turn in flight ends by itself.
         Answer::Json { status: 409, body } if body["code"] == "stream_in_flight" => Ok(false),
-        Answer::Json { status, .. } if status != 409 && !(200..300).contains(&status) => {
-            eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status}");
+        // An earlier try was taken.
+        Answer::Json { status: 409, body } if body["code"] == "duplicate_message" => Ok(true),
+        Answer::Json { status, body } if status >= 500 || body["code"] == "topics_routing_incompatible" => {
+            Err(format!("HTTP {status} {}", body["error"].as_str().unwrap_or_default()))
+        }
+        Answer::Json { status, body } if !(200..300).contains(&status) => {
+            eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status} {}", body["code"]);
             Ok(true)
         }
         Answer::Thrown(error) => Err(error),

@@ -243,6 +243,8 @@ async fn a_held_turn_is_over_when_the_route_answers_not_while_the_chat_is_busy()
         (Ok(Answer::json(202, json!({}))), Ok(true)),
         (Ok(Answer::Sse { body: String::new() }), Ok(true)),
         (Ok(Answer::json(403, json!({}))), Ok(true)),
+        (Ok(Answer::json(409, json!({ "code": "topics_routing_incompatible", "error": "no engine" }))), Err("HTTP 409 no engine".to_string())),
+        (Ok(Answer::json(503, json!({ "code": "provider_unavailable", "error": "no engine" }))), Err("HTTP 503 no engine".to_string())),
         (Ok(Answer::Thrown("closing".into())), Err("closing".to_string())),
         (Err("closing".into()), Err("closing".to_string())),
     ];

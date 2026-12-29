@@ -208,6 +208,10 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
+/// Failed tries in a row before a held message is left on disk to the next boot:
+/// a minute, for an engine that is connecting again or a database that is busy.
+const HELD_FAILURES: u32 = 12;
+
 /// Sends a held message through the chat route until the chat takes it, however
 /// long the turn in flight lasts. The wait is a timer outside the blocking pool:
 /// a thread is taken only while the route works, so a line of messages for a
@@ -215,14 +219,18 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
 pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
     let held = Arc::new((route, session_key, payload, sender));
     let runtime = tokio::runtime::Handle::current();
+    let mut failures = 0;
     loop {
         let (held, inner) = (held.clone(), runtime.clone());
         let attempt = runtime.spawn_blocking(move || {
             let (route, session_key, payload, sender) = &*held;
             inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
         });
-        if attempt.await.map_err(|e| e.to_string())?? {
-            return Ok(());
+        match attempt.await.map_err(|e| e.to_string())? {
+            Ok(true) => return Ok(()),
+            Ok(false) => failures = 0,
+            Err(error) if failures + 1 == HELD_FAILURES => return Err(error),
+            Err(_) => failures += 1,
         }
         tokio::time::sleep(every).await;
     }
@@ -252,6 +260,8 @@ pub(crate) fn restore_held(app: &Arc<App>) {
 mod tests {
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
 
+    use crate::wire::chat::Stopping;
+
     use topics_server_chat_around::goals::{close_goal, set_goal};
 
     use super::*;
@@ -271,19 +281,33 @@ mod tests {
         }
     }
 
-    /// Stands for the chat route: keeps the bodies it takes. While `.1` is above
-    /// zero the chat is answering somebody else, and each try takes one off.
+    /// Stands for the chat route: keeps the bodies it takes. The first `down`
+    /// tries find no engine, the next `busy` a chat answering somebody else.
     #[derive(Clone, Default)]
-    struct Posted(Arc<Mutex<Vec<Value>>>, Arc<Mutex<usize>>);
+    struct Posted {
+        taken: Arc<Mutex<Vec<Value>>>,
+        down: Arc<Mutex<usize>>,
+        busy: Arc<Mutex<usize>>,
+    }
+
+    impl Posted {
+        fn takes_one(count: &Mutex<usize>) -> bool {
+            let mut left = count.lock().unwrap();
+            let some = *left > 0;
+            *left = left.saturating_sub(1);
+            some
+        }
+    }
 
     impl Route for Posted {
         async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
-            let mut busy = self.1.lock().unwrap();
-            if *busy > 0 {
-                *busy -= 1;
+            if Self::takes_one(&self.down) {
+                return Ok(Answer::Json { status: 503, body: json!({ "code": "provider_unavailable" }) });
+            }
+            if Self::takes_one(&self.busy) {
                 return Ok(Answer::Json { status: 409, body: json!({ "code": "stream_in_flight" }) });
             }
-            self.0.lock().unwrap().extend(request.body);
+            self.taken.lock().unwrap().extend(request.body);
             Ok(Answer::Json { status: 202, body: Value::Null })
         }
     }
@@ -309,6 +333,10 @@ mod tests {
 
     fn nudge(decided_on: &str) -> String {
         json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "go on" }], "hookNudge": 1, HOOK_NUDGE_AFTER: decided_on }).to_string()
+    }
+
+    fn message() -> String {
+        json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "from another chat" }] }).to_string()
     }
 
     fn goal_nudge(goal_id: &str) -> String {
@@ -361,7 +389,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
             assert_eq!(self.door.held(), Vec::<HeldTurn>::new());
-            self.posted.0.lock().unwrap().clone()
+            self.posted.taken.lock().unwrap().clone()
         }
     }
 
@@ -411,13 +439,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_held_message_outlasts_the_turn_in_flight_and_is_sent_once() {
         let rig = Rig::full("held-busy-chat").await;
-        *rig.posted.1.lock().unwrap() = 40;
-        rig.park(json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "from another chat" }] }).to_string());
+        *rig.posted.busy.lock().unwrap() = 40;
+        rig.park(message());
         rig.busy.0.lock().unwrap().clear();
         loop {
             // The disk first: a chat still busy after that had not taken the message yet.
             let on_disk = rig.door.held().len();
-            if *rig.posted.1.lock().unwrap() == 0 {
+            if *rig.posted.busy.lock().unwrap() == 0 {
                 break;
             }
             assert_eq!(on_disk, 1, "on disk until the chat takes it");
@@ -428,6 +456,52 @@ mod tests {
         assert_eq!(posted[0]["messages"][0]["content"], "from another chat");
     }
 
+    /// An engine that is connecting again takes the message at its next try; one
+    /// that does not come back leaves it to the next boot.
+    ///
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_message_waits_for_the_engine_and_then_for_the_next_boot() {
+        let rig = Rig::full("held-engine-back").await;
+        *rig.posted.down.lock().unwrap() = 3;
+        rig.park(message());
+        assert_eq!(rig.free().await.len(), 1);
+
+        let gone = Rig::full("held-engine-gone").await;
+        *gone.posted.down.lock().unwrap() = usize::MAX;
+        let sent = send_held(gone.posted.clone(), Duration::from_millis(1), "s".into(), message(), None).await;
+        assert!(sent.is_err(), "nobody took it");
+        assert_eq!(*gone.posted.down.lock().unwrap(), usize::MAX - HELD_FAILURES as usize);
+    }
+
+    /// The route of the server, not a stand-in. A stop closes the engines before
+    /// the route could say that the chat is busy: the message was refused then,
+    /// and its copy on disk went with it.
+    ///
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_in_line_while_the_server_closes_stays_on_disk() {
+        let rig = Rig::full("held-closing").await;
+        rig.app.services.put(Arc::new(Stopping(true.into())));
+        assert!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)));
+        rig.busy.0.lock().unwrap().clear();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(rig.door.held().len(), 1, "on disk for the next boot");
+    }
+
+    /// What the route throws comes out of it as an HTTP status, as a client gets
+    /// it: whoever sends the message again has to read it as not taken. Here the
+    /// server has no providers, so no turn can run.
+    ///
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failure_inside_the_route_is_not_an_answer() {
+        let app = crate::wire::nodes::test_app("held-route-fails");
+        let body = serde_json::from_str(&message()).ok();
+        let answer = Again(app).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
+        assert!(answer.as_ref().is_err_and(|error| error.starts_with("HTTP 5")), "{answer:?}");
+    }
+
     /// As many messages as threads, all for a chat that never ends: a wait that
     /// kept its thread would leave none to the rest of the server.
     ///
@@ -436,12 +510,13 @@ mod tests {
     fn messages_in_line_for_a_busy_chat_hold_no_thread() {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(4).enable_all().build().expect("runtime");
         runtime.block_on(async {
-            let forever = Posted(Arc::default(), Arc::new(Mutex::new(usize::MAX)));
+            let forever = Posted::default();
+            *forever.busy.lock().unwrap() = usize::MAX;
             for n in 0..16 {
                 tokio::spawn(send_held(forever.clone(), Duration::from_secs(60), format!("s{n}"), "{}".into(), None));
             }
             let all_asked = async {
-                while *forever.1.lock().unwrap() > usize::MAX - 16 {
+                while *forever.busy.lock().unwrap() > usize::MAX - 16 {
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
             };
