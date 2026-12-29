@@ -66,7 +66,7 @@ import { isProviderHeld } from "./provider-hold";
 import { isChatsLastWord, outageCutUnanswered, outageResendAttempt, outageResendOwed } from "./ripresa-boot";
 import type { ResendChain } from "./resend-count";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGateForTopic } from "../services/turn-gate";
-import { sleep } from "./unref-sleep";
+import { BUSY_RETRY_MS, sleep } from "./unref-sleep";
 
 /** What the topic is told about a process that ended. */
 export interface ProcessExitFacts {
@@ -129,6 +129,8 @@ export interface ProcessExitWakeDeps {
   log?: (msg: string) => void;
   /** Between two looks at a busy session (ms). */
   pollMs?: number;
+  /** After the chat route answered it is busy (ms, default `BUSY_RETRY_MS`). */
+  busyRetryMs?: number;
   /** How long a free session's silent stream is still trusted to close (ms). */
   endGraceMs?: number;
 }
@@ -338,7 +340,7 @@ export async function deliverProcessExit(
     );
     if (resp?.status === 409) {
       const code = ((await resp.json().catch(() => null)) as { code?: unknown } | null)?.code;
-      if (code === "stream_in_flight") { await sleep(pollMs); continue; }
+      if (code === "stream_in_flight") { await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS); continue; }
       deps.log?.(`${f.processId}: the chat route answered 409 ${String(code ?? "without a code")}`);
       return "failed";
     }
