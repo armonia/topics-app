@@ -11,7 +11,8 @@ use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 pub const SERVICE: &str = "Claude Code-credentials";
 /// `security` exit status for "item not found".
@@ -104,9 +105,57 @@ fn document(run: &Run) -> Option<Value> {
     serde_json::from_str(run.stdout.trim()).ok()
 }
 
+/// A kept answer older than this is read again even if the Keychain did not move.
+const MAX_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Identity of the login Keychain database, rewritten whenever an item changes.
+/// `None` (nothing is kept) where there is none, or while it is being written.
+fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let settled = !SystemTime::now().duration_since(modified).is_ok_and(|age| age < Duration::from_secs(1));
+    settled.then_some((modified, meta.len()))
+}
+
+/// The documents read at one stamp of the database (`server/lib/secret-cache.ts`).
+struct Kept {
+    stamp: (SystemTime, u64),
+    at: Instant,
+    documents: Vec<Value>,
+}
+
+#[derive(Default)]
+struct Documents(Mutex<Option<Kept>>);
+
+impl Documents {
+    /// What `read` answers, asked again only when `stamp` moved. No item is not kept.
+    fn get(&self, stamp: Option<(SystemTime, u64)>, read: impl FnOnce() -> Vec<Value>) -> Vec<Value> {
+        let mut kept = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(k) = kept.as_ref().filter(|k| Some(k.stamp) == stamp && k.at.elapsed() < MAX_AGE) {
+            return k.documents.clone();
+        }
+        let documents = read();
+        *kept = stamp.filter(|_| !documents.is_empty()).map(|stamp| Kept { stamp, at: Instant::now(), documents: documents.clone() });
+        documents
+    }
+
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+static DOCUMENTS: Documents = Documents(Mutex::new(None));
+
+/// After a 401 and after a write of ours.
+pub fn forget() {
+    DOCUMENTS.clear();
+}
+
 /// Every account's item document, the login user's first (`readKeychainCredentials` walks these).
 pub fn read_documents() -> Vec<Value> {
-    read_documents_with(&security, &login_user())
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let stamp = home.and_then(|h| stamp_of(&h.join("Library/Keychains/login.keychain-db")));
+    DOCUMENTS.get(stamp, || read_documents_with(&security, &login_user()))
 }
 
 fn read_documents_with(run: Runner, user: &str) -> Vec<Value> {
@@ -136,7 +185,9 @@ fn account_of_item(run: Runner, user: &str, usable: &dyn Fn(&Value) -> bool) -> 
 /// `writeKeychainCredentials`: the item is one JSON document owned by the CLI; only the rotating
 /// triple changes, every sibling key stays, and `-U` updates in place instead of adding a duplicate.
 pub fn write(access: &str, refresh: &str, expires_at: u64, usable: &dyn Fn(&Value) -> bool) -> Result<(), String> {
-    write_with(&security, &login_user(), access, refresh, expires_at, usable)
+    let written = write_with(&security, &login_user(), access, refresh, expires_at, usable);
+    forget();
+    written
 }
 
 fn write_with(run: Runner, user: &str, access: &str, refresh: &str, expires_at: u64, usable: &dyn Fn(&Value) -> bool) -> Result<(), String> {
@@ -227,5 +278,24 @@ mod tests {
             if a[0] == "add-generic-password" { Run { status: Some(1), stderr: "denied\n".into(), ..Run::default() } } else { Run::default() }
         };
         assert_eq!(write_with(&run, "me", "a", "r", 1, &usable).unwrap_err(), "keychain write failed: denied");
+    }
+
+    #[test]
+    fn twenty_reads_ask_once_until_the_database_moves() {
+        let documents = Documents::default();
+        let asked = std::cell::Cell::new(0);
+        let read = || {
+            asked.set(asked.get() + 1);
+            vec![json!({})]
+        };
+        let first = Some((SystemTime::UNIX_EPOCH, 1));
+        for _ in 0..20 {
+            documents.get(first, read);
+        }
+        assert_eq!(asked.get(), 1);
+        documents.get(Some((SystemTime::UNIX_EPOCH, 2)), read);
+        documents.clear();
+        documents.get(Some((SystemTime::UNIX_EPOCH, 2)), read);
+        assert_eq!(asked.get(), 3);
     }
 }

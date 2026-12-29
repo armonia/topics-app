@@ -428,6 +428,7 @@ pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, No
 
 /// `recoverAfter401`: a different token on disk is the renewal; else renew this one. `None` = only /login helps, `Err` = every account is spent.
 pub async fn recover_after_401(client: &reqwest::Client, stale: &str) -> Result<Option<String>, String> {
+    keychain::forget();
     let Some(on_disk) = credentials_now().await? else { return Ok(None) };
     if on_disk.access != stale {
         return Ok(Some(on_disk.access));

@@ -17,6 +17,7 @@ use topics_server_native_agent::access::auth::{Auth, Timing};
 use topics_server_native_agent::access::cli_user_agent::CliUserAgent;
 use topics_server_native_agent::access::Env;
 use topics_server_native_agent::mcp::connect_mcp_server;
+use topics_server_native_agent::ports::{SecurityCli, SecurityOutput};
 
 fn temp_home(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("topics-access-{name}-{}", std::process::id()));
@@ -196,4 +197,56 @@ async fn a_credentials_file_is_never_wider_than_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(creds(&home)).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+/// MP-AUTH-02: twenty turns ask `security` once per lookup, and again after a 401
+/// or once the Keychain database moved.
+#[tokio::test]
+async fn the_keychain_is_asked_again_only_when_it_changes_or_after_a_401() {
+    struct Keychain {
+        asked: AtomicUsize,
+        token: std::sync::Mutex<String>,
+    }
+    #[async_trait::async_trait]
+    impl SecurityCli for Keychain {
+        fn run_sync(&self, _: &[String]) -> SecurityOutput {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let token = self.token.lock().unwrap().clone();
+            let doc = json!({ "claudeAiOauth": { "accessToken": token, "refreshToken": "r", "expiresAt": 9_000_000_000_000u64 } });
+            SecurityOutput { status: Some(0), stdout: doc.to_string(), stderr: String::new() }
+        }
+        async fn run(&self, args: &[String]) -> SecurityOutput {
+            self.run_sync(args)
+        }
+    }
+
+    let home = temp_home("keychain-cache");
+    let db = home.join("Library").join("Keychains").join("login.keychain-db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let settle = |content: &str, at: u64| {
+        std::fs::write(&db, content).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(at)).unwrap();
+    };
+    settle("v1", 1_000);
+    let vars = HashMap::from([("HOME".to_string(), home.to_string_lossy().into_owned()), ("USER".to_string(), "me".to_string())]);
+    let env = Env::new(move |name| vars.get(name).cloned(), true);
+    let keychain = Arc::new(Keychain { asked: AtomicUsize::new(0), token: std::sync::Mutex::new("one".into()) });
+    let auth = Auth::new(env, Arc::new(CliUserAgent::under(home.clone())), Arc::new(fakes::Files), keychain.clone());
+    auth.set_keychain_probe(|| Some(true));
+
+    for _ in 0..20 {
+        assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("one"));
+    }
+    // Two lookups: the login user's item and the service alone.
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 2);
+
+    *keychain.token.lock().unwrap() = "two".into();
+    assert_eq!(auth.recover_after_401("one").await.unwrap().as_deref(), Some("two"));
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 4);
+
+    *keychain.token.lock().unwrap() = "three".into();
+    settle("v2+", 2_000);
+    assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("three"));
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 6);
 }
