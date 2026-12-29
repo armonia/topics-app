@@ -216,6 +216,12 @@ pub(super) async fn run_command(
         Ok(child) => child,
         Err(e) => return Ran::without_running(e.to_string(), false),
     };
+    // Windows has no argv to wrap: the shell is demoted once it is born.
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        use topics_server_shared::server::low_priority;
+        low_priority::lower_priority(i64::from(pid), low_priority::platform(), low_priority::knobs());
+    }
     let tree = proc::Tree::of(&child);
     // Read now: the tree is given away before what stayed in its group is asked.
     let shell = tree.pid();
