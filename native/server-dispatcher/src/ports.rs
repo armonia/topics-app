@@ -108,12 +108,12 @@ pub trait TaskStore: Send + Sync {
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool>;
 
     // The questions a card asks while it goes on (`services/card-questions.ts`).
-    /// `{ text, commentIds, ids }`: the answers its agent has not received, as one message.
+    /// `{ text, commentIds, answers }`: the answers its agent has not received, as one message.
     fn owed_answers(&self, _task_id: &str) -> Option<Value> {
         None
     }
-    /// Somebody else hands these over. The card as it is after.
-    fn answers_handed_over(&self, _task_id: &str, _ids: &[String]) -> PortResult<Option<Value>> {
+    /// These answers are with the agent. The card as it is after.
+    fn answers_handed_over(&self, _task_id: &str, _answers: &[Value]) -> PortResult<Option<Value>> {
         Ok(None)
     }
     /// The questions of a card at work on a node. The card when something changed.
@@ -422,6 +422,10 @@ pub trait HostPorts: Send + Sync {
     }
     fn session_activity(&self, _session_key: &str) -> Option<Value> {
         None
+    }
+    /// What the agent of this session was handed of its card lately. Empty: nothing counts as read.
+    fn get_task_reads(&self, _session_key: &str) -> Vec<String> {
+        Vec::new()
     }
     /// `(text, message id)`.
     fn get_last_agent_text(&self, _session_key: &str) -> Option<(String, String)> {

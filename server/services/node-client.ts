@@ -17,6 +17,7 @@
  * sends the person to the wrong machine, and that is the defect MACHINE-02 is
  * written against.
  */
+import type { GivenAnswer } from "./card-questions";
 import type { NodeRunReport } from "./node-run-report";
 import type { NodeAnswerOutcome } from "./node-questions";
 import type { ProvidersSnapshot } from "../../shared/types";
@@ -242,7 +243,7 @@ export interface NodeClient {
   fetchMedia(input: { baseUrl: string; token: string; runId: string; path: string; delegation?: NodeRunBinding }): Promise<Uint8Array | null>;
   cancelRun(input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }): Promise<void>;
   /** The person's answers to what the run's agent asked, without stopping it. */
-  answerRun?(input: { baseUrl: string; token: string; runId: string; answers: { id: string; answer: string }[] }): Promise<NodeAnswerOutcome>;
+  answerRun?(input: { baseUrl: string; token: string; runId: string; answers: GivenAnswer[] }): Promise<NodeAnswerOutcome>;
   /** The Claude ids the node's ready Claude coding runtimes list: what its cards can run. */
   codingModels(input: { baseUrl: string; token: string }): Promise<string[]>;
   codingRuntimes?(input: { baseUrl: string; token: string }): Promise<string[]>; // ready runtimes (`codex`, `jcode`...); a fake client may omit it

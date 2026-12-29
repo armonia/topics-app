@@ -1,6 +1,7 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
+import { cardAnswerLines } from "../../shared/open-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
 import { pickFeedback } from "../services/delivery-feedback";
@@ -203,7 +204,7 @@ export async function callGetTask(
   const who = t.assignedTo ?? t.assigned_to;
   const head = `[${t.status}] ${t.text} (id=${t.id}${who ? ` @${who}` : ""})`;
   const gone = t.archived ? [`ARCHIVED: this card is off the board (${archivedSentence(res?.comments)}). Do not update it.`] : [];
-  const parts = [head, ...gone, ...(t.bar ? [acceptanceBarLine(t.bar)] : [])];
+  const parts = [head, ...gone, ...(t.bar ? [acceptanceBarLine(t.bar)] : []), ...cardAnswerLines(t.owedAnswers)];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children) ? (res as { children?: TaskRow[] }).children! : [];
   if (children.length) {
     parts.push("subtasks:");

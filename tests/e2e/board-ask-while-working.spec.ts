@@ -101,6 +101,25 @@ for (const size of SIZES) {
   });
 }
 
+test("«Change» replaces the answer the agent has not received: it hears only the last one", async ({ page, request }) => {
+  agent = await startAskingAgent(request, "Colori del tema scuro", [BACKGROUND]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSceneBoard(page, "all");
+  await agent.goOn();
+  await agent.goOn();
+  await card(page).getByRole("button", { name: "Blu notte", exact: true }).click();
+  await expect.poll(owed).toEqual(["Blu notte"]);
+  await card(page).getByTestId("review-change").click();
+  await answers(page).first().click();
+  await expect.poll(owed).toEqual(["Grigio caldo"]);
+  const said = (await agent.read()).comments.filter((c) => c.author === "user").map((c) => c.content);
+  expect(said, "the thread keeps both").toEqual([`${BACKGROUND.question} → Blu notte`, `${BACKGROUND.question} → ~~Blu notte~~ Grigio caldo`]);
+  await agent.goOn();
+  await expect.poll(() => agent!.heard(), { timeout: 30_000 }).toContain(`«${BACKGROUND.question}»: Grigio caldo`);
+  expect(agent.heard()).not.toContain(`«${BACKGROUND.question}»: Blu notte`);
+  await expect.poll(owed).toBeUndefined();
+});
+
 test("a question withdrawn while it is answered takes nothing", async ({ page, request }) => {
   agent = await startAskingAgent(request, "Colori del tema scuro", [{ ...BACKGROUND, question: "Pubblico i colori nuovi?", class: "public" }]);
   await page.setViewportSize({ width: 1440, height: 900 });

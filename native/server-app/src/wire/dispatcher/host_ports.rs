@@ -648,7 +648,7 @@ impl HostPorts for DispatcherHost {
     fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
         self.last_agent_text(session_key)
     }
-
+    fn get_task_reads(&self, session_key: &str) -> Vec<String> { self.task_reads(session_key) }
     fn topic_exists(&self, topic_id: &str) -> Option<bool> {
         self.topic_archived(topic_id).map(|row| row == Some(false))
     }

@@ -216,12 +216,12 @@ impl TaskStore for DispatcherHost {
             eprintln!("[dispatcher] answers owed to {task_id} not read: {}", e.message);
             None
         })?;
-        Some(json!({ "text": owed.text, "commentIds": owed.comment_ids, "ids": owed.ids }))
+        Some(json!({ "text": owed.text, "commentIds": owed.comment_ids, "answers": owed.answers }))
     }
 
-    fn answers_handed_over(&self, task_id: &str, ids: &[String]) -> PortResult<Option<Value>> {
-        let (task_id, ids) = (task_id.to_string(), ids.to_vec());
-        self.changed_opt(move |svc| svc.answers_handed_over(&task_id, &ids))
+    fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> PortResult<Option<Value>> {
+        let (task_id, answers) = (task_id.to_string(), answers.to_vec());
+        self.changed_opt(move |svc| svc.answers_handed_over(&task_id, &answers))
     }
 
     fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> PortResult<Option<Value>> {

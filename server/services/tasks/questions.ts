@@ -13,8 +13,8 @@ export function createQuestionMethods(db: Database, shared: ReturnType<typeof cr
   return {
     questionsChanged: fresh,
     owedAnswers: (taskId) => owedAnswersMessage(db, taskId),
-    answersHandedOver(taskId, ids) {
-      setDelivered(db, ids);
+    answersHandedOver(taskId, answers) {
+      setDelivered(db, answers);
       return fresh(taskId);
     },
     mirrorQuestions: (taskId, listed) => (mirrorNodeQuestions(db, taskId, listed) ? fresh(taskId) : null),
