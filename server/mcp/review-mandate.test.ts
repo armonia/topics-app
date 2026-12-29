@@ -1,3 +1,4 @@
+/** @covers KANBAN-REVIEW-TOOL-01 */
 import { describe, expect, test } from "bun:test";
 import rustCatalog from "../../native/server-mcp/src/catalog.json";
 import { TOOLS } from "./tool-catalog";
