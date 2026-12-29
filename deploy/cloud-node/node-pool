@@ -978,7 +978,9 @@ def claude_update_install(root=""):
         lines.append(f"cmp -s $n {dest} || {{ install -m {mode} $n {dest}; changed=1; }}")
     lines += ["rm -f $n",
               '[ "$changed" = 0 ] || systemctl daemon-reload',
-              "systemctl enable --now -q topics-claude-update.timer"]
+              # `enable` reloads systemd on its own, so a lap with nothing to do must not call it (MACHINE-85)
+              "{ systemctl is-enabled -q topics-claude-update.timer && systemctl is-active -q topics-claude-update.timer; }"
+              " || systemctl enable --now -q topics-claude-update.timer"]
     return "\n".join(lines) + "\n"
 
 
