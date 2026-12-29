@@ -181,15 +181,7 @@ impl Board {
                 };
                 let writer = Arc::new(board.detached());
                 let slot = Slot { writer: Some(writer), ..Default::default() };
-                let rules = Rules(comment_author::agent_author_sql("author"));
-                let now = || board.now();
-                let done = board.side(|db| {
-                    Records { db, board: &slot, rules: &rules, now: &now }.finish_late_note(&late, &board.claims, desk.runner().as_ref());
-                    Ok(())
-                });
-                if done.is_none() {
-                    eprintln!("[tasks] late delivery note not written");
-                }
+                late.finish(&slot, &board.claims, desk.runner().as_ref());
             });
         }
         slot.notes.into_inner().unwrap_or_else(PoisonError::into_inner)
