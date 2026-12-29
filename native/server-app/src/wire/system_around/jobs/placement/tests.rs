@@ -343,6 +343,9 @@ impl Triage for Sorting<'_> {
     fn archive(&self, task_id: &str) -> Result<(), String> {
         self.cards.archive(task_id)
     }
+    fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
+        self.cards.owner_asked(task_id)
+    }
 }
 
 /// A backlog card quiet long enough to be parked, sorted once.

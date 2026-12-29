@@ -202,12 +202,12 @@ export function retractTopicTombstoneFromUiStateValue(parsed: any, topicId: stri
  * ones it actually changed. Shared by the archive purge and the unarchive
  * retraction so both inherit the same seq allocation and locking discipline.
  */
-function mutateAllUiState(
+export function mutateAllUiState(
   db: import("bun:sqlite").Database,
   broadcastToAll: (msg: any) => void,
   label: string,
   topicId: string,
-  mutate: (parsed: any, topicId: string) => boolean,
+  mutate: (parsed: any, topicId: string, key: string) => boolean,
 ): { ok: true } | { ok: false; error: string } {
   // Phase 30 PANE-02 invariant: every ui_state write must allocate a fresh
   // server_seq so cross-device LWW treats this purge as newer than any
@@ -235,7 +235,7 @@ function mutateAllUiState(
       for (const row of rows) {
         let parsed: any;
         try { parsed = JSON.parse(row.value); } catch { continue; }
-        if (!mutate(parsed, topicId)) continue;
+        if (!mutate(parsed, topicId, row.key)) continue;
         const next = JSON.stringify(parsed);
         const nextSeq = maxSeq + (++i);
         db.run(
