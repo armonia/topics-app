@@ -1,7 +1,6 @@
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { EmptyState } from '../primitives/EmptyState';
-import { FOCUS_RING } from '../shell/pressable';
 import type { StageGlyph } from '../kanban/model';
 import type { ChartBarModel } from './model';
 
@@ -41,7 +40,7 @@ export function GroupChart({ bars, copy, onBar }: {
             type="button"
             onClick={() => onBar(b.id)}
             data-tip={t.showRows(b.label)}
-            className={clsx('flex w-full items-center gap-3 rounded-md px-1 py-1 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]', FOCUS_RING)}
+            className={clsx('flex w-full items-center gap-3 rounded-md px-1 py-1 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]')}
           >
             <span className="w-42.5 shrink-0 truncate text-prose text-app-text max-sm:w-27.5">{b.label}</span>
             <span className="h-5 min-w-0 flex-1 rounded bg-black/[0.04] dark:bg-white/[0.06]">

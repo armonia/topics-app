@@ -6,7 +6,7 @@ import { openWorkOfProject } from './projectOpenWork';
 const PROJECT = '/work/site';
 const board = boardIdForPath(PROJECT);
 const command = (cwd: string) => ({ kind: 'command' as const, argv: ['true'], cwd });
-const card = { kind: 'card' as const, text: 'x' };
+const card = { kind: 'card' as const, text: 'x', status: 'todo' as const, labels: [] };
 
 test('counts the open cards, the terminals and the running jobs of one project only', () => {
   expect(openWorkOfProject(PROJECT, {

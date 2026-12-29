@@ -7,7 +7,6 @@ import { Menu, type MenuItemModel } from '../primitives/Menu';
 import { ProgressBar } from '../primitives/Progress';
 import { ErrorState } from '../primitives/States';
 import { Button } from '../primitives/Button';
-import { FOCUS_RING } from '../shell/pressable';
 
 /** A title over a table or a list, with a quiet line and actions on the right. */
 export function SectionHead({ title, aside, actions, className }: { title: ReactNode; aside?: ReactNode; actions?: ReactNode; className?: string }) {
@@ -52,7 +51,6 @@ export function RowMenu({ label, items, onSelect, disabled, title }: {
         }}
         className={clsx(
           'inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-mini font-medium transition-colors',
-          FOCUS_RING,
           disabled ? 'cursor-default bg-black/[0.04] text-app-text-tertiary dark:bg-white/[0.05]' : 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
         )}
       >
@@ -72,7 +70,7 @@ export function TitleButton({ onClick, children, title, className }: { onClick?:
       type="button"
       onClick={onClick}
       data-tip={title}
-      className={clsx('min-w-0 max-w-full rounded text-left [overflow-wrap:break-word] font-medium text-app-text underline-offset-2 hover:underline', FOCUS_RING, className)}
+      className={clsx('min-w-0 max-w-full rounded text-left [overflow-wrap:break-word] font-medium text-app-text underline-offset-2 hover:underline', className)}
     >
       {children}
     </button>

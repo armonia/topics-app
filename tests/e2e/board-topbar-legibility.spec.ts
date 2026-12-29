@@ -56,6 +56,7 @@ import { projectIdForPath as boardIdForPath } from "../../shared/board";
 // The world the bar is measured in — four throwaway projects, the stubbed
 // system probes, and the readers that turn the bar into numbers.
 import { removeTmpDir } from "./helpers/file-project";
+import { openBoardSheet } from "./helpers/board-sheet";
 import {
   SHOTS, STAMP, ROOT, PROJECTS, dirOf, unlandedTitles,
   apiCreateTask, stubProbes, openProjectBoard, openGlobalBoard,
@@ -237,7 +238,8 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     expect(conteggi.media, "restringendo, i chip che non entrano tornano nel menu").toBeLessThan(conteggi.larga!);
     expect(conteggi.stretta, `a 390px la barra è già piena: nessun chip fuori dal menu — ${JSON.stringify(geometrie)}`).toBe(0);
 
-    // ...and the menu remains the complete door: at 390px ALL the projects are there.
+    // ...and the menu remains the complete door: at 390px ALL the projects are there, in the sheet of the bar.
+    await openBoardSheet(page);
     await page.getByTestId("filter-project-chip").click();
     for (const name of PROJECTS) {
       await expect(page.getByRole("option", { name: new RegExp(`^${name}`) }), `«${name}» nel menu a 390px`).toBeVisible();
@@ -368,8 +370,9 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
     // And it goes away on its own when the mouse leaves: a tooltip that sticks
-    // covers the board.
-    await page.mouse.move(720, 700);
+    // covers the board. The pointer goes to the empty Backlog column: a card under
+    // it would open a tooltip of its own.
+    await page.mouse.move(400, 500);
     await expect(tip).toBeHidden({ timeout: 3000 });
 
     // 2. The same count, in the same shape, inside the "Project" menu.
@@ -459,7 +462,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // Sections with a title, not ten rows in a row. The first one says the
     // switch below it is GLOBAL: at the top of a flat list it read as a setting
     // of this board, which is the opposite of what it does.
-    await page.getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTitle("Impostazioni avvio automatico").click();
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
     await pannello.getByTestId("settings-this-board").locator("summary").first().click();
@@ -581,7 +584,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTitle("Impostazioni avvio automatico").click();
 
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
@@ -742,7 +745,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await openProjectBoard(page);
 
     const board = page.getByTestId("kanban-board");
-    const porta = board.getByTitle("Impostazioni auto-dispatch");
+    const porta = board.getByTitle("Impostazioni avvio automatico");
     // PAGE-wide, not `board.`: the settings are a dropdown portalled to <body>
     // (KANBAN-75), so a locator scoped to the board would count zero with the
     // panel wide open and prove nothing. Page-wide "exactly one" is the

@@ -315,7 +315,7 @@ describe("the words of a hot computer", () => {
     expect(heatSignal({ ...hot, resumeAt: null }, NOW, trHeatIt)).toBe("Mac carico · compilazione");
     // Past its estimate the number goes away, it does not read «~0».
     expect(heatWait({ ...hot, resumeAt: NOW - 1 }, NOW, trHeatIt)).toBe("Aspetta la compilazione");
-    expect(heatSignal({ ...hot, cause: null }, NOW, trHeatIt)).toBe("Mac carico");
+    expect(heatSignal({ ...hot, cause: null }, NOW, trHeatIt)).toBe("Mac carico · ~4 min");
     expect(heatStuck(hot, NOW, trHeatIt)).toBe("Mac carico da 12 minuti. Pesa swift-build di arm-tracker.");
   });
 });

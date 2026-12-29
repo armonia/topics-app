@@ -30,7 +30,7 @@ const WIDTH_BLOCK = GEOMETRY.slice(GEOMETRY.indexOf('export const COLUMN_WIDTH')
 
 describe('il tasto della vista lista, accanto alla ricerca', () => {
   test('esiste, ed è un aria-pressed booleano su boardLayout', () => {
-    expect(PANE).toContain('<ViewSelector value={detail} onChange={setDetail} />');
+    expect(PANE).toContain('<ViewSelector value={detail} onChange={setDetail} named={named} />');
     expect(PANE).toContain("const boardLayout: BoardLayout = detail === 'list' ? 'list' : 'grid';");
   });
 

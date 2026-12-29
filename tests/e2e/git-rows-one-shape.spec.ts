@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from './helpers/add-menu';
+import { openChatWork } from './helpers/chat-work';
 
 hermetic(test);
 
@@ -160,6 +161,7 @@ test.describe('la stessa lista di file su due superfici', () => {
     expect(opened?.status(), 'the permalink has to be addressable by the server').toBe(200);
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: 'visible', timeout: 20_000 });
 
+    await openChatWork(page);
     const chip = page.getByTestId('chat-changes-chip');
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.click();

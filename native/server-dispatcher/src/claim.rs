@@ -481,7 +481,7 @@ impl Engine {
                 return false;
             }
         }
-        let Some(asked) = self.ports.delivery_landed(repo, &commit) else { return false };
+        let Some(asked) = self.ports.delivery_landed(repo, &commit, text(task, "deliveryBranch")) else { return false };
         let landed = match asked.await {
             Ok(landed) => landed,
             Err(error) => {

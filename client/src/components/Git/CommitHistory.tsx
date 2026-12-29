@@ -1,12 +1,13 @@
 import '../../lib/i18n-code-words';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ChevronDown, ChevronRight, History, GitCommit } from 'lucide-react';
+import { History, GitCommit } from 'lucide-react';
 import { gitApi } from '../../lib/api';
 import { basename as pathBasename } from '../../lib/path-utils';
 import { Spinner } from '../Shared/Spinner';
 import type { GitLogEntry, GitCommitDetail, GitCommitFile } from '../../types';
 import { useT } from '../../hooks/useT';
 import { useLoadOnReach } from '../../hooks/useLoadOnReach';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * La cronologia dei commit.
@@ -97,6 +98,7 @@ export interface CommitHistoryProps {
 }
 
 export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 'section' }: CommitHistoryProps) {
+  const tr = useT();
   const t = useT();
   const inPopover = variant === 'popover';
   // Nel popover è sempre aperta: chi l'ha aperto ha già espresso l'intenzione.
@@ -121,11 +123,11 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
     try {
       setCommits(await gitApi.log(projectPath, quanti));
     } catch (err) {
-      setErrore(err instanceof Error ? err.message : 'Non sono riuscito a leggere la cronologia');
+      setErrore(err instanceof Error ? err.message : t('surface.git.historyFailed'));
     } finally {
       setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectPath, t]);
 
   // Solo da aperta: una sezione chiusa che interroga git a ogni commit è
   // lavoro che nessuno guarda.
@@ -184,7 +186,7 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
         // ripetizione dentro un contenitore alto quattro righe.
         loading && commits.length === 0 ? (
           <div className="px-3 py-2 flex items-center gap-2 text-mini text-app-text-muted">
-            <Spinner size="sm" /> Carico…
+            <Spinner size="sm" /> {tr('git.history.loading')}
           </div>
         ) : null
       ) : (
@@ -194,9 +196,9 @@ export function CommitHistory({ projectPath, onOpenFile, reloadKey, variant = 's
             aria-expanded={expanded}
             className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
           >
-            {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+            <FoldArrow open={expanded} />
             <History size={10} />
-            Cronologia
+            {tr('git.history.heading')}
           </button>
           {expanded && loading && <Spinner size="sm" />}
         </div>

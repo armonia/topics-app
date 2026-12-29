@@ -81,6 +81,10 @@ pub fn read_job_list(stdout: &str) -> Option<Vec<Value>> {
                     "id": id,
                     "name": name,
                     "enabled": job["enabled"] != json!(false),
+                    // `clock`: `enabled` is the Topics copy's, `engineEnabled` says if Jarvis runs the job
+                    // itself; null when the binary in service does not say.
+                    "source": job["source"].as_str(),
+                    "engineEnabled": job["engineEnabled"].as_bool(),
                     "schedule": if schedule.is_object() || schedule.is_array() { schedule.clone() } else { Value::Null },
                     "nextRunAt": iso_of(&state["nextRunAtMs"]),
                     "lastRunAt": iso_of(&state["lastRunAtMs"]),

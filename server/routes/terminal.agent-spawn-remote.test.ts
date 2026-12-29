@@ -396,9 +396,9 @@ test("a node that never answers again frees the child's cap seat after the give-
     const fast = createRemoteSubagentWiring(ctx, road as never, window);
     await fast.settleIfDone(getSubagent(getDatabase(), agentId)!);
     expect(getSubagent(getDatabase(), agentId)?.state).toBe("lost");
-    // The parent hears which node went silent, and the default window is minutes, not half an hour.
+    // The parent hears which node went silent, and the default ceiling is a long declared one.
     expect(unreachableDetail("node", 7 * 60_000, new Error("boom"), "r1")).toContain("the node node has not answered for 7 min");
-    expect(UNREACHABLE_GIVE_UP_MS).toBeLessThanOrEqual(10 * 60_000);
+    expect(UNREACHABLE_GIVE_UP_MS).toBe(24 * 60 * 60_000);
   } finally {
     try { closeDatabase(); } catch { /* best effort */ }
   }

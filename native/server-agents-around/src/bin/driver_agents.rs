@@ -359,7 +359,7 @@ fn call(state: &mut State, op: &str, a: &Value) -> Value {
             json!(subagent_migration::migrated_child_prompt_for(&row, st(&a["newInput"]), &path(&a["dir"])))
         }
         "snapshot" => {
-            let bundle = subagent_bundle::snapshot_parent_as_bundle(&Git, st(&a["repo"]), st(&a["branch"]), 0);
+            let bundle = subagent_bundle::snapshot_parent_as_bundle(&Git, st(&a["repo"]), st(&a["branch"]), 0, None);
             json!(bundle.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
         }
         "adopt" => match subagent_bundle::adopt_carried_branch(&Git, st(&a["repo"]), st(&a["branch"])) {

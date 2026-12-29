@@ -36,11 +36,11 @@ async function macWithNoKey(page: Page): Promise<string[]> {
   return refused;
 }
 
-const composerOf = (page: Page) => page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+const composerOf = (page: Page) => page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
 
 /** The composer names a policy only when the chat has one of its own, and offers no level to pick. */
 async function expectNoLevelOfItsOwn(page: Page) {
-  await expect(page.getByTestId("composer-permission-policy")).toHaveCount(0);
+  await expect(page.getByTestId("composer-add-menu")).not.toHaveAttribute("data-departs");
   await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 }
 

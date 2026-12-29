@@ -3,7 +3,7 @@ import { isInsideDir } from "../lib/path-containment";
 import { worktreeRootDir } from "../services/worktree-manager";
 import { readOwnerMarker } from "../services/worktree-owner";
 import { existsSync, readdirSync, statSync } from "fs";
-import { basename, join } from "path";
+import { basename, isAbsolute, join } from "path";
 import { detectProjectPath } from "../lib/detect-project-path";
 import { homedir } from "os";
 import { canonicalProjectFor, scaffoldNewProject } from "../services/project-path-resolver";
@@ -108,7 +108,7 @@ export function createProjectBinding(ctx: AppContext) {
     // about — otherwise a model, or prompt injection reaching a cloud session,
     // could emit {{PROJECT_OPEN:~/.ssh}} / {{PROJECT_OPEN:/etc}} and make every
     // connected client open a pane rooted at an arbitrary directory.
-    if (raw.startsWith("/") || raw.startsWith("~/")) {
+    if (isAbsolute(raw) || raw.startsWith("~/")) {
       // Il link si scioglie qui, prima del cancello: `isKnownProject` confronta
       // stringhe, e un progetto gia' noto raggiunto dal suo link non risultava noto.
       const abs = canonicalProjectPath(raw);

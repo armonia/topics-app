@@ -16,6 +16,10 @@
  *   2. nessuna colonna sopra il suo soffitto (la card non diventa illeggibile);
  *   3. se la riga NON eccede, o riempie il contenitore o è tutta al soffitto —
  *      cioè non esiste un avanzo che si poteva ancora distribuire.
+ *
+ * On a board of 63.25rem or more the floors give way so that Review is whole
+ * (KANBAN-REVIEW-WHOLE-01): a working column is worth 22.5% of the board between
+ * 14.5rem and 18rem, Review at least 16rem and more than any working column.
  */
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -39,12 +43,21 @@ const REM = 16;
 const FLOOR = { working: 18 * REM, reviewSm: 22 * REM, reviewLg: 32 * REM };
 const CEIL = { working: 26 * REM, reviewSm: 34 * REM, reviewLg: 44 * REM };
 const LG = 1024;
+// The board (not the window) from which the floors give way, and the floors there.
+const WHOLE_BOARD = 63.25 * REM;
+const WHOLE = { workingMin: 14.5 * REM, workingShare: 0.225, reviewMin: 16 * REM };
 
 // Sotto `sm` il pavimento di review non è un numero: è la larghezza VISIBILE
 // della riga (Card.tsx, `basis-full`). Vedi COLUMN-WIDTH-04.
 const SM = 640;
 
-function bounds(status: string, viewportWidth: number) {
+function bounds(status: string, viewportWidth: number, boardWidth: number) {
+  if (boardWidth >= WHOLE_BOARD) {
+    const workColumn = Math.max(WHOLE.workingMin, Math.min(FLOOR.working, Math.floor(boardWidth * WHOLE.workingShare)));
+    return status !== "review"
+      ? { floor: workColumn, ceil: CEIL.working }
+      : { floor: WHOLE.reviewMin, ceil: CEIL.reviewLg };
+  }
   if (status !== "review") return { floor: FLOOR.working, ceil: CEIL.working };
   return viewportWidth >= LG
     ? { floor: FLOOR.reviewLg, ceil: CEIL.reviewLg }
@@ -71,6 +84,7 @@ async function openProjectBoard(page: Page) {
 }
 
 type Metrics = {
+  boardWidth: number;
   clientWidth: number;
   scrollWidth: number;
   gap: number;
@@ -108,6 +122,7 @@ async function rowMetrics(page: Page): Promise<Metrics> {
         maxWidth: getComputedStyle(el).maxWidth,
       }));
     return {
+      boardWidth: col.closest<HTMLElement>('[data-testid="kanban-board"]')!.clientWidth,
       clientWidth: row.clientWidth,
       scrollWidth: row.scrollWidth,
       gap: parseFloat(cs.columnGap) || 0,
@@ -153,7 +168,7 @@ function assertWidthContract(m: Metrics, viewportWidth: number) {
 
   let allAtCeiling = true;
   for (const c of m.columns) {
-    const { floor, ceil } = bounds(c.status, viewportWidth);
+    const { floor, ceil } = bounds(c.status, viewportWidth, m.boardWidth);
     expect(
       Math.round(c.width),
       `colonna ${c.status}: mai sotto il pavimento (${floor}px) — il carosello snap ci conta`,
@@ -163,6 +178,13 @@ function assertWidthContract(m: Metrics, viewportWidth: number) {
       `colonna ${c.status}: mai sopra il soffitto di leggibilità (${ceil}px)`,
     ).toBeLessThanOrEqual(ceil + 1);
     if (c.width < ceil - 1) allAtCeiling = false;
+  }
+
+  const review = m.columns.find((c) => c.status === "review");
+  if (review) {
+    for (const c of m.columns.filter((c) => c.status !== "review")) {
+      expect(review.width, `Review stays wider than ${c.status} (board ${m.boardWidth}px)`).toBeGreaterThan(c.width);
+    }
   }
 
   const overflowing = m.scrollWidth > m.clientWidth + 1;
@@ -238,7 +260,7 @@ test.describe("Kanban — larghezza elastica delle colonne", () => {
     // finiscono per non parlare più della stessa cosa.
     expect(m.columns.length).toBeGreaterThan(0);
     for (const c of m.columns) {
-      const { ceil } = bounds(c.status, 2560);
+      const { ceil } = bounds(c.status, 2560, m.boardWidth);
       expect(c.maxWidth, `colonna ${c.status}: il soffitto di leggibilità deve essere ${ceil}px`).toBe(`${ceil}px`);
     }
   });

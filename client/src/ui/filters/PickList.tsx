@@ -65,7 +65,7 @@ export function PickList({ items, onPick, onBack, onClose, searchable, placehold
       {searchable && (
       <div className="relative border-b border-app-border px-2 py-1.5">
         <Search size={14} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-app-text-tertiary" aria-hidden="true" />
-        <input
+        <input data-sole-field=""
           ref={focusOnMount}
           role="combobox"
           aria-expanded="true"
@@ -80,7 +80,7 @@ export function PickList({ items, onPick, onBack, onClose, searchable, placehold
             setCursor(0);
           }}
           onKeyDown={onKeyDown}
-          className="h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          className="h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder"
         />
       </div>
       )}
@@ -92,7 +92,7 @@ export function PickList({ items, onPick, onBack, onClose, searchable, placehold
         tabIndex={searchable ? undefined : 0}
         aria-activedescendant={!searchable && rows[at] ? optionId(rows[at].id) : undefined}
         onKeyDown={searchable ? undefined : onKeyDown}
-        className="max-h-[min(280px,50dvh)] overflow-y-auto py-1 focus-visible:outline-none"
+        className="max-h-[min(280px,50dvh)] overflow-y-auto py-1"
       >
         {rows.length === 0 && <p className="px-3 py-2 text-compact text-app-text-tertiary">{empty}</p>}
         {rows.map((it, i) => {

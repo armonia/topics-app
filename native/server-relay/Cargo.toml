@@ -11,7 +11,6 @@ license = "MIT"
 
 [dependencies]
 # For the one decision on how JSON numbers are read (`float_roundtrip`).
-topics-server-core = { path = "../server-core" }
 base64 = "0.22"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

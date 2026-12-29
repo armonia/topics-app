@@ -211,21 +211,16 @@ test.describe("Sidebar — tessere fissate", () => {
     const tessera = await misura(projectDir.split("/").pop()!);
     expect(tessera.glyph, "la tessera di un progetto con tab si apre, e mostra il chevron").not.toBeNull();
 
-    // Since LAYOUT-43 (card 0b363072) a project row's arrow trails its title,
-    // so the two surfaces no longer share an accordion column: what they share
-    // is the LEADING edge. The tile's chevron, its first ink, starts where a
-    // project row's first content does (its glyph slot or its name).
+    // The arrow leads a project's row too (LAYOUT-48): one accordion column on the two surfaces.
     const riga = await settled(() => page.evaluate(() => {
-      const toggle = document.querySelector<HTMLElement>('[data-testid^="project-toggle-"]');
-      const card = toggle?.parentElement;
-      const first = toggle?.firstElementChild as HTMLElement | null;
-      if (!card || !first) return null;
-      return +(first.getBoundingClientRect().left - card.getBoundingClientRect().left).toFixed(1);
+      const arrow = document.querySelector<HTMLElement>('[data-testid^="project-chevron-"] svg');
+      const card = arrow?.closest<HTMLElement>(".row-card");
+      return arrow && card ? +(arrow.getBoundingClientRect().left - card.getBoundingClientRect().left).toFixed(1) : null;
     }));
     expect(riga, "serve almeno una riga di progetto nell'albero").not.toBeNull();
     expect(
       Math.abs(riga! - tessera.glyph!),
-      `la riga di progetto parte a ${riga}px dal bordo, il chevron della tessera a ${tessera.glyph}: due bordi d'attacco`,
+      `la freccia della riga di progetto parte a ${riga}px dal bordo, quella della tessera a ${tessera.glyph}: due colonne`,
     ).toBeLessThanOrEqual(0.5);
   });
 
@@ -961,8 +956,8 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
       await boardRow.click({ button: "right" });
       const voce = page.getByTestId("pin-toggle-item");
       // One name per concept: the board row now shows the tab menu's own pin
-      // label. Anchored, because the pin word is a substring of the unpin label
-      // (Fissa / Rimuovi dai Fissati). allow-italian: the labels under test.
+      // label. Anchored, so only the pin label matches, never the unpin one
+      // (Fissa / Togli pin). allow-italian: the labels under test.
       await expect(voce).toHaveText(/^(Fissa|Pin)$/, { timeout: 5000 });
       await voce.click();
 
@@ -977,7 +972,7 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
 
       // E si torna indietro dalla stessa voce, col verso opposto.
       await tessera.click({ button: "right" });
-      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Rimuovi dai Fissati/, { timeout: 5000 });
+      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Togli pin/, { timeout: 5000 });
       await page.getByTestId("pin-toggle-item").click();
       await expect(page.getByTestId("sidebar-board-generale")).toBeVisible({ timeout: 15000 });
     } finally {

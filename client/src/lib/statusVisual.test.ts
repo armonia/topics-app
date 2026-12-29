@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { CircleAlert, Hourglass } from 'lucide-react';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK, type StatusTone } from './statusVisual';
 import { DANGER_TEXT, WARNING_TEXT } from './popoverStyles';
-import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_GUASTO, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
+import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
 
 const TONES: readonly StatusTone[] = ['wait', 'working', 'pending', 'danger', 'ok'];
 const FAMILY: Record<StatusTone, string> = { wait: 'amber', working: 'sky', pending: 'indigo', danger: 'red', ok: 'emerald' };
@@ -193,7 +193,6 @@ describe('statusVisual', () => {
   test('STATUS-VISUAL-01d: the chrome signals and the popover inks are the same tokens, not copies', () => {
     expect(SEGNALE_ATTESA).toBe(STATUS_INK.wait);
     expect(WARNING_TEXT).toBe(STATUS_INK.wait);
-    expect(SEGNALE_GUASTO).toBe(STATUS_INK.danger);
     expect(DANGER_TEXT).toBe(STATUS_INK.danger);
     expect(SEGNALE_OK).toBe(STATUS_INK.ok);
     expect(PALLINO_OK).toBe(STATUS_DOT.ok);

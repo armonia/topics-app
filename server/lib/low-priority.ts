@@ -22,12 +22,17 @@
  *     the bridge has just created for an agent, whose descendants (the CLI,
  *     its bun/vite/git) inherit the demotion at fork.
  *
- * Windows has neither knob in this form and is left as is. Every call is
+ * Windows has priority classes instead: `lowerPriority` puts a pid below
+ * normal, and what it forks from then on is born there. There is no argv to
+ * wrap, so who spawns demotes the pid after. On a paired node the server also
+ * raises ITSELF above normal (`raiseNodeService`): it answers the heartbeat,
+ * and a PC busy with browser tests must not read as gone. Every call is
  * best-effort: a missing binary must never stop the work it was meant to
  * throttle. @covers KANBAN-78
  */
 import { spawn } from "child_process";
 import { existsSync } from "fs";
+import { constants, setPriority } from "os";
 import { join, sep } from "path";
 
 /** The nice value of everything Topics runs on an agent's behalf. */
@@ -76,12 +81,41 @@ const spawnKnob: RunKnob = (cmd, args) => {
   } catch { /* same */ }
 };
 
+/** How a Windows priority class is set; pid 0 is this process. */
+export type SetClass = (pid: number, priority: number) => void;
+
+const setClass: SetClass = (pid, priority) => {
+  try { setPriority(pid, priority); } catch { /* the process is gone, or not ours: it keeps its priority */ }
+};
+
 /** Demote a live process (and, from now on, whatever it forks). Best-effort. */
-export function lowerPriority(pid: number, platform: NodeJS.Platform = process.platform, have: PriorityKnobs = knobs()): void {
-  if (!Number.isInteger(pid) || pid <= 0 || platform === "win32") return;
+export function lowerPriority(pid: number, platform: NodeJS.Platform = process.platform, have: PriorityKnobs = knobs(), set: SetClass = setClass): void {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  if (platform === "win32") return set(pid, constants.priority.PRIORITY_BELOW_NORMAL);
   const run = spawnKnob;
   if (existsSync(RENICE_BIN)) run(RENICE_BIN, ["-n", String(AGENT_NICE), "-p", String(pid)]);
   if (platform === "darwin" && have.taskpolicy) run(TASKPOLICY_BIN, ["-c", "utility", "-p", String(pid)]);
+}
+
+let nodeService = false;
+
+/** Whether this server is the service of a paired node (set by `raiseNodeService`). */
+export function isNodeService(): boolean {
+  return nodeService;
+}
+
+/**
+ * The node's service (`TOPICS_NODE_SERVICE=1`, `deploy/windows-node/start-node.ps1`) goes above
+ * the work it runs. The variable is consumed: a server an agent starts from here is not the node.
+ * On Linux and macOS the agents' work is already below the server (nice 15).
+ */
+export function raiseNodeService(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, set: SetClass = setClass): boolean {
+  const asked = env.TOPICS_NODE_SERVICE === "1";
+  delete env.TOPICS_NODE_SERVICE;
+  if (!asked || platform !== "win32") return false;
+  nodeService = true;
+  set(0, constants.priority.PRIORITY_ABOVE_NORMAL);
+  return true;
 }
 
 /**

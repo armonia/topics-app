@@ -19,29 +19,22 @@
  * the end only while the reader is there: a reader who goes up stays up while
  * new lines arrive, and comes back to the follow by going back to the end.
  */
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useT } from '../../hooks/useT';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useLaunchedProcess, type LiveBackgroundShell } from '../../hooks/useBackgroundShell';
 import { stripAnsi } from '../../lib/stripAnsi';
 import { launchedProcessId } from './launchedProcess';
+import { useFollowEnd } from './useFollowEnd';
 
-/** At the end of the box within this: a reader a few pixels up has gone up on purpose. */
-const FOLLOW_SLACK_PX = 4;
-
-export function LiveShellTail({ live, variant = 'card' }: { live: LiveBackgroundShell; variant?: 'card' | 'row' }) {
+export function LiveShellTail({ live, variant = 'card' }: { live: LiveBackgroundShell; variant?: 'card' | 'row' | 'body' }) {
   const tr = useT();
   // Without colour and cursor codes, as the docked log reads them: on the
   // Prince of Persia chat (08/10) Muse's escape codes showed as boxes.
   const text = stripAnsi(live.output);
   // The newest line in sight, as the docked log keeps it (`ProcessLogPane`):
   // the box follows the end until the reader scrolls up inside it.
-  const outputRef = useRef<HTMLPreElement>(null);
-  const followRef = useRef(true);
-  useLayoutEffect(() => {
-    const el = outputRef.current;
-    if (el && followRef.current) el.scrollTop = el.scrollHeight;
-  }, [text]);
+  const { ref: outputRef, onScroll } = useFollowEnd<HTMLPreElement>(text);
   // A wheel over the strip's log is the log's. Let through, a wheel up there
   // took the chat's follow away (`MessageList`, `releaseToUser`): reading old
   // lines, the reader at the bottom stopped seeing the chat's new messages.
@@ -59,12 +52,13 @@ export function LiveShellTail({ live, variant = 'card' }: { live: LiveBackground
     };
     el.addEventListener('wheel', onWheel, { passive: true });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [guardsWheel]);
+  }, [guardsWheel, outputRef]);
   if (!live.known) return null;
   const running = live.status === 'running';
   return (
     <div className="space-y-1" data-testid="shell-live">
-      <div className="flex items-center gap-1.5 text-mini text-app-text-muted">
+      {/* `body`: under a card that already says the state of the process. */}
+      {variant !== 'body' && <div className="flex items-center gap-1.5 text-mini text-app-text-muted">
         {running ? (
           <span data-testid="shell-live-status" data-status="running" className="inline-flex">
             <SparkLoader activity="tool" />
@@ -77,7 +71,12 @@ export function LiveShellTail({ live, variant = 'card' }: { live: LiveBackground
           />
         )}
         <span>{running ? tr('tool.live.running') : (live.exitCode != null ? tr('tool.live.exit', { code: live.exitCode }) : tr('tool.live.ended'))}</span>
-      </div>
+      </div>}
+      {running && !live.output && live.startedAt && (
+        <div data-testid="shell-live-silent" className="text-mini text-app-text-muted">
+          {tr(live.follows ? 'processlog.waitingFile' : 'processlog.waiting', { path: live.follows ?? '', time: new Date(live.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}
+        </div>
+      )}
       {live.truncatedLines > 0 && (
         <div className="text-mini text-app-text-muted">{tr('tool.logTruncated', { n: live.truncatedLines })}</div>
       )}
@@ -85,7 +84,7 @@ export function LiveShellTail({ live, variant = 'card' }: { live: LiveBackground
         <pre
           ref={outputRef}
           data-testid="shell-live-output"
-          onScroll={(e) => { const el = e.currentTarget; followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_SLACK_PX; }}
+          onScroll={onScroll}
           className={variant === 'row'
             ? 'tool-card-code text-mini font-mono text-app-text-secondary whitespace-pre-wrap overflow-y-auto overscroll-contain max-h-72 py-0.5'
             : 'tool-card-code text-mini font-mono text-app-text-secondary whitespace-pre-wrap overflow-auto max-h-72 bg-app-hover/40 rounded px-2 py-1.5'}

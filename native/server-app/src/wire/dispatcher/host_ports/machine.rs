@@ -7,11 +7,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Map, Value};
 use topics_server_capacity::api::{BudgetKnob, CapacityMeter, MemoryFloorHold};
 use topics_server_capacity::ports as capacity;
+use topics_server_dispatcher::ports::{PortFuture, PortResult};
 use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::machine::fleet::Fleet;
 use topics_server_shared::api::process_env;
 use topics_server_tasks::side::cards::live_weight::CardLiveWeights;
+use topics_server_worktrees::api as worktrees;
 
 use super::super::super::capacity::{Peaks, ResourceBlock};
 use super::super::DispatcherHost;
@@ -154,4 +156,31 @@ impl DispatcherHost {
         let trees = self.weights(|all| Some(all.check_trees()))?;
         trees.into_iter().find(|t| t.task_id == task_id).map(|t| t.mem_mb / MB_PER_GB)
     }
+
+    pub(super) fn memory_owners(&self) -> Option<Value> {
+        let owners = self.app.services.find::<crate::wire::capacity::Owners>()?;
+        serde_json::to_value(owners.latest(&self.app)).ok()
+    }
+
+    /// Children admitted a moment ago: the memory reading has not seen them yet.
+    pub(super) fn children_just_born(&self) -> Option<u32> {
+        let Some(subagents) = self.app.services.find::<topics_server_subagents::Subagents>() else {
+            not_wired("server-subagents::Subagents");
+            return None;
+        };
+        u32::try_from(subagents.count_child_births()).ok()
+    }
+
+    pub(super) fn slim_delivered_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        let Some(runner) = self.app.services.find::<worktrees::GcRunner>() else {
+            not_wired("server-worktrees::GcRunner");
+            return None;
+        };
+        let task = task_id.to_string();
+        Some(super::runtime::on_thread(move || {
+            runner.slim_worktree_of_task(&task);
+            Ok(())
+        }))
+    }
 }
+

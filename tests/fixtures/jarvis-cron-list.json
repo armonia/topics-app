@@ -1,0 +1,141 @@
+{
+  "about": "`jarvis-channels cron list --json --all` of 29/12, three jobs with names, ids and chats made up: off in Topics and running in Jarvis; on in Topics and paused in Jarvis; known to Jarvis only. `engineEnabled` (and the next start of the first) is what the merge now adds: the binary recorded did not have it. `route` is the answer of /api/cron/jobs to it, held equal by the tests of both servers.",
+  "cli": {
+    "jobs": [
+      {
+        "delivery": {
+          "channel": "telegram",
+          "mode": "announce",
+          "to": "chat"
+        },
+        "enabled": false,
+        "engineEnabled": true,
+        "id": "job-sites",
+        "name": "Siti: avviso se uno è giù",
+        "payload": {
+          "kind": "command"
+        },
+        "schedule": {
+          "expr": "2-59/5 * * * *",
+          "kind": "cron",
+          "tz": "UTC"
+        },
+        "source": "clock",
+        "state": {
+          "consecutiveErrors": 0,
+          "lastDurationMs": 5548,
+          "lastError": null,
+          "lastRunAtMs": 1798527120003,
+          "lastStatus": "ok",
+          "nextRunAtMs": 1798527420000,
+          "runningAtMs": null
+        }
+      },
+      {
+        "delivery": {
+          "channel": "telegram",
+          "mode": "announce",
+          "to": "chat"
+        },
+        "enabled": true,
+        "engineEnabled": false,
+        "id": "job-evening",
+        "name": "Riepilogo della sera",
+        "payload": {
+          "kind": "command"
+        },
+        "schedule": {
+          "expr": "30 20 * * *",
+          "kind": "cron",
+          "tz": "Europe/Rome"
+        },
+        "source": "clock",
+        "state": {
+          "consecutiveErrors": 0,
+          "lastDurationMs": 109,
+          "lastError": null,
+          "lastRunAtMs": 1798486200594,
+          "lastStatus": "ok",
+          "nextRunAtMs": 1798572600000,
+          "runningAtMs": null
+        }
+      },
+      {
+        "delivery": {
+          "channel": "telegram",
+          "mode": "announce",
+          "to": "chat"
+        },
+        "enabled": false,
+        "id": "job-morning",
+        "name": "Riepilogo del mattino",
+        "payload": {
+          "kind": "agentTurn"
+        },
+        "schedule": {
+          "expr": "10 8 * * *",
+          "kind": "cron",
+          "tz": "local"
+        },
+        "state": {
+          "consecutiveErrors": 1,
+          "lastDurationMs": 200821,
+          "lastError": "exit 1",
+          "lastRunAtMs": 1796026200011,
+          "lastStatus": "error",
+          "nextRunAtMs": null,
+          "runningAtMs": null
+        }
+      }
+    ]
+  },
+  "route": {
+    "jobs": [
+      {
+        "id": "job-sites",
+        "name": "Siti: avviso se uno è giù",
+        "enabled": false,
+        "source": "clock",
+        "engineEnabled": true,
+        "schedule": {
+          "expr": "2-59/5 * * * *",
+          "kind": "cron",
+          "tz": "UTC"
+        },
+        "nextRunAt": "2026-12-29T06:57:00.000Z",
+        "lastRunAt": "2026-12-29T06:52:00.003Z",
+        "lastStatus": "ok"
+      },
+      {
+        "id": "job-evening",
+        "name": "Riepilogo della sera",
+        "enabled": true,
+        "source": "clock",
+        "engineEnabled": false,
+        "schedule": {
+          "expr": "30 20 * * *",
+          "kind": "cron",
+          "tz": "Europe/Rome"
+        },
+        "nextRunAt": "2026-12-29T19:30:00.000Z",
+        "lastRunAt": "2026-12-28T19:30:00.594Z",
+        "lastStatus": "ok"
+      },
+      {
+        "id": "job-morning",
+        "name": "Riepilogo del mattino",
+        "enabled": false,
+        "source": null,
+        "engineEnabled": null,
+        "schedule": {
+          "expr": "10 8 * * *",
+          "kind": "cron",
+          "tz": "local"
+        },
+        "nextRunAt": null,
+        "lastRunAt": "2026-11-30T08:10:00.011Z",
+        "lastStatus": "error"
+      }
+    ]
+  }
+}

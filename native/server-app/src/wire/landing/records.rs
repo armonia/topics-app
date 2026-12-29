@@ -152,16 +152,20 @@ impl Cards {
         }
     }
 
-    /// The sheet, the promoted preview and the duplicate, on a reader of their
-    /// own: what they write goes through the writer.
     fn previews<T>(&self, ask: impl FnOnce(&SharedPreviews<Sheets, Sheets>, &Connection) -> T) -> Option<T> {
-        let Some(host) = self.0.app.services.find::<ReviewHost>() else {
-            not_wired("server-review::api::evidence::SharedPreviews (no ReviewHost)");
-            return None;
-        };
-        let previews = SharedPreviews::new(Sheets(host.clone()), Sheets(host), DESCRIPTION_PREVIEW_CHARS);
-        self.0.side(|db| Ok(ask(&previews, db)))
+        previews(&self.0, ask)
     }
+}
+
+/// The sheet, the promoted preview and the duplicate, on a reader of their
+/// own: what they write goes through the writer.
+pub(crate) fn previews<T>(board: &Board, ask: impl FnOnce(&SharedPreviews<Sheets, Sheets>, &Connection) -> T) -> Option<T> {
+    let Some(host) = board.app.services.find::<ReviewHost>() else {
+        not_wired("server-review::api::evidence::SharedPreviews (no ReviewHost)");
+        return None;
+    };
+    let previews = SharedPreviews::new(Sheets(host.clone()), Sheets(host), DESCRIPTION_PREVIEW_CHARS);
+    board.side(|db| Ok(ask(&previews, db)))
 }
 
 impl TaskBoard for Cards {
@@ -339,7 +343,7 @@ impl TaskBoard for Cards {
 
 /// The review host's cards, plus the last word of a thread it cannot read: with
 /// it a delivery sheet can be drawn.
-struct Sheets(Arc<ReviewHost>);
+pub(crate) struct Sheets(Arc<ReviewHost>);
 
 impl ev::MediaPaths for Sheets {
     fn is_delivery_sheet(&self, path: &str) -> bool {

@@ -4,10 +4,10 @@
  * the token figure and the row that opens on what it sums. One place, so the boxes added later keep the same look.
  */
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReadSource } from '../../lib/readState';
 import { NotRead } from '../Shared/NotRead';
 import { tokenParts } from '../../lib/hubUsage';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export const CARD = 'rounded-lg border border-app-border bg-surface';
 export const LINE = 'flex h-8.5 items-center gap-2 border-t border-app-border-subtle px-3 first:border-t-0';
@@ -57,12 +57,11 @@ export function Tokens({ n, locale, unit }: { n: number; locale: string; unit: s
  */
 export function MoreRows({ testId, label, figure, children }: { testId: string; label: string; figure?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const Icon = open ? ChevronDown : ChevronRight;
   return (
     <>
       <button type="button" data-testid={testId} aria-expanded={open} onClick={() => setOpen((v) => !v)}
         className={`${LINE} w-full text-left tabular-nums hover:bg-app-hover`}>
-        <span className={`${NAME_COL} flex items-center gap-1 text-app-text-muted`}><Icon size={12} aria-hidden="true" className="flex-none" />{label}</span>
+        <span className={`${NAME_COL} flex items-center gap-1 text-app-text-muted`}><FoldArrow open={open} />{label}</span>
         <span className="flex-1" />
         {figure && <span className={FIGURE_COL}>{figure}</span>}
       </button>

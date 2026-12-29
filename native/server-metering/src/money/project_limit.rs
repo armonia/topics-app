@@ -167,10 +167,6 @@ impl ProjectLimits {
         }
     }
 
-    pub fn reset_context(&self) {
-        self.lock().cached = None;
-    }
-
     pub fn context(&self, db: &Connection, workspace: &dyn Workspace, now_ms: f64) -> LimitContext {
         let mut book = self.lock();
         let stale = book.cached.as_ref().is_none_or(|(at, _)| now_ms - at > CONTEXT_TTL_MS || now_ms < *at);

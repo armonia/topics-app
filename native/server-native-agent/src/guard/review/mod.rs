@@ -14,6 +14,7 @@ mod inline;
 mod leased_push;
 mod powershell;
 mod read_paths;
+mod real_path;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -187,7 +188,12 @@ fn request_payload(req: &ReviewRequest) -> String {
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
     let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-    if json!({ "tool": req.tool_name, "input": req.input }).serialize(&mut serializer).is_err() {
+    let (input, written_as) = real_path::with_real_paths(&req.tool_name, &req.input);
+    let mut request = json!({ "tool": req.tool_name, "input": input });
+    if let (Some(object), Some(written_as)) = (request.as_object_mut(), written_as) {
+        object.insert("written_as".into(), Value::Object(written_as));
+    }
+    if request.serialize(&mut serializer).is_err() {
         return String::new();
     }
     // An escaped `<` reads the same in JSON, and `</request>` cannot close the block of the prompt.
@@ -264,7 +270,8 @@ pub fn build_review_prompt(req: &ReviewRequest) -> String {
         "<request>".into(),
         head(&payload, max_reviewed_chars(req)).to_string(),
         "</request>".into(),
-        req.cwd.as_deref().filter(|c| !c.is_empty()).map(|c| format!("Working folder: {c}")).unwrap_or_default(),
+        req.cwd.as_deref().filter(|c| !c.is_empty()).map(|c| format!("Working folder: {}", real_path::through_link(c).unwrap_or_else(|| c.to_string()))).unwrap_or_default(),
+        req.cwd.as_deref().filter(|c| real_path::through_link(c).is_some()).map(|c| format!("The working folder is also written {c}, a link to it: the two spellings are one folder. Paths in \"input\" are real ones; \"written_as\" is what the agent typed for the same file.")).unwrap_or_default(),
         branch.map(|b| format!("The agent's own branch: {b}")).unwrap_or_default(),
         req.production_root.as_deref().filter(|r| !r.is_empty()).map(|r| format!("The server runs from this checkout: {r}")).unwrap_or_default(),
     ];

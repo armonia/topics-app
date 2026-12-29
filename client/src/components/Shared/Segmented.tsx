@@ -120,7 +120,7 @@ export function SegmentedControl<T extends string>({
             disabled={disabled}
             data-testid={testId ? `${testId}-${o.value}` : undefined}
             onClick={() => { if (!checked) onChange(o.value); }}
-            className={`relative z-10 flex min-h-6 min-w-0 items-center justify-center gap-1 rounded ${rows > 1 ? 'px-0.5' : 'px-2'} py-0.5 text-mini coarse:min-h-11 coarse:min-w-11 coarse:text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+            className={`relative z-10 flex min-h-6 min-w-0 items-center justify-center gap-1 rounded ${rows > 1 ? 'px-0.5' : 'px-2'} py-0.5 text-mini coarse:min-h-11 coarse:min-w-11 coarse:text-compact ${
               checked ? 'text-app-text' : 'text-app-text-secondary hover:text-app-text'
             }`}
           >

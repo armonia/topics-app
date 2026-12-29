@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
@@ -9,6 +9,7 @@ import type { PermissionPolicy, Project } from '../../../../shared/types';
 import { SettingSelect } from './SettingSelect';
 import { Button } from '../../ui/primitives/Button';
 import { TextArea } from '../../ui/primitives/Field';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Where a person picks how chats ask for permissions: the app-wide default
@@ -86,11 +87,11 @@ export function PermissionPolicySection() {
         variant="ghost"
         testId="settings-permission-policy-toggle"
         expanded={open}
-        icon={ShieldCheck}
-        trailing={open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         onClick={() => setOpen((v) => !v)}
         className="min-h-11 w-full justify-start"
       >
+        <FoldArrow open={open} />
+        <ShieldCheck size={14} aria-hidden="true" />
         {tr('permissionPolicy.section.title')}
       </Button>
       {open && <p className="text-compact leading-snug text-app-text-muted">{tr('permissionPolicy.section.blurb')}</p>}

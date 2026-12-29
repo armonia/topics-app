@@ -1974,7 +1974,8 @@ La conversazione SHALL essere la superficie principale all'apertura. Il titolo,
 il composer floating e l'accesso a «Consegna» SHALL restare DENTRO la finestra,
 PRIMA e DOPO lo scorrimento, anche con evidenze alte e decine di commenti.
 
-Descrizione e sottotask SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
+Descrizione e «Finita quando» SHALL aprire la conversazione (KANBAN-MANDATE-01), i sottotask
+SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
@@ -2010,9 +2011,9 @@ invecchia. Una nota che dichiara un'assenza SHALL SPARIRE DALLA VISTA quando
 l'assenza finisce, e SHALL restare nel registro: si toglie dagli occhi, non dalla
 storia.
 
-#### Scenario: una descrizione lunga con l'accordion chiuso
-- **GIVEN** una descrizione di migliaia di caratteri, sezione chiusa
-- **THEN** il sommario SHALL dichiarare la sua misura e darne un assaggio
+#### Scenario: una descrizione lunga
+- **GIVEN** una descrizione di migliaia di caratteri, appena aperta la card
+- **THEN** SHALL leggersene le prime righe e la misura, e un gesto SHALL mostrarla intera
 
 #### Scenario: l'assenza che finisce
 - **GIVEN** una nota che dichiarava l'assenza di un'evidenza, e l'evidenza che torna
@@ -3166,18 +3167,16 @@ l'elevazione.
 
 ### Requirement: KANBAN-68 — Il fuoco su un filtro resta DENTRO il filtro
 
-L'app ha una sola regola di fuoco (`index.css`, `@layer base`): `outline: 2px
-solid var(--primary)` con `outline-offset: 2px`. Su un controllo alto 24px
-quell'anello viene disegnato FUORI dal rettangolo arrotondato, e attorno al
-bottone da 12px che toglie un token sborda dal campo: e' il bordo segnalato il
-29/08.
+L'app ha una sola regola di fuoco (`index.css`, «WHAT HAS THE FOCUS»). Su un
+controllo alto 24px un anello disegnato all'esterno sborda dal campo: e' il
+bordo segnalato il 29/08.
 
-Un controllo della riga dei filtri NON SHALL far disegnare a nessuno dei propri
-discendenti l'outline globale, e SHALL invece portare un anello `inset`: un
-anello e' una `box-shadow`, quindi non sposta il layout, e `inset` gli vieta di
-sporgere per costruzione.
+Il campo dei filtri SHALL portare il contorno sul proprio guscio, una linea
+disegnata sopra il suo bordo e mai fuori, con l'alone morbido dell'app. NON SHALL farne
+disegnare un secondo al testo che contiene. Il bottone che toglie un token SHALL
+avere l'anello dentro la propria forma.
 
-L'anello SHALL esserci davvero. Togliere l'outline e basta lascerebbe un
+Il contorno SHALL esserci davvero. Toglierlo e basta lascerebbe un
 controllo SENZA nessun segno di fuoco, che e' peggio del bordo: la verifica
 SHALL misurare entrambe le meta'.
 
@@ -3188,13 +3187,12 @@ prime due meta' cancellando questa.
 
 #### Scenario: il campo dei filtri a fuoco
 - **GIVEN** il campo dei filtri con un token, messo a fuoco
-- **THEN** nessun suo discendente SHALL disegnare un outline
-- **AND** il guscio SHALL portare una `box-shadow` `inset`
+- **THEN** nessun suo discendente SHALL disegnare un contorno proprio
+- **AND** il guscio SHALL portare una linea dentro il proprio bordo
 
 #### Scenario: il bottone che toglie un token
 - **GIVEN** quel bottone messo a fuoco
-- **THEN** NON SHALL disegnare un outline
-- **AND** SHALL portare il proprio anello `inset`
+- **THEN** SHALL portare il proprio anello, disegnato dentro la sua forma
 
 ### Requirement: KANBAN-69 — I filtri della board sono UN campo, e il campo non contraddice mai la board
 
@@ -4375,7 +4373,20 @@ flotta e il desktop erano alla stessa priorità. Con questa regola la flotta ral
 quando la persona scrive, e non il contrario.
 
 Ogni demozione SHALL essere best-effort: un binario mancante non ferma il lavoro che
-doveva rallentare. Windows resta com'è.
+doveva rallentare.
+
+Su Windows, che ha le classi di priorità al posto di `nice`, i processi di un agente
+(CLI, comandi del runtime nativo e, su un nodo, il Chromium dei suoi strumenti) SHALL
+scendere sotto il normale appena nati, così che i figli nascano lì. Il servizio di un
+nodo appaiato (`TOPICS_NODE_SERVICE=1`) SHALL portarsi sopra il normale, e l'attività
+pianificata che lo avvia SHALL girare a priorità normale: il segnale di vita del nodo
+non deve aspettare dietro al lavoro pesante (28/12: un PC al 100% di CPU per prove
+browser dato per offline, e due agenti persi).
+
+#### Scenario: un nodo Windows carico resta raggiungibile
+- **GIVEN** il server di un nodo Windows avviato con `TOPICS_NODE_SERVICE=1`
+- **THEN** il suo processo è sopra il normale e la CLI di una card sotto il normale
+- **AND** un server avviato da quel nodo per conto di un agente non si alza a sua volta
 
 #### Scenario: un check di consegna nasce a priorità bassa
 - **GIVEN** un check di `review_checks` che parte in un worktree
@@ -5277,8 +5288,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile, lasciando
-spuntare il controllo successivo della striscia.
+campo SHALL prendere almeno tre quarti della larghezza visibile; accanto sta il
+solo bottone che apre il resto (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».
@@ -6698,23 +6709,23 @@ Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
 
 ### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
 
-I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+La scheda di una card SHALL mostrare il testo della barra per intero e per primo, senza aprire niente (KANBAN-MANDATE-01), e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
 offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
 leggersi accanto ai bottoni, senza aprire niente.
 
 #### Scenario: card con barra
 - **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** legge la barra per intero senza scorrere
 
 #### Scenario: card senza barra
 - **GIVEN** una card aperta senza barra
-- **WHEN** la persona apre i dettagli e scrive una barra
+- **WHEN** la persona apre la card e scrive una barra
 - **THEN** la barra è salvata e si legge riaprendo la card
 
 #### Scenario: card chiusa senza barra
 - **GIVEN** una card fatta senza barra
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** nessuna riga le chiede di scriverla
 
 #### Scenario: consegna da decidere

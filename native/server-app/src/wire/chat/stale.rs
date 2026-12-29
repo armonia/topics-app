@@ -173,7 +173,7 @@ impl StaleHost for Host {
 
     fn end_stream(&mut self, session_key: &str) -> Vec<InterruptedTool> {
         let thread = self.prompt.thread(&self.db);
-        let ended = self.prompt.streams().end_stream(&thread, session_key, &EndStreamOpts::default());
+        let ended = self.prompt.end_stream(&thread, session_key, &EndStreamOpts::default());
         ended
             .into_iter()
             .map(|tool| InterruptedTool {
