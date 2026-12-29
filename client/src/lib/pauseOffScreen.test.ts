@@ -69,4 +69,21 @@ describe('pauseOffScreenAnimations', () => {
     watcher.stop();
     expect(early.attrs.size).toBe(0);
   });
+
+  // No entry ever comes for an element removed while it was already off screen:
+  // its intersection does not change.
+  it('lets go of elements removed while off screen, at the next round of the observer', () => {
+    const watcher = setup();
+    const rows = Array.from({ length: 100 }, () => new FakeElement('infinite'));
+    for (const row of rows) {
+      watcher.start(row);
+      watcher.see(row, false);
+    }
+    for (const row of rows) row.isConnected = false;
+    const next = new FakeElement('infinite');
+    watcher.start(next);
+    watcher.see(next, true);
+    expect([...watcher.observed]).toEqual([next]);
+    expect(rows.filter((row) => row.attrs.size > 0)).toEqual([]);
+  });
 });
