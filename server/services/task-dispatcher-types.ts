@@ -686,10 +686,10 @@ export interface TaskDispatcher {
    * `in_progress` (via reviewDecision); this resumes the same agent tab so the
    * conversation continues instead of spawning a fresh one.
    *
-   * `origin: PERSON` marks a message a person wrote: a paused project never
-   * holds it. Every other caller is automated and waits for "Continua".
+   * `origin: PERSON`: a paused project never holds a person's message.
    */
   resume(taskId: string, humanMessage: string, opts?: { commentIds?: string[]; origin?: TurnOrigin }): Promise<void>;
+  deliverAnswers(taskId: string): Promise<void>; // the answers given on the card, to its agent; safe to call twice
   /**
    * Boot + periodic sweep. Three passes:
    *  0. LIVENESS: a turn we still believe is running but whose agent process is

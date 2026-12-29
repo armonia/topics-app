@@ -247,6 +247,8 @@ function bunWorld(s: Scenario) {
     },
     agentSpend: () => clone(script.spend ?? { cents24h: 0, centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 }),
     agentSpendClearsAt: () => null,
+    // No answer is owed here: `card-questions.test.ts` and the Rust tests hold that path.
+    owedAnswers: () => null,
   };
 
   const deps: Row = {

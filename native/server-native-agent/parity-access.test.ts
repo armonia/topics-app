@@ -608,36 +608,9 @@ function mcpServer(mode: McpMode = {}) {
   return { url: `${url}/mcp`, log, reset: () => { session = 0; forgotten = false; tools = ["echo", "mount", "boom"]; log.length = 0; } };
 }
 
-function stdioServer(): string {
-  const path = join(root, "stdio-server.mjs");
-  put(path, `
-let buf = "";
-process.stdin.setEncoding("utf-8");
-const mode = process.argv[2];
-process.stdout.write("noise on stdout\\n");
-process.stdin.on("data", (c) => {
-  buf += c; let nl;
-  while ((nl = buf.indexOf("\\n")) !== -1) {
-    const m = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
-    if (m.id === undefined) continue;
-    const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...body }) + "\\n");
-    if (mode === "refuse") send({ error: { code: -1, message: "no thanks" } });
-    else if (m.method === "initialize") send({ result: { capabilities: { tools: {} }, serverInfo: { name: "pipe" } } });
-    else if (m.method === "tools/list") send(mode === "nolist" ? { error: { message: "cannot" } } : { result: { tools: [{ name: "env" }, { name: "die" }] } });
-    else if (m.params.name === "die") process.exit(3);
-    else if (m.params._meta) [{ progress: 1, total: 3, message: "Reading" }, { progress: 0.5, total: 1 }, { progress: 7 }, null].forEach((said, i) => setTimeout(() => said
-      ? process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { ...said, progressToken: m.params._meta.progressToken } }) + "\\n")
-      : send({ result: { content: [{ type: "text", text: "read" }] } }), i * 400));
-    else send({ result: { content: [{ type: "text", text: [process.env.FROM_DEF, process.env.GATEWAY_TOKEN ?? "no-token", process.env.USER].join(" ") }] } });
-  }
-});
-`);
-  return path;
-}
-
 describe("MCP", () => {
   test("stdio: handshake, environment, a dying server, refusals", async () => {
-    const script = stdioServer();
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
     const def = (mode: string) => ({ type: "stdio", command: process.execPath, args: [script, mode], env: { FROM_DEF: "yes" } });
     await pair(() => ({ GATEWAY_TOKEN: "leak" }), async (d) => {
       const out: unknown[] = [await d.call("connect", { name: "ok", def: def("ok") }), await d.call("call", { name: "ok", tool: "env" }),
@@ -674,7 +647,7 @@ describe("MCP", () => {
   test("fleet: states, specs, execute, re-list, exclusions", async () => {
     const good = mcpServer({ listChanged: true, sse: true });
     const locked = mcpServer({ auth: () => "Bearer never" });
-    const script = stdioServer();
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
     const [, status, specs, first, , , , , , , piped] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home, side) => {
       good.reset();
       put(join(home, "config.json"), { mcpServers: {

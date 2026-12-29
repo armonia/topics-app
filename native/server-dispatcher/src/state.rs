@@ -116,6 +116,8 @@ pub struct Core {
     pub overflow_branch_pending: Set,
     pub fan_out_blocked_noted: Set,
     pub pending_resume: Map<Vec<Pending>>,
+    /// The answers the card's latest turn started with, by their ids: still owed at its end, they are not sent again at once.
+    pub carried_answers: Map<String>,
     pub usage_ledgers: Map<TaskLedger>,
     pub live_turns: Map<LiveTurn>,
     pub recently_ended: Map<i64>,
@@ -161,6 +163,7 @@ impl Core {
             overflow_branch_pending: Default::default(),
             fan_out_blocked_noted: Default::default(),
             pending_resume: Default::default(),
+            carried_answers: Default::default(),
             usage_ledgers: Default::default(),
             live_turns: Default::default(),
             recently_ended: Default::default(),

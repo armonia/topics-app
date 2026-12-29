@@ -5,6 +5,7 @@ import { Button, RowButton } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
+import { RECOMMENDED_VARIANT } from '../../lib/recommendedAnswer';
 
 /** One answer the card offers. The recommended one is filled and comes first. */
 export interface CardAnswer {
@@ -37,7 +38,7 @@ function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardA
       {keys && <KeyMark keys={`${at + 1}${enterKey ?? ''}`} />}
       <Button
         testId={answer.testId ?? `review-answer-${answer.id}`} title={answer.title} answerAt={at} keyShortcuts={String(at + 1)} expanded={answer.open}
-        variant={answer.quiet ? 'ghost' : answer.recommended ? 'confirm' : 'outline'} onClick={busy ? false : answer.onPick}
+        variant={answer.quiet ? 'ghost' : answer.recommended ? RECOMMENDED_VARIANT : 'outline'} onClick={busy ? false : answer.onPick}
         // An answer is as long as whoever asked wrote it: it wraps, it is never cut.
         className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''}`}
       >

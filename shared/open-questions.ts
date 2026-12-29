@@ -4,6 +4,8 @@ import type { PersonAskClass } from './ask-class';
 export interface OpenQuestion {
   id: string;
   topicId: string;
+  /** The board card whose agent asks: the question is answered on it, and stays with it when its chat changes. */
+  taskId?: string;
   question: string;
   /** Why it is the person's call. Absent on rows asked before the class was required. */
   class?: PersonAskClass;
@@ -11,6 +13,27 @@ export interface OpenQuestion {
   images?: string[];
   options: { label: string; description?: string; recommended?: boolean; image?: string }[];
   createdAt: string;
+}
+
+/** An answer given on the card that the agent has not received yet. */
+export interface OwedAnswer { id: string; question: string; answer: string }
+
+/** What a card carries of the questions its agent asks while it goes on (`ask_open_question`). Absent when there are none. */
+export interface CardAsks {
+  /** Asked, and answered on the card. */
+  openQuestions?: OpenQuestion[];
+  /** Answered on the card, and not received by its agent yet. */
+  owedAnswers?: OwedAnswer[];
+}
+
+/** Fewest answers a question on a card offers: with one there is nothing to choose. */
+export const CARD_QUESTION_MIN_OPTIONS = 2;
+
+/** Why a card cannot ask this, in words its agent acts on; null when it can. */
+export function cardQuestionRefusal(options: OpenQuestion['options']): string | null {
+  if (options.length < CARD_QUESTION_MIN_OPTIONS) return 'a question on a card needs 2 to 6 options the person can pick with one click: a free answer is always there. Nothing was asked: ask again with options.';
+  if (!options.some((o) => o.recommended)) return 'a question on a card needs one option with recommended: true, the one you go on with meanwhile. Nothing was asked: ask again with your pick.';
+  return null;
 }
 
 /** WS `open-questions:updated`: the whole open list of the topic. */

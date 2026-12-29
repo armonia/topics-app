@@ -2,7 +2,8 @@
  * THE QUESTIONS OF A CHAT ARE COUNTED ON ITS ROW (23/12, "shown on the card
  * like the number of agents and cards"): the same chip, first of the three,
  * with the number of the deck above the composer. A closed project says the
- * sum, and the tab, the Agents page and the board's card draw the same one.
+ * sum, and the tab and the Agents page draw the same one. The board's card
+ * draws the question itself, with its answers (KANBAN-ASK-WORKING-01).
  *
  * Real pieces: the questions go through the server's route and come back on
  * its socket; only the state of a stopped agent is staged, with its message.
@@ -62,7 +63,7 @@ const inColumn = (page: Page) => asked(page.getByRole("tree").first());
 
 async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
   const res = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat[name]!.key)}/open-questions`, {
-    data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] },
+    data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No", recommended: true }] },
   });
   expect(res.status(), await res.text()).toBe(201);
   return ((await res.json()) as { question: { id: string } }).question.id;
@@ -305,7 +306,7 @@ test("a question of a chat with no row stays in sight on the open project", asyn
   await expect(page.getByTestId("questions-deck")).toBeInViewport();
 });
 
-test("the tab, the Agents page and the board card draw the same chip", async ({ page, request }) => {
+test("the tab and the Agents page draw the same chip, and the board card the question itself", async ({ page, request }) => {
   await outOfReview(request);
   // Nobody's turn there: «For you» leaves it out.
   await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
@@ -332,14 +333,12 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
-  expect(await chipBox(boardCard)).toEqual(inAgents);
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
+  await expect(chip(boardCard), "said once: the question, not its number beside it").toHaveCount(0);
   await shot(page, "board-1440");
-  await chip(boardCard).click();
-  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
-test("a press on the board's card opens its chat, not the one the project was left on", async ({ page, request }) => {
+test("the board's card asks after a reload too, and its answer takes the question off the chat without opening it", async ({ page, request }) => {
   await outOfReview(request);
   // Nobody's turn there: «For you» leaves it out.
   await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
@@ -352,13 +351,15 @@ test("a press on the board's card opens its chat, not the one the project was le
   await expect(quietTab.first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
-  // After a reload the project's window is not there yet: the press builds it, and its restore runs last.
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
   await page.reload();
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
+  const pinned = async () => ((await (await request.get(`${E2E_BASE}/api/topics/${chat[STOPPED]!.id}/open-questions`)).json()) as { questions: unknown[] }).questions.length;
+  expect(await pinned()).toBe(1);
+  await boardCard.getByTestId("review-answers").getByRole("button", { name: "Sì", exact: true }).click();
+  await expect.poll(pinned, { timeout: 15_000 }).toBe(0);
+  await expect(page.getByTestId("questions-deck")).toHaveCount(0);
   await expect(quietTab).toHaveCount(0);
-  await chip(boardCard).click();
-  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
 test("a closed section says the sum", async ({ page, request }) => {

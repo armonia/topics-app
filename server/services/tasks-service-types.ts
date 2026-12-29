@@ -1,4 +1,5 @@
 /** The task service contract (options, merge outcome, the TaskService surface), split out of tasks.ts (types only). */
+import type { CardQuestionsService } from "./card-questions-service-types";
 import type { CheckStep } from "../../shared/check-steps";
 import type { Actor, UpdateBoardSettingsPatch } from "./tasks";
 import type { RepoProbe } from "./deliveryReportChecks";
@@ -82,7 +83,7 @@ export type QueueCard = Pick<Task,
   | "blockedByTaskId" | "reuseBlockerContext"
 > & { queueable: boolean };
 
-export interface TaskService {
+export interface TaskService extends CardQuestionsService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
   /**

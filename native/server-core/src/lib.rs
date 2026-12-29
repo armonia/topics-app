@@ -7,6 +7,9 @@
 
 mod bun;
 mod caller;
+pub mod card_questions;
+#[cfg(test)]
+mod card_questions_tests;
 mod channels_db;
 mod db;
 pub mod chat_evidence;

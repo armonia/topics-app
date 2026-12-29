@@ -21,6 +21,7 @@ import { createCommentsMethods } from "./tasks/comments";
 import { createLandMethods } from "./tasks/land";
 import { createDeliveryMethods } from "./tasks/delivery";
 import { createWorktreeMethods } from "./tasks/worktree";
+import { createQuestionMethods } from "./tasks/questions";
 import { createWorkClockMethods } from "./tasks/work-clock";
 import { createStatusMethods } from "./tasks/status";
 import { createDispatchSettingsMethods } from "./tasks/dispatch-settings";
@@ -243,6 +244,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     ...createLandMethods(db, opts, shared),
     ...createDeliveryMethods(db, opts, shared),
     ...createWorktreeMethods(db, opts, shared),
+    ...createQuestionMethods(db, shared),
     ...createWorkClockMethods(db, opts, shared),
     ...createStatusMethods(db, opts, shared),
     ...createDispatchSettingsMethods(db, shared),

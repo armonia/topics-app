@@ -554,6 +554,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // The cloud's only attachments are the Mac bridge's own files (screenshots taken here).
       fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchMedia(input) : nodeClient.fetchMedia(input),
       cancelRun: remoteNodeRoad.cancelRun,
+      // A cloud session has no road for an answer into its live run: it starts over with it in the brief.
+      answerRun: async (input) => isCloudBaseUrl(input.baseUrl) || !nodeClient.answerRun ? "no_road" : nodeClient.answerRun(input),
       baseUrlOf: remoteNodeRoad.baseUrlOf,
       tokenOf: remoteNodeRoad.tokenOf,
       delegatedTokenOf: (machineId, capabilityId) =>
