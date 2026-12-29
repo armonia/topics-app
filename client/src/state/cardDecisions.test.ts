@@ -1,7 +1,7 @@
 /** @covers KANBAN-REVIEW-DECIDE-01 */
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { BoardTask } from '../lib/board';
-import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, withDecisions } from './cardDecisions';
+import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
 
 const card = (id: string, over: Partial<BoardTask> = {}) => ({ id, text: id, status: 'review', archived: false, deliveryCommit: 'abc', ...over }) as BoardTask;
 const phase = (id: string) => __decisions().get(id)?.phase;
@@ -21,11 +21,21 @@ describe('what was just decided', () => {
     await settle();
     expect([sent, phase('a')]).toEqual([['a'], 'sent']);
     // The server already has it at work: the row drawn is still the one that was answered.
-    expect(withDecisions([card('a', { status: 'in_progress' }), card('b')], __decisions()).map((t) => t.status)).toEqual(['review', 'review']);
+    expect(withDecisions([card('a', { status: 'in_progress' }), card('b')], __decisions(), new Map()).map((t) => t.status)).toEqual(['review', 'review']);
     // Approved and gone from the list: still drawn.
-    expect(withDecisions([card('b')], __decisions()).map((t) => t.id)).toEqual(['b', 'a']);
+    expect(withDecisions([card('b')], __decisions(), new Map()).map((t) => t.id)).toEqual(['b', 'a']);
     jest.advanceTimersByTime(SETTLE_MS);
     expect(phase('a')).toBeUndefined();
+  });
+
+  test('while a decision is in sight the cards keep the order they had, and a new one waits at the foot', () => {
+    const at = (id: string, updatedAt: string) => card(id, { updatedAt });
+    const was = orderOf([at('a', '3'), at('b', '2'), at('c', '1')]);
+    choose(card('a'), true);
+    const now = [at('a', '3'), at('b', '2'), at('c', '9'), at('new', '8')];
+    expect(withDecisions(now, __decisions(), was).slice(1).map((t) => [t.id, t.updatedAt])).toEqual([['b', '2'], ['c', '1'], ['new', '1']]);
+    dropDecision('a');
+    expect(withDecisions(now, __decisions(), was)).toBe(now);
   });
 
   test('what cannot be undone leaves after the pause, once, and «Undo» stops it', async () => {

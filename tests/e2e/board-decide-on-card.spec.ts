@@ -63,6 +63,10 @@ for (const size of SIZES) {
       await answer(page, "form", "Due giorni").click();
       await expect(said(page, "form")).toHaveText("Due giorni, l'agente riprende");
       expect(Math.abs((await below()) - before), "the card below stays under the finger").toBeLessThanOrEqual(1);
+      // The server touches the last card: by its order it would climb to the top and push the others down.
+      expect((await request.patch(`/api/boards/${scene.board.digest}/tasks/${scene.ids.digest}`, { data: { text: "Riepilogo settimanale" } })).ok()).toBe(true);
+      await expect(card(page, "digest").getByTestId("review-title")).toHaveText("Riepilogo settimanale");
+      expect(Math.abs((await below()) - before), "and nothing climbs over it").toBeLessThanOrEqual(1);
       await expect(yours(page).getByTestId("review-yours-count"), "answered, it waits no more").toHaveText(String(count - 1));
       await expect.poll(() => scene.words("form")).toEqual(["Due giorni"]);
 
