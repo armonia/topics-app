@@ -13,7 +13,7 @@ pub fn error_status(code: &str) -> u16 {
     match code {
         "not_found" => 404,
         "invalid_input" | "invalid_transition" => 400,
-        "agent_cannot_complete" | "open_subtasks" | "blocks_live_dependent" | "review_needs_summary" | "review_unanswered_feedback"
+        "agent_cannot_complete" | "open_subtasks" | "blocks_live_dependent" | "archive_needs_owner_quote" | "review_needs_summary" | "review_unanswered_feedback"
         | "review_zone_changed" | "review_needs_preview" | "task_not_yours" | "reopen_needs_human" => 409,
         "label_forbidden" => 403,
         _ => 400,
@@ -48,6 +48,11 @@ pub fn emit_review_ready_edge(
 }
 
 /// `requestCardProcessStop`: the port starts it and returns.
+/// A land ticket still in the queue or running.
+pub(crate) fn open_ticket(ticket: &Value) -> bool {
+    matches!(str_of(ticket, "phase"), Some("queued" | "running"))
+}
+
 pub(crate) fn stop_card_processes(call: &Call, card_id: &str) {
     if let Err(error) = call.ports.stop_card_processes(json!(card_id)) {
         eprintln!("[processes] stop after card closure failed for {card_id}: {error}");
@@ -116,4 +121,9 @@ pub(crate) fn announce_moved(call: &Call, task: &Value, moved_from: Option<&str>
         call.task_updated(from, task.clone())?;
     }
     call.task_updated(task["projectId"].as_str().unwrap_or(""), task.clone())
+}
+
+/// Started, never waited for.
+pub(crate) fn teardown_preview(call: &Call, task_id: &str) {
+    let _ = call.ports.teardown_preview(json!(task_id));
 }

@@ -147,8 +147,8 @@ fn a_new_board_proposes_everything_and_a_person_overrides() {
     assert_eq!((modes.dependency, modes.duplicate, modes.version), (Mode::Apply, Mode::Off, Mode::Propose));
     let with = with_version();
     let modes = TaskService::new(&with, &ports).triage_modes("p").unwrap();
-    assert_eq!([modes.version, modes.branch, modes.dependency, modes.duplicate], [Mode::Apply; 4]);
-    assert_eq!([modes.new_version, modes.close_version, modes.move_date], [Mode::Propose; 3]);
+    assert_eq!([modes.version, modes.branch, modes.dependency], [Mode::Apply; 3]);
+    assert_eq!([modes.duplicate, modes.new_version, modes.close_version, modes.move_date], [Mode::Propose; 4]);
 }
 
 #[test]
@@ -171,8 +171,19 @@ fn a_card_stopped_for_a_written_reason_is_placed_but_never_moved() {
 }
 
 #[test]
+fn a_duplicate_is_only_proposed_until_a_person_says_otherwise() {
+    let db = with_version();
+    add(&db, "twin", "backlog");
+    sql(&db, "UPDATE tasks SET created_at = '2026-12-23T09:00:00.000Z' WHERE id = 'twin'");
+    let made = round(&db, json!([{ "id": "twin", "duplicateOf": card("seed") }]));
+    assert_eq!(of(&made, "duplicate").state, "proposed");
+    assert_eq!(column(&db, "twin", "archived").as_deref(), Some("0"));
+}
+
+#[test]
 fn a_dependency_and_a_duplicate_are_applied_and_undone() {
     let db = with_version();
+    set_modes(&db, json!({ "duplicate": "apply" }));
     add(&db, "later", "backlog");
     add(&db, "twin", "backlog");
     sql(&db, "UPDATE tasks SET created_at = '2026-12-23T09:00:00.000Z' WHERE id = 'twin'");
@@ -368,4 +379,50 @@ fn the_cards_open_at_the_first_switch_on_are_only_proposed_and_stay_so() {
     add(&db, "born", "todo");
     round(&db, json!([{ "id": "born", "version": name("Next") }]));
     assert_eq!(version_of(&db, "born").as_deref(), Some("Next"));
+}
+
+/// «Apply» on duplicates closes an agent's card and never a request of the owner, which stays a proposal.
+#[test]
+fn with_apply_a_duplicate_the_owner_asked_for_is_still_only_proposed() {
+    let db = with_version();
+    set_modes(&db, json!({ "duplicate": "apply" }));
+    add(&db, "twin", "backlog");
+    add(&db, "asked", "backlog");
+    sql(&db, "UPDATE tasks SET created_at = '2026-12-23T09:00:00.000Z' WHERE id IN ('twin', 'asked');
+              UPDATE tasks SET created_by = 'human' WHERE id = 'asked';");
+    let made = round(&db, json!([
+        { "id": "twin", "duplicateOf": card("seed") },
+        { "id": "asked", "duplicateOf": card("seed") },
+    ]));
+    // By card and not by position: two cards queued in the same millisecond go by id.
+    let state = |id: &str| made.iter().find(|d| d.kind == "duplicate" && d.task_id.as_deref() == Some(id)).map(|d| d.state.as_str());
+    assert_eq!((state("twin"), state("asked")), (Some("applied"), Some("proposed")));
+    assert_eq!(column(&db, "twin", "archived").as_deref(), Some("1"));
+    assert_eq!(column(&db, "asked", "archived").as_deref(), Some("0"));
+}
+
+/// The owner's request as the triage sees it: a card a person opened, and the open card it repeats.
+#[test]
+fn the_triage_refuses_a_duplicate_of_the_owners_request_and_the_owner_accepts_it() {
+    use super::apply::enact;
+    use super::TRIAGE_AUTHOR;
+
+    let db = board();
+    sql(&db, &format!(
+        "UPDATE people SET display_name = 'Attilio Cianci' WHERE id = (SELECT person_id FROM installation_owners WHERE is_default = 1);
+         INSERT INTO tasks (id, project_id, text, status, created_by, created_at, updated_at) VALUES
+           ('orig', 'p', 'Attiva il banner di benvenuto sulla pagina home', 'todo', 'agent', '{OLD}', '{OLD}'),
+           ('dup', 'p', 'Attiva il banner di benvenuto sulla pagina home', 'todo', 'human', '{OLD}', '{OLD}');"
+    ));
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let value = json!({ "of": { "id": "orig" } });
+
+    let refused = enact(&svc, "p", "dup", "duplicate", &value, TRIAGE_AUTHOR).unwrap_err();
+    assert_eq!(refused.code, "archive_needs_owner_quote");
+    assert_eq!(column(&db, "dup", "archived").as_deref(), Some("0"), "the triage leaves the owner's card alone");
+
+    let owner: String = db.query_row("SELECT person_id FROM installation_owners WHERE is_default = 1", [], |r| r.get(0)).unwrap();
+    enact(&svc, "p", "dup", "duplicate", &value, &owner).unwrap();
+    assert_eq!(column(&db, "dup", "archived").as_deref(), Some("1"), "the owner's own accept passes without a note");
 }

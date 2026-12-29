@@ -2,7 +2,9 @@
 //! a detached checkout of its own, one per session, never in production.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use topics_server_core::worktree_birth;
 
 use super::js;
 use crate::ports::ChatCheckouts;
@@ -138,6 +140,18 @@ pub fn session_workspace(bound: Option<&str>, session_key: &str, production_root
     isolated_path_for(bound, session_key, production_root, root, ports).or_else(|| bound.map(str::to_string))
 }
 
+/// A detached checkout of `reference` at `path`: by the turn host when there is
+/// one (`worktree_birth`), else by the git of the ports. (exit code, stderr).
+async fn add_checkout(production: &str, path: &str, reference: &str, ports: &dyn ChatCheckouts) -> (i32, String) {
+    let (repo, target, start) = (PathBuf::from(production), path.to_string(), reference.to_string());
+    let born = tokio::task::spawn_blocking(move || worktree_birth::by_turn_host(&repo, Path::new(&target), &["--detach", &target, &start])).await;
+    match born {
+        Ok(Some(born)) => (born.code, born.stderr),
+        Ok(None) => ports.git(production, &["worktree", "add", "--detach", path, reference]).await,
+        Err(error) => (1, error.to_string()),
+    }
+}
+
 /// As `session_workspace`, with the checkout made if missing. An error rather
 /// than a turn in production.
 pub async fn ensure_isolated_workspace(
@@ -162,9 +176,9 @@ pub async fn ensure_isolated_workspace(
     if adopt_idle_checkout(&path, production, ports, topics_server_core::js::now_ms()).await {
         return Ok(Some(path));
     }
-    let mut result = ports.git(production, &["worktree", "add", "--detach", &path, "origin/main"]).await;
+    let mut result = add_checkout(production, &path, "origin/main", ports).await;
     if result.0 != 0 {
-        result = ports.git(production, &["worktree", "add", "--detach", &path, "main"]).await;
+        result = add_checkout(production, &path, "main", ports).await;
     }
     if result.0 != 0 {
         return Err(format!(

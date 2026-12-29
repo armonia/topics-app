@@ -116,7 +116,7 @@ impl Host {
     }
 
     pub(super) fn wait<T: Send>(&self, work: impl std::future::Future<Output = T> + Send) -> Result<T, String> {
-        std::thread::scope(|scope| scope.spawn(|| self.runtime.block_on(work)).join()).map_err(|_| "the work stopped".to_string())
+        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| self.runtime.block_on(work)).join())).map_err(|_| "the work stopped".to_string())
     }
 
     fn change<T: Send + 'static>(&self, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
