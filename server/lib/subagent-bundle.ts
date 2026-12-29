@@ -94,7 +94,7 @@ export async function snapshotParentAsBundle(input: ParentSnapshotInput): Promis
   if (!isPlainBranchName(snapshotBranch)) return null;
   const head = await run(repoPath, ["rev-parse", "--verify", "-q", "HEAD"]);
   if (head.code !== 0) return null; // no commit yet: nothing to snapshot
-  const snapshotSha = await workingTreeCommit(repoPath, head.stdout.trim(), run);
+  const snapshotSha = input.startFrom ?? await workingTreeCommit(repoPath, head.stdout.trim(), run);
   if (!snapshotSha) return null;
   const tempRef = `refs/heads/${snapshotBranch}`;
   // The empty old value makes `update-ref` refuse when the ref already exists:

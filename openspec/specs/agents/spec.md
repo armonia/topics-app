@@ -994,7 +994,11 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A node that refuses the run, or lists no model for it, SHALL NOT end the search: the next free node SHALL be asked. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A node that refuses the run, or lists no model for it, SHALL NOT end the search: the next free node SHALL be asked. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, and `read_agent` SHALL return the node's report on the run.
+
+A silent node SHALL NOT fail its child: while the node does not answer about the run, the row SHALL stay `running`, waiting for the node (the first silent moment kept on the row, so a restart does not reset it), `read_agent` SHALL answer what it already read and `list_agents` SHALL show the child, both saying it waits for the node. When the node answers again, the run SHALL be read by the same id and its result delivered whole, once. The child SHALL fail only when the node answers that it does not know the run (404 `run not found`) or has archived it before it ended, or after 24 hours of silence.
+
+A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the child is running. On a child whose run is over (finished, stopped or lost, ended less than 24 hours ago) it SHALL start a NEW run for the same child: the earlier mandate and answer are told again with the follow-up, the run starts from the branch the child brought home when there is one, the same node is asked first, the result is the child's next turn, and its usage is counted from zero.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
@@ -1010,6 +1014,21 @@ A child that may go remote SHALL take the first online paired node with a free s
 - **GIVEN** a node with 2 free seats
 - **WHEN** 6 `spawn_agent` calls for a node arrive at once
 - **THEN** 2 runs SHALL start and the other 4 SHALL be refused
+
+#### Scenario: A node silent for seven minutes comes back
+- **GIVEN** a remote child whose node stops answering for 7 minutes while the run goes on
+- **WHEN** the node answers again with the run in `review`
+- **THEN** the child was still `running` meanwhile, and the parent gets the whole answer once
+
+#### Scenario: The node does not know the run
+- **GIVEN** a remote child whose node answers 404 `run not found`
+- **WHEN** the run is next read
+- **THEN** the child fails at once and the parent is told why
+
+#### Scenario: A follow-up to a finished node child
+- **GIVEN** a remote child that delivered its result
+- **WHEN** the parent calls `send_to_agent` on it
+- **THEN** a new run starts for the same child, told the mandate and the follow-up, and its result reaches the parent as a second turn
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer

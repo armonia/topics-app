@@ -239,6 +239,47 @@ export function markSubagentRemote(db: Db, id: string, remote: { machineId: stri
   });
 }
 
+// ── A child on a node: silence and follow-ups ────────────────────────────────
+
+/** The node did not answer about this run: keeps the first such moment, across restarts, and returns it. */
+export function markRemoteSilent(db: Db, id: string, now = Date.now()): number {
+  return attempt(now, () => {
+    db.run("UPDATE subagents SET remote_silent_since = COALESCE(remote_silent_since, ?) WHERE id = ?", [now, id]);
+    return remoteSilentSince(db, id) ?? now;
+  });
+}
+
+export function remoteSilentSince(db: Db, id: string): number | null {
+  return attempt(null, () => (db.query("SELECT remote_silent_since AS v FROM subagents WHERE id = ?").get(id) as { v: number | null } | null)?.v ?? null);
+}
+
+export function clearRemoteSilent(db: Db, id: string): void {
+  attempt(undefined, () => { db.run("UPDATE subagents SET remote_silent_since = NULL WHERE id = ?", [id]); });
+}
+
+export function remoteMandateOf(db: Db, id: string): string | null {
+  return attempt(null, () => (db.query("SELECT remote_mandate AS v FROM subagents WHERE id = ?").get(id) as { v: string | null } | null)?.v ?? null);
+}
+
+export function setRemoteMandate(db: Db, id: string, mandate: string): void {
+  attempt(undefined, () => { db.run("UPDATE subagents SET remote_mandate = ? WHERE id = ?", [mandate, id]); });
+}
+
+/**
+ * A follow-up started a new run for an ended node child: the same row works again. The spend
+ * rows older than `run_id` belong to the run that ended, so the new one is measured from zero.
+ */
+export function reviveRemoteChild(db: Db, id: string, to: { machineId: string; runId: string; branch: string; priorRunId: string }): void {
+  attempt(undefined, () => { db.run("UPDATE subagent_remote_spend SET run_id = ? WHERE subagent_id = ? AND run_id IS NULL", [to.priorRunId, id]); });
+  attempt(undefined, () => {
+    db.run(
+      "UPDATE subagents SET state = 'running', ended_at = NULL, remote_silent_since = NULL, remote_machine_id = ?, remote_run_id = ?, branch = ? WHERE id = ?",
+      [to.machineId, to.runId, to.branch, id],
+    );
+  });
+  announceChildChange(db, id);
+}
+
 /** Children whose run already sits on this node, right now: the seat `pickNodeForChild` fills next (SUBAGENT-27). */
 /** Children working on THIS machine: what the memory gate counts as our own work (SUBAGENT-15). */
 export function countRunningLocalChildren(db: Db): number {

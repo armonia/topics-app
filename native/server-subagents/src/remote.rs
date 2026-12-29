@@ -59,7 +59,19 @@ pub trait RemoteChildren: Send + Sync {
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>>;
     /// Cancels the run on the node and closes the row, whether the node answers or not.
     fn stop(&self, row: SubagentRow) -> Pending<'_, ()>;
+    /// `send_to_agent` on a child whose run is over: a new run for the same child.
+    /// Answers the node's name.
+    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<String, Refusal>>;
 }
+
+/// What `read_agent` and `list_agents` say of a child whose node is silent.
+pub fn waiting_for_node(node: &str, since: i64, now: i64) -> String {
+    let minutes = (((now - since) as f64 / 60_000.0).round() as i64).max(0);
+    format!("waiting for the node {node}: silent for {minutes} min, its run may still be going (given up after {} h)", UNREACHABLE_GIVE_UP_MS / 3_600_000)
+}
+
+/// The ceiling on a silent node: until then its child is waiting, not failed.
+pub const UNREACHABLE_GIVE_UP_MS: i64 = 24 * 60 * 60_000;
 
 /// Room for 10 million events in one child's log.
 const SCALE: i64 = 10_000_000;
@@ -154,6 +166,27 @@ impl Subagents {
             let found = rows::get_subagent(&tx, &row.id).is_some_and(|r| r.remote_run_id.as_deref() == Some(run.as_str()));
             tx.commit()?;
             Ok(found)
+        });
+        match written.await {
+            Ok(true) => {}
+            Ok(false) => return Err("the row of the sub-agent was not written".into()),
+            Err(error) => return Err(error.to_string()),
+        }
+        self.inner.server.wait_changed(&parent);
+        self.inner.terminals.broadcast_sessions();
+        Ok(())
+    }
+
+    /// A follow-up's run has started: the ended row works again, with what it was asked.
+    pub async fn revive_remote_child(&self, row: &SubagentRow, machine_id: &str, run_id: &str, branch: &str, mandate: &str) -> Result<(), String> {
+        let (id, parent) = (row.id.clone(), row.parent_session_key.clone());
+        let (machine, run, at, mandate, prior) = (machine_id.to_string(), run_id.to_string(), branch.to_string(), mandate.to_string(), row.remote_run_id.clone().unwrap_or_default());
+        let written = self.inner.db.write(move |c| {
+            let tx = c.unchecked_transaction()?;
+            let revived = rows::revive_remote_child(&tx, &Quiet, &id, &machine, &run, &at, &prior);
+            rows::set_remote_mandate(&tx, &id, &mandate);
+            tx.commit()?;
+            Ok(revived)
         });
         match written.await {
             Ok(true) => {}

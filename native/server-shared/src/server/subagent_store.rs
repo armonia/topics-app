@@ -205,6 +205,45 @@ pub fn move_queued_subagent_to_node(db: &Connection, id: &str, machine_id: &str,
     ) > 0
 }
 
+// ── A child on a node: silence and follow-ups ──────────────────────────────
+
+/// The node did not answer about this run: keeps the first such moment, across
+/// restarts, and returns it.
+pub fn mark_remote_silent(db: &Connection, id: &str, now: i64) -> i64 {
+    run(db, "UPDATE subagents SET remote_silent_since = COALESCE(remote_silent_since, ?) WHERE id = ?", params![now, id]);
+    remote_silent_since(db, id).unwrap_or(now)
+}
+
+pub fn remote_silent_since(db: &Connection, id: &str) -> Option<i64> {
+    db.query_row("SELECT remote_silent_since FROM subagents WHERE id = ?", [id], |r| r.get(0)).ok().flatten()
+}
+
+pub fn clear_remote_silent(db: &Connection, id: &str) {
+    run(db, "UPDATE subagents SET remote_silent_since = NULL WHERE id = ?", [id]);
+}
+
+pub fn remote_mandate_of(db: &Connection, id: &str) -> Option<String> {
+    db.query_row("SELECT remote_mandate FROM subagents WHERE id = ?", [id], |r| r.get(0)).ok().flatten()
+}
+
+pub fn set_remote_mandate(db: &Connection, id: &str, mandate: &str) {
+    run(db, "UPDATE subagents SET remote_mandate = ? WHERE id = ?", [mandate, id]);
+}
+
+/// A follow-up started a new run for an ended node child: the same row works again.
+/// The spend rows with no run belong to the one that ended, so the new one is
+/// measured from zero.
+pub fn revive_remote_child(db: &Connection, wait: &dyn SubagentWaitEvents, id: &str, machine_id: &str, run_id: &str, branch: &str, prior_run_id: &str) -> bool {
+    run(db, "UPDATE subagent_remote_spend SET run_id = ? WHERE subagent_id = ? AND run_id IS NULL", [prior_run_id, id]);
+    let revived = run(
+        db,
+        "UPDATE subagents SET state = 'running', ended_at = NULL, remote_silent_since = NULL, remote_machine_id = ?, remote_run_id = ?, branch = ? WHERE id = ?",
+        [machine_id, run_id, branch, id],
+    ) > 0;
+    announce_child_change(db, wait, id);
+    revived
+}
+
 pub fn count_running_local_children(db: &Connection) -> i64 {
     count(db, "SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id IS NULL AND state = 'running'", [])
 }
