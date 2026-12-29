@@ -249,6 +249,10 @@ impl Bridge {
         if js::string(&res, "dispatchState") == Some(self.ports.parked_waited_out().as_str()) {
             return Ok(format!("task {id} has already waited on this same condition, so it is now PARKED in the backlog for a human to decide. It will NOT be re-dispatched automatically. Your turn is done: do not move it to review, and do not call wait_for_condition again."));
         }
+        // Moved, or taken by a person, while the wait was being written: nothing waits.
+        if js::string(&res, "dispatchState") != Some("waiting") {
+            return Ok(format!("task {id} is NOT waiting: somebody moved it or took it while you asked, and it stays as they left it. This wait will not re-dispatch it. Your turn is done: do not move it, and do not call wait_for_condition again."));
+        }
         let until = js::field(&res, "dispatchDeferredUntil").filter(|u| js::truthy(Some(u))).map_or_else(String::new, |u| format!(" until {}", js::text(Some(u))));
         Ok(format!("task {id} released to the queue, waiting{until}. It will be re-dispatched automatically. Your turn is done — do not move it to review."))
     }
@@ -269,6 +273,9 @@ impl Bridge {
         let wait = js::text(js::field(&res, "waitId"));
         if js::string(&res, "status") == Some("matched") {
             return Ok(format!("The mail had ALREADY arrived (wait {wait}). Nothing to wait for: carry on."));
+        }
+        if js::string(&res, "status") == Some("cancelled") {
+            return Ok(format!("The task is NOT waiting for the mail: somebody moved it or took it while you asked, and it stays as they left it. The wait {wait} was withdrawn. Your turn is done: do not move the task, and do not wait for this mail again."));
         }
         let tail = if js::truthy(js::field(&res, "parked")) {
             "The task is parked on this wait until the mail arrives or the deadline passes. Your turn is done: do not move it to review, and do not call wait_for_condition."

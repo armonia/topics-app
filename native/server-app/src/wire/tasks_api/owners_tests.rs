@@ -11,7 +11,7 @@ use topics_server_tasks_api::{Request, TasksApi};
 use crate::App;
 
 /// The app over a new database; the folder goes with the test process.
-fn app(name: &str) -> Arc<App> {
+pub(super) fn app(name: &str) -> Arc<App> {
     let root = std::env::temp_dir().join(format!("wire-owners-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let data = root.join("data");
@@ -42,7 +42,7 @@ async fn press(app: &Arc<App>, path: &str) -> (u16, Value) {
     (outcome.reply.status, serde_json::from_slice(&outcome.reply.body).unwrap())
 }
 
-fn one<T: topics_server_core::rusqlite::types::FromSql>(app: &Arc<App>, sql: &str) -> T {
+pub(super) fn one<T: topics_server_core::rusqlite::types::FromSql>(app: &Arc<App>, sql: &str) -> T {
     let ask = |db: &Connection| db.query_row(sql, [], |r| r.get(0));
     app.ctx.db.read_blocking(ask).unwrap()
 }
