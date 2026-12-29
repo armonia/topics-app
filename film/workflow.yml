@@ -1,6 +1,6 @@
 name: Tauri macOS check
 
-# THROWAWAY (branch throwaway/reattach-film, never merged): films "Riporta" in the real
+# THROWAWAY (branch topics/reattach-flight-film, never merged): films "Riporta" in the real
 # app on a Mac where Topics is not installed.
 on:
   workflow_dispatch:
