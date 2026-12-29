@@ -127,6 +127,22 @@ async fn turn_in_flight(app: &App, on: bool) {
     write.await.expect("the turn");
 }
 
+/// Whoever sends a message again races this against its timer: resolved with no
+/// turn in sight, every pause between two tries was skipped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_with_no_stream_announces_no_end_of_turn() {
+    use topics_server_chat_api::ports::IntakePort;
+    let app = server("no-stream-no-end").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    let end = |ms| tokio::time::timeout(Duration::from_millis(ms), IntakePort::turn_ended(&ports, "topic:b"));
+    assert!(end(600).await.is_err(), "an end with no turn: the pause between two tries is skipped");
+
+    turn_in_flight(&app, true).await;
+    assert!(end(600).await.is_err(), "the turn still runs");
+    let (heard, ()) = tokio::join!(end(5_000), turn_in_flight(&app, false));
+    assert!(heard.is_ok(), "the end of the turn was not heard");
+}
+
 /// One wake owed to `topic:b` by each kind of wait.
 const ONE_OF_EACH: &str = "
     INSERT INTO local_waits (id, session_key, kind, target, on_change, expires_at, state, wake_text, wake_state, created_at)
