@@ -104,8 +104,8 @@ import { spawnSync } from "node:child_process";
 import { ALLOW, I18N_CATALOGUES, italianWords, scanFile, type Hit } from "./ui-language-scan";
 import {
   checkEnglish, copiedEntries, ENGLISH_EXCEPTIONS_FILE, readCatalogues, readEnglishExceptions, scanEnglishIn,
-} from "./ui-english-scan";
-import { ASSEMBLERS, CONTEXT_VIEW, unnamedContextTexts } from "./ui-context-names-scan";
+} from "./check/ui-english-scan";
+import { ASSEMBLERS, CONTEXT_VIEW, unnamedContextTexts } from "./check/ui-context-names-scan";
 
 const ROOT = resolve(import.meta.dir, "..");
 const BASELINE_PATH = resolve(ROOT, "scripts/ui-language-baseline.json");

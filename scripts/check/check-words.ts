@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * scripts/check-words.ts - fail the build when a text on screen breaks the
+ * scripts/check/check-words.ts - fail the build when a text on screen breaks the
  * standard of the words (spec-flow D26, the rules in `ui-words-rules.ts`).
  *
  * No baseline: the debt was zero when the gate came in, so every finding is
@@ -62,7 +62,7 @@ export function measure(root: string) {
 }
 
 if (import.meta.main) {
-  const { texts, buttons, findings } = measure(resolve(process.argv[2] ?? join(import.meta.dir, "..")));
+  const { texts, buttons, findings } = measure(resolve(process.argv[2] ?? join(import.meta.dir, "../..")));
   const sizes = Object.entries(texts).map(([l, c]) => `${c.size} ${l} texts`).join(", ");
   console.log(`check-words: ${sizes}, ${buttons.size} on buttons, ${findings.length} breaking the standard`);
   for (const f of findings) console.error(`  ${f.rule}  ${f.language}  ${f.key}: «${f.text}», ${f.why}`);

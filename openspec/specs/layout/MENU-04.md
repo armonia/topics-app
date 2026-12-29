@@ -18,7 +18,7 @@ dal foglio della tab SHALL usare `RenameField`: Invio e l'uscita dal campo
 salvano, Esc rimette il nome di prima.
 
 I testi visibili SHALL venire dai cataloghi. Quelli non ancora tradotti SHALL
-essere elencati uno per uno in `scripts/ui-text-remaining.json`, e un controllo
+essere elencati uno per uno in `scripts/check/ui-text-remaining.json`, e un controllo
 SHALL fallire quando ne nasce uno fuori dall'elenco.
 
 #### Scenario: i rami di un progetto
@@ -51,4 +51,4 @@ SHALL fallire quando ne nasce uno fuori dall'elenco.
 
 #### Scenario: un testo scritto a mano
 - **GIVEN** un componente che scrive `<p>Nothing here</p>`
-- **THEN** `scripts/ui-text-remaining.test.ts` fallisce nominando file e testo
+- **THEN** `scripts/check/ui-text-remaining.test.ts` fallisce nominando file e testo

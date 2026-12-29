@@ -11,16 +11,16 @@
  * they have their own check.
  *
  * To translate one: a key in both catalogues, `tr()`, and its line goes away.
- * `UPDATE_UI_TEXT=1 bun test scripts/ui-text-remaining.test.ts` rewrites the list.
+ * `UPDATE_UI_TEXT=1 bun test scripts/check/ui-text-remaining.test.ts` rewrites the list.
  *
  * @covers I18N-04
  */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { scanFile } from "./ui-language-scan";
+import { scanFile } from "../ui-language-scan";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const LIST = join(import.meta.dir, "ui-text-remaining.json");
 
 /** A slice of code between a `>` and a `<`, and the protocol words of a request. */

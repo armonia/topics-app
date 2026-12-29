@@ -1,5 +1,5 @@
 /**
- * scripts/ui-words-rules.ts - what a machine can tell about the words on screen.
+ * scripts/check/ui-words-rules.ts - what a machine can tell about the words on screen.
  *
  * Four rules, on the catalogues and on the buttons that read them: `length` (a
  * button is a verb, two words when the object is needed; articles and

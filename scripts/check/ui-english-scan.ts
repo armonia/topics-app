@@ -1,5 +1,5 @@
 /**
- * scripts/ui-english-scan.ts - English a person reads in the Italian app.
+ * scripts/check/ui-english-scan.ts - English a person reads in the Italian app.
  *
  * Read by `check-ui-language.ts`. ABSOLUTE, like the names gate: two places can
  * put English on the screen of somebody who chose Italian, and both are zero.
@@ -18,8 +18,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseCatalogue, type Catalogue } from "./ui-words-rules";
 
-const ROOT = resolve(import.meta.dir, "..");
-export const ENGLISH_EXCEPTIONS_FILE = "scripts/ui-english-exceptions.json";
+const ROOT = resolve(import.meta.dir, "../..");
+export const ENGLISH_EXCEPTIONS_FILE = "scripts/check/ui-english-exceptions.json";
 
 export interface EnglishHit { file: string; line: number; where: string; text: string }
 export interface EnglishExceptions {
