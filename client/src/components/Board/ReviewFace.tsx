@@ -5,10 +5,12 @@ import { useT } from '../../hooks/useT';
 import type { Locale } from '../../lib/i18n';
 import type { BoardTask, CardComment, LandingTicket } from '../../lib/board';
 import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteClock';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { changeDecision, dropDecision, useDecision, type Decision } from '../../state/cardDecisions';
-import { Button } from '../../ui/primitives/Button';
+import { Button, TextButton } from '../../ui/primitives/Button';
+import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
 import { AnswerViewer, type AnswerSlide } from './AnswerViewer';
 import { useCardDecision } from './useCardDecision';
@@ -38,11 +40,13 @@ function Receipt({ decision, onChange }: { decision: Decision; onChange: () => v
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
   return (
+    // One line, as tall as a row of answers: the card below must not move.
     <div className="mt-1.5 flex min-h-7 items-center gap-2 coarse:min-h-11">
       <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-      <p data-testid="review-said" data-phase={phase} role="status" className="line-clamp-2 min-w-0 flex-1 break-words text-body-lg leading-5 text-app-text">
-        <span className="font-medium">{said}</span>
-        <span className="text-app-text-secondary">, {phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
+      <p data-testid="review-said" data-phase={phase} role="status" title={said} className="flex min-w-0 flex-1 text-body-lg leading-5 text-app-text">
+        {/* Long words give way; what happens next, and in how long, is always whole. */}
+        <span className="min-w-0 truncate font-medium">{said}</span>
+        <span className="shrink-0 whitespace-pre text-app-text-secondary">, {phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
       </p>
       {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
       {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
@@ -85,6 +89,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   const decision = useDecision(task.id);
   const face = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   /** The card itself: the keys are its own wherever the focus is inside it. Set before `useAnswerKeys` reads it. */
   const card = useRef<HTMLElement>(null);
   useLayoutEffect(() => { card.current = face.current?.closest<HTMLElement>('[data-task-card]') ?? null; }, []);
@@ -148,7 +153,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
             {steps > 1 && !settled && <>
               {' '}
               {step > 0
-                ? <button type="button" data-testid="review-step-back" aria-label={tr('board.review.stepBack')} onClick={(e) => { e.stopPropagation(); back(); }} className="tap-expand rounded-xs text-compact font-normal tabular-nums text-app-text-secondary hover:text-app-text">‹ {tr('questionsDeck.counter', { n: step + 1, total: steps })}</button>
+                ? <TextButton tone="quiet" data-testid="review-step-back" aria-label={tr('board.review.stepBack')} onClick={(e) => { e.stopPropagation(); back(); }} className="tap-expand text-compact! font-normal! tabular-nums">‹ {tr('questionsDeck.counter', { n: step + 1, total: steps })}</TextButton>
                 : <span data-testid="review-step" className="text-compact font-normal tabular-nums text-app-text-secondary">{tr('questionsDeck.counter', { n: 1, total: steps })}</span>}
             </>}
           </p>
@@ -157,7 +162,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
             : shown.length > 0 && (
               <div data-testid="review-answers" className="mt-2" onClick={(e) => e.stopPropagation()}>
                 <AnswerButtons
-                  answers={shown} marked={marked} enter={consent ? MOD_ENTER : ENTER} busy={busy}
+                  answers={shown} marked={marked} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
                   onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
                 />
               </div>
@@ -165,7 +170,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
         </div>
         {!settled && evidence.length > 0 && !answers.some((a) => a.picture) && (
           <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
-            <Thumb path={evidence[0]!} name={task.text} more={evidence.length - 1} className="h-16 w-18 coarse:h-22" onOpen={() => setViewer(0)} />
+            <Thumb path={evidence[0]!} name={task.text} more={evidence.length - 1} className="h-16 w-18! coarse:h-22" onOpen={() => setViewer(0)} />
           </span>
         )}
       </div>
@@ -178,18 +183,16 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           {hint}
           <div className="flex items-center gap-1.5">
-            <input
-              ref={field} data-testid="review-reply-field" value={reply.text} disabled={busy}
-              onChange={(e) => reply.setText(e.target.value)}
+            <TextField
+              inputRef={field} testId="review-reply-field" value={reply.text} disabled={busy} onChange={reply.setText}
               onKeyDown={(e) => {
                 // The keys are the field's: the card under it lifts with Space.
                 e.stopPropagation();
-                if (e.nativeEvent.isComposing) return;
+                if (isComposingKey(e)) return;
                 if (e.key === 'Escape') { e.preventDefault(); reply.close(); card.current?.focus(); }
                 if (e.key === 'Enter' && reply.text.trim()) { e.preventDefault(); reply.send(); }
               }}
-              placeholder={reply.placeholder} aria-label={reply.placeholder}
-              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
+              placeholder={reply.placeholder} className="flex-1 coarse:[&_input]:h-11"
             />
             <Button
               testId="card-reply-send" variant="primary" label={reply.sendLabel} title={reply.sendLabel}
@@ -198,11 +201,13 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </div>
         </div>
       )}
-      <button
-        data-testid="card-more" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={tr('board.card.turnActions')} title={tr('board.card.turnActions')}
-        onClick={(e) => { e.stopPropagation(); const box = e.currentTarget.getBoundingClientRect(); onMenu({ x: box.right, y: box.bottom }); }}
-        className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded text-app-text-secondary opacity-0 hover:bg-app-hover hover:text-app-text focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 coarse:right-0 coarse:top-0 coarse:h-11 coarse:w-11 coarse:pb-2 coarse:opacity-100"
-      ><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></button>
+      <span data-answer-outside className="absolute right-1.5 top-1.5 coarse:right-0 coarse:top-0" onClick={(e) => e.stopPropagation()}>
+        <Button
+          buttonRef={more} testId="card-more" variant="ghost" size="sm" hasPopup="menu" expanded={menuOpen} label={tr('board.card.turnActions')} title={tr('board.card.turnActions')}
+          onClick={() => { const box = more.current!.getBoundingClientRect(); onMenu({ x: box.right, y: box.bottom }); }}
+          className="w-6 px-0! opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 coarse:h-11! coarse:w-11 coarse:pb-2 coarse:opacity-100"
+        ><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button>
+      </span>
       {viewer !== null && slides.length > 0 && !settled && (
         <AnswerViewer
           question={question} slides={slides} start={Math.min(viewer, slides.length - 1)} onClose={() => setViewer(null)}

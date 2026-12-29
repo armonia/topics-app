@@ -133,7 +133,9 @@ for (const size of SIZES) {
       await expect(card(page, "prices").getByTestId("review-answers"), "the field takes the buttons' place").toHaveCount(0);
       await field.fill("Il prezzo del secondo va a capo");
       const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/tasks/${scene.ids.prices}/review`));
-      await card(page, "prices").getByTestId("card-reply-send").click();
+      // With a keyboard the words leave with Enter, with a finger from the button.
+      if (size.touch) await card(page, "prices").getByTestId("card-reply-send").click();
+      else await field.press("Enter");
       expect((await sent).postDataJSON()).toEqual({ decision: "reject", comment: "Il prezzo del secondo va a capo" });
       await expect.poll(() => scene.words("prices")).toEqual(["Il prezzo del secondo va a capo"]);
       await expect.poll(() => scene.status("prices")).not.toBe("review");
@@ -143,6 +145,7 @@ for (const size of SIZES) {
       const viewer = page.getByTestId("answer-viewer");
       await expect(viewer).toBeVisible();
       await expect(viewer.getByTestId("viewer-answer-1")).toBeInViewport();
+      if (size.width < 768) await expect(viewer.getByTestId("viewer-answer-0"), "one at a time: the touched one").not.toBeInViewport();
       const shown = (await viewer.getByRole("img", { name: "Blu notte" }).boundingBox())!;
       expect(shown.width, "it is really large").toBeGreaterThan(size.width >= 1000 ? 480 : size.width >= 768 ? 340 : 350);
       await page.keyboard.press("Escape");
@@ -178,6 +181,7 @@ test("the scene of the study keeps four whole cards on a computer and three on a
     try {
       await expect(yours(page).locator("[data-task-card]")).toHaveCount(9);
       await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('[data-testid="review-picture"] img')].every((i) => i.complete)), { message: "the pictures are in" }).toBe(true);
+      expect(await yours(page).locator("[data-task-card]").evaluateAll((els) => els.slice(0, 4).map((el) => el.getAttribute("data-task-card"))), "the order of the drawing").toEqual(["form", "theme", "prices", "disk"].map((k) => scene.ids[k]));
       const floor = (await page.getByTestId("board-task-composer").filter({ visible: true }).boundingBox())!.y;
       const boxes = await yours(page).locator("[data-task-card]").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { bottom: r.bottom, right: r.right, inner: el.scrollWidth - el.clientWidth }; }));
       const whole = boxes.filter((b) => b.bottom <= floor).length;
@@ -196,9 +200,9 @@ test("the keys answer the card that has the focus, and show on it alone", async 
     await expect(keys("form")).toHaveCount(0);
     const height = async () => (await card(page, "form").boundingBox())!.height;
     const before = await height();
-    // Reached with Tab: a focus given by the page alone draws no ring.
-    await column(page).getByTestId("review-when-open").or(column(page)).first().evaluate((el) => (el as HTMLElement).focus());
-    await expect(async () => { await page.keyboard.press("Tab"); await expect(card(page, "form")).toBeFocused({ timeout: 200 }); }).toPass({ timeout: 20_000 });
+    // After a key, a focus is the keyboard's: the ring and the signs are drawn.
+    await page.keyboard.press("Tab");
+    await card(page, "form").evaluate((el) => (el as HTMLElement).focus());
     await expect(keys("form")).toHaveCount(3);
     await expect(keys("form").first()).toHaveText(/^1/);
     expect(await height(), "the signs move nothing").toBe(before);
@@ -225,3 +229,30 @@ test("the keys answer the card that has the focus, and show on it alone", async 
     await pageNeverOpened(page);
   } finally { await context.close(); }
 });
+
+for (const size of [SIZES[2], SIZES[0]]) {
+  test(`what is not in this column at ${size.width}: a card out of launches asks whether to go on, and one at work is a row away`, async ({ browser, request }) => {
+    scene = await seedDecideScene(request, browser, ["export", "space"]);
+    // The words the ceiling of the launches leaves on the card (`card-spend-cap.ts`).
+    const ask = "Tetto della card: 17 tentativi, $4.32 spesi, ultima causa: rete. Non riparte da sola: rimettila in Todo per altri 8 tentativi, oppure chiudila.";
+    const patched = await request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { humanAsk: ask, humanAskClass: "decision" } });
+    expect(patched.ok(), await patched.text()).toBe(true);
+    const { context, page } = await open(browser, size);
+    try {
+      await expect(card(page, "export").getByTestId("review-ask")).toHaveText("Ha provato 17 volte: riprovo o chiudo?");
+      await expect(card(page, "export")).not.toContainText("$");
+      await expect(card(page, "export").getByTestId("review-answers").getByRole("button")).toHaveText(["Riprova", "Chiudi", "Altro"]);
+
+      const row = yours(page).getByTestId("review-elsewhere");
+      await expect(row).toHaveText("Altra 1 in In Progress");
+      await row.click();
+      await expect(page.locator(`[data-task-card="${scene.ids.space}"]`)).toBeInViewport({ timeout: 10_000 });
+
+      await column(page).scrollIntoViewIfNeeded();
+      await answer(page, "export", "Riprova").click();
+      await expect(said(page, "export")).toContainText("Riprova, torna in coda");
+      await expect.poll(() => scene.status("export")).not.toBe("review");
+      await pageNeverOpened(page);
+    } finally { await context.close(); }
+  });
+}

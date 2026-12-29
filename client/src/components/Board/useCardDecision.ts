@@ -151,8 +151,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
     return decisions.correctFirst ? [back, approve] : [approve, back];
   })();
 
-  /** Is there a yes here that a plain Enter must not give? */
-  const consent = now ? now.consent : !spent;
+  /** Is there a yes here that a plain Enter must not give? Words being written are an answer or a send-back, never a yes. */
+  const consent = now ? now.consent : !spent && !replying;
   const evidence = useMemo(() => {
     if (now?.pictures.length) return now.pictures;
     // A question with its own answers is about something else, unless it asks to look.
@@ -162,7 +162,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   }, [now, steps.length, task.humanAskClass, task.previewImage, task.previewImages]);
 
   const answering = steps.length > 0 || openQuestion || spent;
-  const replyName = tr(answering ? 'board.review.reply' : 'board.review.sendBack');
+  // The send button names the whole gesture its words go with, as the menu calls it.
+  const replyName = answering ? tr('board.review.reply') : decisions.others.find((c) => c.id === 'send-back')?.label ?? tr('board.review.sendBack');
   return {
     question, step, steps: steps.length, consent, evidence,
     // What has been sent as a send-back can only be said again in other words.

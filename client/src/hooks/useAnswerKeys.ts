@@ -56,7 +56,7 @@ function questionOf(pane: Element | null | undefined): Surface | undefined {
   return here.find((s) => s.blocking()) ?? here[0];
 }
 
-/** A key pressed in the EMPTY chat field. True: a question took it. */
+/** A key pressed in the EMPTY chat field. True: a question took it. The chat calls it from topics/answer-keys. @knipignore */
 export function answerFromComposer(e: KeyboardEvent, field: HTMLElement): boolean {
   return questionOf(field.closest(PANE))?.handle(e, true) ?? false;
 }
@@ -111,6 +111,8 @@ export function useAnswerKeys(rootRef: RefObject<HTMLElement | null>, options: A
     const handle = (e: KeyboardEvent, fromComposer: boolean): boolean => {
       const o = latest.current;
       const target = e.target as HTMLElement;
+      // A control that is not of the question (the menu of a card): its keys are its own.
+      if (!fromComposer && target.closest('[data-answer-outside]')) return false;
       const els = optionsOf(root);
       const field = fieldOf(root);
       const act = questionKey(keyPress(e), {

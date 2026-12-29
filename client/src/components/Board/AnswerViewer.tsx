@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -43,9 +43,20 @@ export function AnswerViewer({ question, slides, answers, start, onClose }: {
   const [at, setAt] = useState(start);
   useModalDialog({ onClose, panelRef: panel });
   useExitGhost(panel, true, 'modal');
-  useEffect(() => {
+  // The touched picture is the one on screen, and stays so while the others load and resize the rail: WebKit snaps back
+  // to the first one at every such change. Whoever scrolls takes over.
+  const moved = useRef(false);
+  useLayoutEffect(() => {
     const el = rail.current;
-    if (el) el.scrollLeft = start * el.clientWidth;
+    if (!el) return;
+    const place = () => { if (!moved.current) el.children[start]?.scrollIntoView({ behavior: 'instant', inline: 'center', block: 'nearest' }); };
+    const frame = requestAnimationFrame(place);
+    const resized = new ResizeObserver(place);
+    for (const slide of el.children) resized.observe(slide);
+    el.addEventListener('load', place, true);
+    el.addEventListener('scrollend', place);
+    place();
+    return () => { cancelAnimationFrame(frame); resized.disconnect(); el.removeEventListener('load', place, true); el.removeEventListener('scrollend', place); };
   }, [start]);
   const pick = (a: CardAnswer) => { onClose(); a.onPick(); };
   // Choices are compared: on a computer they are all there. Proofs of one thing are looked at one by one.
@@ -59,6 +70,7 @@ export function AnswerViewer({ question, slides, answers, start, onClose }: {
       <p className="max-w-3xl px-4 text-center text-prose font-semibold">{question}</p>
       <div
         ref={rail} data-testid="answer-viewer-rail"
+        onTouchMove={() => { moved.current = true; }} onWheel={() => { moved.current = true; }} onKeyDown={() => { moved.current = true; }}
         onScroll={(e) => { const el = e.currentTarget; setAt(Math.round(el.scrollLeft / Math.max(1, el.clientWidth))); }}
         className={`flex min-h-0 w-full snap-x snap-mandatory overflow-x-auto scrollbar-none ${together ? 'md:max-w-7xl md:snap-none md:justify-center md:gap-4 md:px-4' : ''}`}
       >
@@ -77,10 +89,10 @@ export function AnswerViewer({ question, slides, answers, start, onClose }: {
         </span>
       )}
       {answers.length > 0 && <div className="flex flex-wrap justify-center gap-2 px-4">{answers.map((a) => <AnswerButton key={a.id} answer={a} onPick={pick} />)}</div>}
-      <button
-        type="button" data-testid="answer-viewer-close" aria-label={tr('lightbox.close')} onClick={onClose}
-        className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-lg bg-white/15 hover:bg-white/25"
-      ><X className="h-5 w-5" aria-hidden="true" /></button>
+      <Button
+        testId="answer-viewer-close" variant="ghost" label={tr('lightbox.close')} onClick={onClose}
+        className="absolute right-4 top-4 h-11! w-11 bg-white/15 text-white! hover:bg-white/25!"
+      ><X className="h-5 w-5" aria-hidden="true" /></Button>
     </div>,
     document.body,
   );

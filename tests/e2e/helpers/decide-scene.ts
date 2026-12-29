@@ -25,6 +25,8 @@ interface Seed {
   asks?: Ask[];
   /** A finished work: what it changes, and its proof. */
   change?: string; proof?: string;
+  /** It asks while it is still at work: it stays in its column. */
+  working?: boolean;
 }
 
 const seeds = (media: (name: string) => string): Seed[] => [
@@ -42,6 +44,7 @@ const seeds = (media: (name: string) => string): Seed[] => [
   { key: "digest", project: "ordini", text: "Riepilogo degli ordini", hours: 49, comment: { question: "Ogni quanto mando il riepilogo?", options: ["Ogni lunedì (consigliata)", "Ogni giorno", "Ogni mese", "Su richiesta", "Mai"] } },
   { key: "fall", project: "gioco", text: "Ripartenza dopo una caduta", hours: 51, comment: { question: "Se il giocatore cade tre volte nello stesso punto, lo faccio ripartire dall'ultimo salvataggio anche se perde le monete raccolte, o lo rimetto a inizio livello con tutte le monete?", options: ["Dal salvataggio (consigliata)", "Da capo"] } },
   { key: "shoulders", project: "gioco", text: "Spalle che si alzano da ferme", hours: 52, change: "Le spalle restano ferme mentre il personaggio aspetta.", proof: media("shoulders.webm") },
+  { key: "space", project: "sito", text: "Spazio del disco nella pagina Consumi", hours: 2, working: true, asks: [{ question: "Metto prima i progetti o le cartelle?", class: "decision", options: [{ label: "I progetti", recommended: true }, { label: "Le cartelle" }] }] },
 ];
 
 /** The pictures of the scene: drawn here, so what is judged is a picture and not a flat colour. */
@@ -71,7 +74,7 @@ export interface DecideScene {
   dispose: () => Promise<void>;
 }
 
-/** `keys`: which of the nine cards (all of them by default), in the order of the drawing. */
+/** `keys`: which of the cards (all of them by default: nine up to the person, one that asks while it works), in the order of the drawing. */
 export async function seedDecideScene(request: APIRequestContext, browser: Browser, keys?: readonly string[]): Promise<DecideScene> {
   const root = canonicalTmpDir("e2e-decide");
   // Served by /api/media: inside the test server's own data.
@@ -112,9 +115,12 @@ export async function seedDecideScene(request: APIRequestContext, browser: Brows
       const summary = `**Cosa e perché**: ${s.change}\n**Prova**: allegata\n**Come verificarlo tu**: guarda la foto\n**Rischio e come si annulla**: nessuno\n**Decisione**: va bene così?`;
       await ok(await request.patch(`/api/sessions/${session}/tasks/${id}`, { data: { status: "review", summary, ...(s.proof ? { previewImage: s.proof } : {}) } }), `${s.key} delivers`);
       if (s.proof) await ok(await request.patch(`${at}/${id}`, { data: { previewImage: s.proof } }), `${s.key} proof`);
-    } else await ok(await request.patch(`${at}/${id}`, { data: { status: "review" } }), `${s.key} in review`);
+    } else if (!s.working) await ok(await request.patch(`${at}/${id}`, { data: { status: "review" } }), `${s.key} in review`);
+    if (s.working) continue;
     await ok(await request.post(`/api/test/tasks/${id}/review-at`, { data: { at: new Date(Date.now() - s.hours * HOUR).toISOString() } }), `${s.key} waits`);
   }
+  // A picture is checked after the card is written, and that writes the card again: the order is given once they are all in.
+  for (const s of [...chosen].reverse()) await ok(await request.patch(`/api/boards/${board[s.key]}/tasks/${ids[s.key]}`, { data: { priority: 3 } }), `${s.key} in its place`);
   const read = async (key: string) => (await (await request.get(`/api/boards/${board[key]}/tasks/${ids[key]}`)).json()) as { task: { status: string }; comments: { author: string; kind: string; content: string }[] };
   return {
     ids, board,

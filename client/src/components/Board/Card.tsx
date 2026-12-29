@@ -36,7 +36,7 @@ import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
-import { useStillAsking } from '../../state/cardDecisions';
+import { useDecision, useStillAsking } from '../../state/cardDecisions';
 import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
@@ -689,6 +689,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // anchored at the point the menu itself opened at.
   const [snoozeAt, setSnoozeAt] = useState<CardSnoozeDraft | null>(null);
   const [sessionPeekOpen, setSessionPeekOpen] = useState(false);
+  // Just answered: the preview of its session would cover the question of the card below.
+  const decided = !!useDecision(task.id);
   const [peekIntent] = useState(() => createSessionPeekIntent(() => setSessionPeekOpen(true)));
   const cardElementRef = useRef<HTMLDivElement | null>(null);
   const touchMenuPeekRef = useRef(false);
@@ -1220,7 +1222,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchor={cardElementRef.current} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen && !decided} live={live} anchor={cardElementRef.current} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.
