@@ -302,7 +302,12 @@ impl FlowCards for World {
         Ok(Vec::new())
     }
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String> {
-        self.do_call(json!(["reviewPerson", task_id, commit]))
+        self.do_call(json!(["reviewPerson", task_id, commit]))?;
+        // The real board also leaves the card to a person, and says it to the screens.
+        if ConflictHost::mark(self, task_id, StepMark::PersonLook(Some(commit)))? {
+            FlowHost::broadcast(self, json!({ "type": "task:updated", "task": self.task() }));
+        }
+        Ok(())
     }
     fn stamp_review_pass(&self, task_id: &str, _at: &str) -> Result<(), String> {
         self.do_call(json!(["stampPass", task_id]))
