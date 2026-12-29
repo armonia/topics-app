@@ -252,7 +252,7 @@ test.describe("Sidebar folders", () => {
   const projects: Record<string, { id: string; path: string }> = {};
 
   type Tree = {
-    folders: { id: string; name: string; parentId: string | null; open: boolean }[];
+    folders: { id: string; name: string; color: string | null; parentId: string | null; open: boolean }[];
     items: { key: string; folderId: string; position: number }[];
   };
   const api = `${E2E_BASE}/api/sidebar-folders`;
@@ -325,6 +325,20 @@ test.describe("Sidebar folders", () => {
     await page.getByRole("button", { name: "Annulla" }).click();
     await expect(folderBox(page, "e2e-made")).toHaveCount(0);
     await expect(projectRow(page, exactly(one!))).toBeVisible();
+  });
+
+  test("TOPIC-FOLDER-03m: two folders made without touching the colour have one each, not the same", async ({ page }) => {
+    const names = ["e2e-hue-one", "e2e-hue-two"];
+    await open(page);
+    for (const [i, name] of names.entries()) {
+      await projectRow(page, exactly(KEPT[i]!)).click({ button: "right" });
+      await page.getByTestId("folder-new").click();
+      await page.getByTestId("folder-dialog-name").fill(name);
+      await page.getByTestId("folder-dialog-save").click();
+      await expect(folderBox(page, name)).toBeVisible();
+    }
+    const colors = async () => (await tree(page.request)).folders.filter((f) => names.includes(f.name)).map((f) => f.color);
+    await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
   });
 
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {

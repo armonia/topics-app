@@ -248,9 +248,9 @@ test("CODA-6: una tessera fissata in forma di riga è alta quanto un progetto, u
   await page.mouse.move(1200, 850);
   const rt = await settledRectangle(tessera, 'tessera fissata');
   const rr = await settledRectangle(rigaDi(page, nomi[0]), 'riga di chat');
-  // LAYOUT-47: a tile is as tall as a project's header, a chat with nothing new is one line of words.
-  expect(rt.h, 'the height of a header').toBeCloseTo(34, 0);
-  expect(rr.h, 'the height of a row with one line').toBeCloseTo(32, 0);
+  // LAYOUT-47: one height for every row of the column, a pinned tile included.
+  expect(rt.h, 'the height of a tile').toBeCloseTo(32, 0);
+  expect(rr.h, 'the height of a chat').toBeCloseTo(32, 0);
 });
 
 test("CODA-4: fra due card adiacenti della colonna passa COLUMN_GAP", async ({ page }) => {

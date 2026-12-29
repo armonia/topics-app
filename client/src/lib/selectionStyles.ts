@@ -582,12 +582,12 @@ export const TAB_GAP_CLASS = 'gap-1.5';
 /** `coarse:h-11` keeps a 768px touch screen (an iPad in portrait is at `md:`) on a 44px row. */
 export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
 /**
- * THE HEIGHTS OF THE COLUMN'S OWN ROWS (index.css, `.row-one`): one line of
- * words, two for the states that have something to say, a project's header.
+ * THE HEIGHT OF EVERY ROW OF THE COLUMN (index.css, `.row-one`): a project, a
+ * folder, a chat with one line of words or with two, a page, a terminal.
  */
 export const ROW_ONE = 'row-one';
-export const ROW_TWO = 'row-two';
-export const ROW_HEAD = 'row-head';
+/** A project's or a folder's header: the same height, its first count clear of the name button. */
+export const ROW_HEAD = `row-head ${ROW_ONE}`;
 /** L'altra famiglia — vedi {@link ROW_H}. Uguale a {@link ROW_ACTION_BOX} in
  *  altezza, e l'uguaglianza la blocca `selectionStyles.test.ts`. */
 export const CARD_H = 'h-9 md:h-7';

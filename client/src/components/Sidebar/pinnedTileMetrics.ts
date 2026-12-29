@@ -10,11 +10,11 @@
  * trigger «+»), non solo dalla tessera: qui sono al loro posto, e nessuno deve
  * importare un componente per sapere quanto è alta una riga.
  */
-import { ROW_GLYPH_SLOT, ROW_H } from '../../lib/selectionStyles';
+import { ROW_GLYPH_SLOT } from '../../lib/selectionStyles';
 
 /**
  * L'altezza di una tessera — che è quella di una RIGA, perché una tessera è una
- * riga: {@link ROW_H}, 44 col dito e 34 col mouse.
+ * riga (`ROW_ONE`, 32 col mouse); col dito 44, il minimo di un bersaglio da solo.
  *
  * Era `h-9 max-md:h-11`, cioè 36/44: d'accordo col dito e due pixel più alta
  * col mouse. Due pixel nella stessa colonna, fra card impilate una sull'altra —
@@ -37,7 +37,7 @@ import { ROW_GLYPH_SLOT, ROW_H } from '../../lib/selectionStyles';
  * Tenendo insieme le due, l'invariante decideva l'ALTEZZA della tessera a
  * partire dal rientro del suo bottone: la coda che muove il cane.
  */
-export const PINNED_TILE_H = ROW_H;
+export const PINNED_TILE_H = 'h-11 md:h-8 coarse:h-11';
 
 /**
  * Il contenitore che la tessera MISURA per decidere se è una riga o un

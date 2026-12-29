@@ -2,7 +2,8 @@
  * @covers LAYOUT-21
  */
 import { describe, expect, test } from 'bun:test';
-import { ROW_ACTION_BOX, ROW_CHEVRON, ROW_GAP, ROW_GLYPH_SLOT, ROW_H, ROW_PX } from '../../lib/selectionStyles';
+import { readFileSync } from 'node:fs';
+import { ROW_ACTION_BOX, ROW_CHEVRON, ROW_GAP, ROW_GLYPH_SLOT, ROW_PX } from '../../lib/selectionStyles';
 import {
   PINNED_GRID_CHEVRON_CLASS,
   PINNED_GRID_CLEAR_CLASS,
@@ -71,7 +72,7 @@ function risolvi(classes: string, prop: 'h' | 'w' | 'px' | 'right'): { wide: num
 
 describe('le misure della tessera fissata', () => {
   test('le classi dicono i pixel dichiarati', () => {
-    expect(risolvi(PINNED_TILE_H, 'h')).toEqual({ wide: 34, compact: 44 });
+    expect(risolvi(PINNED_TILE_H, 'h')).toEqual({ wide: 32, compact: 44 });
 
     // Il trigger è `ROW_ACTION_BOX`, cioè il box condiviso da OGNI comando in
     // coda a una riga della sidebar: se qualcuno lo muove di là, la tessera se
@@ -91,10 +92,11 @@ describe('le misure della tessera fissata', () => {
     // Il risultato osservabile: 36 contro i 34 di una riga, nella stessa
     // colonna, con le due card una sopra l'altra.
     //
-    // Adesso l'altezza è quella della riga, e basta. Le due misure restano
-    // agganciate — se `ROW_H` cambia, la tessera lo segue — perché la costante è
-    // la stessa, non una copia con lo stesso valore.
-    expect(risolvi(PINNED_TILE_H, 'h')).toEqual(risolvi(ROW_H, 'h'));
+    // With a mouse the tile is `ROW_ONE`, read from the stylesheet that owns it:
+    // the column has one height (LAYOUT-47). Under a finger it stands alone, so
+    // it keeps the 44 of a target.
+    const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+    expect(risolvi(PINNED_TILE_H, 'h').wide).toBe(Number(/:root \{ --row-one: (\d+)px/.exec(css)![1]));
   });
 
   test('il rientro del «+» è l\'aria che ha sopra e sotto', () => {
