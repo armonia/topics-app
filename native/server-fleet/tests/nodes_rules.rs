@@ -426,7 +426,7 @@ impl ChildSpawnPorts for Spawn {
     async fn node_models(&self, _: &str, _: &str) -> Option<Vec<String>> {
         self.models.clone()
     }
-    async fn snapshot_bundle(&self, _: &str, _: &str, margin: u32) -> Option<Vec<u8>> {
+    async fn snapshot_bundle(&self, _: &str, _: &str, margin: u32, _: Option<&str>) -> Option<Vec<u8>> {
         assert_eq!(margin, CHILD_BUNDLE_MARGIN_COMMITS);
         Some(vec![1; self.bundle])
     }

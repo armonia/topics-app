@@ -16,6 +16,7 @@ use topics_server_claude_code::provider::models::{long_variant_of, newest_of_fam
 use topics_server_core::{dirs, js};
 use topics_server_files::exec::{identity_env, COMMIT};
 use topics_server_fleet::api::nodes::{mac_only_word, spawn_remote_child, BundleResult, ChildSpawn, ChildSpawnInput, NodeRunReport, Run, ISOLATED_CHILD_BRANCH_PREFIX};
+use topics_server_fleet::nodes::client::{NodeCallError, NodeFailureReason};
 use topics_server_fleet::nodes::jsval::uuid_v4;
 use topics_server_fleet::ports::nodes::{ChildNode, ChildSpawnPorts};
 use topics_server_native_agent::subagent::types::{Outcome, Reason, SubAgentResult, SubagentRow};
@@ -25,7 +26,8 @@ use topics_server_shared::server::subagent_store as rows;
 use topics_server_shared::server::turn_ceiling::TurnCeiling;
 use topics_server_subagents::discovery::normalize_prompt_snippet;
 use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_log_offset, random_log_epoch, RemoteChildLog};
-use topics_server_subagents::{native_row, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
+pub use topics_server_subagents::UNREACHABLE_GIVE_UP_MS;
+use topics_server_subagents::{native_row, waiting_for_node, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
 use topics_server_core::playwright::PLAYWRIGHT_BROWSERS_TOOL;
 use topics_server_system_around::processes::browser_words::read_browser_words;
 use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, mandate_tie_of, relative_to_checkout, LocalPlaceInput, RemoteSpawnRequest};
@@ -39,8 +41,8 @@ use crate::App;
 
 /// How often the runs of the children on nodes are looked at.
 pub const WATCH: Duration = Duration::from_secs(5);
-/// How long a node may stay silent before its child is reported lost.
-pub const UNREACHABLE_GIVE_UP_MS: i64 = 5 * 60_000;
+/// How much of an answer a follow-up's new run is told again.
+const CARRIED_ANSWER_CHARS: usize = 8_000;
 /// Failed settles in a row before the parent hears "failed": about a minute of the watch.
 const SETTLE_TRIES: u32 = 12;
 /// How long a queued child waits before a node that did not take it is asked again.
@@ -60,6 +62,11 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())
 }
 
+mod follow_up;
+use follow_up::remember;
+#[cfg(test)]
+use follow_up::unreachable_detail;
+
 pub struct Children(Arc<State>);
 
 struct State {
@@ -69,10 +76,10 @@ struct State {
     /// the node answers.
     starting: Mutex<HashMap<String, i64>>,
     settling: Mutex<HashSet<String>>,
-    /// Failed settles in a row, and the first failed read. In memory: a restart
-    /// gives each child its tries again.
+    /// Failed settles in a row. In memory: a restart gives each child its tries again.
     misses: Mutex<HashMap<String, u32>>,
-    unreachable_since: Mutex<HashMap<String, i64>>,
+    /// One follow-up at a time per child: two would start two runs for one row.
+    following_up: Mutex<HashSet<String>>,
     logs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<RemoteChildLog>>>>,
     epoch: i64,
     /// Held while queued children are being moved: one round at a time.
@@ -122,6 +129,8 @@ struct Launch {
     road: NodeRoad,
     /// The nodes that can do its headless browser work; `None`: any.
     only: Option<HashSet<String>>,
+    /// Asked first: the node a follow-up's earlier run was on.
+    prefer: Option<String>,
     parent_session_key: String,
     held: Mutex<Vec<String>>,
 }
@@ -140,7 +149,8 @@ impl Drop for Launch {
 impl Launch {
     /// The first online node with a free seat, outside `asked`.
     fn free_node(&self, starting: &HashMap<String, i64>, fits: impl Fn(&str) -> bool) -> Option<ChildNode> {
-        let nodes = self.road.online().map_err(|e| eprintln!("[spawn] the nodes were not read: {e}")).ok()?;
+        let mut nodes = self.road.online().map_err(|e| eprintln!("[spawn] the nodes were not read: {e}")).ok()?;
+        nodes.sort_by_key(|n| self.prefer.as_deref() != Some(n.id.as_str()));
         nodes.into_iter().filter(|n| fits(&n.id) && self.only.as_ref().is_none_or(|only| only.contains(&n.id))).find_map(|n| {
             let running = self.app.ctx.db.read_blocking(|c| Ok(rows::count_running_remote_children(c, &n.id))).ok()?;
             let load = running + starting.get(&n.id).copied().unwrap_or(0);
@@ -198,9 +208,10 @@ impl ChildSpawnPorts for Launch {
     async fn node_models(&self, base_url: &str, token: &str) -> Option<Vec<String>> {
         self.road.client().coding_models(base_url, token).await.ok()
     }
-    async fn snapshot_bundle(&self, repo: &str, branch: &str, margin: u32) -> Option<Vec<u8>> {
+    async fn snapshot_bundle(&self, repo: &str, branch: &str, margin: u32, start_from: Option<&str>) -> Option<Vec<u8>> {
         let (git, repo, branch) = (snapshot_git(&self.app), repo.to_string(), branch.to_string());
-        off_thread(move || snapshot_parent_as_bundle(&git, &repo, &branch, margin)).await.ok().flatten()
+        let start_from = start_from.map(str::to_string);
+        off_thread(move || snapshot_parent_as_bundle(&git, &repo, &branch, margin, start_from.as_deref())).await.ok().flatten()
     }
     async fn start_run(&self, node: &ChildNode, body: Map<String, Value>) -> Result<Result<String, String>, String> {
         let (Some(base_url), Some(token)) = (self.base_url_of(&node.machine_id), self.token_of(&node.machine_id)) else {
@@ -309,11 +320,13 @@ impl State {
             machine: asked.machine.clone(),
             local_place,
             isolated_base: base,
+            snapshot_branch: None,
+            start_from: None,
             is_git_repo,
             origin_url,
             max_bundle_bytes: None,
         };
-        let launch = Launch { state: self.clone(), app: app.clone(), road, only, parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
+        let launch = Launch { state: self.clone(), app: app.clone(), road, only, prefer: None, parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
         let spawned = spawn_remote_child(&launch, &input).await;
         Ok((spawned, Some(launch)))
     }
@@ -327,6 +340,8 @@ impl State {
             return Ok(RemoteTry::Stayed(String::new()));
         }
         let id = uuid_v4();
+        // As it is sent: a follow-up has to tell the next run again.
+        let mandate = if asked.blocked.is_some() { relative_to_checkout(&asked.prompt, &asked.cwd, &dirs::home().to_string_lossy()) } else { asked.prompt.clone() };
         let name = asked.name.clone().unwrap_or_else(|| format!("agent {}", id.get(..8).unwrap_or(&id)));
         let (spawned, launch) = self.launch(&id, &name, &asked).await?;
         let (machine_id, run_id, branch) = match spawned {
@@ -360,6 +375,7 @@ impl State {
             self.cancel(&road, &machine_id, &run_id).await.unwrap_or_else(|e| eprintln!("[spawn] remote child {id}: {e}"));
             return Err((500, error));
         }
+        remember(&app, &id, mandate).await;
         drop(launch);
         let machine = road.name_of(&machine_id);
         Ok(RemoteTry::Started(RemoteStart { agent_id: id, name, branch, machine }))
@@ -418,6 +434,7 @@ impl State {
         let (id, machine, run, at_branch) = (row.id.clone(), machine_id.clone(), run_id.clone(), branch.clone());
         // Written only while the child is still running: a stop that came meanwhile wins.
         let moved = app.ctx.db.write(move |c| Ok(rows::move_queued_subagent_to_node(c, &id, &machine, &run, &at_branch))).await;
+        remember(app, &row.id, asked.prompt.clone()).await;
         drop(launch);
         if !moved.map_err(|e| (500, e.to_string()))? {
             return self.cancel(road, &machine_id, &run_id).await.map_err(|e| (502, e));
@@ -481,25 +498,22 @@ impl State {
             Some(report) => report,
             None => match road.client().read_run(run, None).await {
                 Ok(report) => report,
-                Err(error) => {
-                    // A sleeping PC or a reboot is normal: much longer than a failed
-                    // fetch, but not for ever.
-                    let now = js::now_ms();
-                    let silent = now - *lock(&self.unreachable_since).entry(row.id.clone()).or_insert(now);
-                    if silent >= self.unreachable_give_up_ms {
-                        let detail = unreachable_detail(&road.name_of(machine_id), silent, &error.to_string(), run_id);
-                        self.finish(&app, row, String::new(), Some(detail)).await?;
-                    }
-                    return Ok(());
-                }
+                Err(error) => return self.unheard(&app, &road, row, &error).await,
             },
         };
-        lock(&self.unreachable_since).remove(&row.id);
+        let id = row.id.clone();
+        app.ctx.db.write(move |c| {
+            rows::clear_remote_silent(c, &id);
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
         // Every report, not only the last: a child stopped or lost midway has spent too.
         if let Some(usage) = report.usage {
             let usage = RemoteRunUsage { tokens: usage.tokens, cache_read_tokens: usage.cache_read_tokens, cost_cents: usage.cost_cents };
             let id = row.id.clone();
-            app.ctx.db.write(move |c| record_remote_child_spend(c, &id, usage, js::now_ms())).await.map_err(|e| format!("its spend was not written: {e}"))?;
+            let run = run_id.to_string();
+            app.ctx.db.write(move |c| record_remote_child_spend(c, &id, usage, js::now_ms(), Some(&run))).await.map_err(|e| format!("its spend was not written: {e}"))?;
         }
         let Some(ending) = ending_of(&report) else { return Ok(()) };
         let id = row.id.clone();
@@ -508,9 +522,13 @@ impl State {
             return Ok(());
         }
         let text = child_answer_of(&report.comments);
-        if ending == Ending::Parked {
+        if ending != Ending::Delivered {
             let filled = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
-            let detail = filled(&report.dispatch_error).or_else(|| filled(&report.reason)).unwrap_or_else(|| "the node parked the run".into());
+            let detail = if ending == Ending::Cut {
+                format!("the run {run_id} was archived on the node before it finished")
+            } else {
+                filled(&report.dispatch_error).or_else(|| filled(&report.reason)).unwrap_or_else(|| "the node parked the run".into())
+            };
             return self.finish(&app, row, text, Some(detail)).await.map(|_| ());
         }
         let mut delivered_row = row.clone();
@@ -541,9 +559,21 @@ impl State {
     }
 
     /// Retires the row and tells the parent; `false` when it was over already.
-    async fn finish(&self, app: &App, row: &SubagentRow, text: String, failure: Option<String>) -> Result<bool, String> {
+    async fn finish(&self, app: &Arc<App>, row: &SubagentRow, text: String, failure: Option<String>) -> Result<bool, String> {
         let subagents = app.services.find::<Subagents>().ok_or("not wired: server-subagents::Subagents")?;
         let failed = failure.is_some();
+        // Each run of a follow-up is a turn of its own: the same number would be dropped as already delivered.
+        let id = row.id.clone();
+        let (reported, mandate) = app
+            .ctx
+            .db
+            .read(move |c| Ok((rows::get_subagent(c, &id).map_or(0, |r| r.turns_reported), rows::remote_mandate_of(c, &id))))
+            .await
+            .map_err(|e| e.to_string())?;
+        if let (false, Some(mandate), false) = (failed, mandate, text.is_empty()) {
+            let answer: String = text.chars().take(CARRIED_ANSWER_CHARS).collect();
+            remember(app, &row.id, format!("{mandate}\n\nYour answer to it:\n{answer}")).await;
+        }
         let result = SubAgentResult {
             outcome: Outcome {
                 status: if failed { "failed" } else { "completed" }.into(),
@@ -553,7 +583,7 @@ impl State {
             },
             agent_id: row.id.clone(),
             name: row.name.clone(),
-            turn: 1,
+            turn: reported + 1,
             model: row.model.clone(),
             agent_type: row.agent_type.clone(),
             cwd: row.cwd.clone(),
@@ -563,14 +593,20 @@ impl State {
         };
         let ended = subagents.end_remote_child(&row.parent_session_key, if failed { "lost" } else { "retired" }, result).await?;
         lock(&self.misses).remove(&row.id);
-        lock(&self.unreachable_since).remove(&row.id);
+        let id = row.id.clone();
+        app.ctx.db.write(move |c| {
+            rows::clear_remote_silent(c, &id);
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
         Ok(ended)
     }
 
     // ── read_agent and stop_agent ───────────────────────────────────────────
 
     async fn read(self: Arc<Self>, row: SubagentRow, since: f64) -> Result<Value, Refusal> {
-        let (_app, road) = self.road().map_err(|e| (503, e))?;
+        let (app, road) = self.road().map_err(|e| (503, e))?;
         let (machine_id, run_id) = (row.remote_machine_id.clone().unwrap_or_default(), row.remote_run_id.clone().unwrap_or_default());
         let log = lock(&self.logs).entry(format!("{machine_id}:{run_id}")).or_default().clone();
         // One read of a child at a time: two would fold the same report into the log out of order.
@@ -581,7 +617,32 @@ impl State {
         };
         let run = Run { base_url: &base_url, token: &token, run_id: &run_id, capability: None };
         let whole = log.last_at.is_none();
-        let report = road.client().read_run(run, log.last_at.as_deref()).await.map_err(|e| (502, format!("node did not answer: {e}")))?;
+        let report = match road.client().read_run(run, log.last_at.as_deref()).await {
+            Ok(report) => report,
+            Err(error) => {
+                let refused = (502, format!("node did not answer: {error}"));
+                if row.state != "running" {
+                    return Err(refused);
+                }
+                self.unheard(&app, &road, &row, &error).await.map_err(|e| (500, e))?;
+                let id = row.id.clone();
+                let silent = app.ctx.db.read(move |c| Ok(rows::get_subagent(c, &id).filter(|r| r.state == "running").and_then(|_| rows::remote_silent_since(c, &id)))).await;
+                let Some(since_silent) = silent.map_err(|e| (500, e.to_string()))? else { return Err(refused) };
+                let (texts, next) = log.page(decode_log_since(self.epoch, since));
+                let events: Vec<Value> = texts.iter().map(|text| json!({ "type": "assistant", "text": text })).collect();
+                let waiting = waiting_for_node(&road.name_of(&machine_id), since_silent, js::now_ms());
+                return Ok(json!({ "ok": true, "events": events, "nextOffset": encode_log_offset(self.epoch, next), "source": "node", "waiting": waiting }));
+            }
+        };
+        if row.state == "running" {
+            let id = row.id.clone();
+            app.ctx.db.write(move |c| {
+                rows::clear_remote_silent(c, &id);
+                Ok(())
+            })
+            .await
+            .map_err(|e| (500, e.to_string()))?;
+        }
         log.fold(&report.comments);
         let (texts, next) = log.page(decode_log_since(self.epoch, since));
         let events: Vec<Value> = texts.iter().map(|text| json!({ "type": "assistant", "text": text })).collect();
@@ -605,15 +666,17 @@ impl State {
             subagents.mark_stopped(&row.id);
         }
         lock(&self.misses).remove(&row.id);
-        lock(&self.unreachable_since).remove(&row.id);
     }
 }
+
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Ending {
     Delivered,
     /// The node gave the run up: it never comes back however often it is read.
     Parked,
+    /// Archived on the node before it was over: its card will never move again.
+    Cut,
 }
 
 /// `None`: still at work.
@@ -621,13 +684,9 @@ fn ending_of(report: &NodeRunReport) -> Option<Ending> {
     match (report.status.as_str(), report.dispatch_state.as_deref()) {
         ("review", _) => Some(Ending::Delivered),
         ("backlog", Some("failed" | "blocked")) => Some(Ending::Parked),
+        (status, _) if report.archived && status != "done" => Some(Ending::Cut),
         _ => None,
     }
-}
-
-fn unreachable_detail(node: &str, silent_ms: i64, error: &str, run_id: &str) -> String {
-    let minutes = ((silent_ms as f64 / 60_000.0).round() as i64).max(1);
-    format!("the node {node} has not answered for {minutes} min: {error} (run {run_id} may still be there)")
 }
 
 /// `settleRemoteChildBranch`: the bundle of the run becomes an ordinary branch of
@@ -669,7 +728,7 @@ impl Children {
             starting: Mutex::default(),
             settling: Mutex::default(),
             misses: Mutex::default(),
-            unreachable_since: Mutex::default(),
+            following_up: Mutex::default(),
             logs: Mutex::default(),
             epoch: random_log_epoch(),
             moving: tokio::sync::Mutex::default(),
@@ -706,6 +765,9 @@ impl RemoteChildren for Children {
     }
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>> {
         Box::pin(async move { detached(self.0.clone().read(row, since)).await? })
+    }
+    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<String, Refusal>> {
+        Box::pin(async move { detached(self.0.clone().follow_up(row, input)).await? })
     }
     fn stop(&self, row: SubagentRow) -> Pending<'_, ()> {
         Box::pin(async move {
