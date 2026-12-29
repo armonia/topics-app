@@ -76,6 +76,10 @@ pub struct ToolSpec {
     pub description: String,
     /// A JSON schema object, passed to the API as written.
     pub input_schema: Value,
+    /// The API holds each argument back until its value is complete, unless the tool
+    /// asks for it as it is written: set where the row shows a command growing (CHAT-TOOL-17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub eager_input_streaming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,6 +117,7 @@ impl ToolResult {
 
 /// The current tail of a command still running.
 pub type OnOutput = Arc<dyn Fn(&str) + Send + Sync>;
+pub type ImageViews = Arc<dyn Fn(&str) -> usize + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct ToolContext {
@@ -122,6 +127,8 @@ pub struct ToolContext {
     pub signal: Option<AbortSignal>,
     pub session_key: Option<String>,
     pub on_output: Option<OnOutput>,
+    /// How many times this chat has already been shown the image with this content id.
+    pub image_views: Option<ImageViews>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

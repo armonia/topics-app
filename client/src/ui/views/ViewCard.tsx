@@ -6,12 +6,10 @@ import { Button } from '../primitives/Button';
 import { Card } from '../primitives/Card';
 import { Chip } from '../primitives/Chip';
 import { MenuButton } from '../primitives/Menu';
-import { FOCUS_RING } from '../shell/pressable';
 import type { ViewCardModel } from './model';
 
 const STEP_CHIP = clsx(
   'inline-flex h-5 max-w-full items-center gap-1 truncate rounded bg-sky-500/15 px-1.5 text-mini leading-4 text-sky-800 transition-colors hover:bg-sky-500/25 dark:text-sky-300',
-  FOCUS_RING,
 );
 
 /**

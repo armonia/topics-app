@@ -6,7 +6,7 @@ import { Card } from '../primitives/Card';
 import { Chip } from '../primitives/Chip';
 import { PaneHeader } from '../shell/PaneHeader';
 import { Avatar, Monogram } from '../shell/SidebarRows';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import type { Tone } from '../types';
 
 export interface OrgPageCardModel {
@@ -26,7 +26,7 @@ export interface OrgMemberModel {
   onOpen: () => void;
 }
 
-const ROW = `flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-app-hover ${FOCUS_RING}`;
+const ROW = `flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-app-hover`;
 
 /**
  * The page of an organization that has no surfaces of its own in the preview:

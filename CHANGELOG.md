@@ -2,14 +2,37 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.184 — 2026-12-29
+
+### Sotto il cofano
+- The single train of 28/12: the design group, the Rust stop cured, project names, duplicates only proposed (#6278)
+- claude/card-a7a07baf-d5ae-9yfsgt (card a7a07baf) (#6523)
+
+## 2.5.183 — 2026-12-29
+
+### Correzioni
+- **server-on-rust** · two pieces of work never wait for each other without an end (#6439)
+- **server-on-rust** · a held message waits for a busy chat as long as it takes (#6449)
+- **board** · seven small cures of the board, waits, previews and deliveries (#6453)
+
+### Sotto il cofano
+- claude/card-d47a925d-317d (card d47a925d) (#6219)
+
 ## 2.5.182 — 2026-12-29
+
+### Novità
+- **connections** · paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)
 
 ### Correzioni
 - **board** · one git counts every branch outside main (#6408)
 
+### Prestazioni
+- **db** · three reads that held the server no longer walk whole tables (#6407)
+
 ### Sotto il cofano
 - claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)
 - **adopt-claude** · the suite cannot spawn itself without end on Windows (#6289)
+- An open version is as complete as the card of a task (#6333)
 
 ## 2.5.181 — 2026-12-28
 

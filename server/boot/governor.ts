@@ -2,6 +2,7 @@
  * Budget governor, swap brake and freezer, and the dispatch tick.
  */
 import { createSwapFreezer, oneLine } from "../services/swap-freeze";
+import type { FreezeCause } from "../../shared/freeze-cause";
 import { setActiveSwapFreezer, setSwapFreezeBroadcast, announceSwapFreeze } from "../lib/swap-freeze-hold";
 import { readProcessStates, readProcessTable, readStartTimes } from "../lib/process-snapshot";
 import { createXpcAttribution, printPidDomain } from "../lib/xpc-attribution";
@@ -18,7 +19,7 @@ import { formatMemorySignalLine } from "../services/mem-signal";
 import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
 import { treeFootprintKB } from "../lib/card-memory-peaks";
 import { machineCores } from "../lib/machine-cores";
-import { wireMachineHeat } from "./machine-heat-wiring";
+import { heatRows, machinePersonalShells, offloadCommand, wireMachineHeat } from "./machine-heat-wiring";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
@@ -35,7 +36,8 @@ import { cardLiveWeights } from "../lib/card-live-weight";
 import { sampleCardLiveWeights } from "../services/card-live-sampler";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
 import { startOrphanThaw } from "../services/orphan-thaw";
-import { detachedSessionPids } from "../lib/fleet-usage";
+import { thawRecordedTree } from "../services/swap-freeze-ledger";
+import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
 import { quietSkip } from "../lib/quiet-mode";
 
 export function bootGovernor(scope: AfterListen) {
@@ -69,7 +71,8 @@ export function bootGovernor(scope: AfterListen) {
 
   /**
    * The commands the agents run inside their own tree, screened by the swap
-   * freezer's own rules, as targets for the CPU governor. A native command has a
+   * freezer's own rules, as targets for the CPU governor and the heat ladder (each
+   * stops only what loads this computer). A native command has a
    * deadline that must stop counting while it is stopped; a background shell has
    * none. The "frozen for swap" line in the shell's output is NOT written: it names
    * a cause that is not this one.
@@ -77,7 +80,8 @@ export function bootGovernor(scope: AfterListen) {
   async function agentCommandsForGovernor() {
     // What the heat ladder holds stopped is not offered: another brake's thaw would resume it.
     const held = sharedMachineHeat()?.pausedIds() ?? [];
-    return (await swapFreezer.freezableCommands()).filter(({ root }) => !held.includes(`cmd:${root.pid}`)).map(({ root, startedAt }) => ({
+    const commands = (await swapFreezer.freezableCommands()).filter(({ root }) => !held.includes(`cmd:${root.pid}`));
+    return commands.map(({ root, startedAt }) => ({
       id: `cmd:${root.pid}`,
       pid: root.pid,
       name: oneLine(root.command, 60),
@@ -89,19 +93,21 @@ export function bootGovernor(scope: AfterListen) {
         governorFrozenAt.set(root.pid, Date.now());
         nativeCommandByPid(root.pid)?.onFreeze();
       },
-      onThaw: () => {
+      onThaw: (cause: FreezeCause) => {
         if (root.taskId) taskDispatcher.releaseWork(root.taskId, `cpu:${root.pid}`);
         if (root.kind !== "native") return;
         const at = governorFrozenAt.get(root.pid);
         governorFrozenAt.delete(root.pid);
-        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at);
+        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at, cause);
       },
     }));
   }
 
   /** Writes a tree to the freezer's ledger before it is stopped: a boot continues what is left in it. */
   async function recordFrozenTree(treeId: string, pid: number): Promise<void> {
-    const pids = [pid, ...(await getDescendantPids(pid, { fresh: true }))];
+    // The group too: a member reparented to init is nobody's descendant, and the group is skipped once its leader is gone.
+    const members = ((await readProcessTable()) ?? []).flatMap((r) => (r.pgid === pid ? [r.pid] : []));
+    const pids = [...new Set([pid, ...(await getDescendantPids(pid, { fresh: true })), ...members])];
     const starts = await readStartTimes(pids);
     const rootLstart = starts?.get(pid);
     if (!starts || !rootLstart) throw new Error(`no identity for pid ${pid}`);
@@ -111,6 +117,12 @@ export function bootGovernor(scope: AfterListen) {
       pids: pids.flatMap((p) => (starts.get(p) ? [{ pid: p, lstart: starts.get(p)! }] : [])),
     });
   }
+
+  /** Continues what was written down for a tree, then forgets it. */
+  const thawRecorded = (treeId: string): Promise<void> =>
+    thawRecordedTree(treeId, { ledger: swapFreezeLedger, lstartOf: readStartTimes, signal: (pid, sig) => { process.kill(pid, sig); } });
+
+  const personalShells = machinePersonalShells();
 
   const budgetGovernor = createBudgetGovernor({
     read: () => {
@@ -124,11 +136,15 @@ export function bootGovernor(scope: AfterListen) {
       } catch { return null; }
     },
     signalTree: signalProcessTree,
+    table: () => {
+      const table = lastFleetTable();
+      return table ? { rows: heatRows(table), launcher: offloadCommand() } : null;
+    },
     agentCommands: agentCommandsForGovernor,
     // Same ledger as the swap freezer: a tree the governor stopped is continued
     // at the next boot if this server dies first (`thawLedgerAtBoot`).
     record: (id, pid) => recordFrozenTree(`governor:${id}`, pid),
-    release: (id) => swapFreezeLedger.release(`governor:${id}`),
+    release: (id) => thawRecorded(`governor:${id}`),
     log: (m) => console.log(`[budget] ${m}`),
     note: (taskId, text) => {
       try { dispatcherSvc.addComment({ taskId, author: "system", kind: "service", content: text }); }
@@ -140,6 +156,7 @@ export function bootGovernor(scope: AfterListen) {
 
   /** One reading of the computer and its ladder of remedies, on the same beat (`services/machine-heat.ts`). */
   const machineHeat = wireMachineHeat({
+    personalShells,
     stoppable: (pid) => swapFreezer.stoppable(pid),
     ledger: swapFreezeLedger,
     broadcast: broadcastToAll,
@@ -156,8 +173,8 @@ export function bootGovernor(scope: AfterListen) {
     },
     resume: async (run) => {
       await signalProcessTree(run.pid, "SIGCONT");
-      swapFreezeLedger.release(`heat:${run.id}`);
-      run.onThaw?.();
+      await thawRecorded(`heat:${run.id}`);
+      run.onThaw?.("heat");
     },
   });
 
@@ -280,7 +297,7 @@ export function bootGovernor(scope: AfterListen) {
     },
     onThawTree: (root, frozenMs) => {
       if (root.taskId) taskDispatcher.releaseWork(root.taskId, `swap:${root.pid}`);
-      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs); } catch { /* it resumes anyway */ } return; }
+      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs, "swap"); } catch { /* it resumes anyway */ } return; }
       const path = frozenShellOutputs.get(root.pid);
       frozenShellOutputs.delete(root.pid);
       if (path) appendFrozenNote(path, frozenMs);
@@ -313,7 +330,7 @@ export function bootGovernor(scope: AfterListen) {
   setSwapFreezeBroadcast((views) => broadcastToAll({ type: "swap-freeze:state", views }));
 
   if (process.env.TOPICS_E2E !== "1" && !quietSkip("waking stopped orphans (signals processes)")) {
-    startOrphanThaw({ ledger: swapFreezeLedger, detached: detachedSessionPids, log: (line) => console.warn(line) });
+    startOrphanThaw({ ledger: swapFreezeLedger, detached: detachedSessionPids, personal: personalShells, log: (line) => console.warn(line) });
   }
 
   /** The sidecars (pty bridge, ai-bridge, webrtc), found on the freezer's own table
@@ -386,6 +403,8 @@ export function bootGovernor(scope: AfterListen) {
     }
     void delegatedRevocations.tick().catch((err) => console.error("[delegated-revoke] retry failed", err));
     void freshFleet.then(() => budgetGovernor.sampleOnce()).catch((err) => console.error("[budget] sample failed", err));
+    // With the ladder off nobody else looks, and a shell must be seen while it is still open.
+    if (!machineHeat) personalShells();
     void freshFleet.then(() => machineHeat?.tick()).catch((err) => console.error("[heat] tick failed", err));
     // The live weight of every card, from the same table (`card-live-weight.ts`).
     void freshFleet.then(() => sampleCardLiveWeights(getSessionConsumption(ctx), cardLiveWeights))

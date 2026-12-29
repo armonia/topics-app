@@ -12,7 +12,9 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use topics_server_native_agent::api::{AbortSignal, ToolContext, ToolResult};
 use topics_server_native_agent::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand};
+use topics_server_native_agent::image_views;
 use topics_server_native_agent::tools::{deps, execute_tool, execute_tool_with, glob_files, ToolDeps};
+use topics_server_shared::server::freeze_cause::FreezeCause;
 
 struct Scratch(PathBuf);
 
@@ -157,6 +159,31 @@ impl HeavySlots for Line {
     }
 }
 
+/// A brake that is not about swap says its own cause.
+#[tokio::test]
+async fn each_brake_says_its_own_cause() {
+    for (cause, said) in [
+        (FreezeCause::Cpu, "[fermo 2 s: Topics lo ha congelato perche' i suoi lavori usavano troppo processore, poi e' ripreso]"),
+        (FreezeCause::Heat, "[fermo 2 s: Topics lo ha congelato perche' il computer era troppo carico, poi e' ripreso]"),
+    ] {
+        let s = Scratch::new("freeze-cause");
+        let mut ctx = s.ctx();
+        ctx.session_key = Some("topic:t".into());
+        let held: Held = Arc::default();
+        let deps = ToolDeps { commands: Arc::new(Registry(held.clone(), Arc::default())), ..open() };
+        let freezer = tokio::spawn(async move {
+            while held.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            (held.lock().unwrap()[0].on_freeze)();
+            (held.lock().unwrap()[0].on_thaw)(2000, cause);
+        });
+        let got = run(&deps, "bash", json!({"command": "sleep 1"}), &ctx).await;
+        freezer.await.unwrap();
+        assert!(got.content.contains(said) && !got.content.contains("swap"), "{}", got.content);
+    }
+}
+
 #[tokio::test]
 async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
     let s = Scratch::new("freeze");
@@ -170,13 +197,13 @@ async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         (held.lock().unwrap()[0].on_freeze)();
         tokio::time::sleep(Duration::from_millis(2000)).await;
-        (held.lock().unwrap()[0].on_thaw)(2000);
+        (held.lock().unwrap()[0].on_thaw)(2000, FreezeCause::Swap);
     });
     // 3 s of deadline, 3.5 s of command: it survives only because 2 of them were frozen.
     // The room left is for a shell that takes a second to start, as on Windows.
     let got = run(&deps, "bash", json!({"command": "sleep 3.5; echo done", "timeout": 3000}), &ctx).await;
     freezer.await.unwrap();
-    assert!(got.content.contains("done") && got.content.contains("[fermo 2 s:"), "{}", got.content);
+    assert!(got.content.contains("done") && got.content.contains("[fermo 2 s: Topics lo ha congelato con il Mac in swap,"), "{}", got.content);
     assert_eq!(got.is_error, None);
     assert_eq!(*forgotten.lock().unwrap(), 1);
     assert_eq!(*line.lock().unwrap(), ["acquired", "released"]);
@@ -224,4 +251,24 @@ async fn a_program_whose_environment_shows_nothing_is_still_recorded() {
         let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
         assert!(listed.contains(&(pid, keep)), "{pid} {keep} {listed:?}");
     }
+}
+
+#[tokio::test]
+async fn an_image_read_counts_the_looks_and_the_ninth_is_refused() {
+    let dir = Scratch::new("image-views");
+    // A PNG signature and an IHDR of 3x4: the header is all the reader looks at.
+    let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 3, 0, 0, 0, 4, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::write(dir.ws().join("a.png"), &png).unwrap();
+    let id = image_views::content_id(&png);
+
+    let at = |views: usize| ToolContext { image_views: Some(Arc::new(move |_: &str| views)), ..dir.ctx() };
+    let first = run(&open(), "read_file", json!({"path":"a.png"}), &at(0)).await;
+    assert_eq!(first.content, format!("a.png (3x4, image attached)\n{}", image_views::view_note(&id, 0)));
+    assert!(first.images.is_some());
+
+    let ninth = run(&open(), "read_file", json!({"path":"a.png"}), &at(image_views::MAX_IMAGE_VIEWS)).await;
+    assert_eq!(ninth.content, image_views::refusal("a.png"));
+    assert_eq!(ninth.is_error, Some(true));
+    assert!(ninth.images.is_none());
 }

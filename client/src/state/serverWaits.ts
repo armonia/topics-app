@@ -9,9 +9,12 @@ import { subscribeFrames } from '../lib/wsFrameBus';
 
 const POLL_MS = 30_000;
 const SETTLE_MS = 250;
+const NONE: never[] = [];
 
 export function useServerWaits<T>(path: string, cancelPath: (id: string) => string, frames: string[]) {
-  const [waits, setWaits] = useState<T[]>([]);
+  const [held, setHeld] = useState<{ path: string; waits: T[] }>({ path, waits: NONE });
+  // What was read for another owner is not this one's, not even for the first frame.
+  const waits: T[] = held.path === path ? held.waits : NONE;
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
@@ -23,7 +26,7 @@ export function useServerWaits<T>(path: string, cancelPath: (id: string) => stri
       const res = await apiFetch(path);
       if (!res.ok) return;
       const body = (await res.json()) as { waits?: T[] };
-      if (mine === seq.current) setWaits(Array.isArray(body.waits) ? body.waits : []);
+      if (mine === seq.current) setHeld({ path, waits: Array.isArray(body.waits) ? body.waits : [] });
     } catch { /* offline: the next round reads again */ }
   }, [path]);
 
