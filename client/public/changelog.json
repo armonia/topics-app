@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.180",
     "date": "2026-12-28",
     "sections": {
@@ -13,7 +36,13 @@
       ],
       "fixes": [],
       "perf": [],
-      "internal": []
+      "internal": [
+        {
+          "it": "The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)",
+          "en": "",
+          "scope": null
+        }
+      ]
     }
   },
   {

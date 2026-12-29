@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.180",
     "date": "2026-12-28",
     "sections": {
