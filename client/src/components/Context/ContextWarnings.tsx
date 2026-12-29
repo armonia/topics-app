@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import type { ContextWarning } from '../../lib/api';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface ContextWarningsProps {
   warnings: ContextWarning[];
@@ -17,12 +18,11 @@ export function ContextWarnings({ warnings }: ContextWarningsProps) {
         onClick={() => setExpanded(!expanded)}
         className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-app-hover transition-colors"
       >
+        <FoldArrow open={expanded} className="text-app-text-tertiary" />
         <AlertTriangle size={14} className="text-amber-500 flex-shrink-0" />
         <span className="text-compact font-medium text-amber-600 dark:text-amber-400">
           {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
         </span>
-        <div className="flex-1" />
-        {expanded ? <ChevronDown size={14} className="text-app-text-tertiary" /> : <ChevronRight size={14} className="text-app-text-tertiary" />}
       </button>
       {expanded && (
         <div className="px-4 pb-2 space-y-1">

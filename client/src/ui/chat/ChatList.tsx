@@ -1,6 +1,5 @@
 import { MessageSquare } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface ChatRowModel {
   id: string;
@@ -27,7 +26,7 @@ export function ChatList({ chats, label, openLabel, onOpen }: {
             data-chat-row={c.id}
             aria-label={openLabel(c.title)}
             onClick={() => onOpen(c.id)}
-            className={clsx('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}
+            className={clsx('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-app-hover')}
           >
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05] text-app-text-tertiary dark:bg-white/[0.08]">
               <MessageSquare size={15} aria-hidden="true" />

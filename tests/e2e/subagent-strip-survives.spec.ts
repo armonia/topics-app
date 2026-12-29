@@ -30,8 +30,11 @@ import { E2E_BASE, daemonAuthHeaders } from "./helpers/test-server";
 import { closeTabViaCommand } from "./helpers/layout";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
+// Wide enough for the work of a chat to open as a panel beside it: the tabs stay reachable and it stays open across reloads.
+test.use({ viewport: { width: 1600, height: 900 } });
 
 // A real PTY, a real bridge, then xterm: the terminal family runs on 75 s (see
 // terminal-reconnect.spec.ts); a reload and a chat turn ride on top of it.
@@ -153,6 +156,7 @@ async function openChat(page: Page): Promise<void> {
   await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
   await page.getByRole("treeitem", { name: new RegExp(TOPIC_NAME) }).first().click();
   await expect(chatScope(page)).toBeVisible({ timeout: 20_000 });
+  await openChatWork(page);
 }
 
 async function reloadToChat(page: Page): Promise<void> {
@@ -184,6 +188,7 @@ async function openPaneFromStrip(page: Page): Promise<void> {
 async function showChat(page: Page): Promise<void> {
   // A chat inside a project is the project window's `chat:<id>` tab.
   await page.locator(`[role="tab"][data-pane-id="${topicId}"], [role="tab"][data-pane-id="chat:${topicId}"]`).first().click();
+  await openChatWork(page);
 }
 
 test("SUBSTRIP-01: the sub-agent stays through a message, and ends marked instead of vanishing", async ({ page, chatPage }) => {

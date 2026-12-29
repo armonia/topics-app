@@ -33,3 +33,11 @@ leaves, and the references rewritten.
 #### Scenario: Reopening brings the checkout back
 - **WHEN** a card whose checkout was removed is reopened and dispatched again
 - **THEN** a new checkout SHALL be created on the card's own branch
+
+#### Scenario: Git still remembers a folder that is gone
+- **WHEN** a card is dispatched again and git still ties its branch to a folder that no longer exists, under no lock or one Topics may lift
+- **THEN** the system SHALL make git forget that folder and create the new checkout on the card's own branch
+
+#### Scenario: The branch cannot be reopened
+- **WHEN** the card's branch exists and the checkout on it cannot be created
+- **THEN** the attempt SHALL start from the base branch and the card SHALL say so, naming the branch

@@ -275,7 +275,9 @@ describe('la misura del turno sulla card', () => {
     const band = src.slice(start, src.indexOf("updatedAgo('')}", start) + 20);
     // While the card works the countdown speaks for the time: a bare «ora» next to the clock said nothing.
     expect(band).toContain("{task.status !== 'in_progress' && updatedAgo('')}");
-    expect(src).toContain("{!measureShown && updatedAgo('ml-auto text-app-text-muted')}");
+    expect(src).toContain("{!measureShown && !agoUp && updatedAgo('ml-auto text-app-text-muted')}");
+    // On a phone it closes the chips' row, and only without a band: the same time is never drawn twice.
+    expect(src).toContain("const agoUp = isMobile && density === 'full' && !measureShown;");
   });
 
   // The band text is the secondary token: the muted one falls under 4.5:1 on the band

@@ -82,3 +82,13 @@ export function startTextScroll(line: HTMLElement, onEnd: () => void): () => voi
     });
   };
 }
+
+/**
+ * The lines of one text (a name and what is under it): one start, one pace, each
+ * stops at its own end, `onEnd` when the last one is there, and one way back.
+ */
+export function startTextScrolls(lines: readonly HTMLElement[], onEnd: () => void): () => void {
+  let left = lines.length;
+  const backs = lines.map((line) => startTextScroll(line, () => { left -= 1; if (left === 0) onEnd(); }));
+  return () => { for (const back of backs) back(); };
+}

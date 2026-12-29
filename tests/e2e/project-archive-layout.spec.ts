@@ -660,7 +660,16 @@ test.describe("Project archive: the project, not only its chats", () => {
       await page.goto(E2E_BASE);
       const row = projectRow(page, exactly(box));
       await expect(row).toBeVisible({ timeout: 15_000 });
-      await row.locator("xpath=..").getByTitle("Aggiungi nel progetto").tap();
+      // With a finger a row at rest shows no command: its menu is the long press (LAYOUT-47).
+      await row.evaluate(async (el) => {
+        const r = el.getBoundingClientRect();
+        const finger = new Touch({ identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
+        const fire = (type: string, touches: Touch[]) =>
+          el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: [finger] }));
+        fire("touchstart", [finger]);
+        await new Promise((held) => setTimeout(held, 750));
+        fire("touchend", []);
+      });
       await expect(page.getByTestId("archive-folder-note")).toHaveText("Il progetto al suo interno resta e passa al primo livello.");
       await shot(page, testInfo, "folder-menu-touch");
     });
