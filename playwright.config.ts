@@ -870,6 +870,8 @@ export default defineConfig({
         // How wide the same words are in the preview and in the row: the engine wraps them.
         "**/chat-opening-width.spec.ts",
         "**/composer-one-row.spec.ts",
+        // Whether the words of an empty field wrap is the engine's to say.
+        "**/composer-placeholder-one-line.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the
