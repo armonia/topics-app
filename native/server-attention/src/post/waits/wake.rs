@@ -20,14 +20,15 @@ pub const END_GRACE_MS: u64 = 20_000;
 /// (`BUSY_RETRY_MS` of `lib/unref-sleep.ts`).
 const BUSY_RETRY: Duration = Duration::from_secs(30);
 
-/// Those wakes, and until when they are not posted again: the rounds come every few seconds.
+/// The chats of those wakes, and until when nothing is posted there: the rounds come every few seconds. By chat and
+/// not by wait: the message carries every wait the chat is owed, whichever one was asked for.
 static NOT_BEFORE: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 
-/// This wake was turned away as busy less than `BUSY_RETRY` ago.
-pub fn refused_lately(id: &str) -> bool {
+/// A wake of this chat was turned away as busy less than `BUSY_RETRY` ago.
+pub fn refused_lately(session: &str) -> bool {
     let mut held = NOT_BEFORE.lock().unwrap_or_else(PoisonError::into_inner);
     held.retain(|_, until| *until > Instant::now());
-    held.contains_key(id)
+    held.contains_key(session)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -99,7 +100,7 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
     if !ports.chat_open(session) {
         return Wake::Gone;
     }
-    if ports.is_busy(session) || ports.provider_held(session) || refused_lately(&wait.id) {
+    if ports.is_busy(session) || ports.provider_held(session) || refused_lately(session) {
         return Wake::Retry;
     }
     let key = format!("{MAIL_WAKE_KEY_PREFIX}{}", wait.id);
@@ -113,7 +114,7 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
         return match reply.code.as_ref().and_then(Value::as_str) {
             Some("duplicate_message") => Wake::Done,
             Some("stream_in_flight") => {
-                NOT_BEFORE.lock().unwrap_or_else(PoisonError::into_inner).insert(wait.id.clone(), Instant::now() + BUSY_RETRY);
+                NOT_BEFORE.lock().unwrap_or_else(PoisonError::into_inner).insert(session.to_string(), Instant::now() + BUSY_RETRY);
                 Wake::Retry
             }
             code => {

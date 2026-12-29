@@ -13,6 +13,9 @@ import {
   deliverProcessExit,
   processExitLastLine,
   processExitText,
+  processExitWakesIdle,
+  requestProcessExitWake,
+  startProcessExitWakes,
   wakeDelivered,
   wakeOwedAtExit,
   type ProcessExitWakeDeps,
@@ -204,6 +207,35 @@ describe("deliverProcessExit", () => {
     };
     return { d, bodies, db, logs };
   }
+
+  test("commands that ended while the chat was busy wake it once, and each counts as delivered", async () => {
+    let busy = true;
+    const settled: string[] = [];
+    const sent: Array<Record<string, unknown>> = [];
+    const db = dbWith([]);
+    const { d } = deps({
+      db, isBusy: () => busy,
+      route: async (req) => {
+        const body = await req.json() as Record<string, unknown>;
+        sent.push(body);
+        insert(db, { session_key: "s-a", blocks: JSON.stringify(userRowMarks({ processExit: body.processExit })) });
+        return new Response("data: [DONE]\n\n", { status: 200 });
+      },
+    });
+    startProcessExitWakes(d);
+    const ids = ["b-1", "b-2", "b-3"];
+    for (const processId of ids) requestProcessExitWake({ ...FACTS, processId, settle: () => settled.push(processId) });
+    await Bun.sleep(20);
+    busy = false;
+    await processExitWakesIdle();
+    expect(sent).toHaveLength(1);
+    const said = (sent[0]!.messages as Array<{ content: string }>)[0]!.content;
+    for (const id of ids) {
+      expect(said).toContain(`read_process_output(process_id="${id}")`);
+      expect(wakeDelivered(db, "s-a", id)).toBe(true);
+    }
+    expect(settled.sort()).toEqual(ids);
+  });
 
   test("waits for the turn in flight to close before it sends", async () => {
     let busy = 3;

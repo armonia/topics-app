@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.184",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The single train of 28/12: the design group, the Rust stop cured, project names, duplicates only proposed (#6278)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-a7a07baf-d5ae-9yfsgt (card a7a07baf) (#6523)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.183",
     "date": "2026-12-29",
     "sections": {

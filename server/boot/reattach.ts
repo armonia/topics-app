@@ -584,7 +584,7 @@ export function bootReattach(scope: AfterGovernor) {
     .catch(() => { /* logged by the chain below */ })
     .then(() => whenResumeAllowed(WAKES, () => {
       late.mailWakeChat = chatWake({
-        route: topicsRouter, isBusy: (sk) => activeStreams.has(sk),
+        db: ctx.db, route: topicsRouter, isBusy: (sk) => activeStreams.has(sk),
         chatOpen: (sk) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sk), sk),
         providerHeld: (sk) => isProviderHeld(ctx.getTopicBySessionKey(sk)?.provider || getDefaultProviderName() || "claude-code"),
         log: (m) => console.log(`[mail-wait] ${m}`),

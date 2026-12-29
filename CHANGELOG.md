@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.184 — 2026-12-29
+
+### Sotto il cofano
+- The single train of 28/12: the design group, the Rust stop cured, project names, duplicates only proposed (#6278)
+- claude/card-a7a07baf-d5ae-9yfsgt (card a7a07baf) (#6523)
+
 ## 2.5.183 — 2026-12-29
 
 ### Correzioni
