@@ -172,6 +172,16 @@ impl WorkRefRunner for WorkRef {
         let out = git::ask(&cwd.to_string_lossy(), args);
         GitOutput { code: out.code, stdout: out.stdout, stderr: out.stderr }
     }
+    fn git_write(&self, cwd: &Path, args: &[&str]) -> GitOutput {
+        let argv: Vec<&str> = std::iter::once("git").chain(args.iter().copied()).collect();
+        let mut env = topics_server_files::exec::identity_env(cwd);
+        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        let options = topics_server_files::exec::Run { cwd: Some(cwd.to_path_buf()), env, stdin: None };
+        match topics_server_files::exec::run(&argv, options, topics_server_files::exec::WRITE) {
+            Ok(out) => GitOutput { code: if out.timed_out { 124 } else { out.code.unwrap_or(1) }, stdout: out.stdout, stderr: out.stderr },
+            Err(error) => GitOutput { code: 1, stdout: String::new(), stderr: error.to_string() },
+        }
+    }
     fn spec_flow_cli(&self) -> Option<PathBuf> {
         work_ref_gate::spec_flow_cli(&self.root)
     }

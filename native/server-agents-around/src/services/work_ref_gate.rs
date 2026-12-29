@@ -58,7 +58,7 @@ pub fn spec_flow_cli(server_dir: &Path) -> Option<PathBuf> {
 }
 
 /// origin's main, else the local one.
-fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
+pub(super) fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
     ["refs/remotes/origin/main", "refs/heads/main"]
         .into_iter()
         .find(|r| runner.git(worktree, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).code == 0)
@@ -135,6 +135,9 @@ mod tests {
         fn git(&self, _: &Path, args: &[&str]) -> GitOutput {
             let code = i32::from(args.last().is_some_and(|a| a.starts_with("refs/remotes")));
             GitOutput { code, stdout: String::new(), stderr: String::new() }
+        }
+        fn git_write(&self, cwd: &Path, args: &[&str]) -> GitOutput {
+            self.git(cwd, args)
         }
         fn spec_flow_cli(&self) -> Option<PathBuf> {
             self.0.as_ref().map(|_| "cli".into())

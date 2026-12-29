@@ -122,7 +122,7 @@ impl RemoteNodeHost for EngineHost {
     fn has_work_ref_check(&self) -> bool {
         self.ports.has_work_ref_check()
     }
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> PortFuture<PortResult<Option<String>>> {
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> PortFuture<PortResult<Option<Value>>> {
         self.ports.work_ref_before_review(task_id, branch).unwrap_or_else(|| Box::pin(async { Ok(None) }))
     }
     fn capture_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Value>>> {

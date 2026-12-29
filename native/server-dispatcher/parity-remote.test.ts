@@ -496,6 +496,7 @@ polled("late comment on a parked card", "s9", {}, 1, { dispatchState: "stopped" 
 const cloud = (name: string, id: string, comments: Any[], answers: Any = {}) =>
   polled(name, id, { read_run: [delivery], base_url_of: ["claude-cloud://"], ...answers }, 1, { description: "Allega le immagini di confronto." }, { comments: { [id]: comments } }, { baseUrl: "claude-cloud://" });
 const pictureless = [{ author: "system", content: `${NO_PICTURES_NOTE}.`, kind: "comment", createdAt: "2026-01-15T11:00:00.000Z" }];
+polled("review, work ref declared by the board", "w1", { read_run: [delivery], work_ref_before_review: [{ tip: "f".repeat(40) }] }, 1, { deliveryFilesChanged: 1, deliveryInsertions: 2, deliveryDeletions: 0 });
 cloud("cloud delivery without pictures", "v1", []);
 cloud("cloud delivery with pictures", "v2", [comment("x", "shots", { messageId: "pics", media: ["/media/before.png"] })]);
 cloud("cloud delivery without pictures, second time", "v3", pictureless);

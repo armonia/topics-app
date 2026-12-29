@@ -225,6 +225,9 @@ pub trait MainPushRepo {
 /// Spawning for the work-ref gate (`run-git`, `bounded-spawn`).
 pub trait WorkRefRunner {
     fn git(&self, cwd: &std::path::Path, args: &[&str]) -> GitOutput;
+    /// A git that writes (fetch, `commit-tree`, `update-ref`): a longer deadline,
+    /// and the fallback identity where the machine has none.
+    fn git_write(&self, cwd: &std::path::Path, args: &[&str]) -> GitOutput;
     fn spec_flow_cli(&self) -> Option<std::path::PathBuf>;
     /// `<bun> <cli> check-work-ref --base <base>` in the worktree, bounded.
     fn run_check(&self, cli: &std::path::Path, worktree: &std::path::Path, base: &str) -> crate::services::work_ref_gate::BoundedOutput;

@@ -417,8 +417,23 @@ impl RemoteNodeLane {
         self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "kind": "service", "content": no_pictures_move_note(name) }))
     }
 
+    /// The board added the trailer commit: the card's delivery is that tip, with
+    /// the same numbers (it is empty).
+    fn record_declared_tip(&self, task_id: &str, branch: &str, tip: &str) {
+        let card = self.card(task_id);
+        let number = |key: &str| card.as_ref().and_then(|c| c.get(key)).filter(|v| v.is_number()).cloned();
+        let stat = number("deliveryFilesChanged").map(|files| {
+            let zero = || Value::from(0);
+            json!({ "filesChanged": files, "insertions": number("deliveryInsertions").unwrap_or_else(zero), "deletions": number("deliveryDeletions").unwrap_or_else(zero) })
+        });
+        let delivery = json!({ "taskId": task_id, "branch": branch, "commit": tip, "stat": stat });
+        if let Err(err) = self.host.record_delivery(&delivery) {
+            self.log_error(&format!("nodo: consegna non registrata su {task_id}"), &err); // allow-italian: dispatcher log
+        }
+    }
+
     /// The checks before review and the move to it: the end of every landing.
-    pub(super) async fn finish_landing(self: &Rc<Self>, l: Landing) {
+    pub(super) async fn finish_landing(self: &Rc<Self>, mut l: Landing) {
         let task_id = l.task_id.clone();
         let checked = l.fresh && l.planted.planted && l.dispatch_error.as_deref().is_none_or(str::is_empty);
         // A planted branch with no `Req:`/`Change:` goes back to the agent. A check that cannot run lets it through.
@@ -428,8 +443,15 @@ impl RemoteNodeLane {
                 self.log_error(&format!("nodo: controllo work-ref di {task_id} fallito"), &err); // allow-italian: dispatcher log
                 None
             });
-            if let Some(missing) = missing.filter(|m| !m.is_empty()) {
-                return self.conclude(&l, Some(missing), true).await;
+            match missing {
+                Some(Value::String(missing)) if !missing.is_empty() => return self.conclude(&l, Some(missing), true).await,
+                Some(declared) => {
+                    if let Some(tip) = text(&declared, "tip") {
+                        l.planted.commit = Some(tip.to_owned());
+                        self.record_declared_tip(&task_id, &branch, tip);
+                    }
+                }
+                None => {}
             }
         }
         if !(checked && self.host.has_measure_red()) {

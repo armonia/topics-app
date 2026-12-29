@@ -357,7 +357,7 @@ impl HostPorts for DispatcherHost {
         self.landing().is_some()
     }
 
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<Value>>>> {
         let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
         Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
     }

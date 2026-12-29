@@ -1,5 +1,7 @@
-//! A cloud delivery of a card that asks for pictures does not enter review
-//! without them (`dispatch-overflow.visual-return.test.ts`).
+//! The doors of a planted delivery: a cloud delivery of a card that asks for
+//! pictures does not enter review without them
+//! (`dispatch-overflow.visual-return.test.ts`), and a trailer the board declared
+//! itself becomes the card's delivery (`work-ref-declare.ts`).
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -15,9 +17,11 @@ struct World {
     machine: &'static str,
     base_url: &'static str,
     picture_machine: bool,
+    /// The commit the board declared the requirement with.
+    declared: Option<&'static str>,
 }
 
-const WORLD: World = World { comments: Value::Null, machine: "cloud", base_url: "claude-cloud://", picture_machine: true };
+const WORLD: World = World { comments: Value::Null, machine: "cloud", base_url: "claude-cloud://", picture_machine: true, declared: None };
 
 /// One cloud run that delivers, and the writes it caused.
 fn landed(world: World) -> Vec<(String, Value)> {
@@ -52,6 +56,8 @@ fn landed(world: World) -> Vec<(String, Value)> {
                 json!(1)
             }
             "has_client" | "node_run_is_open" => json!(true),
+            "has_work_ref_check" => json!(world.declared.is_some()),
+            "work_ref_before_review" => json!({ "tip": world.declared }),
             "get_task" => json!({ "task": card, "comments": comments }),
             "node_run_of" => json!("r"),
             "base_url_of" => json!(world.base_url),
@@ -73,11 +79,15 @@ fn landed(world: World) -> Vec<(String, Value)> {
         lane.poll().await;
     });
     let log = calls.lock().map(|c| c.clone()).unwrap_or_default();
-    log.into_iter().filter(|(name, _)| ["release_and_emit", "add_comment", "update", "deliver_to_review_by_system"].contains(&name.as_str())).collect()
+    log.into_iter().filter(|(name, _)| ["release_and_emit", "add_comment", "update", "record_delivery", "deliver_to_review_by_system"].contains(&name.as_str())).collect()
 }
 
 fn names(writes: &[(String, Value)]) -> Vec<&str> {
-    writes.iter().map(|(name, _)| name.as_str()).collect()
+    writes.iter().map(|(name, _)| name.as_str()).filter(|name| *name != "record_delivery").collect()
+}
+
+fn only<'a>(writes: &'a [(String, Value)], port: &str) -> &'a Value {
+    writes.iter().find(|(name, _)| name == port).map_or(&Value::Null, |(_, args)| args)
 }
 
 fn said(writes: &[(String, Value)]) -> String {
@@ -92,7 +102,7 @@ fn pictureless() -> Value {
 fn with_none_it_does_not_enter_review_and_the_session_gets_the_reason() {
     let writes = landed(WORLD);
     assert_eq!(names(&writes), ["release_and_emit", "add_comment"]);
-    assert_eq!(writes[0].1["requeue"], true);
+    assert_eq!(only(&writes, "release_and_emit")["requeue"], true);
     assert!(said(&writes).starts_with(NO_PICTURES_NOTE));
     assert!(said(&writes).contains(PROOF_DIR));
 }
@@ -108,7 +118,7 @@ fn with_them_it_enters_review() {
 fn the_second_time_without_them_the_card_leaves_the_cloud() {
     let writes = landed(World { comments: pictureless(), ..WORLD });
     assert_eq!(names(&writes), ["release_and_emit", "update", "add_comment"]);
-    let patch = &writes[1].1["patch"];
+    let patch = &only(&writes, "update")["patch"];
     assert_eq!(patch["machineId"], Value::Null);
     assert_eq!(patch["overflowSkip"]["machineId"], "cloud");
     assert_eq!(patch["overflowSkip"]["until"], "1970-01-08T00:00:00.000Z");
@@ -119,12 +129,21 @@ fn the_second_time_without_them_the_card_leaves_the_cloud() {
 fn with_no_machine_that_can_photograph_it_the_card_is_parked() {
     let writes = landed(World { comments: pictureless(), picture_machine: false, ..WORLD });
     assert_eq!(names(&writes), ["add_comment", "release_and_emit"]);
-    assert_eq!(writes[1].1["requeue"], false);
-    assert!(writes[1].1["reason"].as_str().is_some_and(|r| r.contains("serve una persona"))); // allow-italian: board comment text
+    let parked = only(&writes, "release_and_emit");
+    assert_eq!(parked["requeue"], false);
+    assert!(parked["reason"].as_str().is_some_and(|r| r.contains("serve una persona"))); // allow-italian: board comment text
 }
 
 #[test]
 fn a_paired_node_owes_nothing_here() {
     let writes = landed(World { machine: "m", base_url: "http://node.invalid", ..WORLD });
     assert!(names(&writes).contains(&"deliver_to_review_by_system"), "{writes:?}");
+}
+
+#[test]
+fn a_trailer_the_board_declared_is_the_cards_delivery() {
+    let writes = landed(World { machine: "m", base_url: "http://node.invalid", declared: Some("tip"), ..WORLD });
+    let recorded: Vec<&Value> = writes.iter().filter(|(name, _)| name == "record_delivery").map(|(_, args)| &args["commit"]).collect();
+    assert_eq!(recorded.last(), Some(&&json!("tip")), "{writes:?}");
+    assert_eq!(only(&writes, "deliver_to_review_by_system")["deliveredTip"], "tip");
 }

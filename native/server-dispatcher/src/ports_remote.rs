@@ -82,7 +82,8 @@ bridged! {
         fn has_media_save() -> bool;
         fn save_node_media(task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String>;
         fn has_work_ref_check() -> bool;
-        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<String>>>;
+        /// A string refuses; `{ tip }` = the board declared the trailer itself.
+        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<Value>>>;
         fn capture_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn measure_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn prove_delivery(task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>>;

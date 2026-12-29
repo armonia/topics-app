@@ -224,6 +224,9 @@ impl WorkRefRunner for Check {
     fn git(&self, cwd: &Path, args: &[&str]) -> GitOutput {
         git(&cwd.to_string_lossy(), args).unwrap_or(GitOutput { code: -1, stdout: String::new(), stderr: String::new() })
     }
+    fn git_write(&self, cwd: &Path, args: &[&str]) -> GitOutput {
+        self.git(cwd, args)
+    }
     fn spec_flow_cli(&self) -> Option<PathBuf> {
         Some("cli".into())
     }
