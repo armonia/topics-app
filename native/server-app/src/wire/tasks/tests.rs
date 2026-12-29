@@ -8,6 +8,8 @@ use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
 use super::{thread, Board};
+#[cfg(unix)]
+use crate::wire::slow_git::{git, SlowGit};
 use crate::App;
 
 /// A board on a freshly migrated database in a folder of its own.
@@ -337,4 +339,67 @@ async fn a_late_claim_note_is_written_without_a_reader() {
     let found = noted();
     drop(release);
     assert_eq!(found, 1, "the note waited for a reader");
+}
+
+/// A repository on `branch`, one commit past `main`, and the chat that works in it.
+#[cfg(unix)]
+fn working_chat(board: &Board, chat: &str, branch: &str) -> std::path::PathBuf {
+    let repo = board.app.ctx.data_dir.join(chat);
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    git(&repo, &["commit", "-qm", "first", "--allow-empty"]);
+    git(&repo, &["checkout", "-qb", branch]);
+    git(&repo, &["commit", "-qm", "second", "--allow-empty"]);
+    connection(board)
+        .execute(
+            "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES (?1, ?1, ?1, 'topic:' || ?1, ?2, 'x', 'x')",
+            [chat, &repo.to_string_lossy()],
+        )
+        .unwrap();
+    repo
+}
+
+/// Puts a card of the chat `one` to wait. While its git is stopped another write, `change`
+/// on the card, must go through. The branch the waiting card is left with.
+#[cfg(unix)]
+async fn wait_while_git_is_slow(name: &str, change: &'static str) -> Option<String> {
+    let board = board(name);
+    let repo = working_chat(&board, "one", "card/one");
+    working_chat(&board, "two", "card/two");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'one' WHERE id = ?", [&id]).unwrap();
+
+    let slow = SlowGit::on(&repo);
+    let (waiter, args) = (board.clone(), json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
+    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args).unwrap());
+    let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
+    let (asked, card) = (std::time::Instant::now(), id.clone());
+    let other = board.app.ctx.db.write(move |c| c.execute(change, [card]));
+    let other = tokio::time::timeout(std::time::Duration::from_secs(3), other).await;
+    let took = asked.elapsed();
+    drop(stopped);
+    let card = waiting.await.unwrap();
+    assert!(other.is_ok(), "another write waited for git: {took:?}");
+    println!("the other write took {took:?}");
+    assert_eq!((card.status.as_str(), card.dispatch_state.as_deref()), ("todo", Some("waiting")));
+    db.query_row("SELECT prior_branch FROM tasks WHERE id = ?", [&id], |r| r.get(0)).unwrap()
+}
+
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
+    let kept = wait_while_git_is_slow("wait-git", "UPDATE tasks SET priority = 2 WHERE id = ?").await;
+    assert_eq!(kept.as_deref(), Some("card/one"));
+}
+
+/// The branch git named belongs to a chat the card has left: git is asked again.
+///
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_changes_chat_while_git_answers_keeps_the_branch_of_the_new_one() {
+    let kept = wait_while_git_is_slow("wait-moved", "UPDATE tasks SET assigned_topic_id = 'two' WHERE id = ?").await;
+    assert_eq!(kept.as_deref(), Some("card/two"));
 }

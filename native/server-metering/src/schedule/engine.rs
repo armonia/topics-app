@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
 use serde_json::Value;
+use topics_server_core::holding_the_writer;
 use topics_server_core::rusqlite::{params, Connection};
 
 use crate::schedule::api::JobSchedule;
@@ -570,7 +571,10 @@ impl Engine {
         let due: Vec<String> = all(db, "SELECT id FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at <= ? ORDER BY next_run_at, id", [iso(instant)?], |r| r.get(0))?;
         for id in due {
             db.execute_batch("BEGIN IMMEDIATE").map_err(said)?;
-            let processed = self.process_due(db, &id, instant, previous_tick, &mut out).and_then(|()| db.execute_batch("COMMIT").map_err(said));
+            let processed = holding_the_writer(db, || {
+                self.process_due(db, &id, instant, previous_tick, &mut out)?;
+                db.execute_batch("COMMIT").map_err(said)
+            });
             if let Err(error) = processed {
                 if !db.is_autocommit() {
                     db.execute_batch("ROLLBACK").map_err(said)?;

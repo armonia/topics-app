@@ -9,6 +9,7 @@ use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
 use crate::ports::Ports;
+use crate::{WaitBranch, WaitSeat};
 
 /// `TaskServiceError`: `code` is what the routes map to an HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -691,8 +692,14 @@ impl TaskService<'_> {
     pub fn release(&self, args:&Value) -> Result<Task> {
         crate::service::status::release(self, args)
     }
-    pub fn defer_for_wait(&self, args:&Value) -> Result<Task> {
-        crate::service::status::defer_for_wait(self, args)
+    /// The first half of a wait: the card as it is now. [`WaitSeat::ask_branch`] asks git
+    /// with the connection given back, then [`Self::defer_for_wait`] writes.
+    pub fn wait_seat(&self, task_id:&str) -> Result<WaitSeat> {
+        crate::service::status::wait_seat(self, task_id)
+    }
+    /// `None`: the card moved after its branch was asked, and nothing was written.
+    pub fn defer_for_wait(&self, args:&Value, asked:&WaitBranch) -> Result<Option<Task>> {
+        crate::service::status::defer_for_wait(self, args, asked)
     }
     pub fn bump_dispatch_attempt(&self, task_id:&str, max_attempts:i64) -> Result<Option<Task>> {
         crate::service::status::bump_dispatch_attempt(self, task_id, max_attempts)

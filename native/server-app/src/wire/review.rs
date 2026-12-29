@@ -123,15 +123,20 @@ pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
 ) -> Result<T, String> {
+    beside_the_loop(board, move |board| board.write(change).map_err(|e| e.to_string()))?
+}
+
+/// Work that writes on the board, on a thread of its own: the caller may be inside a runtime.
+pub(crate) fn beside_the_loop<T: Send>(board: Arc<Board>, work: impl FnOnce(&Arc<Board>) -> T + Send) -> Result<T, String> {
     if Board::writing() {
         return Err("the board's writer is already held by this thread".into());
     }
     let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
     let write = move || {
         let _inside = runtime.enter();
-        board.write(change).map_err(|e| e.to_string())
+        work(&board)
     };
-    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())?
+    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())
 }
 
 /// The `task:updated` frame of a card.
