@@ -22,7 +22,7 @@ describe('hoverRevealClass', () => {
     // Il difetto opposto: `pointer-events-none` scritto fuori dal ternario
     // ucciderebbe il comando anche col mouse, perche' anche
     // `group-hover:pointer-events-auto` sta dentro `@media (hover: hover)`.
-    for (const g of ['self', 'node', 'hdr', 'hunk', 'tool'] as const) {
+    for (const g of ['self', 'node', 'hdr', 'hunk', 'fold'] as const) {
       expect(hoverRevealClass(true, g)).not.toContain('pointer-events-none');
     }
   });
@@ -43,7 +43,7 @@ describe('hoverRevealClass', () => {
 
   it('nessun ramo lascia opacity-0 senza pointer-events-none', () => {
     // L'invariante che riassume il difetto originale, su tutta la matrice.
-    for (const g of ['self', 'node', 'files', 'hdr', 'git', 'hunk', 'remote', 'row', 'prev', 'preview', 'tool', 'toolgroup'] as const) {
+    for (const g of ['self', 'node', 'files', 'hdr', 'git', 'hunk', 'remote', 'row', 'prev', 'preview', 'fold'] as const) {
       for (const touch of ['hidden', 'shown'] as const) {
         for (const hasHover of [true, false]) {
           const cls = hoverRevealClass(hasHover, g, { touch });

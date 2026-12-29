@@ -28,10 +28,10 @@ import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
-import { addsNothing, borrowedHint, canScroll, cutLineAt, ROW } from '../../lib/hoverText';
+import { addsNothing, borrowedHint, canScroll, cutLineAt, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
 import { lastPointerWasTouch, watchPointerType } from '../../lib/lastPointer';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
-import { startTextScroll } from '../../lib/textScroll';
+import { startTextScrolls } from '../../lib/textScroll';
 import { coverCost, lineBox, placeTip, type Spot } from '../../lib/tipPlacement';
 
 /** A pointer resting this long on a cut line starts it. */
@@ -129,8 +129,10 @@ export function TooltipDelegate() {
     let warmUntil = 0;
     let keyboard = false;
 
-    /** The line on its way to the end, or there. */
-    let sliding: HTMLElement | null = null;
+    /** The lines on their way to the end, or there. */
+    let sliding: HTMLElement[] = [];
+    /** All of them are there. */
+    let arrived = false;
     /** Where the region was when something started to show on it. */
     let stood = { left: 0, top: 0 };
 
@@ -140,7 +142,8 @@ export function TooltipDelegate() {
       clearTimeout(timer);
       scrollBack?.();
       scrollBack = null;
-      sliding = null;
+      sliding = [];
+      arrived = false;
       if (visible) setShown(null);
       visible = false;
     };
@@ -183,10 +186,14 @@ export function TooltipDelegate() {
       setShown({ text, anchor, x: at.x, y: at.y });
     };
 
-    /** The cut line that answers here, unless the pointer is on a smaller thing with a hint of its own. */
+    /**
+     * The cut line that answers here, unless the pointer is on a smaller thing with a hint of its own. In a named
+     * row the text slides from any point, chips and commands included, and their hint waits for its end.
+     */
     const lineFor = (at: Pick<Rest, 'titled' | 'target' | 'y'>) => {
       const line = cutLineAt(at.target, at.y);
-      return line && at.titled && !at.titled.contains(line) && !line.contains(at.titled) ? null : line;
+      if (!line || !at.titled || at.titled.contains(line) || line.contains(at.titled)) return line;
+      return at.titled.closest(NAMED_ROW)?.contains(line) ? line : null;
     };
 
     const arm = (at: Rest) => {
@@ -202,9 +209,12 @@ export function TooltipDelegate() {
         const line = lineFor(at);
         if (slides(line)) {
           document.removeEventListener('pointermove', onMove, true);
-          sliding = line;
+          sliding = linesWith(line);
           stood = at.region.getBoundingClientRect();
-          scrollBack = startTextScroll(line, () => { if (rest === at && !at.muted) show(at, line, true); });
+          scrollBack = startTextScrolls(sliding, () => {
+            arrived = true;
+            if (rest === at && !at.muted) show(at, line, true);
+          });
         } else {
           timer = setTimeout(() => show(at, line, false), OPEN_AFTER_MS - SCROLL_AFTER_MS);
         }
@@ -235,7 +245,7 @@ export function TooltipDelegate() {
       // The DS writes `data-tip` itself, on controls that show only an icon.
       let titled = t.closest('[title], [data-tip]') ?? disabledTitleUnder(e);
       if (titled && outOfReach(titled)) titled = null;
-      const row = t.closest(ROW);
+      const row = t.closest(NAMED_ROW) ?? t.closest(ROW);
       const region = titled?.contains(row) ? titled : row ?? titled ?? t;
       const next: Rest = { titled, region, target: t, x: e.clientX, y: e.clientY, focused: false, muted: false };
       const same = rest && !rest.focused && rest.region === region ? rest : null;
@@ -244,10 +254,20 @@ export function TooltipDelegate() {
         take();
         return;
       }
-      if (same && sliding && lineFor(next) === sliding) {
-        // From the letters to the rest of their row: the same line goes on.
+      const line = same && sliding.length > 0 ? lineFor(next) : null;
+      if (same && line && sliding.includes(line)) {
+        // From the letters to the rest of their row: the same lines go on.
         clearTimeout(timer);
-        if (same.titled !== titled) { returnTitle(); Object.assign(same, next); take(); }
+        if (same.titled === titled) return;
+        returnTitle();
+        Object.assign(same, next);
+        take();
+        // The text has been read: what the pointer is on now has its say.
+        if (arrived) {
+          if (visible) setShown(null);
+          visible = false;
+          timer = setTimeout(() => show(same, line, true), OPEN_AFTER_MS);
+        }
         return;
       }
       if (same && same.titled === titled) {
@@ -309,7 +329,7 @@ export function TooltipDelegate() {
     // only starts the wait again: a Tab scrolls its control into view.
     const onScroll = (e: Event) => {
       if (!rest || rest.muted || !(e.target instanceof Node) || !e.target.contains(rest.region)) return;
-      if (!visible && !sliding) { arm(rest); return; }
+      if (!visible && sliding.length === 0) { arm(rest); return; }
       const now = rest.region.getBoundingClientRect();
       if (Math.hypot(now.left - stood.left, now.top - stood.top) >= 1) dismiss();
     };

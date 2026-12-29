@@ -7,13 +7,15 @@ import { cardQuestion } from './cardQuestion';
  * chat uses (options, free answer, the same look). Renders nothing when there
  * is no open question, so «needs you» is never claimed without one.
  */
-export function AskBox({ question, options, busy, onAnswer }: {
+export function AskBox({ taskId, question, options, busy, onAnswer }: {
+  /** Whose question it is: the half-written answer is kept per card. */
+  taskId: string;
   question: string | null;
   options: readonly string[];
   busy: boolean;
   onAnswer: (option: string) => void;
 }) {
-  const questions = useMemo(() => (question ? [cardQuestion('task-ask', question, options, true)] : []), [question, options]);
+  const questions = useMemo(() => (question ? [cardQuestion(`task-ask:${taskId}`, question, options, true)] : []), [taskId, question, options]);
   if (!question) return null;
   return (
     <div data-testid="task-ask-box" className="-mx-2">

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChartColumn, Layers, Rows3, SquareKanban, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import type { ChoiceModel } from './model';
 
 const VIEW_ICON: Record<string, LucideIcon> = { kanban: SquareKanban, list: Rows3, stages: Layers, chart: ChartColumn };
@@ -31,7 +30,6 @@ export function ViewSwitch({ views, active, label, compact, onPick }: {
               'inline-flex h-6 items-center rounded-md text-compact font-medium transition-colors',
               compact ? 'gap-1 px-2' : 'gap-1.5 px-2.5',
               on ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text',
-              FOCUS_RING,
             )}
           >
             {Icon && <Icon size={13} aria-hidden="true" />}

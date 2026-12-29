@@ -12,19 +12,23 @@
  */
 import { ClampedPre, ResultPre } from './ToolCards';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
+import { useBackgroundShell } from '../../hooks/useBackgroundShell';
+import { LiveShellTail } from './LiveShellTail';
 
 /** `ListAgents` / `TaskOutput` / `TaskStop`. One card, because the row states
  *  the same shape of thing: which operation, on whom, and what came back. */
-export function AgentControlCard({ op, target, result }: {
-  op: 'list' | 'output' | 'stop'; target?: string; result?: string;
+export function AgentControlCard({ op, target, result, sessionKey }: {
+  op: 'list' | 'output' | 'stop'; target?: string; result?: string; sessionKey?: string;
 }) {
+  // Reading a shell: what it prints meanwhile. A target that is an agent is not in the registry, and draws nothing.
+  const live = useBackgroundShell(op === 'output' && !result ? target : undefined, sessionKey);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-mini">
         <span className="font-mono text-app-text">{op}</span>
         {target && <span className="font-mono text-app-text-secondary break-all">{target}</span>}
       </div>
-      {result && <ClampedPre text={result} />}
+      {result ? <ClampedPre text={result} /> : <LiveShellTail live={live} variant="body" />}
     </div>
   );
 }

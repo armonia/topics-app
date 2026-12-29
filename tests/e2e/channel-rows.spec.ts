@@ -19,7 +19,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
-import { expectEvenRhythm } from "./helpers/motion-contract";
+import { expectEvenRhythm, projectStep } from "./helpers/motion-contract";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -120,13 +120,13 @@ test("a channel is a row like a chat's; one click reads it, with the agent's ans
   const channel = row(page, "800");
   await expect(channel).toHaveText(/#lancio/, { timeout: 20_000 });
   // The row's own past is not news.
-  await expect(channel.getByTestId("channel-side-unread")).toHaveCount(0);
+  await expect(channel.getByTestId("row-state")).toHaveCount(0);
 
-  // The same box as the chat beside it.
+  // The box of the chat beside it, as tall as a row with one line of words: a channel says its name alone.
   const chat = shell(page, "acquario").locator('.row-card:has([data-row-name="chat"])').first();
   await expect(chat).toBeVisible();
   const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height), radius: s.borderRadius }; });
-  expect(await box(channel)).toEqual(await box(chat));
+  expect(await box(channel)).toEqual({ ...await box(chat), h: 34 });
 
   await channel.click();
   const pane = page.getByTestId("channel-pane");
@@ -153,7 +153,7 @@ test("a channel is a row like a chat's; one click reads it, with the agent's ans
   expect(violations).toEqual([]);
 });
 
-test("a message arrives with the page open: the row counts it, the folded project counts the channel, reading clears it", async ({ page }) => {
+test("a message arrives with the page open: the row says it, the folded project says it for the channel, reading clears it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   await expand(page, "acquario");
@@ -161,13 +161,13 @@ test("a message arrives with the page open: the row counts it, the folded projec
   // The baseline is written before anything new comes.
   await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.["800"] ?? 0).toBeGreaterThan(0);
   sql(received("800", "#lancio", "Leo", "Sul telefono il pulsante va a capo.", sinceStart()), received("800", "#lancio", "Marta", "Va bene così?", sinceStart() - 1_000, "pending"));
-  await expect(row(page, "800").getByTestId("channel-side-unread")).toHaveText("2", { timeout: 20_000 });
-  await expect(row(page, "800").getByRole("img", { name: "Sta rispondendo" })).toBeVisible();
+  // One state per row: while it answers, that is what the row says.
+  await expect(row(page, "800").getByRole("img", { name: "Sta rispondendo" })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: `${SHOTS}/channel-rows-news-1440.png` });
   await expand(page, "acquario", false);
   await expect(row(page, "800")).toHaveCount(0);
-  // One channel with news counts one, like a chat.
-  await expect(shell(page, "acquario").locator('[title*="#lancio"]')).toHaveText("1");
+  // The shut project has the sign of news, and names the channel.
+  await expect(shell(page, "acquario").locator('[data-testid="row-state"][title*="#lancio"]')).toHaveAttribute("data-state", "unread");
   await expand(page, "acquario");
 
   await row(page, "800").click();
@@ -213,14 +213,13 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
   }
 });
 
-/** What the column gives a row: its shape, and where its count and its time end. */
+/** What the column gives a row: its shape, and where its sign and its time end. */
 const shapeAndEnd = (l: Locator) => l.evaluate((el) => {
   const r = el.getBoundingClientRect();
   const css = getComputedStyle(el);
-  // What gave its place is on a line the tail's height hides (`RowTail`): with no room the time goes and the count takes the edge.
-  const clip = el.querySelector(":scope > .row-tail")!.getBoundingClientRect();
-  const box = (s: string) => { const b = el.querySelector(`:scope > .row-tail ${s}`)?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
-  const [count, time] = [box("[data-notification-count]"), box(".tabular-nums:not([data-notification-count])")];
+  const clip = el.querySelector(":scope > .row-end")!.getBoundingClientRect();
+  const box = (s: string) => { const b = el.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
+  const [count, time] = [box(".state-sign"), box(".row-end-time")];
   const edge = r.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth);
   return { height: r.height, radius: css.borderRadius, right: r.right, endOff: Math.round(edge - ((time ?? count)?.right ?? 0)), ordered: !count || !time || count.right <= time.left };
 });
@@ -243,17 +242,17 @@ for (const view of [
       // The baseline is written before anything new comes.
       await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.[counted] ?? 0).toBeGreaterThan(0);
       sql(received(counted, "#canale-02", "Leo", "Una cosa nuova", 0));
-      const unread = row(page, counted).locator("> .row-tail").getByTestId("channel-side-unread");
-      await expect(unread).toBeVisible({ timeout: 20_000 });
+      const unread = row(page, counted).getByTestId("row-state");
+      await expect(unread).toHaveAttribute("data-state", "unread", { timeout: 20_000 });
 
       const ofChat = await shapeAndEnd(shell(page, "bosco").locator('.row-card:has([data-row-name="chat"])').first());
       for (const id of [counted, chat]) {
         const seen = await shapeAndEnd(row(page, id));
-        expect({ height: seen.height, radius: seen.radius, right: seen.right }, id).toEqual({ height: ofChat.height, radius: ofChat.radius, right: ofChat.right });
+        expect({ height: seen.height, radius: seen.radius, right: seen.right }, id).toEqual({ height: view.touch ? 44 : 34, radius: ofChat.radius, right: ofChat.right });
         expect(Math.abs(seen.endOff), `${id}: the last of the row ends at the right edge`).toBeLessThanOrEqual(1);
-        expect(seen.ordered, "the count, then the time").toBe(true);
+        expect(seen.ordered, "the sign, then the time").toBe(true);
       }
-      await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), 6, `the rows of a project with channels (${view.name})`);
+      await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), projectStep(view.touch), `the rows of a project with channels (${view.name})`);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: `${SHOTS}/channel-column-${view.touch ? 390 : 256}-${colorScheme}.png` });
@@ -279,7 +278,7 @@ test("three channels, then the others under one row: news brings one out, the ro
   const far = PROJECTS.bosco[7]!;
   await expect(row(page, far)).toHaveCount(0);
   sql(received(far, "#canale-08", "Leo", "Qui serve una mano", 0));
-  await expect(row(page, far).getByTestId("channel-side-unread")).toHaveText("1", { timeout: 20_000 });
+  await expect(row(page, far).getByTestId("row-state")).toHaveAttribute("data-state", "unread", { timeout: 20_000 });
   await expect(more(page)).toHaveText("Altri 9 canali");
   await expect(listed).toHaveCount(3);
 
@@ -289,7 +288,7 @@ test("three channels, then the others under one row: news brings one out, the ro
   await expect(more(page)).toHaveAttribute("aria-expanded", "true");
   await expect(listed).toHaveCount(12);
   await expect.poll(top, { message: "the row stays where it was pressed" }).toBe(before);
-  await expectEvenRhythm(crowded.locator(".row-card"), 6, "the project with every channel open");
+  await expectEvenRhythm(crowded.locator(".row-card"), projectStep(), "the project with every channel open");
   await page.reload();
   await expect(more(page)).toHaveAttribute("aria-expanded", "true", { timeout: 20_000 });
   await expect(listed).toHaveCount(12);
@@ -306,7 +305,7 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   renameSync(DB, `${DB}.away`);
   // Where the service's own command is installed, the server's list of its jobs makes the file again, empty.
   chmodSync(dirname(DB), 0o555);
-  await expect(row(page, "800").getByTestId("channel-side-down")).toHaveText("Non collegato", { timeout: 20_000 });
+  await expect(row(page, "800").getByTestId("row-end")).toHaveText("Non collegato", { timeout: 20_000 });
   await expect(row(page, "800")).toHaveText(/#lancio/);
   await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
 
@@ -319,5 +318,5 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   renameSync(`${DB}.away`, DB);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
-  await expect(row(page, "800").getByTestId("channel-side-down")).toHaveCount(0, { timeout: 20_000 });
+  await expect(row(page, "800").getByTestId("row-end")).not.toHaveText("Non collegato", { timeout: 20_000 });
 });

@@ -18,7 +18,6 @@ import { ConnectionChip, JobProgress, ProgramTile, StatePill } from '../../../..
 import { Block, Callout } from '../../../../ui/settings/Block';
 import { PaneHeader } from '../../../../ui/shell/PaneHeader';
 import { Avatar } from '../../../../ui/shell/SidebarRows';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { flowIcon, flowLabel, isPaused } from '../../model/flows';
 import { openDaFare } from '../../model/dafare';
@@ -121,7 +120,7 @@ function Program({ ctx, p }: { ctx: ScreenCtx; p: OrbitProgram }) {
                     <button
                       type="button"
                       onClick={() => ctx.go(SP.person(who.id))}
-                      className={clsx('inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-mini text-app-text-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.08]', FOCUS_RING)}
+                      className={clsx('inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-mini text-app-text-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.08]')}
                     >
                       <Avatar text={who.monogram} color={who.color} size={18} />
                       <span>{g.confirmedBy}</span>
@@ -145,7 +144,7 @@ function Program({ ctx, p }: { ctx: ScreenCtx; p: OrbitProgram }) {
                 key={f.id}
                 type="button"
                 onClick={() => ctx.go(SP.flow(f.id))}
-                className={clsx('flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-app-border px-1 py-2 text-left first:border-t-0 hover:bg-app-hover', FOCUS_RING)}
+                className={clsx('flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-app-border px-1 py-2 text-left first:border-t-0 hover:bg-app-hover')}
               >
                 <FlowIcon size={14} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
                 <span className="min-w-[160px] flex-1 text-prose leading-5 text-app-text">
@@ -174,7 +173,7 @@ function Program({ ctx, p }: { ctx: ScreenCtx; p: OrbitProgram }) {
                 key={f.id}
                 type="button"
                 onClick={() => openDaFare(ctx, { view: 'list', flow: f.id })}
-                className={clsx('inline-flex h-6 items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 text-mini font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]', FOCUS_RING)}
+                className={clsx('inline-flex h-6 items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 text-mini font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]')}
               >
                 {flowLabel(f.id)}
                 <span className="tabular-nums text-app-text-tertiary">{cards.filter((x) => x.flow === f.id).length}</span>

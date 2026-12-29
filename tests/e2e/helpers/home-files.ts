@@ -7,7 +7,7 @@
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { fakeTauriShell } from "./fake-tauri-shell";
 import { bandedPng } from "./png-fixture";
 import { E2E_HOME } from "./test-server";
@@ -92,5 +92,9 @@ export function clearHome(): void {
   for (const folder of ["Desktop", "Documents", "Downloads", "Pictures", "Projects", "Archive"]) rmSync(join(E2E_HOME, folder), { recursive: true, force: true });
 }
 
+/** Asked until the page is there: an event sent before the app listens is lost, on WebKit a few starts in ten. */
 export const openPage = (page: Page): Promise<void> =>
-  page.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "home-files" } })); });
+  expect(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "home-files" } })); });
+    await expect(page.locator('[data-testid^="home-files"]').first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
