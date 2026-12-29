@@ -9,7 +9,7 @@
 //! Also compiled into `server-native-agent` and `server-capacity`, so it uses
 //! the standard library only.
 
-const READERS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card"];
+const READERS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card", "pgrep", "pkill"];
 /// What a reader's output may be piped into and still not be run.
 const FILTERS: &[&str] = &["head", "tail", "wc", "sort", "uniq", "cut", "tr", "less", "column", "nl"];
 const SKIPPED: &[&str] = &["if", "then", "else", "elif", "while", "until", "do", "!", "{", "sudo", "env", "time", "nice", "nohup", "command", "timeout", "xargs"];
@@ -377,4 +377,50 @@ pub fn without_quoted_data(command: &str) -> String {
         gone[from..to.min(chars.len())].fill(true);
     }
     chars.iter().zip(gone).filter(|(_, gone)| !gone).map(|(c, _)| *c).collect()
+}
+
+/// Where a program is launched from, the same text as `server/lib/heavy-command.ts`.
+/// `\s` is left to the caller, which may spell out JavaScript's class.
+pub struct LaunchPatterns {
+    /// A tool that is the program of a command.
+    pub launched: [String; 3],
+    /// A reply to a person: it never waits in the line.
+    pub sends_a_reply: String,
+}
+
+pub fn launch_patterns() -> LaunchPatterns {
+    let arg = r#"[^\s;&|()'"]+"#;
+    let value = format!(r#"({arg}|"[^"]*"|'[^']*')"#);
+    let opt = r#"-[^\s;&|()'"]*"#;
+    let assign = r#"[A-Za-z_][A-Za-z0-9_]*\+?=("[^"]*"|'[^']*'|[^\s;&|()'"]*)"#;
+    let ssh = format!(r"ssh(\s+(-[bcDEeFIiJLlmOopQRSWw]\s*{value}|{opt}))*\s+{arg}");
+    // What may stand between the start of a command and its program: assignments, keywords, wrappers and runners.
+    let prefix = [
+        assign.to_string(),
+        r"(then|do|else|elif|if|while|until|!)".to_string(),
+        format!(r"(sudo|env|time|nice|nohup|timeout|xargs|exec|stdbuf|ionice|caffeinate|setsid|parallel|unbuffer|with-network-secrets)(\s+(-[ugI]\s+{arg}|{opt}|[0-9][0-9.]*[smhd]?|\{{\}}))*"),
+        r"command(\s+-p)?".to_string(),
+        format!(r"(npx|bunx|pnpm|yarn|npm|bun)(\s+((--cwd|--filter|--package|-C|-p|-F|workspace)\s+{arg}|{opt}|exec|dlx|x|run))*"),
+        format!(r"(python[0-9.]*\s+-m|node(\s+{opt})*)"),
+        format!(r"(uv|poetry|pipenv|pdm|rye|hatch)\s+run(\s+{opt})*"),
+        format!(r"(docker|podman)\s+(run|exec)(\s+((-v|-w|-e|-p|-u|--name|--entrypoint)\s+{value}|{opt}))*\s+{arg}"),
+        ssh.clone(),
+    ]
+    .join("|");
+    // A quoted text that something runs: `bash -c`, `ssh host`, `offload`, `execSync(`.
+    let quote_run = format!(r#"((-[A-Za-z]*c|(^|[\s;&|(])(eval|offload|echo)|{ssh})\s+["']|(Sync|exec|system|spawn|popen|run|call|check_output)\(\s*\[?\s*["'])"#);
+    let start = format!(r#"((^|[\n;&|{{}}`])\s*["']?|\(\s*|(-exec(dir)?|\sin\s+{arg}\))\s+|{quote_run}\s*)"#);
+    let at = format!(r"{start}(({prefix})\s+)*");
+    let path = r#"([^\s;&|()<>'"`=]*/)?"#;
+    let end = r#"([\s;&|)<>`'"]|$)"#;
+    let tools = "(vitest|jest|pytest|tsc|tsgo|eslint|knip|ffmpeg)";
+    LaunchPatterns {
+        launched: [
+            format!("{at}{path}{tools}{end}"),
+            // Found by `$(which …)` and given arguments, it is the program too.
+            format!(r#"{at}\$\((which|command\s+-v)\s+{tools}\)["']?\s+"#),
+            format!(r"{at}{path}spec-flow\s"),
+        ],
+        sends_a_reply: format!(r"{at}{path}jc\s+(s|send|send-to){end}"),
+    }
 }
