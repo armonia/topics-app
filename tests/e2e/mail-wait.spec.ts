@@ -22,6 +22,7 @@ import { homedir } from "os";
 import { resolve } from "path";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
@@ -241,17 +242,30 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         await resetPaneStore(page.request, [chatId]);
         await goToApp(page);
 
-        const banner = page.getByTestId("mail-wait-banner");
-        await expect(banner).toBeVisible({ timeout: 15000 });
-        await expect(banner.getByTestId("mail-wait")).toHaveCount(1);
-        await expectWaitText(banner);
-        await expect(banner).not.toContainText("altra@example.com");
-        // On a phone the sidebar is a sheet over the chat: fold it away so it does not cover the banner.
+        // Shut panel: the row over the composer says who it waits for and until when.
+        const row = page.locator(WORK_LINE);
+        await expect(row.getByTestId("chat-standing")).toContainText(`Aspetta una mail da ${FROM}`, { timeout: 15000 });
+        await expect(row.getByTestId("chat-standing")).not.toContainText("altra@example.com");
+        // On a phone the sidebar is a sheet over the chat: fold it away so it does not cover the row.
         const sidebar = page.locator('[aria-label="Topics sidebar"]');
         if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "open") {
           await page.keyboard.press("ControlOrMeta+b");
           await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
         }
+        // The hour is never the part that gets cut.
+        const until = row.getByTestId("chat-standing-until");
+        await expect(until).toContainText(/^scade .+\d{2}:\d{2}$|^scade \d{2}:\d{2}$/);
+        expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
+        const untilBox = (await until.boundingBox())!;
+        expect(untilBox.x + untilBox.width, "the row leaves the window").toBeLessThanOrEqual(width + 0.5);
+        await page.screenshot({ path: `${SHOTS}/row-${width}.png` });
+
+        await openChatWork(page);
+        const banner = page.getByTestId("mail-wait-banner");
+        await expect(banner).toBeVisible({ timeout: 15000 });
+        await expect(banner.getByTestId("mail-wait")).toHaveCount(1);
+        await expectWaitText(banner);
+        await expect(banner).not.toContainText("altra@example.com");
         const box = (await banner.boundingBox())!;
         expect(box.x + box.width, "il banner esce dalla finestra").toBeLessThanOrEqual(width + 0.5);
 

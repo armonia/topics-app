@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { cartelloRisveglio, commandWakeBanner, isWokenTurnLine } from "./woken-turn";
+import { bufferWoken, cartelloRisveglio, commandWakeBanner, isWokenTurnLine, type WokenSlot } from "./woken-turn";
 
 /** Il caso base: la CLI ha ricominciato a parlare e nessuno ascolta. */
 const risveglio = {
@@ -95,5 +95,18 @@ describe("the woken block of a run_command's end (BGVIS-07)", () => {
   test("a body without a process id is no command's wake and gets no banner", () => {
     expect(commandWakeBanner(undefined)).toEqual([]);
     expect(commandWakeBanner({ exitCode: 0, label: "x" })).toEqual([]);
+  });
+});
+
+describe("bufferWoken", () => {
+  test("a late adoption gets every whole event: past the bound only partial lines are dropped", () => {
+    const slot: WokenSlot = { sessionKey: "s", streamHandler: null, lineStartOffset: undefined } as unknown as WokenSlot;
+    for (let i = 0; i < 250; i++) {
+      bufferWoken(slot, { type: "assistant", i }, () => {});
+      bufferWoken(slot, { type: "stream_event", i }, () => {});
+    }
+    const held = slot.wokenBuffer!.map((h) => (h.event as { type: string }).type);
+    expect(held.filter((t) => t === "assistant")).toHaveLength(250);
+    expect(held.filter((t) => t === "stream_event").length).toBeLessThan(200);
   });
 });

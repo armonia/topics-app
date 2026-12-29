@@ -18,6 +18,7 @@ pub mod delegated_agent_start;
 pub mod device_time_zone;
 pub mod escape_html;
 pub mod file_tail;
+pub mod freeze_cause;
 pub mod front_channel;
 pub mod human_hold;
 pub mod human_hold_events;

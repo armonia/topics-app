@@ -7,14 +7,10 @@ import { useExitGhost } from '../lib/exitGhost';
 
 /**
  * State, refs and effects of the «Topics» title menu: the dropdown on the
- * desktop, the two-floor sheet on the phone (where it IS the user menu).
+ * desktop, the sheet on the phone (where it IS the user menu).
  */
 export function useTopicsMenu(isMobile: boolean) {
   const [showTopicsMenu, setShowTopicsMenu] = useState(false);
-  // Phone only: the user sheet has two floors, the root and the Topics floor;
-  // false is the root, where the sheet always opens. (The top row used to grow
-  // from 44 to 56 on scroll; asked on 08/12 to keep one size, it no longer does.)
-  const [mobileSheetTopics, setMobileSheetTopics] = useState(false);
   const topicsMenuRef = useRef<HTMLDivElement>(null);
   const topicsDropdownRef = useRef<HTMLDivElement>(null);
   const topicsScrimRef = useRef<HTMLDivElement>(null);
@@ -52,21 +48,8 @@ export function useTopicsMenu(isMobile: boolean) {
     const timer = setTimeout(prefetchTopicsMenuItems, 0);
     return () => clearTimeout(timer);
   }, [isMobile]);
-  // A1: THE SHEET OPENS AT THE ROOT, unless a door asks for a precise floor.
-  // Appearance, notifications and view live on the Topics floor, so a request
-  // for one of them opens the sheet already down there (the bell with the
-  // gear, the shortcut, and the palette commands land where they landed when
-  // the list was flat). Plan and devices stay at the root.
-  useEffect(() => {
-    if (!showTopicsMenu || !isMobile) return;
-    const level = topicsMenuRequest.level;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the floor follows the request that opened the sheet; one boolean set when the sheet opens or a door asks for a level, and it converges in one pass
-    setMobileSheetTopics(level === 'appearance' || level === 'notifications' || level === 'view');
-  }, [showTopicsMenu, isMobile, topicsMenuRequest]);
-
   return {
     showTopicsMenu, setShowTopicsMenu,
-    mobileSheetTopics, setMobileSheetTopics,
     topicsMenuRef, topicsDropdownRef, topicsScrimRef,
     topicsMenuPos, setTopicsMenuPos,
     topicsMenuRequest, resetTopicsMenuRequest,

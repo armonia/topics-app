@@ -1,7 +1,7 @@
 /**
  * The person's signing key, when it needs the person (PERSONKEY-ALARM-01).
  *
- * Two surfaces, both already in the app. A notice in the place of the update notices (`SidebarUpdateBanner`):
+ * Two surfaces, both already in the app. One of the system notices (`SystemNotice`):
  * a short title, one line, one action and a close button. And a dialog, opened by that action, that walks the
  * registration: the wait for the phone, how it ended, another try.
  *
@@ -32,7 +32,7 @@ import { Button } from '@/ui/primitives/Button';
 import { TextField } from '@/ui/primitives/Field';
 import { ConfirmDialog } from './Shared/ConfirmDialog';
 import { Dialog } from './Shared/Dialog';
-import { SidebarUpdateBanner } from './Shared/SidebarUpdateBanner';
+import { SystemNotice } from './System/SystemNotice';
 import { Spinner } from './Shared/Spinner';
 import { useToast } from './Shared/Toast';
 
@@ -74,14 +74,14 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
       footer={(close) => (
         <>
           <Button size="lg" onClick={close} testId="person-key-close">{tr('personKey.action.close')}</Button>
-          {canRetry && <Button size="lg" variant="primary" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
+          {canRetry && <Button size="lg" variant="primary" mainKey="enter" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
           {step === 'code' && (sent
-            ? <Button size="lg" variant="primary" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
-            : <Button size="lg" variant="primary" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
+            ? <Button size="lg" variant="primary" mainKey="enter" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
+            : <Button size="lg" variant="primary" mainKey="enter" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
         </>
       )}
     >
-      <div data-testid="person-key-dialog" data-step={step} role="status">
+      <div data-testid="person-key-dialog" data-step={step} role="status" className="text-prose leading-6 text-app-text-secondary">
         <p className="m-0">{tr(`personKey.${step}.body`)}</p>
         {step === 'phone' && (
           <>
@@ -100,7 +100,7 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
   );
 }
 
-export function PersonKeyNotice({ docked }: { docked: boolean }) {
+export function PersonKeyNotice() {
   const tr = useT();
   const { info } = useToast();
   const [alarm, setAlarm] = useState<KeyAlarm | null>(null);
@@ -170,6 +170,7 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
       <ConfirmDialog
         title={tr(`${asked}.title`)}
         tone="default"
+        irreversible
         confirmLabel={tr('personKey.approve.confirm')}
         cancelLabel={tr('personKey.approve.reject')}
         onConfirm={() => {
@@ -195,18 +196,16 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
   const text = alarm ? `personKey.alarm.${alarm}` : 'personKey.offer';
   const unreadable = alarm === 'keychain_error';
   return (
-    <SidebarUpdateBanner
-      kind="key"
+    <SystemNotice
+      id="key"
+      tone={alarm ? 'wait' : 'info'}
       testId="person-key-notice"
-      docked={docked}
-      icon={alarm ? <ShieldAlert size={14} className="text-amber-600 dark:text-amber-400" /> : <KeyRound size={14} className="text-primary" />}
+      icon={alarm ? <ShieldAlert size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}
       title={tr(`${text}.title`)}
       onDismiss={() => { setAlarm(null); if (offer) dismissEnrollNeed(); }}
+      actions={[{ label: tr(unreadable ? 'personKey.action.retry' : alarm ? 'personKey.action.replace' : 'personKey.action.register'), testId: 'person-key-action', run: () => (unreadable ? check(true) : enroll()) }]}
     >
-      <div className="text-app-text-secondary">{tr(`${text}.body`)}</div>
-      <Button variant="outline" size="compact" className="mt-2" testId="person-key-action" onClick={() => (unreadable ? check(true) : enroll())}>
-        {tr(unreadable ? 'personKey.action.retry' : alarm ? 'personKey.action.replace' : 'personKey.action.register')}
-      </Button>
-    </SidebarUpdateBanner>
+      <p>{tr(`${text}.body`)}</p>
+    </SystemNotice>
   );
 }

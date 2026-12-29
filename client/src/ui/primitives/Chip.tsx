@@ -4,7 +4,6 @@ import clsx from 'clsx';
 import type { FieldRef, Tone } from '../types';
 import { TONE_CHIP, TONE_TEXT } from '../tone';
 import { FIELD_ICON, FIELD_TONE } from '../icons';
-import { FOCUS_RING } from '../shell/pressable';
 
 /**
  * The chip of the Board cards: 20px tall, 11px text, a 15% fill of its tone.
@@ -36,10 +35,10 @@ export function Chip({ tone = 'neutral', icon: Icon, strong, title, className, c
 
 /**
  * A chip that is pressed: a filter of a toolbar, a card named inside another.
- * Shape and colour are the caller's; the button type and the focus ring are not.
+ * Shape and colour are the caller's; the button type is not, and the focus ring is the app's one (`index.css`).
  */
 export function ChipButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
-  return <button type="button" {...rest} className={clsx(FOCUS_RING, className)} />;
+  return <button type="button" {...rest} className={className} />;
 }
 
 /**
@@ -82,14 +81,39 @@ export function Count({ value, onFill, tone = 'neutral', className }: {
   );
 }
 
+const KEY_TONE = {
+  plain: 'border-app-border-light bg-surface text-[var(--kbd-text)]',
+  /** The key of the highlighted choice. */
+  on: 'border-primary bg-primary text-on-primary',
+  /** On a coloured button. */
+  fill: 'border-white/25 bg-black/20 text-white',
+} as const;
+const KEY = 'h-4 min-w-4 shrink-0 items-center justify-center rounded-xs border px-1 font-sans text-mini font-medium leading-none';
+
 /**
  * A keyboard key, as the hints of the product print it.
  * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function KeyHint({ children }: { children: ReactNode }) {
+  return <kbd className={clsx('inline-flex', KEY, KEY_TONE.plain)}>{children}</kbd>;
+}
+
+/**
+ * The key that presses the button it sits in. Drawn, not written: it stays out
+ * of the button's name and of its text. It takes its room from the start
+ * (`shown` only paints it), so the button never changes width. Without a
+ * keyboard it is not there: the nearest thing a page can ask is a mouse as the
+ * main pointer, which a phone and a tablet do not have.
+ */
+export function ButtonKey({ keys, tone = 'plain', shown = true }: { keys: string; tone?: keyof typeof KEY_TONE; shown?: boolean }) {
   return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-app-border-light bg-surface px-1 font-sans text-mini leading-none text-[var(--kbd-text)]">
-      {children}
-    </kbd>
+    <kbd
+      aria-hidden="true"
+      data-key={keys}
+      className={clsx(
+        'hidden before:content-[attr(data-key)] [@media(hover:hover)_and_(pointer:fine)]:inline-flex',
+        KEY, KEY_TONE[tone], !shown && 'invisible',
+      )}
+    />
   );
 }

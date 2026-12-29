@@ -6,6 +6,8 @@ import type { Checkpoint } from '../../../shared/types';
 import type { RestoreBlockerCode, RestorePlan, RestoreVerdict } from '../../../shared/checkpoint-plan';
 import type { CheckpointPreflight } from '../components/Chat/checkpointPlan';
 import { apiFetch } from '../lib/shell/net';
+import '../lib/i18n-surface-words';
+import { tNow } from './useT';
 
 const API_BASE = '/api';
 
@@ -86,7 +88,7 @@ export function useCheckpoints(topicId: string) {
       setPlans({});
     } catch (err) {
       if (topicIdRef.current !== id) return;
-      setError(err instanceof Error ? err.message : 'Failed to load checkpoints');
+      setError(err instanceof Error ? err.message : tNow('chat.checkpoints.loadFailed'));
     } finally {
       if (topicIdRef.current === id) setLoading(false);
     }
@@ -106,7 +108,7 @@ export function useCheckpoints(topicId: string) {
       }
       return data.checkpoint;
     } catch (err) {
-      if (topicIdRef.current === id) setError(err instanceof Error ? err.message : 'Failed to create checkpoint');
+      if (topicIdRef.current === id) setError(err instanceof Error ? err.message : tNow('chat.checkpoints.createFailed'));
       return null;
     }
   }, [topicId]);

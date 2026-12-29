@@ -289,7 +289,7 @@ test.describe("Kanban board — letture del feed", () => {
     const stamp = Date.now();
     const first = `Feed fermo ${stamp}`;
     const later = `Card dopo il 304 ${stamp}`;
-    await apiCreateTask(page.request, { text: first, status: "todo" });
+    const seed = await apiCreateTask(page.request, { text: first, status: "todo" });
 
     // The real server answers every read; the test only watches them.
     const reads: { status: number; sent: string | null; tag: string | null }[] = [];
@@ -333,21 +333,28 @@ test.describe("Kanban board — letture del feed", () => {
     const held = reads.filter((r) => r.status === 200).at(-1)?.tag ?? null;
     expect(held, "the boot read carries an ETag").toBeTruthy();
 
-    // An event the store cannot absorb asks for a read, and nothing changed:
-    // the read must go out with the ETag and come back empty.
+    // A frame that cannot answer asks for a read, and nothing changed: the read
+    // must go out with the ETag and come back empty.
+    // A card that gained a parent leaves the columns with its steps: only a read knows how.
+    const unanswerable = taskUpdated(seed.id, "todo", { parentTaskId: `missing-${stamp}` });
     const beforeIdle = reads.length;
-    ws.send({ type: "task:deleted", projectId: PROJECT_ID, taskId: `missing-${stamp}` });
+    ws.send(unanswerable);
     await expect.poll(() => reads.length, { timeout: 10_000 }).toBeGreaterThan(beforeIdle);
     await feedQuiet();
     const idle = reads.slice(beforeIdle);
     expect(idle.every((r) => r.status === 304 && r.sent === held), JSON.stringify(idle)).toBe(true);
     await expect(board.getByText(first)).toBeVisible();
 
-    // A real change after the 304: the server's own `task:created` asks for the
-    // read, the old ETag no longer matches, and the new card lands and stays.
+    // A real change after the 304: the server's own `task:created` carries the
+    // card, which lands with no read. The next read finds the old ETag stale,
+    // brings the same card, and it stays.
     const beforeChange = reads.length;
     await apiCreateTask(page.request, { text: later, status: "todo" });
     await expect(board.getByText(later)).toBeVisible({ timeout: 10000 });
+    await feedQuiet();
+    expect(reads.length, "the frame was the answer").toBe(beforeChange);
+    ws.send(unanswerable);
+    await expect.poll(() => reads.length, { timeout: 10_000 }).toBeGreaterThan(beforeChange);
     await feedQuiet();
     const changed = reads.slice(beforeChange);
     expect(changed.some((r) => r.status === 200 && r.sent === held && r.tag !== held), JSON.stringify(changed)).toBe(true);

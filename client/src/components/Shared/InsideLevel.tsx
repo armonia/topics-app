@@ -7,13 +7,10 @@
  * levels of its own, which take its place in turn.
  */
 import { useEffect, useRef } from 'react';
-import { ChevronLeft } from 'lucide-react';
 import { useDismissable } from '../../hooks/useDismissable';
 import { firstMenuItem, openingField, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
-import { useMobile } from '../../hooks/useMobile';
-import { useT } from '../../hooks/useT';
 import type { MenuWidth } from '../../lib/popoverStyles';
-import { menuRowClass } from '../Sidebar/menuRow';
+import { LevelBack } from './LevelBack';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext, type LevelHostFrame } from './levelFrameContext';
 
@@ -39,8 +36,6 @@ interface InsideLevelProps {
 export function InsideLevel({
   title, role, width, triggerRef, hostRefs, focusFirst, quietFocus, showBack, className, ariaLabel, testId, onClose, children,
 }: InsideLevelProps) {
-  const tr = useT();
-  const { isMobile } = useMobile();
   const levelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   useDismissable({ open: true, onClose, refs: [triggerRef, levelRef], exclusive: false, hostRefs, restoreToAnchor: true });
@@ -67,21 +62,7 @@ export function InsideLevel({
         onKeyDown={onKeyDown}
         className="outline-none"
       >
-        {showBack && (
-          // Sticky on an opaque ground: a long list must not scroll the way back off.
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="level-back"
-            aria-label={tr('menu.level.back', { name: title })}
-            onClick={onClose}
-            className={`${menuRowClass(isMobile)} sticky top-0 z-10 mb-1 border-b border-app-border font-semibold`}
-            style={{ backgroundColor: 'var(--popover-bg, var(--bg-surface))' }}
-          >
-            <ChevronLeft size={14} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-left">{title}</span>
-          </button>
-        )}
+        {showBack && <LevelBack title={title} onBack={onClose} />}
         <div ref={bodyRef} className={className}>
           <LevelInsideContext.Provider value={true}>{children}</LevelInsideContext.Provider>
         </div>

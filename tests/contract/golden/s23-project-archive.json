@@ -407,7 +407,9 @@
   "status": 200,
   "headers": {
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
   },
   "body": {
    "cards": [

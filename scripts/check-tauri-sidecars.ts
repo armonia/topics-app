@@ -1,7 +1,7 @@
 /**
  * ARE THE TAURI SIDECARS HERE? If not, `cargo check` has NOT COMPILED anything.
  *
- * `bun run check:sidecars` reports, `bun run check:sidecars -- --fix` (or
+ * `bun run check sidecars` reports, `bun run check sidecars -- --fix` (or
  * `bun run sidecars:sync`) provisions them from the main checkout.
  *
  * ── Why a gate that only speaks ─────────────────────────────────────────────

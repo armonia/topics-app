@@ -32,7 +32,6 @@ const GIT_DEADLINE: Duration = Duration::from_secs(30);
 const GIT_TIMEOUT_CODE: i32 = 124;
 /// `RESIDUE_SUBJECT`: the commit a prune makes of a dirty worktree is not a delivery.
 const RESIDUE_SUBJECT: &str = "Residuo non committato, messo al sicuro dalla potatura"; // allow-italian: the commit subject git history carries
-const INTEGRATION_BRANCH_PREFIX: &str = "topics/integrazione-"; // allow-italian: the branch names of the board
 
 /// Exit code, standard output and error of a command, killed at its deadline.
 pub(super) fn run_captured(command: &mut Command, stdin: Option<&str>, deadline: Duration) -> Result<(i32, String, String), String> {

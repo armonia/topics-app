@@ -2,7 +2,8 @@ import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
-import { FOCUS_RING } from '../shell/pressable';
+import type { MainKey } from '../../lib/answerKeys';
+import { MainKeyHint, mainAnswerProps } from './MainKey';
 
 type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
@@ -40,7 +41,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, mainKey, answerAt, keyShortcuts, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -66,6 +67,12 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   tabIndex?: number;
   /** For the safe answer of an inline question: it takes the focus as the question appears. */
   autoFocus?: boolean;
+  /** The main answer of its dialog, and the key that gives it (`lib/answerKeys.ts`): the button shows it. */
+  mainKey?: MainKey;
+  /** Its place among the options of a question (`useAnswerKeys`). */
+  answerAt?: number;
+  /** `aria-keyshortcuts`, for a key drawn in `trailing`. */
+  keyShortcuts?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -87,12 +94,15 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
       aria-pressed={pressed}
+      aria-keyshortcuts={keyShortcuts}
+      data-answer-option={answerAt}
+      {...(mainKey && mainAnswerProps(mainKey))}
       data-testid={testId}
       data-tip={title}
       tabIndex={tabIndex}
       autoFocus={autoFocus}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors',
         SIZE[size],
         disabled ? DISABLED_LOOK : VARIANT[variant],
         disabled && variant === 'outline' && 'border border-app-border-light',
@@ -102,6 +112,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       {Icon && <Icon size={size === 'sm' || size === 'compact' ? 12 : 14} className="shrink-0" aria-hidden="true" />}
       {children}
       {trailing}
+      {mainKey && <MainKeyHint mainKey={mainKey} fill={!disabled && (variant === 'primary' || variant === 'confirm')} />}
     </button>
   );
   if (!explained) return button;
@@ -173,7 +184,6 @@ export function HelpButton({ label, title, expanded, controls, onClick, testId }
       className={clsx(
         'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover coarse:h-11 coarse:w-11',
         expanded ? 'text-app-text' : 'text-app-text-muted',
-        FOCUS_RING,
       )}
     ><CircleHelp className="h-3.5 w-3.5" aria-hidden="true" /></button>
   );
@@ -189,7 +199,7 @@ export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'
     <button
       type="button"
       {...rest}
-      className={clsx('w-full text-left transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 coarse:min-h-11', className)}
+      className={clsx('w-full text-left transition-colors hover:bg-app-hover coarse:min-h-11', className)}
     />
   );
 }

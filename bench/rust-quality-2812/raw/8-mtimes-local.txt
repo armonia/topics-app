@@ -1,0 +1,13 @@
+# bench/rust-quality-2812, cure 8. Local proof on Linux, 4 cores, release with LTO off and 16 cgu (the CI settings).
+# Cold build of server-rs: 9m22s. Each run below: fresh-checkout mtimes on every tracked file, restore, cargo build.
+== cache saved and restored (tar), fresh checkout, same sources
+source mtimes: 19264 unchanged of 19264 tracked paths
+wall=0s compiled=0 our_crates=0
+== committed edit in one leaf crate (server-usage)
+source mtimes: 19260 unchanged of 19267 tracked paths
+wall=180s compiled=3 our_crates=3
+== second run on the same commit
+source mtimes: 19267 unchanged of 19267 tracked paths
+wall=1s compiled=0 our_crates=0
+== fresh checkout, no restore (what CI did before)
+wall=408s compiled=46 our_crates=46

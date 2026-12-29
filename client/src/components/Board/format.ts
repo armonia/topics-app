@@ -106,26 +106,6 @@ export const fmtMs = (ms: number): string => durationText(ms, { round: true });
  *  in-progress cards (45 s · 12 min 05 s · 1 h 20). fmtMs stays for static totals. */
 export const fmtLive = (ms: number): string => durationText(ms, { seconds: true, round: true });
 
-/** How much of a tool input the card prints: one line under the foot, never a paragraph. */
-export const LIVE_TOOL_INPUT_CHARS = 60;
-/** The file tools: the card names the FILE, not the whole path. */
-const FILE_TOOLS = /^(edit|write|read|notebookedit|multiedit)$/i;
-
-/**
- * The «what is it doing» line of a working card: `Bash · bun run test:unit`,
- * `Edit · Card.tsx`. The server already reduced the input to one string
- * (`summarizeToolInput`); here it is cut to what fits a card, and the file
- * tools drop the directory because the path is noise at this width.
- */
-export function liveToolLabel(tool: { name: string; input: string | null }): string {
-  const name = tool.name.replace(/^mcp__/, '').replace(/__/g, ' · ');
-  let input = tool.input?.trim() ?? '';
-  if (!input) return name;
-  if (FILE_TOOLS.test(tool.name)) input = input.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || input;
-  if (input.length > LIVE_TOOL_INPUT_CHARS) input = `${input.slice(0, LIVE_TOOL_INPUT_CHARS - 1)}…`;
-  return `${name} · ${input}`;
-}
-
 /** Compact token count: 850 · 12.3k · 1.2M. */
 export const fmtTok = (n: number): string =>
   n >= 1_000_000 ? `${trimZero(n / 1_000_000)}M` : n >= 1000 ? `${trimZero(n / 1000)}k` : String(n);
@@ -149,34 +129,6 @@ export const fmtModel = (m: string | null | undefined): string => {
  */
 export const fmtCount = (n: number, locale: string): string =>
   n.toLocaleString(locale === 'en' ? 'en-US' : 'it-IT', { useGrouping: 'always' } as Intl.NumberFormatOptions);
-
-/**
- * L'accenno che si vede quando la descrizione è CHIUSA: la prima riga di prosa,
- * ripulita dal markdown, tagliata corta.
- *
- * Serve perché il difetto non era l'accordion, era che **chiuso non si
- * distingueva da vuoto**: la scelta di chiudere è ricordata in `localStorage`
- * per tutte le card, quindi una descrizione da 2.578 caratteri si leggeva come
- * «non c'è una descrizione utile». Il chevron da solo non è evidenza di
- * contenuto; una riga del contenuto sì.
- *
- * Le intestazioni (`## …`), le liste e il grassetto perdono i marcatori: qui il
- * markdown non si rende, e `**Cosa** verificare` letto crudo sembra un errore
- * di battitura. Le righe di sola decorazione (`---`, un fence ```) non sono
- * l'accenno di niente e si saltano.
- */
-export function descSummary(desc: string | null | undefined, max = 120): string {
-  const line = (desc ?? '')
-    .split('\n')
-    .map((l) => l
-      .replace(/^\s*[#>]+\s*/, '')          // intestazioni e citazioni
-      .replace(/^\s*[-*+]\s+/, '')           // punti elenco
-      .replace(/^\s*\d+[.)]\s+/, '')         // elenchi numerati
-      .replace(/[*_`]/g, '')                 // enfasi e codice inline
-      .trim())
-    .find((l) => l.length > 0 && !/^[-=–—■□•]+$/.test(l)) ?? ''; // allow-emdash: i trattini QUI sono il dato, sono le righe di decorazione da saltare
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
 
 /**
  * Il TESTO del task per gli appunti: titolo, riga vuota, descrizione.

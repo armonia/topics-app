@@ -1,6 +1,6 @@
 import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, GitPullRequest, Target, UploadCloud } from 'lucide-react';
+import { AlertTriangle, ChevronDown, GitPullRequest, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
 import { boardApi, type PullToMerge, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
@@ -12,6 +12,8 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { PRIORITY_DOT, TOOLBAR_CONTROL_H } from './constants';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { MISSIONS, type Mission } from '../../lib/missions';
+import '../../lib/i18n-surface-words';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * DELIVERY, IN A SINGLE CONTROL.
@@ -89,6 +91,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
     const ok = await confirm({
       title: tr('board.publish.confirmTitle', { name: p.name }),
       confirmLabel: tr('board.publish.confirmLabel', { n: p.ahead }),
+      irreversible: true,
       body: (
         <div className="space-y-2">
           <p>{tr('board.publish.confirmBodyStart', { n: p.ahead })}<span className="font-mono">origin/{p.branch}</span>{tr('board.publish.confirmBodyEnd')}</p>
@@ -129,7 +132,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
     <>
       <button
         ref={btnRef}
-        data-testid="delivery-badge"
+        data-testid="delivery-badge" aria-haspopup="menu" aria-expanded={open}
         onClick={() => { setOpen((s) => !s); refresh(); }}
         title={title}
         /* The row's one height (`TOOLBAR_CONTROL_H`), not a literal of its own. */
@@ -137,7 +140,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
       >
         <span>{tr('board.toolbar.delivery')}</span>
         {unlanded.length > 0 && (
-          <span data-testid="delivery-unlanded-count" className="flex items-center gap-0.5 rounded bg-rose-500/25 px-1 font-medium tabular-nums text-rose-200">
+          <span data-testid="delivery-unlanded-count" className="flex items-center gap-0.5 rounded bg-rose-500/25 px-1 font-medium tabular-nums text-rose-800 dark:text-rose-200">
             <AlertTriangle className="h-3 w-3 shrink-0" />{unlanded.length}
           </span>
         )}
@@ -147,10 +150,12 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
           </span>
         )}
         {total > 0 && (
-          <span data-testid="delivery-publish-count" className="flex items-center gap-0.5 rounded bg-amber-500/25 px-1 font-medium tabular-nums text-amber-200">
+          <span data-testid="delivery-publish-count" className="flex items-center gap-0.5 rounded bg-amber-500/25 px-1 font-medium tabular-nums text-amber-800 dark:text-amber-200">
             <UploadCloud className="h-3 w-3 shrink-0" />{total}
           </span>
         )}
+        {/* It opens a list, with something in it or not: without the arrow, at rest it read as a switch that is off. */}
+        <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
       </button>
       <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" width="panel" className="max-h-[70vh] overflow-y-auto" unmanagedFocus>
           {/* RUNG 1 - the work that has not even reached main. It sits on top
@@ -227,10 +232,10 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
                       className="flex min-w-0 flex-1 items-center gap-1 text-left"
                       title={isOpen ? tr('board.unlanded.hide') : tr('board.unlanded.show')}
                     >
-                      {isOpen ? <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /> : <ChevronRight className="h-3 w-3 shrink-0 text-app-text-muted" />}
+                      <FoldArrow open={isOpen} className="text-app-text-muted" />
                       <span className="min-w-0 flex-1 truncate text-compact text-app-text">{p.name}<span className="ml-1 text-mini text-app-text-muted">{p.ahead} commit · {p.branch}</span></span>
                     </button>
-                    <button disabled={busy === p.projectId} onClick={() => doPublish(p)} className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-mini text-amber-200 hover:bg-amber-500/30 disabled:opacity-50">{busy === p.projectId ? '…' : 'Pubblica'}</button>
+                    <button disabled={busy === p.projectId} onClick={() => doPublish(p)} className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-mini text-amber-800 dark:text-amber-200 hover:bg-amber-500/30 disabled:opacity-50">{busy === p.projectId ? '…' : tr('board.publish.one')}</button>
                   </div>
                   {isOpen && (
                     <ul className="mb-1 ml-4 space-y-0.5 border-l border-app-border pl-2">
@@ -412,7 +417,7 @@ export function LoadAdviceChip() {
           <p>{tr('board.load.advice')}</p>
           <details className="group">
             <summary className="flex cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary">
-              <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+              <FoldArrow />
               {tr('board.gauge.details')}
             </summary>
             <p className="mt-1 text-app-text-muted">{cap.reason}</p>

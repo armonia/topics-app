@@ -8,7 +8,7 @@ import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { assignAgentInTodo } from "./agent-in-todo";
 import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP } from "./shared";
-import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, missingReviewCardFields } from "../../../shared/board";
+import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
@@ -35,7 +35,7 @@ import { waitNote, waitedOutNote } from "../../../shared/person-copy";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "branchToKeep" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -759,7 +759,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // under the "project folder not found" park, says it is held on purpose:
         // the sign goes, so the automatic return does not requeue it.
         if (patch.status === "backlog" && current === "backlog" && actor === "human"
-          && row.dispatch_state === "blocked" && (row.dispatch_error === UNRESOLVED_PROJECT_PARK_REASON
+          && row.dispatch_state === "blocked" && (row.dispatch_error === UNRESOLVED_PROJECT_PARK_REASON || row.dispatch_error === FORMER_UNRESOLVED_PROJECT_PARK_REASON
             || row.dispatch_error === LEGACY_UNRESOLVED_PROJECT_PARK_REASON)) {
           put("dispatch_state", null);
           put("dispatch_error", null);
@@ -1273,7 +1273,16 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId }): Task {
+async branchToKeep(taskId): Promise<string | null> {
+      const row = getTaskRow(taskId);
+      if (!row?.assigned_topic_id || row.status === "done") return null;
+      try {
+        const root = _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string });
+        return root ? (await _opts.branchAheadOf?.(root)) ?? null : null;
+      } catch { return null; /* best-effort: the wait itself must not fail */ }
+    },
+
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId, keepBranch }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
@@ -1286,19 +1295,12 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
         const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
         try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
-        let branchKept: string | null = null;
-        try {
-          const root = row.assigned_topic_id
-            ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
-            : null;
-          branchKept = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
-        } catch { /* best-effort: the wait itself must not fail */ }
         db.prepare(
           `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0),
               status = 'todo', dispatch_state = 'waiting', dispatch_error = ?, dispatch_deferred_until = ?,
               prior_branch = COALESCE(?, prior_branch), wait_streak = 0, wait_reason = ?, wait_since = NULL, wait_source = 'agent', updated_at = ?
             WHERE id = ?`,
-        ).run(note, new Date(untilMs).toISOString(), branchKept, `mail-wait:${mailWaitId}`, ts, taskId);
+        ).run(note, new Date(untilMs).toISOString(), keepBranch ?? null, `mail-wait:${mailWaitId}`, ts, taskId);
         if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
         markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
         return rowToTask(getTaskRow(taskId));
@@ -1354,20 +1356,13 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       // it carries commits, is the only thread back to that work (a rerun
       // otherwise starts from main without it, card f3c5a186). A card that
       // never had a worktree keeps whatever `prior_branch` it had.
-      let ownBranch: string | null = null;
-      try {
-        const root = row.assigned_topic_id
-          ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
-          : null;
-        ownBranch = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
-      } catch { /* best-effort: the wait itself must not fail */ }
       db.prepare(
         `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, ${rimborso}
             status = 'todo', dispatch_state = 'waiting', dispatch_error = ?,
             dispatch_deferred_until = ?, prior_branch = COALESCE(?, prior_branch),
             wait_streak = ?, wait_reason = ?, wait_since = ?, updated_at = ?
           WHERE id = ?`,
-      ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), ownBranch, streak, chiave || null, since, ts, taskId);
+      ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), keepBranch ?? null, streak, chiave || null, since, ts, taskId);
       if (untilCard) applyUntilCardBlocker(db, taskId, untilCard);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
@@ -1759,8 +1754,8 @@ sweepUnresolvedProjectParked(this: TaskService, { resolvable }): Task[] {
       try {
         rows = db.prepare(
           `SELECT id, project_id FROM tasks
-            WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?`,
-        ).all(UNRESOLVED_PROJECT_PARK_REASON) as typeof rows;
+            WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)`,
+        ).all(UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON) as typeof rows;
       } catch { return []; }
       const out: Task[] = [];
       const answers = new Map<string, boolean>();
@@ -1770,8 +1765,8 @@ sweepUnresolvedProjectParked(this: TaskService, { resolvable }): Task[] {
         if (!ok) continue;
         const res = db.prepare(
           `UPDATE tasks SET status = 'todo', dispatch_state = NULL, dispatch_error = NULL, dispatch_attempts = 0, updated_at = ?
-            WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error = ?`,
-        ).run(ts, r.id, UNRESOLVED_PROJECT_PARK_REASON);
+            WHERE id = ? AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)`,
+        ).run(ts, r.id, UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON);
         if (!res.changes) continue;
         logStatus(r.id, "backlog", "todo", "dispatcher");
         try {

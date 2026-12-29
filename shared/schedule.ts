@@ -218,3 +218,6 @@ export function firstOccurrence(schedule: JobSchedule, now: Date, resolveLocal?:
   return nextOccurrence(schedule, now, resolveLocal);
 }
 
+
+/** A one-time schedule whose instant is gone: nothing can switch it on any more, so nothing of it waits (AUTO-05). */
+export const isSpentOneTime = (schedule: JobSchedule, at: Date): boolean => schedule.kind === "at" && Date.parse(schedule.at) <= at.getTime();

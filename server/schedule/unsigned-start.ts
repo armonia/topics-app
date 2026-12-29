@@ -111,6 +111,8 @@ export async function judgeUnsignedStart(db: Database, subject: StartSubject, au
   const policy = mostStrict([placePolicy(db, subject), ...(author ? [author] : [])]);
   const say = (verdict: ReviewVerdict, reason: string): StartVerdict => ({ verdict, reason, policy, digest: digestOf(subject) });
   const { action, projectPath } = subject;
+  // Its steps are not judged one by one here: a workflow made without the person waits for them.
+  if (action.kind === "workflow") return say("flag", "a workflow waits for the person to switch it on");
   if (action.kind !== "command") return say("allow", "its chat asks for each command");
   const cwd = action.cwd ?? projectPath;
   if (!cwd) return say("deny", "the command has no directory");

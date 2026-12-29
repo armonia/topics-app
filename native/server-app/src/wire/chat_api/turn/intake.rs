@@ -239,6 +239,10 @@ impl IntakePort for Ports {
         }
     }
 
+    fn chat_deleted(&self, session_key: &str) -> bool {
+        self.db("deleted chat", |db| Ok(topics_server_chat_api::deletion::is_deleted_chat(db, session_key))).unwrap_or(false)
+    }
+
     fn worktree_archived(&self, worktree_id: &str) -> bool {
         self.db("worktree", |db| {
             db.query_row("SELECT status FROM worktrees WHERE id = ?", [worktree_id], |r| r.get::<_, Option<String>>(0)).optional()
@@ -711,7 +715,7 @@ impl IntakePort for Ports {
         let choice = topic.map(|t| TopicChoice { provider: text("provider"), model: text("model"), topics_routing: t["topicsRouting"].as_bool() });
         let snapshots = self.app.services.find::<SnapshotManager>();
         let lookup = RegistryLookup { registry: &registry, snapshot: || snapshots.as_ref().map_or(Value::Null, |s| s.snapshot()) };
-        let provider = resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting).map_err(|error| match error {
+        let provider = registry.retry_after_boot(crate::wire::chat::PROVIDERS_BOOT, || resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting)).map_err(|error| match error {
             RouteError::TopicsRoutingIncompatible { provider, reason } => {
                 ResolveError::RoutingIncompatible { message: reason, code: "topics_routing_incompatible".into(), provider: Some(provider) }
             }

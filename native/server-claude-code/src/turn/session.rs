@@ -6,7 +6,8 @@
 //! `Db::write`. The one table written is [`OWNED_TABLES`].
 
 use topics_server_chat::checks::permission_policy;
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -202,7 +203,37 @@ pub struct SessionStart {
     pub needs_history_replay: bool,
 }
 
-/// The session a spawn starts.
+/// A line that proves the history is there: a real answer, or the recap itself.
+fn holds_history(line: &str) -> bool {
+    if line.contains(r#""type":"user""#) && line.contains("<conversation_recap>") {
+        return true;
+    }
+    if !line.contains(r#""type":"assistant""#) {
+        return false;
+    }
+    // `<synthetic>` is the CLI's own filler ("No response requested.", API errors).
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|entry| entry["type"] == "assistant" && entry["message"]["model"] != "<synthetic>")
+}
+
+/// True when the transcript exists and holds neither an answer of the model nor a
+/// recap: interrupted after it took the first message and before it recorded it,
+/// the CLI resumes such a session with no memory of the chat
+/// (`claude/transcript-history.ts`). An unreadable file is not this case.
+fn transcript_lost_history(file: &Path) -> bool {
+    let Ok(open) = File::open(file) else { return false };
+    // An answered session says so within its first lines: the read stops there.
+    for line in BufReader::new(open).split(b'\n') {
+        let Ok(line) = line else { return false };
+        if holds_history(&String::from_utf8_lossy(&line)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The session a spawn starts: a new one, or a resumed one whose transcript never
+/// got the chat, owes it the recap (CCLI-06).
 pub fn plan_claude_session_start(
     db: Option<&Connection>,
     session_key: &str,
@@ -217,7 +248,10 @@ pub fn plan_claude_session_start(
         let exists = host.claude_transcript_path(workspace, &id).exists();
         fork_from = host.fork_start(session_key, &id, exists);
     }
-    let needs_history_replay = is_new && host.has_prior_messages(session_key)?;
+    // A fork's first start takes its memory from the parent's transcript.
+    let transcript = if is_new || fork_from.is_some() { None } else { host.find_claude_transcript(workspace, &id) };
+    let history_owed = is_new || transcript.is_some_and(|file| transcript_lost_history(&file));
+    let needs_history_replay = history_owed && host.has_prior_messages(session_key)?;
     Ok(SessionStart { claude_session_id: id, is_new_session: is_new, fork_from, needs_history_replay })
 }
 

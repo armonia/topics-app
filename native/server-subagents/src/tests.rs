@@ -390,7 +390,9 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let row = |id: &str| NewSubagent { id: id.into(), parent_session_key: "topic:p".into(), name: "far".into(), cwd: "/work".into(), created_at: "2026-01-01T00:00:00.000Z".into(), ..Default::default() };
     w.subagents.insert_remote_child(row("one"), "pc", "run-1").await.expect("row");
     w.subagents.insert_remote_child(row("two"), "pc", "run-2").await.expect("row");
-    let end = |id: &'static str| w.subagents.end_remote_child("topic:p", "retired", remote_result(id));
+    let end = |id: &'static str| w.subagents.end_remote_child("topic:p", "retired", if id == "one" { "run-1" } else { "run-2" }, None, remote_result(id));
+    // The close of a run the row has moved on from is no news.
+    assert_eq!(w.subagents.end_remote_child("topic:p", "retired", "run-0", None, remote_result("one")).await, Ok(false));
     let (first, second) = tokio::join!(end("one"), end("one"));
     assert_eq!([first, second].iter().filter(|e| **e == Ok(true)).count(), 1);
     assert_eq!(lock(&w.server.delivered).len(), 1);
@@ -404,7 +406,7 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let db = Db::new(Some(w.db.clone()), [SOLE_WRITER.to_string()]);
     let next = Subagents::new(db, w.home.0.clone(), w.ptys.clone(), again.clone(), Handle::current());
     next.boot_child_sweep();
-    assert_eq!(next.end_remote_child("topic:p", "retired", remote_result("one")).await, Ok(false));
+    assert_eq!(next.end_remote_child("topic:p", "retired", "run-1", None, remote_result("one")).await, Ok(false));
     let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
     assert_eq!(told, ["one:done"]);
 }

@@ -176,9 +176,25 @@ async fn read_file(path: PathBuf) -> Option<Vec<u8>> {
     tokio::fs::read(path).await.ok()
 }
 
+/// Removes the folders that earlier test runs left in the temporary folder. The server of a test
+/// outlives it on its own threads, so nothing can remove its folder at the end: left there, the runs of one day filled
+/// the disk of the CI node (28/12, 1662 folders, 11 GB). No test runs for an hour.
+#[cfg(test)]
+fn remove_old_runs() {
+    let old = |entry: &std::fs::DirEntry| {
+        entry.file_name().to_string_lossy().starts_with("wire-")
+            && entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age.as_secs() > 3600))
+    };
+    for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten().filter(old) {
+        let _ = std::fs::remove_dir_all(entry.path());
+    }
+}
+
 /// A server on a freshly migrated database in a folder of its own.
 #[cfg(test)]
 pub(crate) fn test_app(name: &str) -> Arc<App> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(remove_old_runs);
     let dir = std::env::temp_dir().join(format!("wire-nodes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -210,6 +226,22 @@ pub(crate) fn test_app_in(dir: std::path::PathBuf) -> Arc<App> {
 mod tests {
     use serde_json::json;
     use topics_server_nodes::ports::{Host, NewCard};
+
+    /// A run leaves nothing of the runs that ended more than an hour before it.
+    #[test]
+    fn the_folders_of_old_runs_are_removed_and_the_recent_ones_stay() {
+        let base = std::env::temp_dir();
+        let [old, recent] = ["old", "recent"].map(|n| base.join(format!("wire-sweep-{n}-{}", std::process::id())));
+        for dir in [&old, &recent] {
+            std::fs::create_dir_all(dir).expect("dir");
+            std::fs::write(dir.join("topics.db"), "x").expect("file");
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        std::fs::File::open(&old).expect("open").set_modified(long_ago).expect("time");
+        super::remove_old_runs();
+        assert!(!old.exists() && recent.exists());
+        std::fs::remove_dir_all(&recent).expect("cleanup");
+    }
 
     /// What a mirrored run writes: the card and its note on the writer already
     /// held, then the notification.

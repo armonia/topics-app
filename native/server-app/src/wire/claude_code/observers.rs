@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Weak};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_attention::api::{topic_subject, ProcessEnd};
 use topics_server_chat::api::{run_headless_woken, TurnSource};
@@ -20,7 +20,7 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_shared::server::wake_adoption::{running_task_owns_topic, stopped_subagent_chat, wake_verdict, WakeTopic, WakeVerdict};
 
 use super::{lock, ClaudeCodeEngine, Store};
-use crate::wire::{chat, chat_api};
+use crate::wire::{agents_around, chat, chat_api};
 use crate::App;
 
 pub(super) struct Observers {
@@ -121,10 +121,9 @@ impl EngineObservers for Observers {
     }
 
     fn background_changed(&self, session_key: &str) {
-        // Every window refetches the chat's background now.
-        self.tell(session_key, |app, key, topic_id| {
-            app.ctx.events.publish(json!({ "type": "background:changed", "topicId": topic_id, "sessionKey": key }));
-        });
+        // The chat's waits are rewritten, then every window refetches its background:
+        // told alone, the chat stayed "waiting" until its next turn.
+        self.tell(session_key, |app, key, _| agents_around::sync_waits(app, key));
     }
 
     fn config_owed(&self, session_key: &str, changes: &[OwedChange]) {
@@ -140,9 +139,11 @@ impl EngineObservers for Observers {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use std::sync::Mutex;
     use std::time::Duration;
 
+    use topics_server_attention::api::{topic_subject, AttentionStore, TaskMap};
     use topics_server_chat::api::TurnLedger;
     use topics_server_prompt::service::PromptService;
 
@@ -203,5 +204,35 @@ mod tests {
         let notice = &said[0]["blocks"][0];
         assert_eq!((&notice["kind"], &notice["event"], &notice["why"]), (&json!("background-notice"), &json!("closed"), &json!("silent")), "{said}");
         assert_eq!(notice["tasks"], json!(["Watch the build"]));
+    }
+
+    /// Background work that ends between turns leaves the chat's waits at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ended_background_work_leaves_the_chats_waits() {
+        let (app, observers) = server("background-waits").await;
+        crate::wire::attention::start(&app);
+        crate::wire::agents_around::start(&app);
+        let store = app.services.get::<Mutex<AttentionStore>>();
+        let subject = topic_subject("abcdef12-topic");
+        let held = || store.lock().unwrap_or_else(|p| p.into_inner()).get_attention(&subject)["background"].clone();
+        let command = json!({ "kind": "command", "label": "run_command", "startedAt": "2026-01-01T00:00:00.000Z" });
+        let held_one = || held().as_array().map(Vec::len) == Some(1);
+        // The boot of the two services rewrites the state once: set it until it stays.
+        for _ in 0..40 {
+            store.lock().unwrap_or_else(|p| p.into_inner()).set_background_tasks(&subject, &TaskMap::from_iter([("command".to_string(), command.clone())]));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if held_one() {
+                break;
+            }
+        }
+        assert!(held_one(), "{}", held());
+        observers.background_changed(KEY);
+        for _ in 0..800 {
+            if held().as_array().is_none_or(Vec::is_empty) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the chat still waits: {}", held());
     }
 }

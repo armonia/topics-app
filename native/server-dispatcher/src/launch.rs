@@ -417,7 +417,7 @@ impl Engine {
         if let Some(agent) = text(&task, "agentId") {
             agent_cwd = ports.agent_workspace(agent).filter(|p| !p.is_empty());
             if agent_cwd.is_none() {
-                let reason = format!("Auto-dispatch fermato: l'agente \"{agent}\" non è nel registro."); // allow-italian: text a person reads
+                let reason = format!("Avvio automatico fermato: l'agente \"{agent}\" non è nel registro."); // allow-italian: text a person reads
                 self.release_and_emit(json!({ "taskId": task_id, "requeue": false, "parkState": CHIP_BLOCKED, "reason": reason }), true)?;
                 return Ok(());
             }
@@ -428,7 +428,7 @@ impl Engine {
         if reuse.is_none() && agent_cwd.is_none() && flag(&settings, "useWorktree") {
             let store_id = resolved.project_store_id.as_deref().filter(|s| !s.is_empty());
             let Some(store_id) = store_id.filter(|_| ports.has_worktrees()) else {
-                let reason = "Auto-dispatch fermato: worktree richiesto ma il progetto non è un repo git registrato. Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place."; // allow-italian: park reason
+                let reason = "Avvio automatico fermato: worktree richiesto ma il progetto non è un repo git registrato. Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place."; // allow-italian: park reason
                 self.release_and_emit(json!({ "taskId": task_id, "requeue": false, "parkState": CHIP_BLOCKED, "reason": reason }), true)?;
                 return Ok(());
             };
@@ -462,6 +462,10 @@ impl Engine {
             };
             let content = format!("{note} Modello partito: {started}."); // allow-italian: card thread text
             let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": content }));
+        }
+
+        if let Some(note) = carried.as_ref().and_then(|c| c.card_note.as_deref()) {
+            let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": note }));
         }
 
         let branch = carried.as_ref().and_then(|c| c.carried_branch.clone()).filter(|b| !b.is_empty());

@@ -70,6 +70,10 @@ export interface QuotaCall {
   points?: number;
   /** The same spend also sits on a row of `messages`: whoever counts those rows must skip this call. */
   onMessage: boolean;
+  /** The model as written on the call; null when nothing says. */
+  model: string | null;
+  /** Whose request it was: the session to ask and the moment, or the ledger row that may name its author. */
+  asked: { sessionKey: string; atMs: number; recordId?: string } | null;
 }
 
 export interface TranscriptFile { path: string; mtimeMs: number; sessionId: string; nested: boolean }
@@ -84,14 +88,14 @@ export interface CollectOptions {
 const MAX_DEPTH = 8;
 
 interface TopicRow { id: string; name: string; session_key: string; project_path: string | null; model: string | null }
-interface SubRow { parent_session_key: string; session_key: string | null; claude_session_id: string | null; cwd: string; runtime: string | null; model: string | null }
+interface SubRow { parent_session_key: string; session_key: string | null; claude_session_id: string | null; cwd: string; runtime: string | null; model: string | null; created_at: string }
 
 /** The root chats a session key leads to, and what kind of chat each is. */
 function loadOwners(db: Database) {
   const topics = db.query("SELECT id, name, session_key, project_path, model FROM topics").all() as TopicRow[];
   const topicBySk = new Map(topics.map((t) => [t.session_key, t]));
   const topicById = new Map(topics.map((t) => [t.id, t]));
-  const subs = db.query("SELECT parent_session_key, session_key, claude_session_id, cwd, runtime, model FROM subagents").all() as SubRow[];
+  const subs = db.query("SELECT parent_session_key, session_key, claude_session_id, cwd, runtime, model, created_at FROM subagents").all() as SubRow[];
   const subBySk = new Map(subs.filter((s) => s.session_key).map((s) => [s.session_key!, s]));
   const subByClaudeId = new Map(subs.filter((s) => s.claude_session_id).map((s) => [s.claude_session_id!, s]));
   const claudeSessions = new Map((db.query("SELECT session_key, claude_session_id FROM claude_code_sessions").all() as Array<{ session_key: string; claude_session_id: string }>)
@@ -150,8 +154,8 @@ export function collectProjectCalls(db: Database, folders: FolderResolver, o: Co
     if (!r.id || (strict && !r.registered)) return { projectId: null, projectPath: null };
     return { projectId: r.id, projectPath: r.path };
   };
-  const push: Push = (ts, weight, surface, topic, folder, strict, onMessage) => {
-    calls.push({ ts, weight, surface, onMessage, chatId: topic?.id ?? null, family: usageFamily(surface, !!topic && owners.automated.has(topic.id)), ...place(topic, folder, strict) });
+  const push: Push = (ts, weight, surface, topic, folder, strict, onMessage, model, asked) => {
+    calls.push({ ts, weight, surface, onMessage, model, asked, chatId: topic?.id ?? null, family: usageFamily(surface, !!topic && owners.automated.has(topic.id)), ...place(topic, folder, strict) });
   };
   const chatSurface = (topic: TopicRow | null, subagent: boolean) => surfaceOf(!!topic && owners.cards.has(topic.id), subagent);
 
@@ -162,7 +166,7 @@ export function collectProjectCalls(db: Database, folders: FolderResolver, o: Co
   return calls;
 }
 
-type Push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean, onMessage: boolean) => void;
+type Push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean, onMessage: boolean, model: string | null, asked: QuotaCall["asked"]) => void;
 type ChatSurface = (topic: TopicRow | null, subagent: boolean) => QuotaSurface;
 
 /** Native chats and native subagents: the token counts sit on the assistant message. */
@@ -184,8 +188,9 @@ function collectNative(db: Database, owners: Owners, o: CollectOptions, push: Pu
     if (coveredByLedger(coverage, m.sk, ts)) continue;
     const root = owners.rootOf(m.sk);
     // `usage_prompt_tokens` includes the cache reads and writes: the fresh input is the remainder.
-    const weight = callWeight(m.model ?? root.sub?.model ?? root.topic?.model, { input: Math.max(0, m.p - m.cr - m.cw), output: m.o, cacheWrite: m.cw, cacheRead: m.cr, cacheWrite1h: m.cw1h });
-    push(ts, weight, chatSurface(root.topic, root.viaSubagent), root.topic, root.sub?.cwd ?? null, false, true);
+    const model = m.model ?? root.sub?.model ?? root.topic?.model ?? null;
+    const weight = callWeight(model, { input: Math.max(0, m.p - m.cr - m.cw), output: m.o, cacheWrite: m.cw, cacheRead: m.cr, cacheWrite1h: m.cw1h });
+    push(ts, weight, chatSurface(root.topic, root.viaSubagent), root.topic, root.sub?.cwd ?? null, false, true, model, { sessionKey: m.sk, atMs: ts });
   }
 }
 
@@ -198,11 +203,15 @@ function collectTranscripts(owners: Owners, o: CollectOptions, push: Push, chatS
     const sub = owners.subByClaudeId.get(file.sessionId);
     const root = sk ? owners.rootOf(sk) : sub ? owners.rootOf(sub.parent_session_key) : null;
     const subagent = file.nested || !!sub || (root?.viaSubagent ?? false);
+    // A subagent answers to whoever was speaking when it was born, not to whoever writes while it works.
+    const born = sub ? Date.parse(sub.created_at) : NaN;
+    const asker = sk ?? sub?.parent_session_key ?? null;
     for (const c of readTranscript(file.path)) {
       if (c.ts <= o.sinceMs || c.ts > o.untilMs) continue;
       const weight = callWeight(c.model, c.tokens);
-      if (root?.topic) push(c.ts, weight, chatSurface(root.topic, subagent), root.topic, c.cwd ?? sub?.cwd ?? null, false, !subagent);
-      else push(c.ts, weight, "outside", null, c.cwd, true, false);
+      const asked = asker ? { sessionKey: asker, atMs: Number.isFinite(born) && !sk ? born : c.ts } : null;
+      if (root?.topic) push(c.ts, weight, chatSurface(root.topic, subagent), root.topic, c.cwd ?? sub?.cwd ?? null, false, !subagent, c.model, asked);
+      else push(c.ts, weight, "outside", null, c.cwd, true, false, c.model, asked);
     }
   }
 }
@@ -221,7 +230,7 @@ function collectNodeCards(db: Database, o: CollectOptions, calls: QuotaCall[], f
   ).all() as Array<{ id: string; project_id: string | null; updated_at: string; tokens: number; cr: number }>;
   const ledger = db.query("SELECT at, cents FROM agent_spend WHERE task_id = ? AND cents > 0");
   for (const c of cards) {
-    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const, family: "topics" as const, onMessage: false };
+    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const, family: "topics" as const, onMessage: false, model: null, asked: null };
     const rows = ledger.all(c.id) as Array<{ at: string; cents: number }>;
     if (rows.length === 0) {
       const ts = Date.parse(c.updated_at);
@@ -240,14 +249,14 @@ function collectNodeCards(db: Database, o: CollectOptions, calls: QuotaCall[], f
 /** One-shot calls (a card title, a stall judge): they ran for a chat, so they count for its project. */
 function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: Push): void {
   const records = db.query(
-    `SELECT u.timestamp ts, u.purpose purpose, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
+    `SELECT u.id id, u.timestamp ts, u.purpose purpose, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
         COALESCE(u.input_tokens,0) i, COALESCE(u.output_tokens,0) o, COALESCE(u.cache_read_tokens,0) cr,
         COALESCE(u.cache_creation_tokens,0) cw, COALESCE(u.cache_creation_1h_tokens,0) cw1h
      FROM usage_records u WHERE u.timestamp > ? AND u.timestamp <= ? AND u.measured = 1`,
-  ).all(o.sinceMs, o.untilMs) as Array<{ ts: number; purpose: string | null; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
+  ).all(o.sinceMs, o.untilMs) as Array<{ id: string; ts: number; purpose: string | null; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
   for (const r of records) {
     const topic = (r.topic_id ? owners.topicById.get(r.topic_id) : null) ?? owners.rootOf(r.sk).topic;
-    push(r.ts, callWeight(r.model, { input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false, r.purpose === "subagent");
+    push(r.ts, callWeight(r.model, { input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false, r.purpose === "subagent", r.model, { sessionKey: r.sk, atMs: r.ts, recordId: r.id });
   }
 }
 

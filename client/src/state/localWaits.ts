@@ -16,6 +16,13 @@ export interface LocalWaitView {
   lastSeen: string | null;
 }
 
+/** The catalogue key of what a wait is for. */
+export function localWaitSubject(wait: LocalWaitView): string {
+  if (wait.kind !== 'file') return `localWait.${wait.kind}`;
+  if (wait.contains !== null) return 'localWait.contains';
+  return wait.onChange ? 'localWait.changes' : 'localWait.exists';
+}
+
 export function localWaitsPath(sessionKey?: string): string {
   return sessionKey === undefined ? '/api/local-waits' : `/api/local-waits?session_key=${encodeURIComponent(sessionKey)}`;
 }
