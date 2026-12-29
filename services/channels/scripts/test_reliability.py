@@ -3,6 +3,7 @@ Prima contava come «senza risposta» (17/11-01/12: 69 degli 89) e la barra era 
 Uso: python3 -I scripts/test_reliability.py"""
 import json
 import os
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -180,6 +181,8 @@ def test_delivery_checks(now):
     # ogni voce accende il rosso dello script
     code, out = run_db(db)
     assert code == 1 and "3 senza_risposta" in out and "2 promessa_senza_seguito" in out and "1 lavoro_non_seguito" in out, out
+    # the bar written on an alarm card runs as it is: red on its own entry only, and never on the board
+    assert run_bar("lavoro_non_seguito", db) == 1 and run_bar("p90_prima_risposta", db) == 0
     # un DB vecchio senza chat_log, promises e bg_jobs non fa cadere lo script
     old = build(OLD_SCHEMA, [(T, turns)])
     got = checks(old, now)
@@ -215,6 +218,15 @@ def test_board_entry_follows_threshold_text():
     sync(four)
     sync(four)
     assert len(calls) == 1 and calls[0][0] == "PATCH" and set(calls[0][2]) == {"human_ask", "human_ask_class"}, calls
+
+
+def run_bar(key, db):
+    sent = []
+    state = os.path.join(tempfile.mkdtemp(), "state.json")
+    reliability.sync_board([(key, "1 case")], "p", state, lambda m, p, body=None: sent.append(body) or {"id": "c", "status": "review"})
+    # an unreachable board: a bar that tried to write there would exit 2
+    env = {**os.environ, "TOPICS_URL": "http://127.0.0.1:1", "TOPICS_BOARD_PROJECT": "p"}
+    return subprocess.run([*shlex.split(sent[0]["bar"]), "--db", db], cwd=tempfile.gettempdir(), env=env, capture_output=True).returncode
 
 
 def run_db(db):
