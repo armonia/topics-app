@@ -65,12 +65,19 @@ const homeIds = (kind: Kind) => ({
 }[kind]);
 const tornId = (kind: Kind) => (kind === "project chat" ? chatId : homeIds(kind));
 
-async function openMain(context: BrowserContext): Promise<Page> {
+const INSIDE: readonly Kind[] = ["project chat", "terminal", "browser"];
+
+/** `loaded`: the project has been on the screen since the page opened. */
+async function openMain(context: BrowserContext, loaded = false): Promise<Page> {
   const main = await openWindow(context, "main");
   await goToApp(main);
   await expect(rowOf(main, LOOSE)).toBeVisible({ timeout: 15_000 });
   await main.getByTestId("project-toggle-sito-demo").click();
   await expect(rowOf(main, IN_PROJECT)).toBeVisible({ timeout: 15_000 });
+  if (loaded) {
+    await rowOf(main, IN_PROJECT).click();
+    for (const id of [`chat:${chatId}`, `terminal:${sessionId}`, BROWSER_TAB]) await expect(tabOf(main, id).first()).toBeVisible({ timeout: 15_000 });
+  }
   return main;
 }
 
@@ -134,8 +141,9 @@ const report = (what: string, ms: number) => {
 
 const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flight: number; empties: boolean; to: Record<"x" | "y" | "w" | "h" | "view", number>; motion: { duration: number; curve: number[] } }[]>;
 
-/** One flight, to the tab as it is once everything has settled. */
-async function expectLanding(main: Page, id: string, empties: boolean) {
+/** One flight, to the tab as it is once everything has settled. A tab can still grow
+ *  to its name while the picture is on the way: its place is what must be right. */
+async function expectLanding(main: Page, id: string, empties: boolean, slack = 2) {
   await expect.poll(async () => (await flights(main)).length).toBe(1);
   // Its neighbours can still be on their way: the place is the one that stays.
   await main.waitForTimeout(800);
@@ -144,19 +152,20 @@ async function expectLanding(main: Page, id: string, empties: boolean) {
   await waitForLayoutSettled(main);
   console.log(`[reattach] places: ${(await main.evaluate(() => (window as unknown as Shell).__places ?? [])).join(" | ")}`);
   const box = (await tabOf(main, id).first().boundingBox())!;
-  const off = Math.max(Math.abs(to.x - box.x), Math.abs(to.y - box.y), Math.abs(to.w - box.width), Math.abs(to.h - box.height));
-  expect(off, `asked for ${JSON.stringify(to)}, the tab is at ${JSON.stringify(box)}`).toBeLessThanOrEqual(2);
+  const off = Math.max(Math.abs(to.x - box.x), Math.abs(to.y - box.y), Math.abs(to.h - box.height));
+  expect(off, `asked for ${JSON.stringify(to)}, the tab is at ${JSON.stringify(box)}`).toBeLessThanOrEqual(slack);
+  expect(Math.abs(to.w - box.width)).toBeLessThanOrEqual(60);
   expect(to.view).toBe(1440);
 }
 const opacityOf = (main: Page, id: string) => tabOf(main, id).first().evaluate((el) => Number(getComputedStyle(el).opacity));
 
 for (const kind of KINDS) {
   test(`${kind}: back in front, and the window flies to its tab`, async ({ context }) => {
-    const main = await openMain(context);
+    const main = await openMain(context, INSIDE.includes(kind));
     await main.evaluate(() => { document.documentElement.dataset.flies = "yes"; });
     const torn = await tear(context, main, [tornId(kind)]);
     await rowOf(main, OTHER).click();
-    await expect(tabOf(main, homeIds(kind))).toHaveCount(0);
+    await expect(tabOf(main, homeIds(kind)).filter({ visible: true })).toHaveCount(0);
     report(kind, await bringBack(main, torn, homeIds(kind)));
     await expectLanding(main, homeIds(kind), true);
     await expect.poll(() => opacityOf(main, homeIds(kind))).toBe(1);
@@ -165,6 +174,17 @@ for (const kind of KINDS) {
     await expect.poll(async () => (await calls(torn, "window_close_self")).length, { timeout: 15_000 }).toBeGreaterThan(0);
   });
 }
+
+test("a project still to load: its tab is in front at once, and the picture lands beside it at worst", async ({ context }) => {
+  const main = await openMain(context);
+  await main.evaluate(() => { document.documentElement.dataset.flies = "yes"; });
+  const torn = await tear(context, main, [chatId]);
+  await rowOf(main, OTHER).click();
+  const id = homeIds("project chat");
+  report("project to load", await bringBack(main, torn, id));
+  // The last of its neighbours comes 400 ms later, and the picture does not wait for it.
+  await expectLanding(main, id, true, 80);
+});
 
 test("three tabs: the one in front goes, the window stays with the others", async ({ context }) => {
   const main = await openMain(context);

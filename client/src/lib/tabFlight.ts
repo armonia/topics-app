@@ -12,9 +12,11 @@ import { tauriInvoke } from './shell/tauri';
 /** Past this the picture goes to the tab as it is, or to the one in front if its
  *  own is not drawn: a project that has still to load can take longer. */
 const TAB_WAIT_MS = 300;
-/** A tab that has not moved for this long is in its place: its project draws it
- *  first and its neighbours, which push it along, a moment later. */
-const STILL_MS = 60;
+/** A tab that has not moved for this long is in its place. */
+const STILL_MS = 45;
+/** Alone in its strip it waits longer: a project that has just loaded draws the tab
+ *  first, and the others, which push it along, about 100 ms later. */
+const STILL_ALONE_MS = 120;
 const LOOK_EVERY_MS = 15;
 /** The tab stays out of sight for this long at most, whatever the shell does. */
 const HIDDEN_MAX_MS = 600;
@@ -40,6 +42,8 @@ const inSight = (el: Element) => {
 const tabNamed = (id: string) =>
   [...document.querySelectorAll<HTMLElement>(`[data-pane-id="${CSS.escape(id)}"][data-active="true"]`)].find(inSight);
 
+const isAlone = (tab: HTMLElement) => (tab.parentElement?.querySelectorAll('[data-pane-id]').length ?? 0) < 2;
+
 const tabInFront = () => [...document.querySelectorAll<HTMLElement>('[data-pane-id][data-focused="true"]')].find(inSight);
 
 /** Not by frames: a window that was covered or in the Dock has none yet, while its
@@ -62,11 +66,12 @@ export async function landFlight(flight: number, paneId: string, empties: boolea
   let tab = look();
   let place = tab?.getBoundingClientRect();
   let since = asked;
-  while (performance.now() - asked < TAB_WAIT_MS && !(place && performance.now() - since >= STILL_MS)) {
+  const isStill = () => !!tab && !!place && performance.now() - since >= (isAlone(tab) ? STILL_ALONE_MS : STILL_MS);
+  while (performance.now() - asked < TAB_WAIT_MS && !isStill()) {
     await pause(LOOK_EVERY_MS);
     tab = look();
     const now = tab?.getBoundingClientRect();
-    if (!now || !place || now.left !== place.left || now.top !== place.top || now.width !== place.width) since = performance.now();
+    if (!now || !place || now.left !== place.left || now.top !== place.top) since = performance.now();
     place = now;
   }
   watcher.disconnect();
