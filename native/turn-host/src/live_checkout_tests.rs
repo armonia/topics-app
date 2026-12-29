@@ -24,7 +24,9 @@ fn only_the_server_checkout_is_guarded() {
     assert!(refusal("git read-tree --empty", cwd, &live).unwrap().starts_with("Refused: `git read-tree`"));
     assert!(refusal("GIT_INDEX_FILE=/tmp/i git read-tree x", cwd, &live).is_none());
     assert!(refusal("git status; git reset -- a; git log -1", cwd, &live).is_none());
-    assert!(refusal(&format!("cd {other} && git checkout -b x"), cwd, &live).is_none());
+    // Spelled as a shell reads it: unquoted backslashes are escapes there.
+    let elsewhere = crate::js_path::to_git_bash(&other);
+    assert!(refusal(&format!("cd {elsewhere} && git checkout -b x"), cwd, &live).is_none());
     assert!(refusal("git checkout -b x", Path::new(&other), &live).is_none());
     assert!(refusal("cat <<EOF\ngit checkout -b x\nEOF", cwd, &live).is_none());
     for d in [live, other] {
@@ -93,7 +95,9 @@ fn a_worktree_does_not_move_the_live_branch() {
     let _ = std::fs::remove_dir_all(&tree);
     let git = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&live).args(args).status().unwrap().success(), "{args:?}");
     git(&["branch", "-M", "main"]);
-    git(&["worktree", "add", "-q", "-b", "card", &tree]);
+    // Relative: git does not take an extended-length path as a destination.
+    let beside = format!("../{}", Path::new(&tree).file_name().unwrap().to_string_lossy());
+    git(&["worktree", "add", "-q", "-b", "card", &beside]);
     let from = Path::new(&tree);
     for command in [
         "git update-ref refs/heads/main HEAD",
