@@ -126,6 +126,10 @@ fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
     Ok(stop)
 }
 
+/// What the server ends with when another one holds the data: the desktop app
+/// reads it as no failure of this program (`server_fallback.rs`, `LOCK_HELD`).
+const LOCK_HELD: i32 = 75;
+
 /// The single-instance lock. A second server exits before it touches anything.
 fn take_lock(home: &str) -> Result<(), Error> {
     match daemon_state::acquire_lock(home) {
@@ -133,7 +137,7 @@ fn take_lock(home: &str) -> Result<(), Error> {
         Err(error @ LockError::Live(_)) => {
             eprintln!("[Daemon] {error}");
             eprintln!("[Daemon] If the other process is dead, delete ~/.topics/daemon-process.lock manually.");
-            std::process::exit(1);
+            std::process::exit(LOCK_HELD);
         }
         Err(error) => Err(format!("lock: {error}").into()),
     }
@@ -260,6 +264,8 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     apply_pending_primary_change(&config);
 
     let database = solo::open_database(&config)?;
+    // The desktop app counts its wait for the first answer from this line.
+    println!("[solo] database ready");
     let phase = read_retired(&dirs::app_data_dir()).map(|fence| fence.phase);
     let fenced = phase.is_some_and(|p| p != RetiredPhase::SetAside);
 
