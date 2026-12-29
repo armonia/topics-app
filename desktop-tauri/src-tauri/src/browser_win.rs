@@ -45,7 +45,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const FORGET_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Prende l'`ICoreWebView2` dal controller che Tauri espone.
-fn core(platform: &tauri::webview::PlatformWebview) -> Result<ICoreWebView2, String> {
+pub(crate) fn core(platform: &tauri::webview::PlatformWebview) -> Result<ICoreWebView2, String> {
     unsafe { platform.controller().CoreWebView2() }.map_err(|e| format!("CoreWebView2: {e}"))
 }
 

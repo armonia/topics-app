@@ -88,6 +88,7 @@ mod chords_win;
 mod browser_eval;
 #[cfg(target_os = "macos")]
 mod browser_identity;
+mod browser_audio;
 mod browser_profile;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
@@ -600,6 +601,8 @@ pub fn run() {
             browser_panes::browser_toggle_devtools,
             browser_panes::browser_devtools_open,
             browser_panes::browser_try_suspend,
+            browser_audio::browser_set_muted,
+            browser_audio::browser_audio_states,
             browser_panes::browser_release_focus,
             browser_panes::browser_focus_pane,
             browser_panes::browser_nav_entries,
