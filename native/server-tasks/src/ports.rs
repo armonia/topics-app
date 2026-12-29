@@ -183,6 +183,7 @@ pub trait StatusPorts: Clock {
     /// archived. Said inside the write, so the listener reads the card again later.
     fn card_closed(&self, _task_id: &str) {}
     /// `branchAheadOf(repoRootFor(..))`: the worktree branch, when it has commits.
+    /// It runs git: never called with the database in hand.
     fn branch_ahead(&self, task_id: &str, project_id: Option<&str>, topic_id: &str) -> Option<String>;
 }
 

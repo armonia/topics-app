@@ -21,7 +21,7 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
         "update" => parse::<UpdateArgs>(args).and_then(|a| svc.update(&a)).and_then(to_value),
         "claim" => svc.claim(args).and_then(to_value),
         "release" => svc.release(args).and_then(to_value),
-        "deferForWait" => svc.defer_for_wait(args).and_then(to_value),
+        "deferForWait" => svc.wait_seat(text("taskId")).and_then(|seat| svc.defer_for_wait(args, &seat.ask_branch(svc.ports))).and_then(to_value),
         "overflowToMachine" => svc.overflow_to_machine(args).and_then(to_value),
         "bumpDispatchAttempt" => svc.bump_dispatch_attempt(text("taskId"), args["maxAttempts"].as_i64().unwrap_or(0)).and_then(to_value),
         "hasHeavyInFlight" => svc.has_heavy_in_flight().and_then(to_value),

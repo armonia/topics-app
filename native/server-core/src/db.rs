@@ -401,7 +401,7 @@ mod tests {
     /// @covers RUSTSRV-10
     #[test]
     fn a_write_inside_a_write_of_the_same_database_is_refused() {
-        let db = Db::new(Some(fixture("nested")), ["mine".to_string()]);
+        let db = Db::new(Some(fixture("nested-write")), ["mine".to_string()]);
         let other = Db::new(Some(fixture("nested-other")), ["mine".to_string()]);
         let (told, answer) = std::sync::mpsc::channel();
         let outer = db.clone();

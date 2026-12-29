@@ -3,10 +3,11 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
+use topics_server_core::Db;
 
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
@@ -92,6 +93,65 @@ impl Executor for Launches {
         self.0.lock().unwrap().push(run.scheduled_for.clone());
         Ok(StartResult { ok: true, ..Default::default() })
     }
+}
+
+/// A card executor that reads through the pool of the server, inside the transaction of
+/// its run: what it found.
+struct ReadsInside {
+    pool: Db,
+    found: Mutex<Option<i64>>,
+}
+
+impl Executor for ReadsInside {
+    fn atomic(&self) -> bool {
+        true
+    }
+    fn start(&self, _db: &Connection, _job: &Job, _run: &RunRow, _now: i64) -> Result<StartResult, Fail> {
+        let read = self.pool.read_blocking(|c| c.query_row("SELECT 7", [], |r| r.get(0)));
+        *self.found.lock().unwrap() = read.ok();
+        Ok(StartResult { ok: true, ..Default::default() })
+    }
+}
+
+/// Every reader held by who may be waiting for the transaction of the engine: what runs
+/// inside it still finds one.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_read_from_inside_the_transaction_of_a_run_waits_for_no_reader() {
+    let (path, db) = database("inside");
+    add_job(&db, "j", json!({ "kind": "at", "at": "2026-01-01T09:00:00.000Z" }), "2026-01-01T09:00:00.000Z");
+    let pool = Db::new(Some(path.0.clone()), []);
+    let held = Arc::new(Barrier::new(5));
+    let over = Arc::new(Barrier::new(5));
+    let readers = [(); 4].map(|()| {
+        let (pool, held, over) = (pool.clone(), held.clone(), over.clone());
+        std::thread::spawn(move || {
+            pool.read_blocking(|_| {
+                held.wait();
+                over.wait();
+                Ok(())
+            })
+        })
+    });
+    held.wait();
+    let inside = Arc::new(ReadsInside { pool, found: Mutex::new(None) });
+    let (told, ended) = std::sync::mpsc::channel();
+    let executor = inside.clone();
+    let ticking = std::thread::spawn(move || {
+        let clock = Clock::at("2026-01-01T09:00:00.000Z", "UTC");
+        Engine::new(clock, vec![("command", executor as Arc<dyn Executor>)]).tick(&db).unwrap();
+        told.send(()).unwrap();
+    });
+    let since = std::time::Instant::now();
+    let free = ended.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+    println!("the tick took {:?}", since.elapsed());
+    over.wait();
+    ticking.join().unwrap();
+    readers.into_iter().for_each(|reader| reader.join().unwrap().unwrap());
+    assert!(free, "the read inside the transaction waited for a reader");
+    assert_eq!(*inside.found.lock().unwrap(), Some(7));
+    assert!(!topics_server_core::inside_a_write());
 }
 
 fn engine(clock: &Arc<Clock>, launches: &Arc<Launches>) -> Engine {

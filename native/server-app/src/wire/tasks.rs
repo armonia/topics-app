@@ -6,12 +6,13 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use axum::Router;
+use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{Ctx, Db};
 use topics_server_landing::records::DeliveryGenerations;
 use topics_server_tasks::ports::Clock;
-use topics_server_tasks::{TaskError, TaskService};
+use topics_server_tasks::{Task, TaskError, TaskService};
 
 use crate::App;
 
@@ -30,6 +31,9 @@ mod tests;
 mod thread;
 mod worktree;
 mod write;
+
+/// How many times a wait asks git again for a card that keeps moving.
+const WAIT_ASKS: usize = 5;
 
 thread_local! {
     /// Set while this thread holds the one writer for [`Board::write`].
@@ -98,6 +102,21 @@ impl Board {
                 Ok(f(&TaskService::new(c, &*board)))
             }))
             .unwrap_or_else(|e| Err(TaskError::new("database", e.to_string())))
+    }
+
+    /// Puts a card to wait. Git says which branch it leaves behind before the write, which
+    /// would keep every other one waiting. Blocks: call it off the async threads.
+    pub fn defer_for_wait(self: &Arc<Self>, args: &Value) -> Result<Task, TaskError> {
+        let id = args["taskId"].as_str().unwrap_or_default();
+        // The card moved while git answered: that branch is no longer its own, so ask again.
+        for _ in 0..WAIT_ASKS {
+            let asked = self.read(|svc| svc.wait_seat(id))?.ask_branch(&**self);
+            let args = args.clone();
+            if let Some(task) = self.write(move |svc| svc.defer_for_wait(&args, &asked))? {
+                return Ok(task);
+            }
+        }
+        Err(TaskError::new("conflict", format!("task {id} kept changing while it was put to wait")))
     }
 
     /// A read for a port that got no connection. It sees what is committed.
