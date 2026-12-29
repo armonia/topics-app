@@ -25,6 +25,9 @@ pub struct CarriedWorktree {
     pub merge_conflict: Option<Vec<String>>,
     /// Why a previous attempt was not resumed; `None` = nothing to resume or resumed.
     pub fresh_reason: Option<String>,
+    /// The previous branch is alive and could not be reopened: said on the card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uncommitted: Option<Vec<String>>,
 }
@@ -243,6 +246,7 @@ async fn fresh(host: &dyn CarryHost, input: &CarryInput<'_>, reason: Option<Stri
         revived: None,
         merge_conflict: None,
         fresh_reason: reason,
+        card_note: None,
         uncommitted: None,
     })
 }
@@ -283,6 +287,7 @@ pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_
     }
     if facts.worktree_gone == Some(true) || registered.as_deref().is_none_or(str::is_empty) {
         // The branch is alive and not landed: a new folder on it, never a restart from main.
+        let mut card_note = None;
         if host.has_revive_worktree() {
             match host.revive_worktree(input.project_store_id, &branch, base_branch).await {
                 Ok((worktree_id, merge_conflict)) => {
@@ -293,14 +298,18 @@ pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_
                         revived: Some(true),
                         merge_conflict: Some(merge_conflict),
                         fresh_reason: None,
+                        card_note: None,
                         uncommitted: Some(Vec::new()),
                     })
                 }
-                Err(err) => host.log(&format!("reviving branch {branch} failed for {}", input.task_id), Some(&err)),
+                Err(err) => {
+                    host.log(&format!("reviving branch {branch} failed for {}", input.task_id), Some(&err));
+                    card_note = Some(branch_not_reopened_note(&branch, base_branch));
+                }
             }
         }
         let reason = format!("the previous worktree folder is gone; its branch `{branch}` is still in the repo: inspect it with `git log {base_branch}..{branch}` and cherry-pick what is still needed");
-        return fresh(host, &input, Some(reason)).await;
+        return Ok(CarriedWorktree { card_note, ..fresh(host, &input, Some(reason)).await? });
     }
     Ok(CarriedWorktree {
         worktree_id: worktree.to_owned(),
@@ -309,6 +318,7 @@ pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_
         revived: None,
         merge_conflict: None,
         fresh_reason: None,
+        card_note: None,
         uncommitted: Some(facts.uncommitted.unwrap_or_default()),
     })
 }
@@ -332,6 +342,11 @@ pub fn carry_over_kickoff_note(branch: &str, uncommitted: &[String]) -> String {
 pub fn merge_conflict_note(branch: &str, base_branch: &str, files: &[String]) -> String {
     let files = files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ");
     format!("Ripreso il tuo ramo `{branch}`; {base_branch} non si fonde da solo: conflitto in {files}, fondi tu (`git merge origin/{base_branch}`).") // allow-italian: kickoff line
+}
+
+/// On the card, for the person: its work is on a branch this attempt does not start from.
+fn branch_not_reopened_note(branch: &str, base_branch: &str) -> String {
+    format!("Il ramo `{branch}` di questa card esiste ancora, ma non si è potuto riaprire: questo tentativo riparte da {base_branch}.") // allow-italian: card thread text
 }
 
 pub fn fresh_start_kickoff_note(reason: &str) -> String {

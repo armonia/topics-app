@@ -12,11 +12,12 @@
 
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { ChevronRight, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import type { CompactionMarker } from '../../types';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { DisclosureBody } from './DisclosureBody';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 function tokens(n: number): string {
   if (n < 1000) return `${n}`;
@@ -63,8 +64,8 @@ export function CompactionDivider({ marker, summary }: { marker: CompactionMarke
             title={open ? tr('compaction.hide') : tr('compaction.show')}
             className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini hover:bg-app-hover transition-colors"
           >
+            <FoldArrow open={open} />
             {chip}
-            <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
           </button>
         ) : (
           <div className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini">

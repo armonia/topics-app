@@ -37,6 +37,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { join } from "path";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -95,6 +96,7 @@ test.describe("I file che questa conversazione ha toccato", () => {
 
     await openChat(page, topic.id, name);
 
+    await openChatWork(page);
     const chip = page.getByTestId("chat-changes-chip");
     await expect(chip).toBeVisible({ timeout: 15_000 });
     await expect(chip).toContainText("2");
@@ -125,6 +127,8 @@ test.describe("I file che questa conversazione ha toccato", () => {
     await openChat(page, topic.id, name);
     // The transcript is up, so the strip has had its chance to appear.
     await expect(page.getByText("ho guardato").first()).toBeVisible({ timeout: 15_000 });
+    // Nothing written: no count on the row, and no panel to open.
+    await expect(page.locator(WORK_LINE)).toHaveCount(0);
     await expect(page.getByTestId("chat-changes-chip")).toHaveCount(0);
   });
   test("on a phone the strip at rest is one 44px row that opens the panel", async ({ browser, request }) => {
@@ -143,14 +147,18 @@ test.describe("I file che questa conversazione ha toccato", () => {
     const page = await context.newPage();
     await page.goto(`/tab/chat/${topic.id}`);
     const strip = page.getByTestId("chat-changes-strip");
-    await expect(strip).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("chat-work-files")).toHaveText("1", { timeout: 20_000 });
     const listRow = page.getByText(name, { exact: true }).first();
     if (await listRow.isVisible()) await listRow.click();
+    // At rest the whole of it is the one row over the composer.
+    expect((await page.locator(WORK_LINE).boundingBox())!.height).toBe(44);
+    await openChatWork(page);
     const chip = page.getByTestId("chat-changes-chip");
     await expect(chip).toContainText("Vedi diff");
     await expect.poll(async () => (await chip.boundingBox())?.height).toBe(44);
-    // The row is the whole strip: nothing under it but the box's own border.
-    expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(46);
+    // The row is the whole strip: nothing under it but a border.
+    const [whole, head] = [(await strip.boundingBox())!, (await chip.boundingBox())!];
+    expect(whole.y + whole.height - (head.y + head.height)).toBeLessThanOrEqual(2);
     await chip.click();
     await expect(page.getByTestId("chat-changes-panel")).toBeVisible();
     await context.close();
@@ -212,39 +220,36 @@ test.describe("I file che questa conversazione ha toccato", () => {
       context: {
         baseURL: E2E_BASE,
         locale: "it-IT",
-        viewport: { width: 1280, height: 680 },
+        viewport: { width: 1600, height: 680 },
         reducedMotion: "reduce",
       },
       prologo: async (p) => {
         await p.goto("/");
         await p.getByTestId(`pane-tab-${written.id}`).click();
-        await expect(p.getByTestId("chat-changes-chip")).toBeVisible({ timeout: 20000 });
+        await expect(p.locator(WORK_LINE).filter({ visible: true }).getByTestId("chat-work-files")).toHaveText("2", { timeout: 20000 });
       },
       scena: async (p) => {
         await p.goto("/");
         await p.getByTestId(`pane-tab-${written.id}`).click();
 
-        // FIRST STATE: the topic that wrote. The strip is the END of its
-        // transcript (chat-strips-in-transcript; the `filter` is the
-        // containment assertion: one transcript holds the strip): after the
-        // last message, above the composer's block, on the composer's column.
+        // FIRST STATE: the topic that wrote. Its row over the composer counts the
+        // files, and the panel beside the text has them: after nothing in the
+        // transcript, over nothing of the composer.
         const strip = p.getByTestId("chat-changes-strip");
-        await expect(strip).toBeVisible({ timeout: 20000 });
-        await didascalia(p, "Un topic che ha scritto: la barretta in fondo alla chat");
-        const transcript = p.getByTestId("chat-scroll-container").filter({ has: strip });
-        await expect(transcript).toHaveCount(1);
-        await expect(transcript.getByTestId("chat-end-strips").getByTestId("chat-changes-strip")).toHaveCount(1);
+        const panel = await openChatWork(p);
+        await expect(panel.getByTestId("chat-changes-strip")).toBeVisible({ timeout: 20000 });
+        await didascalia(p, "Un topic che ha scritto: i file sono nel pannello a destra");
         const composer = composerOf(p, `strip-written-${stamp}`);
         await expect(composer).toBeVisible();
         const inputArea = p.getByTestId("chat-input-area").filter({ has: composer });
         await expect(inputArea.getByTestId("chat-changes-strip")).toHaveCount(0);
+        await expect(p.getByTestId("chat-scroll-container").getByTestId("chat-changes-strip")).toHaveCount(0);
         const stripBox = await boxOf(strip);
         const composerBox = await boxOf(composer);
         const areaBox = await boxOf(inputArea);
-        expect(stripBox.top).toBeGreaterThanOrEqual((await boxOf(transcript.getByTestId("chat-message").last())).bottom - 1);
-        expect(stripBox.bottom).toBeLessThanOrEqual(areaBox.top + 1);
-        expect(stripBox.left).toBeGreaterThanOrEqual(areaBox.left - 1);
-        expect(stripBox.right).toBeLessThanOrEqual(areaBox.right + 1);
+        const lastWords = await boxOf(p.getByTestId("chat-scroll-container").filter({ visible: true }).getByTestId("chat-message").last());
+        expect(stripBox.left, "beside the text, never over it").toBeGreaterThanOrEqual(lastWords.right - 1);
+        expect(stripBox.left, "nor over the composer").toBeGreaterThanOrEqual(areaBox.right - 1);
 
         // What is NOT there: the terminal action is gone for good, and a topic
         // that is not bound to a worktree names no branch even though the
@@ -338,6 +343,7 @@ test.describe("the strip opens the chat's changeset with the board's diff panel"
     writeFileSync(join(dir, "c.txt"), "altrui\n");
     await chatOn(page, dir, [{ path: "a.txt", tool: "Edit" }, { path: "b.txt", tool: "Write" }]);
 
+    await openChatWork(page);
     const chip = page.getByTestId("chat-changes-chip");
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await expect(chip).toContainText("2");
@@ -369,6 +375,7 @@ test.describe("the strip opens the chat's changeset with the board's diff panel"
     writeFileSync(join(dir, "docs/shot.png"), BLUE_PNG);
     await chatOn(page, dir, [{ path: "docs/shot.png", tool: "Write" }]);
 
+    await openChatWork(page);
     await page.getByTestId("chat-changes-chip").click({ timeout: 20_000 });
     const file = page.getByTestId("chat-changes-diff").locator('[data-testid="diff-file"][data-path="docs/shot.png"]');
     await file.getByRole("button", { name: /shot\.png/ }).click();

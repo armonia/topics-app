@@ -222,7 +222,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             value={newBranchName}
             onChange={e => setNewBranchName(e.target.value)}
             placeholder="branch-name"
-            className="flex-1 min-w-0 h-5.5 px-1.5 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+            className="flex-1 min-w-0 h-5.5 px-1.5 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
             onKeyDown={e => {
               if (e.key === 'Enter') { e.preventDefault(); handleCreateBranch(); }
               if (e.key === 'Escape') { setShowNewInput(false); setNewBranchName(''); }
@@ -334,14 +334,14 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
                   value={newRemoteName}
                   onChange={e => setNewRemoteName(e.target.value)}
                   placeholder="name"
-                  className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                  className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                 />
                 <input
                   type="text"
                   value={newRemoteUrl}
                   onChange={e => setNewRemoteUrl(e.target.value)}
                   placeholder="https://github.com/..."
-                  className="flex-1 min-w-0 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                  className="flex-1 min-w-0 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                   onKeyDown={e => {
                     if (e.key === 'Enter') { e.preventDefault(); handleAddRemoteSubmit(); }
                     if (e.key === 'Escape') { setShowRemoteInput(false); setNewRemoteName('origin'); setNewRemoteUrl(''); }

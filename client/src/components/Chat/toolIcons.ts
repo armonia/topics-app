@@ -21,7 +21,7 @@ const CATEGORY_ICON: Record<ToolCategory, LucideIcon> = {
 };
 
 function genericIcon(rawName: string, tool: string, args: Record<string, unknown> | undefined, fallback: LucideIcon): LucideIcon {
-  const { category } = phraseFor(rawName, tool, args);
+  const { category } = phraseFor(rawName.includes(tool) ? rawName : tool, args);
   return category === 'other' ? fallback : CATEGORY_ICON[category];
 }
 

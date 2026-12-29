@@ -1,5 +1,6 @@
 import { SHOW_COLUMN_EVENT } from './lib/sidebarFoldersStore';
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { SystemNoticeBar } from './components/System/SystemNoticeBar';
 import { subscribeBoardProjects } from './lib/boardProjectsStore';
 import { PhonePageHost } from './components/Browser/PhonePageHost';
 import { useNavTrail } from './hooks/useNavTrail';
@@ -54,6 +55,7 @@ import { ToastProvider } from './components/Shared/Toast';
 import { ConfirmProvider } from './hooks/useConfirm';
 import { CompletionNotifierBridge } from './hooks/useCompletionNotifier';
 import { useVoiceLoop } from './hooks/useVoiceLoop';
+import { startInlineRename } from './state/inlineRename';
 import { rememberTerminals } from './state/pane/adapters/terminalMemory';
 import { PendingActionProvider } from './contexts/PendingActionContext';
 import { useSignalsSync } from './state/useSignalsSync';
@@ -76,9 +78,9 @@ import { watchFingerGrips } from './lib/edgeGrip';
 import { EdgeGripMark } from './components/Layout/EdgeGripMark';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
-import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
+import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
-import { CloseChatBridge } from './components/Chat/CloseChatButton';
+import { CloseChatBridge } from './components/Chat/CloseChatBridge';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';
@@ -498,6 +500,13 @@ function App() {
     setNextPanelMode, setExpandedProjects, setContextMenu,
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
+  // On the name of a row the double click also opens it for renaming, as on a tab (LAYOUT-TITLE-03).
+  const keepOrRename = useCallback((topicId: string, e?: React.MouseEvent) => {
+    handleTopicDoubleClick(topicId, e);
+    if (e?.target instanceof Element && e.target.closest('[data-row-name="chat"]')) {
+      startInlineRename(topicId, (name) => updateTopic(topicId, { name }));
+    }
+  }, [handleTopicDoubleClick, updateTopic]);
 
   const { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
   const rowPanes = useMemo(() => {
@@ -787,12 +796,14 @@ function App() {
       same context.
     */}
     <PendingActionProvider countdownMs={1500}>
-    <Suspense fallback={null}>
-      <PairingApproval />
-      <InAppBanners />
-      <PrimaryHoldBanner />
-      <PushEnrollPrompt />
-    </Suspense>
+    {/* A phone that loses the link before one of these has arrived keeps its app: it used to fall whole. */}
+    <ErrorBoundary frame={() => null}>
+      <Suspense fallback={null}>
+        <PairingApproval />
+        <InAppBanners />
+        <PushEnrollPrompt />
+      </Suspense>
+    </ErrorBoundary>
     <PhonePageHost />
       <div
       // NB: the landing demo (client/src/demo/landing-cursor.js, scene
@@ -904,7 +915,7 @@ function App() {
             previewPanelId={previewPanelId}
             openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
-            onTopicDoubleClick={handleTopicDoubleClick}
+            onTopicDoubleClick={keepOrRename}
             onTopicContextMenu={handleTopicContextMenu}
             onArchiveTopic={handleArchiveTopicDeferred}
             onArchiveProject={handleArchiveProjectDeferred}
@@ -1161,17 +1172,12 @@ function App() {
         </div>{/* /space-frame */}
         </ErrorBoundary>
         </div>{/* /content-flip-layer */}
-        {/* The version banner's second slot, for a collapsed sidebar (whose own
-            slot is slid off screen). IN FLOW, under the panes: the banner takes
-            a row of its own and the panes give it the height, instead of a
-            floating card over the composer's send and voice buttons (measured
-            2026-09-29, 1280x800: the corner card covered both). The bottom pad
-            keeps it off the home indicator on a phone, and above the bottom row
-            of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
-            front on the phone the banner sat behind that row, its reload
-            button answering as the «+» door. */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end gap-1.5 empty:hidden"
-          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
+        {/* The notices with the column folded: a row under the panes, in the flow, so it covers neither the composer's
+            send button nor its voice one (measured 29/09, 1280x800: a floating card covered both). */}
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden has-[>div:only-child:empty]:hidden"
+          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: 'max(calc(var(--spacing) * 1.5), var(--sab))' }}>
+          {!isMobile && sidebarCollapsed && <div className="w-full max-w-sm empty:hidden"><SystemNoticeBar /></div>}
+        </div>
       </div>
 
       <TopicsMenuPortal
@@ -1213,7 +1219,6 @@ function App() {
 
       <FirstRunAndUpdates
         DevOverlay={DevOverlay}
-        sidebarCollapsed={sidebarCollapsed}
         showChangelogFromMenu={showChangelogFromMenu}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />

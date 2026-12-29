@@ -11,7 +11,6 @@ import { KeyValue, PanelHeading, PanelSection } from '../primitives/Panel';
 import { Spinner } from '../primitives/Progress';
 import { RichText } from '../primitives/RichText';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { UsageGroupModel } from './model';
 import { PanelColumn } from './PanelColumn';
 
@@ -125,7 +124,7 @@ export function OriginalScreen({
             <ul className="-mx-2 space-y-0.5">
               {m.articles.map((a) => (
                 <li key={a.id}>
-                  <button type="button" onClick={() => onOpenArticle(a.id)} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}>
+                  <button type="button" onClick={() => onOpenArticle(a.id)} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-prose font-medium text-app-text">{a.heading}</span>
                       <span className="block truncate text-compact text-app-text-tertiary">{a.note}</span>
@@ -204,7 +203,7 @@ export function OriginalScreen({
                   <span className="min-w-0 flex-1 text-app-text">{r.label}</span>
                   {r.pending && <Chip tone="amber">{o.refPending}</Chip>}
                   {r.openable && (
-                    <button type="button" onClick={() => onOpenRef(r.id)} className={clsx('rounded', FOCUS_RING)}>
+                    <button type="button" onClick={() => onOpenRef(r.id)} className={clsx('rounded')}>
                       <Chip tone="blue" icon={ArrowRight}>{o.refOpen}</Chip>
                     </button>
                   )}
@@ -219,7 +218,7 @@ export function OriginalScreen({
                 {g.rows.map((r) => (
                   <div key={r.id} className="flex min-h-7 items-center gap-2 py-0.5 text-prose">
                     <span className="min-w-0 flex-1 truncate text-app-text">{r.title}</span>
-                    <button type="button" onClick={() => onOpenCited(g.id, r.id)} className={clsx('rounded', FOCUS_RING)}>
+                    <button type="button" onClick={() => onOpenCited(g.id, r.id)} className={clsx('rounded')}>
                       <Chip tone="blue" icon={ArrowRight}>{r.detail}</Chip>
                     </button>
                   </div>

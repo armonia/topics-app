@@ -3,6 +3,8 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork, pickGoalAction, WORK_LINE } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -82,7 +84,7 @@ test.describe("Obiettivo della chat", () => {
     await openChat(page, chatPage);
     await runCommand(page, chatPage.messageInput, "/goal Sistemare il login");
 
-    const bar = page.getByTestId("goal-bar");
+    const bar = (await openChatWork(page)).getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await expect(bar).toContainText("Sistemare il login");
 
@@ -102,7 +104,7 @@ test.describe("Obiettivo della chat", () => {
     // Non vive nel componente: dopo un reload è ancora lì.
     await page.reload();
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
-    await expect(page.getByTestId("goal-bar")).toContainText("Sistemare il login", { timeout: 10_000 });
+    await expect((await openChatWork(page)).getByTestId("goal-bar")).toContainText("Sistemare il login", { timeout: 10_000 });
   });
 
   test("i passi del piano arrivano nella barra senza reload e nel contesto", async ({ page, request, chatPage }) => {
@@ -113,7 +115,7 @@ test.describe("Obiettivo della chat", () => {
     const goalId = created.goal.id as string;
 
     await openChat(page, chatPage);
-    const bar = page.getByTestId("goal-bar");
+    const bar = (await openChatWork(page)).getByTestId("goal-bar");
     await expect(bar).toContainText("Portare a verde la suite", { timeout: 10_000 });
 
     // La stessa rotta che usa il ramo `plan` di ACP.
@@ -127,8 +129,9 @@ test.describe("Obiettivo della chat", () => {
     });
 
     // Il contatore arriva dal broadcast `goal:updated`: nessun reload.
-    await expect(bar).toContainText("1/2", { timeout: 10_000 });
-    await bar.getByRole("button").first().click();
+    await expect(bar).toContainText("1 di 2", { timeout: 10_000 });
+    await expect(bar).toContainText("Scrivere il test");
+    await bar.getByTestId("chat-work-done").click();
     await expect(bar).toContainText("Leggere il router");
 
     const block = (await systemBlocks(request)).find((b) => b.id === "synthetic:goal");
@@ -158,32 +161,34 @@ test.describe("Obiettivo della chat", () => {
     });
 
     await openChat(page, chatPage);
-    const bar = page.getByTestId("goal-bar");
+    const bar = (await openChatWork(page)).getByTestId("goal-bar");
     await expect(bar).toContainText("Portare a verde la suite", { timeout: 10_000 });
     // WHO it comes from is visible: a proposal, not the person's decision.
     await expect(bar.getByTestId("goal-by-agent")).toBeVisible();
-    // Closed by default even for an agent goal (24/09): an open list of steps
-    // above the input was in the way. The closed line still says the counter
-    // and the step in progress. The full plan is one click away.
-    const toggle = bar.getByTestId("goal-bar-toggle");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(bar).toContainText("2/4");
+    // The steps done are a count until it is opened; the one at work and the next are there.
+    const done = bar.getByTestId("chat-work-done");
+    await expect(done).toHaveAttribute("aria-expanded", "false");
+    await expect(bar).toContainText("2 di 4");
     await expect(bar).toContainText("Cablare i due tool MCP");
-    await expect(bar).not.toContainText("Passare i sei cancelli");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(bar).toContainText("Passare i sei cancelli");
+    await expect(bar).not.toContainText("Leggere il router dei goal");
+    await done.click();
+    await expect(done).toHaveAttribute("aria-expanded", "true");
+    await expect(bar).toContainText("Leggere il router dei goal");
 
     if (process.env.E2E_EVIDENCE) {
       // Narrow on purpose: the evidence must stay readable once the board card
       // shrinks it to 268px, and a bar 800px wide gets there with 4px text.
       await page.setViewportSize({ width: 520, height: 720 });
-      await expect(bar).toContainText("2/4");
+      // Too narrow for the panel now, and a sheet opens only by hand: once the panel is gone.
+      await expect(page.getByTestId("chat-work-panel")).toHaveCount(0);
+      await openChatWork(page);
+      await expect(bar).toContainText("2 di 4");
       await bar.screenshot({ path: test.info().outputPath("goal-bar-agent.png") });
     }
 
     // The person adopts it: same goal, same steps, now theirs.
-    await bar.getByTestId("goal-promote").click();
+    await pickGoalAction(bar, IT["goal.promote"]);
     await expect(bar.getByTestId("goal-by-agent")).toHaveCount(0, { timeout: 10_000 });
     const after = await (await request.get(`/api/topics/${topicId}/goal`)).json();
     expect(after.goal.id).toBe(goalId);
@@ -195,22 +200,21 @@ test.describe("Obiettivo della chat", () => {
     test.info().annotations.push({ type: "spec", description: "CTX-GOAL-03" });
     await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Obiettivo da nascondere" } });
 
+    // Wide enough for the panel: opened by hand, it survives a reload.
+    await page.setViewportSize({ width: 1600, height: 900 });
     await openChat(page, chatPage);
-    const bar = page.getByTestId("goal-bar");
+    const work = await openChatWork(page);
+    const bar = work.getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
-
-    // The chevron opens the steps and the choice survives a reload.
-    const toggle = bar.getByTestId("goal-bar-toggle");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(work).toHaveAttribute("data-testid", "chat-work-panel");
     await page.reload();
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
-    await expect(page.getByTestId("goal-bar-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect(bar).toBeVisible({ timeout: 10_000 });
 
     await page.screenshot({ path: test.info().outputPath("goal-bar-visible.png") });
 
-    // Hides the whole strip: only the icon to reopen it stays.
-    await page.getByTestId("goal-hide").click();
+    // Hides the objective: only the way to show it again stays.
+    await pickGoalAction(bar, IT["goal.menu.hide"]);
     await expect(page.getByTestId("goal-bar")).toHaveCount(0);
     await expect(page.getByTestId("goal-bar-show")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("goal-bar-hidden.png") });
@@ -236,9 +240,12 @@ test.describe("Obiettivo della chat", () => {
     await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Chiudere questo giro" } });
 
     await openChat(page, chatPage);
-    await expect(page.getByTestId("goal-bar")).toBeVisible({ timeout: 10_000 });
+    await expect((await openChatWork(page)).getByTestId("goal-bar")).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("chat-work-sheet")).toHaveCount(0);
 
     await runCommand(page, chatPage.messageInput, "/goal fatto");
+    await expect(page.locator(WORK_LINE)).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId("goal-bar")).toHaveCount(0, { timeout: 10_000 });
 
     const after = await (await request.get(`/api/topics/${topicId}/goal`)).json();

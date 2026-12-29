@@ -10,7 +10,6 @@ import { PaneHeader } from '../shell/PaneHeader';
 import type { Action, ItemLinks } from '../types';
 import { DayBars } from './DayBars';
 import { OVERVIEW_BLOCKS, type FlowStatModel, type OverviewBlockId, type OverviewModel, type OverviewPeriod, type StatIcon, type StatTileModel } from './model';
-import { FOCUS_RING } from '../shell/pressable';
 
 const STAT_ICON: Record<StatIcon, LucideIcon> = { folder: Folder, gauge: Gauge, clock: Clock, alert: CircleAlert };
 const PERIODS: OverviewPeriod[] = ['week', 'month', 'year'];
@@ -33,7 +32,7 @@ export function StatTile({ tile, onOpen }: { tile: StatTileModel; onOpen?: () =>
       <button
         type="button"
         onClick={onOpen}
-        className={clsx(CARD, 'relative w-full cursor-pointer px-4 py-3.5 text-left transition-colors hover:border-app-border-light hover:bg-black/[0.03] dark:hover:bg-white/[0.05]', FOCUS_RING)}
+        className={clsx(CARD, 'relative w-full cursor-pointer px-4 py-3.5 text-left transition-colors hover:border-app-border-light hover:bg-black/[0.03] dark:hover:bg-white/[0.05]')}
       >
         {body}
       </button>
@@ -96,7 +95,7 @@ export function FlowStatsTable({ flows, copy, volumeLabel, onOpenFlow, onOpenStu
           className={clsx(
             GRID,
             'h-10 border-b border-app-border-light text-prose text-app-text last:border-b-0',
-            onOpenFlow && ['cursor-pointer transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]', FOCUS_RING, 'focus-visible:ring-inset'],
+            onOpenFlow && ['cursor-pointer transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]', ''],
           )}
         >
           <span role="cell" className="truncate font-semibold">{f.name}</span>
@@ -110,7 +109,7 @@ export function FlowStatsTable({ flows, copy, volumeLabel, onOpenFlow, onOpenStu
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onOpenStuck(f.id); }}
-                className={clsx('max-w-full truncate whitespace-nowrap rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}
+                className={clsx('max-w-full truncate whitespace-nowrap rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark')}
               >
                 {f.stuck}
               </button>

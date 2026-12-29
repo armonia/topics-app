@@ -241,7 +241,9 @@ impl<'a> Stream<'a> {
                 self.handler.event("onToolActivity", vec![id.clone().into()]);
                 let now = Instant::now();
                 let seen = self.partial_args.get(&index);
-                let every = u128::from(self.host.partial_args_emit_ms());
+                // Every look sends the whole argument again: a long one is looked at less often, 20 KB/s at most.
+                let shown = seen.and_then(|(_, value)| value.as_ref()).map_or(0, String::len);
+                let every = u128::from(self.host.partial_args_emit_ms()).max((shown / 20) as u128);
                 if seen.is_some_and(|(at, _)| now.duration_since(*at).as_millis() < every) {
                     return;
                 }
