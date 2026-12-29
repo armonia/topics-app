@@ -45,10 +45,10 @@ const CODE_IT: Dict = {
   'git.history.showMore': 'Mostra altri {n}',
   'git.hunk.discardTitle': 'Scarta questo blocco',
   'git.hunk.stageTitle': 'Metti in stage questo blocco',
-  'git.hunk.unstageTitle': 'Togli dall’indice questo blocco',
+  'git.hunk.unstageTitle': 'Togli dallo stage questo blocco',
   'git.hunk.discardConfirmTitle': 'Scarta il blocco',
   'git.hunk.discardConfirmLabel': 'Scarta',
-  'git.hunk.discardConfirmBody': 'Le righe di questo blocco tornano com’erano nell’indice. Non è recuperabile.',
+  'git.hunk.discardConfirmBody': 'Le righe di questo blocco tornano com’erano in stage. Non è recuperabile.',
   // Git changes.
   'git.history.title': 'Cronologia dei commit',
   'git.commitMsg.nothingStaged': 'Niente in stage da descrivere',
@@ -144,8 +144,8 @@ const CODE_IT: Dict = {
   'git.changes.changes': 'Modifiche ({n})',
   'scripts.exit': 'exit {code}',
   'git.changes.diffFailed': 'Diff non caricato: {error}',
-  'git.hunks.unstaged': 'fuori dall’indice',
-  'git.hunks.staged': 'nell’indice',
+  'git.hunks.unstaged': 'non in stage',
+  'git.hunks.staged': 'in stage',
 };
 
 export default CODE_IT;

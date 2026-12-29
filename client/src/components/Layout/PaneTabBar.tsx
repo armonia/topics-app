@@ -1,4 +1,4 @@
-import { UNNAMED_CHAT } from '../../../../shared/chat-name';
+import { chatLabel } from '../../lib/chatLabel';
 import { useChannelLabel } from '@/hooks/useChannelLabel';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText, Settings } from 'lucide-react';
@@ -690,7 +690,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
 
   // L'ETICHETTA DI UNA TAB, UNA VOLTA SOLA. Il `title` non basta da solo: per
   // le utility è una copia congelata il giorno in cui la pane è nata (comanda
-  // `PANE_CONFIG`), e una chat senza nome è «New Chat», non il suo id. La regola
+  // `PANE_CONFIG`), e una chat senza nome è «Nuova chat», non il suo id. La regola
   // la applica anche il render, più sotto: qui serve perché l'anteprima del
   // trascinamento deve dire la STESSA parola che sta scritta sulla tab.
   const channelLabel = useChannelLabel();
@@ -715,8 +715,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // says the same words in that language.
       return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
     }
-    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
-      || (pane.type === 'chat' ? UNNAMED_CHAT : config.label);
+    if (pane.type === 'chat') return chatLabel(pane.title, tr);
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title) || config.label;
   }, [tr, channelLabel]);
 
   const handleTabDragStart = useCallback((paneId: string) => (e: React.DragEvent) => {

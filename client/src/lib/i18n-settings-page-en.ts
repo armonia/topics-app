@@ -152,7 +152,7 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.languageWindow': 'Language and window',
   'settingsPage.openAtLogin.hint': 'It opens by itself when you log in',
   'settingsPage.floating.hint': 'On trial: the panels come apart and the glass of the window shows between them',
-  'settingsPage.shortcuts.open': 'See them all',
+  'settingsPage.shortcuts.open': 'See all',
   'settingsPage.shortcuts.hint': 'Those of the app, in one list',
   'settingsPage.tabs.side': 'On the side',
   'settingsPage.tabs.sideHint': 'Only the title stays on top',

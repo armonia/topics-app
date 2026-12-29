@@ -8,7 +8,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { TaskService } from "./tasks";
 import { freshDb, svc, PID } from "./tasks-test-db";
-import { UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
+import { UNRESOLVED_PROJECT_PARK_REASON, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 
 describe("rientro delle card senza cartella", () => {
   let db: Database; let s: TaskService;
@@ -61,6 +61,17 @@ describe("rientro delle card senza cartella", () => {
     s.sweepUnresolvedProjectParked({ resolvable: () => true });
     expect(s.get(held.id)!.task.status).toBe("backlog");
     expect(s.get(other.id)!.task.status).toBe("todo");
+  });
+
+  test("a card parked under the switch's former name comes back too, and by hand it can be held", () => {
+    const back = s.create({ projectId: PID, text: "back", status: "todo" });
+    const held = s.create({ projectId: PID, text: "held", status: "todo" });
+    park(back.id, FORMER_UNRESOLVED_PROJECT_PARK_REASON);
+    park(held.id, FORMER_UNRESOLVED_PROJECT_PARK_REASON);
+    s.update({ taskId: held.id, actor: "human", by: "user", patch: { status: "backlog" } });
+    expect(s.get(held.id)!.task.dispatchState ?? null).toBeNull();
+    expect(s.sweepUnresolvedProjectParked({ resolvable: () => true }).map((t) => t.id)).toEqual([back.id]);
+    expect(s.get(back.id)!.task.status).toBe("todo");
   });
 
   test("a card parked with the legacy text stays parked after the sweep", () => {
