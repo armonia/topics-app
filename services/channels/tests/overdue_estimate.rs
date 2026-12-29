@@ -103,12 +103,13 @@ fn texts(db: &Db, sql: &str) -> Vec<String> {
     q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once() {
+/// A turn in a chat of `chat_type` sends `said` to `to`, then the clock passes ten minutes. Returns (the estimates
+/// noted, the «past the estimate» lines noted, what left as a wait line).
+async fn scenario(name: &str, chat_type: &str, to: &str, said: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
     let release = Arc::new(AtomicBool::new(false));
     let started = Arc::new(Mutex::new(0));
     let url = fake_topics(Arc::clone(&release), Arc::clone(&started));
-    let dir = std::env::temp_dir().join(format!("jc-overdue-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jc-overdue-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.json"), json!({"agents": {"main": {"workspace": dir.display().to_string()}}, "topics": url}).to_string()).unwrap();
@@ -118,22 +119,38 @@ async fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once() {
     let outbox = Arc::new(Outbox::new(db.clone(), channels, None));
     let queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), TurnConfig { cmd: vec![], max_seconds: 120 }, Rules::default());
     let meta = Meta { agent: "main".into(), owner: true, sender_id: "7".into(), ..Default::default() };
-    let turn = queue.submit(Submit { key: "whatsapp:100@lid:".into(), channel: "whatsapp", chat: "100@lid", thread: None, chat_type: "dm", text: "rifai il sito", meta });
+    let turn = queue.submit(Submit { key: "whatsapp:100@lid:".into(), channel: "whatsapp", chat: "100@lid", thread: None, chat_type, text: "rifai il sito", meta });
     wait_for("the turn on Topics", || *started.lock().unwrap() == 1).await;
-    jarvis_channels::turn::send_explicit(&dir, &db, "whatsapp", "100@lid", None, &turn.to_string(), "Ci lavoro, ci vogliono circa 10 minuti.", None).await;
+    jarvis_channels::turn::send_explicit(&dir, &db, "whatsapp", to, None, &turn.to_string(), said, None).await;
 
-    let updates = || texts(&db, "SELECT text FROM outbox WHERE origin = 'attesa' AND chat = '100@lid'");
     let digests = || texts(&db, "SELECT detail FROM log WHERE what = 'stima_scaduta_detta'");
+    let lines = || texts(&db, "SELECT COALESCE(text, '') || COALESCE(digest, '') FROM outbox WHERE origin = 'attesa'");
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert!(digests().is_empty(), "within the estimate nothing is said: {:?}", updates());
+    assert!(digests().is_empty(), "within the estimate nothing is said: {:?}", lines());
 
     queue.set_clock(Some(store::now_ms() + 11 * 60_000));
-    wait_for("the line past the estimate", || !digests().is_empty()).await;
-    tokio::time::sleep(Duration::from_secs(9)).await;
-    assert_eq!(digests().len(), 1, "once per estimate");
-    let said = texts(&db, "SELECT COALESCE(text, '') || COALESCE(digest, '') FROM outbox WHERE origin = 'attesa'");
-    assert_eq!(said.len(), 1, "{said:?}");
+    // two rounds of the progress loop, so a second line would show
+    tokio::time::sleep(Duration::from_secs(18)).await;
+    let got = (texts(&db, "SELECT detail FROM log WHERE what = 'stima_detta'"), digests(), lines());
     release.store(true, Ordering::SeqCst);
     queue.idle().await;
     std::fs::remove_dir_all(&dir).ok();
+    got
+}
+
+// one test, the scenarios in a row: the service folder is an environment variable
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once() {
+    let work = "Ci lavoro, ci vogliono circa 10 minuti.";
+    let (_, past, said) = scenario("dm", "dm", "100@lid", work).await;
+    assert_eq!((past.len(), said.len()), (1, 1), "once per estimate: {said:?}");
+
+    let (_, past, said) = scenario("group", "group", "100@lid", work).await;
+    assert!(past.is_empty() && said.is_empty(), "only in the direct chat: {said:?}");
+
+    let (noted, _, said) = scenario("meeting", "dm", "100@lid", "La riunione è tra 10 minuti.").await;
+    assert!(noted.is_empty() && said.is_empty(), "not an estimate of the work: {noted:?} {said:?}");
+
+    let (noted, _, said) = scenario("elsewhere", "dm", "200@lid", work).await;
+    assert!(noted.is_empty() && said.is_empty(), "said in another chat: {noted:?} {said:?}");
 }

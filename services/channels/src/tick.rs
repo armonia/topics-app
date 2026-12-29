@@ -1987,6 +1987,33 @@ pub fn eta_from_text(text: &str) -> Option<i64> {
     .max()
 }
 
+/// The estimate `text` gives of the sender's own work, in minutes: a time counts only in a sentence that speaks of the
+/// work or opens on the estimate itself. «la riunione è tra 10 minuti» is not one.
+pub fn work_estimate(text: &str) -> Option<i64> {
+    static WORK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^\W*(?:circa|stima|ancora|manca(?:no)?|servono|altri|altre)\b|\b(?:lavoro|lavorando|ci\s+vogliono|ci\s+vorr(?:à|anno)|ci\s+metto|ci\s+metterò|mi\s+serv(?:e|ono)|mi\s+ci\s+vogliono|stima|finisco|finirò|pronto|pronta)\b",
+        )
+        .unwrap()
+    });
+    text.split(['.', '!', '?', ';', '\n']).filter(|s| WORK.is_match(s)).filter_map(eta_from_text).max()
+}
+
+/// A message that only says to wait: an estimate, a delivery time, a work announced or a holding phrase. It does not
+/// answer a question. In doubt it is one: the cost is one more round, the other error loses the question.
+pub fn is_wait_notice(text: &str) -> bool {
+    static HOLD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:ci\s+lavoro|ci\s+sto\s+(?:lavorando|guardando)|sto\s+(?:guardando|controllando|verificando|lavorando)|un\s+(?:attimo|momento)|preso\s+in\s+carico|appena\s+(?:finisco|ho\s+finito)|ti\s+(?:rispondo|scrivo|dico|aggiorno)\s+(?:dopo|appena|tra|fra|poi))\b|(?:^|[.!?\n]\s*)(?:ora\s+|adesso\s+)?(?:guardo|controllo|verifico)(?:\s+(?:subito|ora|adesso))?\s*(?:[.!…,:]|$)",
+        )
+        .unwrap()
+    });
+    eta_from_text(text).is_some()
+        || crate::promises::delivery_time(text, crate::store::now_ms()).is_some()
+        || crate::launch::announces_work(text)
+        || HOLD.is_match(text)
+}
+
 /// Una stima letta in un testo dell'agente diventa quella del lavoro, contata dal via del lavoro (`Work::started`): l'ultima
 /// detta vale più di quella data al via, che invecchia con il lavoro. It is the work's: every running job of it takes it,
 /// or a sibling's next line would go back to the older one.

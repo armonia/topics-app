@@ -648,6 +648,8 @@ impl Outbox {
             if !held {
                 tx.execute("UPDATE outbox SET status = 'revocato', error = 'arrivato altro' WHERE status = 'presa' AND channel = ?1 AND chat = ?2", (m.channel, m.chat)).unwrap();
             }
+            // a wait notice is remembered here, on its rows: delivery empties the text (`answered_by_joined_turn`)
+            let notice = (m.origin.starts_with("invio:") || m.origin.starts_with("manda:")) && crate::tick::is_wait_notice(m.text);
             for p in &parts {
                 tx.execute(
                     "INSERT INTO outbox (channel, chat, thread, text, origin, status, next_at, created, media) VALUES (?1, ?2, ?3, ?4, ?5, ?8, ?6, ?6, ?7)",
@@ -655,6 +657,9 @@ impl Outbox {
                 )
                 .unwrap();
                 first.get_or_insert(tx.last_insert_rowid());
+                if notice {
+                    tx.execute("INSERT INTO log (t, what, detail) VALUES (?1, 'invio_di_attesa', ?2)", (now, format!("outbox:{}", tx.last_insert_rowid()))).unwrap();
+                }
             }
             if let Some(k) = once {
                 tx.execute("INSERT OR IGNORE INTO outbox_once (key, t) VALUES (?1, ?2)", (k, now)).unwrap();
