@@ -6547,15 +6547,15 @@ topic d740f8ae il 03/10).
 - **WHEN** la route riadotta il turno (`mode: "reattach"`) e il replay riannuncia e chiude entrambi
 - **THEN** nella riga e nei frame i due tool hanno ancora il `startedAt` di prima, e quello già chiuso il suo `endedAt`
 
-### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice da quanto gira
+### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice che non ne ha ancora
 
 Una riga `shell` in corso con `startedAt`, senza coda viva e senza output,
-SHALL mostrare nel corpo `shell-silent-status`, aggiornato ogni secondo e presente
-dal primo istante (senza il tempo finché non c'è un secondo intero, o se la riga
-non ha `startedAt`). Sul motore nativo, che mostra l'output mentre esce e ne tiene
-la coda (CHAT-TOOL-11): «Sta girando da {tempo}, non ha ancora scritto niente».
-Sugli altri, che possono tenerlo per la fine, il testo SHALL NOT affermare che il
-comando non ha stampato: «Sta girando da {tempo}, l'uscita non è ancora arrivata». Una riga
+SHALL mostrare nel corpo `shell-silent-status`, presente dal primo istante. Da
+quanto gira SHALL stare solo a destra della riga (`tool-elapsed`), non anche qui.
+Sul motore nativo, che mostra l'output mentre esce e ne tiene la coda
+(CHAT-TOOL-11): «Non ha ancora scritto niente». Sugli altri, che possono tenerlo
+per la fine, il testo SHALL NOT affermare che il comando non ha stampato:
+«L'uscita non è ancora arrivata». Una riga
 che ha la coda viva (da `stream:tool_update`, dal catch-up o dalla storia,
 CHAT-TOOL-11) SHALL NOT mostrare `shell-silent-status`.
 Se il comando comincia con `sleep N` (secondi, o suffisso `s`/`m`/`h`) seguito
@@ -6567,7 +6567,7 @@ comandi muti restano muti. I testi passano dall'i18n.
 #### Scenario: un sleep si conta alla rovescia
 - **GIVEN** la chat su `:13334` con la CLI finta che lancia `Bash` `sleep 30`
 - **WHEN** il tool gira
-- **THEN** la riga dice da quanto gira e che l'uscita non è ancora arrivata
+- **THEN** la riga dice a destra da quanto gira, e sotto che l'uscita non è ancora arrivata
 - **AND** il conto alla rovescia scende
 
 #### Scenario: un comando che ha stampato non si dice muto in un'altra finestra

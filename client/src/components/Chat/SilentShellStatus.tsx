@@ -4,18 +4,18 @@ import { formatTimeLeft, sleepLeftMs, type ShellPhase } from './silentShell';
 import { useElapsedMs } from './useElapsedMs';
 import '../../lib/i18n-live-words';
 
-/** The sentence of each phase, with its time and before there is one. */
+/** The sentence of each phase, with its time and before there is one. How long a command has been running is on the row, once. */
 const WORDS = {
   queued: ['tool.shell.queued', 'tool.shell.queued'],
   line: ['tool.shell.line', 'tool.shell.lineNow'],
   frozen: ['tool.shell.frozen', 'tool.shell.frozenNow'],
-  silent: ['tool.shell.silent', 'tool.shell.silentNow'],
-  waiting: ['tool.shell.waiting', 'tool.shell.waitingNow'],
+  silent: ['tool.shell.silent', 'tool.shell.silent'],
+  waiting: ['tool.shell.waiting', 'tool.shell.waiting'],
 } as const;
 
 /**
- * An open command row with nothing to show says what is happening, in words and
- * with how long it has lasted (CHAT-TOOL-13, CHAT-TOOL-16), and for a command
+ * An open command row with nothing to show says what is happening, in words, a
+ * stop with how long it has lasted (CHAT-TOOL-13, CHAT-TOOL-16), and for a command
  * that opens with `sleep N` how much of the wait is left. There from the first
  * frame, without the time until there is a whole second to say: the box is never
  * empty, and a row that carries no start time still says its state.

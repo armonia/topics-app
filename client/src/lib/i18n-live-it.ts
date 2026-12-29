@@ -6,10 +6,8 @@
 import type { Dict } from './i18n-types';
 
 const LIVE_IT: Dict = {
-  'tool.shell.silent': 'Sta girando da {elapsed}, non ha ancora scritto niente',
-  'tool.shell.silentNow': 'Sta girando, non ha ancora scritto niente',
-  'tool.shell.waiting': "Sta girando da {elapsed}, l'uscita non è ancora arrivata",
-  'tool.shell.waitingNow': "Sta girando, l'uscita non è ancora arrivata",
+  'tool.shell.silent': 'Non ha ancora scritto niente',
+  'tool.shell.waiting': "L'uscita non è ancora arrivata",
   'tool.shell.queued': 'Parte quando finiscono i comandi prima di lui',
   'tool.shell.line': 'In fila da {elapsed}: il Mac è carico, parte da solo',
   'tool.shell.lineNow': 'In fila: il Mac è carico, parte da solo',
