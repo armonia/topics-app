@@ -50,10 +50,11 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
   const Lead = item.level === 'rotto' ? CircleX : item.level === 'te' ? Hand : Icon;
   const tone = item.level === 'rotto' ? DANGER_TEXT : item.level === 'te' ? WARNING_TEXT : 'text-app-text-secondary';
   const blocked = actions.blocked(item);
-  const note = brake ?? (actions.held(item) ? tr('auto.jarvisUnread') : item.twice ? tr('auto.twice') : item.hub?.warn ?? null);
+  const held = actions.held(item);
+  const note = brake ?? held ?? (item.twice ? tr('auto.twice') : item.hub?.warn ?? null);
   const who = item.agent ?? (item.job ? tr(`sj.action.${item.job.action.kind}`) : item.hub?.where ?? null);
   const author = item.job ? jobAuthor(item.job.createdBy) : null;
-  const next = !item.enabled ? tr('auto.off') : item.hub ? nextRunWords(item.hub, now, clock) : item.next !== null ? clock.dayTime(item.next) : tr('sj.noNext');
+  const next = item.unknown ? tr('auto.unknown') : !item.enabled ? tr('auto.off') : item.hub ? nextRunWords(item.hub, now, clock) : item.next !== null ? clock.dayTime(item.next) : tr('sj.noNext');
   const menu = useObjectMenu({
     label: item.title,
     testId: 'automation-row-menu',
@@ -70,7 +71,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
   return (
     <li
       {...menu.target}
-      data-testid="automation-row" data-key={item.id} data-kind={item.kind} data-enabled={item.enabled} data-level={item.level} data-waits={item.job?.waitsForSwitchOn || undefined} data-open={open}
+      data-testid="automation-row" data-key={item.id} data-kind={item.kind} data-enabled={item.unknown ? 'unknown' : item.enabled} data-level={item.level} data-waits={item.job?.waitsForSwitchOn || undefined} data-open={open}
       className="border-b border-app-border-subtle last:border-b-0"
     >
       <div className={`flex items-center gap-2 pr-3 transition-colors ${open ? 'bg-app-hover' : 'hover:bg-app-hover'}`}>
@@ -87,7 +88,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
               <span data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
               {author && <> · <span data-testid="sj-author" data-author={author.kind}>{tr(`sj.by.${author.kind}`, { name: author.name }).trim()}</span></>}
             </span>
-            {note && <span className={`block text-mini ${actions.held(item) ? '' : 'truncate'} ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
+            {note && <span className={`block text-mini ${held ? '' : 'truncate'} ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
             <span className="hidden text-mini text-app-text-secondary first-letter:uppercase @max-3xl:block" aria-hidden="true"><Outcome item={item} clock={clock} ran={ran} /></span>
           </span>
           <span className="truncate text-mini text-app-text-secondary first-letter:uppercase @max-3xl:sr-only" data-testid="automation-last" data-status={item.job?.lastRun?.status ?? item.hub?.last.outcome ?? 'none'}><Outcome item={item} clock={clock} ran={ran} /></span>
@@ -96,7 +97,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
         </RowButton>
         {blocked === 'readOnly'
           ? <span className="w-8 flex-none text-center text-app-text-muted" data-testid="automation-readonly" title={tr('auto.readOnly')}>·<span className="sr-only">{tr('auto.readOnly')}</span></span>
-          : <Switch checked={item.enabled} disabled={blocked === 'off'} label={tr('auto.cmd.toggle', { title: item.title })} testId="automation-toggle" onChange={(on) => actions.enable(item, on)} />}
+          : <Switch checked={item.enabled} mixed={item.unknown} disabled={blocked === 'off'} label={tr('auto.cmd.toggle', { title: item.title })} testId="automation-toggle" onChange={(on) => actions.enable(item, on)} />}
       </div>
       {open && <div className="px-3 pb-3 pl-10 pt-2 @max-3xl:pl-3" data-testid="automation-open">{children}</div>}
       {menu.menu}

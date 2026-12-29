@@ -418,7 +418,8 @@ fn sub_out(home: &Path, args: &[&str]) -> (i32, String) {
 
 /// Commands on a job that may live in Topics. `Some(code)` when Topics handled it, `None` to go on with the file.
 /// A job in both (the file definition and its Topics clock) is acted on where the clock is: enable and disable
-/// toggle the clock (the definition stays paused), rm removes both, edit changes the clock's time and name.
+/// toggle the clock, rm removes both, edit changes the clock's time and name. A definition still active in the file runs
+/// too: disable pauses it with the clock, enable leaves the clock off, or the job would start twice.
 fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, String>, rest: &[String]) -> Option<i32> {
     use crate::topics_cron as tc;
     if !matches!(sub, "enable" | "disable" | "rm" | "remove" | "delete" | "edit" | "run" | "runs" | "get" | "show") {
@@ -452,8 +453,27 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
     };
     let target = clock.or(if file_id.is_none() { hits.first().copied() } else { None })?;
     let id = target["id"].as_str().unwrap_or("").to_string();
+    let runs_here = clock.is_some() && file.iter().any(|j| j["id"] == id.as_str() && j["paused"] != true);
+    let pause_here = || {
+        if !runs_here {
+            return Ok(());
+        }
+        jobs_rw(home, |js| {
+            let i = crate::cron::find_job(js, &id)?;
+            js[i]["paused"] = json!(true);
+            Ok(())
+        })
+    };
+    let already_on = || println!("già acceso qui: la copia in Topics resta com'è, o partirebbe due volte");
     match sub {
-        "enable" | "disable" => Some(tc::patch(&base, &id, &json!({"enabled": sub == "enable"})).map_or_else(|e| fail(e).unwrap(), |_| 0)),
+        "enable" if runs_here => {
+            already_on();
+            Some(0)
+        }
+        "enable" | "disable" => {
+            let paused = if sub == "disable" { pause_here() } else { Ok(()) };
+            Some(paused.and_then(|()| tc::patch(&base, &id, &json!({"enabled": sub == "enable"}))).map_or_else(|e| fail(e).unwrap(), |_| 0))
+        }
         "rm" | "remove" | "delete" => {
             if let Err(e) = tc::delete(&base, &id) {
                 return fail(e);
@@ -496,8 +516,13 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
             if let Some(n) = o.get("name") {
                 patch["name"] = json!(n);
             }
-            if o.contains_key("enable") || o.contains_key("disable") {
+            if o.contains_key("enable") && runs_here {
+                already_on();
+            } else if o.contains_key("enable") || o.contains_key("disable") {
                 patch["enabled"] = json!(o.contains_key("enable"));
+            }
+            if o.contains_key("disable") && let Err(e) = pause_here() {
+                return fail(e);
             }
             let (enable, disable) = (o.remove("enable"), o.remove("disable"));
             let _ = (enable, disable);

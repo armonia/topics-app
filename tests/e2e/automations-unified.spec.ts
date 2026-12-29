@@ -32,6 +32,7 @@ import { automationHead, openAutomations } from "./helpers/agents-door";
 import { setTheme } from "./helpers/chrome-contrast";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { projectIdForPath } from "../../shared/board";
+import RECORDED from "../fixtures/jarvis-cron-list.json";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -182,10 +183,12 @@ test.describe("the one panel of automations", () => {
   test("on in Jarvis reads as on, a failed round is counted, and each says its own words", async ({ page }, testInfo) => {
     const hub = await startFakeHub(undefined, { automations: true });
     try {
-      // The pair of the real data: the importer's copy in Topics is off, the job in Jarvis is on.
-      const sites = "Siti dei clienti: avviso se uno è giù";
-      await createJob(page, sites, echo("siti"), { id: "e2e-sites", enabled: false, schedule: { kind: "every", minutes: 15 } });
-      let jarvisOn = true;
+      // The recorded answer of the route: off in Topics and running in Jarvis, on in Topics and paused in Jarvis, Jarvis alone.
+      const listed = structuredClone(RECORDED.route.jobs) as Array<Record<string, unknown> & { id: string; name: string }>;
+      const [{ id: sitesId, name: sites }, { id: eveningId, name: evening }, { name: morning }] = listed as [typeof listed[0], typeof listed[0], typeof listed[0]];
+      await createJob(page, sites, echo("siti"), { id: sitesId, enabled: false });
+      await createJob(page, evening, echo("sera"), { id: eveningId, schedule: { kind: "cron", expr: "30 20 * * *", tz: "Europe/Rome" } });
+      let jarvis: "ok" | "older" | "down" = "ok";
       // The list of Jarvis is held back until the case lets it through.
       let answerList!: () => void;
       const listAnswers = new Promise<void>((resolve) => { answerList = resolve; });
@@ -196,7 +199,7 @@ test.describe("the one panel of automations", () => {
         // A list the page already holds comes back as 304 with no body.
         if (response.status() === 304) return route.fulfill({ response });
         const body = await response.json() as { jobs: Array<{ id: string; createdBy: string }> };
-        for (const job of body.jobs) if (job.id === "e2e-sites") job.createdBy = "importer";
+        for (const job of body.jobs) if (job.id === sitesId || job.id === eveningId) job.createdBy = "importer";
         await route.fulfill({ response, json: body });
       });
       const patched: unknown[] = [];
@@ -204,11 +207,14 @@ test.describe("the one panel of automations", () => {
         const request = route.request();
         if (request.method() === "PATCH") {
           patched.push([new URL(request.url()).pathname, request.postDataJSON()]);
-          jarvisOn = (request.postDataJSON() as { enabled: boolean }).enabled;
+          // As jarvis-channels does: the definition is paused, the copy in Topics was off already.
+          listed[0]!.engineEnabled = (request.postDataJSON() as { enabled: boolean }).enabled;
           return route.fulfill({ json: { ok: true } });
         }
         await listAnswers;
-        return route.fulfill({ json: { jobs: [{ id: "e2e-sites", name: sites, enabled: jarvisOn, schedule: { kind: "every", everyMs: 900_000 } }] } });
+        if (jarvis === "down") return route.fulfill({ status: 502, json: { jobs: [], warning: "Scheduler error: down" } });
+        // An older jarvis-channels does not say whether it runs a job itself.
+        return route.fulfill({ json: { jobs: jarvis === "older" ? listed.map((j) => ({ ...j, engineEnabled: null })) : listed } });
       });
       const failed = await createJob(page, "Copia di sicurezza del database", { kind: "command", argv: ["false"], cwd: canonicalTmpRoot() });
       expect((await page.request.post(`${E2E_BASE}/api/scheduled-jobs/${failed}/run`, { headers: PERSON, data: {} })).ok()).toBe(true);
@@ -288,11 +294,43 @@ test.describe("the one panel of automations", () => {
       await setTheme(page, false);
       await page.setViewportSize({ width: 1440, height: 900 });
       await show();
+      // On in Topics and paused in Jarvis is on, once; what Jarvis alone knows has its own state. All can be switched.
+      const byName = (name: string) => pane.getByTestId("automation-row").filter({ hasText: name });
+      await expect(byName(evening)).toHaveAttribute("data-enabled", "true");
+      await expect(byName(evening)).toHaveAttribute("data-level", "va");
+      await expect(byName(morning)).toHaveAttribute("data-enabled", "false");
+      for (const name of [sites, evening, morning]) {
+        await expect(byName(name).getByTestId("automation-toggle")).toBeEnabled();
+        await expect(byName(name).getByTestId("automation-warn")).toHaveCount(0);
+      }
       // The one switch is Jarvis own: the Topics copy never comes on.
       await row.getByTestId("automation-toggle").click();
       await expect(row).toHaveAttribute("data-enabled", "false");
-      expect(patched).toEqual([["/api/cron/jobs/e2e-sites", { enabled: false }]]);
-      expect(await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs/e2e-sites`)).json()).toMatchObject({ enabled: false });
+      expect(patched).toEqual([[`/api/cron/jobs/${sitesId}`, { enabled: false }]]);
+      expect(await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs/${sitesId}`)).json()).toMatchObject({ enabled: false });
+
+      // An older jarvis-channels: the state is not guessed, the switch is held and the row says why.
+      jarvis = "older";
+      await goToApp(page);
+      await openAutomations(page);
+      await show();
+      await expect(row).toHaveAttribute("data-enabled", "unknown");
+      await expect(row.getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "mixed");
+      for (const name of [sites, evening]) {
+        await expect(byName(name).getByTestId("automation-toggle")).toBeDisabled();
+        await expect(byName(name).getByTestId("automation-warn")).toContainText("Jarvis non dice se la esegue");
+      }
+      await expect(byName(morning).getByTestId("automation-toggle")).toBeEnabled();
+      await keep(testInfo, "states-older-1440.jpg", await page.screenshot({ type: "jpeg", quality: 80, animations: "disabled" }));
+
+      // Only the list of Jarvis is missing: it is asked for again from its own notice.
+      jarvis = "down";
+      await goToApp(page);
+      await openAutomations(page);
+      await expect(pane.getByTestId("automations-gateway-down")).toBeVisible({ timeout: 20_000 });
+      jarvis = "ok";
+      await pane.getByTestId("automations-gateway-retry").click();
+      await expect(pane.getByTestId("automations-gateway-down")).toHaveCount(0);
     } finally {
       await hub.close();
     }

@@ -35,6 +35,7 @@ import { isQuietNow, parseDeliverySettings } from "../../server/schedule/deliver
 import { dueNow } from "../../server/digest/schedule";
 import { normalizePreJobAwakeMinutes, nextDueInstant, pmsetDate, shouldHoldForJob, wakeInstantFor } from "../../server/services/power-schedule";
 import { createCronRouter, jarvisChannelsCron, readJobList, type CronCli } from "../../server/routes/cron";
+import RECORDED_JARVIS from "../../tests/fixtures/jarvis-cron-list.json";
 import { listCronRuns, syncCronRuns } from "../../server/lib/cron-runs";
 import { createScheduleEngine, type ActionExecutor } from "../../server/schedule/engine";
 import { createCardAction } from "../../server/schedule/card-action";
@@ -136,7 +137,7 @@ describe("delivery, digest, power, the other scheduler", () => {
     for (const status of ["ok", "error", "timeout"]) for (const stdout of [null, "", "  hi ", "NO_REPLY", "a\nNO_REPLY", "AUTOMATION_FAILED\nwhy", "AUTOMATION_FAILED", "x".repeat(5000)]) for (const previousOk of [true, false]) for (const exit of [null, 2]) {
       expect(await rust("text_to_send", { status, stdout, exit, name: "job", previousOk })).toEqual(textToSend({ status: status as any, stdout_tail: stdout, exit_code: exit }, "job", previousOk));
     }
-    for (const stdout of ["x", "{}", "null", "{\"jobs\":{}}", JSON.stringify({ jobs: [null, {}, { id: "" }, { id: "a" }, { id: "b", name: "B", enabled: false, schedule: { kind: "x" }, state: { nextRunAtMs: 1_800_000_000_000, lastRunAtMs: "1", lastStatus: "ok" } }] })]) {
+    for (const stdout of ["x", "{}", "null", "{\"jobs\":{}}", JSON.stringify({ jobs: [null, {}, { id: "" }, { id: "a" }, { id: "b", name: "B", enabled: false, schedule: { kind: "x" }, state: { nextRunAtMs: 1_800_000_000_000, lastRunAtMs: "1", lastStatus: "ok" } }] }), JSON.stringify(RECORDED_JARVIS.cli), JSON.stringify({ jobs: [{ id: "a", source: 1, engineEnabled: "yes" }] })]) {
       expect(await rust("job_list", { stdout })).toEqual(readJobList(stdout));
     }
     for (const [code, stdout, stderr] of [[0, "out", ""], [1, "", "a\njob non trovato"], [1, "{\"reason\":\"not-found\"}", ""], [3, "", ""], [2, "o", "boom"]] as const) {

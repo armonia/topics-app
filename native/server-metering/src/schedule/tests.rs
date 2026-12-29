@@ -619,3 +619,11 @@ fn a_stopped_workflow_is_not_run_a_second_time() {
     let rounds: i64 = db.query_row("SELECT COUNT(*) FROM scheduled_job_runs", [], |r| r.get(0)).unwrap();
     assert_eq!(rounds, 1);
 }
+
+#[test]
+fn the_recorded_jarvis_list_keeps_where_each_job_lives_and_whether_jarvis_runs_it() {
+    // AUTO-06: the recording both servers read, with the answer the panel takes.
+    let recorded: Value = serde_json::from_str(include_str!("../../../../tests/fixtures/jarvis-cron-list.json")).unwrap();
+    let read = crate::schedule::cron_cli::read_job_list(&recorded["cli"].to_string()).unwrap();
+    assert_eq!(json!({ "jobs": read }), recorded["route"]);
+}

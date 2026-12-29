@@ -2,8 +2,9 @@
 import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { createCronRouter } from '../../../server/routes/cron';
-import { automationList, groupItems, matchesItem, needsLook, saysJobError, upNext, waitsForJarvisList, type ListSources } from './automationList';
+import { automationList, groupItems, heldBy, matchesItem, needsLook, saysJobError, upNext, waitsForJarvisList, type ListSources } from './automationList';
 import { blankRow, readCronJobs, withCronJobs } from './automations';
+import RECORDED from '../../../tests/fixtures/jarvis-cron-list.json';
 import { jobAuthor, scheduledJobsApi, shownVersion, type ScheduledJob } from './scheduledJobs';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
@@ -87,52 +88,83 @@ describe('one list of automations', () => {
 });
 
 describe('AUTO-06: a job two engines know has the state of the one that runs it', () => {
-  // The shape of the real data: the importer's copy in Topics is off, the job in Jarvis is on.
-  const copy = (enabled: boolean, over: Partial<ScheduledJob> = {}) => job('sites', { enabled, createdBy: 'importer', schedule: { kind: 'every', minutes: 15 }, nextRunAt: enabled ? '2026-12-23T12:15:00.000Z' : null, ...over });
+  type Listed = Record<string, unknown> & { id: string };
+  const RECORDED_JOBS = RECORDED.cli.jobs as Listed[];
+  /** Off in Topics and running in Jarvis; on in Topics and paused in Jarvis; Jarvis alone. */
+  const [SITES, EVENING, MORNING] = RECORDED_JOBS.map((j) => j.id) as [string, string, string];
+  const copy = (id: string, enabled: boolean, over: Partial<ScheduledJob> = {}) => job(id, { enabled, createdBy: 'importer', nextRunAt: enabled ? '2026-12-23T12:15:00.000Z' : null, ...over });
 
-  /** The answer of the real `/api/cron/jobs` route, for one Jarvis job that Topics holds a copy of. */
-  async function listedByRoute(jarvisOn: boolean, topics: ScheduledJob) {
-    const db = new Database(':memory:');
-    db.run('CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, deleted_at TEXT, shadow INTEGER NOT NULL, enabled INTEGER NOT NULL)');
-    db.run('INSERT INTO scheduled_jobs VALUES (?, NULL, ?, ?)', [topics.id, topics.shadow ? 1 : 0, topics.enabled ? 1 : 0]);
-    const stdout = JSON.stringify({ jobs: [{ id: 'sites', name: 'Sites down alert', enabled: jarvisOn, schedule: { kind: 'cron', expr: '2-59/5 * * * *' }, state: jarvisOn ? { nextRunAtMs: NOW + 60_000 } : {} }] });
+  /** The answer of the real `/api/cron/jobs` route to what the binary printed. */
+  async function listedByRoute(jobs: Listed[]) {
     const router = createCronRouter({
-      db, json: (body: unknown, status = 200) => Response.json(body, { status }), matchRoute: () => null, readJSON: async () => ({}), broadcastToAll: () => {},
-    } as never, async () => ({ ok: true, stdout }));
+      db: new Database(':memory:'), json: (body: unknown, status = 200) => Response.json(body, { status }), matchRoute: () => null, readJSON: async () => ({}), broadcastToAll: () => {},
+    } as never, async () => ({ ok: true, stdout: JSON.stringify({ jobs }) }));
     const url = new URL('http://x/api/cron/jobs');
     return readCronJobs(await (await router(new Request(url), url, url.pathname, 'GET'))!.json());
   }
-  const only = async (jarvisOn: boolean, topics: ScheduledJob) => automationList(sources({ rows: withCronJobs([], await listedByRoute(jarvisOn, topics)), jobs: [topics] }))[0]!;
+  /** The recorded jobs as the panel shows them, by id. */
+  async function shown(topics: ScheduledJob[], jobs = RECORDED_JOBS) {
+    const list = automationList(sources({ rows: withCronJobs([], await listedByRoute(jobs)), jobs: topics }));
+    return (id: string) => list.find((i) => i.hub?.jobId === id)!;
+  }
+  const patched = (over: Record<string, unknown>) => RECORDED_JOBS.map((j) => ({ ...j, ...over }));
 
-  test('on in Jarvis and off in Topics: it is on, and the switch is Jarvis own', async () => {
-    const item = await only(true, copy(false));
-    expect([item.enabled, item.next, item.hub?.jobId]).toEqual([true, NOW + 60_000, 'sites']);
+  test('off in Topics and running in Jarvis: it is on, and the switch is Jarvis own', async () => {
+    const item = (await shown([copy(SITES, false), copy(EVENING, true)]))(SITES);
+    expect([item.enabled, item.twice, item.unknown, item.level]).toEqual([true, undefined, undefined, 'va']);
+    // The start Jarvis will make, not the empty one of the copy.
+    expect(item.next).toBe(Date.parse(RECORDED.route.jobs[0]!.nextRunAt!));
     // No Topics job behind it: nothing here can switch the second engine on.
-    expect(item.job).toBeNull();
+    expect([item.job, item.hub?.enabled, heldBy(item, true)]).toEqual([null, true, null]);
   });
 
-  test('off in both, or only shadowed by Topics: the switch stays Jarvis own', async () => {
-    expect((await only(false, copy(false))).job).toBeNull();
-    expect((await only(true, copy(true, { shadow: true }))).job).toBeNull();
+  test('on in Topics and paused in Jarvis: on, never said to start twice', async () => {
+    const item = (await shown([copy(SITES, false), copy(EVENING, true)]))(EVENING);
+    expect([item.enabled, item.job?.id, item.twice, item.level, heldBy(item, true)]).toEqual([true, EVENING, undefined, 'va', null]);
   });
 
-  test('on in Topics and off in Jarvis: Topics runs it', async () => {
-    const item = await only(false, copy(true));
-    expect([item.enabled, item.job?.id, item.twice]).toEqual([true, 'sites', undefined]);
+  test('known to Jarvis alone: its own state and its last outcome', async () => {
+    const item = (await shown([copy(SITES, false), copy(EVENING, true)]))(MORNING);
+    expect([item.enabled, item.job, item.next, heldBy(item, true)]).toEqual([false, null, null, null]);
+    expect(item.hub?.last).toMatchObject({ outcome: 'error', at: Date.parse(RECORDED.route.jobs[2]!.lastRunAt!) });
   });
 
   test('on in both: said as broken, so the person switches both off', async () => {
-    const item = await only(true, copy(true));
+    const item = (await shown([copy(EVENING, true)], patched({ engineEnabled: true })))(EVENING);
     expect([item.enabled, item.twice, item.level]).toEqual([true, true, 'rotto']);
   });
 
+  test('off in both: the switch is the Topics copy, which takes the person signature', async () => {
+    const item = (await shown([copy(SITES, false)], patched({ engineEnabled: false })))(SITES);
+    expect([item.enabled, item.job?.id, item.next]).toEqual([false, SITES, null]);
+  });
+
+  test('a copy that only records leaves the job to Jarvis', async () => {
+    const item = (await shown([copy(MORNING, true, { shadow: true })]))(MORNING);
+    expect([item.job, item.enabled]).toEqual([null, false]);
+  });
+
+  test('an older jarvis-channels, without its own state: nothing is guessed and the commands are held', async () => {
+    const older = RECORDED_JOBS.map(({ engineEnabled: _engineEnabled, ...rest }) => rest as Listed);
+    const of = await shown([copy(SITES, false), copy(EVENING, true)], older);
+    expect([of(SITES).unknown, of(SITES).next, of(SITES).job, heldBy(of(SITES), true)]).toEqual([true, null, null, 'unknown']);
+    expect([of(EVENING).twice, heldBy(of(EVENING), true)]).toEqual([undefined, 'unknown']);
+    // One Jarvis alone knows has no copy to be mistaken for.
+    expect([of(MORNING).unknown, of(MORNING).enabled, heldBy(of(MORNING), true)]).toEqual([undefined, false, null]);
+  });
+
   test('before Jarvis has listed its jobs, the off copy is held and nothing else is', () => {
-    expect(waitsForJarvisList(copy(false), false)).toBe(true);
-    expect(waitsForJarvisList(copy(false), true)).toBe(false);
+    expect(waitsForJarvisList(copy(SITES, false), false)).toBe(true);
+    expect(waitsForJarvisList(copy(SITES, false), true)).toBe(false);
     // Switching an on copy off starts no second engine; a job born here has no other one.
-    expect(waitsForJarvisList(copy(true), false)).toBe(false);
-    expect(waitsForJarvisList(copy(false, { createdBy: 'user' }), false)).toBe(false);
+    expect(waitsForJarvisList(copy(SITES, true), false)).toBe(false);
+    expect(waitsForJarvisList(copy(SITES, false, { createdBy: 'user' }), false)).toBe(false);
     expect(waitsForJarvisList(null, false)).toBe(false);
+  });
+
+  test('a row only the hub knows says why it is held until the list is there', () => {
+    const [item] = automationList(sources({ rows: [{ ...blankRow('cron:x', 'jarvis', 'Index'), jobId: 'x' }] }));
+    expect([heldBy(item!, false), heldBy(item!, true)]).toEqual(['unread', 'unknown']);
   });
 });
 

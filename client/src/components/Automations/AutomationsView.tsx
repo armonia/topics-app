@@ -154,7 +154,12 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
       {items.length > 0 && groups.length === 0 && (
         <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-empty">{query.trim() ? tr('auto.emptyQuery', { q: query.trim() }) : tr('auto.empty')}</p>
       )}
-      {hub.gatewayDown && hubPresent && <p className="m-0 mt-3 text-mini text-app-text-secondary" data-testid="automations-gateway-down">{tr('auto.gatewayOff')}</p>}
+      {hub.gatewayDown && hubPresent && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-mini text-app-text-secondary">
+          <p className="m-0" data-testid="automations-gateway-down">{tr('auto.gatewayOff')}</p>
+          <Button variant="outline" size="compact" className="coarse:min-h-11" testId="automations-gateway-retry" onClick={() => { void hub.retry(); }}>{tr('auto.retry')}</Button>
+        </div>
+      )}
       {groups.map((group) => {
         const all = query.trim() !== '' || filter !== 'all' || group.items.length <= FOLD_OVER || unfolded.has(group.id);
         const out = all ? group.items : group.items.filter((item, i) => i < FOLD_TO || needsLook(item) || item.running || item.id === openId);

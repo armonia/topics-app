@@ -23,6 +23,8 @@ export interface AutomationItem {
   once: boolean;
   /** On in both engines that know it, so it starts twice: the switch turns both off. */
   twice?: boolean;
+  /** Jarvis lists it without saying whether it runs it: the state is not known and nothing is commanded. */
+  unknown?: boolean;
   project: string | null;
   agent: string | null;
   area: AutomationArea | null;
@@ -60,6 +62,7 @@ function ofHub(row: AutomationRow, app: boolean, { jobAgents }: ListSources): Au
   return {
     id: row.key, title: row.title, kind: app ? 'app' : agent ? 'agent' : 'command', level: row.level, enabled: row.enabled !== false, running: false, once: false,
     project: row.project?.name ?? null, agent, area: row.area, system: row.system, next: row.enabled === false ? null : row.next, day: row.day, hub: row, job: null,
+    ...(row.engineOn === null ? { unknown: true, next: null } : {}),
   };
 }
 
@@ -83,18 +86,28 @@ export function waitsForJarvisList(job: ScheduledJob | null, listed: boolean): b
   return !listed && job !== null && !job.enabled && !job.shadow && job.createdBy === 'importer';
 }
 
+/** Why the switch of a row is held: Jarvis has not listed its jobs, or lists this one without its own state. */
+export function heldBy(item: AutomationItem, listed: boolean): 'unread' | 'unknown' | null {
+  if (item.unknown) return 'unknown';
+  if (item.job) return waitsForJarvisList(item.job, listed) ? 'unread' : null;
+  if (!item.hub?.jobId) return null;
+  return !listed ? 'unread' : item.hub.enabled === null ? 'unknown' : null;
+}
+
 /**
  * A job two engines know has one state and one switch: the ones of who runs it.
- * Topics runs it when its copy is on and records nothing only (shadow);
- * otherwise it is Jarvis's, and the Topics copy is left out, so that no command
- * of the row can switch a second engine on (AUTO-06).
+ * Topics runs it when its copy is on and records nothing only (shadow). Off
+ * there, it is Jarvis's unless Jarvis says it is off too: the Topics copy is
+ * left out, so that no command of the row can switch a second engine on. Off in
+ * both, the switch is the copy's, where the person's signature counts (AUTO-06).
  */
 function merged(item: AutomationItem, job: ScheduledJob, sources: ListSources): AutomationItem {
   const own = ofJob(job, sources);
   const project = own.project ?? item.project;
-  if (!job.enabled || job.shadow) return { ...item, project };
-  const twice = item.hub?.enabled === true;
-  return { ...item, job, project, enabled: true, running: own.running, next: own.next, level: twice ? 'rotto' : own.level === 'te' ? own.level : item.level, ...(twice ? { twice } : {}) };
+  const engineOn = item.hub?.engineOn;
+  if (job.shadow || (!job.enabled && engineOn !== false)) return { ...item, project };
+  const twice = job.enabled && engineOn === true;
+  return { ...item, job, project, enabled: job.enabled, running: own.running, next: own.next, level: twice ? 'rotto' : own.level === 'te' ? own.level : item.level, ...(twice ? { twice } : {}) };
 }
 
 /** Every automation once: a job both engines know is the hub's row, commanded by the engine that runs it. */
