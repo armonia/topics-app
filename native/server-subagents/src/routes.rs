@@ -17,7 +17,8 @@ use topics_server_chat::checks::global_orchestrator_session::is_global_orchestra
 use topics_server_chat::checks::topics_agent_prompt::{resolve_claude_effort, topic_effort_for};
 use topics_server_chat::external::chat_tools::read_chat_tools;
 use topics_server_chat::ports::PromptHost;
-use topics_server_core::{js, paths};
+use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::{chat_evidence, dirs, js, paths, Db};
 use topics_server_native_agent::subagent::types::{SubagentRow, Topic};
 use topics_server_native_agent::subagent::{
     native_child_place, placeable_under_known_project, read_git_common_dir, ChildRuntime, NativeSpawn, Place, Profile, FOREGROUND_WAIT_MS,
@@ -632,7 +633,13 @@ impl Subagents {
             inner.runtime.hold_foreground(&id, key, FOREGROUND_WAIT_MS + 60_000);
         }
         inner.terminals.broadcast_sessions();
-        tokio::spawn(inner.clone().seed_prompt(id.clone(), prompt, None));
+        // A CLI child of a chat has no Topics context: it is told the launcher's folder here, after the
+        // prompt, so the fingerprint above still matches.
+        let seeded = match evidence_line(&inner.db, key) {
+            Some(line) => format!("{prompt}\n\n{line}"),
+            None => prompt,
+        };
+        tokio::spawn(inner.clone().seed_prompt(id.clone(), seeded, None));
         tokio::spawn(inner.clone().capture_session_id(id.clone()));
         Ok(engine_answer(
             &launch,
@@ -1066,4 +1073,14 @@ fn pin_local(db: &topics_server_core::Db, id: &str) {
         rows::pin_subagent_local(c, &id);
         Ok(())
     });
+}
+
+/// The evidence folder of the chat that launches, as its sub-agent is told it; `None` for a terminal.
+fn evidence_line(db: &Db, parent_session_key: &str) -> Option<String> {
+    let found = db.read_blocking(|c| {
+        Ok(c.query_row("SELECT id FROM topics WHERE session_key = ?", [parent_session_key], |r| r.get::<_, String>(0))
+            .optional()?
+            .map(|id| chat_evidence::evidence_folder_of_chat(c, &dirs::app_data_dir(), &id, parent_session_key)))
+    });
+    found.ok().flatten().map(|dir| chat_evidence::subagent_evidence_line(&dir))
 }

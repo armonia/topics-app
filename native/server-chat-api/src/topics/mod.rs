@@ -15,6 +15,7 @@ mod list;
 pub mod previews;
 pub mod projects;
 pub mod routes;
+pub mod project_archive;
 pub mod ui_state;
 pub mod update;
 

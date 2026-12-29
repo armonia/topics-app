@@ -61,8 +61,10 @@ export type BranchScan =
   | { kind: "not-a-repo" }
   | { kind: "no-path" };
 
-/** Most `rev-list --count` spawns in flight at once. */
+/** Most `rev-list --count` spawns in flight at once, on a git older than 2.41. */
 const COUNT_CONCURRENCY = 4;
+/** The exit code of git's own `fatal:`, an unknown format field included. */
+const GIT_FATAL = 128;
 const BASE_CANDIDATES = ["main", "master"] as const;
 
 export async function run(cwd: string, args: string[], runGit?: GitRunner): Promise<{ code: number; stdout: string }> {
@@ -95,7 +97,29 @@ export async function scanBranchesOutsideBase(
     const repo = await run(projectPath, ["rev-parse", "--git-dir"], runGit);
     return repo.code === 0 ? { kind: "no-base" } : { kind: "not-a-repo" };
   }
-  const listed = await run(projectPath, ["for-each-ref", "--format=%(refname:short)", `--no-merged=${base}`, "refs/heads"], runGit);
+  // One git lists AND counts: a process per branch took minutes on a repo with
+  // thousands of them, at every opening of the board.
+  const outside = [`--no-merged=${base}`, "refs/heads"];
+  const counted = await run(projectPath, ["for-each-ref", `--format=%(ahead-behind:${base}) %(refname:short)`, ...outside], runGit);
+  if (counted.code === 0) {
+    const rows = counted.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+    return { kind: "ok", base, branches: rows.map(parseCountedRow) };
+  }
+  // Only a refusal may mean "older than 2.41, no `ahead-behind`". A deadline
+  // must not: a machine already too slow would get one process per branch.
+  if (counted.code !== GIT_FATAL) return { kind: "not-a-repo" };
+  return countOneByOne(projectPath, base, outside, runGit);
+}
+
+/** `<ahead> <behind> <name>`: a branch name holds no spaces. */
+function parseCountedRow(row: string): BranchRow {
+  const [ahead, , name = ""] = row.split(" ");
+  return { name, ahead: Number(ahead) };
+}
+
+/** The same answer from a git without `ahead-behind`: one counter per branch. */
+async function countOneByOne(projectPath: string, base: string, outside: string[], runGit?: GitRunner): Promise<BranchScan> {
+  const listed = await run(projectPath, ["for-each-ref", "--format=%(refname:short)", ...outside], runGit);
   if (listed.code !== 0) return { kind: "not-a-repo" };
   const names = listed.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
   // A few counters at a time: one spawn per branch, all at once, held the

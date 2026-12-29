@@ -351,8 +351,12 @@ fn used_by(f: &CleanupFolder, names: &[String], branches: &[String], c: &Connect
             .collect::<rusqlite::Result<_>>()?,
         None => HashSet::new(),
     };
+    // Two reads, each on `idx_topics_archived`: COALESCE walked every chat ever made. No value still means open.
     let chats: Vec<(String, Option<String>, Option<String>)> = c
-        .prepare("SELECT id, worktree_id, project_path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")?
+        .prepare(
+            "SELECT id, worktree_id, project_path FROM topics WHERE archived = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)
+             UNION ALL SELECT id, worktree_id, project_path FROM topics WHERE archived IS NULL AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)",
+        )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let bound = chats.iter().filter(|chat| !own.contains(&chat.0)).any(|(_, worktree, path)| {

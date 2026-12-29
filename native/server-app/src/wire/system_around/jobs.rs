@@ -25,6 +25,7 @@ mod discord;
 mod follow;
 mod freezer;
 mod leftovers;
+mod orphans;
 mod placement;
 mod terminals;
 mod timers;
