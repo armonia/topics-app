@@ -48,6 +48,7 @@ use topics_server_landing::records::{path::find_stalled_cards, sheet};
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::evidence as evidence_api;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::checks as cp;
 use topics_server_review::ports::ci;
@@ -65,7 +66,7 @@ use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, T
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
-use super::capacity::Peaks;
+use super::capacity::{Peaks, ResourceBlock};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
 use crate::App;
@@ -1534,7 +1535,13 @@ async fn http_get(url: &str, body_cap: usize) -> Option<(u16, Option<String>, St
 impl pv::PreviewHost for ReviewHost {
     async fn worktree_of(&self, task_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = task_id.to_string();
-        Ok(self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?)
+        let own = self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?;
+        // A card a node delivered has none: the one its proof lends answers for it.
+        Ok(own.or_else(|| {
+            let lent = self.find::<WorktreeLending>()?.resolve(task_id, None)?;
+            let abs_path = lent.abs_path.to_string_lossy().into_owned();
+            Some(preview_api::PreviewWorktree { id: lent.id, abs_path, branch_name: Some(lent.branch_name), project_id: lent.project_id, mode: "branch".into() })
+        }))
     }
     async fn worktree_of_topic(&self, topic_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = topic_id.to_string();
@@ -1546,9 +1553,11 @@ impl pv::PreviewHost for ReviewHost {
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
     }
-    /// The memory floor of the cards is unknown, so no new server is admitted.
+    /// The same memory floor as the cards, priced as one more card.
     async fn admit_chat_preview(&self) -> pv::HostResult<Option<String>> {
-        host_refuse("server-dispatcher: dispatch resource block (memory floor)")
+        let Some(gauge) = self.find::<ResourceBlock>() else { return host_refuse("server-dispatcher: dispatch resource block (memory floor)") };
+        let asked = tokio::task::spawn_blocking(move || gauge.verdict(&ResourceBlock::preview_hold()).reason);
+        asked.await.map_err(|e| pv::HostError(e.to_string()))
     }
 
     fn spawn(&self, argv: &[String], cwd: &str, env: &BTreeMap<String, String>) -> pv::HostResult<Arc<dyn pv::PreviewProcess>> {
@@ -2169,7 +2178,8 @@ mod tests {
         assert!(Lands::land_status(&*host, "t").await.is_none());
         // A chat nobody has is gone: nothing is posted to it.
         assert_eq!(Chats::wake(&*host, "w", "s", None).await.unwrap(), ci::Wake::Gone);
-        said(PreviewHost::admit_chat_preview(&*host).await.unwrap_err().0);
+        // The floor of the cards answers for a chat preview too: admitted or a reason, never "not wired".
+        assert!(PreviewHost::admit_chat_preview(&*host).await.is_ok());
         // Signatures without an error: the answer that leaves the work where it is.
         assert!(!Rounds::verdict(&*host, &Value::Null, &[], false).bounce);
         assert!(Lands::turn_is_live(&*host, &ci::Task::default()).await);

@@ -21,7 +21,7 @@ import { Timeline } from '../../../../ui/primitives/Timeline';
 import { FilterBar } from '../../../../ui/filters/FilterBar';
 import { ConnectionChip, StatePill } from '../../../../ui/programs/Shared';
 import { PaneHeader } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING, pressable } from '../../../../ui/shell/pressable';
+import { pressable } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { useListFilters, type FilterSchema, type SavedFilter } from '../../../app/filters';
 import { flowLabel } from '../../model/flows';
@@ -95,7 +95,7 @@ export function ProgramsListPage({ ctx }: { ctx: ScreenCtx }) {
     const link = <ConnectionChip kind={LINK_KIND[p.link]} label={c.links[p.link]} />;
     if (ctx.phone) {
       return (
-        <div key={p.id} role="row" aria-selected={false} {...pressable(go)} className={clsx('flex cursor-pointer flex-col gap-1.5 border-b border-app-border px-4 py-3 last:border-b-0 hover:bg-app-hover', FOCUS_RING)}>
+        <div key={p.id} role="row" aria-selected={false} {...pressable(go)} className={clsx('flex cursor-pointer flex-col gap-1.5 border-b border-app-border px-4 py-3 last:border-b-0 hover:bg-app-hover')}>
           <div role="cell" className="flex items-start justify-between gap-3">{name}{pill}</div>
           <div role="cell" className="text-mini text-app-text-secondary">{c.does(p.gist)}</div>
           <div role="cell" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-mini text-app-text-secondary">
@@ -112,7 +112,7 @@ export function ProgramsListPage({ ctx }: { ctx: ScreenCtx }) {
         role="row"
         aria-selected={false}
         {...pressable(go)}
-        className={clsx(ROW_GRID, 'min-h-[56px] cursor-pointer border-b border-app-border px-4 py-2 transition-colors last:border-b-0 hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60')}
+        className={clsx(ROW_GRID, 'min-h-[56px] cursor-pointer border-b border-app-border px-4 py-2 transition-colors last:border-b-0 hover:bg-app-hover')}
       >
         <div role="cell" className="min-w-0">{name}</div>
         <div role="cell" className="min-w-0 text-prose text-app-text-secondary">

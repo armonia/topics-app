@@ -368,3 +368,18 @@ fn a_decided_land_is_asked_about_its_conflict_before_the_measure() {
     c.flow.sweep_auto_land().unwrap();
     assert_eq!(c.called("remeasure"), 1);
 }
+
+/// The measure of a node delivery ends by offering the card to the land. A
+/// land that cannot be made now is the land's answer, not a failed measure.
+#[test]
+fn a_land_refused_after_a_node_measure_is_not_a_failed_measure() {
+    let measured = |refusal: Value| {
+        let why = "a turn of this card may be live";
+        let c = case(json!({}), json!({ "nodeCheckout": [true], "afterDelivery": [{ "throw": why }], "landRefusal": [refusal] }), json!({}));
+        c.flow.node_meter().unwrap().measure("t1");
+        assert_eq!(c.called("afterDelivery"), 1, "the measured card is offered to the land");
+        c.said("misura fallita")
+    };
+    assert!(!measured(json!("a turn of this card may be live")), "the refusal was told as a failed measure");
+    assert!(measured(Value::Null), "a failure nobody explains is still said");
+}

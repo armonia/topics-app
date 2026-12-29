@@ -68,7 +68,7 @@ if (campioni.length < 4) {
 }
 
 // The slope lives in `footprint-growth.ts`, shared with the bar that turns it
-// into an exit code (`bun run check:renderer-growth`).
+// into an exit code (`bun run check renderer-growth`).
 const dev = slopeMBPerMin(campioni.map((c) => ({ t: c.t, mb: c.deviceMB })));
 const srv = slopeMBPerMin(campioni.map((c) => ({ t: c.t, mb: c.serverMB })));
 const primo = campioni[0], ultimo = campioni[campioni.length - 1];

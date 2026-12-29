@@ -85,7 +85,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
         document.addEventListener("DOMContentLoaded", apply);
       }, SAFE_AREA);
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
-      const row = page.getByTestId("composer-controls");
+      const row = page.getByTestId("composer-row");
       await expect(row).toBeVisible();
       await expect(page.getByTestId("message-content-assistant")).toBeVisible();
       // MEDIUM is an override on this topic, so the pill carries it.
@@ -99,7 +99,8 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       const m = await row.evaluate((el) => {
         const vw = document.documentElement.clientWidth;
-        const kids = [...el.children].map((c) => {
+        // Every control of the row, wherever it is nested: the field and its buttons.
+        const kids = [...el.querySelectorAll("button, textarea")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => {
           const r = c.getBoundingClientRect();
           return { id: (c as HTMLElement).dataset.testid ?? c.tagName, left: r.left, right: r.right, w: r.width, h: r.height };
         });
@@ -127,7 +128,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await label.evaluate((el, name) => { el.textContent = name; }, LONG_NAME);
       const long = await row.evaluate((el) => ({
         scrolls: el.scrollWidth > el.clientWidth + 0.5,
-        right: Math.max(...[...el.children].map((c) => c.getBoundingClientRect().right)),
+        right: Math.max(...[...el.querySelectorAll("button, textarea")].map((c) => c.getBoundingClientRect().right)),
         vw: document.documentElement.clientWidth,
       }));
       expect(long.scrolls, "long name: row must not scroll").toBe(false);
@@ -138,7 +139,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await expect(label).toHaveText(fullName);
 
       // The pill may truncate: the panel it opens on tap names the model in full.
-      await label.tap();
+      await row.getByTestId("session-profile-pill").tap();
       const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="session-profile-pill-label"])'));
       await expect(inMenu.first()).toBeVisible();
       const nameFits = await inMenu.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
@@ -155,7 +156,7 @@ for (const [width, height] of [[768, 1024], [1440, 900]] as const) {
 
     test(`COMPOSER-BAR-02 — effort badge on the pill fits MEDIUM at ${width}px`, async ({ page }) => {
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
-      const row = page.getByTestId("composer-controls");
+      const row = page.getByTestId("composer-row");
       await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       expect(await spilledText(row), "text spills out of its chip").toEqual([]);

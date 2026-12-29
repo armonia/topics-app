@@ -11,13 +11,13 @@ import { type TaskSessionState, canOpenTaskSession } from '../../lib/taskSession
 import { isThreadSpeech, parseQuestionBlock, type BoardTask, type TaskComment } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
-import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
+import { X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
 import { COMPACT_MD_CLS, mediaPaneIdFor } from './constants';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
 import { RecapLine } from '../Chat/QuestionAnswer';
-import { cardQuestion } from './cardQuestion';
+import { cardConsent, cardQuestion } from './cardQuestion';
 import { answeredQuestionOf } from './taskAnswerRecap';
 import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
@@ -53,6 +53,7 @@ import { BackgroundNoticeLine } from '../Chat/BackgroundNoticeLine';
 import type { Topic } from '../../types';
 import { StatusTrail, CommentBubble } from './TaskComments';
 import { TaskSessionUserRow } from './TaskSessionUserRow';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * ONE STEP OF THE AGENT, drawn exactly as the topic chat draws it.
@@ -252,7 +253,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
               text={draft}
               onOpenSession={onOpenTopic && canOpenTaskSession(sessionState) && task?.assignedTopicId ? () => onOpenTopic(task.assignedTopicId!) : undefined}
             />
-            <div data-testid="task-composer" className={COMPOSER_CARD}>
+            <div data-testid="task-composer" className={`focus-box ${COMPOSER_CARD}`}>
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 p-2">
                 {attachments.map((a) => (
@@ -338,7 +339,9 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   );
 }
 
-export function ThreadRows({ details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+  /** What the card asks (`TaskMandate`): the first thing of the column, whatever follows. */
+  mandate?: React.ReactNode;
   details?: React.ReactNode;
   agentBusy: boolean;
   answerOption: (opt: string) => Promise<void>;
@@ -419,7 +422,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text">
-              <ChevronRight className="h-3 w-3 shrink-0 group-open:rotate-90" />
+              <FoldArrow />
               <span className="shrink-0">{tr('board.task.deliveryNote')}</span>
               <span data-testid="task-delivery-note-preview" className="truncate text-app-text-secondary">{stripMarkdown(item.comment.content)}</span>
             </summary>
@@ -439,6 +442,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
                   className="mt-2 flex"
                   question={cardQuestion(item.comment.id, '', replyOptions.map(stripMarkdown))}
                   allowOther={false}
+                  consent={cardConsent(task, replyOptions, pending.question)}
                   disabled={sending || busy || uploading}
                   optionsTestId="task-question-options"
                   // The buttons show plain words, the answer sent is the option as written
@@ -534,6 +538,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
+        {mandate}
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
         {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
         {details}
@@ -589,7 +594,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           <SessionLiveRow
             phase={task.dispatchState === 'queued' ? tr('board.task.dispatch.queued') : task.dispatchState === 'starting' ? tr('board.task.dispatch.starting') : tr('board.task.dispatch.working')}
             since={task.dispatchState === 'working' ? sessionRuns.since : null}
-            tool={liveTool?.source === 'session' ? runningToolLabel(liveTool.msg) : null}
+            tool={liveTool?.source === 'session' ? runningToolLabel(liveTool.msg, tr) : null}
             taskId={task.id}
           />
         )}

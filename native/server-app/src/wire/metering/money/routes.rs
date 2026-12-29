@@ -1,4 +1,4 @@
-//! `GET/POST /api/usage/weekly-budgets*` and `GET /api/usage/projects/quota`.
+//! `GET/POST /api/usage/weekly-budgets*` and `GET /api/usage/projects/quota` and `/api/usage/quota`.
 //!
 //! As in Bun, none of them asks who is calling.
 
@@ -16,6 +16,7 @@ use topics_server_metering::api::{project_quota_body, weekly_budgets, BudgetAnsw
 use topics_server_metering::money::project_quota::with_limits;
 
 use super::host::MeteringWorkspace;
+use super::quota_use;
 use super::services::MoneyServices;
 use crate::App;
 
@@ -121,12 +122,13 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         let app = app.clone();
         post(move |ctx: Ctx, req: Request| answer_brake(app, ctx, req, verb))
     };
-    let (reading, counting, rate) = (app.clone(), app.clone(), app.clone());
+    let (reading, counting, rate, used) = (app.clone(), app.clone(), app.clone(), app.clone());
     Router::new()
         .route("/api/usage/weekly-budgets", get(move |ctx: Ctx, req: Request| budgets(reading, ctx, req)))
         .route("/api/usage/weekly-budgets/{project}/continue", brake("continue"))
         .route("/api/usage/weekly-budgets/{project}/raise", brake("raise"))
         .route("/api/usage/weekly-budgets/{project}/leave", brake("leave"))
         .route("/api/usage/projects/quota", get(move |ctx: Ctx| quota(counting, ctx)))
+        .route("/api/usage/quota", get(move |req: Request| quota_use::answer(used.clone(), req)))
         .route("/api/usage/quota-rate", get(move || quota_rate(rate)))
 }

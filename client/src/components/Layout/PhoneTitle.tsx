@@ -24,6 +24,7 @@ import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
 import { ProjectTabLead } from './TabSlot';
+import { chatLabel } from '../../lib/chatLabel';
 import { ProjectChoices } from './TitleTrail';
 
 export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: TabSheetActions; leading?: ReactNode }) {
@@ -34,7 +35,7 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
   const save = useInlineRename(renameKey);
   const sheetKey = `title:${pane.id}`;
   const channelLabel = useChannelLabel();
-  const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || pane.title || getPaneConfig(pane.type).label;
+  const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || (pane.type === 'chat' ? chatLabel(pane.title, tr) : pane.title) || getPaneConfig(pane.type).label;
   const label = pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
   return (
     <div

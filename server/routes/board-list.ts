@@ -12,6 +12,9 @@
  *    say how many older ones it is not showing and fetch them on request.
  *    Without the parameter the list is complete, as it always was: an older
  *    client that does not know about the cap keeps every card it had.
+ *  - `?from=N` asks for one page (FEEDCOST-06). The pages walk the list above
+ *    first (the HEAD, `headEnd` rows of it), then the closed cards the cap left
+ *    out, newest first: a board stops at `headEnd` and asks on for the rest.
  *  - Every row goes through `toProjectListTask`, which drops the fields no reader
  *    takes off this list (`shared/board-feed.ts`, guarded by
  *    `tests/unit/board-feed-fields.test.ts`).
@@ -20,6 +23,7 @@ import type { TaskService } from "../services/tasks-service-types";
 import type { ListTasksInput } from "../services/task-shapes";
 import type { TaskStatus } from "../../shared/board-base";
 import { toProjectListTask } from "../../shared/board-feed";
+import { takePage } from "../../shared/list-page";
 
 /** The highest cap a caller may ask for; above it, ask for the whole list. */
 const MAX_DONE_LIMIT = 5000;
@@ -38,9 +42,20 @@ export interface BoardListQuery {
   labels: ListTasksInput["labels"];
   archived: boolean;
   doneLimit: number | undefined;
+  /** The page to answer; absent = the whole list at once. */
+  from?: number;
 }
 
-export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: object[]; doneTotal?: number } {
+export interface BoardListBody {
+  tasks: object[];
+  doneTotal?: number;
+  /** Paged only: where the following page starts, null on the last one. */
+  next?: number | null;
+  /** Paged only: the offset past which the rows are older closed cards. */
+  headEnd?: number;
+}
+
+export function boardListBody(svc: TaskService, q: BoardListQuery): BoardListBody {
   // Root tasks only: a step never renders as its own card (drawer tree), plus
   // the orphan steps whose parent closed, which nobody would reach otherwise.
   const input: ListTasksInput = {
@@ -55,6 +70,24 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: obj
     doneLimit: q.doneLimit, keepReadDone: (q.doneLimit ?? 0) > 0,
   };
   const tasks = svc.list(input).map(toProjectListTask);
-  if (q.doneLimit === undefined) return { tasks };
-  return { tasks, doneTotal: svc.countDone(input) };
+  const doneTotal = q.doneLimit === undefined ? undefined : svc.countDone(input);
+  const count = doneTotal === undefined ? {} : { doneTotal };
+  if (q.from === undefined) return { tasks, ...count };
+
+  const headEnd = tasks.length;
+  // `doneLimit=0` has no older closed cards to walk: its pages end with the open ones.
+  const openOnly = q.doneLimit === 0;
+  if (q.from < headEnd || openOnly) {
+    const page = takePage(tasks, q.from);
+    const older = !openOnly && (doneTotal ?? 0) > tasks.filter((t) => t.status === "done").length;
+    return { tasks: page.rows, ...count, next: page.next ?? (older ? headEnd : null), headEnd };
+  }
+  const held = new Set(tasks.map((t) => t.id));
+  const closedAt = (t: { completedAt?: string | null; updatedAt: string }) => t.completedAt ?? t.updatedAt;
+  const older = svc.list({ ...input, doneLimit: undefined, keepReadDone: false })
+    .filter((t) => !held.has(t.id))
+    .sort((a, b) => closedAt(b).localeCompare(closedAt(a)))
+    .map(toProjectListTask);
+  const page = takePage(older, q.from - headEnd);
+  return { tasks: page.rows, ...count, next: page.next === null ? null : headEnd + page.next, headEnd };
 }

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mount } from '../test/reactHarness';
+import type { WSMessage } from '../types';
 import { boardApi, type BoardTask } from '../lib/board';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { BOARD_DONE_LIMIT, useBoardFeed, type BoardFeed } from './useBoardFeed';
@@ -43,6 +44,7 @@ interface Pending {
   projectId: string;
   archived: boolean;
   doneLimit: number | undefined;
+  olderPages: number | undefined;
   resolve: (rows: BoardTask[], doneTotal?: number) => void;
   reject: (e: Error) => void;
 }
@@ -65,10 +67,10 @@ beforeEach(() => {
   __resetBoardTasks();
   jest.useFakeTimers();
   pending = [];
-  boardApi.listPage = ((projectId: string, opts: { archived?: boolean; doneLimit?: number }) =>
+  boardApi.listPage = ((projectId: string, opts: { archived?: boolean; doneLimit?: number; olderPages?: number }) =>
     new Promise((resolve, reject) => {
       pending.push({
-        projectId, archived: opts.archived === true, doneLimit: opts.doneLimit, reject,
+        projectId, archived: opts.archived === true, doneLimit: opts.doneLimit, olderPages: opts.olderPages, reject,
         resolve: (rows, doneTotal) => resolve({ tasks: rows, doneTotal: doneTotal ?? null }),
       });
     })) as typeof boardApi.listPage;
@@ -92,6 +94,11 @@ function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?:
     feed: null,
   };
   const errors: Array<string | null> = [];
+  let emit: (msg: unknown) => void = () => {};
+  const onMessage = (handler: (msg: WSMessage) => void) => {
+    emit = handler as (msg: unknown) => void;
+    return () => { emit = () => {}; };
+  };
   const Probe = (): null => {
     const feed = useBoardFeed({
       mode: 'project',
@@ -99,6 +106,7 @@ function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?:
       showArchived: box.query.showArchived,
       onError: (m) => { errors.push(m); },
       allDone: box.query.allDone,
+      onMessage,
     });
     useEffect(() => { box.feed = feed; });
     return null;
@@ -107,6 +115,7 @@ function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?:
   return {
     now: (): BoardFeed => box.feed!,
     errors,
+    send: (msg: unknown) => emit(msg),
     setQuery(next: { projectId?: string; showArchived?: boolean; allDone?: boolean }) {
       box.query = { ...box.query, ...next };
       h.rerender();
@@ -414,11 +423,11 @@ describe('useBoardFeed: the cap holds only while no closed card is on screen', (
     f.unmount();
   });
 
-  test('Done on screen at open: ONE read, without the cap, as on main', async () => {
+  test('every closed card wanted at open: ONE read, every page of them', async () => {
     const f = mountFeed({ projectId: 'board-A', allDone: true });
     jest.advanceTimersByTime(400);
     expect(pending.length).toBe(1);
-    expect(pending[0]!.doneLimit).toBeUndefined();
+    expect(pending[0]!.olderPages).toBe(Infinity);
     pending[0]!.resolve([task('open'), closed('d1')]);
     await settle();
     jest.advanceTimersByTime(400);
@@ -435,7 +444,7 @@ describe('useBoardFeed: the cap holds only while no closed card is on screen', (
     await settle();
     jest.advanceTimersByTime(400);
     expect(pending.length).toBe(2);
-    expect(pending[1]!.doneLimit).toBeUndefined();
+    expect(pending[1]!.olderPages).toBe(Infinity);
     // Held until the answer: the Done count must not dip to the capped rows while the rest travels.
     expect(f.now().olderDone).toBe(48);
     pending[1]!.resolve([task('open'), closed('d1'), closed('d2')]);
@@ -452,10 +461,49 @@ describe('useBoardFeed: the cap holds only while no closed card is on screen', (
     f.unmount();
   });
 
+  test('"show more" past the rows on hand asks for one more page each time', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    expect(pending[0]!.olderPages).toBe(0);
+    pending[0]!.resolve([task('open'), closed('d1')], 500);
+    await settle();
+    f.now().loadOlderDone();
+    jest.advanceTimersByTime(400);
+    await settle();
+    expect(pending[1]!.olderPages).toBe(1);
+    pending[1]!.resolve([task('open'), closed('d1'), closed('d2')], 500);
+    await settle();
+    expect(f.now().olderDone).toBe(498);
+    f.unmount();
+  });
+
   test('the archive is never capped', async () => {
     const f = mountFeed({ projectId: 'board-A', showArchived: true });
     expect(pending[0]!.archived).toBe(true);
     expect(pending[0]!.doneLimit).toBeUndefined();
+    f.unmount();
+  });
+});
+
+/** @covers FEEDCOST-07 */
+describe('useBoardFeed: a project board writes its frames into the rows', () => {
+  const card = (id: string, over: Partial<BoardTask> = {}): BoardTask =>
+    ({ id, projectId: 'board-A', text: id, status: 'todo', ...over }) as unknown as BoardTask;
+
+  test('a move, a new card and a deletion are on screen with no read; another board changes nothing', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    pending[0]!.resolve([card('a'), card('b')]);
+    await settle();
+    jest.advanceTimersByTime(400);
+    f.send({ type: 'task:updated', projectId: 'board-A', task: card('a', { status: 'review' }) });
+    f.send({ type: 'task:created', projectId: 'board-A', task: card('c') });
+    f.send({ type: 'task:deleted', projectId: 'board-A', taskId: 'b' });
+    f.send({ type: 'task:created', projectId: 'other', task: card('x', { projectId: 'other' }) });
+    await settle();
+    expect(f.now().tasks.map((t) => [t.id, t.status])).toEqual([['a', 'review'], ['c', 'todo']]);
+    expect(pending.length).toBe(1);
+    // The rows no frame carried are read two minutes after the last read.
+    jest.advanceTimersByTime(121_000);
+    expect(pending.length).toBe(2);
     f.unmount();
   });
 });

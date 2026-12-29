@@ -8,6 +8,7 @@ import { useTokenText } from '../../hooks/useTokenText';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useToast } from '../Shared/Toast';
 import { LAYER_COLOR, LAYER_ICON, sourceName } from './contextSourceView';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
 
@@ -101,7 +102,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
           aria-label={`${expanded ? tr('objectMenu.collapse') : tr('objectMenu.expand')}: ${name}`}
           className="w-4 h-4 flex items-center justify-center text-app-text-tertiary flex-shrink-0"
         >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <FoldArrow open={expanded} />
         </button>
         <Icon size={13} aria-hidden="true" className="flex-shrink-0" style={{ color: LAYER_COLOR[source.layer] }} />
         <span className="text-compact text-app-text truncate flex-1 min-w-0" title={name}>{name}</span>
@@ -159,7 +160,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
                 aria-label={name}
                 value={editContent}
                 onChange={e => setEditContent(e.target.value)}
-                className="w-full px-2 py-1.5 border border-app-border-light rounded text-mini bg-surface dark:bg-elevated text-app-text font-mono resize-y min-h-20 focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full px-2 py-1.5 border border-app-border-light rounded text-mini bg-surface dark:bg-elevated text-app-text font-mono resize-y min-h-20"
                 rows={6}
               />
               <div className="flex items-center gap-2">

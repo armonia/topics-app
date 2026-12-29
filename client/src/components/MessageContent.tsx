@@ -10,7 +10,7 @@ import { MentionChip } from './Shared/MentionChip';
 import { plainMentions, splitMentions } from '../../../shared/mention';
 import { InlineCode, TextWithFileRefs } from './Chat/FileRefs';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
-import { Copy, Check, CheckCheck, Layers, ChevronRight, SquareTerminal } from 'lucide-react';
+import { Copy, Check, CheckCheck, Layers, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
 import { SessionMessage } from './Chat/SessionMessage';
 import { wakeEntry, type WakeBlock } from './Chat/sessionMessageEntry';
@@ -47,6 +47,8 @@ import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
 import { MediaRenderer } from './MediaBlocks';
+import '../lib/i18n-surface-words';
+import { FoldArrow } from '../ui/primitives/FoldArrow';
 
 // Only a block that has been run draws one: its output reader stays out of the first load.
 const CommandRunBlock = lazy(async () => {
@@ -366,6 +368,7 @@ export const markdownComponents: Components = {
 
 // Component to render diff blocks with "Apply All" button
 function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
+  const tr = useT();
   const diffRefs = useRef<Map<number, DiffBlockHandle>>(new Map());
   const [applyAllState, setApplyAllState] = useState<'idle' | 'applying' | 'done'>('idle');
   const [applyProgress, setApplyProgress] = useState({ applied: 0, total: 0, failed: 0 });
@@ -423,7 +426,7 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
               onClick={handleApplyAll}
               className="flex items-center gap-1.5 px-3 py-1 rounded text-compact font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
             >
-              <CheckCheck size={14} /> Apply All ({diffIndices.length} edits)
+              <CheckCheck size={14} /> {tr('chat.edit.applyAll', { n: diffIndices.length })}
             </button>
           )}
           {applyAllState === 'applying' && (
@@ -432,8 +435,8 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
                   l'ultima copia a mano del cerchietto è finita qui. */}
               <Spinner size="sm" tone="current" />
               <span className="text-compact text-app-text-secondary">
-                Applying {applyProgress.applied}/{applyProgress.total}...
-                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">({applyProgress.failed} failed)</span>}
+                {tr('chat.edit.applyingAll', { done: applyProgress.applied, total: applyProgress.total })}
+                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">{tr('chat.edit.failedCount', { n: applyProgress.failed })}</span>}
               </span>
             </div>
           )}
@@ -441,8 +444,8 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
             <div className="flex items-center gap-2">
               <CheckCheck size={14} className="text-emerald-500" />
               <span className="text-compact text-emerald-600 dark:text-emerald-400 font-medium">
-                {applyProgress.applied} applied
-                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">({applyProgress.failed} failed)</span>}
+                {tr('chat.edit.appliedCount', { n: applyProgress.applied })}
+                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">{tr('chat.edit.failedCount', { n: applyProgress.failed })}</span>}
               </span>
             </div>
           )}
@@ -613,10 +616,10 @@ function CompactionSummaryFold({ summary, components }: { summary: string; compo
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini text-app-text-muted hover:bg-app-hover transition-colors"
       >
+        <FoldArrow open={open} />
         <Layers size={12} className="flex-shrink-0" />
         <span className="font-medium">{tr('compaction.summaryTitle')}</span>
         <span className="text-app-text-muted/70">· ~{approxK}k token</span>
-        <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       <DisclosureBody open={open} className="pt-1.5 prose prose-sm max-w-none opacity-70 prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5">
         <ChatMarkdown components={components}>{summary}</ChatMarkdown>

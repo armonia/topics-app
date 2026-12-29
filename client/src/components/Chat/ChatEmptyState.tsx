@@ -1,4 +1,5 @@
 import { useProjectNames } from '../../lib/projectLabel';
+import { chatLabel } from '../../lib/chatLabel';
 import type { Topic } from '../../types';
 import { useT } from '../../hooks/useT';
 import { contextBits } from './emptyStateContext';
@@ -114,7 +115,7 @@ export function ChatEmptyState({
         fading ? 'ease-(--ease-exit) absolute bottom-full left-0 right-0 opacity-0 pointer-events-none' : 'ease-(--ease-standard) opacity-100'
       }`}
     >
-      <p className="text-body-lg font-medium text-app-text-secondary">{topic.name}</p>
+      <p className="text-body-lg font-medium text-app-text-secondary">{chatLabel(topic.name, t)}</p>
       {/* `hasSystemPrompt` because the topics list no longer carries the prompt
           itself (see shared/types.ts): the badge only ever asked whether there
           is one. The direct field stays as the answer for a single topic. */}

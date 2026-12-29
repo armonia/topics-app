@@ -2,7 +2,7 @@
  * THE MAC'S LOAD ON THE PHONE, IN WORDS: the dot and what it means, at the head
  * of the Profile pane. Until 25/12 the dot alone sat on the face of the Profile
  * door, where it read as something about the person. A lost connection is not
- * here: it has its own row over the doors (`ConnectionStatusRow`).
+ * here: it has its own notice over the person's button (`LinkNotice`).
  */
 // Relative imports, not `@/`: a unit test mounts this and `bun test` does not resolve the alias.
 import { useT } from '../../hooks/useT';

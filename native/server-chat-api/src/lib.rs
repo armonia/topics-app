@@ -12,5 +12,6 @@ pub mod intake;
 pub mod topics;
 pub mod stream;
 pub mod approvals;
+pub mod deletion;
 pub mod terminal;
 pub mod sessions;

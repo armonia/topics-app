@@ -56,7 +56,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, run, clock, reset
 
   const archive = async () => {
     setMenu(false);
-    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm') });
+    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm'), irreversible: false });
     if (yes) await act({ kind: 'archive', name: a.name });
   };
 
@@ -185,7 +185,7 @@ function CapEditor({ account: a, onDone, run }: { account: ClaudeAccount; onDone
     if (await run({ kind: 'cap', name: a.name, fiveH, sevenD })) onDone();
     setBusy(false);
   };
-  const field = 'h-6.5 w-14 rounded-sm border border-app-border-light bg-app-input px-1.5 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9';
+  const field = 'h-6.5 w-14 rounded-sm border border-app-border-light bg-app-input px-1.5 text-right text-compact tabular-nums text-app-text @max-2xl:h-9';
   return (
     <div data-testid="account-cap-editor" className="mb-2 flex flex-col gap-1.5 rounded-sm border border-app-border-subtle bg-surface p-2">
       <div className="flex flex-wrap items-center gap-2">

@@ -994,7 +994,27 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A node that refuses the run, or lists no model for it, SHALL NOT end the search: the next free node SHALL be asked. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A node that refuses the run, or lists no model for it, SHALL NOT end the search: the next free node SHALL be asked. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, and `read_agent` SHALL return the node's report on the run.
+
+A silent node SHALL NOT fail its child: while the node does not answer about the run, the row SHALL stay `running`, waiting for the node (the first silent moment kept on the row, so a restart does not reset it), `read_agent` SHALL answer what it already read and `list_agents` SHALL show the child, both saying it waits for the node. When the node answers again, the run SHALL be read by the same id and its result delivered whole, once. The child SHALL fail only when the node answers that it does not know the run (404 `run not found`) or has archived it before it ended, or after 24 hours of silence.
+
+An end SHALL close only the run it was read from: the row is closed, the parent told and the mandate extended only while the row is still `running` that same run id. A check that returns after a stop, after another check or after a follow-up started a new run SHALL change nothing and tell nothing. `stop_agent` SHALL mark the child stopped before it tells the node. The branch of a replaced run SHALL NOT be planted either: the row SHALL be checked again after the bundle has arrived and before the first git write, since the next run of the same child lands under the same name, and a follow-up SHALL wait for a branch that is being landed.
+
+A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the child is running. On a child whose run is over (finished, stopped or lost, ended less than 24 hours ago) it SHALL start a NEW run for the same child: the earlier mandate and answer are told again with the follow-up, the run starts from the branch the child brought home when there is one, the same node is asked first, the result is the child's next turn, and its usage is counted from zero. Its seat is the node's: this machine's memory SHALL NOT refuse it.
+
+A follow-up to a lost child SHALL read its run first. A run the node reports as not over (not delivered, parked, archived or done) SHALL NOT be cancelled or replaced: the row SHALL go back to `running` on the same run, and the follow-up SHALL answer 409 saying that nothing was sent and the result will arrive by itself. What the run had written SHALL be told again to the new run and handed to the parent with the follow-up's answer (`note`).
+
+Replacing the run of a lost child cancels it on the node, so its work SHALL come home first, from the branch the node delivered it under (`deliveryBranch`). When there is delivered work and it does not come home (the node does not answer, the bundle does not arrive or does not apply), or the node holds work it will not deliver as it is, the follow-up SHALL be refused and the old run kept. When there is nothing that can be brought (the node no longer knows the run, delivered no branch, or is no longer paired), the follow-up goes on, and both the parent (`note`) and the new run SHALL be told the earlier work was not recovered. A node SHALL count the new run of a child, whose snapshot is `topics-child-<id>-next-<ms>`, as a child run.
+
+#### Scenario: A run replaced while its bundle was coming
+- **GIVEN** a child whose delivered run is being brought home, stopped and followed up before the bundle arrives
+- **WHEN** the bundle arrives
+- **THEN** no branch is written, and the new run's branch lands and completes the child
+
+#### Scenario: A follow-up to a child given up while its run was still going
+- **GIVEN** a child lost after 24 hours of silence, on a node that answers again with the run in progress
+- **WHEN** `send_to_agent` is called on it
+- **THEN** it answers 409, the run is not cancelled, and the child waits for that same run again
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
@@ -1010,6 +1030,31 @@ A child that may go remote SHALL take the first online paired node with a free s
 - **GIVEN** a node with 2 free seats
 - **WHEN** 6 `spawn_agent` calls for a node arrive at once
 - **THEN** 2 runs SHALL start and the other 4 SHALL be refused
+
+#### Scenario: A node silent for seven minutes comes back
+- **GIVEN** a remote child whose node stops answering for 7 minutes while the run goes on
+- **WHEN** the node answers again with the run in `review`
+- **THEN** the child was still `running` meanwhile, and the parent gets the whole answer once
+
+#### Scenario: The node does not know the run
+- **GIVEN** a remote child whose node answers 404 `run not found`
+- **WHEN** the run is next read
+- **THEN** the child fails at once and the parent is told why
+
+#### Scenario: A follow-up to a finished node child
+- **GIVEN** a remote child that delivered its result
+- **WHEN** the parent calls `send_to_agent` on it
+- **THEN** a new run starts for the same child, told the mandate and the follow-up, and its result reaches the parent as a second turn
+
+#### Scenario: A run replaced while its end was on the way
+- **GIVEN** a remote child whose run is over and whose branch is still travelling
+- **WHEN** the parent stops it and sends a follow-up before the branch arrives
+- **THEN** the new run SHALL stay `running` and the parent SHALL hear nothing of the old one
+
+#### Scenario: A follow-up to a lost child whose work does not come back
+- **GIVEN** a lost remote child whose node delivered under its own branch and whose bundle does not arrive
+- **WHEN** the parent calls `send_to_agent` on it
+- **THEN** the route SHALL refuse, the old run SHALL NOT be cancelled and no new run SHALL start
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer
@@ -1514,7 +1559,7 @@ At start the app SHALL only look at its signing key: it SHALL NOT make one, SHAL
 
 The one exception off macOS: a first software key that nobody has to approve registers itself.
 
-The alarm, and the offer to register a first key, SHALL be a notice in the place of the update notices: at the foot of the sidebar, or under the panes when the sidebar is closed. It SHALL NOT cover the window's title bar nor push the layout. It carries a short title, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
+The alarm, and the offer to register a first key, SHALL be one of the system notices (LAYOUT-49). It SHALL NOT cover the window's title bar nor push the layout. It carries a short title and, in its explanation, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
 
 The registration SHALL run in a dialog opened by the action. While it waits for the phone it says what to do there, and shows the key's fingerprint on a line of its own, in groups of four. An expired wait says that the phone did not answer, with "Try again" and "Close". Closing the dialog SHALL stop the wait, and nothing SHALL come back by itself. No text for the person SHALL name an environment variable.
 

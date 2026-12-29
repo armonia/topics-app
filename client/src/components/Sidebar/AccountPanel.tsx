@@ -49,7 +49,7 @@ import { useAccountLink } from '@/hooks/useAccountLink';
 import { mostraSezione as accountIsAThingHere } from '@/components/Settings/accountState';
 import type { LabelIdentity } from './identityLabel';
 
-const FIELD = 'w-full min-w-0 rounded border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-app-accent';
+const FIELD = 'w-full min-w-0 rounded border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text';
 const PRIMARY = 'flex w-full items-center justify-center gap-1.5 rounded border border-primary bg-primary/10 px-2 py-1.5 text-compact font-medium text-primary hover:bg-primary/20 disabled:opacity-50';
 const QUIET = 'flex-shrink-0 rounded px-2 py-1 text-mini text-app-text-tertiary hover:bg-app-hover';
 
@@ -70,7 +70,7 @@ export function AccountPanel({ who, onOpenProfile }: {
   } = useAccountLink();
 
   const signOut = useCallback(async () => {
-    if (!await askConfirm({ title: t('account.unlink'), body: t('account.unlinkConfirm') })) return;
+    if (!await askConfirm({ title: t('account.unlink'), body: t('account.unlinkConfirm'), irreversible: false })) return;
     // A REFUSED SIGN-OUT HAS TWO PLACES TO LAND, and it needs both. The row
     // below draws it while the panel is open (the confirmation is asked inside
     // the menu and leaves it open, `ConfirmInsidePopoverContext`); the toast

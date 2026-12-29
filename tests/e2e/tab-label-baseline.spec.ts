@@ -40,6 +40,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, openBaselineChats, resetPaneStore } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { attentionUpdated } from "./helpers/attention";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -192,10 +193,9 @@ test.describe("The label of a tab", () => {
   test("LABEL-2: in the column the name is born on a whole pixel, centred alone or at one height over a subline", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-04" });
     await resetPaneStore(request, topics.map((t) => t.id));
-    // The baseline chats, whose last message fills their subline: the rows
-    // with something to say. They used to show with no tab because of their
-    // unread messages; since notifications-redesign (ATTN-14) a chat with no
-    // tab is in the sidebar only while it is lit.
+    // The baseline chats, rows beside ours. They used to show with no tab
+    // because of their unread messages; since notifications-redesign (ATTN-14)
+    // a chat with no tab is in the sidebar only while it is lit.
     await openBaselineChats(request);
     const ws = await interceptWebSocket(page);
     await openApp(page);
@@ -206,11 +206,11 @@ test.describe("The label of a tab", () => {
       .poll(async () => page.locator('[data-row-name="chat"]').count(), { timeout: 15000 })
       .toBeGreaterThanOrEqual(4);
 
-    // Both shapes on screen: rows with a subline that SAYS something, and rows
-    // with nothing to preview, whose name stands alone once the previews are
-    // loaded (LAYOUT-43). This test used to demand one height for both, when an
-    // empty line was kept under every name for good.
+    // Both shapes on screen: a row with a subline that SAYS something, and rows
+    // whose name stands alone. Only a chat that asks, has news or failed gets the
+    // second line (LAYOUT-47): a working one and one at rest keep one line.
     ws.send({ type: "stream:start", sessionKey, topicId: topics[0]!.id, messageId: "label_geo" });
+    ws.send(attentionUpdated(`topic:${topics[1]!.id}`, { state: "needs-you", reason: "question", detail: "quale indirizzo metto?" }));
     await expect
       .poll(async () => [...new Set((await labels(page)).filter((l) => l.surface === "row:chat").map((l) => l.second))].sort(), {
         timeout: 10000,

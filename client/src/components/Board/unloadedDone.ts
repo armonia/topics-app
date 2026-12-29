@@ -2,13 +2,11 @@
  * The closed cards the capped read left on the server (`useBoardFeed`,
  * `olderDone`), and where the board may count them.
  *
- * The cap holds only while no view draws a closed card: Done hidden, outside
- * the workflow view. With Done on screen the board reads every closed card, as
- * it always did, so the origin chips, the search and the filters see them all.
- * In the moment between Done coming on screen and that full read landing, the
- * flat Done column adds the missing ones to its header and its "show more".
- * Where the number cannot be placed (a lane, a search match, the merged column)
- * the column adds nothing: a wrong number is worse than a short wait.
+ * The flat Done column adds them to its header and its "show more", which asks
+ * the server for the next page. Where the number cannot be placed (a lane, a
+ * search match, the merged column) the column adds nothing, and with Done on
+ * screen the board reads every closed card instead (`requireAllDone`): a filter
+ * or a lane sees them all, and no number on screen is wrong.
  */
 import type { BoardFilters } from './constants';
 
@@ -34,7 +32,7 @@ export interface UnloadedDoneView {
   doneColumns: number;
 }
 
-/** How many cards the flat Done column adds to what it holds, while the full read travels. */
+/** How many cards the flat Done column adds to what it holds. */
 export function unloadedInDoneColumn(v: UnloadedDoneView): number {
   const flatColumns = (v.detail === 'grid' || v.detail === 'list') && !v.grouped && !v.single;
   return v.doneShown && flatColumns && !v.filtersNarrow && v.doneColumns === 1 ? v.olderDone : 0;

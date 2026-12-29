@@ -16,10 +16,36 @@ import { dirname, join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
 import { resolveClaudeWorktreeHooks } from "../services/app-settings";
 import { writeFileAtomic } from "./atomic-write";
+import { liveCheckoutGuardSource } from "./live-checkout-branch-guard";
 import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "./topics-hooks";
 import POST_HOOK_SCRIPT from "../../scripts/claude-hooks/post-hook.sh" with { type: "text" };
 import WORKTREE_HOOK_TEXT from "../../scripts/claude-hooks/worktree-hook.sh" with { type: "text" };
 import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
+
+/**
+ * The live checkout guard of a dispatched session, next to the other hooks
+ * (`lib/live-checkout-branch-guard.ts`). Written at every dispatched spawn, not
+ * at boot alone: a missing script exits 1, which lets the command through. A
+ * disk error throws, and the spawn fails rather than start unguarded.
+ */
+export function writeLiveCheckoutGuard(home: string = topicsHome()): string {
+  // runtime-dep-ok: the hook command runs it with the `bun` of the machine, as
+  // the inline `bun -e` did before it. Without one the hook exits 127, which the
+  // CLI reports and lets through: Bash keeps working, the guard does not run.
+  const path = join(home, "claude-hooks", "live-checkout-guard.mjs");
+  const content = liveCheckoutGuardSource();
+  let same = false;
+  try {
+    same = readFileSync(path, "utf-8") === content;
+  } catch {
+    // Missing or unreadable: write it.
+  }
+  if (!same) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileAtomic(path, content);
+  }
+  return path;
+}
 
 /** The worktree hook's text (`scripts/claude-hooks/worktree-hook.sh`, the source), embedded like the post hook. */
 export const WORKTREE_HOOK_SCRIPT: string = WORKTREE_HOOK_TEXT;

@@ -86,8 +86,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         get(move |ctx: Ctx, req: Request| answer(wire, ctx, req))
     };
     let merge = {
-        let wire = app.services.get::<UsageWire>();
-        post(move |ctx: Ctx, req: Request| merge_people(wire, ctx, req))
+        let (wire, app) = (app.services.get::<UsageWire>(), Arc::downgrade(app));
+        post(move |ctx: Ctx, req: Request| merge_people(wire, app.upgrade(), ctx, req))
     };
     let records = {
         let wire = app.services.get::<UsageWire>();
@@ -259,7 +259,7 @@ async fn answer(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response {
     }
 }
 
-async fn merge_people(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response {
+async fn merge_people(wire: Arc<UsageWire>, app: Option<Arc<App>>, ctx: Ctx, req: Request) -> Response {
     if !owner(&ctx) {
         return Reply::json_status(403, json!({ "error": "owner only" }));
     }
@@ -270,6 +270,9 @@ async fn merge_people(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response 
     match ctx.db.write(move |db| merge_channel_person(db, &from, &target, now_ms())).await {
         Ok(out) if out["ok"] == true => {
             wire.usage.reset_people();
+            if let Some(app) = app {
+                super::metering::forget_quota_use(&app, &ctx);
+            }
             Reply::json(json!({ "into": into, "moved": out["moved"] }))
         }
         Ok(out) => Reply::json_status(out["status"].as_u64().and_then(|s| u16::try_from(s).ok()).unwrap_or(500), json!({ "error": out["error"] })),

@@ -237,8 +237,10 @@ fn write_file(input: &Value, workspace: &Path, home: &Path, roots_file: Option<&
             return err(e.to_string());
         }
     }
+    // The first word of the answer proves whether the file was new: "delete forever" removes only those.
+    let said = if p.symlink_metadata().is_ok() { "scritto" } else { "creato" }; // allow-italian: text the model reads
     match std::fs::write(&p, &content) {
-        Ok(()) => ok(format!("scritto {shown} ({} byte)", js_len(&content))),
+        Ok(()) => ok(format!("{said} {shown} ({} byte)", js_len(&content))),
         Err(e) => err(e.to_string()),
     }
 }
@@ -362,7 +364,7 @@ mod tests {
     fn write_then_read_numbers_the_lines() {
         let (_d, w) = ws();
         let out = execute("write_file", &json!({"path":"a/b.txt","content":"one\ntwo\n"}), &w, &w, None);
-        assert_eq!(out.content, "scritto a/b.txt (8 byte)");
+        assert_eq!(out.content, "creato a/b.txt (8 byte)");
         let r = execute("read_file", &json!({"path":"a/b.txt","offset":2,"limit":1}), &w, &w, None);
         assert_eq!(r.content, "     2\ttwo");
     }
@@ -371,7 +373,7 @@ mod tests {
     fn the_byte_count_is_javascript_length() {
         let (_d, w) = ws();
         // "è" is one UTF-16 unit, "😀" two.
-        assert_eq!(execute("write_file", &json!({"path":"u.txt","content":"è😀"}), &w, &w, None).content, "scritto u.txt (3 byte)");
+        assert_eq!(execute("write_file", &json!({"path":"u.txt","content":"è😀"}), &w, &w, None).content, "creato u.txt (3 byte)");
     }
 
     #[test]

@@ -304,7 +304,7 @@ test.describe("accounts and quotas", () => {
       await expect(metered(page, p).getByTestId("account-card-use")).toHaveCount(0);
     }
     // Codex's subscription is active: the hub's unlock stays.
-    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca il freno per 2 ore");
+    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca 2 ore");
     await expect(metered(page, "codex").getByTestId("metered-subscription")).toHaveCount(0);
     // Muse's subscription expired: the chip and the hub's sentence say so, nothing to unlock.
     await expect(metered(page, "muse")).toHaveAttribute("data-braked", "true");
@@ -495,7 +495,7 @@ test.describe("accounts and quotas", () => {
     expect(hub!.posts).toContainEqual({ path: "settings", autoSwitch: false });
 
     await openProfileMenu(page);
-    await page.getByTestId("topics-menu-notifications").click();
+    await page.getByTestId("topics-menu-settings-notifications").click();
     const alerts = page.getByTestId("notif-proxy-alerts");
     await expect(alerts).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
     await alerts.click();

@@ -43,10 +43,11 @@ export function NewTabFrame({ rootRef, listRef, testId, busy, over, tall, onPast
         autoCapitalize="off"
         autoCorrect="off"
         data-testid="browser-new-tab-input"
-        // Over the page it draws no ring on purpose: the layout check accepts that only while it is its dialog's one field.
-        data-sole-field={over ? '' : undefined}
+        // The only field of its surface, so nothing is drawn around it (and the layout check accepts that
+        // over the page only while it is its dialog's one field).
+        data-sole-field=""
         {...field}
-        className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-hidden placeholder:text-app-placeholder ${tall ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${mono ? 'font-mono' : ''}`}
+        className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text placeholder:text-app-placeholder ${tall ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${mono ? 'font-mono' : ''}`}
       />
       {project && <div className={`flex flex-shrink-0 items-center ${tall ? 'h-11' : 'h-9 coarse:h-11'}`}>{project}</div>}
     </div>
@@ -65,10 +66,10 @@ export function NewTabFrame({ rootRef, listRef, testId, busy, over, tall, onPast
     );
   }
   return (
-    <div ref={rootRef} className="[container:newtab/size] relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
-      {/* In the middle of the pane: 32rem is the page with its usual rows. Counted on the pane and
-          not on what is really below, or the field would jump when the rows land and at every letter. */}
-      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-32rem)/2))]">
+    <div ref={rootRef} data-new-tab-page="" className="under-chrome-scroll [container:newtab/size] relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
+      {/* In the middle of what the title bar leaves of the pane: 32rem is the page with its usual rows. Counted
+          on the pane and not on what is really below, or the field would jump when the rows land and at every letter. */}
+      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-var(--chat-gutter)-32rem)/2))]">
         <div className="overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg contrast-more:border-app-text-muted max-md:bg-app-input">
           {line}
           {box}

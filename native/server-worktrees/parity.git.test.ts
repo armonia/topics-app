@@ -23,7 +23,7 @@ import { parsePorcelainZ } from "../../server/lib/git-porcelain";
 import {
   claimGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, readGitStatusCache, setGitStatusFileWatcher, writeGitStatusCache,
 } from "../../server/lib/git-status-cache";
-import { evaluateBranchChange, LIVE_CHECKOUT_GUARD_CMD, LIVE_CHECKOUT_GUARD_SETTINGS } from "../../server/lib/live-checkout-branch-guard";
+import { evaluateBranchChange, liveCheckoutGuardCommand, liveCheckoutGuardSettings } from "../../server/lib/live-checkout-branch-guard";
 import { applyRestorePlan, buildRestorePlan } from "../../server/services/checkpoint-restore-plan";
 import {
   captureTurnCheckpoint, dropTurnCheckpoints, isGitRepo, listRestorePoints, listTurnCheckpoints, pruneTurnCheckpoints, runGit, sessionRefSlug,
@@ -308,7 +308,8 @@ describe("the live checkout", () => {
     expect(await driver.call("liveCheckoutGuardHook", { request, cwd: "/" })).toBe(evaluateBranchChange({ command: "git stash", cwd: live }, git));
     expect(await driver.call("liveCheckoutGuardHook", { request: "{}", cwd: live })).toBeNull();
     expect(await driver.call("liveCheckoutGuardHook", { request: "no", cwd: live })).toHaveProperty("threw");
-    expect(await driver.call("liveCheckoutGuardSettings", { command: LIVE_CHECKOUT_GUARD_CMD })).toEqual(LIVE_CHECKOUT_GUARD_SETTINGS);
+    const command = liveCheckoutGuardCommand("/h/x.mjs");
+    expect(await driver.call("liveCheckoutGuardSettings", { command })).toEqual(liveCheckoutGuardSettings("/h/x.mjs"));
   });
 });
 

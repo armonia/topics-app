@@ -1,5 +1,5 @@
-//! The door of scheduled jobs for the API (`jobs-service.ts`, `ownership.ts`,
-//! `convert-agent-job.ts`). It validates; the engine decides when to run.
+//! The door of scheduled jobs for the API (`jobs-service.ts`, `ownership.ts`).
+//! It validates; the engine decides when to run.
 
 use std::sync::Arc;
 
@@ -13,9 +13,10 @@ use crate::schedule::api::{JobSchedule, ScheduleError};
 use crate::schedule::command::normalize_command_action;
 use crate::schedule::cron::{first_occurrence, next_occurrence, validate_schedule, zone_used_by, ValidateOptions};
 use crate::schedule::engine::{list_would_run, Engine};
-use crate::schedule::ports::{Board, ScheduleHost};
+use crate::schedule::ports::ScheduleHost;
 use crate::schedule::store::{self, all, exists, job_row, one, parse_job, run_row, Fail, Job, JobRow, RunRow};
 use crate::schedule::time::{iso, js_head, js_trim, parse_date};
+use crate::schedule::workflow::{current_step, has_open_workflow_round, normalize_workflow_action, state_of};
 
 /// A refusal with its HTTP status, or (500) something that threw.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +57,9 @@ type Outcome<T> = Result<T, JobsError>;
 pub trait JobsEngine: Send + Sync {
     fn run_now(&self, db: &Connection, job_id: &str) -> Result<Option<RunRow>, Fail>;
     fn cancel_open_runs(&self, db: &Connection, job_id: &str, reason: &str) -> Result<usize, Fail>;
+    fn answer_step(&self, _db: &Connection, _job_id: &str, _run_id: &str, _approve: bool, _step: usize) -> Result<bool, Fail> {
+        Ok(false)
+    }
 }
 
 impl JobsEngine for Engine {
@@ -64,6 +68,9 @@ impl JobsEngine for Engine {
     }
     fn cancel_open_runs(&self, db: &Connection, job_id: &str, reason: &str) -> Result<usize, Fail> {
         Engine::cancel_open_runs(self, db, job_id, reason)
+    }
+    fn answer_step(&self, db: &Connection, job_id: &str, run_id: &str, approve: bool, step: usize) -> Result<bool, Fail> {
+        Engine::answer_step(self, db, job_id, run_id, approve, step)
     }
 }
 
@@ -199,12 +206,34 @@ fn delivery_of(db: &Connection, run_id: &str) -> Result<Value, Fail> {
 
 pub fn run_view(db: &Connection, row: &RunRow) -> Result<Value, Fail> {
     let scheduled_for = parse_date(&row.scheduled_for, "UTC").ok_or("Invalid time value")?;
-    Ok(json!({
+    let mut view = json!({
         "id": row.id, "jobId": row.job_id, "occurrenceKey": row.occurrence_key, "scheduledFor": iso(scheduled_for)?, "status": row.status,
         "cause": row.cause, "reason": row.reason, "missedCount": row.missed_count, "processRef": row.process_ref,
         "startedAt": row.started_at, "finishedAt": row.finished_at, "exitCode": row.exit_code, "stdout": row.stdout_tail, "stderr": row.stderr_tail,
         "delivery": delivery_of(db, &row.id)?,
-    }))
+    });
+    if let Some(state) = state_of(row.workflow_json.as_deref()) {
+        let steps = state["steps"].as_array().into_iter().flatten();
+        view["steps"] = steps.map(|s| json!({ "title": s["title"], "ask": s["ask"], "state": s["state"], "note": s["note"] })).collect();
+    }
+    Ok(view)
+}
+
+/// Read from the open runs, not the newest one: a later occurrence skipped as overlapping must not hide the wait.
+fn asks_of(db: &Connection, job_id: &str) -> Result<Value, Fail> {
+    let rows: Vec<(String, Option<String>)> = all(
+        db,
+        "SELECT id, workflow_json FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND status IN ('pending','starting','running')",
+        [job_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    for (run_id, text) in rows {
+        let Some(state) = state_of(text.as_deref()) else { continue };
+        if let Some(step) = current_step(&state).filter(|s| s["state"] == "asking") {
+            return Ok(json!({ "runId": run_id, "step": state["at"], "title": step["title"] }));
+        }
+    }
+    Ok(Value::Null)
 }
 
 /// Names what the job says now: who switches it on sends it back, so the signature covers it.
@@ -217,10 +246,7 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
     let job = parse_job(row)?;
     let last = one(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1", [&row.id], RunRow::read)?;
     // Born off under a creator that is not the person: it waits for them.
-    let spent = match &job.schedule {
-        JobSchedule::At { at } => parse_date(at, "UTC").is_some_and(|at| at <= now),
-        _ => false,
-    };
+    let spent = job.schedule.is_spent_one_time(now);
     let born_off = !job.enabled && last.is_none() && row.next_run_at.is_none() && !OWN_CREATORS.contains(&row.created_by.as_str()) && !spent;
     let deliver: Value = match row.deliver_json.as_deref().filter(|d| !d.is_empty()) {
         Some(text) => serde_json::from_str(text).map_err(|e| format!("JSON Parse error: {e}"))?,
@@ -232,8 +258,9 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
         "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
         "contentDigest": content_digest(row),
-        "waitsForSwitchOn": !job.shadow && (row.awaiting_owner == 1 || born_off),
+        "waitsForSwitchOn": !job.shadow && !spent && (row.awaiting_owner == 1 || born_off),
         "lastRun": last,
+        "asks": asks_of(db, &row.id)?,
     }))
 }
 
@@ -312,7 +339,8 @@ impl JobsService {
         match value["kind"].as_str() {
             Some("agent") => Ok(normalize_agent_action(value, self.hooks.known_agents().as_deref())?),
             Some("command") => Ok(normalize_command_action(value)?),
-            _ => Err(bad("Only the command and agent actions can be created here for now.")),
+            Some("workflow") => Ok(normalize_workflow_action(value, self.hooks.known_agents().as_deref())?),
+            _ => Err(bad("A job runs an agent, a command or a workflow.")),
         }
     }
 
@@ -320,7 +348,11 @@ impl JobsService {
         if project_id.is_some_and(|p| self.hooks.project_path(db, p).is_none_or(|path| path.is_empty())) {
             return Err(bad("Unknown project."));
         }
-        if action["kind"] == "command" && action["cwd"].as_str().is_none_or(str::is_empty) && project_id.is_none() {
+        let commands: Vec<&Value> = match action["kind"].as_str() {
+            Some("workflow") => action["steps"].as_array().into_iter().flatten().map(|s| &s["action"]).collect(),
+            _ => vec![action],
+        };
+        if project_id.is_none() && commands.iter().any(|a| a["kind"] == "command" && a["cwd"].as_str().is_none_or(str::is_empty)) {
             return Err(bad("A command needs a directory (cwd) or a project."));
         }
         Ok(())
@@ -375,7 +407,7 @@ impl JobsService {
         let judged = caller.allows(&action, project_id.as_deref());
         let deliver_asked = input.get("deliver").cloned().unwrap_or(Value::Null);
         let waits = enabled
-            && ((by_agent && (self.hooks.agent_job_mode() == "ask" || (!caller.signed && judged.is_none())))
+            && ((by_agent && (self.hooks.agent_job_mode() == "ask" || action["kind"] == "workflow" || (!caller.signed && judged.is_none())))
                 || (!caller.signed && !reaches_only_owner(&deliver_asked)));
         let over_limit = enabled && !waits && !caller.signed && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT;
         let paused_by_agent = waits || over_limit;
@@ -598,6 +630,10 @@ impl JobsService {
         if live(db, id)?.shadow != 0 {
             return Err(refused(409, "This job is in shadow mode: it only records what it would run."));
         }
+        // A second round beside a stopped one would run again the steps already done (AUTO-02).
+        if has_open_workflow_round(db, id)? {
+            return Err(refused(409, "A round of this workflow is still open: answer it or wait for it to end."));
+        }
         // Running a job that is off starts it for one run: the person's own, or
         // judged like a switch-on (PERMPOL-08).
         let on = Map::from_iter([("enabled".to_string(), Value::Bool(true))]);
@@ -611,6 +647,17 @@ impl JobsService {
         let run = self.engine.run_now(db, id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
         let row = run_row(db, &run.id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
         let view = run_view(db, &row)?;
+        self.hooks.changed();
+        Ok(view)
+    }
+
+    /// Yes or «not now» to the step a workflow run is stopped on.
+    pub fn answer_step(&self, db: &Connection, id: &str, run_id: &str, approve: bool, step: usize) -> Outcome<Value> {
+        live(db, id)?;
+        if !self.engine.answer_step(db, id, run_id, approve, step)? {
+            return Err(refused(409, "That step is not waiting any more. Reload the job and look again."));
+        }
+        let view = self.view_of(db, id)?;
         self.hooks.changed();
         Ok(view)
     }
@@ -681,49 +728,17 @@ pub fn owned_by_topics(db: &Connection, id: &str) -> Result<bool, Fail> {
     exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL AND shadow = 0", [id])
 }
 
+/// The Topics copy is switched on for real: only then does an old route refuse a second engine (AUTO-06).
+pub fn running_in_topics(db: &Connection, id: &str) -> Result<bool, Fail> {
+    exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL AND shadow = 0 AND enabled = 1", [id])
+}
+
 pub fn owned_by_topics_message(id: &str) -> String {
     format!("Job {id} runs in Topics: manage it at /api/scheduled-jobs/{}.", encode_uri_component(id))
 }
 
 fn encode_uri_component(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-/// A board id is the hash of its project path; a registered project row id counts too.
-fn board_exists(db: &Connection, board: &dyn Board, board_id: &str) -> Result<bool, Fail> {
-    if exists(db, "SELECT 1 FROM projects WHERE id = ?", [board_id])? {
-        return Ok(true);
-    }
-    let paths: Vec<String> = all(db, "SELECT path FROM projects WHERE path IS NOT NULL", [], |r| r.get(0))?;
-    Ok(paths.iter().any(|path| board.project_id_for_path(path) == board_id))
-}
-
-/// Turns an `agent` job into a recurring agent card job (SCHED-12). A 400 is Bun's `ConvertError`.
-pub fn convert_agent_job_to_card(db: &Connection, board: &dyn Board, job_id: &str, confirmed: Option<&str>, now: i64) -> Outcome<Value> {
-    let project_id = confirmed.map(js_trim).filter(|p| !p.is_empty()).ok_or_else(|| bad("Name the destination board to convert this job."))?;
-    if !board_exists(db, board, project_id)? {
-        return Err(bad("The destination board does not exist."));
-    }
-    let row: Option<(String, String)> = one(db, "SELECT name, action_json FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL", [job_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    let (name, action_json) = row.ok_or_else(|| bad("Job not found."))?;
-    let current: Value = serde_json::from_str(&action_json).map_err(|e| format!("JSON Parse error: {e}"))?;
-    if current["kind"] != "agent" {
-        return Err(bad("Only an agent job becomes a card job."));
-    }
-    if exists(db, "SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending', 'starting', 'running') LIMIT 1", [job_id])? {
-        return Err(bad("A run of this job is in flight: convert it when it ends."));
-    }
-    let mut action = json!({ "kind": "card", "text": name, "status": "todo", "labels": [] });
-    if let Some(prompt) = current.get("prompt") {
-        action["prompt"] = prompt.clone();
-    }
-    for key in ["model", "agentId"] {
-        if current[key].as_str().is_some_and(|v| !v.is_empty()) {
-            action[key] = current[key].clone();
-        }
-    }
-    store::run(db, "UPDATE scheduled_jobs SET action_json = ?, project_id = ?, updated_at = ? WHERE id = ?", params![stringify(&action), project_id, iso(now)?, job_id])?;
-    Ok(action)
 }
 
 /// Nobody judged it: neither server starts it as approved.

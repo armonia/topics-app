@@ -25,7 +25,7 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/settings.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 // This spec is ABOUT the service worker, so it opts out of the bench default
@@ -115,7 +115,7 @@ async function permissionRequests(page: import("@playwright/test").Page): Promis
 /** The push controls: the «This device» level of the user menu's Notifications
  *  level, where the Settings page's push card moved. */
 async function openThisDevicePush(page: import("@playwright/test").Page): Promise<void> {
-  const level = await openUserMenuLevel(page, "notifications");
+  const level = await openSettingsFromMenu(page, "notifications");
   await level.getByTestId("notif-this-device").click();
   await expect(page.getByTestId("notif-this-device-menu")).toBeVisible({ timeout: 10_000 });
 }

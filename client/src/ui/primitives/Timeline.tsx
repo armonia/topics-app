@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Tone } from '../types';
 import { TONE_CHIP } from '../tone';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 
 export interface TimelineItemModel {
   id: string;
@@ -39,7 +39,7 @@ export function Timeline({ items, ariaLabel, className }: { items: TimelineItemM
               role={it.onOpen ? 'button' : undefined}
               className={clsx(
                 'min-w-0 flex-1 rounded-lg px-2 py-1',
-                it.onOpen && `cursor-pointer transition-colors hover:bg-app-hover ${FOCUS_RING}`,
+                it.onOpen && `cursor-pointer transition-colors hover:bg-app-hover`,
               )}
             >
               <div className="flex min-w-0 items-baseline gap-2">

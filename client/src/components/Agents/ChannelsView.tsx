@@ -4,7 +4,7 @@
  * the messages received.
  */
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Folder } from 'lucide-react';
+import { Folder } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { groupChannels, type ChannelRow } from '../../lib/channelRows';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
@@ -20,6 +20,7 @@ import { ChannelMark } from './ChannelMark';
 import { ChannelOpen } from './ChannelOpen';
 import type { AgentsPageData } from './useAgentsPage';
 import { useAgo } from './useAgo';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface RowsProps { rows: ChannelRow[]; page: AgentsPageData; post: Post; openId: string | null; onOpen(id: string | null): void }
 
@@ -40,13 +41,13 @@ function Row({ row, page, post, open, onToggle }: { row: ChannelRow; page: Agent
     ? <span className={`inline-flex items-center gap-1.5 ${STATUS_INK.working}`}><SparkLoader size={10} activity="think" />{tr('ag.answering')}</span>
     : last?.state === 'failed' ? <span className={DANGER_TEXT}>{tr('agents.error')}</span>
       : !row.rules.active ? <span className={WARNING_TEXT}>{tr('ag.channelOff')}</span> : null;
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <li data-testid="channel-row" data-chat={row.chat} data-open={open} className="border-b border-app-border-subtle last:border-b-0">
       <RowButton
         aria-expanded={open} onClick={onToggle}
-        className={`${open ? 'bg-app-hover' : ''} grid min-h-13 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_64px_110px_auto] items-center gap-x-3 px-3 py-2 text-compact @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto_auto]`}
+        className={`${open ? 'bg-app-hover' : ''} grid min-h-13 grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)_64px_110px] items-center gap-x-3 px-3 py-2 text-compact @max-3xl:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}
       >
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <ChannelMark channel={row.service} className="h-4 w-4 text-app-text-secondary" />
         <span className="min-w-0">
           <span className="block truncate font-medium text-app-text">{name}</span>
@@ -56,7 +57,6 @@ function Row({ row, page, post, open, onToggle }: { row: ChannelRow; page: Agent
         <span className="truncate text-mini text-app-text-secondary @max-3xl:hidden">{last?.text ? `${last.sender ? `${last.sender}: ` : ''}${last.text}` : ''}</span>
         <span className="text-right text-mini tabular-nums text-app-text-secondary">{last ? ago(last.created) : ''}</span>
         <span className="truncate text-mini @max-3xl:sr-only" data-testid="channel-state">{state}</span>
-        <Chevron size={14} className="text-app-text-muted" aria-hidden="true" />
       </RowButton>
       {open && <ChannelOpen row={row} name={name} page={page} post={post} />}
     </li>

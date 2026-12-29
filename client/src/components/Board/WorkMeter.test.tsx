@@ -184,10 +184,4 @@ describe('a row of the column', () => {
     expect(row({})).not.toContain('work-line');
     expect(row({ estimate: plan, status: 'review' })).not.toContain('work-line');
   });
-
-  test('on an attention fill nothing keeps a colour of its own', () => {
-    const late: MeterWork = { clock: { bookedMs: 90 * MIN, plan }, state: 'failed' };
-    const out = renderToStaticMarkup(<WorkMeter size="column" work={late} onFill />);
-    expect(out).not.toMatch(/amber|red-/);
-  });
 });

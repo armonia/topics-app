@@ -3,10 +3,10 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Tone } from '../types';
 import { TONE_CHIP, TONE_TEXT } from '../tone';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 
 const CARD = 'rounded-lg border border-app-border bg-surface';
-const CARD_PRESSABLE = `cursor-pointer transition-colors hover:border-app-border-light hover:bg-black/[0.03] dark:hover:bg-white/[0.05] ${FOCUS_RING}`;
+const CARD_PRESSABLE = `cursor-pointer transition-colors hover:border-app-border-light hover:bg-black/[0.03] dark:hover:bg-white/[0.05]`;
 
 /** A tinted border for a card that carries a state, quiet enough to read through. */
 const TONE_BORDER: Partial<Record<Tone, string>> = {
