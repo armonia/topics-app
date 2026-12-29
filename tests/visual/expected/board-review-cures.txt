@@ -1,2 +1,0 @@
-# On a phone the board bar is the search and one button; the filters are in its sheet.
-visual-phone/board.png
