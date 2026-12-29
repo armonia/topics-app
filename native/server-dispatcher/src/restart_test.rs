@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::fake::{with_engine, Fake};
 use crate::ports_resume::FakeResume;
+use crate::support::REJECTION_RESUME_NOTE;
 use crate::types::ResumeOpts;
 
 const CARDS: [&str; 3] = ["c1", "c2", "c3"];
@@ -330,4 +331,22 @@ fn the_chain_check_leaves_a_delivery_being_measured_alone() {
         engine.reconcile(false).await;
     });
     assert_eq!(*held.lock().unwrap_or_else(PoisonError::into_inner), json!(["measured"]));
+}
+
+#[test]
+fn a_rejected_card_waiting_for_a_seat_keeps_one_row_across_restarts() {
+    let fake = Fake::new();
+    fake.state().global_cap = json!({ "auto": false, "max": 1 });
+    fake.other::<crate::ports_tick::FakeMachine>().readings().checks_running = Some(1);
+    add_at_work(&fake, "c1", "queued");
+    fake.state().cards["c1"]["pendingReopen"] = json!({ "text": "the total line is missing", "commentIds": [] });
+    for _ in 0..5 {
+        with_engine(fake.clone(), |engine, fake| async move {
+            engine.reconcile(true).await;
+            settle().await;
+            assert!(turns(&fake).is_empty());
+        });
+    }
+    let notes = fake.state().comments["c1"].iter().filter(|c| c["content"] == REJECTION_RESUME_NOTE).count();
+    assert_eq!(notes, 1);
 }
