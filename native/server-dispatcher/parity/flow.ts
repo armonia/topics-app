@@ -247,6 +247,7 @@ function bunWorld(s: Scenario) {
     },
     agentSpend: () => clone(script.spend ?? { cents24h: 0, centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 }),
     agentSpendClearsAt: () => null,
+    agentBarred: (id: string) => cards.get(id)?.agentBarred === true,
     owedAnswers: (id: string) => clone(script.owed?.[id] ?? null),
     answersHandedOver: (id: string, answers: Row[]) => {
       note("answersHandedOver", [id, answers]);
