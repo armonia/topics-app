@@ -40,7 +40,7 @@ impl BoundedRunner {
 
 /// The fleet's spawn is async and the landing blocks: its own small runtime,
 /// entered from a thread of its own, so a call works from any caller.
-fn spawner() -> Option<&'static tokio::runtime::Runtime> {
+pub(super) fn spawner() -> Option<&'static tokio::runtime::Runtime> {
     static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
     RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("landing-spawn").enable_all().build().ok()).as_ref()
 }
