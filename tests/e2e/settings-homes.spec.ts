@@ -685,7 +685,7 @@ test.describe("i predefiniti della board aprono i provider accanto al loro selet
       await expect(board).toBeVisible({ timeout: 15_000 });
 
       await openBoardSheet(page);
-      await page.getByRole("button", { name: /Impostazioni auto-dispatch/ }).click();
+      await page.getByRole("button", { name: /Impostazioni avvio automatico/ }).click();
       const settings = page.getByTestId("board-settings-menu");
       await expect(settings).toBeVisible();
       await settings.getByTestId("settings-this-board").locator("summary").first().click();
