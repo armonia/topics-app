@@ -98,5 +98,15 @@
       "3440": "element-3440.jpg"
     },
     "reference": "before-element.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatQuestions.tsx",
+    "widths": {
+      "375": "questions-375.jpg",
+      "768": "questions-768.jpg",
+      "1440": "questions-1440.jpg",
+      "3440": "questions-3440.jpg"
+    },
+    "reference": "before-questions.jpg"
   }
 ]
