@@ -113,7 +113,7 @@ export function ProjectLimits() {
             {(failed || error) && <div role="alert" className={`text-compact ${DANGER_TEXT}`}>{failed ?? tr('settingsPage.saveFailed')}</div>}
           </div>
           {without.length > 0 && (
-            <Button size="sm" onClick={busy ? false : () => { void write(without, proposed); }}>
+            <Button size="sm" className="coarse:h-11" onClick={busy ? false : () => { void write(without, proposed); }}>
               {without.length === 1 ? tr('settingsPage.agents.limit.giveOne', { n: proposed }) : tr('settingsPage.agents.limit.give', { n: proposed, m: without.length })}
             </Button>
           )}

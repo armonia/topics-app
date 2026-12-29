@@ -94,7 +94,7 @@ export function AgentSettings() {
               : <ProviderRows providers={providers} accounts={accounts} plan={plan} now={now} onSignIn={signIn} />}
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={tr('settingsPage.agents.add')}>
               {([['key', KeyRound], ['endpoint', Server], ['program', SquareTerminal]] as const).map(([what, Icon]) => (
-                <Button key={what} size="sm" icon={Icon} expanded={adding === what} onClick={() => setAdding(adding === what ? null : what)}>{tr(`settingsPage.agents.add.${what}`)}</Button>
+                <Button key={what} size="sm" className="coarse:h-11" icon={Icon} expanded={adding === what} onClick={() => setAdding(adding === what ? null : what)}>{tr(`settingsPage.agents.add.${what}`)}</Button>
               ))}
             </div>
             {adding && (

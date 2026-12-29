@@ -20,7 +20,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fix
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
-import { IPHONE, SQUARE, expectSoundLayout, forceScreenShape, type ScreenShape } from "./invariants";
+import { IPHONE, SQUARE, expectSoundLayout, forceScreenShape, layoutViolations, type ScreenShape } from "./invariants";
 
 hermetic(test);
 
@@ -52,6 +52,17 @@ async function check(page: Page, view: string, shape: ScreenShape) {
   await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
   await expectSoundLayout(page, view, { touch: true, shape });
 }
+
+test("a row scrolled out of its list is not in the status band, one drawn in it is", async ({ page }) => {
+  await page.setContent(`<body style="margin:0">
+    <button style="position:absolute;top:10px;left:0;width:60px;height:44px">band</button>
+    <div style="position:absolute;top:100px;left:100px;height:200px;width:200px;overflow-y:auto">
+      <button style="display:block;width:60px;height:44px">gone</button><div style="height:600px"></div>
+    </div></body>`);
+  await page.evaluate(() => { document.querySelector("div")!.scrollTop = 130; });
+  const found = await layoutViolations(page, { touch: true, shape: IPHONE });
+  expect(found.filter((l) => l.includes("safe area"))).toEqual(["button[band] sits in the safe area (10..54)"]);
+});
 
 for (const width of WIDTHS) {
   for (const [shapeName, shape] of SHAPES) {
