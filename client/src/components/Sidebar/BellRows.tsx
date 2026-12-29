@@ -75,7 +75,7 @@ const BUTTON = 'inline-flex items-center gap-1.25 font-medium whitespace-nowrap 
 // Outlined at rest, filled on the row under the pointer or the keyboard: five
 // rows that ask are five names to read, not five blue blocks. A mouse press is
 // not the keyboard's focus, so opening the bell fills nothing.
-const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-primary group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
+const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-(--primary-ink-chrome) group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
 const SECONDARY = `${BUTTON} border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover`;
 
 /**

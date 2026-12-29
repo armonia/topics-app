@@ -62,7 +62,7 @@ const lane = (page: Page, id: string) => page.locator(`[data-testid="board-lane"
 
 test.describe("Selettore di vista e raggruppamento a due livelli", () => {
   test.describe.configure({ timeout: 120_000 });
-  test.use({ viewport: { width: 1360, height: 860 } });
+  test.use({ viewport: { width: 1480, height: 860 } });
 
   let amy = "";
   let bob = "";
