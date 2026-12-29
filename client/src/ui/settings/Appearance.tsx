@@ -26,7 +26,7 @@ export function ChoiceCard({ label, hint, checked, onSelect, children, disabled,
       data-tip={title}
       data-testid={testId}
       onClick={onSelect}
-      className={clsx('group min-w-0 rounded-lg text-left focus-visible:outline-none', disabled && 'cursor-default opacity-50')}
+      className={clsx('group min-w-0 rounded-lg text-left', disabled && 'cursor-default opacity-50')}
     >
       <div
         className={clsx(
