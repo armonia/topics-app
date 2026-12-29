@@ -11,6 +11,8 @@ import { describe, it, expect } from "bun:test";
 import type { TaskComment } from "../../shared/board";
 import { lastRoundAt, MAX_COMMENT_CHARS, MAX_REVIEW_CHARS, MAX_THREAD_CHARS, nodeRunDescription } from "./node-run-brief";
 import { RED_BOUNCE_NOTE } from "./red-bounce";
+import { noPicturesMessage } from "./cloud-visual-proof";
+import { noBranchRequeueNote } from "../../shared/person-copy";
 
 let n = 0;
 function comment(over: Partial<TaskComment>): TaskComment {
@@ -211,6 +213,25 @@ describe("nodeRunDescription after a system send-back", () => {
     const out = nodeRunDescription("d", [comment({ content: request }), red("x".repeat(MAX_THREAD_CHARS))]);
     expect(out).toContain(request);
   });
+
+  // The notes the server really writes when it hands a card back with no red-bounce prefix.
+  for (const [name, note] of [
+    ["a conflict the land met", "Merge automatico in conflitto con main su 1 file: a.ts. Rimando all'agent per risolvere."],
+    ["a conflict while realigning the branch", "Il ramo era indietro di 3 commit su main e riportare main dentro il ramo ha fatto conflitto su 1 file: a.ts. Non ho landato niente. Rimando all'agent per riconciliare."],
+    ["a node run that came back with no branch", noBranchRequeueNote("pc", "push refused")],
+    ["a cloud delivery with no pictures", noPicturesMessage()],
+  ] as const) {
+    it(`${name} is a send-back too: the request written before it is still open`, () => {
+      const out = nodeRunDescription("d", [
+        delivery("FIRST DELIVERY"),
+        comment({ author: "agent:coordinator", content: "PORT THE SAME RULE" }),
+        comment({ author: "system", content: note }),
+      ]);
+      expect(out).toContain("ADDS to the requests still open");
+      expect(entryOf(out, "PORT THE SAME RULE")).toContain("STILL OPEN");
+      expect(out).toContain(note.slice(0, 60));
+    });
+  }
 
   it("with no send-back as the last message the brief reads as before", () => {
     for (const thread of [
