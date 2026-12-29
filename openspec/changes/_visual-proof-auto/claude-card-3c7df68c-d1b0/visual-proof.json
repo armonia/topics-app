@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Settings/PasteConnections.tsx",
+    "widths": {
+      "375": "paste-375.jpg",
+      "768": "paste-768.jpg",
+      "1440": "paste-1440.jpg",
+      "3440": "paste-3440.jpg"
+    },
+    "reference": "The Access section of connections-access-section, with the same Tabs, TextArea and Button primitives: a second way of adding, a pasted list with its preview. Sample names only."
+  },
+  {
+    "component": "client/src/components/Settings/ConnectionsSection.tsx",
+    "widths": {
+      "375": "paste-375.jpg",
+      "768": "paste-768.jpg",
+      "1440": "paste-1440.jpg",
+      "3440": "paste-3440.jpg"
+    },
+    "reference": "The Access section of connections-access-section, with the same Tabs, TextArea and Button primitives: a second way of adding, a pasted list with its preview. Sample names only."
+  }
+]

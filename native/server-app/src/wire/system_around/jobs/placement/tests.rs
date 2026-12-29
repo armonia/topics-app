@@ -334,6 +334,9 @@ impl Triage for Sorting<'_> {
     fn has_second_model(&self) -> bool {
         false
     }
+    fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
+        self.cards.owner_asked(task_id)
+    }
     fn update(&self, change: &Value) -> Result<(), String> {
         self.cards.update(change)
     }
@@ -342,9 +345,6 @@ impl Triage for Sorting<'_> {
     }
     fn archive(&self, task_id: &str) -> Result<(), String> {
         self.cards.archive(task_id)
-    }
-    fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
-        self.cards.owner_asked(task_id)
     }
 }
 
