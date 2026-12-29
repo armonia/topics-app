@@ -328,5 +328,11 @@
   },
   "source files: server/services/topics-trash.ts": {
     "rust": "native/server-worktrees/src/cleanup/topics_trash.rs#pub fn move_to_topics_trash"
+  },
+  "source files: server/lib/disk-space-rust.ts": {
+    "rust": "native/server-fleet/src/nodes/disk_rust.rs#pub fn rust_target"
+  },
+  "source files: server/services/disk-space-rust-checkouts.ts": {
+    "rust": "native/server-app/src/wire/fleet/machines/ports.rs#pub fn rust_places"
   }
 }
