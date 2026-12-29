@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
 import { VIDEO_ON } from "./video-evidence";
 import { openChatWork } from "./helpers/chat-work";
+import { wholeAnswer } from "./helpers/whole-answer";
 
 /** A real folder: the board of a project exists only once a chat is bound to its path. */
 const PROJECT_DIR = mkdtempSync(join(tmpdir(), "work-countdown-"));
@@ -99,7 +100,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
   /** The feed as the server sends it, with the closed cards' times, and the running card on its topic and clock. */
   async function answerFeed(page: Page): Promise<void> {
     await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-      const body = (await (await route.fetch()).json()) as { tasks: FeedTask[] };
+      const body = (await (await wholeAnswer(route)).json()) as { tasks: FeedTask[] };
       let closed = 0;
       const tasks = body.tasks.map((t) => {
         if (t.id === runningId) {

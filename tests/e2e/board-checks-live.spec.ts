@@ -23,6 +23,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { livePhotos } from "./helpers/live-photo";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { wholeAnswer } from "./helpers/whole-answer";
 
 hermetic(test);
 
@@ -92,7 +93,7 @@ test.describe("Board · the checks while they run", () => {
       const measured = (task: Record<string, unknown>) => Object.assign(task, { updatedAt }, verdict ?? { checksState: "running", checksProgress: progress(steps) }, verdict ? { checksProgress: undefined } : {});
       await page.route((url) => url.pathname.startsWith(`/api/boards/${PROJECT_ID}/tasks`), async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
-        const res = await route.fetch();
+        const res = await wholeAnswer(route);
         const body = (await res.json()) as { task?: Record<string, unknown>; tasks?: Array<Record<string, unknown>> };
         for (const task of [body.task, ...(body.tasks ?? [])]) if (task?.id === taskId) measured(task);
         await route.fulfill({ response: res, json: body });
