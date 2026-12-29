@@ -34,20 +34,20 @@ import { useT } from '../../hooks/useT';
 import { MAX_ROWS, splitPath, visibleChangedRows, type ChangedFileRow, type ChangedFileStatus } from './changedFiles';
 
 /**
- * The letter and its colour. `text-*-600 dark:text-*-400` and not a single
- * tone: on a light theme the 400s measure under 3:1 on the panel background,
- * and this letter is the only thing on the row that is not the path. Green and
- * amber go to 700: their 600s measured 3.5:1 on the elevated panel, under the
- * 4.5:1 a bold 11px letter needs (usability audit, the chat's strip).
+ * The letter and its colour, one tone for each theme: this letter is the only
+ * thing on the row that is not the path. The light tones are dark enough for the
+ * greyest ground the list sits on, the chat's work sheet on a phone, where the
+ * green 700 measured 4.06:1 against the 4.5:1 a bold 11px letter needs
+ * (usability audit, the chat's strip).
  */
 const MARK: Record<ChangedFileStatus, { letter: string; tone: string }> = {
-  added: { letter: 'A', tone: 'text-emerald-700 dark:text-emerald-400' },
-  modified: { letter: 'M', tone: 'text-amber-700 dark:text-amber-400' },
-  deleted: { letter: 'D', tone: 'text-red-600 dark:text-red-400' },
-  renamed: { letter: 'R', tone: 'text-blue-600 dark:text-blue-400' },
-  copied: { letter: 'C', tone: 'text-blue-600 dark:text-blue-400' },
-  untracked: { letter: 'U', tone: 'text-violet-600 dark:text-violet-400' },
-  conflicted: { letter: 'C', tone: 'text-red-600 dark:text-red-400' },
+  added: { letter: 'A', tone: 'text-emerald-800 dark:text-emerald-400' },
+  modified: { letter: 'M', tone: 'text-amber-800 dark:text-amber-400' },
+  deleted: { letter: 'D', tone: 'text-red-700 dark:text-red-400' },
+  renamed: { letter: 'R', tone: 'text-blue-700 dark:text-blue-400' },
+  copied: { letter: 'C', tone: 'text-blue-700 dark:text-blue-400' },
+  untracked: { letter: 'U', tone: 'text-violet-700 dark:text-violet-400' },
+  conflicted: { letter: 'C', tone: 'text-red-700 dark:text-red-400' },
 };
 
 /** A conflict shows its raw code (`UU`), so `C` never stands for two things. */
@@ -169,7 +169,7 @@ export function ChangedFileCounts({ row }: { row: ChangedFileRow }) {
       className="shrink-0 tabular-nums text-mini leading-none"
       title={tr('git.files.countsTitle', { add: String(row.added ?? 0), del: String(row.removed ?? 0) })}
     >
-      {!!row.added && <span className="text-emerald-700 dark:text-emerald-400">+{row.added}</span>}
+      {!!row.added && <span className="text-emerald-800 dark:text-emerald-400">+{row.added}</span>}
       {!!row.added && !!row.removed && ' '}
       {!!row.removed && <span className="text-red-700 dark:text-red-400">-{row.removed}</span>}
     </span>

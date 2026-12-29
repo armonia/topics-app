@@ -9,6 +9,7 @@ import { createElement } from 'react';
 import { mount, type Harness } from '../../test/reactHarness';
 import { CLOSE_WAIT_KINDS, type CloseState, type CloseWait } from '../../../../shared/close-state';
 import { setCloseState } from '../../state/closeStates';
+import type { OwnWait } from '../../state/chatOwnWaits';
 import { useSignalsStore } from '../../state/signals';
 import { ChatWorkRow, type WorkCounts } from './ChatWork';
 
@@ -40,7 +41,7 @@ const wait = (over: Partial<CloseWait> & Pick<CloseWait, 'kind'>): CloseWait => 
 const waiting = (waits: CloseWait[], handoff: CloseState['handoff'] = null): CloseState => ({ phase: 'waiting', waits, handoff });
 const openTurn = () => useSignalsStore.setState({ liveStreamTopics: new Set([TOPIC]) });
 
-const NONE: WorkCounts = { agents: 0, atWork: 0, commands: 0, servers: 0, waits: [], done: 0, steps: 0, files: 0, questions: 0, questionInView: false, resuming: false, silentMs: 0 };
+const NONE: WorkCounts = { agents: 0, atWork: 0, commands: 0, servers: 0, waits: [], own: [], done: 0, steps: 0, files: 0, questions: 0, questionInView: false, resuming: false, silentMs: 0 };
 let resumed = 0;
 
 function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open = false, inFlow = false) {
@@ -102,6 +103,32 @@ describe('the row of a chat', () => {
     expect(resumed).toBe(1);
     expect(draw(waiting([wait({ kind: 'unfinished' })])).says()).toContain('Ferma: turno interrotto a metà');
   });
+  test('a mail it waits for is named with its hour, shut panel', () => {
+    const own: OwnWait = { key: 'mail:1', kind: 'mail', text: 'Aspetta una mail da chi@example.com', until: 'scade 23:10', expired: false };
+    // The background list knows the same wait: told once, by the banner's reading.
+    const row = draw({ phase: 'working', waits: [], handoff: null }, { own: [own], waits: [{ key: 'chi@example.com', kind: 'mail', label: 'chi@example.com', count: 1 }] });
+    expect(row.says()).toContain('Aspetta una mail da chi@example.com');
+    expect(row.says()).toContain('scade 23:10');
+    expect(row.byId('chat-work-waits')).toBeUndefined();
+  });
+
+  test('with agents at work the wait is counted, not lost', () => {
+    const own: OwnWait = { key: 'local:1', kind: 'local', text: 'Aspetta che esista il file a.txt', until: 'scade 23:10', expired: false };
+    const state: CloseState = { phase: 'working', waits: [], handoff: null };
+    setCloseState(TOPIC, state);
+    harness = mount(createElement(ChatWorkRow, { topicId: TOPIC, counts: { ...NONE, agents: 3, atWork: 3, own: [own] }, hasContent: true, open: false, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => {} }));
+    const { hosts, text } = harness.last();
+    expect(text).toContain('3 agenti al lavoro');
+    expect(hosts.find((h) => h.props['data-testid'] === 'chat-work-waits')).toBeDefined();
+  });
+
+  test('a mail that ran out is said when there is nothing else to say', () => {
+    const own: OwnWait = { key: 'mail:1', kind: 'mail', text: 'Aspettava una mail da chi@example.com', until: 'scaduta 09:00', expired: true };
+    const row = draw(null, { own: [own] });
+    expect(row.says()).toContain('Aspettava una mail da chi@example.com');
+    expect(row.byId('chat-work-waits')).toBeUndefined();
+  });
+
   test('a pull request it waits for is a link', () => {
     const row = draw(waiting([wait({ kind: 'pr', repo: 'acme/shop', prNumber: 12 })]));
     expect(row.hosts.find((h) => h.props.href)?.props.href).toBe('https://github.com/acme/shop/pull/12');

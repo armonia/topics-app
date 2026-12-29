@@ -61,7 +61,7 @@ import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
 import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
-import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
+import { MailWaitStrip } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
@@ -1149,11 +1149,11 @@ function ChatPaneComponent({
       }}
     /></div>
   );
-  const work = useChatWork(topic, paneRootRef, browserInset);
+  const work = useChatWork(topic, paneRootRef, browserInset, !isGlobalOrchestrator);
   const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
   const goalPrefs = useGoalBarPrefs(topic.id);
   const planRows = goal && goalPrefs.hidden ? [] : goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
-  const workContent = !!goal || planRows.length + work.rows + work.waits.length + files > 0 || (!!topic.worktreeId && !topic.archived);
+  const workContent = !!goal || planRows.length + work.rows + work.waits.length + work.own.length + work.checkpoints.checkpoints.length + files > 0 || (!!topic.worktreeId && !topic.archived);
   const workSurface = !isGlobalOrchestrator && work.open && (
     <ChatWorkSurface topicId={topic.id} layout={work.layout} onClose={() => work.setOpen(false)}>
       {goal && goalPrefs.hidden ? (
@@ -1174,10 +1174,10 @@ function ChatPaneComponent({
         <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} max={work.layout.mode === 'sheet' ? 3 : undefined} /></div>
       </section>
       {work.waits.length > 0 && <WaitRows waits={work.waits} silentMs={work.silentMs} />}
-      <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />
-      <LocalWaitBanner sessionKey={topic.sessionKey} />
+      <MailWaitStrip state={work.mail} />
+      <LocalWaitBanner state={work.local} />
       <ChangedFilesStrip key={topic.id} topic={topic} changes={changes} />
-      <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />
+      <CheckpointTimeline state={work.checkpoints} onRollback={() => loadHistory(topic.sessionKey)} />
       <PreviewButton key={`preview-${topic.id}`} topic={topic} />
       {!workContent && <p data-testid="chat-work-empty" className="px-2.5 text-mini text-app-text-secondary">{tr('chat.work.empty')}</p>}
     </ChatWorkSurface>
@@ -1341,9 +1341,10 @@ function ChatPaneComponent({
             topicId={topic.id}
             mode={work.layout.mode}
             hasContent={workContent || work.open}
-            inFlow={!!pendingPlan || !stripsInTranscript}
+            // A chat still loading keeps the row's breath: taking it when the rows arrive moved what floats at the foot by 8 px.
+            inFlow={!!pendingPlan || showGreeting}
             counts={{
-              agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, resuming: work.resuming, silentMs: work.silentMs,
+              agents: work.agents, atWork: work.atWork, commands: work.commands, servers: work.servers, waits: work.waits, own: work.own, resuming: work.resuming, silentMs: work.silentMs,
               done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,
             }}
             open={work.open}

@@ -28,7 +28,7 @@ export function waitText(wait: CloseWait, tr: ReturnType<typeof useT>, locale: s
 }
 
 /** Hour and minute today, with the day otherwise, as the resume picker writes them. */
-function waitTime(iso: string, locale: string): string {
+export function waitTime(iso: string, locale: string): string {
   const d = new Date(iso);
   return d.toDateString() === new Date().toDateString()
     ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
