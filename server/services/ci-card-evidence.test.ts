@@ -234,4 +234,28 @@ describe("pickEvidencePreview", () => {
     const specs = [{ file: "tests/e2e/other.spec.ts", text: "nothing here", rank: 1 }];
     expect(pickEvidencePreview(["model-panels-providers/providers-level-1440.png"], ["client/src/components/Settings/ProvidersLevel.tsx"], specs)).toBeNull();
   });
+  test("a shot name the card's spec composes beats a whole name of a lower-ranked spec", () => {
+    const shots = ["visual-proof/composer-label-1440.png", "visual-proof/file-hover-text-light-375.png", "visual-proof/file-hover-text-light-1440.png"];
+    const specs = [
+      { file: "tests/e2e/chat-file-hover.spec.ts", text: "await shoot(page, `file-hover-${name}-${theme}`, card(page), open);", rank: 1 },
+      { file: "tests/e2e/permission-policy.spec.ts", text: 'await proofShots(page, "composer-label");', rank: 3 },
+    ];
+    expect(pickEvidencePreview(shots, ["client/src/components/Chat/FileCard.tsx"], specs)).toBe("visual-proof/file-hover-text-light-1440.png");
+  });
+  test("a composed path matches, width in the middle included", () => {
+    const specs = [{ file: "tests/e2e/a.spec.ts", text: "path: `test-results/visual-proof/native-first-page-${width}-${scheme}.png`", rank: 1 }];
+    expect(pickEvidencePreview(["visual-proof/native-first-page-1440-dark.png"], ["client/src/A.tsx"], specs)).toBe("visual-proof/native-first-page-1440-dark.png");
+  });
+  test("a name that is nearly all variable matches nothing", () => {
+    const specs = [{ file: "tests/e2e/a.spec.ts", text: "shoot(page, `${name}-${theme}`); shoot(page, `tab-${id}`)", rank: 1 }];
+    expect(pickEvidencePreview(["visual-proof/composer-label-1440.png", "visual-proof/tab-stop-1440.png"], ["client/src/A.tsx"], specs)).toBeNull();
+  });
+  test("the card's spec without shots does not fall back on a spec the card did not touch", () => {
+    const specs = [
+      { file: "tests/e2e/chat-file-hover.spec.ts", text: "no shot here", rank: 1 },
+      { file: "tests/e2e/permission-policy.spec.ts", text: 'await proofShots(page, "composer-label");', rank: 3 },
+    ];
+    const touched = ["client/src/components/Chat/FileCard.tsx", "tests/e2e/chat-file-hover.spec.ts"];
+    expect(pickEvidencePreview(["visual-proof/composer-label-1440.png"], touched, specs)).toBeNull();
+  });
 });

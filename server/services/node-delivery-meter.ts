@@ -88,6 +88,11 @@ interface NodeDeliveryMeterDeps {
    * of that wait on the card (`node-review-gate.ts`). Absent = it queues for a slot straight away.
    */
   beforeSlot?: {
+    /**
+     * Brings the pictures of the CI run of `commit` onto the card. A green CI lets the card in review with no
+     * check run here, so nothing else would do it before the reviewer looks. Best-effort.
+     */
+    attachEvidence(taskId: string, commit: string): Promise<void>;
     /** `fresh` = ask GitHub about this commit now, not the list shared by the waiting deliveries. */
     ci(taskId: string, opts?: { fresh?: boolean }): Promise<DeliveryCi>;
     wait: ReviewWaitStore;
@@ -385,6 +390,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       const short = commit.slice(0, 8);
       if (ci.state === "green") {
         giveUp(taskId, `CI di GitHub verde su \`${short}\`: va in review senza rimisurarla qui`);
+        await gate.attachEvidence(taskId, commit).catch((err: unknown) => log(`[node-meter] ${taskId.slice(0, 8)}: foto della CI non portate sulla card: ${err instanceof Error ? err.message : String(err)}`));
         gate.wait.clear(taskId);
         return { done: null };
       }
