@@ -74,6 +74,11 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     }
 }
 
+/// Did a person open this `user` row? Wakes, nudges and agents' messages did not.
+pub(crate) fn is_person_row(content: &str, marks: Option<&str>) -> bool {
+    opener_of(Some(content), marks) == Opener::Person
+}
+
 struct TailRow {
     rowid: i64,
     role: String,
