@@ -132,7 +132,7 @@ const PILL_AWAY = 'invisible w-0 overflow-hidden';
 /** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
 const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1';
 /** Under a finger the four buttons take 176px of the card: the name gives up its own room before the words do, down to its first letters. */
-const PILL_NAME_YIELDS = 'coarse:@max-lg:max-w-[clamp(3rem,calc(100cqw-19.75rem),5rem)]';
+const PILL_NAME_YIELDS = 'coarse:@max-lg:px-0.5 coarse:@max-lg:max-w-[clamp(3.125rem,calc(100cqw-20.125rem),5rem)]';
 
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,

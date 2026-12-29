@@ -12,7 +12,7 @@ stesso pannello di prima.
 Vuoto, il campo SHALL essere alto una riga a ogni larghezza e in ogni lingua: il segnaposto (messaggio,
 risposta, progetto) NON SHALL andare a capo, qualunque cosa gli stia accanto. Su una card più stretta di
 32rem il modello SHALL cedere spazio per primo (senza il segno della strada, il nome accorciato ma
-leggibile), poi il segnaposto finisce coi puntini.
+leggibile); se non basta, il segnaposto si accorcia sulla sua riga.
 
 #### Scenario: il modello abituale
 - **GIVEN** una chat col modello predefinito
