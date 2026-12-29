@@ -30,10 +30,17 @@ case "${1:-}" in
     allow_recording
     sudo killall coreaudiod || true
     for _ in $(seq 30); do
-      "$TOOL" use "$DEVICE" 2>/dev/null && exit 0
+      "$TOOL" use "$DEVICE" 2>/dev/null && break
       sleep 1
     done
     "$TOOL" use "$DEVICE"
+    # A device that hears nothing would call every page silent.
+    (for _ in 1 2 3 4 5; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+    sleep 1
+    heard="$("$0" level)"
+    wait
+    echo "a known sound reads $heard dBFS"
+    awk -v heard="$heard" 'BEGIN { exit !(heard > -40) }'
     ;;
   level)
     # A recording that is not allowed can hang: better an error than a stuck job.
