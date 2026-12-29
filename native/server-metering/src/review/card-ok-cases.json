@@ -9,5 +9,9 @@
   [{ "note": "fatta: the button\nnon fatta: the export" }, "unmeasured"],
   [{ "note": "the button: done", "requests": ["the export: missing."] }, "unmeasured"],
   [{ "note": "fatta: the warning on a file that is non fatta or missing (prova: a.ts)" }, "ok"],
-  [{ "requests": ["#2 the export: non fatta (no file)"] }, "unmeasured"]
+  [{ "requests": ["#2 the export: non fatta (no file)"] }, "unmeasured"],
+  [{ "note": "done (a.ts): il bottone" }, "ok"],
+  [{ "requests": ["covered by c2: the export", "superseded by 'no export': the csv"] }, "ok"],
+  [{ "requests": ["the button: done (a.ts)", "export: missing - no file"] }, "unmeasured"],
+  [{ "note": "fatta: the button\nexport: non fatta, manca il file" }, "unmeasured"]
 ]
