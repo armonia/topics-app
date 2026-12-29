@@ -387,8 +387,9 @@ test("loader states in a project window: the process log at work beside a chat t
     await row.click();
     await expect(page.getByTestId("process-log-output").last()).toContainText("compilo il client", { timeout: 10_000 });
     // The log's liveness mark is the working loader, next to its Stop.
-    const log = page.getByTestId("process-log-output").last().locator("..");
-    await expect(log.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    const head = win.getByTestId("cell-page-commands");
+    await expect(head.getByRole("button", { name: "Ferma" })).toBeVisible();
+    await expect(head.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('[data-loader-state="pending"]:visible').first()).toBeVisible({ timeout: 15_000 });
 
     for (const [width, height] of WIDTHS) {
