@@ -44,7 +44,8 @@ import { VERDICT_REVIEW_MINUTES } from "../../shared/review-place-field";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow } from "../services/visual-ok-gate";
+import { WORK_UNCLEAR, workOnPublishedMain, workTakenBackNote } from "../services/work-on-main";
+import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -239,6 +240,30 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
   const waitStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
   const handToPerson = landHandToPerson(svc, broadcastToAll);
+  /** Cards whose person-decided land waits for git to read main: the sweep relaunches them, CI phase or not. */
+  const unreadLands = new Set<string>();
+  const unreadStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
+  /** A land that cannot read whether the work is still on main closes nothing and drops no decision. */
+  const waitForGit = (projectId: string, taskId: string, automaticAsk: boolean): { outcome: "waiting" | "skipped"; reason: string } => {
+    const task = svc.get(taskId, { projectId })?.task;
+    const wait = unreadStall.round(taskId, task?.status === "review");
+    if (!wait.retry) {
+      unreadLands.delete(taskId);
+      handToPerson(projectId, taskId, `${WORK_UNCLEAR} dalle ${clock(wait.since)} (${wait.rounds} giri)`);
+      return { outcome: "skipped", reason: WORK_UNCLEAR };
+    }
+    if (task?.status !== "review") return { outcome: "skipped", reason: WORK_UNCLEAR };
+    // An automatic land is offered once per commit: forgotten, the next sweep offers it again.
+    if (automaticAsk || task.landIntent === "auto") autoLander.forget(taskId);
+    else {
+      if (!task.landIntent) svc.setLandIntent({ taskId, who: "human" });
+      unreadLands.add(taskId);
+    }
+    svc.addComment({ taskId, author: "system", kind: "service", once: true, content: `Land in attesa: ${WORK_UNCLEAR}. La decisione resta, riprovo al prossimo giro.` });
+    const fresh = svc.get(taskId, { projectId })?.task;
+    if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
+    return { outcome: "waiting", reason: WORK_UNCLEAR };
+  };
   const autoLander = createAutoLander({
     read: (taskId, projectId) => {
       const got = svc.get(taskId, { projectId });
@@ -477,6 +502,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     if (senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) { console.warn(`[scheduled-review] daily cap of ${MAX_SENSE_CALLS_PER_DAY} model judgments reached: pass skipped for ${t.id.slice(0, 8)}`); return; }
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
+    const thread = svc.get(t.id, { projectId: t.projectId });
+    if (thread && judgedWithNothingToLand(thread)) return;
     const card: ScheduledReviewCard = {
       id: t.id, projectId: t.projectId, status: t.status, humanAsk: t.humanAsk ?? null,
       deliveryBranch: t.deliveryBranch ?? null, deliveryCommit: t.deliveryCommit ?? null,
@@ -534,7 +561,19 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
       inspect: doors.inspect ?? ((c, files, unitRanInCi) => inspectDelivery(repo, c.id, c.deliveryCommit!, files, { unitRanInCi })),
       falseMainClaims: doors.falseMainClaims ?? (async () => falseMainClaims(repo, deliveryClaimWords(thread()))),
-      onMain: doors.onMain ?? ((c) => isOnMain(repo, c.deliveryCommit!)),
+      // Ancestry outlives a revert: only the whole work still there closes a card.
+      onMain: doors.onMain ?? (async (c) => {
+        const inside = await isOnMain(repo, c.deliveryCommit!);
+        if (inside !== true) return inside;
+        const work = await (opts?.workOnMain ?? workOnPublishedMain)(repo, c.deliveryCommit!);
+        // Said in the thread: the table of outcomes is read by nobody who opens the card.
+        const fresh = work === "gone" ? svc.get(c.id, { projectId: c.projectId })?.task : null;
+        if (fresh?.status === "review" && !inCiPhase(fresh)) {
+          svc.addComment({ taskId: c.id, author: "system", once: true, content: workTakenBackNote(c.deliveryCommit!) });
+          broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
+        }
+        return work === "there" ? true : work === "gone" ? "undone" : "unclear";
+      }),
       bouncedBefore: () => {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
         return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
@@ -695,6 +734,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     autoLander.forgetExcept(inReview);
     // Same as the stale-base streak: a card back in review after hours starts a fresh wait, not one past the cap.
     waitStall.keepOnly(inReview);
+    unreadStall.keepOnly(inReview);
+    for (const id of unreadLands) if (!inReview.has(id)) unreadLands.delete(id);
     for (const id of readWithoutBounce.keys()) if (!inReview.has(id)) readWithoutBounce.delete(id);
     // Arrival order, not `svc.list`'s own `updated_at DESC` (reviewer
     // feedback 27/11): a person who already said "land it" still goes first
@@ -748,7 +789,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // The CI phase lives in memory: a card that carries a person's decision and is in no queue is put
       // back (`returnToCiPhase` checks it again); an automatic decision goes through the automatic land below.
       if (t.landIntent === "human") {
-        if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id);
+        // The reminder of a land waiting for git stays until that land is queued: a sweep that cannot ask it
+        // (a question, a measure running, the card already in the CI phase's line) leaves it for the next one.
+        const direct = unreadLands.has(t.id) ? () => { unreadLands.delete(t.id); enqueueLand(t.projectId, t.id); } : undefined;
+        if (!ciPhase.pending(t.projectId).includes(t.id) && (await ciPhase.returnToCiPhase(t.projectId, t.id, direct)) === "ci") unreadLands.delete(t.id);
         continue;
       }
       // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.
@@ -892,7 +936,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       svc.addComment({
         taskId, author: "system",
         content:
-          `Niente da atterrare: ${reason}. Non è stato fuso niente, quindi la card resta in review. ` +
+          `${NOTHING_TO_LAND_HEAD} ${reason}${judgedCommitTag(svc.get(taskId, { projectId })?.task.deliveryCommit)}. Non è stato fuso niente, quindi la card resta in review. ` +
           "Se il lavoro è già su main (o non ce n'era), approvala tu; altrimenti guarda il ramo e rilancia «Landa su main».",
       });
       const fresh = svc.get(taskId, { projectId })?.task;
@@ -900,7 +944,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     } catch (err) { console.warn(`[land] nota «niente da atterrare» non scritta per ${taskId}:`, err); }
   }
 
-  const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand });
+  /** The automatic close of an empty delivery needs the reviewer's word, and nothing that keeps the card for a person. */
+  function reviewerMayClose(projectId: string, taskId: string): boolean {
+    const got = svc.get(taskId, { projectId });
+    if (!got || !mergeVerdictStands(got)) return false;
+    const card = withOwners(got.task);
+    if (card.held || card.owners.approval !== "ai" || card.autoMergeIntent === "no") return false;
+    return !(card.humanAsk ?? "").trim() && !personSpokeSinceReview(card.reviewAt ?? null, got.comments);
+  }
+
+  const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand, reviewerMayClose });
 
   const repairsMainCi = repairsMainCiIn(db);
   const unmeasuredStop = createUnmeasuredStop({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi });
@@ -973,7 +1026,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
     const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
-      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand,
+        waitForGit: (p, id) => waitForGit(p, id, !!landOpts?.recheck) }, projectId, taskId, toMerge) : null;
     if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
@@ -1038,6 +1092,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           return recheck ? recheck(sha).catch((err) => `the recheck failed: ${String(err)}`) : null;
         },
       });
+      if (res.status === "skipped" && res.code === "work-unclear") return waitForGit(projectId, taskId, !!recheck);
       // The automatic land stopped itself right before the merge (nobody pressed "Landa", so no "Land NON riuscito").
       if (res.status === "skipped" && res.code === "auto-land-stopped") {
         try {
@@ -1291,9 +1346,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // the same files): `onMain` is the main commit that proves it, and that proof
         // is stronger than "the branch has no commits of its own".
         const onMain = res.onMain ?? null;
-        const verifiedEmpty = onMain ? true : await nothingToLand.branchHasNoOwnCommits(taskId);
+        // A branch delivered by a node has no checkout here: the land's own reading of the repo answers for it.
+        const undone = !!res.undoneOnMain;
+        const verifiedEmpty = !undone && (!!onMain || !!res.emptyAgainstMain || await nothingToLand.branchHasNoOwnCommits(taskId));
         await reapAfterLand(taskId, "nothing");
-        nothingToLand.settle(projectId, taskId, onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia", {
+        const why = undone ? "il commit consegnato è entrato su main e poi è stato annullato" // allow-italian: reason on the card
+          : onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia"; // allow-italian: reason on the card
+        nothingToLand.settle(projectId, taskId, why, {
           recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer, landedOn: onMain?.commit,
         });
         if (onMain && svc.get(taskId, { projectId })?.task.status === "done") {

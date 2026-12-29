@@ -1026,6 +1026,8 @@ describe("tryMerge senza agente — la consegna col ramo intatto resta landabile
       "status --porcelain": { stdout: "" },
       "rev-list --count": { code: 128, stderr: "fatal: unknown revision" },
       "merge-base --is-ancestor": { code: 0, stdout: "" },
+      // The work is still there: git answers where it started (and it changed no file the fake lists).
+      "hash-object -t": { stdout: "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n" },
     });
     const am = createTaskAutoMerge({
       resolveTaskMerge: () => null,

@@ -302,6 +302,23 @@ impl Records<'_> {
     pub fn record_delivery(&self, id: &str, branch: Option<&str>, commit: Option<&str>, stat: Option<DiffStat>) -> Result<(), RecordError> {
         let Some(row) = self.row(id)? else { return Ok(()) };
         let branch = branch.filter(|b| !b.is_empty());
+        // A commit replacing one a reviewer or an empty land already spoke of, in the same review
+        // round: that word was about the old commit, and the thread says where it stops.
+        let spoken = "SELECT 1 FROM tasks t JOIN task_comments c ON c.task_id = t.id AND c.created_at >= t.review_at
+                      WHERE t.id = ?1 AND t.status = 'review' AND t.delivery_commit IS NOT NULL AND t.delivery_commit IS NOT ?2
+                        AND (c.content LIKE '%verdetto%' OR c.content LIKE '%verdict%' OR c.content LIKE 'Niente da atterrare:%') LIMIT 1";
+        if let Some(new) = commit.filter(|c| !c.is_empty()) {
+            if !rows(self.db, spoken, [id, new])?.is_empty() {
+                let short: String = new.chars().take(10).collect();
+                self.say(NewComment {
+                    task_id: id,
+                    author: "system",
+                    kind: Some("service"),
+                    content: format!("Nuovo commit consegnato: (commit `{short}`). I verdetti scritti prima non valgono per questo commit."), // allow-italian: note on the card
+                    ..NewComment::default()
+                });
+            }
+        }
         self.set(
             id,
             vec![

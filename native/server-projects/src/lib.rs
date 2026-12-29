@@ -29,6 +29,7 @@ mod roots;
 mod rows;
 mod turns;
 mod worktrees;
+pub use checkpoints::Reads;
 pub use roots::worktree_root;
 mod writes;
 
@@ -166,11 +167,33 @@ pub fn handle(env: &Env, db: &Connection, request: &Request) -> Option<Reply> {
         Route::SessionDefaults(id) => projects::session_defaults(db, request, &id),
         Route::Worktrees => worktrees::list(db, request),
         Route::Worktree(id) => worktrees::one(db, &id),
-        Route::Checkpoints(id) if request.method == "POST" => checkpoints::create(env, db, request, &id),
+        Route::Checkpoints(id) if request.method == "POST" => return checkpoints::create(env, db, request, &id).ok().flatten(),
         Route::Checkpoints(id) => checkpoints::list(env, db, &id),
-        Route::TurnCheckpoints(id) => checkpoints::turn_list(db, &id),
+        Route::TurnCheckpoints(id) => return checkpoints::turn_list(db, &id).ok().flatten(),
     };
     answer.ok().flatten()
+}
+
+/// The routes that ask git and write no table: [`handle_with_git`] answers them, so that no
+/// connection is held while git works. A rollback and a restore are not among them: they
+/// hold the writer on purpose, which keeps a turn from starting under the files they change.
+pub fn runs_git(method: &str, path: &str) -> bool {
+    match route(method, path) {
+        Some(Route::Checkpoints(_)) => method == "POST",
+        Some(Route::TurnCheckpoints(_)) => true,
+        Some(_) => false,
+        None => restore::is_plan(method, path),
+    }
+}
+
+/// The answer to a request [`runs_git`] names.
+pub fn handle_with_git(env: &Env, db: &impl Reads, request: &Request, streaming: &dyn Fn(&str) -> bool) -> Option<Outcome> {
+    let answer = match route(request.method, request.path) {
+        Some(Route::Checkpoints(id)) if request.method == "POST" => checkpoints::create(env, db, request, &id),
+        Some(Route::TurnCheckpoints(id)) => checkpoints::turn_list(db, &id),
+        _ => return restore::handle(env, db, None, request, streaming),
+    };
+    answer.ok().flatten().map(Outcome::from)
 }
 
 /// What a writing request did besides answering.
@@ -228,7 +251,7 @@ pub fn write_gated(env: &Env, db: &Connection, request: &Request, streaming: &dy
     if let Some(answer) = folders::handle(db, request) {
         return Some(writes::answered(request, answer));
     }
-    writes::handle(env, db, request, gate).or_else(|| restore::handle(env, db, request, streaming))
+    writes::handle(env, db, request, gate).or_else(|| restore::handle(env, db, Some(db), request, streaming))
 }
 
 /// `Ok(None)` and `Err` both leave the request to Bun.

@@ -1393,7 +1393,7 @@ export async function runAgentTurn(
       const bashCwd = t.name === "bash"
         ? resolve(opts.toolContext.workspace, String(bashInput.cwd ?? opts.toolContext.workspace))
         : undefined;
-      const verdict = decide(t.name!, bashInput, opts.autonomy ?? DEFAULT_AUTONOMY, bashCwd ? { ...turnScope, cwd: bashCwd } : turnScope);
+      const verdict = decide(t.name!, bashInput, opts.autonomy ?? DEFAULT_AUTONOMY, { ...turnScope, cwd: bashCwd ?? opts.toolContext.workspace });
       // THE USER'S HOOK SPEAKS AFTER THE PERMISSION, never instead of it
       // (HOOKS-02): a tool the verdict denied is not offered to the hook, and
       // a tool the verdict allowed can still be refused by the user's own

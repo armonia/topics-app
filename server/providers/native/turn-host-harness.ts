@@ -86,3 +86,12 @@ export function startSingle(opts: { fakeApi?: FakeAnthropic; prepare?: (home: st
   const h = startHost({ ...opts, cmd: HOST_CMD.filter((a) => a !== "--pool") });
   return { ...h, journal: () => events(h.lines.filter((l) => l.trim())) };
 }
+
+/** A turn that needs no network: with no credential the host answers `error`, then `end`. */
+export function spec(key: string): string {
+  return JSON.stringify({
+    v: 1, sessionKey: key, model: "claude-sonnet-4-5",
+    history: [{ role: "user", content: "hi" }], tools: [], mcpTools: [],
+    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
+  });
+}

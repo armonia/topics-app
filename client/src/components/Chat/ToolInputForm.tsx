@@ -5,7 +5,8 @@ import { useT } from '../../hooks/useT';
 import { isConsentQuestion } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { ButtonKey } from '../../ui/primitives/Chip';
-import { OptionEnter, OptionNumber, SendAnswer } from './AnswerHints';
+import { OptionEnter, OptionNumber } from './AnswerHints';
+import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
 import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
@@ -22,9 +23,7 @@ import { AskApprovedCards } from './AskApprovedCards';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
 
-/** Extract a human-readable message from a rejected submit. `onSubmit`
- *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
- *  anything else is possible — pull a `message` string when present. */
+/** The message of a rejected submit: `{ status, message }` on HTTP errors, but anything can be thrown. */
 function errorMessage(err: unknown): string | undefined {
   if (err && typeof err === 'object' && 'message' in err) {
     const m = (err as { message?: unknown }).message;

@@ -5,9 +5,13 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
+#[cfg(unix)]
+use topics_server_tasks::side::cards::step_owners::{take_card, Signature};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
 use super::{thread, Board};
+#[cfg(unix)]
+use crate::wire::slow_git::{git, SlowGit};
 use crate::App;
 
 /// A board on a freshly migrated database in a folder of its own.
@@ -203,6 +207,7 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
         on_main: Box::new(|_, _| Some(false)),
         carried: Box::new(|_, _, _| false),
         outside_main: Box::new(|_, _, _| OutsideMain::Nothing),
+        work_on_main: Box::new(|_, _| topics_server_worktrees::api::WorkOnMain::There),
         machine_red: Box::new(|_, _| Ok(MachineRed::None)),
         board_repo: Box::new(|_| Some("/repo".into())),
         land_failure: Box::new(|_| None),
@@ -369,4 +374,161 @@ async fn a_late_claim_note_is_written_without_a_reader() {
     let found = noted();
     drop(release);
     assert_eq!(found, 1, "the note waited for a reader");
+}
+
+/// A repository on `branch`, one commit past `main`, and the chat that works in it.
+#[cfg(unix)]
+fn working_chat(board: &Board, chat: &str, branch: &str) -> std::path::PathBuf {
+    let repo = board.app.ctx.data_dir.join(chat);
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-qb", "main"]);
+    git(&repo, &["commit", "-qm", "first", "--allow-empty"]);
+    git(&repo, &["checkout", "-qb", branch]);
+    git(&repo, &["commit", "-qm", "second", "--allow-empty"]);
+    connection(board)
+        .execute(
+            "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES (?1, ?1, ?1, 'topic:' || ?1, ?2, 'x', 'x')",
+            [chat, &repo.to_string_lossy()],
+        )
+        .unwrap();
+    repo
+}
+
+/// The status, the chip, the chat and the branch of a card.
+#[cfg(unix)]
+type Left = (String, Option<String>, Option<String>, Option<String>);
+
+#[cfg(unix)]
+type Change = fn(&Connection, &str) -> topics_server_core::rusqlite::Result<()>;
+
+/// The write of the "I'll do this one" button.
+#[cfg(unix)]
+fn take(db: &Connection, id: &str) -> topics_server_core::rusqlite::Result<()> {
+    assert!(take_card(db, id, Signature { actor: "user", quote: None })?, "somebody held the card already");
+    Ok(())
+}
+
+/// Puts a card of the chat `one` to wait. While its git is stopped another write, `change`
+/// on the card, must go through. The status, the chip, the chat and the branch the card is
+/// left with.
+#[cfg(unix)]
+async fn wait_while_git_is_slow(name: &str, change: Change) -> Left {
+    wait_from(name, None, change).await
+}
+
+/// [`wait_while_git_is_slow`], on a card that `before` changed ahead of the wait.
+#[cfg(unix)]
+async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
+    let board = board(name);
+    let repo = working_chat(&board, "one", "card/one");
+    working_chat(&board, "two", "card/two");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'one' WHERE id = ?", [&id]).unwrap();
+
+    if let Some(before) = before {
+        before(&db, &id).unwrap();
+    }
+
+    let slow = SlowGit::on(&repo);
+    let (waiter, args) = (board.clone(), json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
+    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args).unwrap());
+    let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
+    let (asked, card) = (std::time::Instant::now(), id.clone());
+    let other = board.app.ctx.db.write(move |c| change(c, &card));
+    let other = tokio::time::timeout(std::time::Duration::from_secs(3), other).await;
+    let took = asked.elapsed();
+    drop(stopped);
+    let answered = waiting.await.unwrap();
+    assert!(other.is_ok(), "another write waited for git: {took:?}");
+    println!("the other write took {took:?}");
+    let sql = "SELECT status, dispatch_state, assigned_topic_id, prior_branch FROM tasks WHERE id = ?";
+    let left: Left = db.query_row(sql, [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+    assert_eq!((&answered.status, &answered.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is");
+    left
+}
+
+#[cfg(unix)]
+fn waiting_on(branch: &str) -> Left {
+    ("todo".into(), Some("waiting".into()), None, Some(branch.into()))
+}
+
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
+    let kept = wait_while_git_is_slow("wait-git", |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
+    assert_eq!(kept, waiting_on("card/one"));
+}
+
+/// The branch git named belongs to a chat the card has left: git is asked again.
+///
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_changes_chat_while_git_answers_keeps_the_branch_of_the_new_one() {
+    let kept = wait_while_git_is_slow("wait-moved", |c, id| c.execute("UPDATE tasks SET assigned_topic_id = 'two' WHERE id = ?", [id]).map(drop)).await;
+    assert_eq!(kept, waiting_on("card/two"));
+}
+
+/// Who moves the card, or takes it from its agent, while git answers comes last and wins.
+///
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
+    let moves: [(&str, Change, Left); 3] = [
+        (
+            "wait-review",
+            |c, id| c.execute("UPDATE tasks SET status = 'review', dispatch_state = NULL WHERE id = ?", [id]).map(drop),
+            ("review".into(), None, Some("one".into()), None),
+        ),
+        (
+            "wait-backlog",
+            |c, id| c.execute("UPDATE tasks SET status = 'backlog', dispatch_state = NULL, assigned_topic_id = NULL WHERE id = ?", [id]).map(drop),
+            ("backlog".into(), None, None, None),
+        ),
+        ("wait-taken", take, ("in_progress".into(), Some("working".into()), Some("one".into()), None)),
+    ];
+    let mut undone = Vec::new();
+    for (name, change, put) in moves {
+        let kept = wait_while_git_is_slow(name, change).await;
+        if kept != put {
+            undone.push((name, kept));
+        }
+    }
+    assert!(undone.is_empty(), "the wait undid the move: {undone:?}");
+}
+
+/// Only a hold taken while git answers stops the wait: a card that was a person's before
+/// is put to wait as its agent asks.
+///
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_already_taken_before_git_is_asked_is_put_to_wait() {
+    let kept = wait_from("wait-held", Some(take), |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
+    assert_eq!(kept, waiting_on("card/one"));
+}
+
+/// The door the routes use without a dispatcher: nothing is written of a wait that is over.
+///
+/// @covers RUSTSRV-10
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_is_not_parked_on_a_mail_wait_that_is_over() {
+    let board = board("wait-over");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute(
+        "INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('w', 'card', ?, 'work', 'them@example.org', 'x', '2999-01-01T00:00:00.000Z', 'x')",
+        [&id],
+    )
+    .unwrap();
+    let ask = || board.defer_for_wait(&json!({ "taskId": id, "reason": "mail", "until": "2999-01-01T00:00:00.000Z", "mailWaitId": "w" }));
+    db.execute("UPDATE mail_waits SET status = 'matched', wake_state = 'delivered'", []).unwrap();
+    assert_eq!(tokio::task::block_in_place(ask).unwrap_err().code, "wait_over");
+    let left = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!((left("SELECT status FROM tasks"), left("SELECT COUNT(*) || '' FROM task_comments")), ("backlog".into(), "0".into()));
+    db.execute("UPDATE mail_waits SET status = 'open', wake_state = 'none'", []).unwrap();
+    assert_eq!(tokio::task::block_in_place(ask).unwrap().wait_reason.as_deref(), Some("mail-wait:w"));
 }

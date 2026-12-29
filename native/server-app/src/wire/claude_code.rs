@@ -658,9 +658,13 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             }),
         );
     let judge = wired.clone();
+    let live = std::env::var("TOPICS_LIVE_CHECKOUT").ok();
+    let live_root = topics_server_worktrees::git::production_checkout_root(live.as_deref(), &app.root);
     router = router.route(
         guard::PATH,
-        post(move |headers: HeaderMap, body: Bytes| async move { blocking(move || guard::answer(&headers, &body, judge.hook_token.get().map(String::as_str))).await }),
+        post(move |headers: HeaderMap, body: Bytes| async move {
+            blocking(move || guard::answer(&headers, &body, judge.hook_token.get().map(String::as_str), live_root.as_deref())).await
+        }),
     );
     // `routes/e2e.ts`: one reaper pass with its clock in the future.
     if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {

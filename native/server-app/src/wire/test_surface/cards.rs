@@ -121,17 +121,13 @@ fn dispatch_gate(app: &App, board: &Arc<Board>, task: String, body: &Value) -> A
     let minutes = body.get("deferMinutes").filter(|m| m.is_number()).cloned();
     let reason = body["deferReason"].as_str().unwrap_or("attesa dichiarata da un test").to_string(); // allow-italian: Bun's default wait reason, shown on the card
     let id = task.clone();
-    board
-        .write(move |svc| {
-            if let Some(attempts) = attempts {
-                svc.db.execute("UPDATE tasks SET dispatch_attempts = ?1 WHERE id = ?2", (attempts, &id)).map_err(database)?;
-            }
-            if let Some(minutes) = minutes {
-                svc.defer_for_wait(&json!({ "taskId": id, "reason": reason, "minutes": minutes }))?;
-            }
-            Ok(())
-        })
-        .map_err(refused)?;
+    if let Some(attempts) = attempts {
+        let set = "UPDATE tasks SET dispatch_attempts = ?1 WHERE id = ?2";
+        board.write(move |svc| svc.db.execute(set, (attempts, &id)).map_err(database)).map_err(refused)?;
+    }
+    if let Some(minutes) = minutes {
+        board.defer_for_wait(&json!({ "taskId": task, "reason": reason, "minutes": minutes })).map_err(refused)?;
+    }
     // The hold the overflow round writes when every cloud account is refused the repository.
     if let (Some(repo), Some(until)) = (text(&body["cloudRefusal"], "repo"), text(&body["cloudRefusal"], "until")) {
         if let Some(signal) = app.services.find::<BlockSignal>() {

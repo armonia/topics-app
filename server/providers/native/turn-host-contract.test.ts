@@ -10,7 +10,7 @@
  */
 import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, startHost, startSingle } from "./turn-host-harness";
+import { events, spec, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -26,14 +26,6 @@ import { spiegaErrore } from "./long-window";
 import { splitHeldLine } from "../../../shared/held-command";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-function spec(key: string): string {
-  return JSON.stringify({
-    v: 1, sessionKey: key, model: "claude-sonnet-4-5",
-    history: [{ role: "user", content: "hi" }], tools: [], mcpTools: [],
-    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
-  });
-}
 
 describe("turn host pool protocol", () => {
   test("a turn answers start first, end last, then the exit frame, every line tagged with its id", async () => {

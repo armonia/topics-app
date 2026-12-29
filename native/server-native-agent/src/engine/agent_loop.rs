@@ -21,6 +21,7 @@ use super::sse::{RoundResult, RoundUsage, StopDetails};
 use super::text::{string_of, trim};
 use super::wire::text_block;
 use super::Engine;
+use crate::image_views;
 use crate::api::{
     is_blank_for_api, AbortSignal, AgentMessage, AutonomyLevel, Block, ChatRole, Content, ProviderUsage, StopCause,
     OnOutput, StreamHandler, ToolContext, ToolResult, ToolSpec, TurnEnd, TurnEndInfo,
@@ -283,7 +284,7 @@ impl Turn<'_> {
     }
 
     /// One call: permission, the user's hook, then the family that runs it.
-    async fn run_tool(&self, call: &Block, scope: &mut TurnScope) -> ToolResult {
+    async fn run_tool(&self, call: &Block, scope: &mut TurnScope, viewed: Vec<String>) -> ToolResult {
         let options = self.options;
         let deps = &self.engine.deps;
         let id = call.id.clone().unwrap_or_default();
@@ -300,8 +301,8 @@ impl Turn<'_> {
             }
         }
         let workspace = options.tool_context.workspace.as_str();
-        scope.cwd = (name == "bash").then(|| {
-            let cwd = match input.get("cwd") {
+        scope.cwd = Some({
+            let cwd = match input.get("cwd").filter(|_| name == "bash") {
                 None | Some(Value::Null) => workspace.to_string(),
                 value => string_of(value),
             };
@@ -340,6 +341,7 @@ impl Turn<'_> {
         } else {
             let mut context = options.tool_context.clone();
             context.on_output = Some(on_output);
+            context.image_views = Some(Arc::new(move |id: &str| viewed.iter().filter(|v| *v == id).count()));
             let rewritten = veto.as_ref().filter(|v| v.ok).and_then(|v| v.updated_input.as_ref());
             deps.execute_tool(&name, rewritten.unwrap_or(&input), &context).await
         };
@@ -612,7 +614,9 @@ pub async fn run_agent_turn(
 
         let mut results = Vec::new();
         for call in &tool_uses {
-            let out = turn.run_tool(call, &mut scope).await;
+            // This round's results are not in the history yet: both count.
+            let viewed = image_views::viewed_ids(history, &results);
+            let out = turn.run_tool(call, &mut scope, viewed).await;
             results.push(Block {
                 kind: "tool_result".into(),
                 tool_use_id: call.id.clone(),

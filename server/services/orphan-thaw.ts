@@ -6,10 +6,11 @@
  *
  * It wakes them. Thirty seconds later the disposable ones (a test browser, a
  * check) that are still there are closed: their owner is gone, nothing will
- * read their result. A process Topics did not start is never touched.
+ * read their result. A process Topics did not start is never touched, and what
+ * belongs to the person's own shell is woken and never closed.
  */
 import { captureWithDeadline } from "../lib/bounded-capture";
-import { readEnvOrigin, type TopicsOrigin } from "../lib/detached-lineage";
+import { readEnvOrigin, readEnvSessionKey, type TopicsOrigin } from "../lib/detached-lineage";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 import type { LedgerFile } from "./swap-freeze-ledger";
 
@@ -47,6 +48,8 @@ export interface OrphanThawDeps {
   table(): Promise<ProcRow[] | null>;
   /** Who started it, `null` when nothing says it was Topics. */
   originOf(pid: number): TopicsOrigin | null;
+  /** Whether it was started from the person's own shell. */
+  personal(pid: number): boolean;
   /** Pids and process groups a live freeze holds stopped on purpose. */
   held(): ReadonlySet<number>;
   signal(pid: number, sig: "SIGCONT" | "SIGTERM" | "SIGKILL"): void;
@@ -102,7 +105,9 @@ export async function sweepOrphans(deps: OrphanThawDeps): Promise<OrphanSweep> {
     result.woken.push(root.pid);
     deps.log(`[orphan-thaw] continued ${root.pid}, stopped with a dead parent: ${root.command.slice(0, 120)}`);
     // Closing asks for more than waking: the root itself must be ours.
-    if (rootOrigin !== null) found.push({ root, disposable: rootOrigin === "check" || tree.some((r) => isDisposable(r.command)) });
+    if (rootOrigin !== null && !tree.some((r) => deps.personal(r.pid))) {
+      found.push({ root, disposable: rootOrigin === "check" || tree.some((r) => isDisposable(r.command)) });
+    }
   }
   const disposable = found.filter((f) => f.disposable).map((f) => f.root);
   if (disposable.length === 0) return result;
@@ -150,10 +155,26 @@ const EVERY_MS = 3 * 60_000;
 /** The first round of a boot: after the ledger's own thaw has run. */
 const BOOT_DELAY_MS = 15_000;
 
+/**
+ * Whether a process was started from one of the person's own shells: the fleet
+ * saw it under one before it was detached, or its environment names one.
+ */
+export function ofPersonalShell(
+  pid: number,
+  i: { detached: ReadonlyMap<string, readonly number[]>; personal: ReadonlySet<string>; jobs?: ReadonlySet<number>; sessionKeyOf: (pid: number) => string | null },
+): boolean {
+  if (i.jobs?.has(pid)) return true;
+  if ([...i.personal].some((key) => i.detached.get(key)?.includes(pid))) return true;
+  const key = i.sessionKeyOf(pid);
+  return key !== null && i.personal.has(key);
+}
+
 export function startOrphanThaw(i: {
   ledger: { snapshot(): LedgerFile };
   /** Pids the fleet saw under a chat before they were detached from it. */
   detached: () => ReadonlyMap<string, readonly number[]>;
+  /** The sessions that are a person's own shell (`lib/heat-jobs.ts`). */
+  personal: (() => ReadonlySet<string>) & { jobs(): ReadonlySet<number> };
   log: (line: string) => void;
 }): void {
   if (process.platform === "win32") return;
@@ -165,6 +186,7 @@ export function startOrphanThaw(i: {
     void sweepOrphans({
       table: readOrphanTable,
       originOf: (pid) => readEnvOrigin(pid) ?? (seen.has(pid) ? "agent" : null),
+      personal: (pid) => ofPersonalShell(pid, { detached: i.detached(), personal: i.personal(), jobs: i.personal.jobs(), sessionKeyOf: readEnvSessionKey }),
       held: () => heldByLedger(i.ledger.snapshot(), Date.now()),
       signal: (pid, sig) => { process.kill(pid, sig); },
       sleep: (ms) => Bun.sleep(ms),
