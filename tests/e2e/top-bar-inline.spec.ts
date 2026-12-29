@@ -259,13 +259,15 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
     expect(await fill(), `${name}: at rest the title has no fill`).toBe("rgba(0, 0, 0, 0)");
     expect(await veil(), `${name}: at rest there is no veil`).toBe(0);
 
-    // Somewhere on the way a line of text is behind the bar.
-    let passed: string[] = [];
-    for (const by of [20, 40, 60, 90, 120, 160]) {
-      const now = await behindTheBar(page, by);
-      if (now.behind.length > 0) { passed = now.behind; break; }
-    }
-    expect(passed, `${name}: the content passes under the bar`).not.toEqual([]);
+    // Somewhere on the way a line of text is behind the bar. Swept again while the page is still being drawn, as above.
+    await expect(async () => {
+      let passed: string[] = [];
+      for (const by of [20, 40, 60, 90, 120, 160]) {
+        const now = await behindTheBar(page, by);
+        if (now.behind.length > 0) { passed = now.behind; break; }
+      }
+      expect(passed, `${name}: the content passes under the bar`).not.toEqual([]);
+    }).toPass({ timeout: 10_000 });
     // One veil over the whole row, never a card of the title's own: a card cuts the words where it ends.
     await expect.poll(veil, { message: `${name}: with text behind it the row has its veil` }).toBe(1);
     expect(await fill(), `${name}: and the title has no box`).toBe("rgba(0, 0, 0, 0)");
