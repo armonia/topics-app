@@ -246,8 +246,7 @@ add("create_task", [
 add("get_task", [
   { args: {} }, { args: { task_id: "t" }, replies: [ok({})] },
   { args: { task_id: "t" }, replies: [ok({ task: card({ bar: "cargo test", assigned_to: "bot", archived: true }), comments, children: [{ id: "c", text: "step", status: "todo" }] })] },
-  { args: { task_id: "t" }, replies: [ok({ task: card(), comments: [] })] },
-  { args: { task_id: "t" }, replies: [ok({ task: card({ bar: "b", owedAnswers: [{ id: "q", question: "Warm\nor «cool»?", answer: 'Say "è" \n\t\\ 🎨', commentId: "0123456789" }, { id: "r", question: "Size?", answer: "Big", commentId: "" }] }), comments, children: [{ id: "c", text: "step", status: "todo" }] })] },
+  { args: { task_id: "t" }, replies: [ok({ task: card(), comments: [] })] }, { args: { task_id: "t" }, replies: [ok({ task: card({ bar: "b", owedAnswers: [{ id: "q", question: "Warm\nor «cool»?", answer: 'Say "è" \n\t\\ 🎨', commentId: "0123456789" }, { id: "r", question: "Size?", answer: "Big", commentId: "" }] }), comments, children: [{ id: "c", text: "step", status: "todo" }] })] },
 ]);
 add("get_global_task", [{ args: {} }, { args: { task_id: "t" }, replies: [ok({ task: card({ assignedTo: "me" }), comments })] }, { args: { task_id: "t" }, replies: [ok({ task: card() })] }]);
 add("list_global_tasks", [{ args: {}, replies: [ok({ tasks: [] })] }, { args: { status: "review" }, replies: [ok({ tasks: [card({ parent_task_id: "z" }), { id: "2", status: "todo", text: "b" }] })] }]);
