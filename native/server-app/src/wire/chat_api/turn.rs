@@ -210,7 +210,14 @@ async fn run_chat(app: Arc<App>, request: ChatRequest, asked: Asked) -> Response
 pub(crate) struct Again(pub(crate) Arc<App>);
 
 impl Route for Again {
+    /// `Err` when nobody took the message. The HTTP answer of a failure is for a
+    /// client; whoever sends a message again has to know that it still holds it.
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
+        // The stop closes the engines first: the route would answer that the
+        // chat has none before it looks whether the chat is busy.
+        if self.0.services.find::<Stopping>().is_some_and(|stopping| stopping.0.load(Ordering::SeqCst)) {
+            return Err("the server is closing".into());
+        }
         let asked = Asked { headers: HeaderMap::new(), device: None, guest: false, internal: false };
         let response = run_chat(self.0.clone(), request, asked).await;
         let status = response.status().as_u16();
@@ -220,7 +227,11 @@ impl Route for Again {
             return Ok(api::Answer::Sse { body: String::new() });
         }
         let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.map_err(|e| e.to_string())?;
-        Ok(api::Answer::Json { status, body: serde_json::from_slice(&bytes).unwrap_or(Value::Null) })
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if status >= 500 {
+            return Err(format!("HTTP {status} {}", body["error"].as_str().unwrap_or_default()));
+        }
+        Ok(api::Answer::Json { status, body })
     }
 }
 
@@ -322,9 +333,14 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     if let Some(reply) = api::resolve_turn_provider(&ports, &mut scope) {
         return drop(answer.send(respond(reply)));
     }
-    // A lean turn brings no rules, skills, memory or project files. The native engine
-    // lives without them only while its conversation still holds the copy it started with.
-    if envelope["lean"] == true && scope.topic_provider.name == "topics" && !ports.holds_shared_context("topics", &scope.session_key) {
+    // A lean turn brings no rules, skills, memory or project files. An engine lives
+    // without them only while its conversation still holds the copy it started with:
+    // the native one knows what it holds, a CLI loses it with its session.
+    let lost = |name: &str| match name {
+        "topics" => !ports.holds_shared_context(name, &scope.session_key),
+        name => ports.starts_cli_session(name, &scope.session_key),
+    };
+    if envelope["lean"] == true && lost(&scope.topic_provider.name) {
         if let Some(whole) = assemble(&ports, &scope, false) {
             (envelope, messages) = whole;
         }

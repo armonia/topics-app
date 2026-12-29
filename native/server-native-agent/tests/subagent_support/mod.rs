@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
+use topics_server_agents_around::agents::subagent_births::ChildRoom;
 use topics_server_core::rusqlite::{self, params_from_iter, Connection, OptionalExtension, Row};
 use topics_server_core::{js, Db};
 use topics_server_native_agent::api::{StopCause, TurnEnd, TurnEndInfo};
@@ -30,7 +31,7 @@ CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, n
 CREATE TABLE subagent_reported_turns (subagent_id TEXT, turn_id TEXT, status TEXT, reported_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_started_turns (subagent_id TEXT, turn_id TEXT, started_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_cap_raise (parent_session_key TEXT PRIMARY KEY, steps INTEGER NOT NULL, raised_at INTEGER NOT NULL);
-CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, run_id TEXT);
 CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, cost_cents REAL,
   usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
 CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
@@ -439,7 +440,10 @@ impl RuntimeHost for Fake {
         lock(&self.world).notices.push(serde_json::to_value(&info).map_err(|e| e.to_string())?);
         Ok(())
     }
-    fn admit_local_child(&self, _parent: &str, live_here: usize) -> Option<String> {
+    fn machine_room(&self) -> Option<ChildRoom> {
+        None
+    }
+    fn admit_local_child(&self, _parent: &str, live_here: usize, _room: Option<&ChildRoom>) -> Option<String> {
         lock(&self.world).refuse_memory.as_ref().map(|r| format!("{r} ({live_here})"))
     }
     fn dormant_child_rows(&self) -> Vec<(String, Option<String>)> {

@@ -10,7 +10,8 @@ The confirmation SHALL open at once and name the chat's open card, if it has
 one; the files that go and the ones that stay SHALL follow, listed by name, and
 nothing can be confirmed before they are. Looking for them SHALL NOT stop the
 server. A file is the chat's own only when it was attached to one of its
-messages, lies in its context folder, is one of its screenshots, or was created
+messages, lies in its context folder, in its evidence folder or in the one its
+evidence moves to when it is archived, is one of its screenshots, or was created
 by a write call of its own, as the call's result proves: a file it merely names
 (a download, a cited logo, another chat's photo) SHALL stay, and so SHALL one it
 rewrote or cannot be proved to have created. In doubt the file stays. Each file
@@ -35,10 +36,12 @@ database SHALL be read for this, one added later too, and a file under a
 project's folder or under another chat's working or context folder SHALL stay
 (a chat born as a sub-agent of this one too),
 named or not (a folder that holds every folder of the app, like the home, says
-nothing). A file named by something the person's machine starts on its own, a
+nothing, and neither does the one that holds the evidence of every chat, or a
+pattern that spans them all). A file named by something the person's machine starts on its own, a
 LaunchAgent or a scheduled job of the channel engine (paused too, and its last
 good copy), SHALL stay, listed with that reason; when one of these is there and
-cannot be read, nothing SHALL be removed. Accepted limit: a file cited only by a note on disk or by a script is removed;
+cannot be read, nothing SHALL be removed, transcript and memory included: who
+else names the files SHALL be read before anything goes. Accepted limit: a file cited only by a note on disk or by a script is removed;
 it goes to the Trash, where there is one, and is recovered from there. A link to
 nowhere SHALL be left, listed as such,
 and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
@@ -121,7 +124,14 @@ be refused, and no agent tool offers it.
 
 - **GIVEN** a chat with a script it created, and a `jobs.json` cut short
 - **WHEN** the person confirms
-- **THEN** no file is removed
+- **THEN** nothing is removed, and the answer names the file that cannot be read
+
+#### Scenario: the evidence folder
+
+- **GIVEN** a chat whose evidence folder holds a photo a command made and a script a scheduled job runs
+- **WHEN** the person confirms
+- **THEN** the photo was listed among the files that go, and is gone
+- **AND** the script is listed among those that stay, and is still on disk
 
 #### Scenario: a link to nowhere
 

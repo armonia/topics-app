@@ -205,7 +205,7 @@ pub fn weekly_budget_refusal(p: &HubProject) -> String {
         ),
         "Si fermano solo i nuovi sottoagenti e i messaggi ai sottoagenti di questo progetto; i turni di una persona, i commenti e i cambi di stato restano liberi.".into(),
         "Decide una persona, dalla striscia nella chat o sulla bacheca, o dall'hub dei consumi:".into(),
-        "- Prosegui questa volta (vale per un solo turno, entro un'ora)".into(),
+        "- Prosegui stavolta (vale per un solo turno, entro un'ora)".into(),
         format!("- Alza il tetto a {}% fino a fine settimana (poi torna da solo al tetto di prima)", number(suggested_raise_pct(p))),
         "- Lascia fermo".into(),
         "Riferisci queste tre scelte a chi ti segue, senza provare a sbloccarti da solo.".into(),

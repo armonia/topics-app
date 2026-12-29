@@ -65,6 +65,7 @@ import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import { refreshReplyDrafts } from '../../lib/replyDrafts';
+import '../../lib/i18n-surface-words';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -1221,7 +1222,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       return <SurfaceContent surface={{ id: pane.id, kind: 'plan', label: tr('board.plan.paneTitle'), content: planComment.content }} taskId={taskId} />;
     if (pane.id.startsWith('media:')) {
       const p = pane.id.slice('media:'.length);
-      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || 'Allegato', url: getMediaUrl(p), path: p }} taskId={taskId} />;
+      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || tr('board.media.attachment'), url: getMediaUrl(p), path: p }} taskId={taskId} />;
     }
     return null;
   }, [planComment, taskId, tr]);

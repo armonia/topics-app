@@ -28,7 +28,7 @@ const IDENTITY_IT: Dict = {
   'pair.retry': 'Chiedi di nuovo',
   'pair.codeHint': 'Sul computer comparirà una richiesta con questo codice.',
   // The account: attaching a remote identity to the person already here.
-  'account.notLinked': 'Nessun account collegato',
+  'account.notLinked': 'Non collegato',
   'account.emailLabel': 'Email',
   'account.emailPlaceholder': 'La tua email',
   'account.codeLabel': 'Codice ricevuto per email',

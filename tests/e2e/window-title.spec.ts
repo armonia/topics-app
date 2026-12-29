@@ -364,7 +364,7 @@ test.describe("the window's title", () => {
     const next = await chat(request, "Ordini di gennaio");
     await resetPaneStore(request, [id, next]);
     await page.goto(`/topic/${id}?windowChrome=mac`);
-    await expect(titleLabel(page)).toHaveText("New Chat", { timeout: 20_000 });
+    await expect(titleLabel(page)).toHaveText("Nuova chat", { timeout: 20_000 });
     const field = page.getByTestId("rename-field");
     const column = page.locator("[data-sidebar]");
     const saves: string[] = [];

@@ -10,7 +10,7 @@ import { boardIdForPath } from "../../client/src/lib/board";
 import { addPaneInProject, openProjectFromSidebar, projectWindow } from "./helpers/project-window";
 import { randomUUID } from "crypto";
 import { execFileSync } from "child_process";
-import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
 import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
@@ -644,6 +644,20 @@ test.describe("Project archive: the project, not only its chats", () => {
     expect(sent).toEqual([]);
   });
 
+  // With a finger a row shows no «+» at rest, and the row in front keeps only its
+  // close: the menu of a project row is the long press (LAYOUT-47).
+  async function longPress(row: Locator) {
+    await row.evaluate(async (el) => {
+      const r = el.getBoundingClientRect();
+      const finger = new Touch({ identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
+      const fire = (type: string, touches: Touch[]) =>
+        el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: [finger] }));
+      fire("touchstart", [finger]);
+      await new Promise((held) => setTimeout(held, 750));
+      fire("touchend", []);
+    });
+  }
+
   test.describe("with a finger", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -660,16 +674,7 @@ test.describe("Project archive: the project, not only its chats", () => {
       await page.goto(E2E_BASE);
       const row = projectRow(page, exactly(box));
       await expect(row).toBeVisible({ timeout: 15_000 });
-      // With a finger a row at rest shows no command: its menu is the long press (LAYOUT-47).
-      await row.evaluate(async (el) => {
-        const r = el.getBoundingClientRect();
-        const finger = new Touch({ identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
-        const fire = (type: string, touches: Touch[]) =>
-          el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: [finger] }));
-        fire("touchstart", [finger]);
-        await new Promise((held) => setTimeout(held, 750));
-        fire("touchend", []);
-      });
+      await longPress(row);
       await expect(page.getByTestId("archive-folder-note")).toHaveText("Il progetto al suo interno resta e passa al primo livello.");
       await shot(page, testInfo, "folder-menu-touch");
     });
@@ -689,7 +694,7 @@ test.describe("Project archive: the project, not only its chats", () => {
       const row = projectRow(page, exactly(name));
       await expect(row).toBeVisible({ timeout: 15_000 });
       await archiveEach(page, made);
-      await row.locator("xpath=..").getByTitle("Aggiungi nel progetto").tap();
+      await longPress(row);
       await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Ripristina il progetto", exact: true })).toHaveCount(0);
       await shot(page, testInfo, "all-archived-touch");

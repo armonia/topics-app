@@ -214,11 +214,11 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
         let page: Vec<Value> = match from_skeleton {
             true => {
                 let missing: Vec<Value> = stubs.iter().filter(|m| !partial_rows.contains_key(text_of(m, "id"))).cloned().collect();
-                let fetched: std::collections::HashMap<String, Value> =
+                let mut fetched: std::collections::HashMap<String, Value> =
                     ports.load_thread_rows(&missing).into_iter().map(|m| (text_of(&m, "id").to_string(), m)).collect();
                 stubs
                     .iter()
-                    .filter_map(|m| partial_rows.get(text_of(m, "id")).or_else(|| fetched.get(text_of(m, "id"))).cloned())
+                    .filter_map(|m| partial_rows.get(text_of(m, "id")).cloned().or_else(|| fetched.remove(text_of(m, "id"))))
                     .collect()
             }
             false => stubs,
@@ -273,9 +273,11 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
             super::object(vec![("startedAt", s.get("startedAt").cloned()), ("isThinking", s.get("isThinking").cloned())])
         });
         let mut body = json!({
-            "messages": stripped, "total": total, "hasOrphanedMessage": orphaned,
+            "messages": [], "total": total, "hasOrphanedMessage": orphaned,
             "isStreaming": stream.is_some(), "streamState": state, "compactionMarkers": markers,
         });
+        // Put in place, not passed to `json!`: it would copy the whole page.
+        set(&mut body, "messages", Value::Array(stripped));
         if let Some(turn) = turn {
             set(&mut body, "turn", turn);
         }

@@ -71,6 +71,12 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(MovingChildren::default()));
 }
 
+/// The engine of `app` on an environment of the test's own: its account and its API.
+#[cfg(test)]
+pub(super) fn agent_on(app: &Arc<App>, env: topics_server_native_agent::access::Env) -> Arc<NativeAgent> {
+    NativeAgent::with_env(app.ctx.db.clone(), app.root.clone(), app.port, Arc::new(Around(Arc::downgrade(app))), env)
+}
+
 async fn permissions(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
     let guest = ctx.caller.role == Some(Role::Guest);
     let (parts, _) = req.into_parts();

@@ -12,6 +12,7 @@ import PEOPLE_IT from './i18n-people-it';
 import PERF_IT from './i18n-perf-it';
 import SETTINGS_IT from './i18n-settings-it';
 import SHARE_IT from './i18n-share-it';
+import SURFACE_IT from './i18n-surface-it';
 
 /**
  * Words that left the entry travel with the modules that say them. One module
@@ -22,7 +23,7 @@ import SHARE_IT from './i18n-share-it';
  */
 const SRC = join(import.meta.dir, '..');
 const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, disk: DISK_IT,
-  modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT };
+  modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT, surface: SURFACE_IT };
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

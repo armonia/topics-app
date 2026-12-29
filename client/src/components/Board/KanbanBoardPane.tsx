@@ -92,7 +92,6 @@ import { taskActionWord } from './taskActionWords';
 import { TaskDetail } from './TaskDetail';
 import { OrchestratorDrawer } from './OrchestratorDrawer';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
-import { ScheduledCardsControl } from './ScheduledCardsControl';
 import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
@@ -1331,7 +1330,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
   </>;
   const moreControls = (named: boolean) => <>
-    {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} named={named} />}
     {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
         controls to the left already says which scope you are in, and the
         readout restated it in words next to a number nobody acts on. A
@@ -1390,7 +1388,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         onClick={() => setShowArchived((v) => !v)}
         className={`${toolbarGlyphClass(named)} ${showArchived ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
         title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
-      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
+        aria-label={named ? tr('board.archive.show') : undefined}
+      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.label')}</button>
     )}
     {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
     {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
@@ -1405,7 +1404,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       aria-haspopup="menu"
       className={`${toolbarGlyphClass(named)} ${showSettings ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       title={tr('board.toolbar.dispatchSettings')}
-    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchSettings')}</button>
+      aria-label={named ? tr('board.toolbar.dispatchSettings') : undefined}
+    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchLabel')}</button>
   </>;
   return (
     // `reveal-in`: la board non compare di scatto al posto dell'anello. Il
@@ -1445,6 +1445,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
           {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
           <BoardFiltersSheet
+            // A new sheet once the proposals open, so it does not stay over them.
+            key={String(proposalsOpen)}
             anchorRef={sheetBtnRef}
             panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
             // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.

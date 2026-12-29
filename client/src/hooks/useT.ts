@@ -17,6 +17,11 @@ function currentLocale(): Locale {
   }
 }
 
+/** `t()` in the language chosen now, for a sentence written from a callback: nothing re-runs when the language changes. */
+export function tNow(key: string, vars?: Record<string, string | number>): string {
+  return translate(key, currentLocale(), vars);
+}
+
 export function useLocale(): Locale {
   const [locale, setLocale] = useState<Locale>(currentLocale);
   useEffect(() => {

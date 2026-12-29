@@ -140,3 +140,13 @@ describe("dal lettore fino alla colonna", () => {
     expect(after.agentCacheReadTokens).toBe(5_030_000);
   });
 });
+
+test("a part that cannot be read and was never counted makes the whole unknown", () => {
+  const db = freshDb();
+  db.run("INSERT INTO claude_code_sessions (session_key, jsonl_path) VALUES ('s', '/p/s.jsonl')");
+  let seen: SessionUsage | null = null;
+  const reader = createDispatchUsageReader({ db, read: () => seen });
+  expect(reader.tryRead("s")).toBeNull();
+  seen = usage(7);
+  expect(reader.tryRead("s")?.billableTokens).toBe(7);
+});
