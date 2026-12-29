@@ -16,7 +16,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | settings columns | 20 | 0 | 0 | 0 |
 | periodic work | 59 | 3 | 1 | 0 |
 | startup | 33 | 0 | 0 | 0 |
-| source files | 1718 | 5 | 18 | n/a |
+| source files | 1718 | 5 | 14 | n/a |
 
 ## routes
 
@@ -415,7 +415,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | PATCH /api/topics/:id | server/routes/topics-update.ts:58 | native/server-app/src/wire/chat/sweeps.rs:130 | native/server-app/src/wire/anchored_tests.rs:30 |
 | POST /^\/api\/connection-requests\/([^/]+)\/(approve\|refuse)$/ | server/routes/connections.ts:85 | native/server-app/src/wire/prefs/connections.rs:27 | tests/contract/golden/s6.json:2609 |
 | POST /^\/api\/connections\/([^/]+)(\/renew)?$/ | server/routes/connections.ts:117 | native/server-app/src/wire/prefs/connections.rs:31 | tests/contract/person-routes.test.ts:15 |
-| POST /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/ | server/routes/disk-space.ts:44 | native/server-app/src/wire/fleet/machines/routes.rs:130 | native/server-app/src/wire/fleet/machines/routes.rs:1004 |
+| POST /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/ | server/routes/disk-space.ts:44 | native/server-app/src/wire/fleet/machines/routes.rs:130 | native/server-app/src/wire/fleet/machines/routes.rs:1026 |
 | POST /^\/api\/live-terminals\/([^/]+)\/(screen\|send)$/ | server/routes/live-terminals.ts:47 | native/server-app/src/wire/system_around/jobs/terminals.rs:161 | tests/contract/golden/s5.json:418 |
 | POST /^\/api\/test\/orgs\/([^/]+)\/members$/ | server/routes/e2e.ts:384 | native/server-app/src/wire/people.rs:552 | tests/contract/golden/s6-test.json:435 |
 | POST /^\/api\/test\/tasks\/([^/]+)\/anchored-comment$/ | server/routes/e2e.ts:745 | native/server-app/src/wire/test_surface/cards.rs:56 | tests/contract/slices/s6-test.ts:232 |
@@ -673,7 +673,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | POST /api/worktrees | server/routes/worktrees.ts:255 | native/server-app/src/wire/fleet/processes/routes.rs:174 | native/server-app/src/wire/worktrees/tests.rs:116 |
 | POST /api/worktrees/gc | server/routes/worktrees.ts:245 | native/server-app/src/wire/worktrees.rs:273 | tests/contract/slices/s9.ts:223 |
 | POST /api/worktrees/relocate | server/routes/worktrees.ts:187 | native/server-app/src/wire/worktrees.rs:139 | native/server-app/src/wire/worktrees/tests.rs:122 |
-| POST\|PUT /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/ | server/routes/disk-space.ts:43 | native/server-app/src/wire/fleet/machines/routes.rs:130 | native/server-app/src/wire/fleet/machines/routes.rs:1004 |
+| POST\|PUT /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/ | server/routes/disk-space.ts:43 | native/server-app/src/wire/fleet/machines/routes.rs:130 | native/server-app/src/wire/fleet/machines/routes.rs:1026 |
 | POST\|PUT /api/boards/:projectId/tasks/:taskId/labels | server/routes/tasks.ts:772 | native/server-tasks-api/src/api.rs:163 | tests/contract/slices/s12.ts:300 |
 | POST\|PUT /api/sessions/:sessionKey/tasks/:taskId/labels | server/routes/tasks.ts:1461 | native/server-tasks-api/src/api.rs:191 | tests/contract/slices/s12.ts:389 |
 | PUT /api/goals/:id/steps | server/routes/goals.ts:311 | native/server-app/src/wire/chat_around/goals.rs:336 | tests/contract/slices/s11.ts:377 |
@@ -695,7 +695,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | ask_user_question | server/mcp/tool-surface.golden.json | native/server-app/src/wire/chat_api/approvals.rs:138 | native/server-app/src/wire/chat_api/turn/live_tests.rs:212 |
 | big_card | server/mcp/tool-surface.golden.json | native/server-mcp/src/catalog.json:1 | native/server-mcp/parity.test.ts:271 |
 | board_id | server/mcp/tool-surface.golden.json | native/server-app/src/wire/hub.rs:96 | native/server-nodes/src/repo.rs:322 |
-| browser_act | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:132 | native/server-browser-api/src/dispatch.rs:559 |
+| browser_act | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:132 | native/server-app/src/wire/chat_api/turn/stream.rs:1320 |
 | browser_console | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:143 | native/server-app/src/wire/browser_api.rs:722 |
 | browser_eval | server/mcp/tool-surface.golden.json | native/server-agents-around/src/agents/delegation_policy.rs:15 | native/turn-host/src/delegation.rs:97 |
 | browser_extract | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:136 | tests/contract/golden/s10.json:656 |
@@ -709,7 +709,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | browser_save_state | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:99 | native/server-chat-around/parity.routes.test.ts:121 |
 | browser_screenshot | server/mcp/tool-surface.golden.json | native/server-agents-around/src/machine/moondream_client.rs:46 | native/turn-host/src/mcp.rs:336 |
 | browser_status | server/mcp/tool-surface.golden.json | native/server-app/src/wire/chat_around/browser.rs:314 | native/server-system-around/parity_product.test.ts:356 |
-| browser_upload | server/mcp/tool-surface.golden.json | native/server-agents-around/src/machine/upload_allowlist.rs:1 | tests/contract/background-browser.test.ts:140 |
+| browser_upload | server/mcp/tool-surface.golden.json | native/server-agents-around/src/machine/upload_allowlist.rs:1 | native/server-app/src/wire/chat_api/turn/stream.rs:1316 |
 | browser_verify | server/mcp/tool-surface.golden.json | native/server-browser-api/src/dispatch.rs:148 | native/server-app/src/wire/browser_api.rs:710 |
 | cancel_local_wait | server/mcp/tool-surface.golden.json | native/server-mcp/src/catalog.json:1 | native/server-mcp/parity.test.ts:155 |
 | cancel_mail_wait | server/mcp/tool-surface.golden.json | native/server-mcp/src/catalog.json:1 | native/server-mcp/parity.test.ts:154 |
@@ -826,7 +826,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | hub:live | server/lib/hub-live.ts:196 | native/server-system-around/src/product/hub_live.rs:268 | native/server-system-around/src/product/hub_live.rs:372 |
 | local-wait:changed | server/boot/dispatch-prep.ts:262 | native/server-app/src/wire/tasks_api/host/local_waits.rs:33 | native/server-attention/parity/attention.test.ts:469 |
 | machine:updated | server/boot/heartbeat.ts:85 | native/server-app/src/wire/fleet/machines/routes.rs:242 | native/server-app/src/wire/fleet/machines/timers.rs:142 |
-| machine:upserted | server/boot/heartbeat.ts:51 | native/server-app/src/wire/fleet/machines/ports.rs:204 | native/server-app/src/wire/fleet/machines/timers.rs:141 |
+| machine:upserted | server/boot/heartbeat.ts:51 | native/server-app/src/wire/fleet/machines/ports.rs:207 | native/server-app/src/wire/fleet/machines/timers.rs:141 |
 | mail-wait:changed | server/boot/dispatch-prep.ts:242 | native/server-app/src/wire/attention/mail.rs:236 | native/server-attention/parity/attention.test.ts:468 |
 | memory:pressure | server/services/memory-pressure.ts:2 | native/server-prompt/src/memory_gate/dispatch.rs:445 | native/server-app/src/wire/system_around/jobs/freezer/frame_tests.rs:15 |
 | memory:updated | server/routes/memory.ts:115 | native/server-context/src/memory.rs:63 | native/server-app/src/wire/frames_tests.rs:172 |
@@ -839,7 +839,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | person-key:enroll-requested | server/routes/person-key.ts:53 | native/server-chat-around/src/person_key.rs:22 | native/server-app/src/wire/chat_around/person_key.rs:233 |
 | plan:forecast | server/boot/plan-forecast.ts:10 | native/server-app/src/wire/system_around/forecast.rs:23 | native/server-app/src/wire/frames_tests.rs:65 |
 | presence:windows | server/boot/browser.ts:49 | native/server-hub/src/presence.rs:68 | native/server-hub/src/local_tests.rs:247 |
-| primary:hold | server/boot/core.ts:60 | native/server-app/src/wire/fleet/machines/services.rs:274 | native/server-app/src/wire/fleet/machines/services.rs:386 |
+| primary:hold | server/boot/core.ts:60 | native/server-app/src/wire/fleet/machines/services.rs:275 | native/server-app/src/wire/fleet/machines/services.rs:387 |
 | project:deleted | server/lib/project-visibility.ts:171 | native/server-projects/src/writes.rs:590 | native/server-projects/src/writes_tests.rs:144 |
 | project:icon | server/services/project-icon-watch.ts:42 | native/server-projects/src/icon_watch.rs:44 | native/server-chat-around/parity.context.test.ts:306 |
 | project:quota | server/boot/project-quota-sweep-start.ts:34 | native/server-metering/src/machine/quota_sweep.rs:69 | native/server-projects/src/writes_tests.rs:299 |
@@ -911,7 +911,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | agent_spend | server/services/tasks/worktree.ts:262 | native/server-context/src/context.rs:113 | native/server-metering/parity_money.test.ts:631 |
 | agent_start_capabilities | server/lib/delegated-agent-start.ts:113 | native/server-app/src/wire/fleet/machines/routes_delegated.rs:297 | native/server-shared/parity/g6.test.ts:877 |
 | app_settings | server/db/test-schema.ts:381 | native/server-app/src/wire/agents_around.rs:196 | native/server-app/src/wire/agents_around/remote_children/tests.rs:524 |
-| backlog_triage_runs | server/services/backlog-triage.ts:363 | native/server-system-around/src/integrations/backlog_triage.rs:406 | native/server-app/src/wire/system_around/jobs/cards.rs:335 |
+| backlog_triage_runs | server/services/backlog-triage.ts:363 | native/server-system-around/src/integrations/backlog_triage.rs:406 | native/server-app/src/wire/system_around/jobs/cards.rs:338 |
 | board_aliases | server/lib/board-alias.ts:75 | native/server-db/src/steps.rs:363 | native/server-db/parity.test.ts:230 |
 | board_settings | server/db/migration-steps.ts:75 | native/server-app/src/wire/dispatcher/remote/launch.rs:314 | native/server-app/src/wire/dispatcher/remote/delivery_tests.rs:183 |
 | board_step_owners | server/services/step-owners.ts:113 | native/server-core/src/step_owners.rs:51 | native/server-app/src/wire/tasks/tests.rs:279 |
@@ -1053,11 +1053,11 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | APP_DATA_DIR | server/lib/data-dir.ts:177 | native/server-app/src/wire/capacity/peaks.rs:57 | native/server-app/src/wire/native_agent/tests.rs:116 |
 | APPDATA | server/lib/cli-bin.ts:12 | native/server-agents-around/src/machine/agent_env.rs:15 | native/server-remote-agents/parity/cloud.ts:101 |
 | BROWSER_ALLOW_ALL_SCHEMES | server/browser-service.ts:1773 | native/server-browser-api/src/dispatch.rs:63 | tests/contract/golden/s10.json:590 |
-| BUN_INSTALL | server/lib/disk-space-entries.ts:197 | native/server-fleet/src/nodes/disk_entries.rs:266 | native/server-fleet/tests/disk_space.rs:452 |
-| BUN_INSTALL_CACHE_DIR | server/lib/disk-space-entries.ts:196 | native/server-fleet/src/nodes/disk_entries.rs:265 | native/server-fleet/tests/disk_space.rs:451 |
+| BUN_INSTALL | server/lib/disk-space-entries.ts:197 | native/server-fleet/src/nodes/disk_entries.rs:280 | native/server-fleet/tests/disk_space.rs:452 |
+| BUN_INSTALL_CACHE_DIR | server/lib/disk-space-entries.ts:196 | native/server-fleet/src/nodes/disk_entries.rs:279 | native/server-fleet/tests/disk_space.rs:451 |
 | BUN_PORT | server/boot/listen.ts:281 | native/server-browser/src/service.rs:116 | native/server-browser/src/service.rs:1909 |
 | CARGO | server/services/worktree-idle-sweep.ts:82 | native/server-worktrees/src/cleanup/idle.rs:20 | native/server-worktrees/src/cleanup/idle.rs:370 |
-| CARGO_HOME | server/lib/disk-space-entries.ts:171 | native/server-fleet/src/nodes/disk_entries.rs:272 | native/server-fleet/tests/disk_space.rs:454 |
+| CARGO_HOME | server/lib/disk-space-entries.ts:171 | native/server-fleet/src/nodes/disk_entries.rs:286 | native/server-fleet/tests/disk_space.rs:454 |
 | CARGO_TARGET_DIR | server/services/agent-job-quota.ts:524 | native/server-app/src/wire/metering/money/governor.rs:135 | native/server-agents-around/parity-machine.test.ts:77 |
 | CHROMIUM_PATH | server/browser-service.ts:712 | native/server-browser/src/launch.rs:104 | native/server-browser/parity/compare.ts:3 |
 | CLAUDE_CODE_DISABLE_AUTO_MEMORY | server/lib/native-parity.ts:86 | native/server-claude-code/src/provider/args.rs:217 | native/server-shared/parity/g4.test.ts:799 |
@@ -1166,7 +1166,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | TOPICS_AI_BRIDGE_WATCHDOG_MS | server/lib/ai-bridge-client.ts:49 | native/server-claude-code/src/bridge/client/config.rs:58 | native/server-claude-code/src/bridge/client/config.rs:96 |
 | TOPICS_ALLOW_WORKTREE_PROD | server.ts:149 | server-rs/src/boot.rs:57 | server-rs/src/boot.rs:381 |
 | TOPICS_ALLOWED_ORIGINS | server/boot/listen.ts:136 | server-rs/src/solo.rs:184 | server-rs/tests/solo_gate.rs:207 |
-| TOPICS_APP_VERSION | server/routes/status.ts:87 | native/server-app/src/wire/fleet/machines/services.rs:121 | native/server-app/src/wire/fleet/machines/services.rs:358 |
+| TOPICS_APP_VERSION | server/routes/status.ts:87 | native/server-app/src/wire/fleet/machines/services.rs:121 | native/server-app/src/wire/fleet/machines/services.rs:359 |
 | TOPICS_ASSISTANT_AUTHOR_EMAILS | server/services/land-attribution-gate.ts:36 | native/server-landing/src/history/land_attribution_gate.rs:55 | native/server-landing/src/history/land_attribution_gate.rs:258 |
 | TOPICS_AUTH_OFF | server/boot/listen.ts:135 | server-rs/src/solo.rs:183 | server-rs/tests/solo_gate.rs:207 |
 | TOPICS_AUTOMATION_GATE | server/services/card-dedupe.ts:134 | native/server-tasks/src/side/misc/dedupe.rs:71 | native/server-review/parity/ci-phase.test.ts:21 |
@@ -1255,7 +1255,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | TOPICS_ORPHAN_PARK | server/boot/post-listen.ts:156 | native/server-app/src/wire/fleet/processes/loops.rs:348 | native/server-app/src/wire/fleet/processes/loops.rs:428 |
 | TOPICS_OWNER_ALERT_COMMAND | server/services/project-pause-alerts.ts:21 | native/server-app/src/wire/prefs/settings/rules.rs:351 | native/server-metering/parity_schedule.test.ts:123 |
 | TOPICS_PERSON_KEY_CODE_COMMAND | server/lib/person-key-code.ts:23 | native/server-app/src/wire/chat_around/person.rs:263 | native/server-system-around/parity_security.test.ts:860 |
-| TOPICS_PINNED_APP_VERSION | server/routes/status.ts:90 | native/server-app/src/wire/fleet/machines/services.rs:111 | native/server-app/src/wire/fleet/machines/services.rs:362 |
+| TOPICS_PINNED_APP_VERSION | server/routes/status.ts:90 | native/server-app/src/wire/fleet/machines/services.rs:111 | native/server-app/src/wire/fleet/machines/services.rs:363 |
 | TOPICS_PLACEMENT_BIN | server/services/cloud-quota.ts:51 | native/server-app/src/wire/dispatcher/remote/machines.rs:280 | native/server-app/src/wire/dispatcher/remote/machines.rs:367 |
 | TOPICS_PREVIEW_CMD | server/services/preview-command.ts:65 | native/server-review/src/preview/command.rs:23 | native/server-review/parity/preview.test.ts:172 |
 | TOPICS_PREVIEW_LOCAL | server/services/preview-command.ts:67 | native/server-review/src/preview/command.rs:45 | native/server-review/parity/preview.test.ts:172 |
@@ -1343,7 +1343,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | WHISPER_CLI_PATH | server/lib/stt.ts:219 | native/server-app/src/wire/voice_call/stt.rs:231 | native/server-app/src/wire/voice_call/tests.rs:274 |
 | WHISPER_MODEL_DIR | server/lib/stt.ts:201 | native/server-app/src/wire/voice_call/stt.rs:206 | native/server-app/src/wire/voice_call/tests.rs:281 |
 | WHISPER_MODEL_PATH | server/lib/stt.ts:197 | native/server-app/src/wire/voice_call/stt.rs:200 | native/server-app/src/wire/voice_call/tests.rs:276 |
-| XDG_CACHE_HOME | server/lib/disk-space-entries.ts:197 | native/server-fleet/src/nodes/disk_entries.rs:267 | native/server-fleet/tests/disk_space.rs:453 |
+| XDG_CACHE_HOME | server/lib/disk-space-entries.ts:197 | native/server-fleet/src/nodes/disk_entries.rs:281 | native/server-fleet/tests/disk_space.rs:453 |
 | XDG_CONFIG_HOME | server/providers/machine-payment.ts:57 | native/server-agents-around/src/machine/agent_env.rs:13 | native/server-providers/parity/muse.test.ts:28 |
 | XDG_CURRENT_DESKTOP | server/lib/trash.ts:73 | native/server-files/src/trash.rs:94 | native/server-files/src/trash.rs:137 |
 | XDG_DATA_HOME | server/lib/opencode-session.ts:27 | native/server-agents-around/src/machine/agent_env.rs:13 | native/server-chat/parity/external.test.ts:513 |
@@ -1381,7 +1381,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/ai-bridge.mjs:657 | server/ai-bridge.mjs:657 | native/server-claude-code/src/bridge/daemon/startup.rs:387 | native/server-claude-code/src/bridge/daemon/mod.rs:621 |
 | server/ai-bridge.mjs:714 | server/ai-bridge.mjs:714 | native/server-claude-code/src/bridge/daemon/startup.rs:422 | native/server-claude-code/src/bridge/daemon/mod.rs:638 |
 | server/boot/chat-leftovers-wiring.ts:61 | server/boot/chat-leftovers-wiring.ts:61 | native/server-app/src/wire/system_around/jobs/leftovers.rs:139 | native/server-system-around/src/processes/leftover_previews.rs:150 |
-| server/boot/delivery-audit.ts:116 | server/boot/delivery-audit.ts:116 | native/server-app/src/wire/worktrees/timers.rs:51 | native/server-app/src/wire/worktrees/tests.rs:330 |
+| server/boot/delivery-audit.ts:116 | server/boot/delivery-audit.ts:116 | native/server-app/src/wire/worktrees/timers.rs:52 | native/server-app/src/wire/worktrees/tests.rs:330 |
 | server/boot/delivery-audit.ts:206 | server/boot/delivery-audit.ts:206 | native/server-app/src/wire/landing/sweeps.rs:65 | native/server-app/src/wire/landing/tests/passes.rs:144 |
 | server/boot/delivery-audit.ts:289 | server/boot/delivery-audit.ts:289 | native/server-app/src/wire/landing/sweeps.rs:72 | native/server-app/src/wire/landing/tests/passes.rs:62 |
 | server/boot/delivery-audit.ts:311 | server/boot/delivery-audit.ts:311 | native/server-app/src/wire/landing/sweeps.rs:481 | native/server-app/src/wire/landing/tests.rs:435 |
@@ -1424,7 +1424,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/routes/processes-output.ts:131 | server/routes/processes-output.ts:131 | native/server-fleet/src/commands/output.rs:131 | native/server-fleet/parity/commands.test.ts:390 |
 | server/routes/status.ts:232 | server/routes/status.ts:232 | not needed: Only refreshes the cached provider state behind GET /api/system/status; Rust reads the default provider's connected flag at every request (native/server-app/src/wire/system_around/status.rs), so there is no cache to refresh. | |
 | server/routes/tool-sources.ts:97 | server/routes/tool-sources.ts:97 | native/server-app/src/wire/context.rs:88 | native/server-app/src/wire/context.rs:128 |
-| server/services/backlog-triage.ts:377 | server/services/backlog-triage.ts:377 | native/server-app/src/wire/system_around/jobs/cards.rs:268 | native/server-app/src/wire/system_around/jobs/cards.rs:322 |
+| server/services/backlog-triage.ts:377 | server/services/backlog-triage.ts:377 | native/server-app/src/wire/system_around/jobs/cards.rs:268 | native/server-app/src/wire/system_around/jobs/cards.rs:325 |
 | server/services/discord-presence.ts:305 | server/services/discord-presence.ts:305 | native/server-app/src/wire/system_around/jobs/discord.rs:123 | native/server-system-around/parity_integrations.test.ts:189 |
 | server/services/media-cleanup-service.ts:138 | server/services/media-cleanup-service.ts:138 | native/server-app/src/wire/system_around/jobs/timers.rs:172 | native/server-system-around/parity_housekeeping.test.ts:283 |
 | server/services/memory-footprint-watch.ts:199 | server/services/memory-footprint-watch.ts:199 | native/server-app/src/wire/prompt/memory_watch.rs:96 | native/server-prompt/parity/memory_gate.test.ts:492 |
@@ -1435,7 +1435,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/services/task-dispatcher-usage.ts:330 | server/services/task-dispatcher-usage.ts:330 | native/server-dispatcher/src/usage.rs:365 | native/server-dispatcher/src/usage.rs:400 |
 | server/services/temp-hygiene-service.ts:156 | server/services/temp-hygiene-service.ts:156 | native/server-app/src/wire/system_around/jobs/timers.rs:188 | native/server-system-around/parity_housekeeping.test.ts:317 |
 | server/services/topics-check.ts:593 | server/services/topics-check.ts:593 | native/server-app/src/wire/machine/self_check.rs:147 | native/server-app/src/wire/machine/self_check/tests.rs:123 |
-| server/services/worktree-session-reap.ts:357 | server/services/worktree-session-reap.ts:357 | native/server-app/src/wire/worktrees/timers.rs:60 | native/server-worktrees/tests/cleanup.rs:965 |
+| server/services/worktree-session-reap.ts:357 | server/services/worktree-session-reap.ts:357 | native/server-app/src/wire/worktrees/timers.rs:62 | native/server-worktrees/tests/cleanup.rs:965 |
 | server/usage/quota-sampler.ts:118 | server/usage/quota-sampler.ts:118 | native/server-app/src/wire/metering/money/services.rs:123 | native/server-metering/parity_money.test.ts:355 |
 
 ## startup
@@ -1456,7 +1456,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | registerResumeNudge | server/boot/routers-first.ts:636 | native/server-app/src/wire/chat/resume.rs:265 | native/server-chat/src/resume/tests.rs:139 |
 | restoreSweptTranscript | server/boot/reattach.ts:342 | native/server-app/src/wire/claude_code.rs:1045 | native/server-chat/parity/external.test.ts:399 |
 | scheduleHoldRecheck | server/boot/delivery-audit.ts:52 | native/server-app/src/wire/providers/holds.rs:102 | native/server-app/src/wire/providers/holds.rs:179 |
-| startBootHold | server/boot/core.ts:81 | native/server-app/src/wire/fleet/machines/services.rs:308 | native/server-fleet/tests/primary_lease.rs:281 |
+| startBootHold | server/boot/core.ts:81 | native/server-app/src/wire/fleet/machines/services.rs:309 | native/server-fleet/tests/primary_lease.rs:281 |
 | startChatLeftoverSweep | server/boot/post-listen.ts:259 | native/server-app/src/wire/system_around/jobs/boot.rs:192 | native/server-system-around/src/processes/leftover_previews.rs:150 |
 | startExternalLimitResume | server/boot/post-listen.ts:271 | native/server-app/src/wire/metering/money/machine.rs:380 | native/server-metering/parity_machine.test.ts:488 |
 | startMediaCleanup | server/boot/post-listen.ts:264 | native/server-app/src/wire/system_around/jobs/timers.rs:209 | native/server-system-around/parity_housekeeping.test.ts:283 |
@@ -1597,7 +1597,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/browser-tool-spec.ts | server/browser-tool-spec.ts | native/server-mcp/src/catalog.json:1 |  |
 | server/browser-tools-adapters.ts | server/browser-tools-adapters.ts | native/server-providers/src/openai/wire.rs:47 |  |
 | server/browser-tools-handler.ts | server/browser-tools-handler.ts | native/server-browser-api/src/tools.rs:1 |  |
-| server/browser-tools.ts | server/browser-tools.ts | **missing** |  |
+| server/browser-tools.ts | server/browser-tools.ts | native/server-chat-around/src/control_tools.rs:105 |  |
 | server/browser-verify.ts | server/browser-verify.ts | native/server-browser-api/src/dispatch.rs:472 |  |
 | server/browser-viewer-actions.ts | server/browser-viewer-actions.ts | native/server-browser/src/socket/message.rs:2 |  |
 | server/browser-viewer-count.ts | server/browser-viewer-count.ts | native/server-browser/src/socket/mod.rs:292 |  |
@@ -1777,7 +1777,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/disk-round-main.ts | server/lib/disk-round-main.ts | native/server-fleet/src/nodes/disk_map/round.rs:17 |  |
 | server/lib/disk-scanner.ts | server/lib/disk-scanner.ts | native/server-fleet/src/nodes/disk_map/round.rs:1 |  |
 | server/lib/disk-space-entries.ts | server/lib/disk-space-entries.ts | native/server-fleet/src/nodes/disk_entries.rs:1 |  |
-| server/lib/disk-space-rust.ts | server/lib/disk-space-rust.ts | **missing** |  |
+| server/lib/disk-space-rust.ts | server/lib/disk-space-rust.ts | native/server-fleet/src/nodes/disk_rust.rs:128 |  |
 | server/lib/disk-space-target.ts | server/lib/disk-space-target.ts | native/server-fleet/src/nodes/disk_target.rs:1 |  |
 | server/lib/disk-space-use.ts | server/lib/disk-space-use.ts | native/server-fleet/src/nodes/disk_use.rs:1 |  |
 | server/lib/disk-volumes.ts | server/lib/disk-volumes.ts | native/server-fleet/src/nodes/disk_map/volumes.rs:1 |  |
@@ -2297,7 +2297,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/providers/claude-cloud/gate.ts | server/providers/claude-cloud/gate.ts | native/server-remote-agents/src/cloud/gate.rs:15 |  |
 | server/providers/claude-cloud/keychain-boot-probe.ts | server/providers/claude-cloud/keychain-boot-probe.ts | native/server-providers/src/host/cloud.rs:1 |  |
 | server/providers/claude-cloud/keychain-status.ts | server/providers/claude-cloud/keychain-status.ts | native/server-remote-agents/src/cloud/keychain.rs:58 |  |
-| server/providers/claude-cloud/node.ts | server/providers/claude-cloud/node.ts | native/server-app/src/wire/fleet/machines/ports.rs:31 |  |
+| server/providers/claude-cloud/node.ts | server/providers/claude-cloud/node.ts | native/server-app/src/wire/fleet/machines/ports.rs:34 |  |
 | server/providers/claude-cloud/permission-policy.ts | server/providers/claude-cloud/permission-policy.ts | native/server-chat-api/src/ports.rs:196 |  |
 | server/providers/claude-cloud/provider.ts | server/providers/claude-cloud/provider.ts | native/server-native-agent/src/host/facts.rs:2 |  |
 | server/providers/claude-cloud/push-refusal.ts | server/providers/claude-cloud/push-refusal.ts | native/server-remote-agents/src/cloud/push_refusal.rs:28 |  |
@@ -2459,14 +2459,14 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/routes/browser.ts | server/routes/browser.ts | native/server-app/src/wire/browser_api.rs:2 |  |
 | server/routes/calendar.ts | server/routes/calendar.ts | native/server-app/src/wire/prefs/misc.rs:1 |  |
 | server/routes/chat-context.ts | server/routes/chat-context.ts | native/server-prompt/src/context/chat_turn.rs:1 |  |
-| server/routes/chat-declared-wait.ts | server/routes/chat-declared-wait.ts | native/server-app/src/wire/chat_api/turn/stream.rs:1145 |  |
+| server/routes/chat-declared-wait.ts | server/routes/chat-declared-wait.ts | native/server-app/src/wire/chat_api/turn/stream.rs:1153 |  |
 | server/routes/chat-failure.ts | server/routes/chat-failure.ts | native/server-chat-api/src/stream/failure.rs:1 |  |
 | server/routes/chat-fallback.ts | server/routes/chat-fallback.ts | native/server-app/src/wire/chat_api/turn/gateway.rs:34 |  |
 | server/routes/chat-finalize.ts | server/routes/chat-finalize.ts | native/server-chat-api/src/stream/finalize.rs:1 |  |
 | server/routes/chat-handler.ts | server/routes/chat-handler.ts | native/server-chat-api/src/stream/handler.rs:1 |  |
 | server/routes/chat-move.ts | server/routes/chat-move.ts | native/server-chat-api/src/sessions/chat_move.rs:1 |  |
 | server/routes/chat-prepare.ts | server/routes/chat-prepare.ts | native/server-chat-api/src/intake/prepare.rs:1 |  |
-| server/routes/chat-provider.ts | server/routes/chat-provider.ts | native/server-app/src/wire/chat_api/turn/intake.rs:95 |  |
+| server/routes/chat-provider.ts | server/routes/chat-provider.ts | native/server-app/src/wire/chat_api/turn/intake.rs:96 |  |
 | server/routes/chat-run.ts | server/routes/chat-run.ts | native/server-chat-api/src/intake/run.rs:1 |  |
 | server/routes/chat-saving-hold.ts | server/routes/chat-saving-hold.ts | native/server-chat-api/src/intake/saving.rs:1 |  |
 | server/routes/chat-session-key.ts | server/routes/chat-session-key.ts | native/server-chat-api/src/policy.rs:1 |  |
@@ -2764,7 +2764,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/services/disk-map-known.ts | server/services/disk-map-known.ts | native/server-app/src/wire/fleet/machines/disk_map.rs:2 |  |
 | server/services/disk-map-peers.ts | server/services/disk-map-peers.ts | native/server-fleet/src/nodes/disk_map/peers.rs:1 |  |
 | server/services/disk-map-service.ts | server/services/disk-map-service.ts | native/server-fleet/src/nodes/disk_map/mod.rs:1 |  |
-| server/services/disk-space-rust-checkouts.ts | server/services/disk-space-rust-checkouts.ts | **missing** |  |
+| server/services/disk-space-rust-checkouts.ts | server/services/disk-space-rust-checkouts.ts | native/server-app/src/wire/fleet/machines/ports.rs:530 |  |
 | server/services/disk-space-service.ts | server/services/disk-space-service.ts | native/server-fleet/src/nodes/disk_service.rs:2 |  |
 | server/services/dispatch-admission-parity-helpers.ts | server/services/dispatch-admission-parity-helpers.ts | native/server-capacity |  |
 | server/services/dispatch-admission-preview.ts | server/services/dispatch-admission-preview.ts | native/server-review/src/evidence/api.rs:3 |  |
@@ -3070,7 +3070,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/services/topics-check-perf.ts | server/services/topics-check-perf.ts | native/server-chat/src/checks/topics_check_perf.rs:1 |  |
 | server/services/topics-check-silent-nodes.ts | server/services/topics-check-silent-nodes.ts | native/server-chat/src/ports/checks.rs:223 |  |
 | server/services/topics-check.ts | server/services/topics-check.ts | native/server-chat/src/checks/topics_check.rs:1 |  |
-| server/services/topics-trash.ts | server/services/topics-trash.ts | **missing** |  |
+| server/services/topics-trash.ts | server/services/topics-trash.ts | native/server-worktrees/src/cleanup/topics_trash.rs:144 |  |
 | server/services/transcript-usage.ts | server/services/transcript-usage.ts | native/server-system-around/src/processes/ports.rs:139 |  |
 | server/services/turn-ceiling.ts | server/services/turn-ceiling.ts | native/server-shared/src/server/turn_ceiling.rs:1 |  |
 | server/services/turn-checkpoints.ts | server/services/turn-checkpoints.ts | native/server-projects/src/turns.rs:1 |  |

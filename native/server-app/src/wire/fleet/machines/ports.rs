@@ -525,21 +525,6 @@ pub fn lease_settings() -> lease_store::Env {
     lease_store::process_env()
 }
 
-#[cfg(test)]
-mod alert_board_tests {
-    use super::alert_board;
-
-    #[test]
-    fn the_setting_may_name_the_project_or_its_board() {
-        let projects = [("uuid-1".to_string(), Some("/work/topics-app".to_string())), ("uuid-2".to_string(), None)];
-        let board = topics_server_usage::projects::project_id_for_path("/work/topics-app");
-        assert_eq!(alert_board(&projects, "uuid-1"), Some(board.clone()));
-        assert_eq!(alert_board(&projects, &board), Some(board.clone()));
-        assert_eq!(alert_board(&projects, "uuid-2"), Some("uuid-2".into()));
-        assert_eq!(alert_board(&projects, "topics-app-unknown"), None);
-    }
-}
-
 /// `rustCheckouts`: where Rust may have been built for the projects Topics knows, their
 /// checkouts and the folder their agents share.
 pub fn rust_places(db: Db, home: PathBuf, package_dir: PathBuf) -> RustPlaces {
@@ -561,5 +546,20 @@ pub fn rust_places(db: Db, home: PathBuf, package_dir: PathBuf) -> RustPlaces {
                 .collect()
         }),
         package_dir,
+    }
+}
+
+#[cfg(test)]
+mod alert_board_tests {
+    use super::alert_board;
+
+    #[test]
+    fn the_setting_may_name_the_project_or_its_board() {
+        let projects = [("uuid-1".to_string(), Some("/work/topics-app".to_string())), ("uuid-2".to_string(), None)];
+        let board = topics_server_usage::projects::project_id_for_path("/work/topics-app");
+        assert_eq!(alert_board(&projects, "uuid-1"), Some(board.clone()));
+        assert_eq!(alert_board(&projects, &board), Some(board.clone()));
+        assert_eq!(alert_board(&projects, "uuid-2"), Some("uuid-2".into()));
+        assert_eq!(alert_board(&projects, "topics-app-unknown"), None);
     }
 }
