@@ -9,25 +9,12 @@ import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
 import { openerOf } from "../close-state/reader";
 import { cardOriginWords } from "../services/request-audit";
+import { personText } from "./person-text";
 
 const WINDOW_MS = 48 * 3600 * 1000;
 const MAX_MESSAGES = 8;
 const MAX_EACH = 2000;
 const MAX_TOTAL = 6000;
-
-// The keys a person's send carries: a UUID from the app (`steer-` mid-turn) or
-// the channel bridge. Mandates (`drive:`), wakes and mail waits are machine text,
-// stored with role `user` too.
-const PERSON_KEY = /^(steer-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const CHANNEL_KEY = "channels-turn-";
-// The bridge wraps each sender in a tag; `da="-"` is a scheduled job, not a person.
-const CHANNEL_MESSAGE = /<messaggio da="(?!-")[\s\S]*?<\/messaggio>/g;
-
-function personText(content: string, key: string): string {
-  if (PERSON_KEY.test(key)) return content.trim();
-  if (!key.startsWith(CHANNEL_KEY)) return "";
-  return content.match(CHANNEL_MESSAGE)?.join("\n") ?? "";
-}
 
 const HEADING = "## The person's own words in this chat (verbatim, oldest first)";
 
@@ -67,4 +54,14 @@ export function withPersonAsks(db: Database, parentKey: string, prompt: string, 
     quoted.join("\n\n");
   // A cut inside a surrogate pair leaves half a character: U+FFFD, as the Rust server writes it.
   return prompt + block.replace(/\p{Surrogate}/gu, "\uFFFD");
+}
+
+/** `withPersonAsks` for a spawn, fail-open: an unreadable row never blocks it. */
+export function mandateWithPersonAsks(db: Database, parentKey: string, prompt: string, taskOf: () => string | null): string {
+  try {
+    return withPersonAsks(db, parentKey, prompt, Date.now(), taskOf());
+  } catch (err) {
+    console.warn(`[spawn] the person's words were not read: ${err instanceof Error ? err.message : String(err)}`);
+    return prompt;
+  }
 }

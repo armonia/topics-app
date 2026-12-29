@@ -12,7 +12,7 @@ pub use super::reviewer::{reserved_place, review_delivery, At, Checkout, ProbeRu
 pub use super::screens::{parse_screens_log, ScreensReading};
 pub use super::sense::{
     build_sense_prompt, claimed_main_shas, commits_since_main, delivery_claim_words, delivery_diff, diff_is_clipped, earlier_send_back, false_main_claims, pr_mark, is_on_main,
-    land_is_denied_in_words, main_claim_review_note, new_sense_nonce, parse_sense, run_sense, sense_model_for, split_diff, thread_lines_of, SenseInput,
+    land_is_denied_in_words, main_claim_review_note, new_sense_nonce, parse_sense, read_card_verdict, run_sense, sense_model_for, split_diff, thread_lines_of, SenseInput,
     SenseModels, SinceMain, SENSE_MODEL,
 };
 pub use super::system::HostSystem;

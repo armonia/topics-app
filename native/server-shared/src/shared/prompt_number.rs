@@ -28,6 +28,9 @@ pub const MACHINE_ROW_KINDS: [&str; 11] = [
 /// chat's last words step over it.
 pub const CARD_NOTICE_SQL: &str = r#"(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"card-born"%')"#;
 
+/// The line the request check writes in a chat it leaves open (`AUDIT_NOTICE_SQL`), whatever ended its row.
+pub const AUDIT_NOTICE_SQL: &str = r#"(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"request-audit"%')"#;
+
 /// The gateway's context envelope: a user-role row that is not a prompt.
 pub const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
 
@@ -49,7 +52,7 @@ pub fn opens_like_machine(content: &str) -> bool {
 }
 
 /// A row another session wrote (an agent, a channel): shown as a message, but not the person's.
-fn is_agent_block(block: &Value) -> bool {
+pub fn is_agent_block(block: &Value) -> bool {
     match get(block, "kind").and_then(Value::as_str) {
         Some("agent-message") => true,
         Some("steered") => get(block, "byAgent").and_then(Value::as_bool) == Some(true) || truthy(get(block, "route")),
