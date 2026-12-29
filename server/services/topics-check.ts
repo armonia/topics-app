@@ -309,7 +309,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   };
   /** A parent in a declared wait, held by a person, or carrying an owner's name in its title waits legitimately. */
   const parentWaitsOnPurpose = (parentId: string): boolean => {
-    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (TaskSampleRow & { text: string | null; work_hold_reason: string | null }) | null;
+    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (Omit<TaskSampleRow, "status"> & { status: string; text: string | null; work_hold_reason: string | null }) | null;
     if (!p) return false;
     // A finished parent waits for nothing: an open blocker or a held clock keeps only one that is not done.
     if (p.status !== "done") {
