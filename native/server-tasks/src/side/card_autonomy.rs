@@ -52,8 +52,8 @@ static ENDS_IN_WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p
 static STARTS_IN_WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}]").ok());
 
 /// The rows a machine wrote, told by their blocks (`MACHINE_ROW_SQL`).
-const MACHINE_ROW_KINDS: [&str; 9] =
-    ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job"];
+const MACHINE_ROW_KINDS: [&str; 11] =
+    ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born", "request-audit"];
 
 fn found(re: &LazyLock<Option<Regex>>, text: &str) -> bool {
     re.as_ref().is_some_and(|re| re.is_match(text))

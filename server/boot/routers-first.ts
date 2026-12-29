@@ -61,7 +61,9 @@ import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
 import { turnInLine } from "../services/turn-ceiling";
-import { hasOpenTodos, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions } from "../services/finished-session-archive";
+import { finishedSessionKeys, hasOpenTodos, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions } from "../services/finished-session-archive";
+import { createChatRequestAudit } from "../services/request-audit";
+import { newSenseNonce, runSense, senseModelFor } from "../services/scheduled-review-sense";
 import { runGit } from "../lib/run-git";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
@@ -639,10 +641,27 @@ export function bootRoutersFirst(scope: AfterTracker) {
   registerResumeNudge(nudgeResumeSweep);
 
   // A chat that said it is done, with nothing pending, is archived after 30 quiet minutes (empty setting = off).
+  // A request of the person with no answer keeps the chat open and says so (KANBAN-REVIEW-REQUESTS-03).
+  const requestAudit = createChatRequestAudit({
+    db: ctx.db,
+    nonce: newSenseNonce,
+    judge: (prompt, nonce, cwd) => runSense(prompt, senseModelFor(null), cwd, nonce),
+    say: (sessionKey, text) => {
+      const topic = ctx.getTopicBySessionKey(sessionKey);
+      if (!topic) return;
+      const stored = ctx.appendLocalMessage(sessionKey, "assistant", text, undefined, [{ kind: "request-audit", text }]);
+      ctx.broadcastToAll({ type: "message", sessionKey, message: { id: stored.id, role: "assistant", content: text, timestamp: stored.timestamp } });
+      ctx.broadcastToAll({ type: "message:new", topicId: topic.id, sessionKey, role: "assistant", messageId: stored.id, content: text, preview: text.slice(0, 100) });
+    },
+    log: (m) => console.warn(m),
+  });
   setInterval(async () => {
     try {
       // Read first: the sweep then judges turns and verdicts as they are after git answered.
       const unsaved = await sessionsWithUnsavedWork(ctx.db, closeStates.verdicts(), (cwd, args) => runGit(cwd, args, { timeoutMs: 10_000 }));
+      // Judging takes time: only a chat that was asked about goes in this pass.
+      const asked = new Set(resolveFinishedSessionPhrases().length === 0 ? [] : finishedSessionKeys(ctx.db, closeStates.verdicts()).filter((k) => !unsaved.has(k)));
+      const held = await requestAudit([...asked]);
       sweepFinishedSessions({
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
@@ -654,7 +673,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
           childAgent: (k) => subagentWakeState(k) !== "none",
           commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),
           openTodos: (k) => hasOpenTodos(ctx.db, k),
-        }, sk),
+        }, sk) || !asked.has(sk) || held.has(sk),
         log: (m) => console.warn(m),
       });
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
