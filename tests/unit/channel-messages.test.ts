@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -111,4 +111,19 @@ test("the check on a reply to the owner keeps its Rust tests", () => {
   expect(file).toContain("fn a_reply_the_check_refuses_goes_back_to_the_agent_and_only_the_new_one_leaves");
   expect(file).toContain("fn a_refused_reply_still_leaves_when_the_agent_has_nothing_better");
   expect(file).toContain("fn a_check_that_breaks_and_a_guest_turn_let_the_reply_leave");
+});
+
+test("a silent address of Discord and the late messages keep their Rust tests", () => {
+  const address = readFileSync(join(SRC, "../tests/discord_dead_address.rs"), "utf8");
+  const health = readFileSync(join(SRC, "../tests/health.rs"), "utf8");
+  expect(address).toContain("fn a_request_passes_a_silent_address_in_a_few_seconds");
+  expect(address).toContain("fn a_slow_answer_is_waited_for_beyond_the_ceiling_on_opening");
+  expect(address).toContain("fn the_gateway_passes_a_silent_address_in_a_few_seconds");
+  expect(readFileSync(join(SRC, "channels/discord.rs"), "utf8")).toContain("fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent");
+  expect(health).toContain("fn discord_messages_that_enter_late_are_said_once_per_stretch");
+});
+
+test("the answer to a message joined to another turn keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/joined_send.rs"), "utf8");
+  expect(file).toContain("fn an_answer_to_a_joined_message_reaches_the_chat_under_the_turn_that_took_it");
 });
