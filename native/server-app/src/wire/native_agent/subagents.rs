@@ -213,8 +213,11 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
             let ledger = app.services.find::<std::sync::Mutex<TurnLedger>>();
             ledger.is_some_and(|l| l.lock().unwrap_or_else(|p| p.into_inner()).is_open(session_key, &[]))
         };
-        // `BUSY_RETRY_MS`: the route may hold a chat this reads as free.
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        // Read as busy too: its end is seen at the poll's pace. Read as free,
+        // the route knows better: ask rarely (`BUSY_RETRY_MS`).
+        if !busy() {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
         while busy() {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
