@@ -4,14 +4,15 @@
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, params, types::Value as Sql, Connection, OptionalExtension};
 
-use super::big_cards::big_cards_route;
+use super::big_cards::{big_cards_route, title_key};
 use super::goals_view::goals_view;
 use super::js;
+use super::plan_comments::{add_version_comment, leaving_loose_versions, list_version_comments, settle_version_comments, versions_of};
 use super::plan::{build_plan, rows, PlanOptions};
 use super::ports::{PlanRules, ProjectIds};
 
 /// The tables only this slice writes once it is on.
-pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_forecasts", "plan_closed_versions", "plan_version_dates"];
+pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_forecasts", "plan_closed_versions", "plan_version_dates", "plan_version_comments"];
 const MILESTONE_STATUS: [&str; 3] = ["open", "done", "dropped"];
 
 #[derive(Debug)]
@@ -56,7 +57,7 @@ pub(super) fn now() -> String {
     topics_server_core::js::iso_time(topics_server_core::js::now_ms())
 }
 
-fn new_id(db: &Connection) -> Result<String, PlanError> {
+pub(super) fn new_id(db: &Connection) -> Result<String, PlanError> {
     let bytes: Vec<u8> = db.query_row("SELECT randomblob(16)", [], |r| r.get(0))?;
     let hex: String = bytes
         .iter()
@@ -124,7 +125,11 @@ pub fn delete_area(db: &Connection, id: &str) -> Result<(), PlanError> {
     if !exists(db, "plan_areas", id)? {
         return missing("area not found");
     }
+    let held = versions_of(db, "a.id", id)?;
     db.execute("DELETE FROM plan_areas WHERE id = ?", [id])?;
+    for (project, title) in &held {
+        settle_version_comments(db, project, title, None)?;
+    }
     Ok(())
 }
 
@@ -190,6 +195,12 @@ pub fn update_milestone(db: &Connection, id: &str, input: &Value) -> Result<Valu
         "UPDATE plan_milestones SET title=?, expected_result=?, completion_criteria=?, owner=?, target_date=?, status=?, area_id=?, position=?, updated_at=? WHERE id=?",
         params![title, expected, criteria, owner, target, status, area, number(position), now(), id],
     )?;
+    let old = row["title"].as_str().unwrap_or_default();
+    if let Some((project, renamed)) = versions_of(db, "m.id", id)?.first() {
+        if title_key(renamed) != title_key(old) {
+            settle_version_comments(db, project, old, Some(renamed))?;
+        }
+    }
     row_by_id(db, "plan_milestones", id)
 }
 
@@ -197,7 +208,11 @@ pub fn delete_milestone(db: &Connection, id: &str) -> Result<(), PlanError> {
     if !exists(db, "plan_milestones", id)? {
         return missing("milestone not found");
     }
+    let held = versions_of(db, "m.id", id)?;
     db.execute("DELETE FROM plan_milestones WHERE id = ?", [id])?;
+    for (project, title) in &held {
+        settle_version_comments(db, project, title, None)?;
+    }
     Ok(())
 }
 
@@ -216,19 +231,23 @@ pub fn link_task(db: &Connection, task_id: &str, milestone_id: Option<&Value>) -
         return invalid("milestone belongs to another project");
     }
     // A moved card takes the new time too: the forecast sees the move by it.
-    db.execute(
-        "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at",
-        params![task_id, milestone, now()],
-    )?;
-    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
-    Ok(())
+    leaving_loose_versions(db, task_id, || {
+        db.execute(
+            "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
+                ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at",
+            params![task_id, milestone, now()],
+        )?;
+        db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
+        Ok(())
+    })
 }
 
 pub fn unlink_task(db: &Connection, task_id: &str) -> Result<(), PlanError> {
-    db.execute("DELETE FROM plan_task_links WHERE task_id = ?", [task_id])?;
-    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
-    Ok(())
+    leaving_loose_versions(db, task_id, || {
+        db.execute("DELETE FROM plan_task_links WHERE task_id = ?", [task_id])?;
+        db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
+        Ok(())
+    })
 }
 
 pub fn add_source(db: &Connection, input: &Value, rules: &dyn PlanRules) -> Result<Value, PlanError> {
@@ -294,6 +313,8 @@ pub struct PlanRequest<'a> {
     pub body: &'a Value,
     /// `listProjectDirs()`, empty when it fails.
     pub known_dirs: Vec<String>,
+    /// `resolveRequestSigner(req, db).author`: who signs a comment.
+    pub author: &'a str,
 }
 
 fn dispatch(db: &Connection, req: PlanRequest, rules: &dyn PlanRules, ids: &dyn ProjectIds) -> Result<Option<(u16, Value)>, PlanError> {
@@ -310,6 +331,12 @@ fn dispatch(db: &Connection, req: PlanRequest, rules: &dyn PlanRules, ids: &dyn 
         };
         let tree = build_plan(db, &options, rules, ids)?;
         return Ok(Some((200, if req.view == Some("goals") { goals_view(tree) } else { tree })));
+    }
+    if pathname == "/api/plan/comments" && method == "GET" {
+        return Ok(Some((200, list_version_comments(db, req.project_id, req.title)?)));
+    }
+    if pathname == "/api/plan/comments" && method == "POST" {
+        return Ok(Some((201, add_version_comment(db, req.author, body)?)));
     }
     if pathname == "/api/plan/big-cards" {
         let project = match req.project_id {

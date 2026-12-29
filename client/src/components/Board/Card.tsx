@@ -28,6 +28,7 @@ import { MorphText } from '../Shared/MorphText';
 import { PreviewMedia } from './PreviewMedia';
 import type { DraftPreview } from './draftPreview';
 import { CompactQuestion } from './CompactQuestion';
+import { cardConsent } from './cardQuestion';
 import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
@@ -95,6 +96,7 @@ import { VirtualizedCards } from './VirtualizedCards';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
+import '../../lib/i18n-card-words';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -176,11 +178,13 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
-  /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
+  /** Done cards the capped read left on the server (`unloadedDone.ts`): counted as hidden. */
   unloaded?: number;
+  /** Asks the server for the next page of those cards. */
+  onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, onLoadMore, lead, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -214,8 +218,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
   const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
+  // Past the rows on hand the next page comes from the server.
+  const showMore = () => {
+    if (unloaded > 0 && shown + COLUMN_PAGE > tasks.length) onLoadMore?.();
+    setShown((n) => n + COLUMN_PAGE);
+  };
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
-  const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
+  const moreRef = useLoadOnReach(showMore, { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
   // fresh array only when the task set actually changes, not every render. The
   // ids are the ones REGISTERED in dnd-kit: an id without a node is a target that
@@ -448,7 +457,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {slice.hidden > 0 && (
           <button
             ref={moreRef}
-            onClick={() => setShown((n) => n + COLUMN_PAGE)}
+            onClick={showMore}
             data-testid={`kanban-column-more-${status}`}
             className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
           >
@@ -753,8 +762,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       })
       .catch(() => { if (alive) { setThread(null); setChildren([]); } });
     return () => { alive = false; };
-    // Re-check when the task changes (a re-kick bumps updatedAt).
-  }, [need, task.projectId, task.id, task.updatedAt]);
+    // Re-check when the task changes (a re-kick bumps updatedAt). A step that is
+    // born or closes does not touch its parent's updatedAt: the counts say it.
+  }, [need, task.projectId, task.id, task.updatedAt, task.subtaskCount, task.subtaskDoneCount]);
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
@@ -1197,7 +1207,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchor={cardElementRef.current} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchorRef={cardElementRef} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.
@@ -1704,7 +1714,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       )}
       {/* COMPACT: a question with quick replies shows both (`CompactQuestion`). */}
       {compact && !titleOnly && task.status === 'review' && pending && (
-        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
+        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} consent={cardConsent(task, replyOptions, pending.question)} onAnswer={answer} />
       )}
       {version && (
         <span data-testid="card-version" title={version} className="mt-1.5 flex min-w-0 items-center gap-1 text-compact leading-4 text-app-text-muted md:text-mini">

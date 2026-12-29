@@ -1,7 +1,7 @@
 /**
  * Field gate for the landing site.
  *
- *   bun run check:field               # after `cd landing && bun run build`
+ *   bun run check field               # after `cd landing && bun run build`
  *
  * Every other property of this page is measured. The FIELD — the fixed layer
  * behind everything — was the one thing left judged by eye, and it is precisely
@@ -50,7 +50,7 @@
  *             than at the flanks. That invariant is what keeps the reading
  *             column legible, it exists in one line of the shader
  *             (`body *= channel`), and nothing else here would notice if it
- *             were deleted. `check:painted` would catch the fallout eventually,
+ *             were deleted. `check painted` would catch the fallout eventually,
  *             but as fifty contrast failures rather than as "the channel is
  *             gone".
  *
@@ -73,7 +73,7 @@
  *             blue on the page's own ground. What is copied is the composition.
  *
  * Whether the field costs any legibility is NOT re-gated here with a magnitude
- * ceiling that would only ever be a worse proxy: `check:painted` measures it
+ * ceiling that would only ever be a worse proxy: `check painted` measures it
  * exactly, on the painted pixels, under every text run on the page.
  *
  * No new dependency to decode the PNGs: the screenshots are handed back to the
@@ -124,7 +124,7 @@ const SHAPE_T = [0.0, 3.5];
 /* The shader is pinned before every shot. It runs on a rAF loop, so two
    screenshots a frame apart are of two different backgrounds and the diff would
    be measuring the animation rather than the field. `fluid.ts` exposes the
-   handle for this and for `check:painted`; if it is missing this run proves
+   handle for this and for `check painted`; if it is missing this run proves
    nothing, and says so instead of passing. */
 const FREEZE_T = 7.2;
 

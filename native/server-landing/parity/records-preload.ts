@@ -44,8 +44,12 @@ mock.module(at("server/services/landing-path.ts"), () => ({
   lastForcedApprovalAt: (db: Json, taskId: string) => rust("lastForcedApprovalAt", db, { taskId }),
   rank: (values: number[], q: number) => rust("rank", null, { values, q }),
   landingPathReport: (db: Json, now: number, days?: number, top?: number) => rust("landingPathReport", db, { now, days, top }),
-  findStalledCards: (db: Json, now: number, queued: (p: string, t: string) => boolean, limitMinutes?: number) =>
-    rust("findStalledCards", db, { now, limitMinutes }, { queued: ([p, t]) => queued(p, t) }),
+  // As the server does it: the silent cards, GitHub's answers, then the cards read again.
+  findStalledCards: async (db: Json, now: number, queued: (p: string, t: string) => boolean, githubQueue: (p: string, t: string) => Promise<string> = async () => "out", limitMinutes?: number) => {
+    const said = new Map<string, string>();
+    for (const [p, t] of rust("silentCards", db, { now, limitMinutes })) said.set(t, await githubQueue(p, t));
+    return rust("findStalledCards", db, { now, limitMinutes }, { queued: ([p, t]) => queued(p, t), githubQueue: ([, t]) => said.get(t) });
+  },
 }));
 
 const pending = { ...(await import("../../../server/services/pending-delivery-store")) };

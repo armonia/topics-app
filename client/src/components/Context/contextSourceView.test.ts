@@ -6,7 +6,7 @@ import SYSTEM_EN from '../../lib/i18n-system-en';
 import SYSTEM_IT from '../../lib/i18n-system-it';
 import { CONTEXT_LAYERS } from '../../../../shared/context-layers';
 import { PERSONA_GROUPS } from '../System/harnessLayers';
-import { canSwitch, sourceName } from './contextSourceView';
+import { canSwitch, sourceName, warningText } from './contextSourceView';
 
 const say = (dict: Record<string, string>) => (key: string, vars: Record<string, string | number> = {}) =>
   Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, String(v)), dict[key] ?? key);
@@ -17,6 +17,17 @@ describe('context sources on screen', () => {
     expect(sourceName({ id: 'project:awareness', label: 'Project: demo' }, say(SYSTEM_EN))).toBe('Project: demo');
     expect(sourceName({ id: 'synthetic:goal', label: 'Obiettivo' }, say(SYSTEM_EN))).toBe('Goal'); // allow-italian: the server's label is what gets translated
     expect(sourceName({ id: 'user:CLAUDE.md', label: '~/.agents/AGENTS.md' }, say(SYSTEM_IT))).toBe('~/.agents/AGENTS.md');
+  });
+
+  test('a warning is said in the reader’s language, naming the block as its row does', () => {
+    const analysis = {
+      sources: [{ id: 'synthetic:reply-shape', label: 'Reply shape', category: 'synthetic' as const, layer: 'turn' as const, tokens: 12_000, enabled: true, editable: false, countInBudget: true }],
+      totalTokens: 170_000, budgetLimit: 200_000, budgetPercent: 85,
+    };
+    const large = warningText({ type: 'large-source', detail: '"Reply shape" is very large (12000 tokens)' }, analysis, say(SYSTEM_IT), 'it');
+    expect(large).toContain('Forma della risposta'); // allow-italian: the Italian copy is what is asserted
+    expect(warningText({ type: 'budget', detail: 'Context usage is at 85% of budget' }, analysis, say(SYSTEM_IT), 'it')).toContain('85% del budget');
+    expect(warningText({ type: 'other', detail: 'as written' }, analysis, say(SYSTEM_IT), 'it')).toBe('as written');
   });
 
   test('the layer names and hints exist in both languages', () => {

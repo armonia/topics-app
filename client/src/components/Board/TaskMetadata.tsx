@@ -20,6 +20,7 @@ import type { RefObject, Dispatch, SetStateAction } from 'react';
 import type { Machine } from '../../types';
 import type { SubtaskWork } from '../../lib/board';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * One node of the subtask tree. Direct children arrive with the parent task;

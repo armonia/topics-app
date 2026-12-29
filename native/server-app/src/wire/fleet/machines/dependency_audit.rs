@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
+use topics_server_core::github_token::{self, Auth};
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_fleet::api::machine::ALERT_KEY_PREFIX;
 use topics_server_review::ci::api::{github_gate, Lane};
@@ -152,7 +153,13 @@ impl Github {
         github_gate().acquire(Lane::High).await.map_err(|e| format!("{e:?}"))?;
         let token = match from_env("GITHUB_TOKEN").or_else(|| from_env("GH_TOKEN")) {
             Some(token) => Some(token),
-            None => output_of("gh", &["auth", "token"]).await.filter(|t| !t.is_empty()),
+            None => match github_token::server() {
+                Some(cache) => match tokio::task::spawn_blocking(|| cache.get()).await {
+                    Ok(Auth::Token(held)) => Some(held.to_string()),
+                    _ => None,
+                },
+                None => output_of("gh", &["auth", "token"]).await.filter(|t| !t.is_empty()),
+            },
         };
         let mut url = format!("https://api.github.com/repos/{}/actions/workflows/{}/runs?status=completed&per_page=10", source.repo, source.workflow);
         if let Some(branch) = source.branch {
@@ -164,6 +171,9 @@ impl Github {
             request = request.header("authorization", format!("Bearer {token}"));
         }
         let response = request.send().await.map_err(|e| e.to_string())?;
+        if let (401, Some(token), Some(cache)) = (response.status().as_u16(), &token, github_token::server()) {
+            cache.rejected(token);
+        }
         if !response.status().is_success() {
             let hint = if token.is_some() { "" } else { " (no token: set GITHUB_TOKEN or sign in with gh)" };
             return Err(format!("GitHub answered {} for {}{hint}", response.status().as_u16(), source.repo));

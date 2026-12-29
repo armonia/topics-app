@@ -93,7 +93,9 @@ async fn unwired_nothing_runs_and_nothing_is_written_outside() {
         assert!(!outside.exists());
     }
     let inside = run(&ToolDeps::default(), "write_file", json!({"path": "in.txt", "content": "x"}), &ctx).await;
-    assert_eq!(inside.content, "scritto in.txt (1 byte)");
+    assert_eq!(inside.content, "creato in.txt (1 byte)");
+    let again = run(&ToolDeps::default(), "write_file", json!({"path": "in.txt", "content": "y"}), &ctx).await;
+    assert_eq!(again.content, "scritto in.txt (1 byte)");
 }
 
 #[tokio::test]

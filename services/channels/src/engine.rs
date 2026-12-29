@@ -749,8 +749,11 @@ pub(crate) fn http(secs: u64) -> ureq::Agent {
 
 pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
     crate::prod_guard::check_url(url)?;
+    if method == "GET" {
+        let (code, v) = crate::revalidate::get(agent.get(url), url).map_err(|e| format!("Topics non risponde: {e}"))?;
+        return Ok((code, v.unwrap_or(Value::Null)));
+    }
     let r = match (method, body) {
-        ("GET", _) => agent.get(url).call(),
         ("POST", Some(b)) => agent.post(url).send_json(b),
         ("DELETE", _) => agent.delete(url).call(),
         ("PATCH", Some(b)) => agent.patch(url).send_json(b),
@@ -1140,6 +1143,7 @@ fn follow_resume(cfg: &EngineCfg, c: &Chat, since: i64, turn_id: i64) -> Result<
     let start = Instant::now();
     let mut quiet: Option<i64> = None;
     loop {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
         if let Ok((code, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=60", cfg.topics, c.id), None) {
             if code == 404 {
                 return Err(format!("Topics: HTTP 404 chat {} not found", c.id));
@@ -1636,6 +1640,16 @@ fn steer_state_of(cfg: &EngineCfg, c: &Chat, steer_id: &str) -> Option<String> {
     r.body_mut().read_json::<Value>().ok()?["state"].as_str().map(str::to_string)
 }
 
+/// The pause before posting again, after an answer with `code`. A 202 means the message is already queued inside Topics:
+/// asking every 5 seconds was 120 requests in ten minutes of one long turn, so the pause doubles up to 30 seconds.
+fn resend_pause(before: Duration, code: u16) -> Duration {
+    const BASE: Duration = Duration::from_secs(5);
+    match code {
+        202 => (before * 2).clamp(BASE, Duration::from_secs(30)),
+        _ => BASE,
+    }
+}
+
 /// Un turno su Topics: lo stream SSE fino a `[DONE]`. Se la connessione cade (Topics che riparte),
 /// lo stesso messaggio si rimanda con la stessa chiave: Topics lo riconosce e non lo duplica.
 fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender: Option<Value>, recall: Option<Value>) -> Result<String, String> {
@@ -1647,14 +1661,16 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
     let mut msg_id: Option<String> = None;
     let mut failures = 0;
     let mut first = true;
+    let mut behind = false;
+    let mut pause = Duration::from_secs(5);
     while failures < 6 && start.elapsed() < max_turn() {
         if !first {
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(pause);
         }
         first = false;
         if let Some(m) = &msg_id {
             // il turno è già partito: si aspetta la sua risposta invece di rimandarlo
-            return wait_done(cfg, c, m, start);
+            return wait_done(cfg, c, id, m, start);
         }
         let r = agent.post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &chat_key).send_json(&body);
         let mut r = match r {
@@ -1665,9 +1681,13 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             }
         };
         let code = r.status().as_u16();
+        pause = resend_pause(pause, code);
         // 202: Topics tiene questo messaggio in attesa dentro il turno in volo (uno steer con la nostra chiave): si
         // riprova, finito quel turno lo avrà letto (duplicate_message) o mandato da solo
         if code == 202 {
+            if !std::mem::replace(&mut behind, true) {
+                wait_log("attesa_dietro_altro_turno", id, "Topics tiene il messaggio dentro il turno in volo");
+            }
             continue;
         }
         if code == 409 {
@@ -1676,13 +1696,16 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             // turno, e aspettarlo come nostro fermava il turno fino a 2 ore (03/11, due messaggi a 5 s l'uno dall'altro)
             if v["code"] == "duplicate_message" {
                 if let Some(m) = v["messageId"].as_str() {
-                    return wait_after(cfg, c, m, start);
+                    return wait_after(cfg, c, id, m, start);
                 }
             }
             // un turno in volo nella stessa chat (qualcuno la usa da Topics, o il nostro di prima di un riavvio): si aspetta
             // che finisca, senza contare tentativi, e intanto lo si segue, così la sua conferma in attesa torna nella chat
             if let Some(m) = v["messageId"].as_str() {
                 live_set_other(&c.id, &c.session_key, m);
+            }
+            if !std::mem::replace(&mut behind, true) {
+                wait_log("attesa_dietro_altro_turno", id, &format!("risposta in volo {}", v["messageId"].as_str().unwrap_or("?")));
             }
             continue;
         }
@@ -1726,6 +1749,9 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
                 }
                 Ok(Some(v)) => {
                     if let Some(m) = v["turn"]["messageId"].as_str() {
+                        if msg_id.as_deref() != Some(m) {
+                            wait_log(ANSWER_READ, id, m);
+                        }
                         if msg_id.is_none() {
                             live_set(&c.id, &c.session_key, m);
                         }
@@ -1748,7 +1774,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
                         let msg = &v["message"];
                         if msg["endReason"].as_str().is_some_and(|r| !r.is_empty()) && (msg["partial"].is_null() || msg["partial"] == false) {
                             live_end(&c.id);
-                            return finish_or_follow(cfg, c, msg, start);
+                            return finish_or_follow(cfg, c, id, msg, start);
                         }
                     }
                 }
@@ -1759,12 +1785,12 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             if let Some(m) = &msg_id {
                 if let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages/{m}", cfg.topics, c.id), None) {
                     live_end(&c.id);
-                    return finish_or_follow(cfg, c, &v["message"], start);
+                    return finish_or_follow(cfg, c, id, &v["message"], start);
                 }
             }
             // il messaggio non si legge ora: se ha un id si aspetta quello, che dice anche come è finito
             if let Some(m) = &msg_id {
-                return wait_done(cfg, c, m, start);
+                return wait_done(cfg, c, id, m, start);
             }
             live_end(&c.id);
             return finish_text(out);
@@ -1772,7 +1798,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
         failures += 1;
     }
     match &msg_id {
-        Some(m) => wait_done(cfg, c, m, start),
+        Some(m) => wait_done(cfg, c, id, m, start),
         None => Err("Topics non risponde".into()),
     }
 }
@@ -2051,19 +2077,57 @@ fn replacement_of(messages: &[Value], started_ms: i64) -> Option<Value> {
 }
 
 fn replacement(cfg: &EngineCfg, c: &Chat, started_ms: i64) -> Option<Value> {
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return None };
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20&fit=1", cfg.topics, c.id), None) else { return None };
     replacement_of(v["messages"].as_array()?, started_ms)
 }
 
-fn continuation(cfg: &EngineCfg, c: &Chat, cut_id: &str) -> Option<String> {
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return None };
-    continuation_of(v["messages"].as_array()?, cut_id)
+/// The opening of the notice Topics writes under a turn its boot found cut (boot-partial-sweep.ts).
+const RESTART_NOTICE: &str = "Turno interrotto da un riavvio del server";
+
+/// When the cut happened, from the time on the restart notice written after the cut row. None without a notice.
+fn cut_noticed_ms(messages: &[Value], cut_id: &str) -> Option<i64> {
+    let i = messages.iter().position(|m| m["id"] == cut_id)?;
+    let notice = messages[i + 1..].iter().take_while(|m| m["role"] != "user").find(|m| m["content"].as_str().is_some_and(|c| c.contains(RESTART_NOTICE)))?;
+    notice["timestamp"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis())
 }
 
+/// The last messages of the chat, to look past a cut row.
+fn after_cut(cfg: &EngineCfg, c: &Chat) -> Vec<Value> {
+    // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return vec![] };
+    v["messages"].as_array().cloned().unwrap_or_default()
+}
+
+/// A cut turn is a failure once `grace` has passed since the cut (`age`: how old it was when first seen, plus what was
+/// waited since). Seen late, it still waits a fifth of the grace: Topics may be resuming it right now.
+fn cut_expired(age: Duration, waited: Duration, grace: Duration) -> bool {
+    waited >= grace || (age + waited >= grace && waited >= grace / 5)
+}
+
+/// A half-written answer unchanged for this long gets a line in the log (it may be a long tool, or a row nobody writes).
+const STILL_ROW: Duration = Duration::from_secs(10 * 60);
+
+/// A line in the service log about a turn waiting on Topics: what the next long silence is explained with.
+fn wait_log(what: &str, turn: i64, detail: &str) {
+    let path = crate::home_dir().join("channels.sqlite");
+    if !path.exists() {
+        return;
+    }
+    if let Some(db) = path.to_str().and_then(|p| crate::store::open(p).ok()) {
+        crate::store::note(&db, what, &format!("turno:{turn} {detail}"));
+    }
+}
+
+/// The assistant message a turn reads its answer from: with `JOINED_INTO` it tells whether a question that went back to
+/// the queue is reading the very answer of the turn it had joined (`turn.rs`, `joined_answer_turn`).
+pub const ANSWER_READ: &str = "risposta_letta";
+/// The assistant message of the turn in flight that the message of this turn had gone into (`steered.into`).
+pub const JOINED_INTO: &str = "domanda_nel_turno_di";
+
 /// Il messaggio finito: la risposta o il guasto: se è un taglio da riavvio si segue la ripresa di Topics (`wait_done`).
-fn finish_or_follow(cfg: &EngineCfg, c: &Chat, m: &Value, start: Instant) -> Result<String, String> {
+fn finish_or_follow(cfg: &EngineCfg, c: &Chat, turn: i64, m: &Value, start: Instant) -> Result<String, String> {
     match m["id"].as_str() {
-        Some(id) if cut_by_restart(m) => wait_done(cfg, c, id, start),
+        Some(id) if cut_by_restart(m) => wait_done(cfg, c, turn, id, start),
         _ => finish_msg(m),
     }
 }
@@ -2079,11 +2143,15 @@ pub fn passing_failure(why: &str) -> bool {
     !(why.starts_with("scaduto") || refused || why == "motore non configurato" || crate::quota::is_quota_error(why))
 }
 
-fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<String, String> {
+fn wait_done(cfg: &EngineCfg, c: &Chat, turn: i64, msg: &str, start: Instant) -> Result<String, String> {
     let agent = http(30);
     let mut msg = msg.to_string();
+    wait_log(ANSWER_READ, turn, &msg);
     // da quando si vede il taglio senza una ripresa di Topics: passata `restart_grace` il taglio è un guasto
-    let mut cut_since: Option<Instant> = None;
+    // (first seen here, how old the cut was then)
+    let mut cut_since: Option<(Instant, Duration)> = None;
+    // the half-written row as last read, since when it has not changed, and whether the log already has it
+    let mut still: Option<(String, Instant, bool)> = None;
     // da quando il messaggio non c'è più (404): passata `restart_grace` senza un sostituto il turno è perso
     let mut gone_since: Option<Instant> = None;
     let started_ms = chrono::Utc::now().timestamp_millis() - start.elapsed().as_millis() as i64;
@@ -2094,6 +2162,7 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
         // giro dopo è stato saltato perché questo risultava ancora in corso
         if let Ok((404, _)) = r {
             if let Some(m) = replacement(cfg, c, started_ms) {
+                wait_log(ANSWER_READ, turn, m["id"].as_str().unwrap_or("?"));
                 live_end(&c.id);
                 return finish_msg(&m);
             }
@@ -2114,18 +2183,38 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
                     return finish_msg(m);
                 }
                 // 12/11: Topics ha ripreso il turno tagliato e l'ha finito, ma qui si guardava solo la riga tagliata
-                if let Some(next) = continuation(cfg, c, &msg) {
+                let rows = after_cut(cfg, c);
+                if let Some(next) = continuation_of(&rows, &msg) {
                     live_set(&c.id, &c.session_key, &next);
+                    wait_log("taglio_ripreso", turn, &format!("messaggio {msg} continua in {next}"));
                     msg = next;
+                    wait_log(ANSWER_READ, turn, &msg);
                     cut_since = None;
                     continue;
                 }
-                if cut_since.get_or_insert_with(Instant::now).elapsed() >= restart_grace() {
+                let (seen, age) = *cut_since.get_or_insert_with(|| {
+                    let age = cut_noticed_ms(&rows, &msg).map(|at| Duration::from_millis((chrono::Utc::now().timestamp_millis() - at).max(0) as u64));
+                    let told = age.map_or("senza avviso di Topics".to_string(), |a| format!("avviso di Topics di {} s fa", a.as_secs()));
+                    wait_log("taglio_visto", turn, &format!("messaggio {msg} dopo {} s di attesa, {told}", start.elapsed().as_secs()));
+                    (Instant::now(), age.unwrap_or_default())
+                });
+                if cut_expired(age, seen.elapsed(), restart_grace()) {
+                    wait_log("taglio_senza_ripresa", turn, &format!("messaggio {msg} dopo {} s dalla vista del taglio", seen.elapsed().as_secs()));
                     live_end(&c.id);
                     return finish_msg(m);
                 }
             } else {
                 live_set(&c.id, &c.session_key, &msg);
+                let row = m.to_string();
+                match &mut still {
+                    Some((was, since, told)) if *was == row => {
+                        if !*told && since.elapsed() >= STILL_ROW {
+                            wait_log("risposta_ferma", turn, &format!("messaggio {msg} parziale e immutato da {} s", since.elapsed().as_secs()));
+                            *told = true;
+                        }
+                    }
+                    _ => still = Some((row, Instant::now(), false)),
+                }
             }
         }
         std::thread::sleep(Duration::from_secs(3));
@@ -2136,20 +2225,22 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
 }
 
 /// Il nostro messaggio era già dentro: la risposta è il primo messaggio dell'assistente dopo di lui.
-fn wait_after(cfg: &EngineCfg, c: &Chat, user_msg: &str, start: Instant) -> Result<String, String> {
+fn wait_after(cfg: &EngineCfg, c: &Chat, turn: i64, user_msg: &str, start: Instant) -> Result<String, String> {
     let agent = http(30);
     while start.elapsed() < max_turn() {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
         if let Ok((200, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) {
             let msgs = v["messages"].as_array().cloned().unwrap_or_default();
             if let Some(i) = msgs.iter().position(|m| m["id"] == user_msg) {
                 // un messaggio unito al turno in volo (`steer`) ha la risposta in quella del turno, scritta prima di lui
                 let into = msgs[i]["blocks"].as_array().into_iter().flatten().find(|b| b["kind"] == "steered").and_then(|b| b["into"].as_str());
                 if let Some(into) = into {
-                    return wait_done(cfg, c, into, start);
+                    wait_log(JOINED_INTO, turn, into);
+                    return wait_done(cfg, c, turn, into, start);
                 }
                 if let Some(a) = msgs[i + 1..].iter().find(|m| m["role"] == "assistant") {
                     if let Some(id) = a["id"].as_str() {
-                        return wait_done(cfg, c, id, start);
+                        return wait_done(cfg, c, turn, id, start);
                     }
                 }
             }
@@ -3979,6 +4070,19 @@ mod sender_label_tests {
 
 #[cfg(test)]
 mod sender_usage_tests {
+    #[test]
+    fn a_message_already_queued_is_not_posted_again_every_five_seconds() {
+        let (mut pause, mut waited, mut posts) = (Duration::from_secs(5), Duration::ZERO, 0);
+        while waited < Duration::from_secs(600) {
+            posts += 1;
+            pause = resend_pause(pause, 202);
+            waited += pause;
+        }
+        assert!(posts <= 25, "{posts} posts in ten minutes");
+        // Anything else goes back to the short pause.
+        assert_eq!(resend_pause(pause, 409), Duration::from_secs(5));
+    }
+
     use super::*;
     use crate::turn::Meta;
 

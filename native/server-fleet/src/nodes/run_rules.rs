@@ -82,7 +82,10 @@ pub fn is_node_child_run(claude_task_id: Option<&str>, base_branch: Option<&str>
     }
     claude_task_id
         .and_then(|k| k.strip_prefix(NODE_RUN_KEY_PREFIX))
-        .is_some_and(|origin| !origin.is_empty() && base_branch == Some(&format!("{CHILD_BRANCH_PREFIX}{origin}")))
+        .filter(|origin| !origin.is_empty())
+        .zip(base_branch)
+        // A follow-up's run starts from `<snapshot>-next-<ms>`: the child's own name may exist there.
+        .is_some_and(|(origin, base)| base.strip_prefix(CHILD_BRANCH_PREFIX).and_then(|rest| rest.strip_prefix(origin)).is_some_and(|rest| rest.is_empty() || rest.starts_with("-next-")))
 }
 
 // --- node-publish-block.ts

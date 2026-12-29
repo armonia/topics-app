@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
-import { PenLine, Palette, Archive, ArchiveRestore, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
+import { chatLabel } from '../../lib/chatLabel';
+import { PenLine, Palette, Archive, ArchiveRestore, Trash2, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
 import type { SplitSide } from '@/lib/splitCommands';
 import { useTopicLoading } from '@/state/signals';
 import type { Topic, UpdateTopicRequest } from '@/types';
@@ -21,7 +22,9 @@ import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 import { isInProject, projectRootOf } from '../../state/projectRoots';
+import { useDeleteChatAsk } from '@/state/deleteChat';
 import { MoveToFolderEntries } from '@/components/Sidebar/MoveToFolderEntries';
+import '../../lib/i18n-surface-words';
 
 interface ContextMenuProps {
   x: number;
@@ -96,8 +99,9 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
     if (topic.archived) { void onDelete(topic.id, false); return; }
     const yes = await confirm({
       title: tr('ctx.archive.title'),
-      body: <span className="wrap-break-word">{tr('ctx.archive.q1')} <strong>{topic.name}</strong>{tr('ctx.archive.q2')}</span>,
+      body: <span className="wrap-break-word">{tr('ctx.archive.q1')} <strong>{chatLabel(topic.name, tr)}</strong>{tr('ctx.archive.q2')}</span>,
       confirmLabel: tr('ctx.archive.confirm'),
+      irreversible: false,
       tone: 'default',
     });
     if (yes) await onDelete(topic.id);
@@ -115,7 +119,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   // right-clicked row. Its levels are `SubmenuItem`s: the menu used to swap its
   // own content, with no way back and a different width at each step.
   return (
-    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={tr('names.actionsFor', { name: topic.name })}>
+    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={tr('names.actionsFor', { name: chatLabel(topic.name, tr) })}>
       {/* STOP FIRST, ARCHIVE AFTER: the trailing rail's order
           (`rowCommandSequence`), said here by which row comes first. Shown
           only while a turn is working, because a row with nothing to stop
@@ -146,8 +150,8 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
         <MenuItem
           icon={isPinned ? PinOff : Pin}
           label={isPinned
-            ? (unpinAlsoArchives ? 'Rimuovi dai Fissati e archivia' : 'Rimuovi dai Fissati')
-            : 'Fissa'}
+            ? (unpinAlsoArchives ? tr('pin.unpinArchive') : tr('pin.unpin'))
+            : tr('pin.pin')}
           onClick={() => { onTogglePin(); onClose(); }}
         />
       )}
@@ -193,16 +197,22 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           label={topic.archived ? 'Ripristina' : tr('ctx.archive.confirm')}
           onClick={() => { void toggleArchived(); }}
         />
+        <MenuItem
+          icon={Trash2}
+          label={tr('deleteChat.menu')}
+          danger
+          onClick={() => { onClose(); useDeleteChatAsk.getState().ask(topic); }}
+        />
       </>}
     </ContextMenuPortal>
   );
 }
 
 /** The row of the levels beside it (`SubmenuItem`): one list, one column of labels. */
-function MenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function MenuItem({ icon: Icon, label, onClick, danger }: { icon: LucideIcon; label: string; onClick: () => void; danger?: boolean }) {
   const { isMobile } = useMobile();
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={menuRowClass(isMobile)}>
+    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-700 dark:text-red-400' : ''}`}>
       <Icon size={14} className="flex-shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left" title={label}>{label}</span>
     </button>

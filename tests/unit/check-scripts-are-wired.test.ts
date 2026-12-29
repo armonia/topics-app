@@ -13,7 +13,7 @@
  * la terza volta che il repo trovava la stessa cosa, e sotto si e' messo a
  * elencare i `check:*` che restano fuori dalla CI «ognuno per un motivo che
  * vale la pena scrivere». L'elenco a mano si e' scollato subito: al 13/08
- * mancavano `check:occlusion`, `check:previews` (oggi `report:previews`) e
+ * mancavano `check occlusion`, `check:previews` (oggi `report:previews`) e
  * `check:demo`. Un elenco che
  * si aggiorna a mano racconta lo stato di quando lo hanno scritto; questo lo
  * DERIVA a ogni run, quindi o e' completo o e' rosso.

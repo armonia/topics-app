@@ -14,7 +14,7 @@
  * `native/server-capacity` holds to this file.
  */
 
-const READERS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card"]);
+const READERS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card", "pgrep", "pkill"]);
 /** What a reader's output may be piped into and still not be run. */
 const FILTERS = new Set(["head", "tail", "wc", "sort", "uniq", "cut", "tr", "less", "column", "nl"]);
 const SKIPPED = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{", "sudo", "env", "time", "nice", "nohup", "command", "timeout", "xargs"]);

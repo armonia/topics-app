@@ -10,7 +10,9 @@ use super::wake_source::WakeEvent;
 use crate::api::Error;
 pub use crate::ports::turn::StreamLineKind;
 
-/// How many events are held while the server opens the row that takes them.
+/// Past this many held events the partial lines are no longer kept while the
+/// server opens the row that takes them: they preview a message that arrives
+/// whole later. Whole events are always held.
 pub const WOKEN_BUFFER_MAX: usize = 200;
 
 /// What [`is_woken_turn_line`] looks at.
@@ -155,14 +157,9 @@ pub fn buffer_woken(
     if pp.woken_buffer.is_none() {
         open_buffer(pp);
     }
-    let held = HeldEvent { event: event.clone(), at };
-    let session_key = &pp.session_key;
     if let Some(buffer) = pp.woken_buffer.as_mut() {
-        if buffer.len() < WOKEN_BUFFER_MAX {
-            buffer.push(held);
-        } else if buffer.len() == WOKEN_BUFFER_MAX {
-            eprintln!("[claude-code] turno spontaneo su {session_key}: nessuno l'ha adottato entro {WOKEN_BUFFER_MAX} eventi, smetto di tenerli");
-            buffer.push(held); // over the bound, so the warning is not repeated
+        if buffer.len() < WOKEN_BUFFER_MAX || str_of(event, "type") != Some("stream_event") {
+            buffer.push(HeldEvent { event: event.clone(), at });
         }
     }
     true

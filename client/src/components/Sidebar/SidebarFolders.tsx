@@ -187,7 +187,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             testId="folder-delete"
             onClick={() => {
               setMenu(null);
-              void confirm({ title: tr('folders.delete'), body: tr('folders.deleteBody', { name: folder.name }), confirmLabel: tr('folders.delete') })
+              void confirm({ title: tr('folders.delete'), body: tr('folders.deleteBody', { name: folder.name }), confirmLabel: tr('folders.delete'), irreversible: true })
                 .then((yes) => {
                   if (!yes) return;
                   // Its shortcut goes with it.

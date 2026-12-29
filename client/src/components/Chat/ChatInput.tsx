@@ -1,7 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { ChatErrorLine } from './ChatErrorLine';
 import { useServerUnreachable } from '../../lib/connectionProgress';
+import { chatLabel } from '../../lib/chatLabel';
 import { isComposingKey } from '../../lib/isComposingKey';
+import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
@@ -37,6 +39,7 @@ import { useContextFileTokens } from './useContextFileTokens';
 import { basename } from '../../lib/path-utils';
 import { errMessage } from '../../lib/errMessage';
 import { fixedFrame } from '../../lib/fixedFrame';
+import { visibleBottom } from '../../lib/onScreenKeyboard';
 import { topicsApi, uploadApi, slashCommandsApi, type CustomSlashCommand } from '../../lib/api';
 import { SessionProfilePill, type ProfileSection } from './SessionProfilePill';
 import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
@@ -71,6 +74,7 @@ const ComposerToolsRow = lazy(async () => {
 });
 import { HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, openHome } from '../../lib/openHome';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import '../../lib/i18n-surface-words';
 
 // Lazily loaded — the inspector pulls in the memory and context hooks; keep it out of
 // the composer's initial bundle and only fetch it the first time the popover opens.
@@ -283,7 +287,7 @@ function AddMenu({
           }`}
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
+          {isSpeaking ? tr('chat.tts.stop') : <span>{tr('chat.tts.auto')} <span data-testid="chat-auto-voice-state" className="text-app-text-muted">{tr(autoTTS ? 'chat.tts.on' : 'chat.tts.off')}</span></span>}
           <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (
@@ -303,7 +307,10 @@ function AddMenu({
             the turn (SETHOME-01). Not on the board's coordinator: its tool
             profile is the server's. */}
         {allowSlashCommands && (
-          <Suspense fallback={null}>
+          // The row's own room from the first frame: arriving late it made the
+          // open menu taller, and in an empty chat that moved it from under its
+          // button to above it.
+          <Suspense fallback={<div className={rowClass} aria-hidden="true">&nbsp;</div>}>
             <ComposerToolsRow triggerRef={triggerRef} rowClass={rowClass} onPicked={() => setOpen(false)} />
           </Suspense>
         )}
@@ -742,9 +749,12 @@ export function ChatInput({
       // Both sides are measured inside the fixed frame, never against the
       // window: with an iPad keyboard up the anchor's rect carries the page's
       // scroll, and the side would flip just because the keyboard came up.
+      // What is seen of that frame: the keyboard's edge and the screen's top cut it.
+      const seenTop = Math.max(frame.top, 0);
+      const seenBottom = Math.min(frame.bottom, visibleBottom());
       const wanted = Math.min((frame.bottom - frame.top) * 0.6, 560);
-      const above = rect.top - frame.top - 6 - 8;
-      const below = frame.bottom - rect.bottom - 6 - 8;
+      const above = rect.top - seenTop - 6 - 8;
+      const below = seenBottom - rect.bottom - 6 - 8;
       const opensAbove = above >= wanted || above >= below;
       panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
       panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
@@ -1261,6 +1271,9 @@ export function ChatInput({
       return;
     }
     
+    // An empty field lends its keys to the question of this chat (ASK-16).
+    const empty = !message && !hasAttachments && !replyingTo && !editingMessage;
+    if (answerFromComposer(e.nativeEvent, e.currentTarget, empty)) return;
     if (handleHistoryArrow(e)) return;
     parentOnKeyDown(e);
   };
@@ -1274,7 +1287,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={topic.name} />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={chatLabel(topic.name, tr)} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>
@@ -1413,7 +1426,7 @@ export function ChatInput({
                 : 'bg-amber-500 text-white hover:bg-amber-600'
             }`}
           >
-            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? 'Riprendi' : 'Riprova'}
+            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? tr('chat.composer.resume') : tr('chat.composer.retry')}
           </button>
         </div>
       )}
@@ -1458,7 +1471,7 @@ export function ChatInput({
           className={`mx-2 absolute bottom-0 left-0 right-0 mb-1 px-3 flex items-center gap-2 pointer-events-none`}
         >
           <SparkLoader size={12} activity="write" className="flex-shrink-0" />
-          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || 'typing...'}</div>
+          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || tr('chat.composer.typing')}</div>
         </div>
       )}
       </div>
@@ -1603,7 +1616,7 @@ export function ChatInput({
             {/* Row 0c: Context pills (inside card) */}
             {hasContext && (
               <div className="px-3 mt-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">Context</span>
+                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">{tr('chat.composer.context')}</span>
                 {contextFilePaths.length > 0 && (
                   <ContextPills
                     files={contextFilePaths.map(cf => ({
@@ -1691,7 +1704,7 @@ export function ChatInput({
                 onChange={handleMessageChange}
                 onKeyDown={handleKeyDown}
                 onPaste={isGlobalOrchestrator ? undefined : onPaste}
-                aria-label={tr('chat.composer.inputAria', { name: topic.name })}
+                aria-label={tr('chat.composer.inputAria', { name: chatLabel(topic.name, tr) })}
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
                 className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}

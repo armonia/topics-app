@@ -44,10 +44,12 @@ use topics_server_system_around::integrations::backlog_triage;
 use topics_server_tasks_api::own_changes_between;
 use topics_server_landing::history::{landing_files::landing_files, Git};
 use topics_server_landing::ports::{self as landing, Runner as _};
-use topics_server_landing::records::{path::find_stalled_cards, sheet};
+use topics_server_landing::records::path::{find_stalled_cards, silent_cards, stall_asks, GithubQueue};
+use topics_server_landing::records::sheet;
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::evidence as evidence_api;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::checks as cp;
 use topics_server_review::ports::ci;
@@ -59,13 +61,14 @@ use topics_server_shared::services::{image_shape, red_bounce, rework_notes};
 use topics_server_shared::shared::{ask_class, error_text, gate_slowdown, media_kind, person_copy, test_time_slack};
 use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
+use topics_server_tasks::side::cards::pull_request as card_pr;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
-use super::capacity::Peaks;
+use super::capacity::{Peaks, ResourceBlock};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
 use crate::App;
@@ -123,15 +126,20 @@ pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
 ) -> Result<T, String> {
+    beside_the_loop(board, move |board| board.write(change).map_err(|e| e.to_string()))?
+}
+
+/// Work that writes on the board, on a thread of its own: the caller may be inside a runtime.
+pub(crate) fn beside_the_loop<T: Send>(board: Arc<Board>, work: impl FnOnce(&Arc<Board>) -> T + Send) -> Result<T, String> {
     if Board::writing() {
         return Err("the board's writer is already held by this thread".into());
     }
     let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
     let write = move || {
         let _inside = runtime.enter();
-        board.write(change).map_err(|e| e.to_string())
+        work(&board)
     };
-    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())?
+    topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(write).join())).map_err(|_| "the write stopped".to_string())
 }
 
 /// The `task:updated` frame of a card.
@@ -953,14 +961,62 @@ impl ci::LandingPath for ReviewHost {
         }
     });
     asynk!(fn stalled<'a>(&'z self, now_ms: i64, queued: &'a [(String, String)]) -> ci::Got<Vec<ci::StalledCard>> {
+        let silent = self.read(move |db| silent_cards(db, now_ms, STALL_MINUTES)).await?;
+        let said = self.github_queues(silent.into_iter().map(|c| c.1).collect()).await;
         let queued = queued.to_vec();
         self.read(move |db| {
             let held = |project: &str, task: &str| queued.iter().any(|(p, t)| p == project && t == task);
-            let found = find_stalled_cards(db, now_ms, &held, STALL_MINUTES)?;
+            let found = find_stalled_cards(db, now_ms, &held, &|_, task| said.get(task).copied(), STALL_MINUTES)?;
             Ok(found.into_iter().map(|c| ci::StalledCard { task_id: c.task_id, project_id: c.project_id, silent_minutes: c.silent_minutes, cause: c.cause }).collect())
         })
         .await
     });
+    asynk!(fn queued_stall_asks<>(&'z self) -> ci::Got<Vec<ci::StallAsk>> {
+        let asks = self.read(stall_asks).await?;
+        let said = self.github_queues(asks.iter().map(|a| a.1.clone()).collect()).await;
+        let queued = asks.into_iter().filter(|a| said.get(&a.1) == Some(&GithubQueue::Queued));
+        Ok(queued.map(|(project_id, task_id, ask)| ci::StallAsk { project_id, task_id, ask }).collect())
+    });
+    asynk!(fn swap_ask<'a, 'b, 'c, 'd>(&'z self, project_id: &'a str, task_id: &'b str, from: Option<&'c str>, to: &'d str) -> ci::Got<Option<ci::Task>> {
+        let from = from.map(str::to_string);
+        let patch = ci::TaskPatch { human_ask: Some(to.into()), ..Default::default() };
+        let args: UpdateArgs = reshape!(ci::TaskUpdate { task_id: task_id.into(), actor: "human".into(), by: "system".into(), project_id: Some(project_id.into()), patch, status_reason: None })?;
+        reshape!(self
+            .write_card(move |svc| {
+                let ask = svc.db.query_row("SELECT human_ask FROM tasks WHERE id = ?", [&args.task_id], |r| r.get::<_, Option<String>>(0)).optional()?;
+                if ask.flatten().filter(|a| !a.is_empty()) != from {
+                    return Ok(None);
+                }
+                svc.update(&args).map(Some)
+            })
+            .await?)
+    });
+}
+
+impl ReviewHost {
+    /// Where GitHub's merge queue has the pull request of each card. One question
+    /// at a time, with no database in hand; one that fails is `Unknown`, never `Out`.
+    async fn github_queues(&self, cards: Vec<String>) -> BTreeMap<String, GithubQueue> {
+        let mut said = BTreeMap::new();
+        for id in cards {
+            let answer = self.github_queue(id.clone()).await.unwrap_or(GithubQueue::Unknown);
+            said.insert(id, answer);
+        }
+        said
+    }
+
+    async fn github_queue(&self, id: String) -> Result<GithubQueue, String> {
+        let card = id.clone();
+        let branch = self.read(move |db| db.query_row("SELECT delivery_branch FROM tasks WHERE id = ?", [card], |r| r.get::<_, Option<String>>(0)).optional()).await?;
+        let Some(branch) = branch.flatten().filter(|b| !b.is_empty()) else { return Ok(GithubQueue::Out) };
+        self.desk(move |desk| {
+            let repo = desk.delivery_ref(&id).map(|found| found.repo_path).ok_or("no checkout")?;
+            let pr = card_pr::read_card_pull_request(&desk.host, &repo, &branch);
+            let queued = card_pr::queued_on_github(&pr);
+            pr.map(|_| if queued { GithubQueue::Queued } else { GithubQueue::Out })
+        })
+        .await?
+    }
 }
 
 impl ci::Integration for ReviewHost {
@@ -1534,7 +1590,13 @@ async fn http_get(url: &str, body_cap: usize) -> Option<(u16, Option<String>, St
 impl pv::PreviewHost for ReviewHost {
     async fn worktree_of(&self, task_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = task_id.to_string();
-        Ok(self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?)
+        let own = self.read(move |db| card_worktree(db, &id, hostname().as_deref())).await?;
+        // A card a node delivered has none: the one its proof lends answers for it.
+        Ok(own.or_else(|| {
+            let lent = self.find::<WorktreeLending>()?.resolve(task_id, None)?;
+            let abs_path = lent.abs_path.to_string_lossy().into_owned();
+            Some(preview_api::PreviewWorktree { id: lent.id, abs_path, branch_name: Some(lent.branch_name), project_id: lent.project_id, mode: "branch".into() })
+        }))
     }
     async fn worktree_of_topic(&self, topic_id: &str) -> pv::HostResult<Option<preview_api::PreviewWorktree>> {
         let id = topic_id.to_string();
@@ -1546,9 +1608,11 @@ impl pv::PreviewHost for ReviewHost {
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
     }
-    /// The memory floor of the cards is unknown, so no new server is admitted.
+    /// The same memory floor as the cards, priced as one more card.
     async fn admit_chat_preview(&self) -> pv::HostResult<Option<String>> {
-        host_refuse("server-dispatcher: dispatch resource block (memory floor)")
+        let Some(gauge) = self.find::<ResourceBlock>() else { return host_refuse("server-dispatcher: dispatch resource block (memory floor)") };
+        let asked = tokio::task::spawn_blocking(move || gauge.verdict(&ResourceBlock::preview_hold()).reason);
+        asked.await.map_err(|e| pv::HostError(e.to_string()))
     }
 
     fn spawn(&self, argv: &[String], cwd: &str, env: &BTreeMap<String, String>) -> pv::HostResult<Arc<dyn pv::PreviewProcess>> {
@@ -2169,7 +2233,8 @@ mod tests {
         assert!(Lands::land_status(&*host, "t").await.is_none());
         // A chat nobody has is gone: nothing is posted to it.
         assert_eq!(Chats::wake(&*host, "w", "s", None).await.unwrap(), ci::Wake::Gone);
-        said(PreviewHost::admit_chat_preview(&*host).await.unwrap_err().0);
+        // The floor of the cards answers for a chat preview too: admitted or a reason, never "not wired".
+        assert!(PreviewHost::admit_chat_preview(&*host).await.is_ok());
         // Signatures without an error: the answer that leaves the work where it is.
         assert!(!Rounds::verdict(&*host, &Value::Null, &[], false).bounce);
         assert!(Lands::turn_is_live(&*host, &ci::Task::default()).await);

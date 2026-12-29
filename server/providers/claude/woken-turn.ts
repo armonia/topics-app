@@ -68,13 +68,9 @@ export function isWokenTurnLine(args: {
 }
 
 /**
- * Quanti eventi si tengono da parte mentre il server apre la riga che li
- * accoglierà (il buffer vive sul processo, `wokenBuffer`).
- *
- * 200 è largo per il caso vero e stretto per quello rotto: un risveglio è un
- * turno corto e l'adozione dura un giro di event loop più una INSERT. Oltre,
- * l'adozione non è lenta — è FALLITA — e continuare ad accumulare terrebbe in
- * RAM un turno intero da consegnare a nessuno.
+ * Past this many held events the partial lines (`stream_event`) are no longer
+ * kept while the server opens the row that takes them: they preview a message
+ * that arrives whole later. Whole events are always held.
  */
 export const WOKEN_BUFFER_MAX = 200;
 
@@ -246,11 +242,7 @@ export function bufferWoken(
   // svuotato da `drainWoken` e non c'è niente da tenere.
   if (slot.streamHandler) return false;
   const buf = slot.wokenBuffer ?? (slot.wokenBuffer = []);
-  if (buf.length < WOKEN_BUFFER_MAX) buf.push({ event, at });
-  else if (buf.length === WOKEN_BUFFER_MAX) {
-    console.warn(`[claude-code] turno spontaneo su ${slot.sessionKey}: nessuno l'ha adottato entro ${WOKEN_BUFFER_MAX} eventi, smetto di tenerli`);
-    buf.push({ event, at }); // supera il tetto: il ramo sopra non ripete il log
-  }
+  if (buf.length < WOKEN_BUFFER_MAX || (event as { type?: unknown })?.type !== "stream_event") buf.push({ event, at });
   return true;
 }
 

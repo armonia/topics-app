@@ -389,6 +389,47 @@ async fn review_sees_the_tickets_of_the_queue_and_the_stalled_cards() {
 }
 
 #[tokio::test]
+async fn a_card_in_githubs_merge_queue_is_not_stalled_and_its_question_comes_down() {
+    let folder = Folder::new("stall-queue");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    delivered_card(&app, &repo);
+    sql(&app, "UPDATE tasks SET stage = 'ci', land_intent = 'human', land_intent_at = '2000-01-01T00:00:00.000Z' WHERE id = 't1';".into());
+    let (desk, host, bin) = (desk(&app), app.services.get::<ReviewHost>(), folder.0.join("bin"));
+    fake_path(&desk, &bin);
+    let answers = |entry: &str| {
+        let node = format!(r#"{{"number":7,"state":"OPEN","baseRefName":"main","mergeQueueEntry":{entry}}}"#);
+        program(&bin, "gh", &format!(r#"echo '{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{node}]}}}}}}}}'"#));
+    };
+    let project = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+    let held = [(project.clone(), "t1".to_string())];
+    let stalled = async |queued: &[(String, String)]| LandingPath::stalled(&*host, topics_server_core::js::now_ms(), queued).await.unwrap().len();
+
+    answers(r#"{"state":"QUEUED","position":1}"#);
+    assert_eq!(stalled(&[]).await, 0);
+    answers("null");
+    assert_eq!(stalled(&[]).await, 1);
+    // A GitHub that does not answer proves no queue lost; a card the server holds is still raised.
+    program(&bin, "gh", "exit 1");
+    assert_eq!((stalled(&[]).await, stalled(&held).await), (0, 1));
+
+    let old = "Fase CI ferma da 61 min (oltre 60): ferma"; // allow-italian: server wording
+    let raised = LandingPath::swap_ask(&*host, &project, "t1", None, old).await.unwrap().unwrap();
+    assert_eq!(raised.text("humanAsk"), Some(old));
+    assert!(LandingPath::queued_stall_asks(&*host).await.unwrap().is_empty());
+    answers(r#"{"state":"QUEUED","position":1}"#);
+    let asks = LandingPath::queued_stall_asks(&*host).await.unwrap();
+    assert_eq!(asks.iter().map(|a| (a.task_id.as_str(), a.ask.as_str())).collect::<Vec<_>>(), [("t1", old)]);
+    // Another question took its place while GitHub was asked: it is nobody's to take down.
+    assert!(LandingPath::swap_ask(&*host, &project, "t1", Some("another"), "").await.unwrap().is_none());
+    assert!(LandingPath::swap_ask(&*host, &project, "t1", None, "over it").await.unwrap().is_none());
+    let down = LandingPath::swap_ask(&*host, &project, "t1", Some(old), "").await.unwrap().unwrap();
+    assert_eq!(down.text("humanAsk"), None);
+}
+
+#[tokio::test]
 async fn a_build_that_leaves_no_bundle_is_not_a_success() {
     let folder = Folder::new("build");
     let app = app(&folder);
@@ -468,6 +509,7 @@ mod approve;
 mod conflicts;
 mod nodes;
 mod other_base;
+mod partial;
 mod passes;
 mod person_ok;
 mod pulls;

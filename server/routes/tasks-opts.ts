@@ -57,6 +57,8 @@ export interface TasksRouterOpts {
   stopSessionProcesses?: (sessionKey: string) => void | Promise<void>;
   /** End the turn parked on a question in a losing attempt's chat (`lib/close-asked-turn.ts`, ASK-15). */
   closeAskedTurn?: (sessionKey: string, reason: string) => void;
+  /** Closes the headless page of a browser window that dies with its chat. */
+  destroyBrowserContext?: (contextId: string) => Promise<void> | void;
   /** Is this session's turn running right now (open stream)? Absent means unknown, hence no. */
   hasLiveTurn?: (sessionKey: string) => boolean;
   /**
@@ -338,6 +340,8 @@ export interface TasksRouterOpts {
    * Absent ⇒ no such question, and an unmeasured delivery always stops there.
    */
   alreadyLandedProof?: (repoPath: string, taskId: string, commit: string) => Promise<string | null>;
+  /** Whether that work is still all there. Default: asked of git (`work-on-main.ts`). */
+  workOnMain?: (repoPath: string, commit: string) => Promise<"there" | "gone" | "unclear">;
   /**
    * Did another pull request bring the whole delivered branch to main under other commits
    * (`services/reconciler-topics-carried.ts`)? Asked only on boards whose reconciler is "on". Absent = no.

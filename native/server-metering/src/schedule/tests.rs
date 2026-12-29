@@ -3,20 +3,25 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
+use topics_server_core::Db;
 
+use crate::schedule::agent::{AgentAction, Store};
+use crate::schedule::attention_sync::{sync_automation_attention, AutomationBell};
+use crate::schedule::chat_door::ChatDoor;
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
-use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::ports::{ChatReply, ChatRuntime, NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
+use crate::schedule::workflow::WorkflowAction;
 
-const SCHEMA: [&str; 13] = [
+const SCHEMA: [&str; 14] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
     include_str!("../../../../server/db/migrations/20261118130000-cron-runs.sql"),
     include_str!("../../../../server/db/migrations/20261121105631-scheduled-jobs.sql"),
@@ -29,6 +34,7 @@ const SCHEMA: [&str; 13] = [
     include_str!("../../../../server/db/migrations/20261202010151-scheduled-job-handovers.sql"),
     include_str!("../../../../server/db/migrations/20261224000304-scheduled-job-unsigned-start.sql"),
     include_str!("../../../../server/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"),
+    include_str!("../../../../server/db/migrations/20261228130000-automation-workflows.sql"),
     include_str!("../../../../server/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
 ];
 
@@ -92,6 +98,65 @@ impl Executor for Launches {
         self.0.lock().unwrap().push(run.scheduled_for.clone());
         Ok(StartResult { ok: true, ..Default::default() })
     }
+}
+
+/// A card executor that reads through the pool of the server, inside the transaction of
+/// its run: what it found.
+struct ReadsInside {
+    pool: Db,
+    found: Mutex<Option<i64>>,
+}
+
+impl Executor for ReadsInside {
+    fn atomic(&self) -> bool {
+        true
+    }
+    fn start(&self, _db: &Connection, _job: &Job, _run: &RunRow, _now: i64) -> Result<StartResult, Fail> {
+        let read = self.pool.read_blocking(|c| c.query_row("SELECT 7", [], |r| r.get(0)));
+        *self.found.lock().unwrap() = read.ok();
+        Ok(StartResult { ok: true, ..Default::default() })
+    }
+}
+
+/// Every reader held by who may be waiting for the transaction of the engine: what runs
+/// inside it still finds one.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_read_from_inside_the_transaction_of_a_run_waits_for_no_reader() {
+    let (path, db) = database("inside");
+    add_job(&db, "j", json!({ "kind": "at", "at": "2026-01-01T09:00:00.000Z" }), "2026-01-01T09:00:00.000Z");
+    let pool = Db::new(Some(path.0.clone()), []);
+    let held = Arc::new(Barrier::new(5));
+    let over = Arc::new(Barrier::new(5));
+    let readers = [(); 4].map(|()| {
+        let (pool, held, over) = (pool.clone(), held.clone(), over.clone());
+        std::thread::spawn(move || {
+            pool.read_blocking(|_| {
+                held.wait();
+                over.wait();
+                Ok(())
+            })
+        })
+    });
+    held.wait();
+    let inside = Arc::new(ReadsInside { pool, found: Mutex::new(None) });
+    let (told, ended) = std::sync::mpsc::channel();
+    let executor = inside.clone();
+    let ticking = std::thread::spawn(move || {
+        let clock = Clock::at("2026-01-01T09:00:00.000Z", "UTC");
+        Engine::new(clock, vec![("command", executor as Arc<dyn Executor>)]).tick(&db).unwrap();
+        told.send(()).unwrap();
+    });
+    let since = std::time::Instant::now();
+    let free = ended.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+    println!("the tick took {:?}", since.elapsed());
+    over.wait();
+    ticking.join().unwrap();
+    readers.into_iter().for_each(|reader| reader.join().unwrap().unwrap());
+    assert!(free, "the read inside the transaction waited for a reader");
+    assert_eq!(*inside.found.lock().unwrap(), Some(7));
+    assert!(!topics_server_core::inside_a_write());
 }
 
 fn engine(clock: &Arc<Clock>, launches: &Arc<Launches>) -> Engine {
@@ -296,17 +361,6 @@ impl ScheduleRouteHost for Asking {
     }
 }
 
-struct NoBoard;
-
-impl Board for NoBoard {
-    fn create_scheduled_card(&self, _db: &Connection, _card: &NewCard) -> Result<String, String> {
-        Err("no board".into())
-    }
-    fn project_id_for_path(&self, path: &str) -> String {
-        path.into()
-    }
-}
-
 /// `server/routes/scheduled-jobs.ts`: what is signed is the job as it was read,
 /// and what the person switched off stays theirs.
 #[test]
@@ -319,7 +373,7 @@ fn the_door_of_a_job_holds_what_is_the_persons() {
     let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
     let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
     let ask = |host: Asking, method: &str, path: &str, body: Value| {
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host };
         let body = body.to_string();
         let answer = router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap();
         (answer.0, answer.1)
@@ -385,9 +439,9 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
         let body = body.to_string();
         let request = RouteRequest { method, path, query: &[], body: body.as_bytes() };
         let silent = Agent(None);
-        let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent, board: &NoBoard }.pending_start(&db, &request);
+        let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent }.pending_start(&db, &request);
         let host = Agent(verdict.zip(subject).map(|(verdict, subject)| StartVerdict { verdict, reason: "why".into(), subject, record: "judged".into() }));
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host };
         router.handle(&db, &request).unwrap().unwrap()
     };
     let new = |id: &str| json!({ "id": id, "name": id, "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": { "kind": "command", "argv": ["ls"], "cwd": "/srv" } });
@@ -467,7 +521,7 @@ fn the_gates_of_a_job_answer_in_buns_order() {
     let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
     let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
     let ask = |method: &str, path: &str, body: Value| {
-        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Unsigned };
         let body = body.to_string();
         router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap()
     };
@@ -553,4 +607,149 @@ fn a_sweep_does_not_read_the_runs_of_jobs_that_deliver_nothing() {
     assert_eq!(judged, ["owed"], "the run that is owed a delivery is still looked at");
     assert!(spent < 10_000, "{spent} steps of the database for one run to deliver");
     drop(path);
+}
+
+#[derive(Default)]
+struct Rang(Mutex<Vec<String>>);
+
+impl AutomationBell for Rang {
+    fn waits(&self, job_id: &str, wait_id: &str, _words: &str) {
+        self.0.lock().unwrap().push(format!("waits {job_id} {wait_id}"));
+    }
+    fn clear(&self, job_id: &str) {
+        self.0.lock().unwrap().push(format!("clear {job_id}"));
+    }
+    fn recovered(&self, job_id: &str) {
+        self.0.lock().unwrap().push(format!("recovered {job_id}"));
+    }
+    fn failed(&self, job_id: &str, _turn_id: &str, _words: &str) {
+        self.0.lock().unwrap().push(format!("failed {job_id}"));
+    }
+}
+
+fn rung(db: &Connection, clock: &Clock) -> Vec<String> {
+    let bell = Rang::default();
+    sync_automation_attention(db, &bell, clock.now_ms()).unwrap();
+    bell.0.into_inner().unwrap()
+}
+
+/// AUTO-05: a one-time job whose date passed cannot be switched on by anybody.
+#[test]
+fn an_expired_one_time_job_waits_for_nobody() {
+    let (_path, db) = database("spent");
+    add_job(&db, "j", json!({ "kind": "at", "at": "2026-12-05T09:00:00.000Z" }), "2026-12-05T09:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1, next_run_at = NULL", []).unwrap();
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: Arc::new(engine(&clock, &Arc::new(Launches::default()))) as Arc<dyn JobsEngine> };
+    assert_eq!(rung(&db, &clock), ["waits j switch-on"]);
+    clock.set("2026-12-06T09:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j"]);
+    assert_eq!(jobs.get(&db, "j").unwrap()["waitsForSwitchOn"], false);
+}
+
+/// AUTO-05: the next good round takes a failure off the bell.
+#[test]
+fn a_good_round_takes_the_failure_off() {
+    let (_path, db) = database("recovered");
+    add_job(&db, "j", json!({ "kind": "every", "minutes": 60 }), "2027-01-01T00:00:00.000Z");
+    let round = |id: &str, status: &str, at: &str| {
+        db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES (?1, 'j', ?1, ?3, ?2, ?3)", [id, status, at]).unwrap();
+    };
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    round("a", "error", "2026-12-04T07:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j", "failed j"]);
+    round("b", "running", "2026-12-04T08:00:00.000Z");
+    assert_eq!(rung(&db, &clock), ["clear j"]);
+    db.execute("UPDATE scheduled_job_runs SET status = 'ok' WHERE id = 'b'", []).unwrap();
+    assert_eq!(rung(&db, &clock), ["clear j", "recovered j"]);
+}
+
+/// AUTO-02: «run now» beside a stopped round would run again the steps already done.
+#[test]
+fn a_stopped_workflow_is_not_run_a_second_time() {
+    let (_path, db) = database("second-round");
+    add_job(&db, "j", json!({ "kind": "every", "minutes": 600 }), "2027-01-01T00:00:00.000Z");
+    let step = json!({ "title": "Publish", "ask": true, "action": { "kind": "command", "argv": ["true"] } });
+    db.execute("UPDATE scheduled_jobs SET action_json = ?1", [json!({ "kind": "workflow", "steps": [step] }).to_string()]).unwrap();
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    let command: Arc<dyn Executor> = Arc::new(Launches::default());
+    let workflow: Arc<dyn Executor> = Arc::new(WorkflowAction { host: clock.clone(), command, agent: None });
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: Arc::new(Engine::new(clock.clone(), vec![("workflow", workflow)])) as Arc<dyn JobsEngine> };
+    jobs.run_now(&db, "j").unwrap();
+    let second = jobs.run_now(&db, "j");
+    assert!(format!("{second:?}").contains("still open"), "{second:?}");
+    let rounds: i64 = db.query_row("SELECT COUNT(*) FROM scheduled_job_runs", [], |r| r.get(0)).unwrap();
+    assert_eq!(rounds, 1);
+}
+
+#[test]
+fn the_recorded_jarvis_list_keeps_where_each_job_lives_and_whether_jarvis_runs_it() {
+    // AUTO-06: the recording both servers read, with the answer the panel takes.
+    let recorded: Value = serde_json::from_str(include_str!("../../../../tests/fixtures/jarvis-cron-list.json")).unwrap();
+    let read = crate::schedule::cron_cli::read_job_list(&recorded["cli"].to_string()).unwrap();
+    assert_eq!(json!({ "jobs": read }), recorded["route"]);
+}
+
+/// A chat that reads as free and whose route answers that it is busy.
+#[derive(Default)]
+struct BusyRoute(AtomicUsize);
+
+impl ChatRuntime for BusyRoute {
+    fn post(&self, _body: &Value, _sender: &Value) -> Result<ChatReply, String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(ChatReply { status: 409, code: Some("stream_in_flight".into()), stream: None })
+    }
+    fn abort(&self, _session_key: &str) {}
+    fn turn_live(&self, _session_key: &str) -> bool {
+        false
+    }
+    fn create_chat(&self, name: &str, _project_id: Option<&str>, _agent_id: Option<&str>) -> Result<String, String> {
+        Ok(format!("chat:{name}"))
+    }
+    fn archive_chat(&self, _session_key: &str) {}
+    fn has_open_question(&self, _db: &Connection, _session_key: &str) -> bool {
+        false
+    }
+    fn resend_attempts(&self, _db: &Connection, _session_key: &str, _message_id: &str) -> Option<i64> {
+        None
+    }
+    fn decode_column(&self, _column: &topics_server_core::rusqlite::types::Value) -> Option<String> {
+        None
+    }
+    fn brake_window(&self, _provider_key: &str) -> Option<String> {
+        None
+    }
+    fn resume_limits(&self) -> (i64, i64) {
+        (0, 0)
+    }
+}
+
+struct OneStore(Mutex<Connection>);
+
+impl Store for OneStore {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        work(&self.0.lock().unwrap())
+    }
+}
+
+#[test]
+fn a_turn_refused_as_busy_is_not_sent_again_for_thirty_seconds() {
+    let (_file, db) = database("busy");
+    db.execute_batch("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, client_message_id TEXT)").unwrap();
+    let clock = Clock::at("2026-05-05T10:00:00.000Z", "UTC");
+    add_job(&db, "a", json!({ "kind": "at", "at": "2026-05-05T10:00:00.000Z" }), "2026-05-05T10:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET action_json = ?", [json!({ "kind": "agent", "prompt": "work", "chatMode": "fresh" }).to_string()]).unwrap();
+    let chat = Arc::new(BusyRoute::default());
+    let action = Arc::new(AgentAction::new(ChatDoor { runtime: chat.clone(), host: clock.clone() }));
+    let engine = Engine::new(clock.clone(), vec![("agent", action.clone() as Arc<dyn Executor>)]);
+    let store = OneStore(Mutex::new(db));
+    let round = |at: &str| {
+        clock.set(at);
+        engine.tick(&store.0.lock().unwrap()).unwrap();
+        action.take_pumps().iter().for_each(|pump| action.pump(&store, pump));
+        chat.0.load(Ordering::SeqCst)
+    };
+    assert_eq!(round("2026-05-05T10:00:00.000Z"), 1);
+    assert_eq!(round("2026-05-05T10:00:15.000Z"), 1);
+    assert_eq!(round("2026-05-05T10:00:30.000Z"), 2);
 }

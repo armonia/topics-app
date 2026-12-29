@@ -81,6 +81,20 @@ jobs:
         run: cargo run --example pane_handoff
         working-directory: desktop-tauri/src-tauri
 
+      - name: Sign a browser pane like Safari, with no white before its page
+        run: cargo run --example pane_identity
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Cargo test (which store a browser pane uses)
+        run: |
+          cargo test --lib browser_profile
+          cargo test --lib browser_panes
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Share a sign-in between the person's tabs and not with the agents
+        run: cargo run --example pane_profile
+        working-directory: desktop-tauri/src-tauri
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

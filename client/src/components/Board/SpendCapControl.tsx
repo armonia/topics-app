@@ -36,6 +36,7 @@ import { useQuotaRate, useQuotaShare } from '../../state/quotaRate';
 import { money } from '../../../../shared/usage-amount';
 import { capBoxValue, capCentsOf, capUnit } from './spendFormat';
 import { FIELD_FILL } from '../../ui/primitives/Field';
+import '../../lib/i18n-card-words';
 
 /** What is being typed into a box right now. `undefined` = nothing is, so the
  *  box shows the cap the store holds. */

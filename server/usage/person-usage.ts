@@ -63,10 +63,14 @@ export const QUOTA_RESET_MIN_DROP = 5;
  */
 export const QUOTA_FALSE_DROP_MS = 30 * 60_000;
 
-/** Points per hour (key = whole hour since epoch): rises of the 7d % of every Claude account. */
-export function pointsPerHour(lines: QuotaHistorySample[], sinceMs: number, untilMs: number): Map<number, number> {
-  const out = new Map<number, number>();
+/** One rise of an account's week. `resets` counts the weekly resets seen before it on that account. */
+export interface QuotaRise { account: string; tMs: number; points: number; resets: number }
+
+/** Every rise of the 7d % of every Claude account in the window, oldest first, noise and false drops left out. */
+export function quotaRises(lines: QuotaHistorySample[], sinceMs: number, untilMs: number): QuotaRise[] {
+  const out: QuotaRise[] = [];
   const prev = new Map<string, number>();
+  const resets = new Map<string, number>();
   const sorted = [...lines].sort((a, b) => a.t - b.t);
   const climbsBack = (from: number, key: string, before: number): boolean => {
     for (let i = from + 1; i < sorted.length && (sorted[i]!.t - sorted[from]!.t) * 1000 <= QUOTA_FALSE_DROP_MS; i++) {
@@ -83,15 +87,23 @@ export function pointsPerHour(lines: QuotaHistorySample[], sinceMs: number, unti
       // Noise is filtered before the window check: a small dip just before `sinceMs` must not lower `prev`.
       if (p !== undefined && v < p && p - v < QUOTA_RESET_MIN_DROP) continue; // read noise, keep `p`
       if (p !== undefined && p - v >= QUOTA_RESET_MIN_DROP && climbsBack(i, k, p)) continue; // false reading, keep `p`
+      if (p !== undefined && v < p) resets.set(k, (resets.get(k) ?? 0) + 1);
       if (p !== undefined && t >= sinceMs && t <= untilMs) {
         const d = v >= p ? v - p : v;
-        if (d > 0) {
-          const h = Math.floor(t / HOUR_MS);
-          out.set(h, (out.get(h) ?? 0) + d);
-        }
+        if (d > 0) out.push({ account: k.slice("claude|".length, -"|7d".length), tMs: t, points: d, resets: resets.get(k) ?? 0 });
       }
       prev.set(k, v);
     }
+  }
+  return out;
+}
+
+/** Points per hour (key = whole hour since epoch): the rises of every Claude account together. */
+export function pointsPerHour(lines: QuotaHistorySample[], sinceMs: number, untilMs: number): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const r of quotaRises(lines, sinceMs, untilMs)) {
+    const h = Math.floor(r.tMs / HOUR_MS);
+    out.set(h, (out.get(h) ?? 0) + r.points);
   }
   return out;
 }
@@ -124,7 +136,7 @@ export function splitPoints<T extends WeighedCall>(calls: T[], points: Map<numbe
   return calls;
 }
 
-interface AuthorMark { ts: number; personId: string | null; messageId: string; text: string }
+export interface AuthorMark { ts: number; personId: string | null; messageId: string; text: string }
 
 /** Who was speaking in a session at a given instant: binary search on the line of user messages. */
 function lastBefore(line: AuthorMark[], ts: number): AuthorMark | null {
@@ -167,11 +179,9 @@ export interface CollectOptions {
   readTranscript?: TranscriptReader;
 }
 
-/** Every call in the window, each with its author. */
-export function collectCalls(db: Database, o: CollectOptions): Call[] {
+/** Who was speaking in every session of the window, and the subagents that inherit it. */
+export function authorIndex(db: Database, sinceMs: number, untilMs: number) {
   const iso = (ms: number) => new Date(ms).toISOString();
-  const readTranscript = o.readTranscript ?? readTranscriptCalls;
-
   // Author lines per session: also before the window, a long session works for whoever wrote yesterday.
   const lines = new Map<string, AuthorMark[]>();
   // Rows written by the machine (subagent results, end of a process, goal
@@ -187,7 +197,7 @@ export function collectCalls(db: Database, o: CollectOptions): Call[] {
         AND blocks NOT LIKE '%"kind":"goal-nudge"%' AND blocks NOT LIKE '%"kind":"hook-nudge"%'
         AND blocks NOT LIKE '%"kind":"scheduled-job"%'))
     ORDER BY timestamp`)
-    .all(iso(o.sinceMs - 7 * 24 * HOUR_MS), iso(o.untilMs)) as Array<{ id: string; sk: string; ts: string; pid: string | null; text: string; machine: number }>;
+    .all(iso(sinceMs - 7 * 24 * HOUR_MS), iso(untilMs)) as Array<{ id: string; sk: string; ts: string; pid: string | null; text: string; machine: number }>;
   for (const u of users) {
     const ts = Date.parse(u.ts);
     if (!Number.isFinite(ts)) continue;
@@ -222,6 +232,15 @@ export function collectCalls(db: Database, o: CollectOptions): Call[] {
     }
     return null;
   };
+  return { subs, rootOf, authorAt };
+}
+
+/** Every call in the window, each with its author. */
+export function collectCalls(db: Database, o: CollectOptions): Call[] {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const readTranscript = o.readTranscript ?? readTranscriptCalls;
+
+  const { subs, rootOf, authorAt } = authorIndex(db, o.sinceMs, o.untilMs);
   const make = (ts: number, weight: number, sk: string, mark: AuthorMark | null, source: Call["source"], personId?: string | null): Call => ({
     ts, weight, personId: personId !== undefined ? personId : mark?.personId ?? null, chatKey: rootOf(sk),
     requestId: mark?.messageId ?? null, requestText: mark?.text ?? "", source,

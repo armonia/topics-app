@@ -127,16 +127,19 @@ function pointsPerWeight(db: Database): number | null {
 /** What a node says its run has spent so far, absolute (`NodeRunReport.usage`). */
 export interface RemoteRunUsage { tokens: number; cacheReadTokens: number; costCents: number }
 
-/** Files what a node child spent since its previous report. The same report twice files nothing. */
-export function recordRemoteChildSpend(db: Database, subagentId: string, usage: RemoteRunUsage, nowMs: number = Date.now()): void {
+/**
+ * Files what a node child spent since its previous report. The same report twice files nothing.
+ * The node counts per run, so the rise is measured within `runId`: a follow-up starts again from zero.
+ */
+export function recordRemoteChildSpend(db: Database, subagentId: string, usage: RemoteRunUsage, nowMs: number = Date.now(), runId: string | null = null): void {
   const seen = db.query(`SELECT COALESCE(SUM(cents), 0) c, COALESCE(SUM(tokens), 0) t, COALESCE(SUM(cache_read_tokens), 0) r
-    FROM subagent_remote_spend WHERE subagent_id = ?`).get(subagentId) as { c: number; t: number; r: number };
+    FROM subagent_remote_spend WHERE subagent_id = ? AND (? IS NULL OR run_id IS NULL OR run_id = ?)`).get(subagentId, runId, runId) as { c: number; t: number; r: number };
   const cents = Math.max(0, usage.costCents - seen.c);
   const tokens = Math.max(0, usage.tokens - seen.t);
   const cacheRead = Math.max(0, usage.cacheReadTokens - seen.r);
   if (cents + tokens + cacheRead === 0) return;
-  db.query("INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens) VALUES (?, ?, ?, ?, ?)")
-    .run(subagentId, nowMs, cents, tokens, cacheRead);
+  db.query("INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens, run_id) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(subagentId, nowMs, cents, tokens, cacheRead, runId);
 }
 
 /**

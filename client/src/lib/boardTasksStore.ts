@@ -20,6 +20,7 @@
 import { useSyncExternalStore } from 'react';
 import { cardIsMetered } from './meterReading';
 import { sameJsonValue } from './sameJsonValue';
+import { applyTaskFrame, type FrameEffect, type TaskFrame } from './boardFrames';
 import type { BoardTask } from './board';
 import { readBoardRowsCache, writeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
@@ -132,7 +133,7 @@ export function getBoardTasksError(): string | null {
  * prima rilettura del feed — e nel frattempo le due superfici mostrerebbero la
  * stessa card in due colonne diverse. Un id che non c'è non sveglia nessuno.
  */
-export function patchBoardTask(id: string, patch: Partial<BoardTask>, over: readonly (typeof WHILE_TRUE)[number][] = []): void {
+export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
   const i = tasks.findIndex((t) => t.id === id);
   if (i < 0) return;
   const row = tasks[i];
@@ -142,52 +143,22 @@ export function patchBoardTask(id: string, patch: Partial<BoardTask>, over: read
   // did not change.
   const lean = toFeedTask(patch) as Partial<BoardTask>;
   const keys = Object.keys(lean) as (keyof BoardTask)[];
-  const gone = over.filter((key) => Object.hasOwn(row, key));
-  if (gone.length === 0 && keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
+  if (keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
   const next = tasks.slice();
   next[i] = { ...row, ...lean };
-  for (const key of gone) delete next[i][key];
   setBoardTasks(next);
 }
 
 /**
- * THE FRAME ALREADY CARRIES THE ROW: can the store absorb it instead of
- * re-reading the whole feed?
- *
- * The server builds the task of `task:updated` with the same `rowsToTasks` +
- * `withSubtaskCounts` as the feed, so the row that arrives IS the row a re-read
- * would bring back. But the feed is a CUT (root rows, not archived, `done`
- * column capped) and a row can enter or leave it: this only says whether the
- * frame stays INSIDE the cut, which is the id being there already, the column
- * unchanged and the parent unchanged. Everything else (creations, deletions,
- * unknown ids, a status that moved) stays a full re-read, the only thing that
- * knows which OTHER rows moved with it.
+ * Writes a `task:*` frame into the store instead of reading the feed again
+ * (FEEDCOST-07). The answer says what is still owed (`boardFrames.ts`).
  */
-export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boolean {
-  if (!task || typeof task.id !== 'string') return false;
-  const row = tasks.find((t) => t.id === task.id);
-  if (!row) return false;
-  if (row.status !== task.status) return false;
-  return (row.parentTaskId ?? null) === (task.parentTaskId ?? null);
-}
-
-/**
- * The server sends these only while they are true: missing from a whole row, they
- * are over. Kept like any other missing field, a stopped clock ran on in this window.
- */
-const WHILE_TRUE = ['workSince', 'workHeld'] as const;
-
-/**
- * Writes the frame's row over the one in the store, when it is absorbable.
- * `false` = it is not, and the caller owes the feed a read.
- *
- * A merge and not a replacement: a field this server does not send (a client
- * newer than its server) keeps the value it had instead of vanishing.
- */
-export function applyBoardTaskFrame(task: BoardTask | null | undefined): boolean {
-  if (!canAbsorbBoardTaskFrame(task)) return false;
-  patchBoardTask(task!.id, task!, WHILE_TRUE.filter((key) => !Object.hasOwn(task!, key)));
-  return true;
+export function applyBoardFrame(frame: TaskFrame): FrameEffect {
+  // With nothing read yet there are no rows to write into.
+  if (!loaded) return 'read';
+  const out = applyTaskFrame(tasks, frame, { onBoard: () => true, archived: false, lean: (task) => toFeedTask(task) as Partial<BoardTask> });
+  if (out.rows !== tasks) setBoardTasks(out.rows);
+  return out.effect;
 }
 
 export function subscribeBoardTasks(cb: () => void): () => void {

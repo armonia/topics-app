@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * The part of a delivery that stays in view: what changes, and the decision.

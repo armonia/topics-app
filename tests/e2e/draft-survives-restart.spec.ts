@@ -35,7 +35,7 @@ test.describe.serial("Draft survives a restart", () => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await newEmptyChat(page);
-    const composer = () => page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = () => page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer()).toBeVisible({ timeout: 10_000 });
 
     await composer().fill("bozza da non perdere");

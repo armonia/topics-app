@@ -266,7 +266,7 @@ test.describe("in the app on this computer", () => {
     await expect(compare).toContainText("the bowls are ready.");
     await expect(compare).not.toContainText("a line of mine");
     await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-unsaved.png" });
-    const use = notice.getByRole("button", { name: /use this text|usa questo testo/i });
+    const use = notice.getByRole("button", { name: /use text|usa testo/i });
     const question = page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ hasText: /unsaved changes|modifiche non salvate/i });
     await use.click();
     await expect(question).toBeVisible();
@@ -277,7 +277,7 @@ test.describe("in the app on this computer", () => {
     await expect(editor).toContainText("a line of mine");
     await notice.getByRole("button").click();
     await use.click();
-    await question.getByRole("button", { name: /use this text|usa questo testo/i }).click();
+    await question.getByRole("button", { name: /use text|usa testo/i }).click();
     await expect(editor).toContainText("the bowls are ready.");
     expect(readFileSync(path, "utf8")).toBe("");
     await editor.click();

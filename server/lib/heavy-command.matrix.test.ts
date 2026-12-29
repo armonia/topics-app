@@ -6,8 +6,10 @@
  * The external harnesses (jcode, Claude Code, Codex) share the machine's own
  * guard, which lives outside this repository.
  * @covers HOOKS-02
+ * @covers KANBAN-114
  */
 import { describe, expect, test } from "bun:test";
+import CASES from "./heavy-command.cases.json";
 import { isHeavyCommand } from "./heavy-command";
 
 const HEAVY = [
@@ -61,6 +63,9 @@ describe("heavy commands are recognised on every path", () => {
   }
   for (const c of QUOTED) test(`text only: ${c.slice(0, 40)}`, () => expect(isHeavyCommand(c)).toBe(false));
   for (const c of RUN) test(`text that runs: ${c.slice(0, 40)}`, () => expect(isHeavyCommand(c)).toBe(true));
+  for (const c of CASES.light) test(`only names it: ${c}`, () => expect(isHeavyCommand(c)).toBe(false));
+  for (const c of CASES.replies) test(`a reply never waits: ${c}`, () => expect(isHeavyCommand(c)).toBe(false));
+  for (const c of CASES.heavy) test(`launches it: ${c}`, () => expect(isHeavyCommand(c)).toBe(true));
   test("light commands stay light", () => {
     for (const c of ["ls", "git status", "echo next developer", "colima status"]) expect(isHeavyCommand(c)).toBe(false);
   });

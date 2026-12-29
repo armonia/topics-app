@@ -197,6 +197,7 @@ pub use crate::post::digest::service::{board_comment_poster, card_question_of, D
 pub use crate::post::digest::wiring::{project_label, run_digest};
 pub use crate::post::ledger::{mail_delivery_key, message_id_of, origin_of_sent, MailLedger, MailPayload, MAIL_DELIVERY_KIND};
 pub use crate::post::send::{child_env, short_subject, MailChatVerdict, MailSend, MailSendOptions, MailSender, MailTask};
+pub use crate::post::waits::batch::{mark_wakes_delivered, wake_batch, WakeBatch};
 pub use crate::post::waits::routes::mail_wait_screen_routes;
 pub use crate::post::waits::service::MailWaits;
 pub use crate::post::waits::store::{count_open as count_open_waits, next_expiry as next_wait_expiry, WaitError};

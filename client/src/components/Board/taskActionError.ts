@@ -10,6 +10,8 @@
  * decision: next to the button pressed, not in the bar on top of the board.
  */
 
+import '../../lib/i18n-card-words';
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 /**

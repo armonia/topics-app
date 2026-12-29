@@ -39,12 +39,12 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
-  /** Inside the phone's sheet: the chips wrap, nothing scrolls sideways. */
-  wrap?: boolean;
   /** The open cards no version holds; absent where no project uses versions. */
   unversioned?: { count: number; on: boolean; onToggle: () => void };
   /** The triage proposals still to decide; absent where the server has no triage. */
   proposals?: { count: number; onOpen: () => void };
+  /** Inside the phone's sheet: the chips wrap, nothing scrolls sideways. */
+  wrap?: boolean;
 }) {
   const tr = useT();
   const owners = filters.owners ?? [];

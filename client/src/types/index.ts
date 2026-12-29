@@ -361,6 +361,12 @@ export interface WSTopicUpdatedMessage {
   threadChanged?: boolean;
 }
 
+export interface WSTopicDeletedMessage {
+  type: 'topic:deleted';
+  topicId: string;
+  sessionKey: string;
+}
+
 export interface WSTopicsReorderedMessage {
   type: 'topics:reordered';
   // Wire field is `order` (the server emits { order: string[] } — topics.ts).
@@ -1359,6 +1365,7 @@ export type WSMessage =
   | WSGatewayStatusMessage
   | WSTopicUpdatedMessage
   | WSBackgroundChangedMessage
+  | WSTopicDeletedMessage
   | WSTopicsReorderedMessage
   | WSTopicSwitchCompleteMessage
   | WSTopicSwitchMessage

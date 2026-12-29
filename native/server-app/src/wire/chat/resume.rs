@@ -43,7 +43,7 @@ use crate::App;
 const BROKER_ANSWER: Duration = Duration::from_secs(5);
 
 /// How long a resume waits at boot for the providers to be registered.
-const PROVIDERS_BOOT: Duration = Duration::from_secs(60);
+pub(crate) const PROVIDERS_BOOT: Duration = Duration::from_secs(60);
 
 /// The texts the boot writes on the tools it finds orphaned (`lib/orphan-tool-sweep.ts`).
 const ORPHAN_ERRORS: [&str; 2] = [

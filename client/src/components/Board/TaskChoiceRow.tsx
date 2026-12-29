@@ -12,6 +12,7 @@ import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
 import { TASK_ACTION_ICON, TASK_ACTION_ICON_TONE } from './taskActionIcons';
 import { forcesChecksGate } from './taskActionWords';
+import '../../lib/i18n-card-words';
 
 /**
  * Le SCELTE di una card che non è chiusa, in due forme.
@@ -118,6 +119,7 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
       const ok = await confirm({
         title: tr('board.choice.archiveRunning.title'),
         confirmLabel: tr('board.choice.archiveRunning.confirm'),
+        irreversible: true,
         body: <p>{tr('board.choice.archiveRunning.body')}</p>,
       });
       if (!ok) return;

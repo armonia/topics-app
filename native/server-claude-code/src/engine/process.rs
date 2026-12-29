@@ -347,7 +347,7 @@ impl Inner {
             println!("[claude-code] job quota for dispatched {key}: -j{quota} (rilettura viva attiva)");
         }
         if start.needs_history_replay {
-            println!("[claude-code] Session for {key} respawned fresh but DB has prior turns — next message will include a recap prologue");
+            println!("[claude-code] Session for {key} does not hold the chat's prior turns — next message will include a recap prologue");
         }
 
         let meta = SpawnMeta {

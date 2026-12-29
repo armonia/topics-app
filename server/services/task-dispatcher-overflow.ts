@@ -463,7 +463,8 @@ export function createOverflow(ctx: DispatcherCtx) {
   function overflowCardToFreeSeat(
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
-    round: { no: number; moved: number; byMachine?: Map<string, number> },
+    // `onlyAsk`: stop when a seat is found, say it in `seatFound` and move nothing.
+    round: { no: number; moved: number; byMachine?: Map<string, number>; onlyAsk?: boolean; seatFound?: boolean },
     // A resume's own branch: the one its live worktree has checked out (it can differ from `prior_branch`).
     liveBranch?: string | null,
   ): boolean {
@@ -527,6 +528,7 @@ export function createOverflow(ctx: DispatcherCtx) {
       noteNodeWaking(t, machines);
       return false;
     }
+    if (round.onlyAsk) { round.seatFound = true; return false; }
     setNodeWaking(t.id, null);
     setCloudPaceHold(t.id, null);
     setCloudRefusalHold(t.id, null);

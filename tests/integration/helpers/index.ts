@@ -159,7 +159,14 @@ export async function cleanupTestDataDir(dir: string): Promise<void> {
   // DATA_DIR moves and open the live state dir.
   flushState();
   closeDatabase();
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (err) {
+    // Windows keeps a folder busy while any handle in it is still open, which
+    // says nothing about the code under test: the leftover stays in the temp dir.
+    if (process.platform !== "win32") throw err;
+    console.warn(`[test] could not remove ${dir}: ${err}`);
+  }
   // Put back the DATA_DIR the setup found (see `setupTestDataDir`).
   if (dataDirBeforeSetup) {
     if (dataDirBeforeSetup.value === undefined) delete process.env.DATA_DIR;

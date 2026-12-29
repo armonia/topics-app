@@ -176,6 +176,7 @@ test("what a finished node child spent counts in the parent's ceiling", async ()
   // The refusal points at raise_cap: it works with a node child's id too.
   const raised = await w.send(first.json.agentId, { input: "go on", raiseCap: true });
   expect(raised.status).toBe(200);
-  expect(raised.json).toMatchObject({ raised: true, sent: 0 });
+  // The run was over, so the message also goes: it starts the child's next run.
+  expect(raised.json).toMatchObject({ raised: true, resumed: true });
   expect((await w.spawn()).status).toBe(200);
 });

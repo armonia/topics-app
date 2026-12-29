@@ -1,4 +1,5 @@
 import { useProjectNames } from '../../lib/projectLabel';
+import { chatLabel } from '../../lib/chatLabel';
 import { useCallback, useState, memo, createElement } from 'react';
 import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -184,6 +185,7 @@ export const TopicItem = memo(function TopicItem({
   // Canonical streaming signal — same context the chat tab reads. No
   // upstream prop needed; deduplicates the wiring across surfaces.
   const tr = useT();
+  const shownName = chatLabel(topic.name, tr);
   const isStreaming = useTopicLoading(topic.id);
   // In progress: a turn open, or work its last turn left running (attention
   // `working`, the frame the fill reads too). One ring for both; only a turn
@@ -353,7 +355,7 @@ export const TopicItem = memo(function TopicItem({
     // colour is invented and stays off both. A preview that shows what the
     // thing does not have is not a preview of the thing.
     startDragPreview(e, {
-      title: topic.name,
+      title: shownName,
       // The ink of the theme on screen, the one the row's dot is painted
       // with: the stored value is the light swatch, and on the dark chrome it
       // is the very shade `topicColor` replaces for being too dark to see.
@@ -364,7 +366,7 @@ export const TopicItem = memo(function TopicItem({
         archived ? 'archiviata' : '',
       ].filter(Boolean),
     });
-  }, [topic.id, topic.name, topic.color, topic.projectPath, notificationCount, archived]);
+  }, [topic.id, shownName, topic.color, topic.projectPath, notificationCount, archived]);
 
   // THE COLOUR THE PERSON CHOSE (TOPIC-02), and only that: a default colour
   // draws nothing. It never takes a column of its own, because a column is what
@@ -394,7 +396,7 @@ export const TopicItem = memo(function TopicItem({
       role="treeitem"
       aria-selected={isFocused}
       aria-expanded={hasChildren ? isExpanded : undefined}
-      aria-label={topic.name}
+      aria-label={shownName}
       tabIndex={isFocused ? 0 : -1}
       data-pinned={pinned ? 'true' : undefined}
       data-attention={attention.lit ? attention.tier ?? undefined : undefined}
@@ -553,12 +555,12 @@ export const TopicItem = memo(function TopicItem({
             ariaLabel={tr('ctx.renameTopic')}
             className="-my-0.75 -ml-1 h-5 w-full"
           />
-        ) : <span data-row-name="chat" title={topic.name} className={cn(
+        ) : <span data-row-name="chat" title={shownName} className={cn(
           "truncate-tight",
           // Its weight goes with the row's colour.
           fillsRow(state) && 'font-semibold',
         )}>
-          {topic.name}
+          {shownName}
         </span>}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
@@ -571,7 +573,7 @@ export const TopicItem = memo(function TopicItem({
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
       {worktree && <WorktreeChip worktree={worktree} yields />}
-      <RowCounts segments={counts} name={topic.name} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
       <RowSplitMap paneId={topic.id} />
       {/* The quiet marks of the row, then its end. They fade together under the commands and never move. */}
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
@@ -630,7 +632,7 @@ export const TopicItem = memo(function TopicItem({
               onClick={(e) => { e.stopPropagation(); onStopStreaming!(); }}
               className={`${ROW_ACTION_BOX} tap-expand-y flex-shrink-0 inline-flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer`}
               title={tr('tab.stopTurn')}
-              aria-label={tr('tab.stopTurnOn', { name: topic.name })}
+              aria-label={tr('tab.stopTurnOn', { name: shownName })}
               data-testid="topic-row-stop"
             >
               {/* The filled square is the very sign the loader glyph used to
@@ -638,7 +640,7 @@ export const TopicItem = memo(function TopicItem({
               <span className="bg-app-text rounded-[2px]" style={{ width: 8, height: 8 }} />
             </button>
           ) : ringCommand === 'archive' && !pendingArchiveStatus ? (
-            <ClosedRowArchive key="close" label={`${tr('sidebar.archiveRow')} ${topic.name}`} onArchive={toggleArchive} testId="topic-row-archive" />
+            <ClosedRowArchive key="close" label={`${tr('sidebar.archiveRow')} ${shownName}`} onArchive={toggleArchive} testId="topic-row-archive" />
           ) : (
           // Open tab → the circle closes it; closed row → archives it; archived
           // → restores it. It used to archive an OPEN chat and leave its tab
@@ -654,11 +656,11 @@ export const TopicItem = memo(function TopicItem({
             onIdleClick={ringCommand === 'close' ? onCloseTab : toggleArchive}
             onDoneClick={toggleArchive}
             idleTitle={ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')}
-            idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${topic.name}`}
+            idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${shownName}`}
             pendingTitle={tr('sidebar.undoPending')}
-            pendingAriaLabel={`${tr('sidebar.undoPending')} ${topic.name}`}
+            pendingAriaLabel={`${tr('sidebar.undoPending')} ${shownName}`}
             doneTitle={tr('names.restore')}
-            doneAriaLabel={tr('names.restoreNamed', { name: topic.name })}
+            doneAriaLabel={tr('names.restoreNamed', { name: shownName })}
           />
           ))}
         </span>

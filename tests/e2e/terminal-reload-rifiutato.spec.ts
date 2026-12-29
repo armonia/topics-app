@@ -162,10 +162,10 @@ test.describe.serial("Ricarica di una tab terminale · il rifiuto si vede", () =
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     inject!(JSON.stringify({ type: "terminal:sessions", sessions: [], reconciled: true }));
     await expect(page.getByTestId("terminal-stale-overlay")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("terminal-stale-info")).toContainText(`resume ${claudeSessionId.slice(0, 8)}`);
+    await expect(page.getByTestId("terminal-stale-info")).toContainText(`riprendi ${claudeSessionId.slice(0, 8)}`);
 
     await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
-    await page.getByRole("button", { name: `resume ${claudeSessionId.slice(0, 8)}` }).click();
+    await page.getByRole("button", { name: `riprendi ${claudeSessionId.slice(0, 8)}` }).click();
     await expect(page.getByTestId("toast").filter({ hasText: "Non è stato possibile copiare" })).toBeVisible();
   });
 });
