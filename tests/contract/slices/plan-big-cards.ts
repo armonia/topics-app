@@ -55,6 +55,12 @@ export function cases(_target: Target, repo: string): Case[] {
     forecast("the same forecast, stored", "SEARCH everywhere"),
     { name: "a forecast cannot be written", method: "POST", path: "/api/plan/forecast?projectId=contract&title=x", body: {}, match: "value" },
 
+    { name: "comments without a title", method: "GET", path: "/api/plan/comments?projectId=contract", match: "value" },
+    { name: "comments of a version that is not there", method: "GET", path: "/api/plan/comments?projectId=contract&title=nothing", match: "value" },
+    { name: "a comment with nothing in it", method: "POST", path: "/api/plan/comments", body: { projectId: "contract", title: "Search everywhere" }, match: "value" },
+    { name: "comment on a version", method: "POST", path: "/api/plan/comments", headers: { "x-topics-action-origin": "interface" }, body: { projectId: "contract", title: "SEARCH everywhere", content: "  ship it on friday " }, match: "shape" },
+    { name: "an unmarked caller signs as an agent", method: "POST", path: "/api/plan/comments", body: { projectId: "contract", title: "Search everywhere", content: "noted", media: ["/tmp/shot.png", "relative.png"] }, match: "shape" },
+    { name: "the conversation of the version", method: "GET", path: "/api/plan/comments?projectId=contract&title=search%20everywhere", match: "shape" },
     save("a second big card", () => ({ title: "Billing", branches: [{ area: "API" }] })),
     save("a name already in use", () => ({ title: "Billing", newTitle: "search everywhere" })),
     save("rename what is not there", () => ({ title: "Nothing", newTitle: "Something", branches: [{ area: null, cards: [] }] })),

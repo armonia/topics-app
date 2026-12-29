@@ -254,6 +254,7 @@ fn save_version_state(db: &Connection, project_id: &str, title: &str, closed: Op
         db.execute("DELETE FROM plan_version_dates WHERE project_id = ? AND title_key = ?", of)?;
     }
     if gone {
+        db.execute("DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?", of)?;
         return Ok(());
     }
     if closed == Some(true) {
@@ -362,6 +363,7 @@ fn rename(db: &Connection, project_id: &str, title: &str, new_title: &str) -> Re
             db.execute(&format!("DELETE FROM {table} WHERE project_id = ? AND title_key = ?"), [project_id, &key])?;
             db.execute(&format!("UPDATE {table} SET title_key = ? WHERE project_id = ? AND title_key = ?"), [&key, project_id, &group.key])?;
         }
+        db.execute("UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?", [&key, project_id, &group.key])?;
     }
     Ok(())
 }

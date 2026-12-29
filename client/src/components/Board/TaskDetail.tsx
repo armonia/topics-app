@@ -13,7 +13,7 @@ import { AlertTriangle, ArchiveRestore, Trash2 } from 'lucide-react';
 import { useSectionOpen } from './sectionAccordion';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
-import { uploadAttachment, MAX_ATTACHMENTS, type StagedAttachment } from '../../lib/attachments';
+import { useStagedAttachments } from '../../hooks/useStagedAttachments';
 import { isSupersededPreviewNote } from '../../../../shared/preview-retirement';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { canSendToAgent as canSendToAgentTask, pendingQuestionComment } from '../../../../shared/board';
@@ -557,21 +557,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // → absolute path, rendered via /api/media. Staged here until send. The
   // upload itself lives in `lib/attachments`, shared with the composer that
   // creates a task: same gesture on both surfaces, one implementation.
-  const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [fileDragOver, setFileDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadFiles = async (files: FileList | File[]) => {
-    setUploading(true);
-    try {
-      for (const file of Array.from(files).slice(0, MAX_ATTACHMENTS - attachments.length)) {
-        const staged = await uploadAttachment(file);
-        setAttachments((prev) => [...prev, staged]);
-      }
-      setError(null);
-    } catch (e) { showError(e); }
-    finally { setUploading(false); }
-  };
+  const { attachments, setAttachments, uploading, fileDragOver, setFileDragOver, fileInputRef, uploadFiles } = useStagedAttachments(showError, () => setError(null));
   const answerOption = async (opt: string) => {
     if (sending || busy || uploading) return;
     setSending(true);

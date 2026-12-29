@@ -370,6 +370,36 @@ export function buildPlan(
 
 // ---------- writes ----------
 
+/** Two milestones are the same version when their titles read the same. */
+export const titleKey = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Is there a version with this title: a milestone not dropped, or a card with no area. */
+export function versionExists(db: Database, projectId: string, title: string): boolean {
+  const key = titleKey(title);
+  const titles = db.query(
+    `SELECT m.title FROM plan_milestones m JOIN plan_areas a ON a.id = m.area_id
+      WHERE a.project_id = ? AND m.status != 'dropped'
+     UNION ALL SELECT title FROM plan_loose_cards WHERE project_id = ?`,
+  ).all(projectId, projectId) as { title: string }[];
+  return titles.some((t) => titleKey(t.title) === key);
+}
+
+/**
+ * The comments follow their version once nothing holds its old title: to the new
+ * title of a rename, or away with a deleted version.
+ */
+function settleVersionComments(db: Database, projectId: string, title: string, newTitle?: string): void {
+  if (versionExists(db, projectId, title)) return;
+  const of = [projectId, titleKey(title)] as const;
+  if (newTitle === undefined) db.query(`DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?`).run(...of);
+  else db.query(`UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(titleKey(newTitle), ...of);
+}
+
+/** The milestones of an area, or one of them, with the project they belong to. */
+const versionsOf = (db: Database, column: "a.id" | "m.id", id: string): { projectId: string; title: string }[] =>
+  db.query(`SELECT a.project_id AS projectId, m.title FROM plan_milestones m JOIN plan_areas a ON a.id = m.area_id WHERE ${column} = ?`)
+    .all(id) as { projectId: string; title: string }[];
+
 export class PlanError extends Error {
   constructor(public code: "not_found" | "invalid_input" | "conflict", message: string) { super(message); }
 }
@@ -407,7 +437,9 @@ export function updateArea(db: Database, id: string, input: { name?: unknown; po
 /** Deletes the area and its milestones (CASCADE): cards are unlinked, never deleted. */
 export function deleteArea(db: Database, id: string): void {
   if (!db.query(`SELECT 1 FROM plan_areas WHERE id = ?`).get(id)) throw new PlanError("not_found", "area not found");
+  const held = versionsOf(db, "a.id", id);
   db.query(`DELETE FROM plan_areas WHERE id = ?`).run(id);
+  for (const v of held) settleVersionComments(db, v.projectId, v.title);
 }
 
 const MILESTONE_STATUS = ["open", "done", "dropped"];
@@ -442,12 +474,16 @@ export function updateMilestone(db: Database, id: string, input: Record<string, 
     .run(pick("title", "title", true), pick("expectedResult", "expected_result"), pick("completionCriteria", "completion_criteria"),
       pick("owner", "owner"), pick("targetDate", "target_date"), status, areaId,
       typeof input.position === "number" ? input.position : row.position, now(), id);
+  const [renamed] = versionsOf(db, "m.id", id);
+  if (renamed && titleKey(renamed.title) !== titleKey(row.title)) settleVersionComments(db, renamed.projectId, row.title, renamed.title);
   return db.query(`SELECT * FROM plan_milestones WHERE id = ?`).get(id);
 }
 
 export function deleteMilestone(db: Database, id: string): void {
   if (!db.query(`SELECT 1 FROM plan_milestones WHERE id = ?`).get(id)) throw new PlanError("not_found", "milestone not found");
+  const [held] = versionsOf(db, "m.id", id);
   db.query(`DELETE FROM plan_milestones WHERE id = ?`).run(id);
+  if (held) settleVersionComments(db, held.projectId, held.title);
 }
 
 /** Links (or moves) a card to a milestone of the SAME project. One card, one milestone. */

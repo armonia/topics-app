@@ -172,7 +172,8 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   setFileDragOver: Dispatch<SetStateAction<boolean>>;
   shownEffort: string | null;
   stopAgent: () => Promise<void>;
-  task: BoardTask;
+  /** Absent on a thread that is no card's (a version's): no card note, no effort row. */
+  task?: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
   twoCol: boolean;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
@@ -206,7 +207,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
             data-testid="task-thread-dropzone"
           >
             {dock}
-            {task.status === 'review' && !task.assignedTopicId && !task.parentTaskId && (
+            {task?.status === 'review' && !task.assignedTopicId && !task.parentTaskId && (
               <p data-testid="task-comment-note-context" className="mb-1 px-1 text-mini text-app-text-secondary">
                 {tr('board.task.unassignedNoteContext')}
               </p>
@@ -225,7 +226,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 moved and the drawer is still drawing the row from before. Said
                 next to the buttons, with the same retry: silence here reads as
                 a button that did nothing. */}
-            {task && loadFailedMessage && (
+            {loadFailedMessage && (
               <div
                 data-testid="task-stale-warning"
                 className="mb-2 flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-mini text-amber-200"
@@ -323,17 +324,19 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
             </div>
             </div>
             {/* Effort in force, under the field like the chat bar (card 067a1f5b). */}
-            <div className="mt-1 flex items-center justify-end gap-2">
-              <EffortBadge tier={shownEffort} overridden={!!(sessionTopic?.effort ?? task.effort)} testId="task-composer-effort-badge" />
-              {isAgentReview && (
-                <button type="button" onClick={() => void send({ quiet: true })}
-                  disabled={busy || sending || uploading || (!draft.trim() && attachments.length === 0)}
-                  title={tr('board.task.quietNoteTitle')} data-testid="task-reply-quiet-note"
-                  className="flex items-center gap-1.5 rounded px-2 py-1 text-compact leading-4 text-app-text-secondary hover:bg-app-hover disabled:opacity-50">
-                  <StickyNote className="h-3.5 w-3.5" />{tr('board.task.quietNote')}
-                </button>
-              )}
-            </div>
+            {task && (
+              <div className="mt-1 flex items-center justify-end gap-2">
+                <EffortBadge tier={shownEffort} overridden={!!(sessionTopic?.effort ?? task.effort)} testId="task-composer-effort-badge" />
+                {isAgentReview && (
+                  <button type="button" onClick={() => void send({ quiet: true })}
+                    disabled={busy || sending || uploading || (!draft.trim() && attachments.length === 0)}
+                    title={tr('board.task.quietNoteTitle')} data-testid="task-reply-quiet-note"
+                    className="flex items-center gap-1.5 rounded px-2 py-1 text-compact leading-4 text-app-text-secondary hover:bg-app-hover disabled:opacity-50">
+                    <StickyNote className="h-3.5 w-3.5" />{tr('board.task.quietNote')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 </>
   );

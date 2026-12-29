@@ -5,10 +5,9 @@
  */
 import type { Database } from "bun:sqlite";
 import { resolveTaskIdRef } from "../lib/task-id-prefix";
-import { PlanError, createArea, createMilestone, linkTask } from "./plan";
+import { PlanError, createArea, createMilestone, linkTask, titleKey } from "./plan";
 
-/** Two milestones are the same big card when their titles read the same. */
-export const titleKey = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+export { titleKey };
 
 export interface BigCardGroup {
   projectId: string;
@@ -176,6 +175,7 @@ function saveVersionState(db: Database, projectId: string, title: string, closed
   const drop = (table: string) => db.query(`DELETE FROM ${table} WHERE project_id = ? AND title_key = ?`).run(projectId, key);
   if (gone || closed === false) drop("plan_closed_versions");
   if (gone || targetDate === null) drop("plan_version_dates");
+  if (gone) drop("plan_version_comments");
   if (gone) return;
   if (closed) {
     db.query(`INSERT OR REPLACE INTO plan_closed_versions (project_id, title_key, closed_at) VALUES (?,?,?)`)
@@ -207,5 +207,6 @@ function rename(db: Database, projectId: string, title: string, newTitle: string
       db.query(`DELETE FROM ${table} WHERE project_id = ? AND title_key = ?`).run(projectId, key);
       db.query(`UPDATE ${table} SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
     }
+    db.query(`UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
   }
 }
