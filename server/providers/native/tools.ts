@@ -21,7 +21,7 @@
  */
 
 import { BASH_DESCRIPTION, BASH_TIMEOUT_HINT, BASH_TIMEOUT_PROPERTY, DEFAULT_BASH_TIMEOUT_MS, resolveBashTimeoutMs } from "./bash-timeout";
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, lstatSync } from "fs";
 import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
@@ -812,8 +812,10 @@ export async function executeTool(
       case "write_file": {
         const p = safeWritePath(ctx, String(input.path));
         mkdirSync(dirname(p), { recursive: true });
+        // The first word of the answer proves whether the file was new: "delete forever" removes only those.
+        const said = lstatSync(p, { throwIfNoEntry: false }) ? "scritto" : "creato"; // allow-italian: text the model reads
         writeFileSync(p, String(input.content ?? ""));
-        return { content: `scritto ${input.path} (${String(input.content ?? "").length} byte)` };
+        return { content: `${said} ${input.path} (${String(input.content ?? "").length} byte)` };
       }
 
       case "edit_file": {

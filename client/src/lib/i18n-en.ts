@@ -19,7 +19,7 @@ import BOARD_SETTINGS_EN from './i18n-board-settings-en';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
-import DIALOGS_EN from './i18n-dialogs-en';
+import DIALOGS_EN from './i18n-dialogs-en'; import DELETE_CHAT_EN from './i18n-delete-chat-en';
 import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
@@ -34,6 +34,7 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
+  ...DELETE_CHAT_EN,
   ...FIND_EN,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'nav.back': 'Back',
