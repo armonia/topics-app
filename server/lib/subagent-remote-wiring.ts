@@ -286,6 +286,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
             }, holdSeat);
             if (!remote?.ok) return null;
             runId = remote;
+            setRemoteMandate(getDatabase(), row.id, prompt);
             return remote;
           });
           if (outcome === "stayed") notBefore.set(row.id, Date.now() + QUEUED_RETRY_MS);
@@ -399,7 +400,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   /** Retires the row and tells the parent, the same way a local child's turn ends (`emitChildResult`). */
   function finish(row: SubagentRow, outcome: { failed: boolean; text: string; detail?: string }): void {
     misses.delete(row.id);
-    unreachableSince.delete(row.id);
+    clearRemoteSilent(getDatabase(), row.id);
     setSubagentState(getDatabase(), row.id, outcome.failed ? "lost" : "retired");
     emitChildResult(row.parentSessionKey, {
       status: outcome.failed ? "failed" : "completed",

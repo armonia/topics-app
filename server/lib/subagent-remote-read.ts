@@ -88,8 +88,12 @@ export async function readRemoteChild(input: ReadRemoteChildInput): Promise<Read
   }
   // A `since` past the end means this log was born again (the Map lives in memory and the server
   // restarted): replaying from 0 shows something twice, clamping to the end would lose it for good.
-  const asked = Math.max(0, Math.trunc(input.since) || 0);
+  return { ok: true, events: loggedEvents(log, input.since), nextOffset: log.texts.length, source: "node" };
+}
+
+/** What the log already holds past `since`: all a read can answer while the node is silent. */
+export function loggedEvents(log: RemoteChildLog, since: number): RemoteChildReadEvent[] {
+  const asked = Math.max(0, Math.trunc(since) || 0);
   const from = asked > log.texts.length ? 0 : asked;
-  const events = log.texts.slice(from).map((text) => ({ type: "assistant" as const, text }));
-  return { ok: true, events, nextOffset: log.texts.length, source: "node" };
+  return log.texts.slice(from).map((text) => ({ type: "assistant" as const, text }));
 }
