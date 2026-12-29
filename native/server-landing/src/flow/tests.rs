@@ -429,3 +429,13 @@ fn the_empty_land_of_another_commit_does_not_spare_the_new_one_its_review() {
     c.flow.start_scheduled_pass(&c.world.task(), true);
     assert!(c.called("review") + c.called("door") > 0);
 }
+
+/// LAND-35: a proof that the work arrived does not outlive the revert that took it back.
+#[test]
+fn a_proof_on_main_of_work_taken_back_keeps_the_card_in_review() {
+    let c = case(json!({}), json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": [false] }), json!({}));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(c.said("annullato"));
+    assert_eq!(c.called("merge"), 0);
+}

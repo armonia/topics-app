@@ -54,6 +54,41 @@ export async function changeUndoneOn(
   }
 }
 
+const SHA = /^[0-9a-f]{40,64}$/;
+
+/** Where the work of `tip` starts: the fork point with main, seen from before the merge that brought it in. */
+export async function workBaseOnMain(
+  repoPath: string, tip: string, mainRef: string, runGit: GitRunner = defaultRunGit,
+): Promise<string | null> {
+  const out = async (...args: string[]) => {
+    const r = await runGit(repoPath, args);
+    return r.code === 0 ? r.stdout.trim() : null;
+  };
+  const forkWith = async (ref: string) => {
+    const sha = await out("merge-base", ref, tip);
+    return sha && SHA.test(sha) ? sha : null;
+  };
+  const inside = (await runGit(repoPath, ["merge-base", "--is-ancestor", tip, mainRef])).code;
+  if (inside === 1) return forkWith(mainRef);
+  if (inside !== 0) return null;
+  // Already in main's history, where the fork point is the tip itself: ask main as it was before the merge.
+  const onPath = await out("rev-list", "--ancestry-path", "--merges", `${tip}..${mainRef}`);
+  const firstParent = await out("rev-list", "--first-parent", "--merges", `${tip}..${mainRef}`);
+  if (onPath === null || firstParent === null) return null;
+  const line = new Set(firstParent.split("\n"));
+  const introducing = onPath.split("\n").filter((m) => m && line.has(m)).at(-1);
+  if (introducing) {
+    const tipSha = await out("rev-parse", `${tip}^{commit}`);
+    const fork = await forkWith(`${introducing}^1`);
+    if (fork && fork !== tipSha) return fork;
+  }
+  // On main's own line (fast-forward): no merge says where the work started, only its last commit can be asked.
+  const parents = (await out("rev-list", "--parents", "-n", "1", tip))?.split(/\s+/).slice(1) ?? [];
+  if (parents.length) return out("rev-parse", `${tip}^${parents.length > 1 ? "2" : "1"}`);
+  // The root commit started from nothing.
+  return out("hash-object", "-t", "tree", "/dev/null");
+}
+
 /** Above this many hunks the per-hunk question is not asked: "cannot tell". */
 const MAX_HUNKS = 200;
 

@@ -1,6 +1,8 @@
 //! `tasks-land-nothing.ts`: a land that found nothing to merge. When a person's
 //! approval closes the card, and why the same empty land is never asked twice.
 
+use crate::api::LandOutcome;
+use crate::ports::flow::FlowNote;
 use topics_server_core::step_owners;
 
 use super::{head, text, Flow};
@@ -56,6 +58,16 @@ impl Flow {
             && text(&bundle.task, "autoMergeIntent") != Some("no")
             && crate::records::text::js_trim(text(&bundle.task, "humanAsk").unwrap_or("")).is_empty()
             && !person_spoke_since_review(self.ports.thread_rules.as_ref(), text(&bundle.task, "reviewAt"), &thread)
+    }
+
+    /// The work reached main and is not all there now: the card stays in review, and its commit is not judged again.
+    pub(super) fn hold_undone(&self, project_id: &str, task_id: &str, commit: &str) -> Result<(LandOutcome, String), String> {
+        let reason = "il lavoro consegnato è entrato su main e poi è stato annullato o riscritto, in tutto o in parte"; // allow-italian: reason on the card
+        let _ = self.ports.cards.set_land_intent(task_id, None);
+        let content = format!("{NOTHING_TO_LAND_HEAD} {reason}{}. La card resta in review.", judged_commit_tag(Some(commit))); // allow-italian: note on the card
+        self.ports.cards.add_comment(&FlowNote { task_id, author: "system", content: &content, once: true, ..FlowNote::default() })?;
+        self.publish(project_id, task_id);
+        Ok((LandOutcome::Skipped, reason.to_owned()))
     }
 
     /// The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it.

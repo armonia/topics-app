@@ -72,6 +72,9 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("review".into(), None));
 
+    // What GitHub's merge leaves on main: a card whose work is not there is not closed.
+    git(&repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(&repo, &["commit", "-qm", "A card (#7)"]);
     let head = git(&repo, &["rev-parse", "topics/card"]);
     let answer = format!(
         r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#

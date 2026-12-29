@@ -9,7 +9,6 @@ use super::realign::Realignment;
 use super::target::{choose_merge_target, MergeTargetChoice};
 use super::text::{filled, head, trim};
 use super::types::*;
-use crate::api::CommitStatus;
 use crate::ports::*;
 
 /// A line for the server's log, with the exception behind it when there is one.
@@ -125,7 +124,7 @@ impl TaskAutoMerge {
                 // A reverted commit is still an ancestor of main: "no branch" would close the card without its code.
                 if let Some(repo) = declared.as_ref().and_then(|d| filled(d.repo_path.as_deref())) {
                     let main = comparable_main(ports, repo, &ports.card.default_branch_of(repo)?)?;
-                    if ports.commits.commit_status(repo, sha, &main)? == CommitStatus::Reverted {
+                    if on_main::undone(ports, repo, sha, &main)? {
                         let branch = declared.as_ref().and_then(|d| filled(d.branch.as_deref())).or_else(|| filled(delivery.branch.as_deref()));
                         return Ok(AutoMergeResult::Nothing { branch: branch.unwrap_or_default().to_owned(), delivery_drift: None, on_main: None, empty_against_main: false, undone_on_main: true });
                     }

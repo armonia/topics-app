@@ -104,6 +104,8 @@ pub trait CommitFacts: Send + Sync {
     fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>>;
     fn commit_is_in(&self, repo: &str, sha: &str, reference: &str) -> Answer<Option<bool>>;
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus>;
+    /// `workOnMain`: is everything `sha` brought still on `main`. Git unable to say is no.
+    fn work_is_there(&self, repo: &str, sha: &str, main: &str) -> Answer<bool>;
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
     fn content_was_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
     fn other_local_branches(&self, repo: &str, branch: &str, main: &str, own_refs: &[String], own_prefixes: &[String]) -> Answer<Option<Vec<String>>>;

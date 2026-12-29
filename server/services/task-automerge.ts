@@ -52,6 +52,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { undoneOnMain } from "./work-on-main";
 import { contentProof, type OnMainProof } from "./task-landing-content-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts, type Rearm } from "./card-pull-request";
 import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
@@ -1276,9 +1277,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
-  /** The commit reached main and its change was taken back afterwards. */
-  const undoneOnMain = async (repo: string, sha: string, mainRef: string) => (await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "reverted";
-
   /**
    * The ref "is it on main?" is asked of: the local integration branch, or
    * `origin/<branch>` in a checkout that has no local one (a repo that only
@@ -1309,7 +1307,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const missing = repo ? await notOnMain(repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main"), declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
         // A reverted commit is still an ancestor of main: "no branch" would close the card without its code.
-        if (repo && await undoneOnMain(repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main"))) {
+        if (repo && await undoneOnMain(runGit, repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main"))) {
           return { status: "nothing", branch: declared?.branch?.trim() || delivery?.branch?.trim() || "", undoneOnMain: true };
         }
       }
@@ -1338,7 +1336,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const onMain = missing ? await contentProof(runGit, repoPath, sha, mainRef, taskId) : null;
       if (missing && !onMain) return { status: "skipped", code: "not-on-main", reason: missing };
       // Ancestry outlives a revert (`change-undone.ts`): such a commit is neither empty nor landed.
-      if (sha && !onMain && await undoneOnMain(repoPath, sha, mainRef)) return { status: "nothing", branch, deliveryDrift: drift, undoneOnMain: true };
+      if (sha && !onMain && await undoneOnMain(runGit, repoPath, sha, mainRef)) return { status: "nothing", branch, deliveryDrift: drift, undoneOnMain: true };
       // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
       const empty = !!sha && ((await commitIsIn(repoPath, sha, mainRef, { runGit })) === true || await branchContentIsOnMain(repoPath, sha, mainRef, runGit));
       return { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }), ...(empty && { emptyAgainstMain: true }) };

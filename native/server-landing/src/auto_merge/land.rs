@@ -284,7 +284,7 @@ impl<'a> Landing<'a> {
         }
         // Ancestry outlives a revert: such a commit is neither empty nor landed.
         if let (None, Some(sha)) = (&on_main, self.delivered()) {
-            if self.ports.commits.commit_status(&self.repo, sha, &self.main_ref)? == CommitStatus::Reverted {
+            if on_main::undone(self.ports, &self.repo, sha, &self.main_ref)? {
                 return Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main: false, undone_on_main: true });
             }
         }

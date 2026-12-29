@@ -8,7 +8,14 @@ revisore indipendente sulla consegna in review, anche il land automatico SHALL
 chiudere la card in `done` con la nota; una card che una persona tiene, con una
 domanda aperta, con un messaggio di una persona dopo la consegna o con il merge
 spento SHALL restare in review. Un commit entrato su main e poi annullato NON
-SHALL contare come vuoto verificato, anche se resta antenato di main. Il land è
+SHALL contare come vuoto verificato, anche se resta antenato di main. Nessuna
+prova che il lavoro è su main (antenato, merge della card, pull request unita)
+SHALL chiudere una card se oggi main non lo ha tutto: il confronto SHALL essere
+su tutto il lavoro del ramo dal punto in cui è partito, non sul solo ultimo
+commit, e un annullamento parziale o non leggibile tiene la card in review. Righe
+della card che main ha poi riscritto con righe nuove non sono un annullamento.
+Lo stesso vale per le spazzate che chiudono una card su una pull request unita o
+sul ramo tutto su main. Il land è
 automatico quando lo è la decisione registrata sulla card, anche se chiesto dopo
 la fase CI. Un verdetto e un «niente da atterrare» valgono per il commit che
 hanno giudicato: un commit consegnato dopo, nello stesso giro di review, NON
@@ -40,3 +47,13 @@ revisione.
 - **GIVEN** una card in review il cui commit è già stato giudicato e trovato senza niente da atterrare
 - **WHEN** viene registrato un commit diverso
 - **THEN** il verdetto di prima NON SHALL chiudere la card e il commit nuovo SHALL poter essere rivisto
+
+#### Scenario: annullato dopo una prova di arrivo
+- **GIVEN** un lavoro entrato su main con un merge o con lo squash di una pull request, di uno o più commit, poi annullato tutto o in parte
+- **WHEN** viene chiesto il land della card
+- **THEN** la card SHALL restare in review e la nota SHALL dire che il lavoro è stato annullato
+
+#### Scenario: lavoro ancora su main
+- **GIVEN** un lavoro entrato su main che nessuno ha tolto, anche se main ha poi riscritto le sue righe
+- **WHEN** viene chiesto il land della card
+- **THEN** la card SHALL passare a `done`

@@ -400,6 +400,9 @@ impl CommitFacts for LandingHost {
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus> {
         Ok(status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(sha), main)))
     }
+    fn work_is_there(&self, repo: &str, sha: &str, main: &str) -> Answer<bool> {
+        Ok(trees::work_on_main(Path::new(repo), sha, main) == trees::WorkOnMain::There)
+    }
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
         Ok(trees::branch_content_is_on_main(Path::new(repo), reference, main))
     }

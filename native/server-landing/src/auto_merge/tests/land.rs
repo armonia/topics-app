@@ -96,6 +96,8 @@ fn a_reverted_delivery_is_never_read_as_empty() {
     let declared = Some(DeclaredDelivery { repo_path: Some("/repo".into()), ..DeclaredDelivery::default() });
     let no_branch = World { live: None, declared, on_main: true, reverted: true, ..World::default() };
     assert!(undone(no_branch.land(delivered()).0));
+    let partly = World { on_main: true, partly_undone: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(undone(partly.land(delivered()).0));
 }
 
 #[test]
