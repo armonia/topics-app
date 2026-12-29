@@ -270,6 +270,12 @@ describe("the live checkout", () => {
     "cat <<'EOF' > n\ngit checkout main\nEOF", "cat <<EOF\ngit stash\nEOF\ngit stash", "cat <<-EOF\n\tgit stash\n\tEOF\ntrue", "cat <<\"E F\"\ngit stash\nE F", "cat <<\\EOF\ngit stash\nEOF", "cat <<EOF\r\ngit stash\nEOF\r\ngit stash",
     "cat <<<EOF\ngit stash", "git checkout card <<EOF\nx\nEOF", "cat <<EOF\ngit stash", "cd ~/repo && git stash", "cd $HOME/repo && git stash", "git -C ${HOME}/repo stash", "cd ~x && git stash", "git commit -m 'git checkout x'",
     "git commit -m \"a; git checkout card\"", "git fetch && git merge x", "git worktree add ../x", "git branch -D x",
+    "/usr/bin/git checkout -b x", `git --git-dir=${top}/.git --work-tree=${top} checkout x`, `(cd ${top}; git checkout x)`, `pushd ${top} && git commit -m x; popd`,
+    "git -C $L checkout x", "git -C $L status", "bash -c 'git checkout x'", "sh -lc \"cd $X && git commit\"", "eval 'git stash'", "echo git commit | sh", "bash <<'EOF'\ngit commit\nEOF",
+    "git commit -qm x", "git merge x", "git restore .", "git restore --staged .", "git update-ref refs/heads/main HEAD", "git symbolic-ref HEAD", "git co x", "git -c alias.s=commit s",
+    "env A=1 timeout 5 git commit", "find . -exec git add {} ';'", "python3 -c 'import os; os.system(\"git commit\")'", "G=git; $G commit", "g''it commit", "if true; then git commit; fi",
+    "cd \"$(mktemp -d)\" && git init && git commit -m x", "d=$(mktemp -d); git -C $d commit", "cd \"$(git rev-parse --show-toplevel)\" && git commit", "cd $(pwd) && git commit",
+    "git commit -m \"$(cat <<'EOF'\nit's ) done\nEOF\n)\" 2>&1 | head", "cat <<EOF\n$(git commit)\nEOF", "cd /no/such; git commit", "cd - && git commit", "git clone . sub2", "git clone x /elsewhere/y", "x=${Y:-$(git commit)}",
   ];
   // Thousands of cases, each a git spawn: one driver per folder, side by side.
   const ask = (env: Record<string, string | undefined> = process.env) =>
@@ -277,10 +283,11 @@ describe("the live checkout", () => {
       const d = startDriver(env);
       try {
         for (const onlyRoot of ["", top, `${top}/`, "/other"])
-        for (const command of commands)
-          expect({ cwd, onlyRoot, command, got: await d.call("evaluateBranchChange", { command, cwd, onlyRoot }) }).toEqual({
-            cwd, onlyRoot, command, got: evaluateBranchChange({ command, cwd, onlyRoot }, git),
-          });
+        for (const liveRoot of onlyRoot ? [""] : ["", top, "/other"])
+        for (const command of commands) {
+          const input = { command, cwd, onlyRoot, liveRoot };
+          expect({ ...input, got: await d.call("evaluateBranchChange", input) }).toEqual({ ...input, got: evaluateBranchChange(input, git) });
+        }
       } finally {
         d.stop();
       }
