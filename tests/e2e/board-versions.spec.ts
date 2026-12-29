@@ -120,6 +120,9 @@ test.describe("Versions", () => {
     for (const path of [PROJECT_PATH, BARE_PATH]) {
       await resetProjectPanes(page.request, path);
     }
+    // Its checks are running: Review says it goes on by itself. Seeded each time, the server takes back a run nobody holds.
+    const seeded = await page.request.post(`${E2E_BASE}/api/test/tasks/${ids[STUCK]}/checks`, { data: { state: "running" } });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
   });
 
   test.afterAll(async ({ request }) => {
@@ -129,10 +132,7 @@ test.describe("Versions", () => {
     removeTmpDir(BARE_PATH);
   });
 
-  test("a technical wait stays inside its version, a person's does not", async ({ page, request }) => {
-    // Its checks are running: Review says it goes on by itself, so it stays in its version.
-    const seeded = await request.post(`${E2E_BASE}/api/test/tasks/${ids[STUCK]}/checks`, { data: { state: "running" } });
-    expect(seeded.ok(), await seeded.text()).toBe(true);
+  test("a technical wait stays inside its version, a person's does not", async ({ page }) => {
     await openBoard(page);
     const card = versionCard(page, VERSION);
     await expect(card.getByTestId("goal-technical")).toContainText("1");
