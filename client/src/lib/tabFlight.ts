@@ -11,13 +11,16 @@ import { tauriInvoke } from './shell/tauri';
 
 /** Past this the picture goes to the tab in front, whichever it is: a project that
  *  has still to load can take longer to draw its own. */
-const TAB_WAIT_MS = 300;
+const TAB_WAIT_MS = 500;
 const LOOK_EVERY_MS = 15;
+/** The picture waits this long for the conversation to take the place of the grey
+ *  rows of an opening chat: it must come down on what is really there. */
+const CONTENT_WAIT_MS = 350;
 /** While the picture flies the tabs before this one can still be opening up, and push
  *  it along by 200 px: the picture is told, and bends. */
 const FOLLOW_EVERY_MS = 40;
 /** The tab stays out of sight for this long at most, whatever the shell does. */
-const HIDDEN_MAX_MS = 600;
+const HIDDEN_MAX_MS = 1200;
 /** The picture starts to fade here, on the tab already (`FADE_FROM` in window_flight.rs). */
 export const TAB_SHOWS_AT = 0.55;
 
@@ -42,12 +45,13 @@ const tabNamed = (id: string) =>
 
 const tabInFront = () => [...document.querySelectorAll<HTMLElement>('[data-pane-id][data-focused="true"]')].find(inSight);
 
+const isGrey = () => [...document.querySelectorAll('[data-testid="chat-skeleton"]')].some(inSight);
+
 /** Not by frames: a window that was covered or in the Dock has none yet, while its
  *  page is already drawing. */
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** `empties`: it was the last tab of the window it comes from. */
-export async function landFlight(flight: number, paneId: string, empties: boolean): Promise<void> {
+export async function landFlight(flight: number, paneId: string): Promise<void> {
   const asked = performance.now();
   /** For the shell's line about this flight: when each thing was seen, in ms since 1970. */
   const seen: Record<string, number> = { told: Date.now() };
@@ -68,13 +72,15 @@ export async function landFlight(flight: number, paneId: string, empties: boolea
   }
   watcher.disconnect();
   if (tab) seen.tab = Date.now();
-  tab ??= tabInFront();
+  const drawn = performance.now();
+  while (isGrey() && performance.now() - drawn < CONTENT_WAIT_MS) await pause(LOOK_EVERY_MS);
+  seen[isGrey() ? 'still grey' : 'content'] = Date.now();
+  tab = look() ?? tab ?? tabInFront();
   let place = tab?.getBoundingClientRect();
   const goTo = (r: DOMRect | undefined) => tauriInvoke<boolean>('window_fly_home', {
     flight,
     // No place: the shell takes its picture away.
     to: { x: r?.left ?? 0, y: r?.top ?? 0, w: r?.width ?? 0, h: r?.height ?? 0, view: window.innerWidth },
-    empties,
     seen,
     motion: { duration: MOTION.slow, curve: curveOf(EASE.spring) },
   }).catch(() => false);

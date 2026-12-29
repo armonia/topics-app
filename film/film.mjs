@@ -78,6 +78,14 @@ const TALK = {
     ['user', 'E se nella finestra ci sono altre schede?'],
     ['assistant', 'Torna solo quella che hai davanti. La finestra resta aperta con le altre, e il volo si vede lo stesso.'],
   ],
+  'Ordine delle cartelle': [
+    ['user', 'Metti le cartelle in ordine di ultimo uso.'],
+    ['assistant', 'Fatto: in cima quella che hai aperto per ultima. Le cartelle fissate restano dove le hai messe.'],
+  ],
+  'Prezzi in pagina': [
+    ['user', 'I prezzi si leggono male sul telefono.'],
+    ['assistant', 'Li ho portati a 18 px e messi su una riga sola, col bottone sotto. Sul telefono ora ci stanno due piani senza scorrere.'],
+  ],
   [BEHIND]: [
     ['user', 'Le icone in alto sono di due misure diverse, le allineiamo?'],
     ['assistant', 'Sì: tutte a 16 px dentro un tasto da 34, con lo stesso spazio fra una e l\'altra. Ho corretto le tre che uscivano dalla fila.'],
@@ -134,10 +142,13 @@ function askMotion(reduced) {
 }
 
 // The app.
+const stretch = spawn(TOOL, ['mode', '1500'], { stdio: ['ignore', 'inherit', 'inherit'] });
+await sleep(4000);
 const [W, H, SCALE, HZ] = tool('screen').split(' ').map(Number);
 say('screen', W, H, 'scale', SCALE, 'hz', HZ, '|', tool('access'));
 const config = join(homedir(), 'Library/Application Support/io.armonia.topics.tauri');
-const MAIN = { w: Math.min(1180, Math.round(W * 0.72)), h: Math.min(760, Math.round(H * 0.74)), lx: 24, ly: 48 };
+// Never under the app's own least width: below 768 it draws the phone's layout.
+const MAIN = { w: Math.max(860, Math.min(1180, Math.round(W * 0.72))), h: Math.min(760, Math.round(H * 0.74)), lx: 24, ly: 48 };
 const TORN = { w: Math.min(820, Math.round(W * 0.5)), h: Math.min(600, Math.round(H * 0.6)) };
 TORN.x = W - TORN.w - 30;
 TORN.y = H - TORN.h - 40;
@@ -190,6 +201,11 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true, quiet: st
   await open(BEHIND);
   await sleep(2500);
   if (tabs > 1) {
+    // Every tab has been looked at, as in a window somebody works in.
+    for (const id of move.slice(1)) {
+      await run('torn', `window.dispatchEvent(new CustomEvent('topics:show-pane', { detail: { paneId: '${id}', adopt: false } }))`);
+      await sleep(1800);
+    }
     await run('torn', `window.dispatchEvent(new CustomEvent('topics:show-pane', { detail: { paneId: '${ids[FLYING]}', adopt: false } }))`);
     await sleep(1500);
   }
@@ -284,4 +300,5 @@ try {
   try { process.kill(-server.pid, 'SIGTERM'); } catch { /* gone */ }
 }
 say(failed.length ? `FAILED ${failed.join(', ')}` : 'every scene filmed');
+stretch.kill();
 process.exit(failed.length ? 1 : 0);

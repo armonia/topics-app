@@ -5,8 +5,9 @@
 //! a live one would be laid out again at every step. The chat is not in it: while
 //! the picture flies, it is already drawn and alive in the main window.
 //!
-//! NOTHING WAITS FOR IT. The tab is asked back first, as it always was. Whatever is
-//! missing here (the picture, the answer of the page) only means no flight.
+//! ONLY THE PICTURE COMES FIRST, for 60 ms at most: taken after the tab is asked
+//! back it would be of a window that has let go of it. Whatever is missing after
+//! that (the picture, the answer of the page) only means no flight.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,12 +15,18 @@ use std::time::Duration;
 /// x, y, width, height in logical points, y growing down.
 pub(crate) type Rect = (f64, f64, f64, f64);
 
+/// The tab waits this long for the picture to be taken. One that comes later is
+/// still used.
+const PICTURE_FIRST: Duration = Duration::from_millis(60);
+/// The main window comes forward once the picture is laid, or after this. Raising it
+/// keeps the main thread busy for up to 500 ms (measured), and the picture laid after
+/// that was the reason of the flights that never were.
+const RAISE_LIMIT: Duration = Duration::from_millis(250);
 /// The picture lies still over its window this long at most, waiting to be told
-/// where the tab went.
-const LANDING_LIMIT: Duration = Duration::from_millis(700);
-/// On a Mac this slow the tab has been back for a while: a picture that comes now
-/// would cover it again.
-const TOO_LATE: Duration = Duration::from_millis(500);
+/// where the tab went; a window waits this long at most for its picture to close.
+const LANDING_LIMIT: Duration = Duration::from_millis(1000);
+/// Two frames: the picture is on the screen before its window goes from under it.
+const COVERED: Duration = Duration::from_millis(34);
 /// A window left see-through by a flight, and still there, is shown again.
 const LEFT_BEHIND: Duration = Duration::from_millis(2500);
 /// The picture is gone this long after it landed, whatever the animation did.
@@ -64,6 +71,15 @@ pub(crate) fn fair(motion: Motion) -> bool {
 /// top of the tab: the row with the tabs ends up on the tab.
 pub(crate) fn picture_size(from: Rect, width: f64) -> (f64, f64) {
     (width, if from.2 > 0.0 { from.3 * width / from.2 } else { 0.0 })
+}
+
+/// What the window that gives the tab back knows.
+#[derive(serde::Deserialize, Debug, Clone, Copy)]
+pub(crate) struct Asked {
+    /// When the person asked, in ms since 1970.
+    pub pressed: f64,
+    /// It was its last tab: the window goes with the picture.
+    pub last: bool,
 }
 
 /// The name of the next flight, asked for at `pressed` (ms since 1970). It retires
@@ -119,54 +135,83 @@ pub(crate) mod diary {
 static READY: AtomicU64 = AtomicU64::new(0);
 static GONE: AtomicU64 = AtomicU64::new(0);
 
-/// Lay the picture of the window `from` over it. On the main thread, before the
-/// main window is raised, and it costs that nothing: taking the picture can last
-/// hundreds of ms on a busy Mac, so it is done elsewhere and `from` is only kept
-/// above meanwhile, or it would sink under the main window and come back up.
-/// Without a picture `window_fly_home` answers `false`, and that is all.
-pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64) {
+/// The window whose picture is not there yet: it must not close before.
+#[cfg(target_os = "macos")]
+static UNCOVERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A picture being taken of a window.
+pub(crate) struct Shot {
+    #[cfg(target_os = "macos")]
+    source: usize,
+    #[cfg(target_os = "macos")]
+    photo: std::sync::mpsc::Receiver<usize>,
+    #[cfg(target_os = "macos")]
+    ready: Option<usize>,
+}
+
+/// Take the picture of `from`, on the main thread, before anybody is told that the
+/// tab goes. `None`: a window that cannot fly.
+pub(crate) fn shoot(from: &tauri::Window, flight: u64) -> Option<Shot> {
     #[cfg(target_os = "macos")]
     {
-        let Ok(ns) = from.ns_window() else { return };
-        let source = ns as usize;
-        let kept = super::no_abort("window_flight_prepare", || Ok(unsafe { picture::keep_above(source) })).ok().flatten();
-        diary::note(flight, "above");
-        let Some((number, level)) = kept else {
+        let source = from.ns_window().ok()? as usize;
+        let number = super::no_abort("window_flight_shoot", || Ok(unsafe { picture::number_of(source) })).ok().flatten();
+        let Some(number) = number else {
             GONE.store(flight, Ordering::SeqCst);
             diary::close(flight, "no flight: the window is not on the screen, or fills it");
-            return;
+            return None;
         };
-        let app = app.clone();
-        let asked = std::time::Instant::now();
+        let (tx, photo) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            diary::note(flight, "camera");
-            let photo = unsafe { picture::photo_of(number) };
+            let taken = unsafe { picture::photo_of(number) };
             diary::note(flight, "photo");
-            let _ = app.run_on_main_thread(move || {
-                diary::note(flight, "main thread");
-                let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
-                let in_time = asked.elapsed() < TOO_LATE;
-                diary::note(flight, "laid");
-                if !laid || !in_time {
-                    diary::close(flight, if laid { "no flight: the picture came too late" } else { "no flight: no picture" });
-                }
-                if laid && !in_time {
-                    let _ = super::no_abort("window_flight_late", || {
-                        unsafe { picture::remove_unflown(flight) };
-                        Ok(())
-                    });
-                }
-                let _ = super::no_abort("window_flight_level", || {
-                    unsafe { picture::back_to_level(source, level) };
-                    Ok(())
+            // Nobody listens any more: the picture is thrown away here.
+            if let Err(unread) = tx.send(taken) {
+                unsafe { picture::throw_away(unread.0) };
+            }
+        });
+        let ready = photo.recv_timeout(PICTURE_FIRST).ok();
+        Some(Shot { source, photo, ready })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (from, flight, PICTURE_FIRST);
+        None
+    }
+}
+
+/// Lay the picture over its window, then `raise` the main one: the other way round the
+/// torn-off window would sink under it and come back up. On the main thread; a picture
+/// that is late is laid when it comes, and only the raising waits for it.
+pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool, raise: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    {
+        let Shot { source, photo, ready } = shot;
+        let app = app.clone();
+        if let Some(ready) = ready {
+            laid_over(&app, source, ready, flight, last);
+            raise();
+            diary::note(flight, "main window up");
+        } else {
+            UNCOVERED.store(source, Ordering::SeqCst);
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let late = photo.recv_timeout(RAISE_LIMIT).unwrap_or(0);
+                let on_main = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    laid_over(&on_main, source, late, flight, last);
+                    let _ = UNCOVERED.compare_exchange(source, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    raise();
+                    diary::note(flight, "main window up");
                 });
-                if laid && in_time { &READY } else { &GONE }.store(flight, Ordering::SeqCst);
             });
+        }
+        std::thread::spawn(move || {
             std::thread::sleep(LANDING_LIMIT);
             let _ = app.run_on_main_thread(move || {
                 let _ = super::no_abort("window_flight_limit", || {
                     if unsafe { picture::remove_unflown(flight) } {
-                        diary::close(flight, "no flight: the page did not say where the tab is");
+                        diary::close(flight, "no flight: nobody said in time where the tab is");
                     }
                     Ok(())
                 });
@@ -174,7 +219,62 @@ pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64)
         });
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, from, flight, LANDING_LIMIT, TOO_LATE, &READY, &GONE);
+    {
+        let _ = (app, shot, flight, last, RAISE_LIMIT, LANDING_LIMIT, COVERED, &READY, &GONE);
+        raise();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn laid_over(app: &tauri::AppHandle, source: usize, photo: usize, flight: u64, last: bool) {
+    let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
+    diary::note(flight, "covered");
+    if !laid {
+        GONE.store(flight, Ordering::SeqCst);
+        diary::close(flight, "no flight: no picture");
+        return;
+    }
+    READY.store(flight, Ordering::SeqCst);
+    if last {
+        go_out_of_sight(app, source, flight);
+    }
+}
+
+/// See-through and not hidden: its page has still to let go of the tab and close the
+/// window, and WebKit slows a hidden page down. A window still there long after is
+/// shown again.
+#[cfg(target_os = "macos")]
+fn go_out_of_sight(app: &tauri::AppHandle, source: usize, flight: u64) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for (after, away) in [(COVERED, true), (LEFT_BEHIND, false)] {
+            std::thread::sleep(after);
+            let _ = app.run_on_main_thread(move || {
+                let _ = super::no_abort("window_flight_sight", || {
+                    unsafe { picture::see_through(source, away) };
+                    if away {
+                        diary::note(flight, "window away");
+                    }
+                    Ok(())
+                });
+            });
+        }
+    });
+}
+
+/// Called by a window about to close, off the main thread: its picture first.
+#[cfg(target_os = "macos")]
+pub(crate) fn wait_until_covered(source: usize) {
+    let asked = std::time::Instant::now();
+    while source != 0 && UNCOVERED.load(Ordering::SeqCst) == source && asked.elapsed() < LANDING_LIMIT {
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
+/// Is the picture of this window still to come?
+#[cfg(target_os = "macos")]
+pub(crate) fn is_uncovered(source: usize) -> bool {
+    source != 0 && UNCOVERED.load(Ordering::SeqCst) == source
 }
 
 /// The picture can still be on its way when the tab is already drawn.
@@ -196,10 +296,9 @@ fn wait_for_picture(flight: u64) -> bool {
 /// The page that took the tab says where it drew it: the picture goes there. Said
 /// again while it flies, it bends towards the new place: the tabs before that one
 /// can still be opening up.
-/// `empties`: it was the last tab of the window it came from. `false`: no flight,
-/// the page shows its tab as it is.
+/// `false`: no flight, the page shows its tab as it is.
 #[tauri::command]
-pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Landing, empties: bool, motion: Motion, seen: std::collections::BTreeMap<String, f64>) -> bool {
+pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Landing, motion: Motion, seen: std::collections::BTreeMap<String, f64>) -> bool {
     let mut seen: Vec<_> = seen.into_iter().collect();
     seen.sort_by(|a, b| a.1.total_cmp(&b.1));
     diary::note(flight, "asked");
@@ -215,7 +314,7 @@ pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Land
             let (tx, rx) = std::sync::mpsc::channel();
             let app = tauri::Manager::app_handle(&window).clone();
             let asked = app.clone().run_on_main_thread(move || {
-                let flew = super::no_abort("window_fly_home", || Ok(unsafe { fly(&app, &window, flight, to, empties, motion) })).unwrap_or(false);
+                let flew = super::no_abort("window_fly_home", || Ok(unsafe { fly(&app, &window, flight, to, motion) })).unwrap_or(false);
                 let _ = tx.send(flew);
             });
             asked.is_ok() && rx.recv_timeout(LANDING_LIMIT).unwrap_or(false)
@@ -224,14 +323,14 @@ pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Land
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, flight, empties, landing_on_screen((0.0, 0.0, 0.0, 0.0), to), fair(motion), picture_size((0.0, 0.0, 0.0, 0.0), 0.0));
+        let _ = (window, flight, landing_on_screen((0.0, 0.0, 0.0, 0.0), to), fair(motion), picture_size((0.0, 0.0, 0.0, 0.0), 0.0));
         let _ = (LEFT_BEHIND, REMOVE_AFTER, Ordering::SeqCst);
         false
     }
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Landing, empties: bool, motion: Motion) -> bool {
+unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Landing, motion: Motion) -> bool {
     let place = main.ns_window().ok().and_then(|ns| landing_on_screen(picture::page_of(ns as super::mac::id), to));
     let Some(place) = place.filter(|_| fair(motion)) else {
         picture::remove_unflown(flight);
@@ -241,13 +340,10 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
     if picture::bend(flight, place) {
         return true;
     }
-    let Some(source) = picture::fly(flight, place, motion) else { return false };
-    diary::note(flight, "off");
-    if empties {
-        // See-through and not hidden: its page has still to let go of the tab and
-        // close the window, and WebKit slows a hidden page down.
-        picture::see_through(source, true);
+    if !picture::fly(flight, place, motion) {
+        return false;
     }
+    diary::note(flight, "off");
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs_f64(motion.duration / 1000.0) + REMOVE_AFTER);
@@ -259,15 +355,6 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
                 Ok(())
             });
         });
-        if empties {
-            std::thread::sleep(LEFT_BEHIND);
-            let _ = app.run_on_main_thread(move || {
-                let _ = super::no_abort("window_flight_left_behind", || {
-                    unsafe { picture::see_through(source, false) };
-                    Ok(())
-                });
-            });
-        }
     });
     true
 }
@@ -322,7 +409,6 @@ pub(crate) mod picture {
     struct Laid {
         flight: u64,
         panels: Vec<(usize, NSRect)>,
-        source: usize,
         from: Rect,
         flying: bool,
         /// Where it is going, and when it will be there.
@@ -392,29 +478,22 @@ pub(crate) mod picture {
         let _: () = msg_send![class!(CATransaction), commit];
     }
 
-    /// Above the main window that is about to come forward. Its number for the
-    /// window server and the level it had; `None` for a window nobody sees.
-    pub unsafe fn keep_above(window: usize) -> Option<(u32, isize)> {
+    /// Its number for the window server. `None` for a window nobody sees, and in full
+    /// screen (1 << 14): there the system slides the whole display away, which is the
+    /// movement, and a second one over it would fight it.
+    pub unsafe fn number_of(window: usize) -> Option<u32> {
         clear(&mut laid());
         let window = window as id;
         let visible: bool = msg_send![window, isVisible];
         let away: bool = msg_send![window, isMiniaturized];
         let number: isize = msg_send![window, windowNumber];
         let style: usize = msg_send![window, styleMask];
-        // In full screen (1 << 14) the system slides the whole display away: that is
-        // the movement, and a second one over it would fight it.
-        if !visible || away || number <= 0 || style & (1 << 14) != 0 {
-            return None;
-        }
-        let level: isize = msg_send![window, level];
-        // 3: floating.
-        let _: () = msg_send![window, setLevel: level.max(3)];
-        Some((number as u32, level))
+        (visible && !away && number > 0 && style & (1 << 14) == 0).then_some(number as u32)
     }
 
-    pub unsafe fn back_to_level(window: usize, level: isize) {
-        if alive(window) {
-            let _: () = msg_send![window as id, setLevel: level];
+    pub unsafe fn throw_away(photo: usize) {
+        if photo != 0 {
+            CGImageRelease(photo as *mut CgImage);
         }
     }
 
@@ -451,7 +530,7 @@ pub(crate) mod picture {
         CGImageRelease(photo);
         let _: () = msg_send![class!(CATransaction), flush];
         let there = !panels.is_empty();
-        *laid() = Some(Laid { flight, panels, source, from, flying: false, to: from, lands: std::time::Instant::now(), bends: 0 });
+        *laid() = Some(Laid { flight, panels, from, flying: false, to: from, lands: std::time::Instant::now(), bends: 0 });
         there
     }
 
@@ -548,10 +627,10 @@ pub(crate) mod picture {
         let _: () = msg_send![layer, addAnimation: move_, forKey: &*key];
     }
 
-    /// Off it goes. The window it is the picture of, or `None` without a picture.
-    pub unsafe fn fly(flight: u64, to: Rect, motion: Motion) -> Option<usize> {
+    /// Off it goes. `false`: there is no picture to send.
+    pub unsafe fn fly(flight: u64, to: Rect, motion: Motion) -> bool {
         let mut slot = laid();
-        let laid = slot.as_mut().filter(|l| l.flight == flight && !l.flying && !l.panels.is_empty())?;
+        let Some(laid) = slot.as_mut().filter(|l| l.flight == flight && !l.flying && !l.panels.is_empty()) else { return false };
         laid.flying = true;
         laid.to = to;
         laid.lands = std::time::Instant::now() + std::time::Duration::from_secs_f64(motion.duration / 1000.0);
@@ -590,7 +669,7 @@ pub(crate) mod picture {
             animate(shade, "opacity", number(1.0), number(0.0), seconds * (1.0 - FADE_FROM), straight, now + seconds * FADE_FROM);
         }
         let _: () = msg_send![class!(CATransaction), flush];
-        Some(laid.source)
+        true
     }
 
     /// Its tab moved while the picture is on the way: the difference is added over the
@@ -651,6 +730,10 @@ pub(crate) mod picture {
     pub unsafe fn see_through(window: usize, on: bool) {
         if !alive(window) {
             return;
+        }
+        if on {
+            // No closing animation of the system's own, of a window already gone.
+            let _: () = msg_send![window as id, setAnimationBehavior: 2isize];
         }
         let _: () = msg_send![window as id, setAlphaValue: if on { 0.0f64 } else { 1.0 }];
         let _: () = msg_send![window as id, setIgnoresMouseEvents: on];

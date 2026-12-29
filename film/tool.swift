@@ -24,6 +24,16 @@ case "access":
 case "screen":
   let s = NSScreen.screens[0]
   print("\(Int(s.frame.width)) \(Int(s.frame.height)) \(s.backingScaleFactor) \(s.maximumFramesPerSecond)")
+case "mode":
+  // The largest screen this machine can show, up to 1920 wide.
+  let d = CGMainDisplayID()
+  let all = (CGDisplayCopyAllDisplayModes(d, nil) as? [CGDisplayMode]) ?? []
+  for m in all { print("mode", m.width, m.height, m.refreshRate) }
+  if let best = all.filter({ $0.width <= 1920 && $0.height <= 1200 && $0.width >= $0.height }).max(by: { $0.width * $0.height < $1.width * $1.height }) {
+    print("set", best.width, best.height, CGDisplaySetDisplayMode(d, best, nil).rawValue)
+    // The mode lasts as long as the program that asked for it: stay.
+    if a.count > 2 { sleep(UInt32(a[2])!) }
+  }
 case "move":
   go(CGPoint(x: Double(a[2])!, y: Double(a[3])!), Double(a[4])!)
 case "click":

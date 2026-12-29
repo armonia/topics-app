@@ -281,9 +281,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
       if ((adopt || asks) && !read) { early.current.push({ paneId, adopt, pane }); return; }
       if (asks) { latest.current.addInProject(asks.inProject, asks.type, asks.subType); return; }
       if (adopt) {
-        // Counted before the tab leaves its group, and answered once it is drawn.
-        const from = resolvePaneSpace(s.panes[paneId], s.spaces);
-        if (flight) void landFlight(flight, paneId, isWindowSpace(from) && membersOf(from).every((id) => id === paneId));
+        // Answered once the tab is drawn.
+        if (flight) void landFlight(flight, paneId);
         const own = spaceWindowId();
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {

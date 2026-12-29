@@ -57,7 +57,7 @@ test.afterEach(async ({ request }) => {
 test.afterAll(() => removeTmpDir(ROOT));
 
 const FLIGHT = 7;
-type Shell = Window & { __calls: { cmd: string; args: Record<string, unknown> }[]; __relay?: (args: unknown) => void; __front?: number; __places?: string[] };
+type Shell = Window & { __calls: { cmd: string; args: Record<string, unknown> }[]; __relay?: (args: unknown) => void; __front?: number; __places?: string[]; __grey?: boolean; __welcome?: boolean };
 
 /** The tab's id in the window it comes back to: inside its project it can have another one. */
 const homeIds = (kind: Kind) => ({
@@ -86,7 +86,7 @@ async function tear(context: BrowserContext, main: Page, ids: string[]): Promise
   await main.evaluate((paneIds) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds }, cancelable: true })), ids);
   const { page: torn } = await openAsked(context, main);
   await expect(tabOf(torn, ids[0]).first()).toBeAttached({ timeout: 15_000 });
-  await torn.exposeFunction("__relay", (args: { pane: string; adopt: boolean; data: unknown; flight?: boolean }) =>
+  await torn.exposeFunction("__relay", (args: { pane: string; adopt: boolean; data: unknown; flight?: unknown }) =>
     main.evaluate(({ a, flight }) => window.dispatchEvent(new CustomEvent("topics:show-pane", {
       detail: { paneId: a.pane, adopt: a.adopt, pane: a.data, ...(a.flight ? { flight } : {}) },
     })), { a: args, flight: FLIGHT }));
@@ -121,6 +121,25 @@ const watchFront = (main: Page, id: string) => main.evaluate((paneId) => {
   look();
 }, id);
 
+const greyRows = '[data-testid="chat-skeleton"]';
+/** What the real app was filmed doing wrong: a picture coming down on the grey rows
+ *  of an opening chat, and the emptied window greeting the person under it. */
+async function watchForFlashes(main: Page, torn: Page) {
+  await main.evaluate((grey) => {
+    const w = window as unknown as Shell;
+    const push = w.__calls.push.bind(w.__calls);
+    w.__calls.push = (...all) => {
+      if (w.__grey === undefined && all.some((c) => c.cmd === "window_fly_home")) w.__grey = [...document.querySelectorAll(grey)].some((e) => e.getBoundingClientRect().width > 0);
+      return push(...all);
+    };
+  }, greyRows);
+  await torn.evaluate(() => {
+    const w = window as unknown as Shell;
+    const look = () => { if (document.querySelector('[data-testid="grid-welcome"]')) w.__welcome = true; };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
+  });
+}
+
 /** Presses "Riporta" and says after how many ms the tab was in front in the main window. */
 async function bringBack(main: Page, torn: Page, id: string): Promise<number> {
   await waitForLayoutSettled(torn);
@@ -139,19 +158,19 @@ const report = (what: string, ms: number) => {
   test.info().annotations.push({ type: "reattach-ms", description: `${what}: ${ms}` });
 };
 
-const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flight: number; empties: boolean; to: Record<"x" | "y" | "w" | "h" | "view", number>; motion: { duration: number; curve: number[] } }[]>;
+const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flight: number; to: Record<"x" | "y" | "w" | "h" | "view", number>; motion: { duration: number; curve: number[] } }[]>;
 
 /** One flight, that ends on the tab as it is once everything has settled. A tab can
  *  still grow to its name meanwhile: its place is what must be right. */
-async function expectLanding(main: Page, id: string, empties: boolean, slack = 2) {
+async function expectLanding(main: Page, id: string, slack = 2) {
   await expect.poll(async () => (await flights(main)).length).toBeGreaterThan(0);
   // Its neighbours can still be on their way: the place is the one that stays.
   await main.waitForTimeout(800);
   const told = await flights(main);
   expect(new Set(told.map((t) => t.flight)).size).toBe(1);
-  const { flight, to, motion, empties: said } = told.at(-1)!;
+  const { flight, to, motion } = told.at(-1)!;
   console.log(`[reattach] told: ${told.map((t) => Math.round(t.to.x)).join(" > ")}`);
-  expect({ flight, said, motion }).toEqual({ flight: FLIGHT, said: empties, motion: { duration: 400, curve: [0.32, 0.72, 0, 1] } });
+  expect({ flight, motion }).toEqual({ flight: FLIGHT, motion: { duration: 400, curve: [0.32, 0.72, 0, 1] } });
   await waitForLayoutSettled(main);
   console.log(`[reattach] places: ${(await main.evaluate(() => (window as unknown as Shell).__places ?? [])).join(" | ")}`);
   const box = (await tabOf(main, id).first().boundingBox())!;
@@ -169,13 +188,17 @@ for (const kind of KINDS) {
     const torn = await tear(context, main, [tornId(kind)]);
     await rowOf(main, OTHER).click();
     await expect(tabOf(main, homeIds(kind)).filter({ visible: true })).toHaveCount(0);
+    await watchForFlashes(main, torn);
     report(kind, await bringBack(main, torn, homeIds(kind)));
     // Inside a project the strip makes its last 12 to 23 px as the picture is gone.
-    await expectLanding(main, homeIds(kind), true, INSIDE.includes(kind) ? 25 : 2);
+    await expectLanding(main, homeIds(kind), INSIDE.includes(kind) ? 25 : 2);
     await expect.poll(() => opacityOf(main, homeIds(kind))).toBe(1);
     await shot(main, `back-${kind.replace(" ", "-")}`);
+    expect(await main.evaluate(() => (window as unknown as Shell).__grey), "the picture sets off for a chat still grey").toBe(false);
     // The last tab of its window: the window has nothing left and closes.
+    expect((await calls(torn, "window_show_pane")).at(-1)).toMatchObject({ flight: { last: true } });
     await expect.poll(async () => (await calls(torn, "window_close_self")).length, { timeout: 15_000 }).toBeGreaterThan(0);
+    expect(await torn.evaluate(() => (window as unknown as Shell).__welcome ?? false), "the emptied window greets the person").toBe(false);
   });
 }
 
@@ -187,7 +210,7 @@ test("a project still to load: its tab is in front at once, and the picture land
   const id = homeIds("project chat");
   report("project to load", await bringBack(main, torn, id));
   // The last of its neighbours can come after the picture has landed.
-  await expectLanding(main, id, true, 80);
+  await expectLanding(main, id, 80);
 });
 
 test("three tabs: the one in front goes, the window stays with the others", async ({ context }) => {
@@ -196,7 +219,8 @@ test("three tabs: the one in front goes, the window stays with the others", asyn
   await expect(tabOf(torn, projectPaneId).first()).toBeVisible({ timeout: 15_000 });
   await tabOf(torn, looseId).first().click();
   report("one of three", await bringBack(main, torn, looseId));
-  await expectLanding(main, looseId, false);
+  await expectLanding(main, looseId);
+  expect((await calls(torn, "window_show_pane")).at(-1)).toMatchObject({ flight: { last: false } });
   await expect(tabOf(torn, looseId)).toHaveCount(0, { timeout: 15_000 });
   await expect(tabOf(torn, projectPaneId).first()).toBeVisible();
   await expect(tabOf(torn, otherId).first()).toBeVisible();
