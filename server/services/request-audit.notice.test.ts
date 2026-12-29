@@ -24,13 +24,13 @@ test("a chat declared closable is not archivable once the line is in it, questio
     db: ctx.db, phrases: () => DEFAULT_CLOSE_PHRASES, working: () => false, closingHook: () => () => "none",
     broadcast: () => {}, cardChanged: () => {}, coalesceMs: 0,
   });
-  const archivable = () => { states.noteFrame({ type: "message:new", topicId: "t1" }); states.refresh(); return states.verdicts().get("t1")?.archivable; };
+  const canArchive = () => { states.noteFrame({ type: "message:new", topicId: "t1" }); states.refresh(); return states.verdicts().get("t1")?.archivable; };
   try {
     states.declare("topic:audit", { state: "closable", reason: "done" });
-    expect(archivable()).toBe(true);
+    expect(canArchive()).toBe(true);
     await Bun.sleep(5);
     const line = "Still open: the export.";
     ctx.appendLocalMessage("topic:audit", "assistant", line, undefined, [{ kind: "request-audit", text: line }]);
-    expect(archivable()).toBe(false);
+    expect(canArchive()).toBe(false);
   } finally { states.stop(); }
 });
