@@ -23,17 +23,19 @@
  *    on the delivered commit (it never claims the branch, so a leftover can
  *    never block the land of the card), released with `discardWorktree` and
  *    swept at boot by `sweepScratch`;
- *  - `node_modules` is linked from the repo's own checkout, never installed;
+ *  - `node_modules` is installed from the delivered branch, never linked: the main
+ *    checkout's packages answer to main's manifest, not to the branch's (see
+ *    "install, don't link" in `worktree-manager.ts`);
  *  - the whole preparation has a deadline: past it the run is aborted, which kills
  *    the process tree it started (booting or registered, never a newer one of the
  *    card), and only once that is dead the checkout is removed and a note says so.
  */
-import { existsSync, symlinkSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import type { RunGitResult } from "../lib/run-git";
 import { discardWorktree, type DiscardDeps } from "../lib/worktree-discard";
+import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import type { PreviewWorktree } from "./preview-manager";
 import { addDetachedWorktree } from "./worktree-add";
 
@@ -62,6 +64,8 @@ export interface NodeProofDeps {
   note(taskId: string, content: string): void;
   log(msg: string, err?: unknown): void;
   discard?: DiscardDeps;
+  /** Installs the dependencies the checkout's own manifests ask for; default `installWorktreeDeps`. */
+  install?(path: string): Promise<unknown>;
 }
 
 export interface NodeProofOptions {
@@ -131,28 +135,6 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
     }
   }
 
-  /** Links the repo's own `node_modules` (root and `client/`) into the checkout; returns the links made. */
-  function linkDeps(repo: string, path: string): string[] {
-    const links: string[] = [];
-    for (const rel of ["node_modules", join("client", "node_modules")]) {
-      const source = join(repo, rel);
-      const target = join(path, rel);
-      if (!existsSync(source) || existsSync(target) || !existsSync(dirname(target))) continue;
-      try {
-        symlinkSync(source, target, "junction");
-        links.push(target);
-      } catch (err) { deps.log(`[node-proof] link ${rel}`, err); }
-    }
-    return links;
-  }
-
-  /** The first dependency folder the preview needs and the repo lacks, `null` when all are there. */
-  function missingDeps(repo: string): string | null {
-    if (!existsSync(join(repo, "node_modules"))) return "node_modules";
-    if (existsSync(join(repo, "client", "package.json")) && !existsSync(join(repo, "client", "node_modules"))) return "client/node_modules";
-    return null;
-  }
-
   async function run(args: { taskId: string; projectId: string; branch: string }): Promise<string | null> {
     const { taskId, projectId, branch } = args;
     const repo = deps.repoPathOf(taskId);
@@ -167,13 +149,6 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
     // Nothing to prove: no checkout, no floor read, no server.
     if (!deps.touchesUi(taskId, repo, branch)) return null;
 
-    // No dependencies in the main checkout: the preview contract would run a full install inside the scratch checkout.
-    const missing = missingDeps(repo);
-    if (missing) {
-      note(`Dipendenze non installate nel checkout principale (${missing}): nessuna prova, nessun checkout creato. Installale e rimanda la card al nodo (todo).`);
-      return null;
-    }
-
     const blocked = await waitForFloor();
     if (blocked) {
       note(
@@ -184,7 +159,6 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
     }
 
     const path = join(deps.root, `${taskId.slice(0, 8)}-${randomBytes(4).toString("hex")}`);
-    let links: string[] = [];
     let release: (() => void) | null = null;
     let prepared = false;
     try {
@@ -194,7 +168,7 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
         note(`Non riesco a creare il checkout del ramo \`${branch}\`: ${add.stderr.trim() || "git non risponde"}.`);
         return null;
       }
-      links = linkDeps(repo, path);
+      await (deps.install ?? installWorktreeDeps)(path);
 
       const wt: PreviewWorktree = { id: `node-proof-${taskId}`, absPath: path, branchName: branch, projectId, mode: "branch" };
       release = deps.lend(taskId, wt);
@@ -234,8 +208,6 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
       try { await deps.stopPreview(taskId); } catch (err) { deps.log(`[node-proof] stop preview ${taskId}`, err); }
       // The server is gone, so is the address `prepareForReview` wrote on the card.
       if (prepared) { try { deps.closeCard(taskId); } catch (err) { deps.log(`[node-proof] close card ${taskId}`, err); } }
-      // A link is unlinked first: a recursive delete must never walk into the repo's own `node_modules`.
-      for (const link of links) { try { unlinkSync(link); } catch (err) { deps.log(`[node-proof] unlink ${link}`, err); } }
       await discardWorktree((cwd, gitArgs) => git(cwd, gitArgs, SPAWN_TIMEOUT.long), repo, path, deps.discard).catch((err) => deps.log(`[node-proof] discard ${path}`, err));
     }
   }
