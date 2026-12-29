@@ -24,6 +24,7 @@ empty or neutral default.
 | `zombie-reap` | reaps the zombies of a live process through lldb, without stopping it | `ZOMBIE_REAP_ONLY`, `ZOMBIE_REAP_NOTIFY`, `ZOMBIE_REAP_MIN_AGE` |
 | `gates-ci-local` | runs the CI "gates" job of this repo locally before a push | repo dir |
 | `ci-failed-specs.py` | final failed Playwright specs per CI job | run id |
+| `ci-source-mtimes.py` | gives our own crates the file dates the cached Rust build saw, so only what changed compiles | manifest path |
 | `projects-check` (+ `-test.sh`) | fails on duplicate or stale pinned projects in a Topics server | `--base`, `--fixture` |
 | `ui-audit.js` | deterministic layout audit through the DOM | options in its header |
 

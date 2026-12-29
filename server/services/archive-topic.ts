@@ -22,6 +22,10 @@
  * già; qui smette di essere una proprietà di QUEL percorso e diventa la
  * definizione di "archiviato".
  *
+ * EVERY ARCHIVE ROAD COMES THROUGH HERE: a step added to one road and not to
+ * the others is how bulk archive and discarded attempts fell behind, four times.
+ * `routes/archive-roads.test.ts` archives from each road and compares.
+ *
  * PERCHÉ LA PURGE È INIETTATA. `purgeTopicFromUiState` vive con le rotte, e un
  * servizio che importa da `routes/` inverte gli strati. Il chiamante la passa;
  * il servizio dichiara solo di averne bisogno.
@@ -56,6 +60,12 @@ export interface ArchiveTopicDeps {
    * Iniettata perché il tracker vive in server.ts; assente ⇒ passo saltato.
    */
   parkClaudeSession?: (sessionKey: string) => void;
+  /**
+   * Drops the turn checkpoints of the closed chat from its project repository.
+   * Given by the three roads of a person or a card (DELETE, bulk archive,
+   * discarded attempt); the automatic retirement leaves them.
+   */
+  dropCheckpoints?: (projectPath: string, sessionKey: string) => void;
   /** Stop only registered command groups owned by this archived topic. */
   stopProcesses?: (topicId: string) => void;
   /** What the chat's own commands left running; defaults to `lib/chat-processes`. */
@@ -169,6 +179,8 @@ export function archiveTopicFully(deps: ArchiveTopicDeps, topicId: string): Arch
   // strada che non passa di qui.
   deps.recordRetirement?.(topicId, now);
   deps.announceArchived(topicId);
+  // 7. No last turn is left to undo, so the checkpoints go with the chat.
+  if (topic.projectPath) deps.dropCheckpoints?.(topic.projectPath, topic.sessionKey);
 
   const repaired = alreadyArchived && stale;
   if (!purge.ok) return { ok: true, alreadyArchived, repaired, purgeError: purge.error, topic };

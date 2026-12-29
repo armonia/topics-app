@@ -182,7 +182,7 @@ test.describe("Kanban board", () => {
     // The ▾ next to the title — a SECOND way into the same settings, carrying a
     // copy of the state of its own — was taken out in 2f5be1ef6. ONE door is
     // left: the ⚙, title `board.toolbar.dispatchSettings`.
-    const dispatchMenu = page.getByTitle(/Impostazioni auto-dispatch/);
+    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
     await expect(dispatchMenu).toBeVisible();
     await dispatchMenu.click();
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));
@@ -305,7 +305,7 @@ test.describe("Kanban board", () => {
     // The same single door as BOARD-01 (the ▾ went away in 2f5be1ef6). The
     // BEHAVIOUR under test does not change: one GLOBAL switch for every board,
     // whose state survives the round trip through the server.
-    const dispatchMenu = page.getByTitle(/Impostazioni auto-dispatch/);
+    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
     await expect(dispatchMenu).toBeVisible({ timeout: 10000 });
     await dispatchMenu.click();
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));

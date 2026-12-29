@@ -13,7 +13,7 @@ use topics_server_core::rusqlite::{self, Connection};
 use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
 use crate::flow::{Flow, FlowOptions, FlowPorts};
-use crate::github::node_delivery_meter::MeterLimits;
+use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryCheckout};
 use crate::github::same_red_redelivery::CommitFiles;
 use crate::ports::flow::*;
 use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
@@ -510,7 +510,10 @@ impl FlowHost for World {
         serde_json::from_value(self.answer("commitsSince")).ok()
     }
     fn can_node_checkout(&self) -> bool {
-        false
+        self.yes("nodeCheckout")
+    }
+    fn node_checkout(&self, _task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
+        Ok(Some(Arc::new(Lent)))
     }
     fn integration_repo(&self, _task_id: &str) -> Option<String> {
         self.answer("integrationRepo").as_str().map(str::to_owned)
@@ -518,6 +521,22 @@ impl FlowHost for World {
     fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
         self.do_call(json!(["capture", task_id]))
     }
+}
+
+/// A checkout of a node delivery: the folder of the tests, always there.
+struct Lent;
+
+impl NodeDeliveryCheckout for Lent {
+    fn cwd(&self) -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+    fn head(&self) -> Option<String> {
+        None
+    }
+    fn reattach(&self, _commit: &str) -> Option<bool> {
+        None
+    }
+    fn release(&self) {}
 }
 
 /// `auto_merge` hands out the merger as its own object: the same world.

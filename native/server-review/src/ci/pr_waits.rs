@@ -177,6 +177,20 @@ pub struct PrWaits {
     on_changed: Arc<dyn Fn(&str) + Send + Sync>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     timer: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The chat wakes on their way, until the turn each one opened ends.
+    delivering: Arc<Mutex<std::collections::HashSet<String>>>,
+}
+
+/// One chat wake still to be run, true when its turn was delivered.
+type Delivery = std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, DbError>> + Send>>;
+
+/// Takes a wait off the ones under way however its wake ends.
+struct UnderWay(Arc<Mutex<std::collections::HashSet<String>>>, String);
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
+    }
 }
 
 fn is_repo(text: &str) -> bool {
@@ -195,7 +209,7 @@ impl PrWaits {
 
     /// With a clock of the caller's.
     pub fn at(db: Db, read: Arc<dyn PrReader>, chats: Arc<dyn Chats>, on_changed: Arc<dyn Fn(&str) + Send + Sync>, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
-        Self { db, named: Default::default(), round: Default::default(), read, chats, on_changed, now, timer: Mutex::new(None) }
+        Self { db, named: Default::default(), round: Default::default(), read, chats, on_changed, now, timer: Mutex::new(None), delivering: Default::default() }
     }
 
     /// Once: whoever keeps the close verdicts comes up after the waits.
@@ -332,7 +346,17 @@ impl PrWaits {
     /// One round: every open wait looked at, the ones that ended closed, the
     /// wakes owed delivered.
     pub async fn sweep(&self) -> Result<Swept, DbError> {
+        let (mut out, owed) = self.round_of_waits().await?;
+        for delivery in owed {
+            out.delivered += u32::from(delivery.await?);
+        }
+        Ok(out)
+    }
+
+    /// The round without the chat turns: those come back for the caller to run.
+    async fn round_of_waits(&self) -> Result<(Swept, Vec<Delivery>), DbError> {
         let mut out = Swept::default();
+        let mut owed = Vec::new();
         self.merge_twins().await?;
         for listed in self.db.read(|db| waits(db, "state = 'open'")).await? {
             // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
@@ -370,21 +394,34 @@ impl PrWaits {
         }
         for listed in self.db.read(|db| waits(db, "wake_state = 'pending'")).await? {
             let Some(w) = self.get(&listed.id).await? else { continue };
-            let verdict = self.chats.wake(&w.id, &w.session_key, w.wake_text.as_deref()).await.unwrap_or_else(|e| {
+            owed.extend(self.deliver(w));
+        }
+        Ok((out, owed))
+    }
+
+    /// `None` while an earlier round's turn for this wait is still running.
+    fn deliver(&self, w: PrWait) -> Option<Delivery> {
+        if !self.delivering.lock().unwrap_or_else(|p| p.into_inner()).insert(w.id.clone()) {
+            return None;
+        }
+        let under_way = UnderWay(self.delivering.clone(), w.id.clone());
+        let (db, chats, on_changed) = (self.db.clone(), self.chats.clone(), self.on_changed.clone());
+        Some(Box::pin(async move {
+            let _under_way = under_way;
+            let verdict = chats.wake(&w.id, &w.session_key, w.wake_text.as_deref()).await.unwrap_or_else(|e| {
                 eprintln!("[pr-wait] wake of {} failed: {e}", w.id);
                 Wake::Retry
             });
             let state = match verdict {
-                Wake::Retry => continue,
+                Wake::Retry => return Ok(false),
                 Wake::Done => "delivered",
                 Wake::Gone => "dropped",
             };
             let id = w.id.clone();
-            self.db.write(move |db| db.execute("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'", [state, &id])).await?;
-            (self.on_changed)(&w.id);
-            out.delivered += u32::from(verdict == Wake::Done);
-        }
-        Ok(out)
+            db.write(move |db| db.execute("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'", [state, &id])).await?;
+            on_changed(&w.id);
+            Ok(verdict == Wake::Done)
+        }))
     }
 
     /// A round every 30 seconds, never two at once.
@@ -398,8 +435,18 @@ impl PrWaits {
             loop {
                 tokio::time::sleep(Duration::from_millis(BEAT_MS)).await;
                 let Some(waits) = waits.upgrade() else { return };
-                if let Err(e) = waits.sweep().await {
-                    eprintln!("[pr-wait] round failed: {e}");
+                // A long turn holds neither the next round nor the wakes of other chats.
+                match waits.round_of_waits().await {
+                    Ok((_, owed)) => {
+                        for delivery in owed {
+                            tokio::spawn(async move {
+                                if let Err(e) = delivery.await {
+                                    eprintln!("[pr-wait] marking a wake failed: {e}");
+                                }
+                            });
+                        }
+                    }
+                    Err(e) => eprintln!("[pr-wait] round failed: {e}"),
                 }
             }
         }));

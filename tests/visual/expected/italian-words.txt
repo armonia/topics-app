@@ -1,0 +1,3 @@
+# Shorter Italian words (I18N-06): the profile says «Senza GitHub», also behind the plan sheet.
+visual-phone/profile.png
+visual-phone/settings-plan.png

@@ -11,8 +11,10 @@ import { stopChatProcesses } from "../lib/chat-processes";
 import { announceChatArchived } from "../services/card-close";
 import { createDeliveryCapture } from "../services/task-delivery-capture";
 import { probeUrl } from "../services/url-probe-cache";
-import { setClosed } from "../attention/store";
-import { topicSubject } from "../../shared/attention";
+import { archiveTopicFully } from "../services/archive-topic";
+import { parkTopicSession } from "../lib/session-parking";
+import { dropTurnCheckpointsInBackground } from "../services/turn-checkpoints";
+import { purgeTopicFromUiState } from "./topics-ui-state";
 import { ownCommitFiles } from "./tasks-git";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 
@@ -213,31 +215,31 @@ export function createTasksReap(core: TasksCore) {
     try {
       const topic = ctx.getTopicById(a.topicId);
       if (!topic || topic.archived) return;
-      const at = new Date().toISOString();
-      topic.archived = true;
-      topic.updatedAt = at;
-      ctx.saveSingleTopic(topic);
-      try {
-        void Promise.resolve(opts?.stopTopicProcesses?.(topic.id)).catch((err) => {
-          console.error(`[attempts] stop topic processes ${topic.id}`, err);
-        });
-      } catch (err) {
-        console.error(`[attempts] stop topic processes ${topic.id}`, err);
-      }
-      void Promise.resolve((opts?.stopSessionProcesses ?? stopChatProcesses)(topic.sessionKey)).catch((err) => {
-        console.error(`[attempts] stop chat processes ${topic.id}`, err);
-      });
-      opts?.closeAskedTurn?.(topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
-      broadcastToAll({ type: "topic:archived", topic });
-      // And to the attention state, like the other archive paths: a lit attempt goes idle now, not at the next restart.
-      setClosed(topicSubject(topic.id), { archived: true });
-      // Il fatto (`services/retirement.ts`) accanto al flag. Questa e' la QUARTA
-      // strada che alza `archived` da sola: non la si riscrive qui — il ritiro
-      // per intero e' `archiveTopicFully` — ma senza il timbro il ritiro di un
-      // tentativo perdente sarebbe invisibile alla query che risponde «cosa e'
-      // aperto», che e' precisamente il guasto che si sta chiudendo.
-      recordRetirement(ctx.db, "topic", topic.id, at, "attempt-reap");
-      announceChatArchived(ctx.db, topic.id);
+      // Every step of an archive, the same as the other roads.
+      const res = archiveTopicFully({
+        getTopicById: ctx.getTopicById,
+        saveSingleTopic: ctx.saveSingleTopic,
+        loadUnread: ctx.loadUnread,
+        saveUnreadEntries: ctx.saveUnreadEntries,
+        broadcastToAll,
+        purgeFromUiState: (id) => purgeTopicFromUiState(ctx.db, broadcastToAll, id, opts?.destroyBrowserContext),
+        parkClaudeSession: parkTopicSession,
+        recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, "attempt-reap"),
+        cancelPendingAsk: (sessionKey, reason) => opts?.closeAskedTurn?.(sessionKey, reason),
+        announceArchived: (id) => announceChatArchived(ctx.db, id),
+        // Best effort: a stop that fails must not cut the steps after it.
+        stopProcesses: (id) => {
+          const failed = (err: unknown) => console.error(`[attempts] stop topic processes ${id}`, err);
+          try { void Promise.resolve(opts?.stopTopicProcesses?.(id)).catch(failed); } catch (err) { failed(err); }
+        },
+        stopChatProcesses: (sessionKey) => {
+          void Promise.resolve((opts?.stopSessionProcesses ?? stopChatProcesses)(sessionKey)).catch((err) => {
+            console.error(`[attempts] stop chat processes ${a.topicId}`, err);
+          });
+        },
+        dropCheckpoints: dropTurnCheckpointsInBackground,
+      }, topic.id);
+      if (res.purgeError) console.error(`[attempts] ui_state of ${topic.id} not purged: ${res.purgeError}`);
     } catch (err) { console.error(`[attempts] archive topic ${a.topicId}`, err); }
   }
 

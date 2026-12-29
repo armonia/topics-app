@@ -347,9 +347,10 @@ INCREMENTAL, o freelist vuota, il giro SHALL non scrivere niente.
 
 Dopo ogni snapshot giornaliero, il lavoro SHALL spedirne una copia sul
 computer indicato in `~/.topics/backup-offsite.json` (fuori dal repo), in uno
-di sette nomi che dipendono dal giorno della settimana, poi SHALL riscaricarla e
-confrontarne lo sha256 con quello del file locale. Solo con i due uguali SHALL
-scrivere la ricevuta `offsite.json`. Una destinazione che e' questa macchina, o un
+di sette nomi che dipendono dal giorno della settimana. L'invio SHALL andare su un
+nome provvisorio (`<nome>.part`), che il lavoro SHALL riscaricare e confrontare per
+sha256 col file locale. Solo con i due uguali SHALL rinominarlo sul nome del giorno
+e scrivere la ricevuta `offsite.json`. Una destinazione che e' questa macchina, o un
 percorso locale, SHALL essere rifiutata prima di spostare un solo byte.
 `backup-restore-check` SHALL uscire non-zero se la ricevuta manca, e' di un altro
 snapshot, e' piu' vecchia di 2 giorni, o non combacia col file locale. Se la copia
@@ -362,8 +363,30 @@ prova del ripristino la segnala rossa.
 
 #### Scenario: il lato remoto cambia un byte
 - **WHEN** la rilettura non combacia
-- **THEN** il lavoro SHALL fallire e nessuna ricevuta SHALL restare
+- **THEN** il lavoro SHALL fallire, nessuna ricevuta del nuovo invio SHALL essere scritta e la copia della settimana prima SHALL restare intera al suo nome
+
+#### Scenario: la rinomina non puo' sostituire un file che esiste
+- **WHEN** il computer rifiuta di rinominare il provvisorio sopra la copia del giorno
+- **THEN** la vecchia SHALL passare a `<nome>.old`, la nuova prendere il nome del giorno e solo dopo `.old` SHALL essere tolta
+- **AND** in ogni istante SHALL esistere una copia intera di quel giorno, con un limite: tra le due rinomine, o se la seconda fallisce, non sta sotto il nome del giorno ma sotto `.old` (la vecchia) e `.part` (la nuova), e chi ripristina SHALL cercarla li'
+
+#### Scenario: un secondo invio dello stesso giorno fallisce
+- **GIVEN** una ricevuta valida per lo snapshot di oggi
+- **WHEN** un nuovo invio fallisce senza arrivare alla rinomina
+- **THEN** `verifyOffsite` SHALL passare ancora
 
 #### Scenario: la ricevuta non descrive lo snapshot di oggi
 - **GIVEN** una ricevuta mancante, di un altro snapshot, vecchia di piu' di 2 giorni, o un file locale modificato dopo la copia
-- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando manca la ricevuta
+- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando mancano sia la ricevuta sia la configurazione
+
+#### Scenario: lo snapshot e' cresciuto
+- **WHEN** un trasferimento (copia o rilettura) dura piu' di dieci minuti ma tiene almeno 1 MB al secondo
+- **THEN** SHALL riuscire: il tempo concesso dipende dalla dimensione, e una connessione muta per 60 secondi SHALL chiudersi da sola
+
+#### Scenario: la connessione cade una volta
+- **WHEN** un trasferimento perde la connessione e il computer risponde ancora
+- **THEN** SHALL essere ritentato una volta sola, e riuscire se il secondo tentativo arriva
+
+#### Scenario: la copia fallisce
+- **WHEN** il tempo scade, la connessione cade due volte o il computer smette di rispondere
+- **THEN** `backup-restore-check` SHALL uscire non-zero dicendo quella causa (con i byte arrivati, o "unknown" se non si possono chiedere)

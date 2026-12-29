@@ -49,7 +49,7 @@
  * size, and even the 400 carries the exact number.
  */
 
-import { droppedNotice, noticeChars, PERSON_WORDS_BUDGET, withoutNotice, wordsInHistory, wordsNotIn, type PersonWord } from "./compaction-user-words";
+import { droppedNotice, noticeChars, PERSON_WORDS_BUDGET, saidWords, withoutNotice, wordsInHistory, wordsNotIn, type PersonWord } from "./compaction-user-words";
 import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
@@ -496,11 +496,12 @@ function dropOldest(
   // the recent tail, which stays intact by contract.
   const lastCut = messages.length - KEEP_RECENT;
   let best = 0;
+  const quoted = personWords && saidWords(personWords);
   for (let i = 1; i < lastCut; i++) {
     if (messages[i]!.role !== "assistant" || i < 2) continue;
     best = i;
     // Weighed with every word quoted: at most what the kept request will carry.
-    const words = personWords ?? wordsInHistory(messages.slice(1, i));
+    const words = quoted ?? wordsInHistory(messages.slice(1, i));
     if (estimateTokens([withNotice(head, before + i - 1, words, budget), ...messages.slice(i)], overhead, ratio) <= target) break;
   }
   if (!best) return { messages, dropped: 0 };

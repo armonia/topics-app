@@ -168,7 +168,7 @@ for (const device of [
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
         await expect(projectWindow).toBeVisible();
-        const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
+        const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni avvio automatico/ });
         await openBoardSettings(page);
         await expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
         // The per-board rows (the model among them) sit under «This board», closed by default.

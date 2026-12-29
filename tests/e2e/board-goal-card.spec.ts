@@ -190,8 +190,8 @@ test.describe("Goal card", () => {
     await goal.click();
 
     await panel.getByTestId("goal-rename").click();
-    await panel.locator("input").fill("Ship version one");
-    await panel.locator("input").press("Enter");
+    await panel.locator("input:not([type=file])").fill("Ship version one");
+    await panel.locator("input:not([type=file])").press("Enter");
     await expect(goal).toContainText("Ship version one");
 
     await panel.getByTestId("goal-dissolve").click();

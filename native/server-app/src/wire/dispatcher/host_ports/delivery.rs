@@ -15,6 +15,7 @@ use topics_server_tasks::ports::{Clock, QueryPorts};
 use topics_server_tasks::pure::{board_base, comment_author};
 use topics_server_tasks::{AddCommentArgs, TaskService};
 
+use super::super::super::landing::records::previews;
 use super::super::super::review::on_board;
 use super::super::super::tasks::Board;
 use super::not_wired;
@@ -201,14 +202,14 @@ impl TaskBoard for Cards {
         }
     }
 
-    fn promote_review_preview(&self, _id: &str) {
-        not_wired("server-review::SharedPreviews::promote_review_preview");
+    fn promote_review_preview(&self, id: &str) {
+        previews(&self.0, |p, db| p.promote_review_preview(db, id));
     }
-    fn ensure_delivery_sheet(&self, _id: &str) {
-        not_wired("server-review::SharedPreviews::ensure_delivery_sheet");
+    fn ensure_delivery_sheet(&self, id: &str) {
+        previews(&self.0, |p, db| p.ensure_delivery_sheet(db, id));
     }
-    fn duplicate_preview_of(&self, _id: &str, _preview: &str) -> Option<String> {
-        None
+    fn duplicate_preview_of(&self, id: &str, preview: &str) -> Option<String> {
+        previews(&self.0, |p, db| p.duplicate_preview_of(db, id, preview))?.map(|other| other.path)
     }
     fn rejected_previews(&self, raw: Option<&str>) -> Vec<String> {
         topics_server_review::api::evidence::rejected_paths(raw)

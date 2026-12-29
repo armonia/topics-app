@@ -192,7 +192,7 @@ test.describe("cronologia dei commit", () => {
     // E il pannello non ha piu' un piede: ne' cronologia ne' remotes dentro.
     const pannello = win.locator('[data-testid="git-changes"]');
     await expect(pannello.locator('[data-testid="commit-history"]')).toHaveCount(0);
-    await expect(pannello.locator("button").filter({ hasText: /^Remotes|^Add remote/ })).toHaveCount(0);
+    await expect(pannello.locator("button").filter({ hasText: /^Remote|^Aggiungi remote/ })).toHaveCount(0);
   });
 
   test("la riga d'intestazione non trabocca a barra STRETTA", async ({ page, request }) => {

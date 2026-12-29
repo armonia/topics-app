@@ -187,7 +187,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     // The three improvements.
     await expect(dash.getByTestId("dispatch-dashboard-live")).toHaveText("dal vivo");
     // The test env starts with Auto-dispatch off: the row does not promise they start by themselves.
-    await expect(dash.getByTestId("dispatch-dashboard-answer")).toHaveText("Auto-dispatch spento: le 3 in coda partono quando lo accendi.");
+    await expect(dash.getByTestId("dispatch-dashboard-answer")).toHaveText("Avvio automatico spento: le 3 in coda partono quando lo accendi.");
     await expect(dash.getByTestId("dispatch-dashboard-turn-on")).toBeVisible();
     await dash.screenshot({ path: join(SHOTS, "riepilogo-spento.png") });
     const chart = menu.getByTestId("dispatch-chart");
@@ -348,7 +348,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
       // The test env starts with Auto-dispatch off: the red box keeps the fault, the amber one says it is off.
       await expect(menu.getByTestId("dispatch-dashboard-answer")).toContainText("1 card è ferma per un guasto");
       const off = menu.getByTestId("dispatch-dashboard-off");
-      await expect(off).toContainText("Auto-dispatch spento");
+      await expect(off).toContainText("Avvio automatico spento");
       await expect(off.getByTestId("dispatch-dashboard-turn-on")).toHaveCount(1);
       // DOM measure (helpers/ui-audit.js) of the whole panel, plus the queue rows cut by nothing.
       const audit = JSON.parse(await page.evaluate(`${UI_AUDIT_JS}\n__uiAudit({ scope: '[data-testid="board-settings-menu"]' })`) as string);

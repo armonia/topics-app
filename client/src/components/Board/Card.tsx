@@ -183,11 +183,13 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
-  /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
+  /** Done cards the capped read left on the server (`unloadedDone.ts`): counted as hidden. */
   unloaded?: number;
+  /** Asks the server for the next page of those cards. */
+  onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, onLoadMore, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -226,8 +228,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
   const paged = parts ? parts.yours : tasks;
   const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
+  // Past the rows on hand the next page comes from the server.
+  const showMore = () => {
+    if (unloaded > 0 && shown + COLUMN_PAGE > paged.length) onLoadMore?.();
+    setShown((n) => n + COLUMN_PAGE);
+  };
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
-  const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
+  const moreRef = useLoadOnReach(showMore, { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
   // fresh array only when the task set actually changes, not every render. The
   // ids are the ones REGISTERED in dnd-kit: an id without a node is a target that
@@ -362,7 +369,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const moreButton = slice.hidden > 0 && (
     <button
       ref={moreRef}
-      onClick={() => setShown((n) => n + COLUMN_PAGE)}
+      onClick={showMore}
       data-testid={`kanban-column-more-${status}`}
       className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
     >
@@ -1254,7 +1261,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchor={cardElementRef.current} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchorRef={cardElementRef} onClose={closeSessionPeek} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.

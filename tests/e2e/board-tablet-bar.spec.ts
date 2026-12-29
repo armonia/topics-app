@@ -120,7 +120,7 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   await page.keyboard.press("Escape");
   await expect(sheet, "Escape closed the list, not the sheet that holds it").toBeVisible();
   await closeBoardSheet(page);
-  await page.getByTitle("Impostazioni auto-dispatch").click();
+  await page.getByTitle("Impostazioni avvio automatico").click();
   const settings = page.getByTestId("board-settings-menu");
   await expect(settings).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("Escape");

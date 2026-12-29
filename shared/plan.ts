@@ -51,6 +51,18 @@ export interface PlanCard {
 export type PlanActivityState = "working" | "review" | "todo" | "stale" | "done" | "empty";
 export interface PlanActivity { state: PlanActivityState; count: number }
 
+/** A comment on a version (project + title): `GET|POST /api/plan/comments`. */
+export interface PlanComment {
+  id: string;
+  projectId: string;
+  /** The signature, as on a card's thread: `user`, or `agent:<id>`. */
+  author: string;
+  content: string;
+  /** Absolute paths of the attachments. */
+  media: string[];
+  createdAt: string;
+}
+
 export interface PlanCounts { total: number; done: number; byStatus: Record<string, number> }
 export interface PlanProgress extends PlanCounts { ratio: number }
 

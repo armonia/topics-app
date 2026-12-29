@@ -25,6 +25,8 @@ pub trait TreeWatch: Send + Sync {
     fn unwatch(&self, path: &str);
     /// How many folders are watched, and the latest failure (`{projectPath, message, at}`).
     fn health(&self) -> (usize, Option<Value>);
+    /// The folders watched right now.
+    fn watched(&self) -> Vec<String>;
 }
 
 #[derive(Default)]
@@ -34,6 +36,8 @@ struct Git {
     generations: HashMap<PathBuf, u64>,
     /// What the last `git:status` frame of each folder said.
     told: HashMap<PathBuf, u64>,
+    /// The last status computed of each folder.
+    known: HashMap<PathBuf, Value>,
 }
 
 pub struct Watchers {
@@ -118,6 +122,7 @@ impl Watchers {
                 if let Ok(status) = serde_json::from_slice::<Value>(body) {
                     let seen = fingerprint(&status);
                     let mut state = self.lock();
+                    state.known.insert(dir.clone(), status);
                     if state.told.get(dir).is_some_and(|told| *told != seen) {
                         state.told.remove(dir);
                     }
@@ -130,6 +135,20 @@ impl Watchers {
                 }
             }
         }
+    }
+
+    /// What is already known of every repository under both watchers, by
+    /// folder (`/api/git/known`). Reading starts nothing.
+    pub fn known(&self) -> serde_json::Map<String, Value> {
+        let trees: Vec<String> = self.trees.get().map(|trees| trees.watched()).unwrap_or_default();
+        let state = self.lock();
+        state
+            .known
+            .iter()
+            .filter(|(dir, _)| state.watched.contains_key(*dir))
+            .map(|(dir, status)| (paths::text(dir), status.clone()))
+            .filter(|(dir, _)| trees.contains(dir))
+            .collect()
     }
 
     /// Drops both caches of the folder and returns the new generation.
@@ -155,6 +174,7 @@ impl Watchers {
             return;
         }
         let seen = fingerprint(&status);
+        self.lock().known.insert(dir.to_path_buf(), status.clone());
         if self.lock().told.insert(dir.to_path_buf(), seen) == Some(seen) {
             return;
         }
@@ -267,6 +287,42 @@ mod tests {
         let watched = watched_git_dir(&base.join("link")).expect("git folder");
         let reported = std::fs::canonicalize(base.join("repo/.git")).expect("real path").join("index");
         assert!(affects(&watched, &reported), "{watched:?} {reported:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    struct Listed(Vec<String>);
+
+    impl TreeWatch for Listed {
+        fn watch(&self, _: &str) {}
+        fn unwatch(&self, _: &str) {}
+        fn health(&self) -> (usize, Option<Value>) {
+            (self.0.len(), None)
+        }
+        fn watched(&self) -> Vec<String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn only_repositories_under_both_watchers_are_known() {
+        let base = std::env::temp_dir().join(format!("topics-watch-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (both, half) = (base.join("both"), base.join("half"));
+        for dir in [&both, &half] {
+            std::fs::create_dir_all(dir).expect("temp folder");
+            git(dir, &["init", "-q"]);
+        }
+        let watchers = Watchers::new(|_| {});
+        watchers.set_tree_watch(Box::new(Listed(vec![paths::text(&both)])));
+        for dir in [&both, &half] {
+            watchers.observe(&Watch::GitDir(dir.clone()), br#"{"branch":"main","files":[]}"#);
+        }
+        let known = watchers.known();
+        assert_eq!(known.keys().collect::<Vec<_>>(), [&paths::text(&both)]);
+        assert_eq!(known[&paths::text(&both)]["branch"], "main");
+
+        watchers.unwatch(&both);
+        assert!(watchers.known().is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 

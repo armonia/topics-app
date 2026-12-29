@@ -103,8 +103,8 @@ function seedOrfana(
   return id;
 }
 
-function harness(overrides: Partial<DispatcherDeps> = {}, db = freshDb()) {
-  const svc: TaskService = createTaskService(db);
+function harness(overrides: Partial<DispatcherDeps> = {}, db = freshDb(), now?: () => string) {
+  const svc: TaskService = createTaskService(db, now ? { now } : {});
   const attempts = createTaskAttemptStore(db);
   const turns: { sessionKey: string; content: string }[] = [];
   const righe: string[] = [];
@@ -268,6 +268,42 @@ describe("il recupero di una card che un umano ha bocciato", () => {
     expect(h.note("t1").some((c) => c.includes("con la tua bocciatura"))).toBe(true);
     // This card has no acceptance bar: the resume says nothing about one.
     expect(said).not.toContain(ACCEPTANCE_BAR_RULE);
+  });
+
+  // @covers KANBAN-92
+  it("queued for a seat across five restarts: one row in the thread, the words to the agent once", async () => {
+    const words = "Manca ancora la riga del totale.";
+    const db = freshDb();
+    // Ten minutes between boots: past both the claim and the comment dedupe windows.
+    let minutes = 0;
+    const clock = () => new Date(Date.parse("2026-12-28T10:00:00.000Z") + minutes * 60_000).toISOString();
+    // Gate runs hold the only seat: the card waits and nothing reaches the agent.
+    const busy = () => harness({ checksRunning: () => 1 }, db, clock);
+    const full = busy();
+    full.svc.setGlobalCap({ auto: false, max: 1 });
+    seedRejected(full, "t1", words);
+    db.run("UPDATE tasks SET dispatch_state = 'queued' WHERE id = 't1'");
+    const rows = (h: ReturnType<typeof harness>) => h.note("t1").filter((c) => c.includes("con la tua bocciatura"));
+
+    for (let boot = 0; boot < 5; boot++) {
+      const h = boot === 0 ? full : busy();
+      minutes += 10;
+      await h.dispatcher.reconcile({ reason: "boot" });
+      await flush();
+      expect(h.turns.length).toBe(0);
+      expect(rows(h).length).toBe(1);
+      h.dispatcher.shutdown();
+    }
+
+    const free = harness({}, db, clock);
+    minutes += 10;
+    await free.dispatcher.reconcile({ reason: "boot" });
+    await flush();
+    await free.dispatcher.reconcile({ reason: "poll" });
+    await flush();
+    expect(rows(free).length).toBe(1);
+    expect(free.turns.length).toBe(1);
+    expect(free.turns[0]!.content.split(words).length - 1).toBe(1);
   });
 
   // The resume is the only message in front of an agent that comes back: the rule about the bar

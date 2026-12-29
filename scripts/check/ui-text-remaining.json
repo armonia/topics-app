@@ -1,0 +1,151 @@
+{
+  "App.tsx": [
+    "Skip to main content"
+  ],
+  "app/AppSidebar.tsx": [
+    "Topics sidebar"
+  ],
+  "components/Board/ProjectPicker.tsx": [
+    "Automatico"
+  ],
+  "components/Browser/BrowserKeyboardCapture.tsx": [
+    "Delete"
+  ],
+  "components/Browser/DownloadsMenu.tsx": [
+    "Completato",
+    "Download",
+    "In corso…",
+    "Non riuscito"
+  ],
+  "components/Browser/RemoteBrowserPanel.tsx": [
+    "La vista nativa ha rifiutato",
+    "Questa scheda non risponde più.",
+    "Ricrea la scheda",
+    "Riprova",
+    "più volte di fila: quello che vedi è l'ultima pagina che è riuscita a disegnare."
+  ],
+  "components/Browser/SelectElementOverlay.tsx": [
+    "Select Element · Esc to cancel"
+  ],
+  "components/Chat/ChatInput.tsx": [
+    "Context",
+    "Riprova"
+  ],
+  "components/Chat/ContextPills.tsx": [
+    "Context"
+  ],
+  "components/Chat/MessageList.tsx": [
+    "Messages for"
+  ],
+  "components/Chat/ToolCallRow.tsx": [
+    "Error"
+  ],
+  "components/Context/ContextEnvelopeView.tsx": [
+    "Adaptation notes",
+    "Canonical Envelope",
+    "Clear snapshots",
+    "Envelope error:",
+    "History",
+    "Last sent ( )",
+    "Loading canonical envelope…",
+    "No messages in history yet.",
+    "No snapshots yet. Snapshots are kept in memory only. They reset on server restart. Send a message to capture one.",
+    "Raw envelope JSON"
+  ],
+  "components/Editor/EditorTabs.tsx": [
+    "\" ha modifiche non salvate.",
+    "Chiudi senza salvare",
+    "Ln , Col"
+  ],
+  "components/Editor/FilePane.tsx": [
+    "Ln , Col"
+  ],
+  "components/Git/HunkActions.tsx": [
+    "Cerco i blocchi…",
+    "Non è riuscito",
+    "fuori dall’indice"
+  ],
+  "components/Layout/GroupLayout.tsx": [
+    "Reimposta pannelli"
+  ],
+  "components/Layout/PanelGrid.tsx": [
+    "Disponi automaticamente",
+    "Reimposta pannelli",
+    "Split pane"
+  ],
+  "components/Layout/StandaloneChatGroup.tsx": [
+    "New Chat"
+  ],
+  "components/Layout/StreamingIndicator.tsx": [
+    ". Potrebbe essere ferma, o in attesa di un processo in background.",
+    "Ferma da",
+    "Ferma: in attesa di una tua risposta",
+    "In esecuzione",
+    "Nessun aggiornamento da",
+    "Passa il mouse sulla riga per fermare, clicca per aprire.",
+    "Ultimo aggiornamento",
+    "in attesa di una tua risposta."
+  ],
+  "components/Modals/ContextMenu.tsx": [
+    "Apri in nuova finestra",
+    "Copia link",
+    "Rimuovi dai Fissati",
+    "Rimuovi dai Fissati e archivia",
+    "Ripristina"
+  ],
+  "components/Modals/NewTopicModal.tsx": [
+    "Modal closed",
+    "New Chat"
+  ],
+  "components/Project/FileExplorer.tsx": [
+    "Explorer",
+    "Failed to read directory",
+    "Failed to read dropped item:",
+    "Failed to read entry",
+    "Folder drop not supported in this browser. Drag individual files instead.",
+    "Retry",
+    "Show more items..."
+  ],
+  "components/Project/FileSearch.tsx": [
+    "Invalid regex",
+    "progetti"
+  ],
+  "components/Settings/PermissionsSection.tsx": [
+    "consentito il",
+    "revoca non riuscita"
+  ],
+  "components/Share/GuestView.tsx": [
+    "errore"
+  ],
+  "components/Sidebar/MobileChromeBar.tsx": [
+    "Apri la lista dei task",
+    "Cerca",
+    "Torna alla lista delle tab"
+  ],
+  "components/Sidebar/PinnedTiles.tsx": [
+    "Fissa qui"
+  ],
+  "components/Sidebar/SystemStatusPanel.tsx": [
+    "Aggiorna",
+    "aggiornato"
+  ],
+  "components/Sidebar/TopicTree.tsx": [
+    "Muta notifiche",
+    "Riattiva notifiche",
+    "Rimuovi dai Fissati"
+  ],
+  "components/Sidebar/VersionPanel.tsx": [
+    "Build"
+  ],
+  "components/Terminal/SingleTerminalPane.tsx": [
+    "Image paste failed:"
+  ],
+  "contexts/PendingActionContext.tsx": [
+    "Non è stato possibile completare l'azione su «",
+    "». Riprova."
+  ],
+  "state/pane/devOverlay/MutationLogOverlay.tsx": [
+    "Filter by action or group…",
+    "Pane Mutation Log"
+  ]
+}

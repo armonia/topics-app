@@ -5,7 +5,6 @@ mod consumption_tree;
 
 use consumption_tree::owner;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 

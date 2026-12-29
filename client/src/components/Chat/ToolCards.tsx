@@ -15,7 +15,6 @@
  */
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { startVisibleInterval } from '../../state/documentVisibility';
-
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, CircleDot, Circle, Check, X } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
@@ -45,6 +44,7 @@ import '../../lib/i18n-live-words';
 import { durationText } from '../../../../shared/duration';
 import { subAgentBodyDescription } from './toolDetail';
 import { friendlyModelLabel } from '../../lib/modelLabel';
+import '../../lib/i18n-surface-words';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
@@ -69,8 +69,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
     <div className="space-y-1">
       <HighlightedPre
         testId="tool-call-args"
-        // Same cap as the Monitor command: a long heredoc no longer pushes the
-        // output (what the row is opened for) off screen.
+        // Same cap as the Monitor command: a long heredoc no longer pushes the output (what the row is opened for) off screen.
         className="text-mini font-mono text-app-text whitespace-pre-wrap overflow-auto max-h-40 bg-app-hover/40 rounded px-2 py-1.5"
         prefix={isWriting && !command ? `$ ${tr('tool.writingInput')}` : '$ '}
         code={command}
@@ -82,7 +81,7 @@ export function ShellCard({ command, cwd, output, exitCode, isError, background,
       {tail ? <RunningTail text={tail} /> : output && (
         <div>
           {typeof exitCode === 'number' && exitCode !== 0 && (
-            <div className="text-mini font-mono text-red-500 mb-0.5">exit {exitCode}</div>
+            <div className="text-mini font-mono text-red-500 mb-0.5">{tr('chat.tool.exit', { code: exitCode })}</div>
           )}
           <HighlightedPre
             testId="tool-call-result"
@@ -128,6 +127,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
   filePath: string; oldString?: string; newString?: string; unifiedDiff?: string;
   linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
+  const tr = useT();
   if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
     return <FileBeingWritten text={newString ?? oldString} linesAbove={linesAbove} side={newString ? 'after' : 'before'} />;
   }
@@ -147,12 +147,11 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
         </pre>
       ) : (
         // Due colonne solo quando ci sono davvero due lati: con uno solo, metà
-        // card restava bianca. `min-w-0` sulle celle o il codice lungo le
-        // allarga invece di scorrere dentro il proprio riquadro.
+        // card restava bianca. `min-w-0` sulle celle o il codice lungo le allarga invece di scorrere dentro il proprio riquadro.
         <div className={`grid gap-1.5 [&>*]:min-w-0 ${oldString && newString ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {oldString && (
             <div>
-              <div className="text-mini uppercase tracking-wide text-red-500/70 mb-0.5">- Before</div>
+              <div className="text-mini uppercase tracking-wide text-red-500/70 mb-0.5">- {tr('chat.tool.before')}</div>
               <HighlightedPre
                 className="text-mini font-mono whitespace-pre-wrap overflow-auto max-h-72 bg-red-500/5 rounded px-2 py-1.5 text-app-text-secondary border-l-2 border-red-500/40"
                 code={oldString}
@@ -162,7 +161,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
           )}
           {newString && (
             <div>
-              <div className="text-mini uppercase tracking-wide text-green-500/70 mb-0.5">+ After</div>
+              <div className="text-mini uppercase tracking-wide text-green-500/70 mb-0.5">+ {tr('chat.tool.after')}</div>
               <HighlightedPre
                 testId="tool-call-result"
                 className="text-mini font-mono whitespace-pre-wrap overflow-auto max-h-72 bg-green-500/5 rounded px-2 py-1.5 text-app-text-secondary border-l-2 border-green-500/40"
@@ -180,13 +179,14 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
 export function WriteCard({ filePath, content, linesAbove, isWriting, preview }: {
   filePath: string; content?: string; linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
+  const tr = useT();
   if (useShowsAsTail(linesAbove != null || !!isWriting, preview)) {
     return <FileBeingWritten text={content} linesAbove={linesAbove} />;
   }
   return (
     <div className="space-y-1">
       <div data-testid="tool-call-args" className="text-mini font-mono text-app-text-secondary truncate">
-        {filePath}{content ? ` · ${content.length.toLocaleString()} chars` : ''}
+        {filePath}{content ? ` · ${tr('chat.tool.chars', { n: content.length.toLocaleString() })}` : ''}
       </div>
       {content && (
         <HighlightedPre
@@ -386,9 +386,10 @@ const PLAN_MARKDOWN_COMPONENTS: Components = {};
  * scelte lo aggiunge `<ToolCallRow>` sotto, quando il turno resta in attesa.
  */
 export function PlanCard({ text }: { text: string }) {
+  const tr = useT();
   return (
     <div className="space-y-1.5">
-      <div className="text-mini uppercase tracking-wide text-app-text-muted">Piano proposto</div>
+      <div className="text-mini uppercase tracking-wide text-app-text-muted">{tr('surface.plan.proposed')}</div>
       <div
         data-testid="plan-card-body"
         className="prose prose-sm max-w-none text-compact text-app-text bg-app-hover/40 rounded px-2 py-1.5 max-h-72 overflow-auto prose-p:my-0.5 prose-headings:my-1 prose-headings:text-prose prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1 prose-code:text-mini"
@@ -509,8 +510,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
   const tr = useT();
   // «Armato» e basta: la risposta del tool e' la ricevuta dell'armamento
   // (`Monitor started (task …)`), non l'esito dell'attesa. L'esito arriva come
-  // messaggio a se' stante, quindi finche' non c'e' altro la card dice quello
-  // che sa — sta sorvegliando.
+  // messaggio a se' stante, quindi finche' non c'e' altro la card dice quello che sa — sta sorvegliando.
   const armato = !result;
   return (
     <div className="space-y-1">
@@ -524,7 +524,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
             {tr('monitor.armed')}
           </span>
         )}
-        {persistent && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">persistent</span>}
+        {persistent && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.persistent')}</span>}
         {wsUrl && <span className="font-mono text-blue-500 break-all">{wsUrl}</span>}
       </div>
       {command && (
@@ -542,8 +542,7 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
 // c'e', quindi la card puo' essere VIVA. Mentre il processo gira il cronometro
 // va e il pallino pulsa; quando esce, il pallino si spegne e compare il codice
 // di uscita — anche se la risposta del tool, letta mezz'ora fa, diceva soltanto
-// «ancora in esecuzione». E' esattamente la domanda che uno si fa riaprendo la
-// chat: «poi com'e' finita?».
+// «ancora in esecuzione». E' esattamente la domanda che uno si fa riaprendo la chat: «poi com'e' finita?».
 
 function elapsedLabel(fromIso: string | undefined, nowMs: number): string | undefined {
   if (!fromIso) return undefined;
@@ -555,6 +554,7 @@ function elapsedLabel(fromIso: string | undefined, nowMs: number): string | unde
 export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
   processId: string; until?: string; timeoutMs?: number; result?: string; sessionKey?: string;
 }) {
+  const tr = useT();
   const live = useWaitedProcess(processId, sessionKey);
   const running = live.status === 'running';
   const log = useLaunchedProcess(running || !result ? processId : undefined, sessionKey);
@@ -576,13 +576,13 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
           : <span className={`inline-block w-1.5 h-1.5 rounded-full ${live.status === 'error' ? 'bg-red-500' : 'bg-app-text-muted/50'}`} />}
         <span className="font-mono text-app-text-secondary">{live.scriptName || processId}</span>
         {live.known
-          ? <span>{running ? 'running' : live.status === 'error' ? 'failed' : 'finished'}{live.exitCode != null ? ` · exit ${live.exitCode}` : ''}</span>
-          : <span>waiting</span>}
+          ? <span>{running ? tr('chat.tool.running') : live.status === 'error' ? tr('chat.tool.failed') : tr('chat.tool.finished')}{live.exitCode != null ? ` · ${tr('chat.tool.exit', { code: live.exitCode })}` : ''}</span>
+          : <span>{tr('chat.tool.waiting')}</span>}
         {elapsed && <span className="font-mono">{elapsed}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
-        {until && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">until /{until}/</span>}
-        {timeoutMs != null && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">max {Math.round(timeoutMs / 1000)}s</span>}
+        {until && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.until', { pattern: until })}</span>}
+        {timeoutMs != null && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{tr('chat.tool.max', { n: Math.round(timeoutMs / 1000) })}</span>}
       </div>
       {/* While it waits, what the process prints: the answer brings it only at the end (CHAT-TOOL-18). */}
       {(running || !result) && <LiveShellTail live={log} variant="body" />}
@@ -596,12 +596,13 @@ export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {
 export function BashOutputCard({ shellId, filter, output, sessionKey }: {
   shellId: string; filter?: string; output?: string; sessionKey?: string;
 }) {
+  const tr = useT();
   const live = useBackgroundShell(shellId, sessionKey);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
         <span className="font-mono">shell <span className="text-app-text-secondary">{shellId}</span></span>
-        {filter && <span className="font-mono">filter <span className="text-app-text-secondary">/{filter}/</span></span>}
+        {filter && <span className="font-mono">{tr('chat.tool.filter')} <span className="text-app-text-secondary">/{filter}/</span></span>}
       </div>
       {/* Con il registro la lettura di allora è un doppione della coda viva, che
           contiene già quel pezzo e tutto quello venuto dopo: si mostra l'una O
@@ -628,13 +629,14 @@ export function KillShellCard({ shellId, result }: { shellId: string; result?: s
 export function NotebookEditCard({ notebookPath, cellId, editMode, cellType }: {
   notebookPath: string; cellId?: string; editMode?: string; cellType?: string;
 }) {
+  const tr = useT();
   return (
     <div className="space-y-1">
       <div className="text-mini font-mono text-app-text-secondary break-all">{notebookPath}</div>
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
         {editMode && <span className="px-1.5 py-0.5 rounded bg-app-hover/60 font-mono">{editMode}</span>}
         {cellType && <span className="font-mono">{cellType}</span>}
-        {cellId && <span className="font-mono">cell <span className="text-app-text-secondary">{cellId}</span></span>}
+        {cellId && <span className="font-mono">{tr('chat.tool.cell')} <span className="text-app-text-secondary">{cellId}</span></span>}
       </div>
     </div>
   );

@@ -424,7 +424,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       // the preview. The card formats the number with the browser's locale, so
       // the digit groups may be split by any separator (or none).
       const grouped = String(content.length).replace(/\B(?=(\d{3})+(?!\d))/g, "[^\\d]?");
-      await expect(write.locator('[data-testid="tool-call-args"]')).toContainText(new RegExp(`${grouped} chars`));
+      await expect(write.locator('[data-testid="tool-call-args"]')).toContainText(new RegExp(`${grouped} caratteri`));
     } finally {
       await deleteTopic(request, fresh.id);
     }

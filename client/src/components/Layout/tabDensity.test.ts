@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { tabDensity, type TabDensityTab } from './tabDensity';
-import { TAB_W_MAX, wantedWidth } from './tabWants';
 
 const mixedTabs: TabDensityTab[] = [
   { naturalPx: 150, active: true },
@@ -24,25 +23,6 @@ describe('tabDensity', () => {
       mode: 'full',
       widths: [150, 150, 200, 150, 150, 150],
     });
-  });
-
-  it('gives the spare room to the names that are cut, in equal parts and never past what they ask', () => {
-    const tabs = [
-      { naturalPx: 150, wantPx: 300, active: true },
-      { naturalPx: 150, wantPx: 170, active: false },
-      { naturalPx: 150, wantPx: 150, active: false },
-    ];
-    // 100 to spare: 20 is all the second asks, the rest goes to the first.
-    expect(tabDensity(562, gapPx, tabHeightPx, tabs)).toEqual({ mode: 'full', widths: [230, 170, 150] });
-    expect(tabDensity(2_000, gapPx, tabHeightPx, tabs).widths).toEqual([300, 170, 150]);
-    expect(tabDensity(2_000, gapPx, tabHeightPx, [tabs[0]!]).widths).toEqual([300]);
-    expect(tabDensity(240, gapPx, tabHeightPx, [tabs[0]!]).widths).toEqual([240]);
-  });
-
-  it('a want never makes a strip narrower than it was', () => {
-    expect(wantedWidth(20, { restPx: 150, extraPx: 0 })).toBe(150);
-    expect(wantedWidth(150, { restPx: 150, extraPx: 0 })).toBe(218);
-    expect(wantedWidth(900, { restPx: 150, extraPx: 0 })).toBe(TAB_W_MAX);
   });
 
   it('shrinks tabs evenly in compact mode without crossing their floors', () => {
@@ -108,5 +88,51 @@ describe('tabDensity', () => {
 
   it('returns an empty full layout for no tabs', () => {
     expect(tabDensity(0, gapPx, tabHeightPx, [])).toEqual({ mode: 'full', widths: [] });
+  });
+});
+
+/** @covers LAYOUT-TABS-01 */
+describe('tabDensity, squeezing tabs that are as wide as their names', () => {
+  const tabs = (active: number, weights: number[] = []): TabDensityTab[] =>
+    [200, 200, 200].map((naturalPx, index) => ({ naturalPx, active: index === active, weight: weights[index] }));
+
+  it('takes most from the least recently used', () => {
+    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [158, 150, 142] });
+  });
+
+  it('cuts the long names first and leaves a short one whole, however old', () => {
+    const mixed = [320, 280, 160].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: index + 1 }));
+    const [first, second, short] = tabDensity(600, 0, 28, mixed, true).widths;
+    expect(short).toBe(160);
+    expect(first! + second!).toBeCloseTo(440, 0);
+    expect(first).toBeGreaterThan(second!);
+  });
+
+  it('takes the long names down to 96 before a short one, even one wider than what is left of them', () => {
+    const mixed = [96, 146, 239, 312].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
+    expect(tabDensity(460, 0, 28, mixed, true).widths).toEqual([96, 146, 109, 109]);
+  });
+
+  it('cuts the short names only once the long ones are at 96', () => {
+    const mixed = [146, 146, 300].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
+    expect(tabDensity(340, 0, 28, mixed, true).widths).toEqual([122, 122, 96]);
+  });
+
+  it('under 96px a tab, cuts a short name no more than a long one used longer ago', () => {
+    const weights = [1, 8, 3, 5, 7, 6, 2];
+    const mixed = [268, 214, 281, 278, 129, 243, 155].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: weights[index]! }));
+    const { widths } = tabDensity(642, 0, 28, mixed, true);
+    expect(widths[4]!).toBeGreaterThanOrEqual(widths[1]!);
+    expect(widths[6]!).toBeGreaterThanOrEqual(widths[3]!);
+  });
+
+  it('gives the same widths whichever tab is in front', () => {
+    // 330px: under the active tab's own floor of 120, the case a change of tab used to move.
+    const widths = [0, 1, 2].map((active) => tabDensity(330, 0, 28, tabs(active), true).widths);
+    expect(widths).toEqual([[110, 110, 110], [110, 110, 110], [110, 110, 110]]);
+  });
+
+  it('keeps 120px for the active tab when the strip cannot give every tab 96', () => {
+    expect(tabDensity(280, 0, 28, tabs(1), true).widths).toEqual([80, 120, 80]);
   });
 });

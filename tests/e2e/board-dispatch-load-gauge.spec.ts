@@ -142,7 +142,7 @@ const column = (page: Page) => page.getByTestId("kanban-column-in_progress");
 const header = (page: Page) => column(page).locator(":scope > div").first();
 const gauge = (page: Page) => column(page).getByTestId("dispatch-load-gauge");
 const word = (page: Page) => gauge(page).getByTestId("dispatch-load-word");
-const gear = (page: Page) => page.getByTitle("Impostazioni auto-dispatch");
+const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 test.describe("Il carico del dispatcher si legge nell'header di In progress", () => {
   test.describe.configure({ timeout: 90_000 });

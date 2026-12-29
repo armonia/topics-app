@@ -146,6 +146,10 @@ impl Dialer for WebSocketDialer {
     }
 }
 
+/// A confirmed thread that lived this many beats did work: when the far side
+/// drops it, the next attempt starts from the shortest wait.
+const STABLE_TICKS: u32 = 5;
+
 /// The waits of the client. The defaults are those of the Bun server.
 #[derive(Debug, Clone)]
 pub struct Timings {
@@ -294,6 +298,8 @@ impl RelayClient {
             beat_at: None,
             beats: 0,
             asking: false,
+            age: 0,
+            silent: false,
             sent_share_refs: None,
         };
         tokio::spawn(actor.run(inbox, incoming, local_events, replies));
@@ -354,6 +360,10 @@ struct Actor<D: Dialer, L: Local> {
     beat_at: Option<Instant>,
     beats: u32,
     asking: bool,
+    /// Beats lived by the current thread since its confirmation.
+    age: u32,
+    /// This side is closing the thread because the beat went unanswered.
+    silent: bool,
     sent_share_refs: Option<String>,
 }
 
@@ -508,8 +518,8 @@ impl<D: Dialer, L: Local> Actor<D, L> {
                 self.write(Message::Hello { installation_id: id.clone(), token: id }.to_json());
             }
             Incoming::Text(text) => {
-                // Proof of life: any frame on this thread is one. The backoff
-                // is reset here and only here.
+                // Proof of life: any frame on this thread is one, and an answer
+                // to a beat resets the backoff.
                 if self.asking {
                     self.asking = false;
                     self.beats = 0;
@@ -525,6 +535,12 @@ impl<D: Dialer, L: Local> Actor<D, L> {
                 self.open = false;
                 self.confirm_at = None;
                 self.stop_heartbeat();
+                // A drop can come before the first question (20 beats in).
+                // Without this the waits climb past what the meeting point
+                // holds a request for. Not for a thread closed for silence.
+                if self.confirmed && !self.silent && self.age >= STABLE_TICKS {
+                    self.attempt = 0;
+                }
                 self.confirmed = false;
                 // Guest sessions lived on this thread.
                 self.proxy.close_all();
@@ -557,9 +573,11 @@ impl<D: Dialer, L: Local> Actor<D, L> {
         let (tick, every, deadline) = (t.tick, t.ping_every_ticks, t.pong_deadline_ticks);
         self.beat_at = None;
         self.beats += 1;
+        self.age += 1;
         if self.asking {
             if self.beats >= deadline {
                 (self.options.log)("[relay] heartbeat unanswered: reconnecting");
+                self.silent = true;
                 self.close_thread(None);
                 return;
             }
@@ -577,6 +595,8 @@ impl<D: Dialer, L: Local> Actor<D, L> {
             Message::Ready { .. } => {
                 if !self.confirmed {
                     self.confirmed = true;
+                    self.age = 0;
+                    self.silent = false;
                     let base = self.options.base_url.as_deref().unwrap_or_default();
                     (self.options.log)(&format!("[relay] connected to {base}"));
                 }

@@ -7,7 +7,9 @@ gets narrower the address SHALL be cut first and then go, and only then SHALL th
 cut. A page with no name says its address, once. An address that says what the name
 already says SHALL NOT be written.
 
-In a strip the width of a tab does not change: closing tabs in a row relies on it.
+In a strip the address SHALL ask for no width: the tab is as wide as its name, never under
+200 px (`LAYOUT-TABS-01`), and the address takes what the name leaves. So a change of tab
+moves no width.
 
 #### Scenario: room for both
 - **GIVEN** a page with a name, as the title of a wide window

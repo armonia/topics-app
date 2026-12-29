@@ -134,7 +134,10 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
     let place = place_policy(db, subject.project_path.as_deref(), action["cwd"].as_str());
     let policy = author.into_iter().chain([place]).min_by_key(|p| policy_looseness(p)).unwrap_or(place);
     let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
-    let next = if action["kind"] != "command" {
+    let next = if action["kind"] == "workflow" {
+        // Its steps are not judged one by one here: a workflow made without the person waits for them.
+        decided(Verdict::Flag, "a workflow waits for the person to switch it on")
+    } else if action["kind"] != "command" {
         decided(Verdict::Allow, "its chat asks for each command")
     } else if let Some(cwd) = cwd {
         if let Some(refusal) = fixed_refusal_of(action, &cwd, policy, production_root.as_deref()) {

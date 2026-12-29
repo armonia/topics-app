@@ -71,3 +71,27 @@ describe("GET /api/topics/:id/messages/:messageId", () => {
     expect(await status(`/api/topics/no-such-chat/messages/${row.id}`)).toBe(404);
   });
 });
+
+describe("GET /api/topics/:id/messages with the short id", () => {
+  test("the first 8 characters read the chat; two chats sharing them are named, not guessed", async () => {
+    const ctx = await createTestAppContext();
+    const sessionKey = saveTopic(ctx, "3d82e9af-1111-4111-8111-111111111111");
+    saveTopic(ctx, "aaaaaaaa-1111-4111-8111-111111111111");
+    saveTopic(ctx, "aaaaaaaa-2222-4222-8222-222222222222");
+    ctx.appendLocalMessage(sessionKey, "user", "the mandate");
+    const router = createTopicsRouter(ctx);
+    const get = async (ref: string) => {
+      const url = new URL(`http://t.test/api/topics/${ref}/messages?limit=5`);
+      const res = await router(new Request(url), url, url.pathname, "GET");
+      return { status: res!.status, body: await res!.json() as any };
+    };
+
+    const short = await get("3d82e9af");
+    expect(short.status).toBe(200);
+    expect(short.body.messages.map((m: { content: string }) => m.content)).toEqual(["the mandate"]);
+    const twins = await get("aaaaaaaa");
+    expect(twins.status).toBe(409);
+    expect(twins.body.error).toContain("aaaaaaaa-2222-4222-8222-222222222222");
+    expect((await get("3d82e9a")).status).toBe(404);
+  });
+});

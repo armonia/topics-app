@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { blockingReason, followParents, type IntakeProject, type IntakeRow } from '../../../../shared/intake-plan';
 import { useLocale } from '../../hooks/useT';
+import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
 
 // The panel's strings travel with its lazy chunk instead of the eager catalogue:
@@ -10,6 +11,8 @@ const TEXT = {
     heading: 'Proposal: nothing is created until you confirm',
     unknownProject: 'Unknown project',
     pickProject: 'Pick a project',
+    project: 'Project of the card',
+    relation: 'Place beside an existing card',
     subCard: 'sub-card',
     topLevel: 'new card',
     failed: 'failed',
@@ -24,6 +27,8 @@ const TEXT = {
     heading: 'Proposta: non viene creato nulla finché non confermi', // allow-italian: UI copy
     unknownProject: 'Progetto sconosciuto', // allow-italian: UI copy
     pickProject: 'Scegli il progetto', // allow-italian: UI copy
+    project: 'Progetto della card', // allow-italian: UI copy
+    relation: 'Posto rispetto a una card esistente', // allow-italian: UI copy
     subCard: 'sotto-card', // allow-italian: UI copy
     topLevel: 'nuova card', // allow-italian: UI copy
     failed: 'fallita', // allow-italian: UI copy
@@ -36,7 +41,7 @@ const TEXT = {
   },
 };
 
-const SELECT = 'max-w-36 shrink-0 rounded border border-app-border bg-transparent px-1 py-0.5';
+const SELECT = 'max-w-36 shrink-0';
 const SECONDARY = 'rounded-md bg-black/5 px-2 py-1 text-app-text-secondary hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10';
 
 /**
@@ -98,17 +103,18 @@ export function IntakePlanPanel({ rows: input, projects, busy, failures, onChang
               onChange={(e) => patch(row.key, { checked: e.target.checked })}
               data-testid="intake-plan-check"
             />
-            <select
+            <Select
               value={row.projectId ?? ''}
-              onChange={(e) => patch(row.key, { projectId: e.target.value || null, unresolvedName: null, existingParentTaskId: null, existingChildTaskId: null })}
-              data-testid="intake-plan-project"
+              onChange={(id) => patch(row.key, { projectId: id || null, unresolvedName: null, existingParentTaskId: null, existingChildTaskId: null })}
+              testId="intake-plan-project"
               className={SELECT}
               disabled={followsParent(row)}
-              title={row.unresolvedName ? `${tx.unknownProject}: ${row.unresolvedName}` : undefined}
-            >
-              <option value="">{row.unresolvedName ? `? ${row.unresolvedName}` : tx.pickProject}</option>
-              {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}
-            </select>
+              ariaLabel={row.unresolvedName ? `${tx.unknownProject}: ${row.unresolvedName}` : tx.project}
+              options={[
+                { value: '', label: row.unresolvedName ? `? ${row.unresolvedName}` : tx.pickProject },
+                ...projects.map((p) => ({ value: p.projectId, label: p.name })),
+              ]}
+            />
             <input
               value={row.title}
               onChange={(e) => patch(row.key, { title: e.target.value })}
@@ -117,24 +123,26 @@ export function IntakePlanPanel({ rows: input, projects, busy, failures, onChang
             />
             <span className="shrink-0 text-app-text-muted">{row.parentKey ? tx.subCard : tx.topLevel}</span>
             {!row.parentKey && row.projectId && (
-              <select
+              <Select
                 value={row.existingParentTaskId ? `under:${row.existingParentTaskId}` : row.existingChildTaskId ? `above:${row.existingChildTaskId}` : ''}
-                onFocus={() => ensureTasks(row.projectId)}
-                onChange={(e) => {
-                  const [kind, id] = e.target.value.split(/:(.*)/s);
+                onOpen={() => ensureTasks(row.projectId)}
+                onChange={(picked) => {
+                  const [kind, id] = picked.split(/:(.*)/s);
                   patch(row.key, {
                     existingParentTaskId: kind === 'under' ? id : null,
                     existingChildTaskId: kind === 'above' ? id : null,
                   });
                 }}
-                data-testid="intake-plan-relation"
+                testId="intake-plan-relation"
                 className={SELECT}
-              >
-                <option value="">{tx.noRelation}</option>
-                {(['under', 'above'] as const).flatMap((kind) => (existing[row.projectId!] ?? []).map((t) => (
-                  <option key={kind + t.id} value={`${kind}:${t.id}`}>{`${tx[kind]} ${t.text.slice(0, 40)}`}</option>
-                )))}
-              </select>
+                ariaLabel={tx.relation}
+                options={[
+                  { value: '', label: tx.noRelation },
+                  ...(['under', 'above'] as const).flatMap((kind) => (existing[row.projectId!] ?? []).map((t) => (
+                    { value: `${kind}:${t.id}`, label: `${tx[kind]} ${t.text}` }
+                  ))),
+                ]}
+              />
             )}
             {failures[row.key] && (
               <span className="shrink-0 text-red-400" title={failures[row.key]} data-testid="intake-plan-failed">{tx.failed}</span>
