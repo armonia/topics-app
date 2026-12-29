@@ -194,7 +194,7 @@ ${input.description}`),
 /** A line that answers one request, in either vocabulary of the prompt. */
 const OUTCOME_LINE = /^[^\p{L}]*(?:non fatta|fatta|scartata|non visto qui|done|covered by|superseded by)(?!\p{L})|:\s*["']?(?:non fatta|fatta|scartata|non visto qui|done|covered by|superseded by|missing)(?!\p{L})/iu;
 /** A line that says its request is still open. */
-const OPEN_LINE = /^[^\p{L}]*(?:non fatta|missing)(?!\p{L})|:\s*["']?(?:non fatta|missing)["'.\s]*(?:$|[(,\-–—])/iu;
+const OPEN_LINE = /^[^\p{L}]*(?:non fatta|missing)(?!\p{L})|:\s*["']?(?:non fatta|missing)["'.\s]*(?:$|[(,\-\u2013\u2014])/iu;
 
 /**
  * The card reviewer's verdict as it can be taken: an "ok" answers each request.
