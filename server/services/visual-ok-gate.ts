@@ -234,17 +234,29 @@ const deliveryAuthorsOf = (task: HoldTask, comments: ReadonlyArray<VisualOkComme
 export function mergeVerdictStands(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): boolean {
   const { task } = got;
   if (!task.deliveryCommit || !task.reviewAt) return false;
-  const thread = got.comments ?? [];
+  // A commit delivered after a verdict, in the same review round, was not judged by it.
+  const all = got.comments ?? [];
+  const thread = all.slice(all.findLastIndex((c) => (c.content ?? "").startsWith(NEW_COMMIT_HEAD)) + 1);
   return !!standingMergeVerdicts({ brief: `${task.text}\n${task.description ?? ""}`, reviewAt: task.reviewAt, thread, deliveryAuthors: deliveryAuthorsOf(task, thread) });
 }
 
 /** How the note of a land that found nothing to merge opens. */
 export const NOTHING_TO_LAND_HEAD = "Niente da atterrare:"; // allow-italian: the text a person reads on the card
 
+/** How the line `recordDelivery` writes opens, when a commit replaces one already judged. */
+export const NEW_COMMIT_HEAD = "Nuovo commit consegnato:"; // allow-italian: the text a person reads on the card
+
+/** The judged commit, as the note of an empty land names it. */
+export const judgedCommitTag = (commit: string | null | undefined): string =>
+  commit ? ` (commit \`${commit.slice(0, 10)}\`)` : "";
+
 /** The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it. */
 export function judgedWithNothingToLand(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): boolean {
   const since = got.task.reviewAt ?? "";
-  const found = (got.comments ?? []).some((c) => (c.content ?? "").startsWith(NOTHING_TO_LAND_HEAD) && (c.createdAt ?? "") >= since);
+  const tag = judgedCommitTag(got.task.deliveryCommit);
+  if (!tag) return false;
+  const found = (got.comments ?? []).some((c) =>
+    (c.content ?? "").startsWith(NOTHING_TO_LAND_HEAD) && (c.content ?? "").includes(tag) && (c.createdAt ?? "") >= since);
   return found && mergeVerdictStands(got);
 }
 

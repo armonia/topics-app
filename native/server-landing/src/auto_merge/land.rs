@@ -145,7 +145,7 @@ impl<'a> Landing<'a> {
         }
         if ports.commits.content_was_on_main(&self.repo, &self.branch, &self.base)? {
             eprintln!("[task-automerge] {}: content already in {} history (squash-merged), nothing to land", self.branch, self.base);
-            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None, empty_against_main: false }));
+            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None, empty_against_main: false, undone_on_main: false }));
         }
         // In GitHub's queue the merge group decides: no realign, no local gate, no push.
         if let Some(held) = self.queue_hold()? {
@@ -282,6 +282,12 @@ impl<'a> Landing<'a> {
                 }
             }
         }
+        // Ancestry outlives a revert: such a commit is neither empty nor landed.
+        if let (None, Some(sha)) = (&on_main, self.delivered()) {
+            if self.ports.commits.commit_status(&self.repo, sha, &self.main_ref)? == CommitStatus::Reverted {
+                return Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main: false, undone_on_main: true });
+            }
+        }
         // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
         let empty_against_main = match self.delivered() {
             Some(sha) => {
@@ -290,7 +296,7 @@ impl<'a> Landing<'a> {
             }
             None => false,
         };
-        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main })
+        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main, undone_on_main: false })
     }
 
     /// A branch is pruned after a good land, so a missing one is not a loss by

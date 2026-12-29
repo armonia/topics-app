@@ -251,18 +251,29 @@ pub fn merge_verdict_stands(authors: &impl CommentAuthors, card: &HoldCard) -> b
     if commit_of(task.delivery_commit.as_deref()).is_empty() || task.review_at.as_deref().is_none_or(str::is_empty) {
         return false;
     }
-    let ask = SightAsk { brief: &task.brief(), review_at: task.review_at.as_deref(), thread: &card.comments };
+    // A commit delivered after a verdict, in the same review round, was not judged by it.
+    let replaced = card.comments.iter().rposition(|c| c.content.as_deref().is_some_and(|t| t.starts_with(NEW_COMMIT_HEAD)));
+    let thread = &card.comments[replaced.map_or(0, |at| at + 1)..];
+    let ask = SightAsk { brief: &task.brief(), review_at: task.review_at.as_deref(), thread };
     standing_merge_verdicts(authors, ask, &delivery_authors_of(authors, card)).is_some()
 }
 
 /// How the note of a land that found nothing to merge opens.
 const NOTHING_TO_LAND_HEAD: &str = "Niente da atterrare:"; // allow-italian: the text a person reads on the card
 
+/// How the line `record_delivery` writes opens, when a commit replaces one already judged.
+const NEW_COMMIT_HEAD: &str = "Nuovo commit consegnato:"; // allow-italian: the text a person reads on the card
+
 /// The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it.
 pub fn judged_with_nothing_to_land(authors: &impl CommentAuthors, card: &HoldCard) -> bool {
     let since_review = card.task.review_at.as_deref().unwrap_or_default();
+    let commit = card.task.delivery_commit.as_deref().unwrap_or_default();
+    if commit.is_empty() {
+        return false;
+    }
+    let tag = format!(" (commit `{}`)", commit.chars().take(10).collect::<String>());
     let found = card.comments.iter().any(|c| {
-        c.content.as_deref().is_some_and(|t| t.starts_with(NOTHING_TO_LAND_HEAD)) && c.created_at.as_deref().unwrap_or_default() >= since_review
+        c.content.as_deref().is_some_and(|t| t.starts_with(NOTHING_TO_LAND_HEAD) && t.contains(&tag)) && c.created_at.as_deref().unwrap_or_default() >= since_review
     });
     found && merge_verdict_stands(authors, card)
 }
@@ -325,4 +336,45 @@ pub async fn sight_ok_hold_of(
     };
     let ask = SightAsk { brief: &card.task.brief(), review_at: card.task.review_at.as_deref(), thread: &card.comments };
     visual_ok_hold(authors, ask, files.as_deref(), approvers, delegation.is_some_and(|d| d.enabled).then_some(&delegate as _))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Agents;
+    impl CommentAuthors for Agents {
+        fn agent_author(&self, id: Option<&str>) -> String {
+            format!("agent:{}", id.unwrap_or("unknown"))
+        }
+        fn canonical_agent_author(&self, author: Option<&str>) -> Option<String> {
+            author.filter(|a| a.starts_with("agent:")).map(str::to_owned)
+        }
+        fn unnamed_agent_ids(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn is_person_speech(&self, _: Option<&str>, author: Option<&str>, _: bool) -> bool {
+            author == Some("user")
+        }
+    }
+
+    /// LAND-35: a verdict stands for the commit it was written about, not for the one delivered after it.
+    #[test]
+    fn a_new_commit_in_the_same_round_drops_the_verdict() {
+        let said = |author: &str, content: &str| VisualOkComment {
+            author: Some(author.into()),
+            content: Some(content.into()),
+            created_at: Some("2026-12-29T01:00:00.000Z".into()),
+            ..VisualOkComment::default()
+        };
+        let mut card = HoldCard {
+            task: HoldTask { delivery_commit: Some("abc".into()), review_at: Some("2026-12-29T00:00:00.000Z".into()), ..HoldTask::default() },
+            comments: vec![said("agent:reviewer", "Verdetto: unire")],
+        };
+        assert!(merge_verdict_stands(&Agents, &card));
+        card.comments.push(said("system", "Nuovo commit consegnato: (commit `def`)."));
+        assert!(!merge_verdict_stands(&Agents, &card));
+        card.comments.push(said("agent:reviewer", "Verdetto: unire"));
+        assert!(merge_verdict_stands(&Agents, &card));
+    }
 }

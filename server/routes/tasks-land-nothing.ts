@@ -39,7 +39,7 @@ export function createNothingToLand(deps: NothingToLandDeps) {
    * The land decision is always dropped, or the review sweep puts the card back
    * in the CI phase every ten minutes for the same empty land. On a branch verified
    * empty the card closes with the note saying why, when a person asked for the land
-   * (no `recheck`) or a reviewer's "unire" stands on it. Anything else stays in
+   * or a reviewer's "unire" stands on it. Anything else stays in
    * review with the explanation.
    */
   function settle(
@@ -47,15 +47,16 @@ export function createNothingToLand(deps: NothingToLandDeps) {
     /** `landedOn`: the main commit that carries the delivered files, recorded as the landing. */
     o: { recheck?: unknown; verifiedEmpty: boolean; signer?: string; landedOn?: string },
   ): void {
+    // Read before it is dropped: the CI phase asks an automatic land without a `recheck`.
+    const automatic = !!o.recheck || svc.get(taskId, { projectId })?.task.landIntent === "auto";
     try { svc.setLandIntent({ taskId, who: null }); } catch (err) { console.warn(`[land] land decision not cleared for ${taskId}:`, err); }
     const cur = svc.get(taskId, { projectId })?.task;
     if (!cur || cur.status !== "review" || !o.verifiedEmpty) return explain(projectId, taskId, reason);
-    const byReviewer = !!o.recheck;
-    if (byReviewer && !deps.reviewerMayClose?.(projectId, taskId)) return explain(projectId, taskId, reason);
+    if (automatic && !deps.reviewerMayClose?.(projectId, taskId)) return explain(projectId, taskId, reason);
     try {
-      const why = byReviewer ? "verdetto «unire» del revisore" : "approvata da una persona"; // allow-italian: note on the card
+      const why = automatic ? "verdetto «unire» del revisore" : "approvata da una persona"; // allow-italian: note on the card
       svc.addComment({ taskId, author: "system", content: `Niente da fondere (${reason}): ${why}, la card si chiude senza land.` });
-      const done = svc.reviewDecision({ taskId, by: o.signer ?? (byReviewer ? "system" : "user"), decision: "approve", projectId });
+      const done = svc.reviewDecision({ taskId, by: o.signer ?? (automatic ? "system" : "user"), decision: "approve", projectId });
       if (o.landedOn) {
         svc.addComment({ taskId, author: "system", kind: "service", content: `Già su main: i file della consegna sono identici a quelli del commit ${o.landedOn.slice(0, 10)}.` });
         svc.settleLanded({ taskId, by: "system", reason: `landed: the code is on main (${o.landedOn.slice(0, 10)})` });

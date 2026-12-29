@@ -127,6 +127,9 @@ pub enum AutoMergeResult {
         /// The delivered commit, read on the repository, holds nothing main does not.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         empty_against_main: bool,
+        /// The delivered commit reached main and its change was taken back.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        undone_on_main: bool,
     },
     Skipped(Skipped),
 }

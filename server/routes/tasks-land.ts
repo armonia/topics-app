@@ -41,7 +41,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
+import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -883,7 +883,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       svc.addComment({
         taskId, author: "system",
         content:
-          `${NOTHING_TO_LAND_HEAD} ${reason}. Non è stato fuso niente, quindi la card resta in review. ` +
+          `${NOTHING_TO_LAND_HEAD} ${reason}${judgedCommitTag(svc.get(taskId, { projectId })?.task.deliveryCommit)}. Non è stato fuso niente, quindi la card resta in review. ` +
           "Se il lavoro è già su main (o non ce n'era), approvala tu; altrimenti guarda il ramo e rilancia «Landa su main».",
       });
       const fresh = svc.get(taskId, { projectId })?.task;
@@ -1289,9 +1289,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // is stronger than "the branch has no commits of its own".
         const onMain = res.onMain ?? null;
         // A branch delivered by a node has no checkout here: the land's own reading of the repo answers for it.
-        const verifiedEmpty = !!onMain || !!res.emptyAgainstMain || await nothingToLand.branchHasNoOwnCommits(taskId);
+        const undone = !!res.undoneOnMain;
+        const verifiedEmpty = !undone && (!!onMain || !!res.emptyAgainstMain || await nothingToLand.branchHasNoOwnCommits(taskId));
         await reapAfterLand(taskId, "nothing");
-        nothingToLand.settle(projectId, taskId, onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia", {
+        const why = undone ? "il commit consegnato è entrato su main e poi è stato annullato" // allow-italian: reason on the card
+          : onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia"; // allow-italian: reason on the card
+        nothingToLand.settle(projectId, taskId, why, {
           recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer, landedOn: onMain?.commit,
         });
         if (onMain && svc.get(taskId, { projectId })?.task.status === "done") {
