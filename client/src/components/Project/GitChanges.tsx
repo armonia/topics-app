@@ -1637,6 +1637,8 @@ function DiscardConfirmDialog({ files, untracked, onConfirm, onCancel }: { files
     <ConfirmDialog
       title={tr('git.discardTitle')}
       confirmLabel={tr('git.discardAction')}
+      // Only the files git never saw go to the trash: of the others there is no copy.
+      irreversible={tracciati > 0}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >

@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Browser/NewTabPage.tsx",
+    "widths": {
+      "375": "history-agents-375.png",
+      "768": "history-agents-768.png",
+      "1440": "history-agents-1440.png",
+      "3440": "history-agents-3440.png"
+    },
+    "reference": "before-history-1440.png"
+  },
+  {
+    "component": "client/src/components/Shared/HistoryFilters.tsx",
+    "widths": {
+      "375": "history-agents-375.png",
+      "768": "history-agents-768.png",
+      "1440": "history-agents-1440.png",
+      "3440": "history-agents-3440.png"
+    },
+    "reference": "before-history-1440.png"
+  },
+  {
+    "component": "client/src/components/Browser/RemoteBrowserPanel.tsx",
+    "widths": {
+      "375": "pane-375.png",
+      "768": "pane-768.png",
+      "1440": "pane-1440.png",
+      "3440": "pane-3440.png"
+    },
+    "reference": "before-pane-1440.png"
+  }
+]

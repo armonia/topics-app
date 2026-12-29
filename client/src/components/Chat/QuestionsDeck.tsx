@@ -33,13 +33,15 @@ interface Props {
   onAnswer: (question: OpenQuestion, answer: string) => Promise<void>;
   /** The ask holding the agent's turn, when its form fits the deck. */
   blocking?: BlockingAsk | null;
+  /** The answer commits the person even without a class that says so (`cardConsent`). */
+  consent?: boolean;
 }
 
 /** Edges of the cards behind the front one that stay visible; the rest is a «+N». */
 export const DECK_VISIBLE_EDGES = 2;
 const EDGE_PX = 8;
 
-export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
+export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = false }: Props) {
   const tr = useT();
   const blockingId = blocking?.ask.toolCallId ?? null;
   // A new blocking ask goes on top: the deck jumps to it (state adjusted while rendering, not in an effect).
@@ -132,7 +134,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
         ) : q ? (
           <>
             <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>
-            <OpenQuestionAnswer question={q} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
+            <OpenQuestionAnswer question={q} consent={consent} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}
         </div>
