@@ -867,6 +867,8 @@ export default defineConfig({
         "**/goal-send-and-rate.spec.ts",
         // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
         "**/chat-work-layout.spec.ts",
+        // How wide the same words are in the preview and in the row: the engine wraps them.
+        "**/chat-opening-width.spec.ts",
         "**/composer-one-row.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",

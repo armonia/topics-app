@@ -2327,7 +2327,7 @@ export function MessageList({
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
-        <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        <PreviewTail topicId={topic.id} isMobile={isMobile} fontSize={settings.fontSize} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
       {waitingForFirstRows ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
