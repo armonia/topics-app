@@ -17,7 +17,7 @@ import { createTasksRouter } from "./tasks";
 import { configureAttentionStore, getAttention, resetAttentionStore, turnEnded, turnStarted } from "../attention/store";
 import { createTaskAttemptStore } from "../services/task-attempts";
 import { createTaskService } from "../services/tasks";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { OWNERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 
 function freshDb(): Database {
   const db = new Database(":memory:");
@@ -26,6 +26,7 @@ function freshDb(): Database {
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASK_LABELS_DDL); // migration 100 — rowToTask la legge per OGNI task
+  db.run(OWNERS_DDL); // migration 084: every archive reads the owner (owner-request.ts)
   db.run(`CREATE UNIQUE INDEX idx_tasks_claude_task_id ON tasks(claude_task_id) WHERE claude_task_id IS NOT NULL`);
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,

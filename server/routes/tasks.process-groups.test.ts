@@ -104,7 +104,7 @@ test("archiving a topic stops its registered command groups", async () => {
     loadUnread: () => ({}),
     saveUnreadEntries: () => {},
     broadcastToAll: () => {},
-    cancelPendingAsk: () => {}, purgeFromUiState: () => ({ ok: true }),
+    cancelPendingAsk: () => {}, announceArchived: () => {}, purgeFromUiState: () => ({ ok: true }),
     stopProcesses: stopTopicCommandProcesses,
   }, topicId);
 

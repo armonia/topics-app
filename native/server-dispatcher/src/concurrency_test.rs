@@ -95,3 +95,48 @@ fn a_card_whose_delivery_is_being_gated_is_not_an_orphan() {
     let (card, acted) = reconciled(false);
     assert!(acted > 0 || card["dispatchState"] != "running", "{card}");
 }
+
+/// Both async threads ask while the engine has a card in hand: the rest of the server
+/// goes on, and the list of a silent runtime says who is waiting.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
+    use std::sync::mpsc;
+    const SOON: Duration = Duration::from_secs(20);
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
+    let handle = Handle::spawn(Fake::new()).expect("engine thread");
+    let (told, heard) = mpsc::channel();
+    let (go_on, wait) = mpsc::channel::<()>();
+    let (busy, taken) = (handle.clone(), told.clone());
+    std::thread::spawn(move || {
+        busy.call(move |_| {
+            taken.send("taken").expect("told");
+            let _ = wait.recv();
+        })
+    });
+    assert_eq!(heard.recv_timeout(SOON), Ok("taken"));
+    for _ in 0..2 {
+        let (handle, told) = (handle.clone(), told.clone());
+        runtime.spawn(async move {
+            told.send("asked").expect("told");
+            handle.call(|_| ());
+            told.send("answered").expect("told");
+        });
+    }
+    (0..2).for_each(|_| assert_eq!(heard.recv_timeout(SOON), Ok("asked")));
+    let (answer, answered) = mpsc::channel();
+    runtime.spawn(async move { answer.send(()) });
+    let alive = answered.recv_timeout(Duration::from_secs(3)).is_ok();
+    let listed = || topics_server_core::open_paths().iter().filter(|(at, _)| at.file() == file!()).count();
+    let until = std::time::Instant::now() + SOON;
+    while alive && listed() < 3 && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let waiting = listed();
+    // Freed from outside the runtime, so that a red run ends too.
+    go_on.send(()).expect("go on");
+    (0..2).for_each(|_| assert_eq!(heard.recv_timeout(SOON), Ok("answered")));
+    assert!(alive, "no task ran while the engine was busy");
+    assert_eq!(waiting, 3, "the one with the card in hand and the two that wait");
+}

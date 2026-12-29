@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -97,6 +97,13 @@ test("the outcome that comes after the job was closed keeps its Rust tests", () 
   expect(file).toContain("fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_already_sent_is_not_repeated");
   expect(file).toContain("fn an_agent_launched_by_a_quiet_later_wake_at_night_is_registered_and_its_outcome_reaches_the_chat");
   expect(file).toContain("fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registered");
+});
+
+test("a model family alias keeps its Rust tests and stays passed to the CLI", () => {
+  const file = readFileSync(join(SRC, "../tests/engine.rs"), "utf8");
+  expect(file).toContain("fn engine_note_names_a_family_as_its_newest_version");
+  expect(file).toContain(`(11, "lib:sonnet:", "anthropic/sonnet", "sonnet")`);
+  expect(readFileSync(join(SRC, "engine.rs"), "utf8")).toContain(`const FAMILY_ALIASES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];`);
 });
 
 test("the check on a reply to the owner keeps its Rust tests", () => {

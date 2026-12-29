@@ -287,6 +287,12 @@ impl LocalFiles for Files {
     }
 }
 
+/// The files route's rule on what may be read, for a route outside this module.
+pub(crate) fn allowed_project_path(app: &App, path: &str) -> Option<PathBuf> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    tokio::task::block_in_place(|| KnownDirs::default().resolve_project_path(&Projects(app), path, &app.ctx.home, now))
+}
+
 /// The six sources of `knownProjectDirs` (`server/services/known-project-dirs.ts`).
 struct Projects<'a>(&'a App);
 

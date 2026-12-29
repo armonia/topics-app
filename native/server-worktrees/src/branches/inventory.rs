@@ -28,8 +28,10 @@ pub enum BranchScan {
     NoPath,
 }
 
-/// Most counters in flight at once.
+/// Most counters in flight at once, on a git older than 2.41.
 const COUNT_CONCURRENCY: usize = 4;
+/// The exit code of git's own `fatal:`, an unknown format field included.
+const GIT_FATAL: i32 = 128;
 
 pub fn scan_branches_outside_base(project: &Path) -> BranchScan {
     if !project.exists() {
@@ -39,7 +41,29 @@ pub fn scan_branches_outside_base(project: &Path) -> BranchScan {
     let Some(base) = ["main", "master"].into_iter().find(has) else {
         return if git(project, &["rev-parse", "--git-dir"]).ok() { BranchScan::NoBase } else { BranchScan::NotARepo };
     };
-    let listed = git(project, &["for-each-ref", "--format=%(refname:short)", &format!("--no-merged={base}"), "refs/heads"]);
+    // One git lists and counts: a process per branch took minutes on a repo with
+    // thousands of them.
+    let outside = format!("--no-merged={base}");
+    let counted = git(project, &["for-each-ref", &format!("--format=%(ahead-behind:{base}) %(refname:short)"), &outside, "refs/heads"]);
+    match counted.code {
+        0 => BranchScan::Ok { base: base.to_owned(), branches: lines(&counted.stdout).iter().filter_map(|row| counted_row(row)).collect() },
+        // It may be a git without `ahead-behind`. A deadline must not end here: a
+        // machine already too slow would get one process per branch.
+        GIT_FATAL => count_one_by_one(project, base, &outside),
+        _ => BranchScan::NotARepo,
+    }
+}
+
+/// `<ahead> <behind> <name>`: a branch name holds no spaces.
+fn counted_row(row: &str) -> Option<BranchRow> {
+    let mut fields = row.splitn(3, ' ');
+    let (ahead, _behind, name) = (fields.next()?, fields.next()?, fields.next()?);
+    Some(BranchRow { name: name.to_owned(), ahead: ahead.parse().ok()? })
+}
+
+/// The same answer from a git without `ahead-behind`: one counter per branch.
+fn count_one_by_one(project: &Path, base: &str, outside: &str) -> BranchScan {
+    let listed = git(project, &["for-each-ref", "--format=%(refname:short)", outside, "refs/heads"]);
     if !listed.ok() {
         return BranchScan::NotARepo;
     }

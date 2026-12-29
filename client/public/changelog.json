@@ -1,5 +1,81 @@
 [
   {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one git counts every branch outside main (#6408)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the suite cannot spawn itself without end on Windows (#6289)",
+          "en": "",
+          "scope": "adopt-claude",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "replies are short, plain and say what is up to the person (#6208)",
+          "en": "",
+          "scope": "context",
+          "breaking": false
+        }
+      ],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.179",
     "date": "2026-12-28",
     "sections": {
@@ -36,6 +112,12 @@
           "it": "The trains of 28/12: the delivered cards and five cures, in one round (#6262)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "the steady transcript asks for frames per command, not for a fast machine (#6317)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
         }
       ]
     }
