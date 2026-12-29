@@ -27,11 +27,10 @@ use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
 use topics_server_landing::auto_merge::{RealignOutcome, SigningRunner, TaskAutoMerge};
 use topics_server_landing::github::node_delivery_meter::{CiFirst, NodeDeliveryCheckout};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
-use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
-use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules};
+use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules, WorkOnMain};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::ci as ci_api;
@@ -56,7 +55,6 @@ use super::{live, records, LandingDesk};
 use crate::App;
 
 mod conflicts;
-mod outside;
 mod phase;
 mod scheduled;
 
@@ -125,7 +123,6 @@ impl Host {
         let board = self.board()?;
         self.entered(|| on_board(board, change))
     }
-
 
     pub(super) fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         self.app()?.ctx.db.read_blocking(query).map_err(|e| e.to_string())
@@ -451,10 +448,8 @@ impl FlowHost for Host {
         let previews = self.find::<Previews>().ok_or_else(|| not_wired("server-review::preview::PreviewManager"))?;
         self.wait(previews.teardown(task_id))
     }
-    /// The worktree and the branch of a landed card go when nothing in them is
-    /// unsaved. A turn that started meanwhile keeps them: nothing here can cut it,
-    /// and the periodic cleanup comes back. Never an error: it would send a merged
-    /// card back to its agent.
+    /// The worktree and the branch of a landed card go when nothing in them is unsaved. A turn that started meanwhile
+    /// keeps them (the periodic cleanup comes back). Never an error: it would send a merged card back to its agent.
     fn reap_after_land(&self, task_id: &str, outcome: &str) -> Result<(), String> {
         if self.turn_may_be_live(task_id) || self.assigned_session_is_live(task_id) {
             eprintln!("[landing] {task_id}: worktree kept, a turn may be open in it");
@@ -489,16 +484,16 @@ impl FlowHost for Host {
         if trees::commit_is_ancestor(at, commit, &main_ref) == Some(true) {
             return Some(Ok(Some(commit.to_string())));
         }
-        let board = match self.board() {
-            Ok(board) => board,
-            Err(error) => return Some(Err(error)),
-        };
+        let Ok(board) = self.board() else { return Some(Ok(None)) };
         let merge = topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(&main_ref));
         let sha = merge.and_then(|found| found.range.split("..").nth(1).map(str::to_string));
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
     }
     fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
-        Some(self.outside_of_main(repo, branch, commit))
+        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_main(repo, branch, Some(commit))))
+    }
+    fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<WorkOnMain> {
+        Some(crate::wire::landing::work_word(trees::work_on_published_main(Path::new(repo), commit)))
     }
     fn delivery_files(&self, task_id: &str, commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let review = self.find::<ReviewHost>()?;
@@ -592,6 +587,14 @@ impl FlowHost for Host {
             let review = self.find::<ReviewHost>()?;
             let card: evidence_api::HoldCard = reshape!(FlowCards::get(self, task_id, Some(project_id))?).ok()?;
             Some(evidence_api::delegated_sight_of_card(&*review, &card).is_some())
+        };
+        read().unwrap_or(false)
+    }
+    fn merge_verdict_stands(&self, task_id: &str, project_id: &str) -> bool {
+        let read = || -> Option<bool> {
+            let review = self.find::<ReviewHost>()?;
+            let card: evidence_api::HoldCard = reshape!(FlowCards::get(self, task_id, Some(project_id))?).ok()?;
+            Some(evidence_api::merge_verdict_stands(&*review, &card))
         };
         read().unwrap_or(false)
     }

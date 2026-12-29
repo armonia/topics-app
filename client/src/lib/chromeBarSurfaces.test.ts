@@ -40,14 +40,14 @@ describe('CHROME_BAR_SURFACES', () => {
   });
 
   /**
-   * ONE surface passes under the glass, and the count is the assertion. The
-   * overlay effect belongs to the transcript alone (`.chat-under-chrome`); a
-   * second family claiming it here without the CSS to back it would be the
-   * table describing an app that does not exist.
+   * WHO passes under the glass is an assertion: the transcript and the app's own
+   * pages. A family claiming it here without the CSS to back it would be the
+   * table describing an app that does not exist, and one that drops out of it
+   * puts the opaque strip back over its pane (CHROME-UNDER-01).
    */
-  it('has the chat as the only surface whose content rises behind the glass', () => {
+  it('has the chat and the pages as the surfaces whose content rises behind the glass', () => {
     const under = CHROME_BAR_SURFACES.filter((s) => s.scrollsUnderChrome).map((s) => s.id);
-    expect(under).toEqual(['chat']);
+    expect(under).toEqual(['chat', 'pages']);
   });
 
   /**

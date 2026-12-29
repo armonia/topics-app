@@ -114,14 +114,17 @@ test("the message being answered stays on one line at the top, and changes with 
         height: box.height,
         // A message of the person partly behind the line, with its body still readable below it.
         covered: rows.some((r) => r.top < box.bottom - 1 && r.bottom > box.bottom + 8),
+        // The message it quotes, still on screen: read twice. It comes only once that one is past the top of the window.
+        twice: rows.some((r) => r.bottom > list.getBoundingClientRect().top + 1 && r.bottom <= box.bottom),
       };
     }, { line: LINE, sel: '[data-testid="chat-message-list"]' });
     let state = await read();
     // WebKit may deliver the wheel after the call has returned: judged once the frame it moves is drawn.
-    if (state?.covered) { await wheel(page, 0); state = await read(); }
+    if (state?.covered || state?.twice) { await wheel(page, 0); state = await read(); }
     if (state) {
       seen.add(state.n!);
       expect(state.covered, `the line covers the message it should stand for (#${state.n})`).toBe(false);
+      expect(state.twice, `#${state.n} is read twice`).toBe(false);
       expect(state.height).toBeLessThanOrEqual(30);
     }
   }
@@ -130,20 +133,20 @@ test("the message being answered stays on one line at the top, and changes with 
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
-test("nothing is readable above the line, and a wheel over it moves the chat once", async ({ page, request }) => {
+test("the chat goes on above the line, behind the title bar, and a wheel over it moves it once", async ({ page, request }) => {
   const chat = await longChat(request, "Fatture di dicembre", 30);
   await openChat(page, chat.name);
   await wheelUntil(page, false);
-  await expect(page.getByTestId("my-prompt-ground")).toHaveCount(0);
   await wheelUntil(page, true);
   const list = (await page.locator(SCROLLER).boundingBox())!;
   const line = (await page.locator(LINE).boundingBox())!;
-  const ground = page.getByTestId("my-prompt-ground");
-  const cover = (await ground.boundingBox())!;
-  expect(cover.y).toBeLessThanOrEqual(list.y + 0.5);
-  expect(cover.y + cover.height).toBeGreaterThanOrEqual(line.y - 0.5);
-  expect(cover.width).toBeGreaterThan(line.width);
-  expect(await ground.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/rgba|\/|transparent/);
+  // The line is a card over the transcript, not a lid: what it left behind
+  // passes above it, under the tabs (CHROME-UNDER-01).
+  expect(line.y, "the transcript starts above the line").toBeGreaterThan(list.y + 20);
+  const above = await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y)
+    .map((el) => el.getAttribute("data-testid") ?? ""), { x: line.x + line.width / 2, y: (list.y + line.y) / 2 });
+  expect(above, "nothing of the line's own covers that strip").toContain("chat-message-list");
+  expect(above.filter((id) => id.startsWith("my-prompt"))).toEqual([]);
 
   const at = () => page.locator(SCROLLER).evaluate((el) => el.scrollTop);
   /** Chromium animates a wheel: where the list is once it has stopped, ten frames in one place. */

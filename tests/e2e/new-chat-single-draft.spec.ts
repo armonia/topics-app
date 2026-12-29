@@ -58,7 +58,7 @@ function draftTabs(page: Page) {
 }
 
 const draftComposer = (page: Page) =>
-  page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+  page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
 
 test.describe("Nuovo topic · una sola chat vuota", () => {
   let topicId = "";
@@ -251,7 +251,7 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
   }
 
   const projectComposer = (page: Page) =>
-    page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
 
   test("(e) due clic sul «+» della riga progetto: una sola chat nuova, col fuoco nel campo", async ({ page, request }) => {
     await openProject(page);

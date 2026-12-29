@@ -21,7 +21,7 @@
  * build that heats the computer by itself would be stopped again the moment it
  * resumes, for ever.
  */
-import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
+import { causeKindOf, loadsThisComputer, ON_CPU_PCT, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 
@@ -222,7 +222,6 @@ export interface MachineHeat {
 
 /** Shorter runs teach nothing about when the next one ends. */
 const MIN_RECORDED_MS = 30_000;
-const ON_CPU_PCT = 20;
 
 const median = (list: number[]): number | null => {
   if (list.length === 0) return null;
@@ -276,8 +275,13 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     try { await entry.job.resume(); log(`resumed ${entry.job.name}`); } catch { /* it exited meanwhile */ }
   }
 
+  /** What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time. */
+  async function weighing(): Promise<PausableJob[]> {
+    return (await deps.pausable().catch(() => [] as PausableJob[])).filter((j) => loadsThisComputer(j.cpuPct));
+  }
+
   async function pauseOne(at: number): Promise<void> {
-    const candidates = (await deps.pausable().catch(() => [] as PausableJob[]))
+    const candidates = (await weighing())
       .filter((j) => !paused.has(j.id) && !exemptJobs.has(j.id) && !(j.sessionKey && exemptSessions.has(j.sessionKey)))
       .sort((a, b) => Number(b.hobby) - Number(a.hobby) || b.cpuPct - a.cpuPct);
     const job = candidates[0];
@@ -431,7 +435,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       const target = cause?.ref;
       // Only an answer to the question: before it is asked, the same words are just words.
       if (!target || view.stuckSince === null) return false;
-      const candidates = choice === "pause" ? await deps.pausable().catch(() => [] as PausableJob[]) : [];
+      const candidates = choice === "pause" ? await weighing() : [];
       const job = candidates.find((j) => j.sessionKey === target.sessionKey && j.name === target.name)
         ?? (target.sessionKey ? candidates.find((j) => j.sessionKey === target.sessionKey) : undefined);
       if (choice === "pause") {

@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
-use super::{Answer, Card, PersonPath, QueueMode, ThreadComment};
+use super::{Answer, Card, PersonPath, QueueMode, ThreadComment, WorkOnMain};
 use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
-use crate::history::carried::OutsideMain;
+pub use crate::history::carried::OutsideMain;
 
 /// The database of the server. The flows only read it, but for
 /// `pending_deliveries`, `scheduled_review_judgments` and
@@ -293,6 +293,11 @@ pub trait FlowHost: Send + Sync {
     fn branch_outside_main(&self, _repo: &str, _branch: &str, _commit: &str) -> Option<OutsideMain> {
         None
     }
+    /// `workOnPublishedMain`: whether the work behind a proof is all on main now.
+    /// `None`: not wired.
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
+        None
+    }
     /// `None`: not wired.
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         None
@@ -338,6 +343,8 @@ pub trait FlowHost: Send + Sync {
     /// `sightOkHoldOf` (`visual-ok-gate.ts`, the review card).
     fn sight_ok_hold(&self, card: Option<&CardBundle>, task_id: &str, project_id: &str) -> Result<Option<String>, String>;
     fn sight_delegated(&self, task_id: &str, project_id: &str) -> bool;
+    /// `mergeVerdictStands` (`visual-ok-gate.ts`): independent reviewers said "unire" on the delivery in review.
+    fn merge_verdict_stands(&self, task_id: &str, project_id: &str) -> bool;
     fn realign_for_checks(&self, _task_id: &str) -> Option<Result<RealignOutcome, String>> {
         None
     }
@@ -434,13 +441,24 @@ pub struct OutcomeRecord {
     pub at: String,
 }
 
+/// What the hourly pass hears of a delivery and main.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduledOnMain {
+    No,
+    Yes,
+    /// In main's history, and the work was taken back since.
+    Undone,
+    /// In main's history, and git cannot say whether the work is still there.
+    Unclear,
+}
+
 /// The doors `reviewScheduled` (the usage card) opens, implemented by the flow.
 pub trait ScheduledDoors {
     fn files(&self) -> Result<Option<Vec<String>>, String>;
     fn person_paths(&self) -> Result<Vec<PersonPath>, String>;
     fn inspect(&self, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String>;
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String>;
-    fn on_main(&self) -> Result<Option<bool>, String>;
+    fn on_main(&self) -> Result<Option<ScheduledOnMain>, String>;
     fn bounced_before(&self) -> Option<String>;
     /// `options` is `SenseOptions`; `options.chunk` is `{index, total}`.
     fn sense(&self, files: &[String], options: Option<&Value>) -> Result<Value, String>;

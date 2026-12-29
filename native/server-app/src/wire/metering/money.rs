@@ -9,9 +9,11 @@ pub(in crate::wire) mod host;
 mod machine;
 #[cfg(test)]
 pub(in crate::wire) mod quota_fixture;
+mod quota_use;
 mod routes;
 mod services;
 
+pub(in crate::wire) use quota_use::forget_quota_use;
 pub(in crate::wire) use services::message_quota_pct;
 
 use std::sync::Arc;

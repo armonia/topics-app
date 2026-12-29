@@ -244,7 +244,7 @@ describe("long window, user words, repair", () => {
     // Past the budget, past one message's own ceiling, with and without a date.
     const many = Array.from({ length: 40 }, (_, k) => ({ ...(k % 2 ? { at: "2026-12-25T18:03:09.000Z" } : {}), text: `${k} ${"è😀".repeat(k === 39 ? 3_000 : 300)}` }));
     for (const [n, w] of [[1, []], [12, [{ text: "a" }, { at: "2026-12-25T18:03:09.000Z", text: "b\nc" }]], [3, many]] as const) {
-      for (const budget of [words.PERSON_WORDS_BUDGET, 0]) expect(await rust("droppedNotice", n, w, budget)).toBe(words.droppedNotice(n, w, budget));
+      for (const budget of [words.PERSON_WORDS_BUDGET, 2_000, 0]) expect(await rust("droppedNotice", n, w, budget)).toBe(words.droppedNotice(n, w, budget));
     }
     const msgs: Msg[] = [
       { role: "user", content: "  first  " }, { role: "assistant", content: "no" }, { role: "user", content: "x".repeat(299) + "😀😀" },
@@ -263,11 +263,17 @@ describe("long window, user words, repair", () => {
       channel("discord · g", '"M (2)"', "logo"), channel("discord · g", '"(2)"', "x"), channel("discord · g", '"-"', "x"),
       channel("lavoro programmato, x", '"A (1)"', "x"), channel("discord · g", '"M (2)"', "(lavoro finito: x"), // allow-italian: the envelope the channels write
       "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n</messaggio>", // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "a\n2. b", `<conversazione-precedente>\n[user] ${channel("d", '"N (3)"', "old")}\n</conversazione-precedente>\n\n`), // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "Il lavoro «x» che avevi lanciato è fallito."), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "📞 (dalla telefonata con Jarvis) call Anna"), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "[Ripresa di sistema, non scritto] go on"), // allow-italian: the errands the channels write
     ];
     const envelopes = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope" }] }));
     expect(await rust("personWordsOfThread", envelopes)).toEqual(words.personWordsOfThread(envelopes));
+    const marked = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope", byPerson: true }] }));
+    expect(await rust("personWordsOfThread", marked)).toEqual(words.personWordsOfThread(marked));
     const texts = relayed.map((text) => ({ text }));
-    for (const budget of [words.PERSON_WORDS_BUDGET, 0]) expect(await rust("droppedNotice", 1, texts, budget)).toBe(words.droppedNotice(1, texts, budget));
+    for (const budget of [words.PERSON_WORDS_BUDGET, 500, 0]) expect(await rust("droppedNotice", 1, texts, budget)).toBe(words.droppedNotice(1, texts, budget));
     const rows = [
       { role: "user", content: " typed ", timestamp: "2026-12-25T18:03:09.000Z" }, { role: "assistant", content: "no" },
       { role: "user", content: "report", blocks: [{ kind: "subagent-result", results: [] }] },

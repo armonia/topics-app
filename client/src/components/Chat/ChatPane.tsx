@@ -98,6 +98,7 @@ import { holdTopic } from '../../state/topicSubscriptions';
 import { FindBar } from '../Shared/FindBar';
 import { FindPaneContext, useFindPaneId } from '../../state/findRegistry';
 import { useChatFinder } from './useChatFinder';
+import '../../lib/i18n-surface-words';
 
 
 export interface ChatPaneProps {
@@ -678,9 +679,9 @@ function ChatPaneComponent({
   const uploadFiles = useCallback(async (files: File[]) => {
     const uploaded: { file: File; path: string }[] = []; const failed: string[] = [];
     for (const f of files) { try { const r = await uploadApi.uploadFile(f); uploaded.push({ file: f, path: r.path }); } catch (e) { console.error('[ChatPane] file upload failed:', f.name, e); failed.push(f.name); } }
-    if (failed.length > 0) toast.error(`Upload failed: ${failed.join(', ')}`);
+    if (failed.length > 0) toast.error(tr('chat.upload.failed', { names: failed.join(', ') }));
     return uploaded;
-  }, [toast]);
+  }, [toast, tr]);
 
   // The turn `/goal <text>` starts, with the composer's options of THIS render
   // (fast mode, model override). A ref because the slash handler is a
@@ -955,7 +956,7 @@ function ChatPaneComponent({
         if (curImages.length > 0) {
           const { sized: pictures, failed } = await uploadImages(curImages);
           sized.push(...pictures);
-          if (failed > 0) toast.error(`${failed} image${failed > 1 ? 's' : ''} failed to upload`);
+          if (failed > 0) toast.error(tr('chat.upload.imagesFailed', { n: failed }));
           finalMessage = withAttachedFiles(pictures.map(([url]) => url), finalMessage);
         }
       } finally { setUploading(false); }

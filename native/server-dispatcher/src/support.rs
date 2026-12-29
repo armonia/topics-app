@@ -152,6 +152,10 @@ pub const RESUME_WAIT_OPENINGS: [&str; 15] = [
 ];
 
 pub const BOOT_QUEUED_NOTE: &str = "Server ripartito mentre la card aspettava uno slot"; // allow-italian: opening of the boot note
+/// The two other resume notes that repeat while a card waits for a seat, each as
+/// its own slot: every restart wrote one again.
+pub const REJECTION_RESUME_NOTE: &str = "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato."; // allow-italian: note on the card
+pub const NO_LIVE_TURN_NOTE: &str = "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato."; // allow-italian: note on the card
 
 /// The same list, starting from the element at `cursor`.
 pub fn rotate_from<T: Clone>(items: &[T], cursor: i64) -> Vec<T> {

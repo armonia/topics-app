@@ -13,7 +13,7 @@ import { AlertTriangle, ArchiveRestore, Trash2 } from 'lucide-react';
 import { useSectionOpen } from './sectionAccordion';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
-import { uploadAttachment, MAX_ATTACHMENTS, type StagedAttachment } from '../../lib/attachments';
+import { useStagedAttachments } from '../../hooks/useStagedAttachments';
 import { isSupersededPreviewNote } from '../../../../shared/preview-retirement';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { canSendToAgent as canSendToAgentTask, pendingQuestionComment } from '../../../../shared/board';
@@ -47,6 +47,7 @@ import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
 import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
+import { cardConsent } from './cardQuestion';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -65,6 +66,7 @@ import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import { refreshReplyDrafts } from '../../lib/replyDrafts';
+import '../../lib/i18n-surface-words';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -557,21 +559,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // → absolute path, rendered via /api/media. Staged here until send. The
   // upload itself lives in `lib/attachments`, shared with the composer that
   // creates a task: same gesture on both surfaces, one implementation.
-  const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [fileDragOver, setFileDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadFiles = async (files: FileList | File[]) => {
-    setUploading(true);
-    try {
-      for (const file of Array.from(files).slice(0, MAX_ATTACHMENTS - attachments.length)) {
-        const staged = await uploadAttachment(file);
-        setAttachments((prev) => [...prev, staged]);
-      }
-      setError(null);
-    } catch (e) { showError(e); }
-    finally { setUploading(false); }
-  };
+  const { attachments, setAttachments, uploading, fileDragOver, setFileDragOver, fileInputRef, uploadFiles } = useStagedAttachments(showError, () => setError(null));
   const answerOption = async (opt: string) => {
     if (sending || busy || uploading) return;
     setSending(true);
@@ -1235,7 +1223,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       return <SurfaceContent surface={{ id: pane.id, kind: 'plan', label: tr('board.plan.paneTitle'), content: planComment.content }} taskId={taskId} />;
     if (pane.id.startsWith('media:')) {
       const p = pane.id.slice('media:'.length);
-      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || 'Allegato', url: getMediaUrl(p), path: p }} taskId={taskId} />;
+      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || tr('board.media.attachment'), url: getMediaUrl(p), path: p }} taskId={taskId} />;
     }
     return null;
   }, [planComment, taskId, tr]);
@@ -1440,6 +1428,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
+                        consent={cardConsent(task, replyOptions, pending?.question)}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>

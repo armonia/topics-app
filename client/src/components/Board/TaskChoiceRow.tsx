@@ -118,6 +118,7 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
       const ok = await confirm({
         title: tr('board.choice.archiveRunning.title'),
         confirmLabel: tr('board.choice.archiveRunning.confirm'),
+        irreversible: true,
         body: <p>{tr('board.choice.archiveRunning.body')}</p>,
       });
       if (!ok) return;

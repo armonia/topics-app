@@ -2,6 +2,7 @@ import type { SessionCostProbe } from '../../types';
 import { useT } from '../../hooks/useT';
 import { useUsageText } from '../../state/quotaRate';
 import { formatTokens } from '../../lib/formatTokens';
+import '../../lib/i18n-surface-words';
 
 /**
  * Il moltiplicatore della sessione, in chiaro: contesto × chiamate.
@@ -95,7 +96,7 @@ export function CostProbePanel({ probe }: { probe: SessionCostProbe | null }) {
         <span className="font-semibold">{formatTokens(probe.contextTokens)}</span>
         <span className="text-app-text-muted">×</span>
         <span className="font-semibold">{probe.toolCalls}</span>
-        <span className="text-app-text-muted">chiamat{probe.toolCalls === 1 ? 'a' : 'e'} =</span>
+        <span className="text-app-text-muted">{tr(probe.toolCalls === 1 ? 'context.cost.calls.one' : 'context.cost.calls.many')}</span>
         <span className="font-semibold">{milioni(probe.projectedTokens)}</span>
       </div>}
 

@@ -340,6 +340,8 @@ export interface TasksRouterOpts {
    * Absent ⇒ no such question, and an unmeasured delivery always stops there.
    */
   alreadyLandedProof?: (repoPath: string, taskId: string, commit: string) => Promise<string | null>;
+  /** Whether that work is still all there. Default: asked of git (`work-on-main.ts`). */
+  workOnMain?: (repoPath: string, commit: string) => Promise<"there" | "gone" | "unclear">;
   /**
    * Did another pull request bring the whole delivered branch to main under other commits
    * (`services/reconciler-topics-carried.ts`)? Asked only on boards whose reconciler is "on". Absent = no.

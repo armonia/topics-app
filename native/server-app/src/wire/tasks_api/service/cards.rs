@@ -147,7 +147,7 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let state = arg(args, 1).as_str().map(String::from);
             write(env, move |s| shaped!(s.set_dispatch_state(&id, state.as_deref(), None)?))
         }
-        "defer_for_wait" => write(env, move |s| shaped!(s.defer_for_wait(&first)?)),
+        "defer_for_wait" => env.board().defer_for_wait(&first).and_then(|task| shaped!(task)).map_err(port_error),
         "record_checks" => write(env, move |s| shaped!(s.record_checks(&first)?)),
         "restore" => {
             let (task, project) = (field("taskId"), project());

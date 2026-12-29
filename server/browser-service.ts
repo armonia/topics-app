@@ -49,7 +49,7 @@ import {
 } from "./browser-cdp-surface";
 import { createNavFlight, type NavFlightMessage } from "./browser-nav-flight";
 import { createNavHistoryPublisher, isPublishableUrl, type NavHistoryPublisher } from "./browser-nav-history";
-import { setBackgroundTree, type AgentOwnerTest, type BrowserContextOwner } from "./lib/low-priority";
+import { isNodeService, lowerPriority, setBackgroundTree, type AgentOwnerTest, type BrowserContextOwner } from "./lib/low-priority";
 import { createBrowserQosGovernor, markedBrowserPid } from "./lib/browser-qos";
 import { getRrwebRecorderSource } from "./lib/rrweb-recorder";
 import { HEADLESS_AUTOMATION_ARGS, reducedChromeUserAgent } from "./lib/headless-chromium-stealth";
@@ -667,12 +667,13 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // WHY it is a toggle and not a demotion at spawn: server/lib/browser-qos.ts.
   // Here there is only the wiring - who the contexts belong to, and when the
   // question is asked again.
+  const browserPid = opts.browserPid ?? (() => markedBrowserPid(browserMarkArg("agent", process.pid).replace(/^-+/, "")));
   const qos = createBrowserQosGovernor({
     listOwners: () => [...contexts.keys()].map((contextId) => ({ contextId, ...(opts.resolveContextOwner?.(contextId) ?? {}) })),
     // Without an injected criterion the service knows no agent, so every
     // context reads as a person's and the browser keeps normal priority.
     ownerTest: opts.agentOwnerTest ?? { isDispatched: () => false, isAgentCwd: () => false },
-    browserPid: opts.browserPid ?? (() => markedBrowserPid(browserMarkArg("agent", process.pid).replace(/^-+/, ""))),
+    browserPid,
     apply: opts.applyBackground ?? ((pid, on) => setBackgroundTree(pid, on)),
   });
 
@@ -875,6 +876,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // A fresh process starts in the normal band whatever the previous one was.
     qos.reset();
     refreshBackgroundPriority("launch");
+    // On a node only agents drive it, and it must stay below the service that answers the origin.
+    if (isNodeService()) void Promise.resolve(browserPid()).then((pid) => { if (pid) lowerPriority(pid); }).catch(() => {});
     // Recovery: if Chromium dies (crash/OOM/GPU), every context+page it owns is
     // dead. Purge the maps so getOrCreate() recreates on the relaunched browser
     // (ensureBrowser is lazy — it checks isConnected()) instead of handing back

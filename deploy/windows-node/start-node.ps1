@@ -22,6 +22,9 @@ function Say($t) { "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $t" | Add
 if (Get-NetTCPConnection -State Listen -LocalPort 3333 -ErrorAction SilentlyContinue) { Say "3333 already taken: exiting"; exit 0 }
 
 $env:NO_TLS = "1"
+# The server raises itself above the work it runs: the paired machine must keep hearing it
+# while the PC is busy (server/lib/low-priority.ts).
+$env:TOPICS_NODE_SERVICE = "1"
 $env:BUN_PORT = "3333"
 $env:SERVER_HOST = "127.0.0.1"
 $env:TOPICS_TUNNEL_HTTP_PORT = "3341"

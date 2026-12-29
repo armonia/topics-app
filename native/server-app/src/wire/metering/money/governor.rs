@@ -13,6 +13,7 @@ use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, Fleet, Signal};
 use topics_server_metering::machine::governor::FreezableRun;
+use topics_server_metering::machine::heat::HeatRow;
 use topics_server_metering::machine::ports::{GovernorHost, ProcessTree, QuotaHost};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_agent_runtime};
 use topics_server_system_around::processes::probes::capture_with_deadline;
@@ -20,6 +21,7 @@ use topics_server_tasks::ports::StatusPorts;
 use topics_server_tasks::AddCommentArgs;
 use topics_server_worktrees::api::{worktree_cargo_target, CargoRoots};
 
+use super::heat::{heat_rows, offload_command};
 use super::host::{topic_key_matches_sql, worktrees_root};
 use super::machine::Descendants;
 use crate::wire::system_around::SwapLedger;
@@ -157,11 +159,23 @@ impl Governed {
         Ok(ledger.with(&app, step))
     }
 
+    /// Continues what was written down for a tree, then forgets it.
+    pub(super) fn thaw_recorded(&self, tree_id: &str) -> Result<(), String> {
+        self.with_ledger(|ledger| ledger.thaw_tree(tree_id, start_times, continue_pid))
+    }
+
     /// Writes a tree to the freezer's ledger before it is stopped: a boot
     /// continues what is left in it.
     pub(super) fn record_tree(&self, tree_id: String, pid: i32) -> Result<(), String> {
         let mut pids = vec![i64::from(pid)];
         pids.extend(Descendants.descendants(pid).into_iter().map(i64::from));
+        // The group too: a member reparented to init is nobody's descendant, and
+        // the group is skipped once its leader is gone.
+        for member in group_members(i64::from(pid)) {
+            if !pids.contains(&member) {
+                pids.push(member);
+            }
+        }
         let starts = start_times(&pids).unwrap_or_default();
         let Some(root_start) = starts.get(&i64::from(pid)).cloned() else { return Err(format!("no identity for pid {pid}")) };
         let batch = LedgerBatch {
@@ -178,6 +192,30 @@ impl Governed {
             ledger.add_batch(&tree_id, &batch)
         })?
     }
+}
+
+fn group_members(pgid: i64) -> Vec<i64> {
+    let Some(answer) = capture_with_deadline(&["/bin/ps", "-axo", "pid=,pgid="], 4_000, &[("LC_ALL", "C")]) else { return Vec::new() };
+    let pair = |line: &str| {
+        let mut fields = line.split_whitespace().map(str::parse::<i64>);
+        Some((fields.next()?.ok()?, fields.next()?.ok()?))
+    };
+    answer.text.lines().filter_map(pair).filter(|(_, group)| *group == pgid).map(|(pid, _)| pid).collect()
+}
+
+/// SIGCONT to a pid, or to a group when negative.
+fn continue_pid(pid: i64) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        // 0, 1 and -1 would reach a whole group or init.
+        let Some(pid) = i32::try_from(pid).ok().filter(|p| p.unsigned_abs() > 1) else { return Err("refused".into()) };
+        // SAFETY: a signal to a positive pid or to a group; a dead one is an error.
+        if unsafe { libc::kill(pid, libc::SIGCONT) } == 0 {
+            return Ok(());
+        }
+    }
+    let _ = pid;
+    Err("gone".into())
 }
 
 /// `readStartTimes`: `ps -o lstart=` of each pid.
@@ -259,9 +297,14 @@ impl GovernorHost for Governed {
         }
     }
 
+    fn load_table(&self) -> Option<(Vec<HeatRow>, String)> {
+        let table = self.app.upgrade()?.services.find::<Fleet>()?.last_table()?;
+        Some((heat_rows(&table), offload_command()))
+    }
+
     fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
-        let freezer = self.app.upgrade()?.services.find::<Freezer>()?;
-        Some(Ok(freezer.agent_commands()))
+        let app = self.app.upgrade()?;
+        Some(Ok(app.services.find::<Freezer>()?.agent_commands()))
     }
 
     fn record(&self, id: &str, pid: i32) -> Result<(), String> {
@@ -281,7 +324,7 @@ impl GovernorHost for Governed {
     }
 
     fn release(&self, id: &str) {
-        if let Err(error) = self.with_ledger(|ledger| ledger.release(&format!("governor:{id}"))) {
+        if let Err(error) = self.thaw_recorded(&format!("governor:{id}")) {
             eprintln!("[budget] ledger not released: {error}");
         }
     }

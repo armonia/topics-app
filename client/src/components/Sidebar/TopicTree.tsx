@@ -9,7 +9,7 @@ import { boardIdForPath } from '../../lib/board';
 import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FileCode, FolderTree, GitBranch, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge, Folder } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge, Folder, Settings } from 'lucide-react';
 import { usePendingActionStatus, useTerminalPendingStatus, useBrowserPendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
@@ -131,6 +131,7 @@ import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
 import { WorktreeChip } from './WorktreeChip';
+import '../../lib/i18n-surface-words';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
@@ -199,7 +200,7 @@ function folderItem(folder: { id: string; name: string }): SidebarItem {
 // PANE_CONFIG — one lookup shared with the tab bar's config, no re-mapping
 // per utility type at the call sites.
 const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, HardDrive, FileText,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, HardDrive, FileText, Settings,
   // A project's own views, when one is in another window (WINDOW-06).
   FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
   // A pinned folder (`folderItem`).
@@ -2674,7 +2675,7 @@ export function TopicTree({
               className={POPOVER_ITEM}
             >
               {projectContextMenu.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-              <span>{projectContextMenu.pinned ? 'Rimuovi dai Fissati' : 'Fissa'}</span>
+              <span>{projectContextMenu.pinned ? tr('pin.unpin') : tr('pin.pin')}</span>
             </button>
           )}
           {/* Mute an entire project: toggles its path in AppSettings.mutedProjects
@@ -2692,7 +2693,7 @@ export function TopicTree({
             className={POPOVER_ITEM}
           >
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
-            <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
+            <span>{projectContextMenu.muted ? tr('mute.off') : tr('mute.on')}</span>
           </button>
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
@@ -2939,7 +2940,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             {onTogglePin && (
               <RowMenuItem
                 icon={pinned ? PinOff : Pin}
-                label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
+                label={pinned ? tr('pin.unpin') : tr('pin.pin')}
                 onClick={() => { onTogglePin(); setCtxMenu(null); }}
               />
             )}
@@ -3339,7 +3340,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
           {onTogglePin && (
             <RowMenuItem
               icon={pinned ? PinOff : Pin}
-              label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
+              label={pinned ? tr('pin.unpin') : tr('pin.pin')}
               onClick={() => { onTogglePin(); setCtxMenu(null); }}
             />
           )}

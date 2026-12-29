@@ -3,6 +3,7 @@ import { Dialog, DialogButton } from '@/components/Shared/Dialog';
 import { Checkbox } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
 import { DeletionError, deleteForever, previewDeletion, previewDeletionFiles } from '@/lib/deleteChat';
+import { chatLabel } from '../../lib/chatLabel';
 import type { DeletionFile, DeletionFiles, DeletionPart, DeletionPreview } from '../../../../shared/delete-chat';
 
 const cardKey = (c: { storeId: string; file: string }) => `${c.storeId}\n${c.file}`;
@@ -124,14 +125,14 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
       footer={
         <>
           <DialogButton ref={cancelRef} onClick={onClose} disabled={busy}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="danger" onClick={() => { void confirm(); }} disabled={busy || !preview || !files || preview.runningSubagents > 0}>
+          <DialogButton tone="danger" mainKey="mod" onClick={() => { void confirm(); }} disabled={busy || !preview || !files || preview.runningSubagents > 0}>
             {busy ? tr('deleteChat.deleting') : tr('deleteChat.confirm')}
           </DialogButton>
         </>
       }
     >
       <div className="flex flex-col gap-2 wrap-break-word">
-        <p>{tr('deleteChat.goes', { name: topic.name })}</p>
+        <p>{tr('deleteChat.goes', { name: chatLabel(topic.name, tr) })}</p>
         {!preview && !error && <p className="text-app-text-muted">{tr('deleteChat.loading')}</p>}
         {preview && <>
           <p>{tr('deleteChat.counts', { messages: String(preview.messages) })}</p>

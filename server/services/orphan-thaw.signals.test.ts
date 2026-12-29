@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createThawGuard } from "../lib/thaw-guard";
 import { readEnvOrigin } from "../lib/detached-lineage";
 import { readProcessStates, readStartTimes } from "../lib/process-snapshot";
-import { readOrphanTable, sweepOrphans } from "./orphan-thaw";
+import { ofPersonalShell, parseProcRows, readOrphanTable, sweepOrphans } from "./orphan-thaw";
 
 const dirs: string[] = [];
 const spawned: number[] = [];
@@ -68,6 +68,7 @@ function sweep(mine: number[], opts: { held?: Set<number>; settleMs?: number } =
   return sweepOrphans({
     table: async () => (await readOrphanTable())?.filter((r) => mine.includes(r.pid) || mine.includes(r.ppid)) ?? null,
     originOf: readEnvOrigin,
+    personal: () => false,
     held: () => opts.held ?? new Set(),
     signal: (pid, sig) => { process.kill(pid, sig); },
     sleep: (ms) => Bun.sleep(ms),
@@ -163,4 +164,34 @@ setInterval(() => {}, 1000);
     expect(await sweep([pid], { held: new Set([pid]) })).toEqual({ woken: [], closed: [] });
     expect(await stateOf(pid)).toStartWith("T");
   }, 30_000);
+});
+
+describe("what a person started from their own shell", () => {
+  const rows = parseProcRows("  20     1    20 T    Mon Jan  5 10:00:00 2026 /bin/sh -c bun test");
+  const run = async (personal: boolean) => {
+    const sent: string[] = [];
+    const out = await sweepOrphans({
+      table: async () => rows,
+      originOf: () => "agent",
+      personal: () => personal,
+      held: () => new Set(),
+      signal: (pid, sig) => { sent.push(`${sig}:${pid}`); },
+      sleep: async () => {},
+      log: () => {},
+      selfPid: 99,
+    });
+    return { out, sent };
+  };
+
+  test("a detached check is woken and never closed", async () => {
+    const theirs = await run(true);
+    expect(theirs.out).toEqual({ woken: [20], closed: [] });
+    expect(theirs.sent.every((s) => s.startsWith("SIGCONT"))).toBe(true);
+    expect((await run(false)).out.closed, "the same tree of an agent is closed").toEqual([20]);
+  });
+
+  test("it is named by the shell the fleet saw it under, or by its environment", () => {
+    const i = { detached: new Map([["term:mine", [20]], ["topic:a", [30]]]), personal: new Set(["term:mine"]), sessionKeyOf: (pid: number) => (pid === 40 ? "term:mine" : null) };
+    expect([20, 30, 40, 50].map((pid) => ofPersonalShell(pid, i))).toEqual([true, false, true, false]);
+  });
 });
