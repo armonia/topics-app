@@ -7,7 +7,8 @@
  * platform, and that the owner's own shell is never demoted.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { AGENT_NICE, browserShouldBeBackground, isAgentWorkspace, lowPriorityArgv, setBackground, setBackgroundTree } from "./low-priority";
+import { constants } from "os";
+import { AGENT_NICE, browserShouldBeBackground, isAgentWorkspace, isNodeService, lowerPriority, lowPriorityArgv, raiseNodeService, setBackground, setBackgroundTree } from "./low-priority";
 
 describe("lowPriorityArgv", () => {
   const all = { nice: true, taskpolicy: true };
@@ -144,5 +145,29 @@ describe("browserShouldBeBackground", () => {
 
   test("an owner nobody can name is treated as a person's", () => {
     expect(browserShouldBeBackground([{ contextId: "term-9" }], test_)).toBe(false);
+  });
+});
+
+describe("Windows priority classes", () => {
+  const none = { nice: false, taskpolicy: false };
+  const calls: [number, number][] = [];
+  const set = (pid: number, priority: number) => { calls.push([pid, priority]); };
+  beforeEach(() => { calls.length = 0; });
+
+  test("an agent's process goes below normal, so what it forks does too", () => {
+    lowerPriority(42, "win32", none, set);
+    lowerPriority(0, "win32", none, set);
+    expect(calls).toEqual([[42, constants.priority.PRIORITY_BELOW_NORMAL]]);
+  });
+
+  test("the node's service raises itself once, and a server started from it does not", () => {
+    const env: NodeJS.ProcessEnv = { TOPICS_NODE_SERVICE: "1" };
+    expect(raiseNodeService({}, "win32", set)).toBe(false);
+    expect(raiseNodeService({ TOPICS_NODE_SERVICE: "1" }, "linux", set)).toBe(false);
+    expect(isNodeService()).toBe(false);
+    expect(raiseNodeService(env, "win32", set)).toBe(true);
+    expect(env.TOPICS_NODE_SERVICE).toBeUndefined();
+    expect(isNodeService()).toBe(true);
+    expect(calls).toEqual([[0, constants.priority.PRIORITY_ABOVE_NORMAL]]);
   });
 });

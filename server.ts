@@ -41,6 +41,7 @@ import { bootPostListen } from "./server/boot/post-listen";
 import { bootTimersShutdown } from "./server/boot/timers-shutdown";
 import { applyFencedReadOnly, isFencedWriteError } from "./server/db";
 import { serviceWatchdog } from "./server/lib/primary-watchdog";
+import { raiseNodeService } from "./server/lib/low-priority";
 
 
 // The checkout's HEAD when this process started. Read once: the scripts that
@@ -69,6 +70,8 @@ const BOOT_COMMIT: string | null = (() => {
 delete process.env.TOPICS_PROC_CALL;
 // Under a systemd unit with WatchdogSec (MACHINE-18). Read here, before anything spawns a child.
 const watchdog = serviceWatchdog(process.env);
+// The heartbeat of a paired node outranks the work it runs. Before anything spawns a child.
+raiseNodeService(process.env);
 
 let onTermSignal: (signal: string) => void = (signal) => {
   console.log(`[Shutdown] ${signal} received during init — exiting cleanly (nothing owned yet)`);
