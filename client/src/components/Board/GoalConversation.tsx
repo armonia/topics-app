@@ -7,7 +7,7 @@ import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlanComment } from '../../../../shared/plan';
 import { useT } from '../../hooks/useT';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useStagedAttachments } from '../../hooks/useStagedAttachments';
 import { req, type TaskComment } from '../../lib/board';
@@ -36,7 +36,7 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
 }) {
   const tr = useT();
   const ownerName = useOwnerName();
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isMobile = useMediaQuery(PHONE_QUERY);
   const [comments, setComments] = useState<PlanComment[]>([]);
   // A failed read after a send is the card's «it went through» warning; any other is said as a read.
   const [loadFailed, setLoadFailed] = useState<{ reason: string; afterSend: boolean } | null>(null);
