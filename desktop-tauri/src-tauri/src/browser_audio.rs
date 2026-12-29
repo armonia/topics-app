@@ -1,0 +1,240 @@
+//! THE SOUND OF A BROWSER PANE.
+//!
+//! A page an agent opens is born muted, and only the person's speaker button
+//! turns its sound on (MEDIA-07). The mute is the ENGINE's, over the whole page:
+//! pausing elements from a script misses Web Audio and frames of other origins,
+//! which is what games and 3D sites play with.
+//!
+//! WebKit keeps the state on the view, not on the document: it is handed again
+//! to every new web process, so it holds across navigations and reloads
+//! (`WebPageProxy::creationParameters`, `parameters.muted`). A muted page still
+//! reports that it is playing (`DefaultAudioDestinationNode::render`: "the muted
+//! state does not affect the audio destination node's effective playing state"),
+//! which is how the tab knows there is a sound to hear.
+
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Sound {
+    muted: bool,
+    playing: bool,
+    /// The page played while muted, since its last navigation.
+    tried: bool,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub(crate) struct SoundMsg {
+    pub(crate) id: String,
+    pub(crate) muted: bool,
+    pub(crate) playing: bool,
+    pub(crate) tried: bool,
+}
+
+static SOUNDS: LazyLock<Mutex<HashMap<String, Sound>>> = LazyLock::new(Default::default);
+
+fn update(id: &str, change: impl FnOnce(&mut Sound)) {
+    if let Ok(mut sounds) = SOUNDS.lock() {
+        let sound = sounds.entry(id.to_string()).or_default();
+        change(sound);
+        sound.tried = sound.muted && (sound.tried || sound.playing);
+    }
+}
+
+pub(crate) fn is_muted(id: &str) -> bool {
+    SOUNDS.lock().ok().and_then(|s| s.get(id).map(|s| s.muted)).unwrap_or(false)
+}
+
+pub(crate) fn note_muted(id: &str, muted: bool) {
+    update(id, |s| s.muted = muted);
+}
+
+pub(crate) fn note_playing(id: &str, playing: bool) {
+    update(id, |s| s.playing = playing);
+}
+
+/// Another document: what the one before tried to play is not its business.
+pub(crate) fn note_new_page(id: &str) {
+    update(id, |s| s.tried = false);
+}
+
+pub(crate) fn forget(id: &str) {
+    if let Ok(mut sounds) = SOUNDS.lock() {
+        sounds.remove(id);
+    }
+}
+
+pub(crate) fn states() -> Vec<SoundMsg> {
+    let Ok(sounds) = SOUNDS.lock() else { return Vec::new() };
+    sounds
+        .iter()
+        .map(|(id, s)| SoundMsg { id: id.clone(), muted: s.muted, playing: s.playing, tried: s.tried })
+        .collect()
+}
+
+/// Mute or unmute a live view. Runs at once when called on the main thread, so a
+/// view just created is muted before its first page can play.
+pub(crate) fn apply(wv: &tauri::Webview, muted: bool) {
+    let _ = wv.with_webview(move |platform| {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            mac::set_muted(platform.inner() as crate::mac::id, muted);
+        }
+        #[cfg(target_os = "windows")]
+        crate::browser_win::set_muted(&platform, muted);
+        #[cfg(target_os = "linux")]
+        {
+            use webkit2gtk::WebViewExt;
+            platform.inner().set_is_muted(muted);
+        }
+    });
+}
+
+/// Follow what the view plays, for as long as it lives.
+pub(crate) fn watch(wv: &tauri::Webview, id: &str) {
+    let id = id.to_string();
+    let _ = wv.with_webview(move |platform| {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            mac::watch(platform.inner() as crate::mac::id, id);
+        }
+        #[cfg(target_os = "windows")]
+        crate::browser_win::watch_audio(&platform, move |playing| note_playing(&id, playing));
+        #[cfg(target_os = "linux")]
+        {
+            use webkit2gtk::WebViewExt;
+            platform.inner().connect_is_playing_audio_notify(move |view| note_playing(&id, view.is_playing_audio()));
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) use mac::unwatch;
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use crate::mac::*;
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex, OnceLock};
+
+    /// `_WKMediaAudioMuted` (WKWebViewPrivate.h). The other bits mute the camera
+    /// and the microphone, and stay as they are.
+    const AUDIO_MUTED: usize = 1;
+    const KEY: &str = "_isPlayingAudio";
+
+    /// Observed view -> its pane.
+    static WATCHED: LazyLock<Mutex<HashMap<usize, String>>> = LazyLock::new(Default::default);
+
+    // Private WKWebView calls: asked first, absent means the page keeps its sound.
+    pub(super) unsafe fn set_muted(view: id, muted: bool) {
+        let known: bool = msg_send![view, respondsToSelector: sel!(_setPageMuted:)];
+        if !known {
+            return;
+        }
+        let readable: bool = msg_send![view, respondsToSelector: sel!(_mediaMutedState)];
+        let now: usize = if readable { msg_send![view, _mediaMutedState] } else { 0 };
+        let next = if muted { now | AUDIO_MUTED } else { now & !AUDIO_MUTED };
+        let _: () = msg_send![view, _setPageMuted: next];
+    }
+
+    unsafe fn is_playing(view: id) -> bool {
+        let known: bool = msg_send![view, respondsToSelector: sel!(_isPlayingAudio)];
+        known && { let on: bool = msg_send![view, _isPlayingAudio]; on }
+    }
+
+    extern "C" fn observe(
+        _this: &objc2::runtime::AnyObject,
+        _sel: objc2::runtime::Sel,
+        _key: *mut objc2::runtime::AnyObject,
+        view: *mut objc2::runtime::AnyObject,
+        _change: *mut objc2::runtime::AnyObject,
+        _context: *mut std::ffi::c_void,
+    ) {
+        let pane = WATCHED.lock().ok().and_then(|w| w.get(&(view as usize)).cloned());
+        if let Some(pane) = pane {
+            super::note_playing(&pane, unsafe { is_playing(view) });
+        }
+    }
+
+    fn observer() -> id {
+        static OBSERVER: OnceLock<usize> = OnceLock::new();
+        *OBSERVER.get_or_init(|| unsafe {
+            let mut decl = objc2::runtime::ClassBuilder::new(c"TopicsPaneSoundObserver", class!(NSObject))
+                .expect("register TopicsPaneSoundObserver");
+            decl.add_method(
+                sel!(observeValueForKeyPath:ofObject:change:context:),
+                observe as extern "C" fn(_, _, _, _, _, _),
+            );
+            let instance: id = msg_send![decl.register(), new];
+            instance as usize
+        }) as id
+    }
+
+    pub(super) unsafe fn watch(view: id, pane: String) {
+        let known: bool = msg_send![view, respondsToSelector: sel!(_isPlayingAudio)];
+        let Ok(mut watched) = WATCHED.lock() else { return };
+        // Observing twice would need two removals.
+        if !known || watched.insert(view as usize, pane).is_some() {
+            return;
+        }
+        drop(watched);
+        let key = objc2_foundation::NSString::from_str(KEY);
+        let _: () = msg_send![view, addObserver: observer(), forKeyPath: &*key, options: 0usize, context: std::ptr::null_mut::<std::ffi::c_void>()];
+    }
+
+    /// Before the view closes: a view that dies observed raises.
+    pub(crate) fn unwatch(pane: &str) {
+        let views: Vec<usize> = match WATCHED.lock() {
+            Ok(mut w) => {
+                let mine = w.iter().filter(|(_, p)| *p == pane).map(|(v, _)| *v).collect::<Vec<_>>();
+                w.retain(|_, p| p != pane);
+                mine
+            }
+            Err(_) => return,
+        };
+        let key = objc2_foundation::NSString::from_str(KEY);
+        for view in views {
+            let _: () = unsafe { msg_send![view as id, removeObserver: observer(), forKeyPath: &*key] };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(id: &str) -> Option<(bool, bool, bool)> {
+        states().into_iter().find(|s| s.id == id).map(|s| (s.muted, s.playing, s.tried))
+    }
+
+    #[test]
+    fn a_muted_page_that_plays_is_remembered_until_the_next_page() {
+        note_muted("a", true);
+        assert_eq!(of("a"), Some((true, false, false)));
+        note_playing("a", true);
+        note_playing("a", false);
+        assert_eq!(of("a"), Some((true, false, true)));
+        note_new_page("a");
+        assert_eq!(of("a"), Some((true, false, false)));
+        assert!(is_muted("a"));
+    }
+
+    #[test]
+    fn turning_the_sound_on_clears_the_attempt() {
+        note_muted("b", true);
+        note_playing("b", true);
+        note_muted("b", false);
+        assert_eq!(of("b"), Some((false, true, false)));
+        note_muted("b", true);
+        assert_eq!(of("b"), Some((true, true, true)));
+    }
+
+    #[test]
+    fn a_closed_pane_leaves_nothing() {
+        note_muted("c", true);
+        forget("c");
+        assert_eq!(of("c"), None);
+        assert!(!is_muted("c"));
+    }
+}

@@ -17,7 +17,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Cookie, ICoreWebView2CookieManager, ICoreWebView2Profile2,
-    ICoreWebView2Settings2, ICoreWebView2_13, ICoreWebView2_2, COREWEBVIEW2_BROWSING_DATA_KINDS,
+    ICoreWebView2Settings2, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_8, COREWEBVIEW2_BROWSING_DATA_KINDS,
     COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
     COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS,
     COREWEBVIEW2_COOKIE_SAME_SITE_KIND, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
@@ -26,6 +26,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{
     CapturePreviewCompletedHandler, ClearBrowsingDataCompletedHandler,
     ExecuteScriptCompletedHandler, GetCookiesCompletedHandler,
+    IsDocumentPlayingAudioChangedEventHandler,
 };
 use windows::core::{Interface, BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::HGLOBAL;
@@ -791,4 +792,27 @@ where
         }
     })
     .map_err(|e| e.to_string())
+}
+
+/// The page mute, all frames and Web Audio included. A runtime without
+/// `ICoreWebView2_8` leaves the page as it is.
+pub fn set_muted(platform: &tauri::webview::PlatformWebview, muted: bool) {
+    if let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) {
+        let _ = unsafe { view.SetIsMuted(muted) };
+    }
+}
+
+/// `IsDocumentPlayingAudio` is true for a muted page that plays, like on macOS.
+pub fn watch_audio(platform: &tauri::webview::PlatformWebview, on_change: impl Fn(bool) + 'static) {
+    let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) else { return };
+    let handler = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+        let mut playing = BOOL(0);
+        if let Some(view) = sender.and_then(|s| s.cast::<ICoreWebView2_8>().ok()) {
+            unsafe { view.IsDocumentPlayingAudio(&mut playing) }?;
+        }
+        on_change(playing.as_bool());
+        Ok(())
+    }));
+    let mut token = Default::default();
+    let _ = unsafe { view.add_IsDocumentPlayingAudioChanged(&handler, &mut token) };
 }

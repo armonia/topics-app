@@ -2029,6 +2029,7 @@ pub(crate) fn app_setup(
                         ht,
                         None,
                         None, // window_label: demo runs against main
+                        None,
                     ) {
                         Ok(_) => eprintln!("[corner-demo] opened ok"),
                         Err(e) => eprintln!("[corner-demo] open err: {e}"),
