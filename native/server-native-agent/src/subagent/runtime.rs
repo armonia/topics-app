@@ -709,17 +709,20 @@ impl Runtime {
     /// Why a new child of `parent_key` cannot start. A `None` without
     /// `skip_memory` IS the admission: it takes the reservation.
     pub fn limit_refusal(&self, parent_key: &str, live_depth: u32, live_child_ids: &[String], skip_memory: bool) -> Option<String> {
-        let _turn = self.turn();
         if live_depth.max(self.store().depth(parent_key)) + 1 > MAX_AGENT_DEPTH {
             return Some(format!("sub-agent depth limit ({MAX_AGENT_DEPTH}) reached"));
         }
-        // An adopted chat is not counted as a child.
-        let mut mine: HashSet<String> = self.store().running(Some(parent_key)).into_iter().filter(|r| !self.store().is_adopted(&r.id)).map(|r| r.id).collect();
-        mine.extend(live_child_ids.iter().cloned());
         if skip_memory {
             return None;
         }
-        self.inner.host.admit_local_child(parent_key, mine.len())
+        // Asked before the turn is taken: the dispatcher answers, and it may be
+        // waiting for the turn itself (`wake_owed`). Neither wait has an end.
+        let room = self.inner.host.machine_room();
+        let _turn = self.turn();
+        // An adopted chat is not counted as a child.
+        let mut mine: HashSet<String> = self.store().running(Some(parent_key)).into_iter().filter(|r| !self.store().is_adopted(&r.id)).map(|r| r.id).collect();
+        mine.extend(live_child_ids.iter().cloned());
+        self.inner.host.admit_local_child(parent_key, mine.len(), room.as_ref())
     }
 
     /// The model a chat parent runs on: its pin, or its provider's default.

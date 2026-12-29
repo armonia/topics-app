@@ -103,6 +103,7 @@ fn a_card_whose_delivery_is_being_gated_is_not_an_orphan() {
 #[test]
 fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
     use std::sync::mpsc;
+    const FROM: u32 = line!();
     const SOON: Duration = Duration::from_secs(20);
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     let handle = Handle::spawn(Fake::new()).expect("engine thread");
@@ -128,7 +129,9 @@ fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
     let (answer, answered) = mpsc::channel();
     runtime.spawn(async move { answer.send(()) });
     let alive = answered.recv_timeout(Duration::from_secs(3)).is_ok();
-    let listed = || topics_server_core::open_paths().iter().filter(|(at, _)| at.file() == file!()).count();
+    // Only what this test asked: the tests beside it in this file wait for engines too.
+    let own = FROM..line!();
+    let listed = || topics_server_core::open_paths().iter().filter(|(at, _)| at.file() == file!() && own.contains(&at.line())).count();
     let until = std::time::Instant::now() + SOON;
     while alive && listed() < 3 && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
@@ -139,4 +142,71 @@ fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
     (0..2).for_each(|_| assert_eq!(heard.recv_timeout(SOON), Ok("answered")));
     assert!(alive, "no task ran while the engine was busy");
     assert_eq!(waiting, 3, "the one with the card in hand and the two that wait");
+}
+
+/// A brake says what it stopped and let go while the engine has a card in hand: it
+/// does not wait for the engine, which hears it in the order it was said.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_brake_does_not_wait_for_a_busy_engine_and_is_heard_in_order() {
+    let fake = Fake::new();
+    fake.add_card("c1", "p", json!({ "status": "in_progress" }));
+    let handle = Handle::spawn(fake.clone()).expect("engine thread");
+    handle.call(|engine| {
+        engine.begin_run("c1", "topic:one");
+    });
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    // Gives up by itself: a brake that waits fails here instead of hanging.
+    let busy = handle.run(move |_| async move { wait.recv_timeout(Duration::from_secs(5)).is_ok() });
+    handle.work_frozen("c1", "swap:7");
+    handle.work_thawed("c1", "swap:7");
+    handle.work_frozen("c1", "cpu:7");
+    let _ = go_on.send(());
+    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+    assert_eq!(runtime.block_on(busy), Some(true), "the brake waited for the engine");
+    handle.call(|_| ());
+    let state = fake.state();
+    let clock: Vec<&str> = state.calls.iter().filter_map(|c| c[0].as_str()).filter(|name| ["holdWork", "startWork"].contains(name)).collect();
+    assert_eq!(clock, ["holdWork", "startWork", "holdWork"]);
+}
+
+/// Whoever cannot wait for ever asks for a while: no answer from a busy engine, the
+/// true one from a free engine, and the question given up on changes nothing later.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_question_with_a_limit_gives_up_on_a_busy_engine() {
+    const SOON: Duration = Duration::from_secs(20);
+    let handle = Handle::spawn(Fake::new()).expect("engine thread");
+    handle.call(|engine| {
+        engine.begin_run("c1", "topic:one");
+    });
+    let ask = |task: &str, limit| handle.in_flight_within(task, limit);
+    assert_eq!((ask("c1", SOON), ask("c2", SOON)), (Some(true), Some(false)));
+
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    // Gives up by itself: a question that waits fails here instead of hanging.
+    let busy = handle.run(move |_| async move { wait.recv_timeout(SOON).is_ok() });
+    assert_eq!(ask("c1", Duration::from_millis(50)), None);
+    let _ = go_on.send(());
+    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+    assert_eq!(runtime.block_on(busy), Some(true), "the question waited for the engine");
+    assert_eq!((ask("c1", SOON), ask("c2", SOON)), (Some(true), Some(false)));
+}
+
+/// Who holds the writer of the database may not ask the engine, which may be waiting
+/// to write: refused at once, where it would only hang now and then.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_question_from_inside_a_write_is_refused() {
+    let path = std::env::temp_dir().join(format!("dispatcher-inside-a-write-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    topics_server_core::rusqlite::Connection::open(&path).unwrap().execute_batch("CREATE TABLE t (v INTEGER)").unwrap();
+    let db = topics_server_core::Db::new(Some(path), ["t".to_string()]);
+    let handle = Handle::spawn(Fake::new()).expect("engine thread");
+    let ask = || handle.call(|_| 7);
+    assert_eq!(db.write_blocking(|_| Ok(ask())).unwrap(), None, "the question was let through");
+    assert_eq!(ask(), Some(7));
 }
