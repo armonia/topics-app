@@ -16,11 +16,11 @@ export interface PersonWord {
   files?: string[];
 }
 
-/** Characters all the quoted words may take together; the oldest give way first. */
+/** Characters the quoted list may take, its numbers and dates included; the oldest give way first. */
 export const PERSON_WORDS_BUDGET = 24_000;
 /** One message alone takes no more than this. */
 const PERSON_WORD_MAX = 4_000;
-/** A shortened message keeps at least this much: it is never left out. */
+/** A shortened message keeps at least this much; past that, the oldest are left out. */
 const PERSON_WORD_MIN = 80;
 
 /** The line the loop writes to continue a reply cut by the output cap: a `user` message nobody typed. */
@@ -41,7 +41,20 @@ const CHANNEL_TURN = /(?:^|\n)\(turno [0-9]+ · ([^\n]*)\)\n\n<messaggio da="([^
 const CHANNEL_END = "\n</messaggio>"; // allow-italian: the envelope the channels write
 const CHANNEL_OWNER = 'proprietario="sì"'; // allow-italian: the envelope the channels write
 /** How the errands open that the service writes under a person's name. */
-const CHANNEL_ERRANDS = ["Richiesta del gruppo «", "(lavoro finito: "]; // allow-italian: the envelope the channels write
+const CHANNEL_ERRANDS = [
+  "Richiesta del gruppo «", "(lavoro finito: ", "(lavoro fermo) «", "(lavoro appeso) «", // allow-italian: the errands the channels write
+  "(impegno aperto) Sono passati ", "(attesa cambiata) Dopo ", "(messaggio senza risposta) ", // allow-italian: the errands the channels write
+  "📞 (dalla telefonata con Jarvis) ", "Hai lanciato un lavoro ", // allow-italian: the errands the channels write
+  "Il proprietario ti ha scritto e non gli hai mandato niente", // allow-italian: the errands the channels write
+  "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio", // allow-italian: the errands the channels write
+  "Non hai mandato niente a chi ha scritto.", // allow-italian: the errands the channels write
+  "Il tuo messaggio nominava dettagli della vita privata", // allow-italian: the errands the channels write
+];
+/** The reports on a background job, which carry its label before what tells them apart. */
+const CHANNEL_JOB_REPORT = /^(?:(?:Il|Del) lavoro «[^\n]*» che avevi lanciato |L'agente del lavoro «[^\n]*» è tornato \(stato: )/; // allow-italian: the errands the channels write
+/** The block that carries the turns of an earlier chat, envelopes included, ahead of the real one. */
+const CARRIED_OPEN = "<conversazione-precedente>\n"; // allow-italian: the envelope the channels write
+const CARRIED_CLOSE = "\n</conversazione-precedente>"; // allow-italian: the envelope the channels write
 const CHANNEL_JOB = "lavoro programmato"; // allow-italian: the envelope the channels write
 const CHANNEL_QUOTE = "[In risposta a questo messaggio: «"; // allow-italian: the envelope the channels write
 const ATTACHED_OPEN = "<allegati>\n"; // allow-italian: the envelope the channels write
@@ -50,14 +63,41 @@ const TRANSCRIPT = "  trascrizione: "; // allow-italian: the envelope the channe
 /** What is kept of the message a channel reply quotes. */
 const QUOTED_MAX = 200;
 
+/**
+ * Where the turn's own envelope can start: after the carried block, when one
+ * opens before the first envelope. Its closing tag is matched by depth; with a
+ * stray opening tag inside, the first closing one counts.
+ */
+function afterCarried(text: string): number {
+  const open = text.indexOf(CARRIED_OPEN);
+  const first = CHANNEL_TURN.exec(text);
+  if (open < 0 || !first || open > first.index) return 0;
+  let at = open + CARRIED_OPEN.length;
+  for (let depth = 1; depth > 0;) {
+    const close = text.indexOf(CARRIED_CLOSE, at);
+    if (close < 0) {
+      const any = text.indexOf(CARRIED_CLOSE, open);
+      return any < 0 ? 0 : any + CARRIED_CLOSE.length;
+    }
+    const nested = text.indexOf(CARRIED_OPEN, at);
+    const opens = nested >= 0 && nested < close;
+    depth += opens ? 1 : -1;
+    at = opens ? nested + CARRIED_OPEN.length : close + CARRIED_CLOSE.length;
+  }
+  return at;
+}
+
 /** The parts of a message somebody wrote in a channel; null for a job, an errand of the service, or any other text. */
 function channelMessage(text: string): { before: string; sender: string; owner: boolean; body: string } | null {
-  const found = CHANNEL_TURN.exec(text);
+  const from = afterCarried(text);
+  const own = text.slice(from);
+  const found = CHANNEL_TURN.exec(own);
   if (!found || !text.endsWith(CHANNEL_END)) return null;
   const [envelope, place, sender, rest] = found as unknown as [string, string, string, string];
-  const body = text.slice(found.index + envelope.length, text.length - CHANNEL_END.length).trim();
-  if (place.startsWith(CHANNEL_JOB) || sender === "-" || CHANNEL_ERRANDS.some((p) => body.startsWith(p))) return null;
-  return { before: text.slice(0, found.index), sender, owner: rest.includes(CHANNEL_OWNER), body };
+  const body = own.slice(found.index + envelope.length, own.length - CHANNEL_END.length).trim();
+  const errand = CHANNEL_ERRANDS.some((p) => body.startsWith(p)) || CHANNEL_JOB_REPORT.test(body);
+  if (place.startsWith(CHANNEL_JOB) || sender === "-" || errand) return null;
+  return { before: own.slice(0, found.index), sender, owner: rest.includes(CHANNEL_OWNER), body };
 }
 
 /**
@@ -104,16 +144,55 @@ export const saidWords = (words: readonly PersonWord[]): PersonWord[] => words.m
 /** `2026-12-25T18:03:09.000Z` -> `2026-12-25 18:03`. */
 const stamp = (at: string): string => at.slice(0, 16).replace("T", " ");
 
-/** Every word, shortened as needed to fit the budget: oldest first, none dropped. */
-function fitted(words: readonly PersonWord[], budget: number): PersonWord[] {
-  const sizes = words.map((w) => Math.min(w.text.length, PERSON_WORD_MAX));
-  let total = sizes.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < sizes.length && total > budget; i++) {
-    const size = Math.max(Math.min(sizes[i]!, PERSON_WORD_MIN), sizes[i]! - (total - budget));
-    total -= sizes[i]! - size;
-    sizes[i] = size;
+/** What marks a shortened message. */
+const CUT = "...";
+/** A continuation line is set in, so that none of them reads as a numbered entry of its own. */
+const INDENT = "\n   ";
+
+const omittedLine = (n: number): string => `[${n} older messages omitted]`;
+
+/** The least a text can weigh: shortened to the minimum, unless that saves nothing. */
+const floorSize = (text: string): number => (text.length > PERSON_WORD_MIN + CUT.length ? PERSON_WORD_MIN + CUT.length : text.length);
+
+/** The texts, shortened oldest first until they weigh `room` together, the cut marks counted. */
+function fitted(texts: readonly string[], room: number): string[] {
+  const sizes = texts.map((t) => Math.min(t.length, PERSON_WORD_MAX));
+  const weight = (i: number): number => sizes[i]! + (texts[i]!.length > sizes[i]! ? CUT.length : 0);
+  let total = sizes.reduce((sum, _, i) => sum + weight(i), 0);
+  for (let i = 0; i < sizes.length && total > room; i++) {
+    const before = weight(i);
+    if (before <= floorSize(texts[i]!)) continue;
+    sizes[i] = Math.max(PERSON_WORD_MIN, Math.min(sizes[i]!, before - (total - room) - CUT.length));
+    total -= before - weight(i);
   }
-  return words.map((w, i) => (w.text.length > sizes[i]! ? { ...w, text: `${headUnits(w.text, sizes[i]!)}...` } : w));
+  return texts.map((t, i) => (t.length > sizes[i]! ? `${headUnits(t, sizes[i]!)}${CUT}` : t));
+}
+
+/** The numbered list of the words, within `budget`: the newest stay, a line counts the ones left out. */
+function quotedList(words: readonly PersonWord[], budget: number): string {
+  // The files take a quarter of the budget at most, the newest first.
+  const files = words.map((w) => (w.files?.length ? ` [files in the reply before: ${w.files.join(", ")}]` : ""));
+  let spent = 0;
+  for (let i = files.length - 1; i >= 0; i--) {
+    if (spent + files[i]!.length > budget / 4) files[i] = "";
+    else spent += files[i]!.length;
+  }
+  const labels = words.map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}`);
+  const texts = saidWords(words).map((w) => w.text.replaceAll("\n", INDENT));
+  // Each entry costs its label, its files and a newline, whatever is left of its text.
+  const frames = words.map((_, i) => labels[i]!.length + files[i]!.length + 1);
+  const floors = texts.map((t, i) => frames[i]! + floorSize(t));
+  let first = 0;
+  let room = budget;
+  if (floors.reduce((a, b) => a + b, 0) > budget) {
+    room -= omittedLine(words.length).length + 1;
+    first = words.length;
+    for (let used = 0; first > 0 && used + floors[first - 1]! <= room; first--) used += floors[first - 1]!;
+  }
+  const kept = fitted(texts.slice(first), room - frames.slice(first).reduce((a, b) => a + b, 0));
+  const lines = kept.map((text, i) => `${labels[first + i]}${text}${files[first + i]}`);
+  if (first > 0) lines.unshift(omittedLine(first));
+  return lines.join("\n");
 }
 
 /** The notice left on the initial request when turns have been cut away. */
@@ -123,17 +202,9 @@ export function droppedNotice(n: number, words: readonly PersonWord[] = [], budg
   if (!words.length) return base;
   // The person's own words, verbatim: feedback they gave, a term they used.
   // Once gone, the agent undid what they had approved or asked them again.
-  // The files take a quarter of the budget at most, the newest first.
-  const files = words.map((w) => (w.files?.length ? ` [files in the reply before: ${w.files.join(", ")}]` : ""));
-  let spent = 0;
-  for (let i = files.length - 1; i >= 0; i--) {
-    if (spent + files[i]!.length > budget / 4) files[i] = "";
-    else spent += files[i]!.length;
-  }
-  const quoted = fitted(saidWords(words), budget - spent).map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}${w.text}${files[i]}`).join("\n");
   return `${base}\n[What the person wrote that is no longer above (${words.length} messages, oldest first, dates in UTC). `
-    + `Older ones may be shortened, none is missing. `
-    + `Re-read them before you ask for any clarification: the answer is probably there.\n${quoted}]`;
+    + `Older ones may be shortened or omitted. `
+    + `Re-read them before you ask for any clarification: the answer is probably there.\n${quotedList(words, budget)}]`;
 }
 
 /** The texts of one `user` message: the whole string, or each text block. */

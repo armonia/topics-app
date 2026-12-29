@@ -29,11 +29,11 @@ pub struct PersonWord {
     pub files: Vec<String>,
 }
 
-/// Characters all the quoted words may take together; the oldest give way first.
+/// Characters the quoted list may take, its numbers and dates included; the oldest give way first.
 pub const PERSON_WORDS_BUDGET: usize = 24_000;
 /// One message alone takes no more than this.
 const PERSON_WORD_MAX: usize = 4_000;
-/// A shortened message keeps at least this much: it is never left out.
+/// A shortened message keeps at least this much; past that, the oldest are left out.
 const PERSON_WORD_MIN: usize = 80;
 
 /// The line the loop writes to continue a reply cut by the output cap: a `user` message nobody typed.
@@ -67,34 +67,46 @@ fn stamp(at: &str) -> String {
     head_units(at, 16).replacen('T', " ", 1)
 }
 
-/// What was said in every word (`said_in`), shortened as needed to fit the budget: oldest first, none dropped.
-fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
-    let said: Vec<String> = words.iter().map(|w| said_in(&w.text)).collect();
-    let mut sizes: Vec<usize> = said.iter().map(|t| len16(t).min(PERSON_WORD_MAX)).collect();
-    let mut total: usize = sizes.iter().sum();
-    for size in sizes.iter_mut() {
-        if total <= budget {
+/// What marks a shortened message.
+const CUT: &str = "...";
+/// A continuation line is set in, so that none of them reads as a numbered entry of its own.
+const INDENT: &str = "\n   ";
+
+fn omitted_line(n: usize) -> String {
+    format!("[{n} older messages omitted]")
+}
+
+/// The least a text can weigh: shortened to the minimum, unless that saves nothing.
+fn floor_size(text: &str) -> usize {
+    let size = len16(text);
+    if size > PERSON_WORD_MIN + CUT.len() { PERSON_WORD_MIN + CUT.len() } else { size }
+}
+
+/// The texts, shortened oldest first until they weigh `room` together, the cut marks counted.
+fn fitted(texts: &[String], room: usize) -> Vec<String> {
+    let weigh = |text: &str, size: usize| size + if len16(text) > size { CUT.len() } else { 0 };
+    let mut sizes: Vec<usize> = texts.iter().map(|t| len16(t).min(PERSON_WORD_MAX)).collect();
+    let mut total: usize = texts.iter().zip(&sizes).map(|(t, s)| weigh(t, *s)).sum();
+    for (text, size) in texts.iter().zip(sizes.iter_mut()) {
+        if total <= room {
             break;
         }
-        let next = (*size).min(PERSON_WORD_MIN).max(size.saturating_sub(total - budget));
-        total -= *size - next;
-        *size = next;
+        let before = weigh(text, *size);
+        if before <= floor_size(text) {
+            continue;
+        }
+        *size = (*size).min(before.saturating_sub(total - room + CUT.len())).max(PERSON_WORD_MIN);
+        total -= before - weigh(text, *size);
     }
-    said.into_iter()
+    texts
+        .iter()
         .zip(sizes)
-        .map(|(text, size)| if len16(&text) > size { format!("{}...", head_units(&text, size)) } else { text })
+        .map(|(text, size)| if len16(text) > size { format!("{}{CUT}", head_units(text, size)) } else { text.clone() })
         .collect()
 }
 
-/// The notice left on the initial request when turns have been cut away.
-pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
-    let base = format!(
-        "\n\n[{n} earlier messages of this conversation were removed to fit the context window. \
-         What came before is gone: ask again for anything you need from it.]"
-    );
-    if words.is_empty() {
-        return base;
-    }
+/// The numbered list of the words, within `budget`: the newest stay, a line counts the ones left out.
+fn quoted_list(words: &[PersonWord], budget: usize) -> String {
     // The files take a quarter of the budget at most, the newest first.
     let mut files: Vec<String> = words
         .iter()
@@ -108,22 +120,56 @@ pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
             spent += len16(suffix);
         }
     }
-    let quoted = words
+    let labels: Vec<String> = words
         .iter()
-        .zip(fitted(words, budget.saturating_sub(spent)))
-        .zip(files)
         .enumerate()
-        .map(|(i, ((w, text), files))| match w.at.as_deref().filter(|a| !a.is_empty()) {
-            Some(at) => format!("{}. [{}] {text}{files}", i + 1, stamp(at)),
-            None => format!("{}. {text}{files}", i + 1),
+        .map(|(i, w)| match w.at.as_deref().filter(|a| !a.is_empty()) {
+            Some(at) => format!("{}. [{}] ", i + 1, stamp(at)),
+            None => format!("{}. ", i + 1),
         })
-        .collect::<Vec<_>>()
-        .join("\n");
+        .collect();
+    let texts: Vec<String> = said_words(words).iter().map(|w| w.text.replace('\n', INDENT)).collect();
+    // Each entry costs its label, its files and a newline, whatever is left of its text.
+    let frames: Vec<usize> = labels.iter().zip(&files).map(|(label, files)| len16(label) + len16(files) + 1).collect();
+    let floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
+    let (mut first, mut room) = (0, budget);
+    if floors.iter().sum::<usize>() > budget {
+        room = room.saturating_sub(len16(&omitted_line(words.len())) + 1);
+        first = words.len();
+        let mut used = 0;
+        for floor in floors.iter().rev() {
+            if used + floor > room {
+                break;
+            }
+            used += floor;
+            first -= 1;
+        }
+    }
+    let kept = fitted(texts.get(first..).unwrap_or_default(), room.saturating_sub(frames.iter().skip(first).sum()));
+    let mut lines: Vec<String> = kept
+        .iter()
+        .zip(labels.iter().zip(&files).skip(first))
+        .map(|(text, (label, files))| format!("{label}{text}{files}"))
+        .collect();
+    if first > 0 {
+        lines.insert(0, omitted_line(first));
+    }
+    lines.join("\n")
+}
+
+/// The notice left on the initial request when turns have been cut away.
+pub fn dropped_notice(n: usize, words: &[PersonWord], budget: usize) -> String {
+    let base = format!(
+        "\n\n[{n} earlier messages of this conversation were removed to fit the context window. \
+         What came before is gone: ask again for anything you need from it.]"
+    );
+    if words.is_empty() {
+        return base;
+    }
     format!(
-        "{base}\n[What the person wrote that is no longer above ({} messages, oldest first, dates in UTC). \
-         Older ones may be shortened, none is missing. \
-         Re-read them before you ask for any clarification: the answer is probably there.\n{quoted}]",
-        words.len()
+        "{base}\n[What the person wrote that is no longer above ({} messages, oldest first, dates in UTC). Older ones may be shortened or omitted. Re-read them before you ask for any clarification: the answer is probably there.\n{}]",
+        words.len(),
+        quoted_list(words, budget)
     )
 }
 
