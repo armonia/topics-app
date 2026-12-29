@@ -191,10 +191,13 @@ ${input.description}`),
   ].join("\n");
 }
 
+// The reviewer's vocabulary. A request left half done is as open as one not done.
+const OPEN_STATUS = "(?:non|parzialmente) fatt[ao]|partially done"; // allow-italian: the reviewer's vocabulary
+const ANY_STATUS = `${OPEN_STATUS}|fatt[ao]|scartata|non visto qui|done|covered by|superseded by`; // allow-italian: the reviewer's vocabulary
 /** A line that answers one request, in either vocabulary of the prompt. */
-const OUTCOME_LINE = /^[^\p{L}]*(?:non fatta|fatta|scartata|non visto qui|done|covered by|superseded by)(?!\p{L})|:\s*["']?(?:non fatta|fatta|scartata|non visto qui|done|covered by|superseded by|missing)(?!\p{L})/iu;
-/** A line that says its request is still open. */
-const OPEN_LINE = /^[^\p{L}]*(?:non fatta|missing)(?!\p{L})|:\s*["']?(?:non fatta|missing)["'.\s]*(?:$|[(,\-\u2013\u2014])/iu;
+const OUTCOME_LINE = new RegExp(`^[^\\p{L}]*(?:${ANY_STATUS})(?!\\p{L})|:\\s*["']?(?:${ANY_STATUS}|missing)(?!\\p{L})`, "iu");
+/** A line that says its request is still open. "missing" after a colon may name a thing ("missing data banner"): it needs a closer. */
+const OPEN_LINE = new RegExp(`^[^\\p{L}]*(?:${OPEN_STATUS}|missing)(?!\\p{L})|:\\s*["']?(?:(?:${OPEN_STATUS})(?!\\p{L})|missing["'.\\s]*(?:$|[(,:\\-\\u2013\\u2014]|(?:because|perch[e\u00e9])(?!\\p{L})))`, "iu"); // allow-italian: the reviewer's vocabulary
 
 /**
  * The card reviewer's verdict as it can be taken: an "ok" answers each request.

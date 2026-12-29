@@ -426,6 +426,26 @@ async fn a_scheduled_ok_with_no_list_of_the_requests_clears_nothing() {
     rig.not_merged();
 }
 
+/// @covers KANBAN-REVIEW-REQUESTS-02
+#[tokio::test(flavor = "multi_thread")]
+async fn three_reads_with_no_verdict_leave_the_card_to_a_person() {
+    let answer = judged("ok", "note", "does what the card asks");
+    let rig = Rig::new("scheduled-unread-thrice", &[answer.clone(), answer.clone(), answer]).scheduled();
+
+    rig.swept_until(|rig| {
+        // Each pass is due again at once: the interval is not what is measured here.
+        sql(&rig.app, "UPDATE tasks SET ai_review_reminded_at = NULL WHERE id = 't1';".into());
+        rig.one("SELECT ai_review_person_commit FROM tasks WHERE id = 't1'").is_some()
+    })
+    .await;
+
+    assert!(rig.thread().contains("3 tentativi") && rig.thread().contains("no outcome line"), "{}", rig.thread());
+    assert_eq!(rig.one("SELECT quote FROM card_step_log WHERE card_id = 't1' AND step = 'person_look'"), Some(rig.head.clone()));
+    assert_eq!(rig.one("SELECT CAST(COUNT(*) AS TEXT) FROM scheduled_review_outcomes").as_deref(), Some("3"));
+    assert_eq!((status_of_card(&rig.app).as_str(), rig.row()), ("review", None));
+    rig.not_merged();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scheduled_reject_goes_back_to_the_agent_with_the_reason() {
     let rig = Rig::new("scheduled-reject", &[judged("reject", "why", "it counts cards in review as taking places")]).scheduled();

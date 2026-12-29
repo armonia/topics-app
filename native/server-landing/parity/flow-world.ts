@@ -48,7 +48,7 @@ export function startDriver() {
 }
 
 const SCHEMA = `
-CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
+CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT, created_source TEXT,
   text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, updated_at TEXT, review_wait_key TEXT, review_wait_until TEXT);
 CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
 CREATE TABLE card_holds (card_id TEXT PRIMARY KEY, held_by TEXT, quote TEXT, held_at TEXT);

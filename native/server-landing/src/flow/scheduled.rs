@@ -193,8 +193,8 @@ impl Flow {
             return;
         }
         let under_measure = commit.unwrap_or_default();
-        let tries = lock(&self.sweeping).unmeasured.get(&id).cloned();
-        if tries.as_ref().is_some_and(|(c, n)| *c == under_measure && *n >= MAX_UNMEASURED_PASSES) {
+        let tries = self.unmeasured_tries(&id, &under_measure);
+        if tries >= MAX_UNMEASURED_PASSES {
             return;
         }
         lock(&self.sweeping).passes.insert(id.clone());
@@ -208,18 +208,62 @@ impl Flow {
                             flow.log(&format!("[scheduled-review] {}: {error}", head(&id, 8)));
                         }
                     }
-                    let mut sweeping = lock(&flow.sweeping);
                     if outcome != "unmeasured" {
-                        sweeping.unmeasured.remove(&id);
+                        lock(&flow.sweeping).unmeasured.remove(&id);
                     } else {
-                        let count = tries.filter(|(c, _)| *c == under_measure).map_or(1, |(_, n)| n + 1);
-                        sweeping.unmeasured.insert(id.clone(), (under_measure.clone(), count));
+                        lock(&flow.sweeping).unmeasured.insert(id.clone(), (under_measure.clone(), tries + 1));
+                        if tries + 1 == MAX_UNMEASURED_PASSES {
+                            flow.give_up_on_reading(&id, &project, &under_measure);
+                        }
                     }
                 }
                 Err(error) => flow.log(&format!("[scheduled-review] {}: {error}", head(&id, 8))),
             }
             lock(&flow.sweeping).passes.remove(&id);
         }));
+    }
+
+    /// Passes in a row that could not measure this commit; after a restart,
+    /// read back from the table of outcomes.
+    fn unmeasured_tries(&self, id: &str, commit: &str) -> u32 {
+        if let Some((known, count)) = lock(&self.sweeping).unmeasured.get(id) {
+            return if known == commit { *count } else { 0 };
+        }
+        let mut tries = 0;
+        self.ports.store.with(&mut |db| {
+            let sql = "SELECT outcome FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT ?";
+            let read = db.prepare(sql).and_then(|mut rows| {
+                let found = rows.query_map(rusqlite::params![id, Some(commit).filter(|c| !c.is_empty()), MAX_UNMEASURED_PASSES], |r| r.get::<_, String>(0))?;
+                found.collect::<rusqlite::Result<Vec<_>>>()
+            });
+            tries = read.map_or(0, |found| found.iter().take_while(|o| *o == "unmeasured").count() as u32);
+        });
+        tries
+    }
+
+    /// No pass will read this commit again: the card says why and becomes a person's.
+    fn give_up_on_reading(&self, id: &str, project: &str, commit: &str) {
+        if self.task(id, Some(project)).is_none_or(|f| text(&f, "status") != Some("review") || self.ports.scheduled.in_ci_phase(&f)) {
+            return;
+        }
+        let mut reason = None;
+        self.ports.store.with(&mut |db| {
+            let sql = "SELECT reason FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT 1";
+            reason = db.query_row(sql, rusqlite::params![id, Some(commit).filter(|c| !c.is_empty())], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+        });
+        let start = format!("{REVIEW_CAPPED_NOTE} `{}`", head(commit, 8));
+        let why = reason.filter(|r| !r.is_empty()).unwrap_or_else(|| "il repository della card non si legge".into()); // allow-italian: note on the card
+        let content = format!("{start}: non è riuscito a leggere il lavoro in {MAX_UNMEASURED_PASSES} tentativi, serve una persona. Ultimo motivo: {why}"); // allow-italian: note on the card
+        let note = FlowNote { task_id: id, author: "system", kind: Some("service"), content: &content, replaces: Some(&start), once: true };
+        if let Err(error) = self.ports.cards.add_comment(&note) {
+            self.log(&format!("[scheduled-review] {}: {error}", head(id, 8)));
+        }
+        if !commit.is_empty() {
+            if let Err(error) = self.ports.cards.mark_review_person(id, commit) {
+                self.log(&format!("[scheduled-review] {}: {error}", head(id, 8)));
+            }
+        }
+        self.publish(project, id);
     }
 
     fn run_scheduled_pass(self: &Arc<Self>, card: &Value, scheduled: &ScheduledCard) -> Result<String, String> {
