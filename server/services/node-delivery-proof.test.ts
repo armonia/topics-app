@@ -2,7 +2,7 @@
  * @covers KANBAN-129
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -140,28 +140,51 @@ describe("createNodeProver", () => {
     expect(events).toContain("prepare");
   });
 
-  test("the node_modules of the repo are linked in, never installed, and survive the release", async () => {
+  test("the preview runs on the packages the branch asks for, not on the old ones of the main checkout", async () => {
     const repo = plantedRepo(true);
-    mkdirSync(join(repo, "node_modules", "dep"), { recursive: true });
-    writeFileSync(join(repo, "node_modules", "dep", "index.js"), "x");
-    let linked = false;
-    const { prove } = harness(repo, {
-      lend: (_id, wt) => { linked = existsSync(join(wt.absPath, "node_modules", "dep", "index.js")); return () => {}; },
-      prepare: async () => {},
+    const bunInstall = () => {
+      const r = Bun.spawnSync(["bun", "install"], { cwd: repo, stdout: "pipe", stderr: "pipe", env: gitEnv() });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    const askFor = (version: string) => {
+      mkdirSync(join(repo, "vendor", `dep-${version}`), { recursive: true });
+      writeFileSync(join(repo, "vendor", `dep-${version}`, "package.json"), JSON.stringify({ name: "dep", version }));
+      writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "app", dependencies: { dep: `file:./vendor/dep-${version}` } }));
+      bunInstall();
+      git(repo, "add", "package.json", "bun.lock", "vendor");
+      git(repo, "commit", "-q", "-m", `dep ${version}`);
+    };
+    const installed = (root: string) => JSON.parse(readFileSync(join(root, "node_modules", "dep", "package.json"), "utf8")).version as string;
+    writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    git(repo, "add", ".gitignore");
+    askFor("1.0.0");
+    git(repo, "checkout", "-q", "topics/from-node");
+    git(repo, "merge", "-q", "--no-edit", "main");
+    askFor("2.0.0");
+    git(repo, "checkout", "-q", "main");
+    // The main checkout is left behind, on the packages of its own package.json.
+    rmSync(join(repo, "node_modules"), { recursive: true, force: true });
+    bunInstall();
+    expect(installed(repo)).toBe("1.0.0");
+
+    let seen = "";
+    let cwd = "";
+    const { prove, root } = harness(repo, {
+      lend: (_id, wt) => { cwd = wt.absPath; return () => {}; },
+      prepare: async () => { seen = installed(cwd); },
     });
     await prove();
-    expect(linked).toBe(true);
-    expect(existsSync(join(repo, "node_modules", "dep", "index.js"))).toBe(true);
+
+    expect(seen).toBe("2.0.0");
+    expect(installed(repo)).toBe("1.0.0");
+    expect(readdirSync(root)).toEqual([]);
   });
 
-  test("a repo without node_modules: a note, no checkout, no floor read, no install", async () => {
+  test("a main checkout without node_modules does not stop the proof", async () => {
     const repo = plantedRepo(true, false);
-    const { notes, events, root, prove, floorReads } = harness(repo);
-    expect(await prove()).toBeNull();
-    expect(notes[0]).toContain("Dipendenze non installate");
-    expect(events).toEqual([]);
-    expect(floorReads()).toBe(0);
-    expect(readdirSync(root)).toEqual([]);
+    const { events, prove } = harness(repo);
+    expect(await prove()).toBeTruthy();
+    expect(events).toContain("prepare");
   });
 
   test("the checkout is removed even when the preparation throws, and a note says why", async () => {

@@ -88,6 +88,19 @@ fn decode_component(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// A `projects.id` (a UUID) is another name of the board of that project's path.
+/// Any other id, and a UUID with no project row, passes through untouched.
+pub fn board_of_project_row(db: &Connection, id: &str) -> String {
+    let groups: Vec<&str> = id.split('-').collect();
+    let uuid = groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(g, n)| g.len() == n && g.bytes().all(|c| c.is_ascii_hexdigit()));
+    if !uuid {
+        return id.to_string();
+    }
+    let path = db.query_row("SELECT path FROM projects WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0));
+    path.ok().flatten().filter(|p| !p.is_empty()).map_or_else(|| id.to_string(), |p| project_id_for_path(&p))
+}
+
 /// The aliases, with the memory of when a board with no card was last looked for.
 #[derive(Default)]
 pub struct BoardAliases {
@@ -177,7 +190,8 @@ impl BoardAliases {
         current
     }
 
-    /// `resolveBoardPath`: a `/api/boards/:id/...` path rewritten to the live board.
+    /// `resolveBoardPath`: a `/api/boards/:id/...` path rewritten to the live
+    /// board, for a project row id and for an old id of a moved folder.
     pub fn resolve_path(&mut self, db: &Connection, ports: &dyn WritePorts, pathname: &str) -> String {
         let Some(rest) = pathname.strip_prefix("/api/boards/") else { return pathname.to_string() };
         let (encoded, tail) = rest.find('/').map_or((rest, ""), |at| rest.split_at(at));
@@ -185,7 +199,12 @@ impl BoardAliases {
             return pathname.to_string();
         }
         let Some(id) = decode_component(encoded) else { return pathname.to_string() };
-        let target = self.resolve(db, ports, &id);
+        let board = board_of_project_row(db, &id);
+        // Cards written under the row id would be unreachable once it is rewritten.
+        if board != id && has_cards(db, &id) {
+            move_cards(db, &id, &board);
+        }
+        let target = self.resolve(db, ports, &board);
         if target == id {
             pathname.to_string()
         } else {
@@ -210,5 +229,44 @@ fn adopt_stranded(db: &Connection, board_id: &str) {
         if old != board_id && has_cards(db, &old) && has_cards(db, board_id) {
             move_cards(db, &old, board_id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake::FakePorts;
+
+    const UUID: &str = "75e5098a-c416-4676-9956-99ca9916cd28";
+    const ORPHAN: &str = "00000000-0000-4000-8000-000000000000";
+
+    fn db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL);
+             CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT);
+             CREATE TABLE board_aliases (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL, old_path TEXT, created_at INTEGER);",
+        )
+        .unwrap();
+        db.execute("INSERT INTO projects (id, path) VALUES (?, '/proj/one')", [UUID]).unwrap();
+        db
+    }
+
+    #[test]
+    fn a_path_naming_the_project_row_is_the_path_of_its_board() {
+        let db = db();
+        db.execute("INSERT INTO tasks (id, project_id) VALUES ('stranded', ?)", [UUID]).unwrap();
+        let board = project_id_for_path("/proj/one");
+        let mut aliases = BoardAliases::new(PathBuf::from("/nowhere"));
+        let ports = FakePorts::default();
+        for tail in ["/tasks", "/tasks/stranded"] {
+            let path = aliases.resolve_path(&db, &ports, &format!("/api/boards/{UUID}{tail}"));
+            assert_eq!(path, format!("/api/boards/{board}{tail}"));
+        }
+        let on: String = db.query_row("SELECT project_id FROM tasks WHERE id = 'stranded'", [], |r| r.get(0)).unwrap();
+        assert_eq!(on, board);
+        // No project row: the id is a board of its own.
+        let orphan = format!("/api/boards/{ORPHAN}/tasks");
+        assert_eq!(aliases.resolve_path(&db, &ports, &orphan), orphan);
     }
 }
