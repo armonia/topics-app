@@ -3,20 +3,23 @@
  *
  * @covers MEDIA-07
  */
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { dispatchFrame } from '../lib/wsFrameBus';
 import {
   __resetPageAudio, isAgentPage, isPageBornMuted, isPageMuted, noteAgentPage, notePageBorn, notePersonPage, togglePageAudio,
 } from './pageAudio';
 
 const stored = new Map<string, string>();
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: {
-    getItem: (k: string) => stored.get(k) ?? null,
-    setItem: (k: string, v: string) => { stored.set(k, v); },
-    removeItem: (k: string) => { stored.delete(k); },
-  },
+const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => { stored.set(k, v); } },
+  });
+});
+afterAll(() => {
+  if (real) Object.defineProperty(globalThis, 'localStorage', real);
+  else Reflect.deleteProperty(globalThis, 'localStorage');
 });
 
 beforeEach(() => { stored.clear(); __resetPageAudio(); });
