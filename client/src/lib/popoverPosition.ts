@@ -116,9 +116,10 @@ export function computeMenuPosition(
 /**
  * Place a panel: `computeMenuPosition`, plus what to do when `menu` (its natural size) fits on neither side.
  *
- * It keeps its height and slides into the window. Only with `cuts` it is cut to the room above and scrolls: over an
- * on-screen keyboard, where uncut it ran down over its own trigger and under the keys, and above a control at the foot
- * of its pane, which it cannot slide over. Nowhere else: two panels size their own body (the model selector, the
+ * It keeps its height and slides into the window. Only with `cuts` it is cut to the room on its side and scrolls: over
+ * an on-screen keyboard, where uncut it ran down over its own trigger and under the keys, above a control at the foot
+ * of its pane, which it cannot slide over, and for a list hung under a bar in use (`shrinks` of the `Menu`, the
+ * branches and the commits). Nowhere else: two panels size their own body (the model selector, the
  * changes of a card), and a second ceiling pushed their foot, or the file they had scrolled to, out of sight.
  * `maxHeight` is null when the panel is not cut.
  */
@@ -132,14 +133,10 @@ export function placePanel(
   // The floor is two rows under a finger, not the picker's 160: between the
   // composer and an iPad's keyboard 142 px are left, and 160 covered the button.
   const next = computeMenuPosition(anchor, menu, { minHeight: 96, ...opts, viewportHeight: vh });
-  const beside = opts.side === 'right';
-  const ceiling = next.placement === 'above' && !beside ? next.maxHeight : vh - margin * 2;
-  const runsOffBottom = next.placement === 'below' && next.top + menu.height > vh - margin;
-  return {
-    top: runsOffBottom ? Math.max(margin, vh - margin - menu.height) : next.top,
-    left: next.left,
-    maxHeight: opts.cuts && !beside && menu.height > ceiling ? ceiling : null,
-  };
+  const maxHeight = opts.cuts && opts.side !== 'right' && menu.height > next.maxHeight ? next.maxHeight : null;
+  const height = maxHeight ?? menu.height;
+  const runsOffBottom = next.placement === 'below' && next.top + height > vh - margin;
+  return { top: runsOffBottom ? Math.max(margin, vh - margin - height) : next.top, left: next.left, maxHeight };
 }
 
 /**

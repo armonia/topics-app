@@ -83,6 +83,7 @@ export function SessionPeek({ taskId, open, live, anchorRef, onClose }: SessionP
       restoreFocus={false}
       exclusive={false}
       sheet="none"
+      shrinks
       bare
       width={{ card: cardWidth }}
       testId="task-session-peek"
