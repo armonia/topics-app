@@ -249,11 +249,16 @@ impl Handle {
     /// in the list of what is open: a card in hand keeps the engine for seconds.
     ///
     /// Never from inside a write of the database: the engine writes too, and would wait
-    /// for the writer the caller holds.
+    /// for the writer the caller holds. Refused at once, with a line: `None`, as when
+    /// there is no engine. Not an assertion: CI and the released server are built without.
     #[track_caller]
     pub fn call<T: Send + 'static>(&self, f: impl FnOnce(&Rc<Engine>) -> T + Send + 'static) -> Option<T> {
         if let Some(engine) = current_engine() {
             return Some(f(&engine));
+        }
+        if topics_server_core::inside_a_write() {
+            eprintln!("[db] the dispatcher was asked from inside a write, at {}: refused, it may be waiting for that write", std::panic::Location::caller());
+            return None;
         }
         let (answer, wait) = std::sync::mpsc::channel();
         let job: Job = Box::new(move |engine| {
@@ -261,6 +266,32 @@ impl Handle {
         });
         self.jobs.send(job).ok()?;
         topics_server_core::off_the_loop(|| wait.recv()).ok()
+    }
+
+    /// Is a turn of this card in flight, asked for no longer than `limit`. `None`: no
+    /// answer in time, or no engine any more. For whoever may hold what the engine is
+    /// waiting for and has a safe thing to do without an answer.
+    ///
+    /// One question and not a `call` with a limit: a job given up on still runs when its
+    /// place comes. This one only reads, and its late answer reaches nobody.
+    #[track_caller]
+    pub fn in_flight_within(&self, task_id: &str, limit: Duration) -> Option<bool> {
+        let task = task_id.to_string();
+        let asked = move |e: &Rc<Engine>| e.core.in_flight.borrow().contains_key(&task);
+        if let Some(engine) = current_engine() {
+            return Some(asked(&engine));
+        }
+        let (answer, wait) = std::sync::mpsc::channel();
+        self.tell(move |engine| {
+            let _ = answer.send(asked(engine));
+        });
+        topics_server_core::off_the_loop(|| wait.recv_timeout(limit)).ok()
+    }
+
+    /// Posts `f` and does not wait: order is the order of the calls. For whoever may
+    /// hold what the engine is waiting for.
+    fn tell(&self, f: impl FnOnce(&Rc<Engine>) + Send + 'static) {
+        let _ = self.jobs.send(Box::new(move |engine| f(&engine)));
     }
 
     /// Posts an async job now (order is the order of the calls) and hands back its answer.
@@ -287,16 +318,18 @@ impl Handle {
     }
 
     /// A command of this card was frozen: its work clock stops while any
-    /// `source` (`cpu:<pid>`, `swap:<pid>`) holds it.
+    /// `source` (`cpu:<pid>`, `swap:<pid>`) holds it. Told, not asked: the freezer
+    /// says it holding its state, which a parked sub-agent waits for with the turn
+    /// the engine may be waiting for.
     pub fn work_frozen(&self, task_id: &str, source: &str) {
         let (id, source) = (task_id.to_string(), source.to_string());
-        self.call(move |e| e.hold_work(&id, &source, "load"));
+        self.tell(move |e| e.hold_work(&id, &source, "load"));
     }
 
     /// The command was let go.
     pub fn work_thawed(&self, task_id: &str, source: &str) {
         let (id, source) = (task_id.to_string(), source.to_string());
-        self.call(move |e| e.release_work(&id, &source));
+        self.tell(move |e| e.release_work(&id, &source));
     }
 
     /// `cancelRemoteRun` of a card a person took; `None` = no run on another computer.

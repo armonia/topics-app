@@ -48,6 +48,7 @@ import {
 } from '../lib/boardTasksStore';
 import { readBoardRowsCache, writeBoardRowsCache } from '../lib/boardRowsCache';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
+import { tNow } from './useT';
 
 /** Same window as the global feed's, and for the same reasons (useGlobalBoard). */
 const COALESCE_WINDOW_MS = 400;
@@ -192,7 +193,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone, 
             const closed = page.tasks.filter((t) => t.status === 'done').length;
             return { key: loadedKey, ok: true, rows: page.tasks, olderDone: page.doneTotal === null ? 0 : Math.max(0, page.doneTotal - closed) };
           } catch (e) {
-            return { key: loadedKey, ok: false, message: e instanceof Error ? e.message : 'failed to load board' };
+            return { key: loadedKey, ok: false, message: e instanceof Error ? e.message : tNow('board.loadFailed') };
           } finally {
             reading.current--;
           }

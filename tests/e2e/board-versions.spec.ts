@@ -209,7 +209,7 @@ test.describe("Versions", () => {
       await route.fulfill({ json: {} });
     });
     await openBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTestId("kanban-board").getByTitle("Impostazioni avvio automatico").click();
     await page.getByTestId("board-settings-menu").getByText("Questa board", { exact: true }).last().click();
     const off = page.getByTestId("triage-mode-duplicate-off");
     await off.click();

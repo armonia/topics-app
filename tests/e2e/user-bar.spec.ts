@@ -90,23 +90,22 @@ test.describe("the user bar", () => {
     await expect(card.locator("svg:visible")).toHaveCount(3);
   });
 
-  test("USERBAR-03: no «Sistema» row in the column; the menu has it, it opens the page, and its tail counts the problems", async ({ page }) => {
+  test("USERBAR-03: no «Sistema» row in the column nor in the menu; the Settings have it, it opens the page, and its tail counts the problems", async ({ page }) => {
     const card = await stage(page, PROBLEMS);
     await expect(page.getByTestId("sidebar-system")).toHaveCount(0);
 
     await card.click();
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
-    const entry = menu.getByTestId("menu-system-page");
+    await expect(menu.getByTestId("menu-system-page")).toHaveCount(0);
+    await expect(menu.getByTestId("menu-system-status")).toContainText("Attività");
+    await menu.getByTestId("topics-menu-settings-agents").click();
+
+    const entry = page.getByTestId("settings-section-agents").getByTestId("menu-system-page");
     await expect(entry).toContainText("Sistema");
     await expect(entry.getByTestId("menu-system-page-count")).toHaveText("2 da sistemare");
-    // ONE «Sistema»: the level beside it says what it holds.
-    await expect(menu.getByTestId("menu-system-status")).toContainText("Attività");
-    await expect(menu.getByText("Sistema", { exact: true })).toHaveCount(1);
-
     await entry.click();
     await expect(page.getByTestId("system-pane")).toBeVisible({ timeout: 15_000 });
-    await expect(menu).toHaveCount(0);
   });
 
   test("USERBAR-06: the bell lists each problem once under «Other», counts none, and a click opens where it is fixed", async ({ page }) => {
@@ -151,17 +150,17 @@ test.describe("the user bar", () => {
           const label = row && Array.from(row.querySelectorAll("span")).find((n) => n.children.length === 0 && (n.textContent ?? "").trim().length > 2);
           return label ? Math.round(label.getBoundingClientRect().left) : null;
         };
-        const ids = ["menu-system-page", "topics-menu-agent-tools", "menu-support", "open-first-run-settings", "profile-menu-friends", "topics-menu-appearance", "menu-system-status", "menu-version"];
+        const ids = ["menu-usage", "profile-menu-friends", "topics-menu-settings-appearance", "menu-system-status", "menu-version"];
         return {
           panel: panel.getBoundingClientRect().bottom,
           status: box("menu-system-status")!.height,
-          page: box("menu-system-page")!.height,
+          page: box("menu-usage")!.height,
           version: box("menu-version"),
           lefts: Object.fromEntries(ids.map((id) => [id, labelLeft(id)])),
         };
       });
       // ONE LINE: the Activity row is as tall as the plain row above it.
-      expect(Math.abs(m.status - m.page), `at ${width}: Attività ${m.status}px, Sistema ${m.page}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.status - m.page), `at ${width}: Attività ${m.status}px, Consumi ${m.page}px`).toBeLessThanOrEqual(1);
       // THE VERSION IS IN SIGHT, inside the panel, without scrolling.
       expect(m.version, `at ${width}: no version row`).not.toBeNull();
       expect(m.version!.bottom, `at ${width}: version ends at ${m.version!.bottom}, panel at ${m.panel}`).toBeLessThanOrEqual(m.panel + 0.5);

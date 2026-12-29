@@ -43,8 +43,8 @@ export function useAgentsPage(onScreen = true) {
   const clock = useMemo(() => makeClock(locale, () => Date.now()), [locale]);
   const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
   const hubPresent = useHubEverRead();
-  const hub = useAutomationsData(hubPresent, describe);
   const jobs = useScheduledJobs(onScreen);
+  const hub = useAutomationsData(hubPresent, describe, jobs.jobs?.some((job) => job.createdBy === 'importer') ?? false);
   const registry = useAgentRegistry();
   const groups = useAgentGroups();
   const projects = useBoardProjects();

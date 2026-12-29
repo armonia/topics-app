@@ -9,7 +9,8 @@
  *   POST   /api/scheduled-jobs/:id/run        run now
  *   POST   /api/scheduled-jobs/:id/postpone   move the next occurrence later; for a one-time job it is a change of its schedule
  *   GET    /api/scheduled-jobs/:id/runs       the history
- *   POST   /api/scheduled-jobs/:id/convert-to-card   an agent job becomes a recurring card on the board a person names (SCHED-12)
+ *   POST   /api/scheduled-jobs/:id/runs/:runId/approve   the person's ok to the step a workflow is stopped on
+ *   POST   /api/scheduled-jobs/:id/runs/:runId/reject    «not now»: that round ends there
  *   POST   /api/scheduled-jobs/starts/pause   no run starts (shutdown, planned restart: R28)
  *   POST   /api/scheduled-jobs/starts/resume
  *
@@ -20,9 +21,8 @@ import { parseFrom, takePage } from "../../shared/list-page";
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
-import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
 import { createChatJobSwitch } from "../schedule/chat-job-switch";
-import { carriesPersonSignature, isPersonByInterface, isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { carriesPersonSignature, isPersonByInterface, isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import { currentPersonKey } from "../lib/person-key-store";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { effectivePolicyForTopic, type PermissionPolicy } from "../lib/permission-policy";
@@ -76,7 +76,7 @@ export function createScheduledJobsRouter(
   // the same table but that setting does not cover it: it needs the signature, as on its board. Nor does it cover a
   // job whose outcome goes to anyone but the owner.
   const reserved = (id: string, input: Record<string, unknown> = {}) =>
-    jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card" || jobs.sendsElsewhere(id, input);
+    jobs.agentJobMode() === "ask" || ["card", "workflow"].includes(jobs.get(id).action.kind) || jobs.sendsElsewhere(id, input);
   /** Who the request is from, for the row and for who switched a job off: never what the body declares. */
   const authorOf = (req: Request) => resolveRequestSigner(req, ctx.db).author;
   /**
@@ -174,23 +174,19 @@ export function createScheduledJobsRouter(
         const moved = jobs.postponement(id, input);
         return moved ? await change(req, id, { ...moved, seen: input.seen }) : json(jobs.postpone(id, input));
       }
-      if (parts.length === 2 && method === "POST" && parts[1] === "convert-to-card") {
-        // The destination board is a person's confirmation, never an agent's guess.
-        if (!(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("converting a scheduled job into a card"), 403);
-        const { projectId, seen } = await body(req);
-        const stale = outdated(req, id, seen, true);
-        if (stale) return stale;
-        convertAgentJobToCard(ctx.db, id, typeof projectId === "string" ? projectId : null);
-        return json(jobs.get(id));
-      }
       if (parts.length === 2 && method === "GET" && parts[1] === "runs") {
         const limit = Number(url.searchParams.get("limit"));
         return json({ runs: jobs.runs(id, Number.isFinite(limit) && limit > 0 ? limit : undefined) });
       }
+      if (parts.length === 4 && method === "POST" && parts[1] === "runs" && (parts[3] === "approve" || parts[3] === "reject")) {
+        // The ok a step stops for is the person's, whatever the setting says about agent jobs.
+        if (!(await isPerson(req))) return json(personOnlyBody("answering a step of a workflow"), 403);
+        const { step } = await body(req);
+        return json(jobs.answerStep(id, decodeURIComponent(parts[2]), parts[3] as "approve" | "reject", Number(step)));
+      }
       return null;
     } catch (error) {
       if (error instanceof JobsError) return json({ error: error.message }, error.status);
-      if (error instanceof ConvertError) return json({ error: error.message }, 400);
       throw error;
     }
   };

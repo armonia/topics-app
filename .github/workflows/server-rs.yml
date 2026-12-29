@@ -10,7 +10,7 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "services/admin-mac/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "services/admin-mac/**", "scripts/ci-source-mtimes.py", ".github/workflows/server-rs.yml"]
   pull_request:
     # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
     # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
@@ -92,6 +92,10 @@ jobs:
           key: ${{ matrix.os }}
           # A cold run that dies on the clock must still leave its work to the next one.
           cache-on-failure: true
+          # A pull request reads main's entry and saves none. Its own entry serves it alone, and the
+          # repository has one 10 GB quota: on 27/12 pull requests uploaded 75 GB in 14 hours, and
+          # the Mac builds of main found no cache at all (44 and 36 minutes instead of 15).
+          save-if: ${{ github.event_name == 'push' }}
 
       - name: Build
         run: cargo build --release --locked
@@ -155,19 +159,46 @@ jobs:
           echo "TOPICS_PROGRAM_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
+        id: rust
         with:
           targets: aarch64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2
+      # Both targets whole, our own crates too, and a new entry for every commit: rust-cache saves
+      # only when a lock file changes, so its copy of our crates aged until all of them rebuilt.
+      # This job runs on push only, so every entry it saves can be read by the next one.
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          workspaces: server-rs
-          key: macos-arm64
-          cache-on-failure: true
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            server-rs/target
+            native/turn-host/target
+          key: server-arm64-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('server-rs/Cargo.lock', 'native/turn-host/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            server-arm64-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('server-rs/Cargo.lock', 'native/turn-host/Cargo.lock') }}-
+            server-arm64-${{ steps.rust.outputs.cachekey }}-
+
+      # Without this a fresh checkout is newer than every artifact and cargo rebuilds our crates.
+      - name: Give unchanged sources the mtime of the cached build
+        run: python3 scripts/ci-source-mtimes.py server-rs/target/source-mtimes.json
 
       - name: Build
         run: |
           cargo build --release --locked --target aarch64-apple-darwin --manifest-path server-rs/Cargo.toml
           cargo build --release --locked --target aarch64-apple-darwin --manifest-path native/turn-host/Cargo.toml
+
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            server-rs/target
+            native/turn-host/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -208,6 +239,7 @@ jobs:
         with:
           workspaces: server-rs
           key: ubuntu-latest
+          save-if: ${{ github.event_name == 'push' }}
 
       - name: Build
         run: |

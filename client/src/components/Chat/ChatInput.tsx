@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { ChatErrorLine } from './ChatErrorLine';
 import { useServerUnreachable } from '../../lib/connectionProgress';
+import { chatLabel } from '../../lib/chatLabel';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -71,6 +72,7 @@ const ComposerToolsRow = lazy(async () => {
 });
 import { HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, openHome } from '../../lib/openHome';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import '../../lib/i18n-surface-words';
 
 // Lazily loaded — the inspector pulls in the memory and context hooks; keep it out of
 // the composer's initial bundle and only fetch it the first time the popover opens.
@@ -283,7 +285,7 @@ function AddMenu({
           }`}
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
+          {isSpeaking ? tr('chat.tts.stop') : <span>{tr('chat.tts.auto')} <span data-testid="chat-auto-voice-state" className="text-app-text-muted">{tr(autoTTS ? 'chat.tts.on' : 'chat.tts.off')}</span></span>}
           <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (
@@ -1274,7 +1276,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={topic.name} />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={chatLabel(topic.name, tr)} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>
@@ -1413,7 +1415,7 @@ export function ChatInput({
                 : 'bg-amber-500 text-white hover:bg-amber-600'
             }`}
           >
-            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? 'Riprendi' : 'Riprova'}
+            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? tr('chat.composer.resume') : tr('chat.composer.retry')}
           </button>
         </div>
       )}
@@ -1458,7 +1460,7 @@ export function ChatInput({
           className={`mx-2 absolute bottom-0 left-0 right-0 mb-1 px-3 flex items-center gap-2 pointer-events-none`}
         >
           <SparkLoader size={12} activity="write" className="flex-shrink-0" />
-          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || 'typing...'}</div>
+          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || tr('chat.composer.typing')}</div>
         </div>
       )}
       </div>
@@ -1603,7 +1605,7 @@ export function ChatInput({
             {/* Row 0c: Context pills (inside card) */}
             {hasContext && (
               <div className="px-3 mt-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">Context</span>
+                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">{tr('chat.composer.context')}</span>
                 {contextFilePaths.length > 0 && (
                   <ContextPills
                     files={contextFilePaths.map(cf => ({
@@ -1691,7 +1693,7 @@ export function ChatInput({
                 onChange={handleMessageChange}
                 onKeyDown={handleKeyDown}
                 onPaste={isGlobalOrchestrator ? undefined : onPaste}
-                aria-label={tr('chat.composer.inputAria', { name: topic.name })}
+                aria-label={tr('chat.composer.inputAria', { name: chatLabel(topic.name, tr) })}
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
                 className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}

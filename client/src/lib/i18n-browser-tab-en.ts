@@ -45,7 +45,7 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.zoom': 'Page zoom',
   'browser.tab.device': 'Device',
   'browser.tab.session.shared': 'Session: shared',
-  'browser.tab.session.native': 'Session: native on Mac',
+  'browser.tab.session.native': 'Native: Mac',
   'browser.tab.hostWatchingOne': 'Viewed by 1 device',
   'browser.tab.hostWatchingMany': 'Viewed by {n} devices',
   'browser.tab.hostStopped': 'Sharing paused',
@@ -58,7 +58,7 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.sheet.address': 'Address',
   'browser.tab.sheet.recent': 'In this tab',
   'browser.tab.engine.playwright': 'Engine: Playwright',
-  'browser.tab.engine.chromium': 'Engine: Chromium · {n} extensions',
+  'browser.tab.engine.chromium': 'Chromium · {n} extensions',
   'browser.tab.render.dom': 'Render: DOM',
   'browser.tab.render.video': 'Render: video',
   'browser.tab.layout.own': 'Size: this screen',
@@ -77,8 +77,8 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.kind.heavyShort': 'Heavy page',
   'browser.heavy.paused.title': 'Paused',
   'browser.heavy.paused.body': 'This page was using {pctIl} of the Mac. It picks up where it was.',
-  'browser.heavy.paused.keepOnce': 'Keep it running this time',
-  'browser.heavy.paused.keepAlways': 'Always keep this site running',
+  'browser.heavy.paused.keepOnce': 'Keep once',
+  'browser.heavy.paused.keepAlways': 'Always keep',
   'browser.heavy.paused.resume': 'Resume',
   'browser.agent.takeControl': 'Take back control',
   'browser.agent.tookControl': 'You are driving the page again',
@@ -97,7 +97,7 @@ const BROWSER_TAB_EN: Dict = {
   'browser.menu.copyFailed': 'Could not copy',
   'browser.menu.imageNotCopyable': 'This image cannot be copied (the site does not allow it). Its address can.',
   'browser.menu.copyAddress': 'Copy address',
-  'browser.native.initializing': 'Starting the native browser...',
+  'browser.native.initializing': 'Starting the native browser…',
 
   'browser.navError.unknown': 'Loading failed (code {code})',
   'browser.navError.localFile': 'A file on disk does not open in the panel.',
@@ -119,8 +119,8 @@ const BROWSER_TAB_EN: Dict = {
   'browser.navError.ats.hint': 'Try the same page over https.',
   'browser.navError.fileNotFound': 'File not found: {what}',
   'browser.navError.checkedAt': 'Checked at {clock}.',
-  'browser.parked.checking': 'Checking...',
-  'browser.parked.retry': 'Try again',
+  'browser.parked.checking': 'Checking…',
+  'browser.parked.retry': 'Retry',
 };
 
 export default BROWSER_TAB_EN;

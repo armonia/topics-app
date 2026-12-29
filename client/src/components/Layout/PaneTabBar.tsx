@@ -1,6 +1,7 @@
+import { chatLabel } from '../../lib/chatLabel';
 import { useChannelLabel } from '@/hooks/useChannelLabel';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText } from 'lucide-react';
+import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText, Settings } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { NewTabButton } from '../Shared/NewTabButton';
@@ -60,7 +61,8 @@ import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode, type TabDensityTab } from './tabDensity';
 import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
-import { shareLeftover, type ProjectTabWant } from './projectTabFit';
+import { shareLeftover } from './projectTabFit';
+import { useProjectTabWants } from './useProjectTabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
  *  still on its way to the tab: the click then adopts a read already in flight.
@@ -178,7 +180,7 @@ function fromThisTab(e: React.SyntheticEvent): boolean {
 }
 
 const ICONS: Record<string, React.FC<{ size: number; className?: string; style?: React.CSSProperties }>> = {
-  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText,
+  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText, Settings,
 };
 
 function px(value: string): number {
@@ -584,15 +586,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabsRef = useRef<TabDensityTab[]>(densityTabs);
   useLayoutEffect(() => { naturalTabsRef.current = densityTabs; }, [densityTabs]);
   // What each project tab would add beside its name (LAYOUT-TABS-02).
-  const [wants, setWants] = useState<ReadonlyMap<string, readonly ProjectTabWant[]>>(() => new Map());
-  const onWant = useCallback((paneId: string, list: readonly ProjectTabWant[]) => {
-    setWants((current) => {
-      const next = new Map(current);
-      if (list.length > 0) next.set(paneId, list);
-      else next.delete(paneId);
-      return next;
-    });
-  }, []);
+  const [wants, onWant] = useProjectTabWants();
   // A name cut even at the widest tab takes no numbers: they come after it.
   const orderedWants = useMemo(
     () => new Map(panes.flatMap((pane) => (wants.has(pane.id) && !nameIsCut(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
@@ -689,7 +683,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
 
   // L'ETICHETTA DI UNA TAB, UNA VOLTA SOLA. Il `title` non basta da solo: per
   // le utility è una copia congelata il giorno in cui la pane è nata (comanda
-  // `PANE_CONFIG`), e una chat senza nome è «New Chat», non il suo id. La regola
+  // `PANE_CONFIG`), e una chat senza nome è «Nuova chat», non il suo id. La regola
   // la applica anche il render, più sotto: qui serve perché l'anteprima del
   // trascinamento deve dire la STESSA parola che sta scritta sulla tab.
   const channelLabel = useChannelLabel();
@@ -714,8 +708,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // says the same words in that language.
       return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
     }
-    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
-      || (pane.type === 'chat' ? 'New Chat' : config.label);
+    if (pane.type === 'chat') return chatLabel(pane.title, tr);
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title) || config.label;
   }, [tr, channelLabel]);
 
   const handleTabDragStart = useCallback((paneId: string) => (e: React.DragEvent) => {

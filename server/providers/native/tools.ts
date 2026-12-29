@@ -27,7 +27,7 @@ import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
-import { lowPriorityArgv } from "../../lib/low-priority";
+import { lowerPriority, lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
@@ -45,7 +45,7 @@ import { heldLine, withHeldLine } from "../../../shared/held-command";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
-import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { acquireHeavySlotForCommand, sayingItIsQueued } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
 import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
@@ -432,23 +432,6 @@ export function missingCwd(cwd: string): string | null {
   }
 }
 
-/** A wait in the heavy line shorter than this is not shown. */
-const QUEUE_SHOWN_AFTER_MS = 1_000;
-
-/** Waits for a place in the heavy line and, past a second, says so on the row: it reads "running" already. */
-async function sayingItIsQueued<T>(place: Promise<T>, onOutput?: (tail: string) => void): Promise<T> {
-  if (!onOutput) return place;
-  const say = (tail: string) => { try { onOutput(tail); } catch { /* the viewer's problem, never the command's */ } };
-  const askedAt = Date.now();
-  let said = false;
-  const timer = setTimeout(() => { said = true; say(heldLine("queued", askedAt)); }, QUEUE_SHOWN_AFTER_MS);
-  try { return await place; }
-  finally {
-    clearTimeout(timer);
-    if (said) say("");
-  }
-}
-
 async function runCommand(
   cmd: string,
   args: string[],
@@ -491,6 +474,8 @@ async function runCommand(
     // A chat's command leads its own group: what it leaves behind stays in it.
     const detached = !!chat && process.platform !== "win32";
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
+    // Windows has no argv to wrap (lib/low-priority.ts).
+    if (process.platform === "win32" && child.pid) lowerPriority(child.pid);
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());

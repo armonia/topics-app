@@ -189,7 +189,7 @@ test.describe("BROWSER-CHAT-04 browser tab open + agent integration (@plan-30-05
       // that carries the address. Tolerate the empty pane: the shared session
       // can still be negotiating when this runs.
       await expect(
-        page.getByRole("tab", { name: /example\.com|Browser|New Chat/ }).first(),
+        page.getByRole("tab", { name: /example\.com|Browser|Nuova chat/ }).first(),
       ).toBeVisible({ timeout: 10000 });
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});

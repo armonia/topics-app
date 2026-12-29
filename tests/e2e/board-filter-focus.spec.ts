@@ -131,7 +131,7 @@ test.describe("il fuoco su un filtro della board", () => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTestId("kanban-board").getByTitle("Impostazioni avvio automatico").click();
     await openThisBoard(page);
     const { read, faults } = await haloFaults(page);
     expect(faults).toEqual([]);

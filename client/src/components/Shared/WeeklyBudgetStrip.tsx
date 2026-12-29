@@ -45,7 +45,7 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
           {tr('weeklyBudget.continue')}
         </button>
         <button type="button" data-testid="weekly-budget-raise" disabled={busy} onClick={() => { void answer('raise'); }} className={`${BTN} text-amber-900 dark:text-amber-100`}>
-          {tr('weeklyBudget.raise', { pct: formatPct(row.suggestedRaisePct) })}
+          {tr('weeklyBudget.raise', { pct: formatPct(row.suggestedRaisePct) })} {tr('weeklyBudget.raiseUntil')}
         </button>
         <button type="button" data-testid="weekly-budget-leave" disabled={busy} onClick={() => { void answer('leave'); }} className={`${BTN} text-amber-800 dark:text-amber-300`}>
           {tr('weeklyBudget.leave')}

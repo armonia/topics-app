@@ -9,9 +9,7 @@ Oggi un lavoro a orario ha tre azioni (`card`, `command`, `agent`). L'azione `ag
 ## Cosa cambia
 1. **Una ricorrenza d'agente fa nascere una card** (azione `card` con `prompt`): il prompt è la descrizione della card, il modello quello della card, e la card segue il workflow della sua board come ogni altra.
 2. **Un resoconto si chiude da solo**: una card nata da una ricorrenza d'agente che va in review senza una domanda per una persona e senza codice consegnato si chiude `done` dal sistema, con il riassunto come prova nel thread.
-3. **Conversione dei job esistenti** (`agent` → `card`): solo con la board di destinazione confermata; restano prompt, modello, destinatari (`deliver`) e storico dei giri (stesso job, stesse righe).
-4. **Gli script restano a parte**: l'azione `command` non cambia.
+3. **Gli script restano a parte**: l'azione `command` non cambia.
 
-## Fuori
-- Il bottone «Converti in card» nel pannello Automazioni: card a parte, bloccata da questa.
-- La conversione automatica di tutti i job: ognuno passa per la conferma della board.
+## Superato il 28/12
+Le automazioni restano a parte, in un pannello unico (change `one-automations-panel`): la conversione dei job in card è stata tolta. Restano la card da ricorrenza con prompt (SCHED-10), il resoconto che si chiude da solo (SCHED-11) e la card nell'area dell'agente (SCHED-14), per le ricorrenze che esistono.

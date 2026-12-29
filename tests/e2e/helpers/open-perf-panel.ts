@@ -116,23 +116,15 @@ export async function closeProfileMenu(page: Page): Promise<void> {
 }
 
 /**
- * WHAT THE COLUMN SHOWS, one level in.
+ * WHAT THE COLUMN SHOWS: archived and order.
  *
- * «Show archived» and the view mode were two flat rows of the menu and are now
- * inside the row that groups them by subject (`topics-menu-view`), which
- * carries the current state in its tail. Both are still one component, so this
- * is the gesture, and the specs address them by testid rather than by the label
- * they happen to have in the current view: `topics-menu-archived` and
- * `topics-menu-view-mode`.
+ * They are on the «Sidebar» page of the Settings, two presses from anywhere.
+ * The specs address them by testid: `settings-archived` and `settings-order`.
  */
 export async function openColumnViewMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
-  const row = page.locator('[data-testid="topics-menu-view"]');
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  if ((await page.getByTestId("topics-menu-view-menu").count()) === 0) {
-    await row.click();
-  }
-  await expect(page.getByTestId("topics-menu-view-menu")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("topics-menu-settings-sidebar").click();
+  await expect(page.getByTestId("settings-section-sidebar")).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(0, 0);
 }
 

@@ -125,7 +125,7 @@ test.describe("EditorTabs: rapid file opening does not show stale content", () =
     // Look for the file explorer pane tab (Files tab) within the project
     const filesTab = page.locator(
       '[data-testid="panel-tab-bar"] [draggable="true"]'
-    ).filter({ hasText: /Files/ });
+    ).filter({ hasText: /File/ });
 
     // If a Files tab exists, click it to show the file explorer
     if ((await filesTab.count()) > 0) {

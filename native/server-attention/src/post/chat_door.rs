@@ -26,6 +26,8 @@ pub struct ChatState {
     /// A turn in flight: the chat route would answer 409.
     pub busy: Ask,
     pub provider_held: Ask,
+    /// The route answered 503: the provider of this chat is not connected.
+    pub unavailable: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 struct Door<S> {
@@ -58,6 +60,11 @@ impl<S: Clone + Send + Sync + 'static> ChatWakePorts for Door<S> {
             request.extensions_mut().insert(self.caller.clone());
             let response = self.router.clone().with_state(self.state.clone()).oneshot(request).await.ok()?;
             let status = response.status().as_u16();
+            if status == 503 {
+                if let Some(chat) = body.get("sessionKey").and_then(Value::as_str) {
+                    (self.chat.unavailable)(chat);
+                }
+            }
             let mut answer = response.into_body();
             if status == 409 {
                 let body: Bytes = axum::body::to_bytes(answer, MAX_REFUSAL).await.unwrap_or_default();
@@ -111,7 +118,7 @@ mod tests {
             }),
         );
         let target = ChatWakeTarget { id: "w1".into(), owner_id: "topic:a".into(), wake_text: Some("text".into()) };
-        let chat = ChatState { open: Arc::new(move |_: &str| open), busy: Arc::new(move |_: &str| busy), provider_held: Arc::new(move |_: &str| held) };
+        let chat = ChatState { open: Arc::new(move |_: &str| open), busy: Arc::new(move |_: &str| busy), provider_held: Arc::new(move |_: &str| held), unavailable: Arc::new(|_| {}) };
         wake_through_router(router, (), topics_server_core::Caller::unknown(), chat, &target).await
     }
 

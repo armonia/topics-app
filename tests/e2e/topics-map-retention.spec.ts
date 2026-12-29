@@ -112,6 +112,9 @@ async function measure(page: Page, surface: string, topicId: string, label: stri
     const line = `[topics-map-retention] ${surface}: N=0 ${start}, N=${FIRST_SAMPLE} ${first}, N=${LAST_SAMPLE} ${last}`;
     console.log(line);
     expect(last, `${line}: live copies of the topics map`).toBeLessThanOrEqual(MAX_LIVE_COPIES);
+    // Under the limit and still climbing is the same leak, seen early: a chain of
+    // callbacks went from 5 to 7 between the two samples, where a sound window stays put.
+    expect(last - first, `${line}: copies gained in ${LAST_SAMPLE - FIRST_SAMPLE} updates`).toBeLessThanOrEqual(1);
   } finally {
     await cdp.detach().catch(() => {});
   }

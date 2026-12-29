@@ -1,7 +1,8 @@
 /**
- * AUTOMATIONS: one list of everything that starts on its own, by project. What
- * needs a look comes first in each group; a row opens in place on why it is
- * stopped, its rounds, how it is made and its commands. The usage hub's jobs,
+ * AUTOMATIONS: one list of everything that starts on its own, in three
+ * sections: what needs a look, what starts next, what is off (or by project,
+ * agent, purpose, engine). A row opens in place on why it is stopped, its
+ * steps, its rounds, how it is made and its commands. The usage hub's jobs,
  * Topics' own and the computer's apps are rows of the same kind
  * (`lib/automationList`).
  *
@@ -24,7 +25,8 @@ import type { AgentsPageData } from '../Agents/useAgentsPage';
 import { AutomationDetail } from './AutomationDetail';
 import { AutomationItemRow } from './AutomationItemRow';
 import { HubState, SourcesFooter } from './AutomationsHead';
-import { JobForm, JobPanel } from './JobPanel';
+import { JobForm } from './JobForm';
+import { JobPanel } from './JobPanel';
 import { ProjectLinksPanel } from './ProjectLinksPanel';
 import { useProjectLinks } from './useProjectLinks';
 import { TopicsCheckRow } from './TopicsCheckRow';
@@ -34,7 +36,7 @@ import { useAutomationsKeys } from './useAutomationsKeys';
 import type { AutomationsData } from './useAutomationsData';
 import { BOX, type Clock } from './automationsUi';
 
-const GROUPINGS: ItemGrouping[] = ['project', 'agent', 'area', 'system'];
+const GROUPINGS: ItemGrouping[] = ['state', 'project', 'agent', 'area', 'system'];
 /** A group longer than this folds what is fine; what needs a look is always out. */
 const FOLD_OVER = 7;
 const FOLD_TO = 5;
@@ -60,7 +62,7 @@ export function AutomationRows({ items, page, openId, onOpen }: { items: Automat
                 commands={!item.job && row.jobId !== null ? { off: actions.blocked(item) !== null, run: () => actions.run(item), remove: () => actions.remove(item) } : null}
               />
             )}
-            {item.job && <JobPanel job={item.job} data={jobs} onRemoved={() => onOpen(null)} />}
+            {item.job && <JobPanel job={item.job} data={jobs} held={actions.held(item)} onRemoved={() => onOpen(null)} />}
           </AutomationItemRow>
         );
       })}
@@ -74,14 +76,16 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [filter, setFilter] = useState<ItemFilter>('all');
-  const [grouping, setGrouping] = useState<ItemGrouping>('project');
+  const [grouping, setGrouping] = useState<ItemGrouping>('state');
   const [query, setQuery] = useState('');
   const [making, setMaking] = useState(false);
   const links = useProjectLinks();
   const [picking, setPicking] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   // A link of the hub (`#automations/<key>`) opens the list on that automation.
-  const [openId, setOpenId] = useState<string | null>(() => peekAutomationTarget());
+  const [asked, setOpenId] = useState<string | null>(() => peekAutomationTarget());
+  // The bell names a job; a job the hub also knows is listed under the hub's key.
+  const openId = items.find((item) => asked === `job:${item.job?.id ?? item.hub?.jobId}`)?.id ?? asked;
   useEffect(() => {
     const onTarget = () => {
       const key = peekAutomationTarget();
@@ -93,10 +97,10 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   }, []);
   const opened = openId !== null && items.some((item) => item.id === openId);
   useEffect(() => {
-    if (!opened || peekAutomationTarget() !== openId) return;
-    settleAutomationTarget(openId!);
+    if (!opened || peekAutomationTarget() !== asked) return;
+    settleAutomationTarget(asked!);
     ref.current?.querySelector(`[data-key="${CSS.escape(openId!)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [opened, openId]);
+  }, [opened, openId, asked]);
   const close = useCallback(() => {
     const key = openId;
     setOpenId(null);
@@ -150,7 +154,12 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
       {items.length > 0 && groups.length === 0 && (
         <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-empty">{query.trim() ? tr('auto.emptyQuery', { q: query.trim() }) : tr('auto.empty')}</p>
       )}
-      {hub.gatewayDown && hubPresent && <p className="m-0 mt-3 text-mini text-app-text-secondary" data-testid="automations-gateway-down">{tr('auto.gatewayOff')}</p>}
+      {hub.gatewayDown && hubPresent && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-mini text-app-text-secondary">
+          <p className="m-0" data-testid="automations-gateway-down">{tr('auto.gatewayOff')}</p>
+          <Button variant="outline" size="compact" className="coarse:min-h-11" testId="automations-gateway-retry" onClick={() => { void hub.retry(); }}>{tr('auto.retry')}</Button>
+        </div>
+      )}
       {groups.map((group) => {
         const all = query.trim() !== '' || filter !== 'all' || group.items.length <= FOLD_OVER || unfolded.has(group.id);
         const out = all ? group.items : group.items.filter((item, i) => i < FOLD_TO || needsLook(item) || item.running || item.id === openId);

@@ -288,7 +288,7 @@ impl BundleGit for NoGit {
 
 #[test]
 fn git_failures_refuse_without_a_bundle() {
-    assert_eq!(subagent_bundle::snapshot_parent_as_bundle(&NoGit, "r", "ok", 0), None);
+    assert_eq!(subagent_bundle::snapshot_parent_as_bundle(&NoGit, "r", "ok", 0, None), None);
     assert_eq!(subagent_bundle::adopt_carried_branch(&NoGit, "r", "x"), Err("not a valid branch name".into()));
     assert_eq!(subagent_bundle::adopt_carried_branch(&NoGit, "r", "ok"), Err("no carried ref to adopt".into()));
 }

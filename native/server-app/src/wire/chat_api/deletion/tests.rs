@@ -15,6 +15,7 @@ use topics_server_system_around::security::person_key::PersonKeys;
 
 use super::*;
 
+mod evidence;
 mod watched_counts;
 
 const PERSON: [(&str, &str); 2] = [("origin", "http://t.test"), ("x-topics-action-origin", "interface")];

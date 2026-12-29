@@ -13,7 +13,7 @@ use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use topics_server_core::js;
 
@@ -364,9 +364,4 @@ impl LeaseStore for S3LeaseStore {
             res.etag.map(|etag| LeaseWrite::Written { etag }).ok_or_else(|| "lease write answered without an ETag".into())
         })
     }
-}
-
-/// An object of the store as a JSON value, for a status or a log.
-pub fn lease_value(lease: &LeaseObject) -> Value {
-    serde_json::to_value(lease).unwrap_or_else(|_| Value::Object(Map::new()))
 }
