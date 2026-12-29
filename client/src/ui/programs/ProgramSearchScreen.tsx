@@ -10,7 +10,6 @@ import { TextField } from '../primitives/Field';
 import { Spinner } from '../primitives/Progress';
 import { PanelHeading, PanelSection, KeyValue, SidePanel } from '../primitives/Panel';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CatalogHitModel, FacetModel, WhereHitModel } from './model';
 import { ConnectionChip, ProgramTile } from './Shared';
 
@@ -28,7 +27,7 @@ function WhereHit({ hit, copy }: { hit: WhereHitModel; copy: UiCopy }) {
         <button
           type="button"
           onClick={hit.program.onOpen || undefined}
-          className={clsx('inline-flex h-7 items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]', FOCUS_RING)}
+          className={clsx('inline-flex h-7 items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]')}
           data-tip={w.openProgram}
         >
           {hit.program.name}
@@ -97,7 +96,7 @@ function CatalogHit({ hit, copy, openLink, onLink }: {
                   type="button"
                   aria-pressed={on}
                   onClick={() => onLink(hit.id, l.label)}
-                  className={clsx('inline-flex h-5 items-center gap-1 rounded bg-sky-500/10 px-1.5 text-mini font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300', FOCUS_RING, on && 'bg-sky-500/25')}
+                  className={clsx('inline-flex h-5 items-center gap-1 rounded bg-sky-500/10 px-1.5 text-mini font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300', on && 'bg-sky-500/25')}
                 >
                   <FileText size={12} aria-hidden="true" />
                   {l.label}
@@ -180,7 +179,7 @@ export function ProgramSearchScreen({
               type="button"
               aria-pressed={query.trim().toLowerCase() === g}
               onClick={() => onSuggestion(g)}
-              className={clsx('inline-flex h-6 items-center rounded-full bg-black/[0.05] px-2.5 text-mini font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08]', FOCUS_RING, query.trim().toLowerCase() === g && 'bg-primary text-white hover:bg-primary')}
+              className={clsx('inline-flex h-6 items-center rounded-full bg-black/[0.05] px-2.5 text-mini font-medium text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08]', query.trim().toLowerCase() === g && 'bg-primary text-white hover:bg-primary')}
             >
               {g}
             </button>
@@ -197,7 +196,7 @@ export function ProgramSearchScreen({
                 aria-pressed={f.on}
                 onClick={() => onFacet(f.id)}
                 className={clsx(
-                  'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-mini transition-colors', FOCUS_RING,
+                  'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-mini transition-colors',
                   f.on ? 'bg-black/[0.06] text-app-text dark:bg-white/10' : 'text-app-text-tertiary line-through ring-1 ring-inset ring-app-border',
                 )}
               >

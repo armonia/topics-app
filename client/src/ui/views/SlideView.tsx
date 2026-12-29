@@ -1,7 +1,6 @@
 import { FileText } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING } from '../shell/pressable';
 import { ParcelMap } from './ParcelMap';
 import type { SlideModel } from './model';
 
@@ -60,7 +59,7 @@ export function SlideView({ slide, copy, index, total, orgLabel, orgMonogram, fo
                       <button
                         type="button"
                         onClick={() => onOpenSource(b.source!)}
-                        className={clsx('ml-[0.8cqw] inline-flex items-center gap-[0.4cqw] rounded bg-sky-100 px-[0.8cqw] align-baseline text-sky-800 hover:bg-sky-200', FOCUS_RING)}
+                        className={clsx('ml-[0.8cqw] inline-flex items-center gap-[0.4cqw] rounded bg-sky-100 px-[0.8cqw] align-baseline text-sky-800 hover:bg-sky-200')}
                         style={{ fontSize: '1.3cqw' }}
                       >
                         <FileText style={{ width: '1.3cqw', height: '1.3cqw' }} aria-hidden="true" />

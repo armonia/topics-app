@@ -141,3 +141,16 @@ async fn a_wait_nobody_answers_expires_and_a_finished_task_announces() {
     }
     panic!("the attention timer never fired");
 }
+
+/// The hub dropped the frames: a chat stayed "waiting" until the next beat of two
+/// seconds, and a pull request wait announced nothing at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_about_a_wait_asks_for_a_reading_at_once() {
+    let app = crate::wire::nodes::test_app("wait-frame");
+    let nudge = app.services.get::<super::boot::WaitsNudge>();
+    let asked = |wait: u64| tokio::time::timeout(Duration::from_millis(wait), nudge.0.notified());
+    super::external_wait_frame(&app, &json!({ "type": "task:usage-live" }));
+    assert!(asked(50).await.is_err(), "a frame that moves no wait");
+    app.services.get::<LocalHub>().broadcast_to_all(json!({ "type": "local-wait:changed", "waitId": "w" }));
+    assert!(asked(500).await.is_ok(), "nobody asked for a reading");
+}

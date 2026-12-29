@@ -4,7 +4,6 @@ import { Blank } from '../primitives/Blank';
 import { Button } from '../primitives/Button';
 import { Table } from '../primitives/Table';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { StatTile } from '../overview/OverviewScreen';
 import type { StatTileModel } from '../overview/model';
 import clsx from 'clsx';
@@ -80,7 +79,7 @@ export function OrbitOverview({ tiles, flows, tileLinks, onOpenFlow, onOpenStuck
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onOpenStuck(f.id); }}
-                  className={clsx('rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}
+                  className={clsx('rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark')}
                 >
                   {f.stuck}
                 </button>

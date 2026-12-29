@@ -230,7 +230,7 @@ function PersonView({ ctx, person }: { ctx: ScreenCtx; person: OrbitPersona }) {
             <button
               type="button"
               onClick={() => ctx.go(SP.teamOf(teamId))}
-              className="rounded-md text-prose text-app-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              className="rounded-md text-prose text-app-text hover:underline"
             >
               {teamLabel(ctx, teamId)}
             </button>

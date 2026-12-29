@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: si riparte dalla baseline del globalSetup.
 hermetic(test);
@@ -44,8 +45,8 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
     await openNewChat(page);
 
     const picker = page.getByTestId("session-profile-pill").last();
-    await expect(picker).toBeVisible({ timeout: 15_000 });
-    await picker.click();
+    await expect(modelDoor(page)).toBeVisible({ timeout: 15_000 });
+    await clickModel(page);
 
     const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible({ timeout: 5000 });
@@ -82,7 +83,7 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
     // (b) La chat nuova successiva parte gia' con quel modello.
     await openNewChat(page);
     const nextPicker = page.getByTestId("session-profile-pill").last();
-    await expect(nextPicker).toBeVisible({ timeout: 15_000 });
+    await expect(modelDoor(page)).toBeVisible({ timeout: 15_000 });
     await expect(nextPicker).toHaveAttribute("data-model", chosen!, { timeout: 5000 });
   });
 });

@@ -183,6 +183,18 @@ impl ports::BoundedRun for SharedPorts {
     }
 }
 
+/// `archiveTopic`: the chat leaves the way every retired one does (the singleton
+/// keeps its chat, the open tabs forget it, the windows are told). Blocking, and
+/// never inside `db.write`: the archive writes on its own, the parked CLI session
+/// too, and the writer is not reentrant.
+pub(crate) fn release_topic(app: &Arc<App>, topic_id: &str, reason: &'static str) -> Result<(), String> {
+    let singleton = app.ctx.db.read_blocking(|db| Ok(is_global_orchestrator_topic(db, topic_id))).map_err(|e| e.to_string())?;
+    if singleton {
+        return app.ctx.db.write_blocking(|db| Ok(retirement::clear_retirement(db, "topic", topic_id).map(drop))).map_err(|e| e.to_string())?;
+    }
+    crate::wire::chat_api::archive_for_system(app, topic_id, reason)
+}
+
 /// The registries of a retirement at boot, over the connection of the one handle.
 struct Registries<'a> {
     app: &'a Arc<App>,

@@ -3,6 +3,7 @@
 //! Moved out of lib.rs verbatim; the pane engine arms keep their cfg gates.
 
 use super::*;
+use crate::browser_profile::*;
 
 /// L'ULTIMA URL che abbiamo chiesto noi a ogni pane browser (label → url).
 ///
@@ -1533,6 +1534,44 @@ pub(crate) fn pane_store_dir_name(context_id: &str) -> String {
     uuid_str_from_bytes(&data_store_uuid_for(context_id))
 }
 
+/// Where the stores live, one folder each, on every platform.
+fn stores_root(_app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    return website_data_store_dir();
+    #[cfg(not(target_os = "macos"))]
+    return pane_store_root(_app);
+}
+
+/// The profile a pane is on. Its own store is one that already has a folder: it is
+/// never made by asking, or a pane would leave the shared profile by accident.
+pub(crate) fn pane_profile(app: &tauri::AppHandle, id: &str) -> Profile {
+    let own = stores_root(app).is_some_and(|root| root.join(pane_store_dir_name(id)).is_dir());
+    Profile::of(id, own)
+}
+
+/// Whether an agent may send this pane to `url`. A tab of the person holds their
+/// sign-ins for every site, so an agent stays on the site already open there, as
+/// when a tab knew that one only; for any other it has pages of its own.
+// ENGINES: wkwebview, webview2, webkitgtk - portable: the profile is read from the id and from the folders.
+#[tauri::command]
+pub(crate) fn browser_agent_may_open(app: tauri::AppHandle, id: String, url: String) -> bool {
+    let open = last_pane_url(&browser_label(&id)).and_then(|u| site_of_url(&u));
+    pane_profile(&app, &id) != Profile::Person || (open.is_some() && open == site_of_url(&url))
+}
+
+/// "Keep this tab separate": from its next opening the pane has a store of its
+/// own, empty. The caller closes and reopens it. False when it had one already.
+// ENGINES: wkwebview, webview2, webkitgtk - portable: the stores are folders on the three engines.
+#[tauri::command]
+pub(crate) fn browser_keep_separate(app: tauri::AppHandle, id: String) -> Result<bool, String> {
+    if pane_profile(&app, &id) == Profile::Own {
+        return Ok(false);
+    }
+    let root = stores_root(&app).ok_or("no folder for the browser stores")?;
+    std::fs::create_dir_all(root.join(pane_store_dir_name(&id))).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 /// La cartella `browser-stores/` sotto i dati locali dell'app: la radice di
 /// tutti gli store delle pane isolate fuori da macOS.
 ///
@@ -1886,7 +1925,7 @@ pub(crate) fn browser_open_inner(
     // hanno davvero e' la cartella. Vedi `pane_store_dir` per il prezzo in processi.
     #[cfg(target_os = "macos")]
     {
-        let store = isolate.unwrap_or(false).then(|| data_store_uuid_for(&id));
+        let store = isolate.unwrap_or(false).then(|| data_store_uuid_for(pane_profile(&app, &id).store_name(&id)));
         builder = match crate::browser_identity::pane_configuration(store) {
             Some(config) => builder.with_webview_configuration(config),
             None => match store {
@@ -1900,7 +1939,7 @@ pub(crate) fn browser_open_inner(
         // Nessuna cartella risolvibile = nessun isolamento, e la pane nasce nel
         // profilo condiviso. E' lo stesso degrado silenzioso che macOS ha sui
         // sistemi vecchi di 14: si perde la separazione, non la pane.
-        match pane_store_dir(&app, &id) {
+        match pane_store_dir(&app, pane_profile(&app, &id).store_name(&id)) {
             Some(dir) => {
                 // La cartella si crea qui e non la si lascia al motore. WebView2
                 // la sua user-data folder se la fa da solo, ma su WebKitGTK il
@@ -3016,6 +3055,9 @@ pub(crate) fn browser_claim(app: tauri::AppHandle, window: String, ids: Vec<Stri
 #[tauri::command]
 pub(crate) fn browser_purge_data_store(app: tauri::AppHandle, id: String) -> Result<(), String> {
     no_abort("browser_purge_data_store", move || {
+        if pane_profile(&app, &id) != Profile::Own {
+            return browser_close_inner(app, id);
+        }
         #[cfg(target_os = "macos")]
         {
             // Close first (idempotent) so the store has the best chance of being free.
@@ -3123,6 +3165,11 @@ pub(crate) fn browser_purge_data_store(app: tauri::AppHandle, id: String) -> Res
 #[tauri::command]
 pub(crate) fn browser_purge_cache(app: tauri::AppHandle, id: String) -> Result<(), String> {
     no_abort("browser_purge_cache", move || {
+        // On a shared profile the cache is every other tab's too. And asking WebKit
+        // for this pane's own store would create it.
+        if pane_profile(&app, &id) != Profile::Own {
+            return Ok(());
+        }
         #[cfg(target_os = "macos")]
         {
             let bytes = data_store_uuid_for(&id);
@@ -3729,6 +3776,105 @@ pub(crate) fn browser_reap_store_caches(
     })
 }
 
+/// Brings the sign-ins of the stores each tab had into the person's profile, once,
+/// at the first launch that has the profile. The old stores are read as files and
+/// stay as they are; tabs that own one go on using it. Leaves a list of site names
+/// and counts beside the stores, never a value.
+// ENGINES: wkwebview - the cookie files are WebKit's.
+// ENGINES-GAP: webview2 - the cookies of an old profile are encrypted and need a live webview each, so the person's profile starts empty there.
+// ENGINES-GAP: webkitgtk - the cookie jar is a different file, so the person's profile starts empty there.
+#[cfg(target_os = "macos")]
+pub(crate) fn import_sign_ins(app: &tauri::AppHandle) {
+    // Next to the stores it is about, which a run from source has apart.
+    let Some(root) = website_data_store_dir() else { return };
+    let done = root.with_file_name("browser-profile-import.json");
+    if done.exists() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let shared = SHARED_STORES.map(pane_store_dir_name);
+        let stores = read_stores(&root, &shared);
+        let _ = app.run_on_main_thread(move || unsafe {
+            lay_sign_ins(data_store_uuid_for(SHARED_STORES[0]), stores, move |report| {
+                let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+                let folder = done.parent().map_or(Ok(()), std::fs::create_dir_all);
+                if let Err(e) = folder.and_then(|()| std::fs::write(&done, text)) {
+                    eprintln!("[browser_profile] import list not written: {e}");
+                }
+            });
+        });
+    });
+}
+
+/// Puts what `plan_import` picks into the store named by `uuid`, then hands over
+/// the list. Main thread; the answers of WebKit arrive there too.
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn lay_sign_ins(uuid: [u8; 16], stores: Vec<Vec<StoredCookie>>, done: impl Fn(serde_json::Value) + 'static) {
+    use crate::mac::*;
+    let cls = class!(WKWebsiteDataStore);
+    let responds: BOOL = msg_send![cls, respondsToSelector: sel!(dataStoreForIdentifier:)];
+    if responds != YES {
+        return;
+    }
+    let alloc: id = msg_send![class!(NSUUID), alloc];
+    let ident: id = msg_send![alloc, initWithUUIDBytes: uuid.as_ptr()];
+    let store: id = msg_send![cls, dataStoreForIdentifier: ident];
+    let jar: id = msg_send![store, httpCookieStore];
+    let _: id = msg_send![jar, retain];
+    let _: id = msg_send![store, retain];
+    let stores = std::cell::RefCell::new(stores);
+    let done = std::rc::Rc::new(done);
+    let handler = block2::RcBlock::new(move |cookies: id| {
+        let mut already = std::collections::HashSet::new();
+        let count: usize = if cookies == nil { 0 } else { msg_send![cookies, count] };
+        for i in 0..count {
+            let c: id = msg_send![cookies, objectAtIndex: i];
+            let domain: id = msg_send![c, domain];
+            already.insert(site_of(&nsobject_to_string(domain)));
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let plan = plan_import(stores.take(), &already, now);
+        let report = serde_json::json!({
+            "at": now as u64,
+            "sites": plan.iter().map(|s| serde_json::json!({ "site": s.site, "stores": s.stores, "cookies": s.cookies.len() })).collect::<Vec<_>>(),
+        });
+        let natives: Vec<id> = plan.into_iter().flat_map(|s| s.cookies).map(|c| native_cookie(&stored_to_json(c))).filter(|c| *c != nil).collect();
+        if natives.is_empty() {
+            done(report);
+            return;
+        }
+        let left = std::rc::Rc::new(std::cell::Cell::new(natives.len()));
+        for c in natives {
+            let (left, done, report) = (left.clone(), done.clone(), report.clone());
+            let laid = block2::RcBlock::new(move || {
+                left.set(left.get() - 1);
+                if left.get() == 0 {
+                    done(report.clone());
+                    // The file is written by the network process a moment later: the
+                    // store is held until then, for the life of the app.
+                }
+            });
+            let _: () = msg_send![jar, setCookie: c, completionHandler: &*laid];
+        }
+    });
+    let _: () = msg_send![jar, getAllCookies: &*handler];
+}
+
+#[cfg(target_os = "macos")]
+fn stored_to_json(c: StoredCookie) -> CookieJson {
+    CookieJson {
+        name: c.name,
+        value: c.value,
+        domain: Some(c.domain),
+        path: Some(c.path),
+        expires: Some(c.expires),
+        http_only: Some(c.http_only),
+        secure: Some(c.secure),
+        same_site: c.same_site.map(str::to_string),
+    }
+}
+
 /// Pavimento sull'età del reaper — vedi `browser_reap_data_stores`.
 pub(crate) const MIN_REAP_AGE_DAYS: u64 = 7;
 
@@ -3788,7 +3934,7 @@ pub(crate) fn stale_store_uuids(
     }
     let age = std::time::Duration::from_secs(max_age_days.max(MIN_REAP_AGE_DAYS) * 86_400);
     let keep: std::collections::HashSet<String> =
-        keep_ids.iter().map(|id| pane_store_dir_name(id)).collect();
+        keep_ids.iter().map(String::as_str).chain(SHARED_STORES).map(pane_store_dir_name).collect();
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return Vec::new(),
@@ -4232,6 +4378,44 @@ pub(crate) enum CookieSetMsg {
     Done,
 }
 
+/// An `NSHTTPCookie`, or nil when Foundation refuses it.
+/// SAFETY: call inside an autorelease pool; the object is autoreleased.
+#[cfg(target_os = "macos")]
+unsafe fn native_cookie(ck: &CookieJson) -> *mut objc2::runtime::AnyObject {
+    use crate::mac::*;
+    // NSHTTPCookie needs Domain (we never pass OriginURL).
+    let Some(domain) = ck.domain.as_deref().filter(|d| !d.is_empty()) else {
+        return nil;
+    };
+    let props: id = msg_send![class!(NSMutableDictionary), dictionary];
+    ns_dict_set_str(props, "Name", &ck.name);
+    ns_dict_set_str(props, "Value", &ck.value);
+    ns_dict_set_str(props, "Domain", domain);
+    ns_dict_set_str(props, "Path", ck.path.as_deref().filter(|p| !p.is_empty()).unwrap_or("/"));
+    // expires <= 0 (Playwright -1) = session cookie → omit Expires.
+    if let Some(exp) = ck.expires.filter(|e| *e > 0.0) {
+        let date: id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: exp];
+        let k_ns = nsstring("Expires");
+        let k: id = objc2::rc::Retained::as_ptr(&k_ns) as id;
+        let _: () = msg_send![props, setObject: date, forKey: k];
+    }
+    // NSHTTPCookieSecure: PRESENCE of any value marks the cookie secure.
+    if ck.secure == Some(true) {
+        ns_dict_set_str(props, "Secure", "TRUE");
+    }
+    if ck.http_only == Some(true) {
+        ns_dict_set_str(props, "HttpOnly", "TRUE");
+    }
+    // NSHTTPCookieSameSitePolicy (@"SameSite"): lowercase "lax"/"strict";
+    // "None"/absent = unrestricted → omit the key.
+    match ck.same_site.as_deref() {
+        Some("Lax") => ns_dict_set_str(props, "SameSite", "lax"),
+        Some("Strict") => ns_dict_set_str(props, "SameSite", "strict"),
+        _ => {}
+    }
+    msg_send![class!(NSHTTPCookie), cookieWithProperties: props]
+}
+
 /// Inject storageState cookies into the pane's WKHTTPCookieStore. Builds each
 /// `NSHTTPCookie cookieWithProperties:` from the documented literal keys
 /// ("Name"/"Value"/"Domain"/"Path"/"Expires"/"Secure"); httpOnly rides the
@@ -4255,38 +4439,7 @@ pub(crate) fn cookies_set_blocking(wv: &tauri::Webview, cookies: Vec<CookieJson>
             let mut natives: Vec<id> = Vec::new();
             let mut skipped = 0usize;
             for ck in &cookies {
-                // NSHTTPCookie needs Domain (we never pass OriginURL).
-                let Some(domain) = ck.domain.as_deref().filter(|d| !d.is_empty()) else {
-                    skipped += 1;
-                    continue;
-                };
-                let props: id = msg_send![class!(NSMutableDictionary), dictionary];
-                ns_dict_set_str(props, "Name", &ck.name);
-                ns_dict_set_str(props, "Value", &ck.value);
-                ns_dict_set_str(props, "Domain", domain);
-                ns_dict_set_str(props, "Path", ck.path.as_deref().filter(|p| !p.is_empty()).unwrap_or("/"));
-                // expires <= 0 (Playwright -1) = session cookie → omit Expires.
-                if let Some(exp) = ck.expires.filter(|e| *e > 0.0) {
-                    let date: id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: exp];
-                    let k_ns = nsstring("Expires");
-                    let k: id = objc2::rc::Retained::as_ptr(&k_ns) as id;
-                    let _: () = msg_send![props, setObject: date, forKey: k];
-                }
-                // NSHTTPCookieSecure: PRESENCE of any value marks the cookie secure.
-                if ck.secure == Some(true) {
-                    ns_dict_set_str(props, "Secure", "TRUE");
-                }
-                if ck.http_only == Some(true) {
-                    ns_dict_set_str(props, "HttpOnly", "TRUE");
-                }
-                // NSHTTPCookieSameSitePolicy (@"SameSite"): lowercase "lax"/"strict";
-                // "None"/absent = unrestricted → omit the key.
-                match ck.same_site.as_deref() {
-                    Some("Lax") => ns_dict_set_str(props, "SameSite", "lax"),
-                    Some("Strict") => ns_dict_set_str(props, "SameSite", "strict"),
-                    _ => {}
-                }
-                let cookie: id = msg_send![class!(NSHTTPCookie), cookieWithProperties: props];
+                let cookie = native_cookie(ck);
                 if cookie == nil {
                     skipped += 1;
                 } else {
@@ -4316,7 +4469,23 @@ pub(crate) fn cookies_set_blocking(wv: &tauri::Webview, cookies: Vec<CookieJson>
     Ok(format!("{{\"set\":{set},\"skipped\":{skipped}}}"))
 }
 
-/// Dump the pane's cookie jar as storageState-cookie JSON (stringified
+/// Every cookie of the store a pane is on. Stays inside the shell: what leaves it
+/// is `browser_pane_get_cookies`.
+fn pane_jar(app: &tauri::AppHandle, label: &str) -> Result<Vec<CookieJson>, String> {
+    use tauri::Manager;
+    let wv = app
+        .get_webview(label)
+        .ok_or_else(|| "no such browser pane".to_string())?;
+    #[cfg(target_os = "macos")]
+    let raw = cookies_get_blocking(&wv)?;
+    #[cfg(target_os = "windows")]
+    let raw = crate::browser_win::cookies_get_blocking(&wv)?;
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let raw = crate::browser_linux::cookies_get_blocking(&wv)?;
+    serde_json::from_str(&raw).map_err(|e| e.to_string())
+}
+
+/// The cookies OF THE OPEN SITE, as storageState-cookie JSON (stringified
 /// `[{name,value,domain,path,expires,httpOnly,secure,sameSite}, …]`) — feeds
 /// save_state / import_chrome dry-run diffs for the native pane. Async +
 /// spawn_blocking for the SAME reason as browser_eval_js (main-thread
@@ -4326,22 +4495,10 @@ pub(crate) fn cookies_set_blocking(wv: &tauri::Webview, cookies: Vec<CookieJson>
 pub(crate) async fn browser_pane_get_cookies(app: tauri::AppHandle, id: String) -> Result<String, String> {
     let label = browser_label(&id);
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Manager;
-        let wv = app
-            .get_webview(&label)
-            .ok_or_else(|| "no such browser pane".to_string())?;
-        #[cfg(target_os = "macos")]
-        {
-            return cookies_get_blocking(&wv);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            return crate::browser_win::cookies_get_blocking(&wv);
-        }
-        #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-        {
-            return crate::browser_linux::cookies_get_blocking(&wv);
-        }
+        let site = last_pane_url(&label).and_then(|url| site_of_url(&url));
+        let mut jar = pane_jar(&app, &label)?;
+        jar.retain(|c| belongs_to(c.domain.as_deref(), site.as_deref()));
+        serde_json::to_string(&jar).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4350,16 +4507,30 @@ pub(crate) async fn browser_pane_get_cookies(app: tauri::AppHandle, id: String) 
 /// Inject storageState cookies into the pane's jar (load_state / import_chrome
 /// for the native pane). Returns `{"set":n,"skipped":m}`. Async + spawn_blocking
 /// — see browser_pane_get_cookies.
+///
+/// `keep_signed_in` is for a saved state laid without anyone asking (the shared
+/// session handing back to the pane): it can be weeks old, and on the person's
+/// profile it would sign them out of that site in every tab. Sites with a sign-in
+/// already there are left out.
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: WKWebView inline, then browser_win and browser_linux.
 #[tauri::command]
 pub(crate) async fn browser_pane_set_cookies(
     app: tauri::AppHandle,
     id: String,
-    cookies: Vec<CookieJson>,
+    mut cookies: Vec<CookieJson>,
+    keep_signed_in: Option<bool>,
 ) -> Result<String, String> {
     let label = browser_label(&id);
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
+        if keep_signed_in == Some(true) && pane_profile(&app, &id) == Profile::Person {
+            let taken: std::collections::HashSet<String> = pane_jar(&app, &label)?
+                .iter()
+                .filter(|c| c.http_only == Some(true))
+                .filter_map(|c| c.domain.as_deref().map(site_of))
+                .collect();
+            cookies.retain(|c| !c.domain.as_deref().is_some_and(|d| taken.contains(&site_of(d))));
+        }
         let wv = app
             .get_webview(&label)
             .ok_or_else(|| "no such browser pane".to_string())?;
@@ -5618,6 +5789,14 @@ mod reaper_degli_store {
         let dir = store_dir(&["browser:abbandonato"]);
         let victims = stale_store_uuids(&dir, &others(), 30, fra(60));
         assert_eq!(victims.len(), 1, "orfano da 60 giorni: è la coda lunga");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shared_profiles_are_never_reaped() {
+        let dir = store_dir(&[crate::browser_profile::SHARED_STORES[0], crate::browser_profile::SHARED_STORES[1], "browser:abbandonato"]);
+        let victims = stale_store_uuids(&dir, &others(), 30, fra(3650));
+        assert_eq!(victims, [uuid_str_from_bytes(&data_store_uuid_for("browser:abbandonato"))]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

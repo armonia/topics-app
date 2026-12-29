@@ -39,9 +39,6 @@ impl Abort {
     pub fn is_aborted(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
-    pub fn is_same_run(&self, other: &Abort) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
 }
 
 /// The preview manager, the board and the worktree helpers: other cards.

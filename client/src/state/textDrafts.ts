@@ -13,6 +13,8 @@ import type { OpenQuestion } from '../types';
 
 const PREFIX = 'draft:field:';
 const QUESTION = 'question:';
+/** Questions of a board card: outside `QUESTION`, the server's list of chat questions does not know them. */
+const CARD_QUESTION = 'card-question:';
 /** When each draft was last written. */
 const AT = 'draft:field-at:';
 /** The saved value each draft started from. */
@@ -76,7 +78,8 @@ export function clearFieldDraft(key: string, sent?: string): void {
   setFieldDraft(key, null);
 }
 
-export const questionDraftKey = (q: Pick<OpenQuestion, 'id' | 'topicId'>): string => `${QUESTION}${q.topicId}:${q.id}`;
+export const questionDraftKey = (q: Pick<OpenQuestion, 'id' | 'topicId'>): string =>
+  q.topicId ? `${QUESTION}${q.topicId}:${q.id}` : `${CARD_QUESTION}${q.id}`;
 
 /**
  * A server list of open questions (of one chat, or of all with `topicId` null):

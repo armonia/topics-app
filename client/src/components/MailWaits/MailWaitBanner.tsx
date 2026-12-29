@@ -8,8 +8,13 @@ import { useMailWaits } from '../../state/mailWaits';
 import { MailWaitRow } from './MailWaitRow';
 
 export function MailWaitBanner({ ownerKind, ownerId }: { ownerKind: 'card' | 'chat'; ownerId: string }) {
+  return <MailWaitStrip state={useMailWaits({ kind: ownerKind, id: ownerId })} />;
+}
+
+/** The same strip over waits already read: the chat reads them once, for its row too. */
+export function MailWaitStrip({ state }: { state: ReturnType<typeof useMailWaits> }) {
   const tr = useT();
-  const { waits, cancel, cancelling, failed } = useMailWaits({ kind: ownerKind, id: ownerId });
+  const { waits, cancel, cancelling, failed } = state;
   if (!waits.length) return null;
   return (
     <section className={`${CHAT_STRIP} ${CHAT_STRIP_NEUTRAL} shrink-0`} data-testid="mail-wait-banner" aria-label={tr('mailWait.list.title')}>

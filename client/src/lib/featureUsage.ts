@@ -144,7 +144,7 @@ export function vociMisurate(x: IngressiMisurati): VocePeso[] {
     const mb = x.browser.reduce((a, b) => a + b.memoryMB, 0);
     if (mb >= MIN_MB) {
       out.push({
-        id: 'shell.browserPanes', label: 'Pannelli browser', natura: 'misurato',
+        id: 'shell.browserPanes', label: 'Pannelli browser', natura: 'misurato', // allow-italian: the name the feature report keeps
         peso: { entries: x.browser.length, memoryMB: mb, processCount: x.browser.length },
       });
     }

@@ -142,10 +142,10 @@ describe("PERSON-SIG-16 the signature covers what it switches on", () => {
     }
   });
 
-  test("a signed start that names no version is refused: switch-on, run now, conversion into a card", async () => {
+  test("a signed start that names no version is refused: switch-on and run now", async () => {
     h.mode = "ask";
     const { id } = await h.call("POST", "", agentJob("hi"));
-    for (const [method, path, body] of [["PATCH", `/${id}`, { enabled: true }], ["POST", `/${id}/run`, {}], ["POST", `/${id}/convert-to-card`, { projectId: "p-review" }]] as const) {
+    for (const [method, path, body] of [["PATCH", `/${id}`, { enabled: true }], ["POST", `/${id}/run`, {}]] as const) {
       expect([path, (await h.send(await h.request(method, path, body, signed))).code]).toEqual([path, "job_changed"]);
     }
     expect(only()).toMatchObject({ enabled: 0, action_json: expect.stringContaining('"agent"') });

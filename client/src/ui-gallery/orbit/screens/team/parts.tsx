@@ -8,7 +8,6 @@ import { Bot, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
 import { Chip } from '../../../../ui/primitives/Chip';
 import { Avatar } from '../../../../ui/shell/SidebarRows';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { SP } from '../../paths';
 import { teamNumbers, type TeamMember } from '../../model/team';
@@ -38,7 +37,7 @@ export function LinkLine({ icon, title, sub, chips, onOpen, ...data }: {
         }
       }}
       {...data}
-      className={clsx('group flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-t border-app-border px-1 py-2 text-left first:border-t-0 hover:bg-app-hover', FOCUS_RING)}
+      className={clsx('group flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-t border-app-border px-1 py-2 text-left first:border-t-0 hover:bg-app-hover')}
     >
       <span className="shrink-0">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">

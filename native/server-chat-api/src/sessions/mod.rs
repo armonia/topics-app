@@ -45,7 +45,8 @@ impl Answer {
     }
 
     pub fn into_response(self) -> Response {
-        Reply::json_status(self.status, self.body)
+        // Not `json_status`: it copies the body, and a chat's history is megabytes.
+        Reply::json_value(self.status, &self.body)
     }
 }
 

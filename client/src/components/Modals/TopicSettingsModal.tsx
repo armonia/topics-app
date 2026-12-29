@@ -6,6 +6,7 @@ import { X, FolderOpen, GitBranch, BellOff, ShieldCheck } from 'lucide-react';
 import type { Topic, UpdateTopicRequest, Worktree, AutonomyLevel } from '../../types';
 import { ShareControl } from '../Share/ShareControl';
 import { buildTabLinkForTarget } from '../../lib/tabLink';
+import { chatLabel } from '../../lib/chatLabel';
 import { ModelSelector } from '../Shared/ModelSelector/ModelSelector';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { modelTriggerText, triggerLine } from '../../lib/modelLabel';
@@ -323,7 +324,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
 
   return (
     <Dialog
-      title={tr('dialogs.chat.title', { name: topic.name })}
+      title={tr('dialogs.chat.title', { name: chatLabel(topic.name, tr) })}
       titleExtra={isGlobalOrchestrator && (
         <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-mini font-medium text-primary">
           {tr('topic.orchestrator.badge')}
@@ -339,7 +340,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
         <>
           {saved && <span className="mr-auto text-prose text-emerald-500">{tr('dialogs.chat.saved')}</span>}
           <DialogButton onClick={close}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="primary" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
+          <DialogButton tone="primary" mainKey="form" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
         </>
       )}
     >
@@ -353,7 +354,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               type="text"
               value={topicName}
               onChange={e => setTopicName(e.target.value)}
-              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text transition-colors"
             />
           </div>
 
@@ -462,7 +463,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 value={projectPath}
                 onChange={e => setProjectPath(e.target.value)}
                 placeholder="/Users/you/projects/my-project"
-                className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+                className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder transition-colors"
               />
               {projectPath && (
                 <button
@@ -580,7 +581,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               placeholder={tr('dialogs.chat.promptPlaceholder')}
               rows={4}
               readOnly={!promptLoaded}
-              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors resize-y"
+              className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder transition-colors resize-y"
               aria-label={tr('dialogs.chat.prompt')}
             />
           </div>
@@ -614,6 +615,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 type="text"
                 value={newContextFile}
                 onChange={e => setNewContextFile(e.target.value)}
+                data-own-enter=""
                 onKeyDown={e => {
                   if (e.key === 'Enter' && newContextFile.trim()) {
                     setContextFilesList(prev => [...prev, newContextFile.trim()]);
@@ -621,7 +623,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                   }
                 }}
                 placeholder="/path/to/file.md"
-                className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+                className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder transition-colors"
                 aria-label={tr('dialogs.chat.filesAdd')}
               />
               <button

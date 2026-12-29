@@ -6,6 +6,8 @@
  * task-dispatcher-interrupted.test.ts are where that requirement is exercised.
  */
 import { isAgentAuthor } from "../../shared/comment-author";
+import { COMMAND_PREVIEW_CHARS } from "../../shared/command-preview";
+import { LONG_COMMAND } from "../../tests/helpers/long-command";
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1008,6 +1010,22 @@ describe("task-dispatcher", () => {
     await flush();
     await new Promise((r) => setTimeout(r, 20));
     expect(ultimaLive(h, "t1")?.lastTool).toEqual({ name: "Bash", input: "bun run test:unit", since: 1_000 });
+    h.finishTurn();
+    await flush();
+  });
+
+  it("a long command goes to the card up to the shared threshold, for the client to read", async () => {
+    let command = LONG_COMMAND;
+    const h = harness({ usageTickMs: 5, sessionActivity: () => ({ name: "Bash", input: { command }, since: 1_000 }) });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    seedTask(h.db, { id: "t1", status: "todo" });
+    await h.dispatcher.tick(PID);
+    await flush();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ultimaLive(h, "t1")?.lastTool).toEqual({ name: "Bash", input: LONG_COMMAND, since: 1_000 });
+    command = "x".repeat(5_000);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((ultimaLive(h, "t1")?.lastTool as { input: string }).input.length).toBe(COMMAND_PREVIEW_CHARS);
     h.finishTurn();
     await flush();
   });

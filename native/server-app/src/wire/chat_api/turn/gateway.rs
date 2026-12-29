@@ -109,7 +109,7 @@ impl GatewayHost for Reply {
     }
 
     fn end_stream(&mut self, session_key: &str) {
-        self.ports.thread("end stream", |t| Ok(self.ports.prompt.streams().end_stream(t, session_key, &EndStreamOpts::default())));
+        self.ports.thread("end stream", |t| Ok(self.ports.prompt.end_stream(t, session_key, &EndStreamOpts::default())));
     }
 
     fn is_streaming(&self, session_key: &str) -> bool {

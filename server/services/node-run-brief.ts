@@ -29,12 +29,27 @@ export const MAX_COMMENT_CHARS = 2_000;
  */
 export const MAX_THREAD_CHARS = 8_000;
 
-const THREAD_OPENING = [
-  "--- THREAD OF THIS CARD (oldest first) ---",
-  "This card was worked on before and the people involved wrote to each other. Read it before you start.",
-  "The newest human comment is the review feedback: it takes priority over the description above, and every point in it is part of the job.",
-  "Your checkout is clean. A previous delivery described below is NOT in it, so do the whole task again with the feedback applied; do not assume the files already contain it.",
-].join("\n");
+function threadOpening(feedbackRules: readonly string[]): string {
+  return [
+    "--- THREAD OF THIS CARD (oldest first) ---",
+    "This card was worked on before and the people involved wrote to each other. Read it before you start.",
+    ...feedbackRules,
+    "Your checkout is clean. A previous delivery described below is NOT in it, so do the whole task again with the feedback applied; do not assume the files already contain it.",
+  ].join("\n");
+}
+
+const NEWEST_IS_FEEDBACK = ["The newest human comment is the review feedback: it takes priority over the description above, and every point in it is part of the job."];
+
+/**
+ * A send-back is about ONE thing, the red or the conflict. Told that the newest comment is the
+ * feedback, a node cured the red and delivered without the request written just before it, and
+ * said nothing about it (four times, the last on card 1c2a2a70).
+ */
+const SENT_BACK_ADDS = [
+  "The last message is an automatic send-back (a red check, a conflict with main, a refused delivery): it ADDS to the requests still open on this card and does not replace them. Curing it alone is not the whole job.",
+  "Comments written by people take priority over the description above, and every point in them is part of the job.",
+];
+const ANSWER_EACH_OPEN = "The comments marked STILL OPEN have not been answered by any delivery that stood: every request in them is still part of the job, and your delivery answers each one: done, or not done and why. (A marked comment that asks for nothing needs no answer.)";
 
 /**
  * The newest review comment is the one a node must follow to the letter: a reviewer's list of defects
@@ -54,11 +69,12 @@ function clip(text: string, limit: number): string {
   return `${t.slice(0, head)}\n[...cut: ${t.length - limit} characters of the middle are NOT reachable from this machine; if you need them, ask the reviewer...]\n${t.slice(-CLIP_TAIL_CHARS)}`;
 }
 
-function entry(c: TaskComment, limit: number): string {
+function entry(c: TaskComment, limit: number, open = false): string {
   const who = c.kind === "delivery" ? `${c.author}, previous delivery` : c.author;
+  const mark = open ? ", STILL OPEN" : "";
   // Files live on this machine: the node cannot open them, but it must know they exist.
   const files = c.media?.length ? `\n[+${c.media.length} attached file(s), not carried to this machine]` : "";
-  return `[${who}, ${c.createdAt}]\n${clip(c.content, limit)}${files}`;
+  return `[${who}, ${c.createdAt}${mark}]\n${clip(c.content, limit)}${files}`;
 }
 
 /**
@@ -69,6 +85,33 @@ function entry(c: TaskComment, limit: number): string {
  */
 function withBar(own: string, bar: string | null | undefined): string {
   return bar ? [own.trim(), acceptanceBarLine(bar), ACCEPTANCE_BAR_RULE].filter(Boolean).join("\n\n") : own;
+}
+
+const isAgentSigned = (author: string): boolean => author === "agent" || author.startsWith("agent:");
+
+const isSendBackRow = (c: TaskComment): boolean => c.kind === "comment" && c.author === "system" && isSystemSendBack(c.content);
+
+/**
+ * When the last message is a system send-back: the rows whose requests are still open, or null.
+ * The last message is the last one not signed by an agent, so a progress note after the red hides
+ * nothing. A delivery closes what came before it only if it stood: one the system sent back closes
+ * nothing. The notes of whoever delivered on this card are their own narration, not requests.
+ */
+function openAfterSendBack(said: readonly TaskComment[]): { last: number; standing: number; open: Set<number> } | null {
+  const last = said.findLastIndex((c) => c.kind === "delivery" || !isAgentSigned(c.author));
+  if (last < 0 || !isSendBackRow(said[last]!)) return null;
+  let standing = -1;
+  let bounced = false;
+  for (let i = said.length - 1; i >= 0; i--) {
+    const c = said[i]!;
+    if (isSendBackRow(c)) bounced = true;
+    if (c.kind !== "delivery") continue;
+    if (!bounced) { standing = i; break; }
+    bounced = false;
+  }
+  const workers = new Set(said.filter((c) => c.kind === "delivery").map((c) => c.author));
+  const open = new Set(said.flatMap((c, i) => (i > standing && c.kind === "comment" && c.author !== "system" && !workers.has(c.author) ? [i] : [])));
+  return { last, standing, open };
 }
 
 /**
@@ -101,19 +144,23 @@ export function nodeRunDescription(description: string | null | undefined, threa
   // both. It also still protects a reviewer who writes through an agent identity (a verifier
   // sub-session, a mirrored PR review): nothing here looks at who is speaking.
   const lastDeliveryIdx = said.findLastIndex((c) => c.kind === "delivery");
-  const roundIndices = said.flatMap((c, i) => (i > lastDeliveryIdx && c.kind === "comment" ? [i] : []));
+  const sentBack = openAfterSendBack(said);
+  const after = sentBack ? sentBack.standing : lastDeliveryIdx;
+  const roundIndices = said.flatMap((c, i) => (i > after && c.kind === "comment" ? [i] : []));
   const protectedRows = new Set<number>();
-  if (lastDeliveryIdx >= 0) {
+  if (sentBack || lastDeliveryIdx >= 0) {
+    // After a send-back the open requests take the budget right after it, before older logs and notes.
+    const newestFirst = [...roundIndices].reverse();
+    const order = sentBack ? [...new Set([sentBack.last, ...newestFirst.filter((i) => sentBack.open.has(i)), ...newestFirst])] : newestFirst;
     let budget = MAX_REVIEW_CHARS;
-    for (let k = roundIndices.length - 1; k >= 0; k--) {
-      const i = roundIndices[k]!;
-      const full = entry(said[i]!, MAX_REVIEW_CHARS).length;
-      // The newest row of the round is always carried, even alone over budget: an older row of the
-      // same round only joins if what is left still fits it whole.
+    for (const i of order) {
+      const full = entry(said[i]!, MAX_REVIEW_CHARS, sentBack?.open.has(i)).length;
+      // The first row is always carried, even alone over budget: another row of the same round only
+      // joins if what is left still fits it whole.
       if (protectedRows.size === 0 || full <= budget) {
         protectedRows.add(i);
         budget = Math.max(0, budget - full);
-      } else break;
+      } else if (!sentBack) break;
     }
   } else {
     // Nobody delivered yet on this card: there is no round to anchor on, so fall back to the two
@@ -131,10 +178,10 @@ export function nodeRunDescription(description: string | null | undefined, threa
   let size = 0;
   for (let i = said.length - 1; i >= 0; i--) {
     if (protectedRows.has(i)) {
-      kept.push(entry(said[i]!, MAX_REVIEW_CHARS));
+      kept.push(entry(said[i]!, MAX_REVIEW_CHARS, sentBack?.open.has(i)));
       continue;
     }
-    const e = entry(said[i]!, MAX_COMMENT_CHARS);
+    const e = entry(said[i]!, MAX_COMMENT_CHARS, sentBack?.open.has(i));
     if (size + e.length > MAX_THREAD_CHARS) break;
     kept.push(e);
     size += e.length;
@@ -143,7 +190,7 @@ export function nodeRunDescription(description: string | null | undefined, threa
   return [
     own.trim(),
     "",
-    THREAD_OPENING,
+    threadOpening(sentBack ? [...SENT_BACK_ADDS, ...(sentBack.open.size > 0 ? [ANSWER_EACH_OPEN] : [])] : NEWEST_IS_FEEDBACK),
     ...(omitted > 0 ? [`[${omitted} older comment(s) left out: they are on the card]`] : []),
     ...kept.reverse(),
     "--- END OF THREAD ---",

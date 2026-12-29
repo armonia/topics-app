@@ -704,8 +704,13 @@ export default defineConfig({
       testMatch: [
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
+        // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
+        "**/board-answer-draft.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
+        // An open command says what is happening, and the title row with no «+».
+        "**/chat-command-never-empty.spec.ts",
+        "**/title-no-plus.spec.ts",
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
@@ -725,6 +730,8 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // The bell panel: the desktop shell draws it with WebKit.
         "**/bell-panel.spec.ts",
+        // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
+        "**/sidebar-row-anatomy.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.
@@ -740,6 +747,8 @@ export default defineConfig({
         "**/card-title-draft.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
+        // Settings: radios, sliders and switches driven by keyboard, on the engine of the desktop shell.
+        "**/settings-page.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
@@ -748,6 +757,7 @@ export default defineConfig({
         // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
         "**/dialog-shell.spec.ts",
         "**/dialog-guards.spec.ts",
+        "**/menu-kit.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.
@@ -854,6 +864,9 @@ export default defineConfig({
         "**/chat-rows-strip.spec.ts",
         "**/prompt-history.spec.ts",
         "**/goal-send-and-rate.spec.ts",
+        // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
+        "**/chat-work-layout.spec.ts",
+        "**/composer-one-row.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the
@@ -862,6 +875,8 @@ export default defineConfig({
         // The title sizes itself to its content inside nested flex boxes and a
         // container query: the engine of the desktop shell has the last word.
         "**/window-title.spec.ts",
+        // What passes under the title bar, and the scroll bar inset there: the desktop shell is WebKit.
+        "**/top-bar-inline.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",

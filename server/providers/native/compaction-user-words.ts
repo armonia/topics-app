@@ -36,6 +36,71 @@ const FILE_MENTION = /`([^`\n]{1,300}\.(?:png|jpe?g|gif|webp|heic|svg|mp4|m4v|mo
 /** How the notice of a cut opens, and the count it gives. */
 const NOTICE = /\n*\[(\d+) earlier messages of this conversation were removed/;
 
+/** A turn of the channels service (`turn_context` and `turn_message` of `services/channels`): where it came from, who wrote, the tag's other attributes. */
+const CHANNEL_TURN = /(?:^|\n)\(turno [0-9]+ · ([^\n]*)\)\n\n<messaggio da="([^"\n]*)"([^>\n]*)>\n/; // allow-italian: the envelope the channels write
+const CHANNEL_END = "\n</messaggio>"; // allow-italian: the envelope the channels write
+const CHANNEL_OWNER = 'proprietario="sì"'; // allow-italian: the envelope the channels write
+/** How the errands open that the service writes under a person's name. */
+const CHANNEL_ERRANDS = ["Richiesta del gruppo «", "(lavoro finito: "]; // allow-italian: the envelope the channels write
+const CHANNEL_JOB = "lavoro programmato"; // allow-italian: the envelope the channels write
+const CHANNEL_QUOTE = "[In risposta a questo messaggio: «"; // allow-italian: the envelope the channels write
+const ATTACHED_OPEN = "<allegati>\n"; // allow-italian: the envelope the channels write
+const ATTACHED_CLOSE = "\n</allegati>"; // allow-italian: the envelope the channels write
+const TRANSCRIPT = "  trascrizione: "; // allow-italian: the envelope the channels write
+/** What is kept of the message a channel reply quotes. */
+const QUOTED_MAX = 200;
+
+/** The parts of a message somebody wrote in a channel; null for a job, an errand of the service, or any other text. */
+function channelMessage(text: string): { before: string; sender: string; owner: boolean; body: string } | null {
+  const found = CHANNEL_TURN.exec(text);
+  if (!found || !text.endsWith(CHANNEL_END)) return null;
+  const [envelope, place, sender, rest] = found as unknown as [string, string, string, string];
+  const body = text.slice(found.index + envelope.length, text.length - CHANNEL_END.length).trim();
+  if (place.startsWith(CHANNEL_JOB) || sender === "-" || CHANNEL_ERRANDS.some((p) => body.startsWith(p))) return null;
+  return { before: text.slice(0, found.index), sender, owner: rest.includes(CHANNEL_OWNER), body };
+}
+
+/**
+ * What to quote of a message: a channel's envelope (recent chat, date, tag, the
+ * quoted reply) takes more than a shortened message keeps, so their own words
+ * come first and what goes with them after. Any other text stays as it is.
+ */
+function saidIn(text: string): string {
+  const message = channelMessage(text);
+  if (!message) return text;
+  const { before, sender, owner } = message;
+  const said: string[] = [];
+  const attached: string[] = [];
+  const open = before.lastIndexOf(ATTACHED_OPEN);
+  const close = before.indexOf(ATTACHED_CLOSE, Math.max(open, 0));
+  let heard = false;
+  for (const line of open >= 0 && close > open ? before.slice(open + ATTACHED_OPEN.length, close).split("\n") : []) {
+    if (line.startsWith("- ")) {
+      attached.push(line.slice(2));
+      heard = false;
+    } else if (line.startsWith(TRANSCRIPT)) {
+      // A voice note that was transcribed is its words, not a file.
+      attached.pop();
+      said.push(line.slice(TRANSCRIPT.length));
+      heard = true;
+    } else if (heard) said.push(line);
+  }
+  let body = message.body;
+  let quoted = "";
+  const end = body.startsWith(CHANNEL_QUOTE) ? body.indexOf("»]\n") : -1;
+  if (end >= 0) {
+    quoted = ` [in reply to: ${headUnits(body.slice(CHANNEL_QUOTE.length, end), QUOTED_MAX)}]`;
+    body = body.slice(end + 3).trim();
+  }
+  if (body) said.push(body);
+  const name = sender.lastIndexOf(" (");
+  const who = owner ? "" : `${name > 0 ? sender.slice(0, name) : sender}: `;
+  return `${who}${said.join("\n")}${quoted}${attached.length ? ` [attached: ${attached.join(", ")}]` : ""}`.trim();
+}
+
+/** The words as they are quoted. Quoting them again changes nothing: a caller that weighs many cuts does this once. */
+export const saidWords = (words: readonly PersonWord[]): PersonWord[] => words.map((w) => ({ ...w, text: saidIn(w.text) }));
+
 /** `2026-12-25T18:03:09.000Z` -> `2026-12-25 18:03`. */
 const stamp = (at: string): string => at.slice(0, 16).replace("T", " ");
 
@@ -65,7 +130,7 @@ export function droppedNotice(n: number, words: readonly PersonWord[] = [], budg
     if (spent + files[i]!.length > budget / 4) files[i] = "";
     else spent += files[i]!.length;
   }
-  const quoted = fitted(words, budget - spent).map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}${w.text}${files[i]}`).join("\n");
+  const quoted = fitted(saidWords(words), budget - spent).map((w, i) => `${i + 1}. ${w.at ? `[${stamp(w.at)}] ` : ""}${w.text}${files[i]}`).join("\n");
   return `${base}\n[What the person wrote that is no longer above (${words.length} messages, oldest first, dates in UTC). `
     + `Older ones may be shortened, none is missing. `
     + `Re-read them before you ask for any clarification: the answer is probably there.\n${quoted}]`;
@@ -156,7 +221,9 @@ export function personWordsOfThread(rows: readonly PersonRow[]): PersonWord[] {
     const blocks = Array.isArray(r.blocks) ? r.blocks as ContentBlock[] : [];
     // A channel relays a person's message as a dispatch, and a guest's steered one
     // carries its route: `byPerson` on the envelope says somebody typed it.
-    const relayed = r.role === "user" && blocks.some((b) => b.kind === "dispatched-envelope" && b.byPerson === true);
+    // A row from before that mark is told by the channel's own envelope.
+    const relayed = r.role === "user"
+      && blocks.some((b) => b.kind === "dispatched-envelope" && (b.byPerson === true || channelMessage(text) !== null));
     if (!text || (!relayed && !isPersonPrompt({ id: "", role: r.role, content: text, blocks }))) continue;
     // The one resume after our tool budget continues a turn: not typed either.
     if (blocks.some((b) => b.kind === "tool-budget-resume" && !(b as { byPerson?: boolean }).byPerson)) continue;

@@ -242,7 +242,7 @@ async fn a_wait_that_wakes_a_chat_is_not_signed_by_the_person() {
     use topics_server_attention::post::waits::wake::ChatWakeTarget;
     let app = server("sender-wait").await;
     let target = |id: &str, text: &str| ChatWakeTarget { id: id.into(), owner_id: "topic:b".into(), wake_text: Some(text.into()) };
-    let open = || ChatState { open: Arc::new(|_| true), busy: Arc::new(|_| false), provider_held: Arc::new(|_| false) };
+    let open = || ChatState { open: Arc::new(|_| true), busy: Arc::new(|_| false), provider_held: Arc::new(|_| false), unavailable: Arc::new(|_| {}) };
     let kinds = |text: &str| row(&app, "topic:b", text).1.iter().map(|b| b["kind"].clone()).collect::<Vec<_>>();
 
     wake_through_router(own_routes(&app), app.ctx.clone(), Caller::new(None, HERE, false), open(), &target("w1", "the checks are done")).await;

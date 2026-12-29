@@ -1,22 +1,43 @@
 import { assembleTopicContext, composeSystemMessages, type ContextEnvelope, getPinnedContext, inlineScope } from "../context";
+import { forgetInlineSent } from "../context/inline-sent-state";
+import type { AppContext } from "../types";
 import { DEFAULT_CONTEXT_WINDOW } from "../usage/context-window";
 import type { ChatMessage } from "../providers";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /**
- * A lean turn brings no rules, skills, memory or project files. The native
- * engine lives without them only while its conversation still holds the copy it
- * started with: not after a restart, nor once it has let an idle session go.
- * There the envelope is assembled again, whole. Asked once the provider is known.
+ * A lean turn brings no rules, skills, memory or project files. An engine lives
+ * without them only while its conversation still holds the copy it started with:
+ * the native one not after a restart, nor once it has let an idle session go, a
+ * CLI not once its session is gone. There the envelope is assembled again,
+ * whole. Asked once the provider is known.
  */
 export function groundLeanTurn(turn: ChatTurnScope): void {
-  if (!turn.envelope.lean || turn.topicProvider.name !== "topics") return;
+  if (!turn.envelope.lean) return;
   const { countCompactions, ctx, readClaudeSessionId, sessionKey } = turn;
-  if (process.env.TOPICS_INLINE_CONTEXT_DEDUP !== "0") {
+  const name = turn.topicProvider.name;
+  if (name === "claude-code" || name === "codex") {
+    if (hasCliSession(ctx, name, sessionKey)) return;
+    forgetInlineSent(sessionKey);
+  } else if (name !== "topics") {
+    return;
+  } else if (process.env.TOPICS_INLINE_CONTEXT_DEDUP !== "0") {
     const scope = inlineScope(readClaudeSessionId(ctx, sessionKey), countCompactions(ctx, sessionKey), turn.topicProvider.contextEpoch?.(sessionKey));
     if (getPinnedContext(sessionKey, scope) !== undefined) return;
   }
   assembleTurnContext(turn, { whole: true });
+}
+
+/** A read that fails answers "yes": the turn stays as it was asked. */
+function hasCliSession(ctx: AppContext, provider: "claude-code" | "codex", sessionKey: string): boolean {
+  const sql = provider === "codex"
+    ? "SELECT codex_thread_id AS id FROM codex_sessions WHERE session_key = ?"
+    : "SELECT claude_session_id AS id FROM claude_code_sessions WHERE session_key = ?";
+  try {
+    return !!(ctx.db.prepare(sql).get(sessionKey) as { id?: string | null } | null)?.id;
+  } catch {
+    return true;
+  }
 }
 
 /** Assembles the context envelope and the message list of a turn. */

@@ -15,6 +15,7 @@ import { test } from "./fixtures/layout.fixture";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { sessionKeyOf } from "./helpers/attention";
 import { goToApp } from "./helpers";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -92,19 +93,32 @@ test.describe("A wait on the computer is visible", () => {
       await resetPaneStore(page.request, [chatId]);
       await goToApp(page);
 
-      const banner = page.getByTestId("local-wait-banner");
-      await expect(banner).toBeVisible({ timeout: 15000 });
-      await expect(banner.getByTestId("local-wait")).toHaveCount(2);
-      await expect(banner).toContainText("/Users/me/test-run/result.txt");
+      // Shut panel: the row names the first wait with its hour and counts the other.
+      const row = page.locator(WORK_LINE);
+      await expect(row.getByTestId("chat-standing")).toContainText("result.txt", { timeout: 15000 });
+      await expect(row.getByTestId("chat-work-waits")).toHaveText("1");
       const sidebar = page.locator('[aria-label="Topics sidebar"]');
       if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "open") {
         await page.keyboard.press("ControlOrMeta+b");
         await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
       }
+      const until = row.getByTestId("chat-standing-until");
+      await expect(until).toContainText(/^scade /);
+      expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
+      await page.screenshot({ path: `${SHOTS}/row-${width}.png` });
+
+      await openChatWork(page);
+      const banner = page.getByTestId("local-wait-banner");
+      await expect(banner).toBeVisible({ timeout: 15000 });
+      await expect(banner.getByTestId("local-wait")).toHaveCount(2);
+      await expect(banner).toContainText("/Users/me/test-run/result.txt");
       const box = (await banner.boundingBox())!;
       expect(box.x + box.width, "the banner leaves the window").toBeLessThanOrEqual(width + 0.5);
       await page.screenshot({ path: `${SHOTS}/chat-${width}.png` });
 
+      // The panel or the sheet is over the bell on a narrow window.
+      await page.keyboard.press("Escape");
+      if (await page.getByTestId("chat-work-panel").isVisible()) await page.getByTestId("chat-work-close").click();
       await (await inboxBell(page)).click();
       const list = page.getByTestId("inbox-panel").getByTestId("local-waits-list");
       await expect(list).toBeVisible({ timeout: 10000 });

@@ -262,7 +262,7 @@ describe("what is on main, and what is the branch's own", () => {
     const { w, bad, repos, names } = all();
     for (const repoPath of repos) {
       await same("scanBranchesOutsideBase", { repoPath }, scanBranchesOutsideBase(repoPath));
-      await same("branchAheadOfMain", { repoPath }, branchAheadOfMain(repoPath));
+      await same("branchAheadOfMain", { repoPath }, await branchAheadOfMain(repoPath));
     }
     for (const setup of [
       () => {},
@@ -331,7 +331,7 @@ describe("a checkout and the branches it visited", () => {
     const check = async () => {
       await same("strayBranches", { repoPath: wt, branch: "topics/card" }, strayBranches(wt, "topics/card"));
       await same("strayBranches", { repoPath: wt, branch: "nothing" }, strayBranches(wt, "nothing"));
-      await same("branchAheadOfMain", { repoPath: wt }, branchAheadOfMain(wt));
+      await same("branchAheadOfMain", { repoPath: wt }, await branchAheadOfMain(wt));
       await same("probeLiveWorktreeAt", { repoPath: wt }, probeLiveWorktreeAt(wt));
     };
     await check();

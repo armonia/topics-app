@@ -117,12 +117,7 @@ test.describe("Drafts of a card and of a worktree", () => {
   function descriptionOf(page: Page) {
     const field = page.getByRole("textbox", { name: "Descrizione" });
     const edit = async () => {
-      const drawer = page.getByTestId("task-detail-drawer");
-      const section = drawer.getByTestId("task-section-desc");
-      const body = drawer.getByTestId("task-desc-body");
-      if (!(await shown(section, 2_000))) await drawer.getByTestId("task-details-toggle").click();
-      await expect(section).toBeVisible();
-      if (!(await shown(body, 1_000))) await section.click();
+      const body = page.getByTestId("task-detail-drawer").getByTestId("task-desc-body");
       await body.click();
     };
     return { field, edit };
@@ -218,7 +213,7 @@ test.describe("Drafts of a card and of a worktree", () => {
     await shoot(page, "draft-conflict", warning, edit);
     await page.setViewportSize(DESKTOP);
     if (!(await stays(warning))) await edit();
-    await warning.getByRole("button", { name: "Usa quello nuovo" }).click();
+    await warning.getByRole("button", { name: "Usa nuovo" }).click();
     await expect(warning).toHaveCount(0);
     await expect(field).toHaveValue(theirs);
 
@@ -346,7 +341,7 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
       await expect(home).toBeVisible({ timeout: 20_000 });
       // With a draft the file is already back as a tab; without one it has to be opened again.
       if (await shown(editor, 5_000)) return;
-      await expect(home.getByTestId("editor-tabs").or(home.getByText("Select a file to view its content")).first()).toBeVisible();
+      await expect(home.getByTestId("editor-tabs").or(home.getByText("Scegli un file per vederne il contenuto")).first()).toBeVisible();
       await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
       await expect(editor).toBeVisible({ timeout: 10_000 });
     };
@@ -384,7 +379,7 @@ test("a file of secrets says it is not kept, and nothing of it is stored", async
       }
       await expect(home).toBeVisible({ timeout: 20_000 });
       if (!(await shown(editor, 3_000))) {
-        await expect(home.getByTestId("editor-tabs").or(home.getByText("Select a file to view its content")).first()).toBeVisible();
+        await expect(home.getByTestId("editor-tabs").or(home.getByText("Scegli un file per vederne il contenuto")).first()).toBeVisible();
         await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /auth\.json/ }).click();
       }
       await editor.click();

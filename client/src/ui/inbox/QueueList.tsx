@@ -40,7 +40,7 @@ export function QueueItem({ item, selected, copy, onSelect }: {
           type="button"
           onClick={() => onSelect(item.id)}
           aria-current={selected ? 'true' : undefined}
-          className="block w-full cursor-pointer px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+          className="block w-full cursor-pointer px-4 py-3 text-left"
         >
           {content}
         </button>

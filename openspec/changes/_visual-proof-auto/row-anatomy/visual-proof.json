@@ -1,0 +1,352 @@
+[
+  {
+    "component": "client/src/components/Agents/InheritedRow.tsx",
+    "widths": {
+      "375": "inherited-375.jpg",
+      "768": "inherited-768.jpg",
+      "1440": "inherited-1440.jpg",
+      "3440": "inherited-3440.jpg"
+    },
+    "reference": "inherited-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationsCalendar.tsx",
+    "widths": {
+      "375": "calendar-375.jpg",
+      "768": "calendar-768.jpg",
+      "1440": "calendar-1440.jpg",
+      "3440": "calendar-3440.jpg"
+    },
+    "reference": "calendar-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/DeliveryFiles.tsx",
+    "widths": {
+      "375": "delivery-375.jpg",
+      "768": "delivery-768.jpg",
+      "1440": "delivery-1440.jpg",
+      "3440": "delivery-3440.jpg"
+    },
+    "reference": "delivery-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectGroupHeader.tsx",
+    "widths": {
+      "375": "lanes-375.jpg",
+      "768": "lanes-768.jpg",
+      "1440": "lanes-1440.jpg",
+      "3440": "lanes-3440.jpg"
+    },
+    "reference": "lanes-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ThreadRuns.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "drawer-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/sectionAccordion.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "drawer-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/AttachmentStrip.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/BrowserOpenMarker.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/CompactionDivider.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SlashCommandChip.tsx",
+    "widths": {
+      "375": "chat-top-375.jpg",
+      "768": "chat-top-768.jpg",
+      "1440": "chat-top-1440.jpg",
+      "3440": "chat-top-3440.jpg"
+    },
+    "reference": "chat-top-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TodoStrip.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TurnErrorBanner.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Context/ContextEnvelopeView.tsx",
+    "widths": {
+      "375": "envelope-375.jpg",
+      "768": "envelope-768.jpg",
+      "1440": "envelope-1440.jpg",
+      "3440": "envelope-3440.jpg"
+    },
+    "reference": "envelope-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Context/ContextWarnings.tsx",
+    "widths": {
+      "375": "context-375.jpg",
+      "768": "context-768.jpg",
+      "1440": "context-1440.jpg",
+      "3440": "context-3440.jpg"
+    },
+    "reference": "context-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/McpFleetPanel.tsx",
+    "widths": {
+      "375": "mcp-375.jpg",
+      "768": "mcp-768.jpg",
+      "1440": "mcp-1440.jpg",
+      "3440": "mcp-3440.jpg"
+    },
+    "reference": "mcp-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/StateSign.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/NestedRow.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectPauseSign.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectRowTail.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowCounts.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowEnd.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowSecondLine.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/StateGlyph.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/DegradedNotice.tsx",
+    "widths": {
+      "375": "degraded-375.jpg",
+      "768": "degraded-768.jpg",
+      "1440": "degraded-1440.jpg",
+      "3440": "degraded-3440.jpg"
+    },
+    "reference": "degraded-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/HeatNotice.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/LateNotice.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/LinkNotice.tsx",
+    "widths": {
+      "375": "link-375.jpg",
+      "768": "link-768.jpg",
+      "1440": "link-1440.jpg",
+      "3440": "link-3440.jpg"
+    },
+    "reference": "link-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/NoticeSources.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/PlanNotice.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/PrimaryHoldNotice.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/SystemNotice.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/SystemNoticeBar.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/UpdaterToast.tsx",
+    "widths": {
+      "375": "release-375.jpg",
+      "768": "release-768.jpg",
+      "1440": "release-1440.jpg",
+      "3440": "release-3440.jpg"
+    },
+    "reference": "release-before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/FoldArrow.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/shell/SidebarRows.tsx",
+    "widths": {
+      "375": "pause-375.jpg",
+      "768": "pause-768.jpg",
+      "1440": "pause-1440.jpg",
+      "3440": "pause-3440.jpg"
+    },
+    "reference": "pause-before-1440.jpg"
+  }
+]

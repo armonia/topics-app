@@ -20,6 +20,8 @@
  * occlusion watcher (`lib/shell/browserOcclusion`) matches to park a WKWebView
  * under the panel; the levels carry `role="menu"`, which it matches too.
  */
+import type { Topic } from '../../types';
+import { useDeleteChatAsk } from '../../state/deleteChat';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check, Clock, Compass } from 'lucide-react';
@@ -233,7 +235,7 @@ export function TabSheetBody({
   }, [chrome, onClose]);
 
   const working = useTopicLoading(pane.type === 'chat' ? pane.topicId : undefined);
-  const model = useTabSheetModel({ target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
+  const model = useTabSheetModel({ target, chrome, working, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
   const entries = useMemo(() => buildTabSheetEntries(model), [model]);
 
   const c = chrome?.commands;
@@ -249,7 +251,7 @@ export function TabSheetBody({
     <>
       <div className="px-2 pt-1 pb-1.5 flex items-center gap-2">
         <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={14} className="shrink-0 ml-1" />
-        <input
+        <input data-sole-field=""
           ref={inputRef}
           data-testid="browser-tab-address-input"
           value={draft}
@@ -264,7 +266,7 @@ export function TabSheetBody({
           autoComplete="off"
           placeholder={t('browser.url.placeholder')}
           aria-label={t('browser.tab.sheet.address')}
-          className="flex-1 min-w-0 coarse:min-h-11 bg-transparent outline-none text-app-text text-compact coarse:text-body-lg py-1 p-0 m-0 border-0 placeholder-app-text-faint"
+          className="flex-1 min-w-0 coarse:min-h-11 bg-transparent text-app-text text-compact coarse:text-body-lg py-1 p-0 m-0 border-0 placeholder-app-text-faint"
         />
       </div>
       {/* HOW TO MOVE: icons in a row, the frequent ones. The copy icon is
@@ -475,6 +477,8 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
 }
 
 interface ModelInput {
+  /** The chat of a chat tab. */
+  chat?: Topic;
   target: TabSheetTarget;
   chrome: BrowserPaneChrome | undefined;
   working: boolean;
@@ -490,7 +494,7 @@ interface ModelInput {
  * surface already had (`TabSheetActions`) and from the browser pane's chrome;
  * the gates are the ones the old tab menu applied, moved here unchanged.
  */
-function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
+function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
   return useMemo<TabSheetModel>(() => {
     const { pane, actions: a, surface } = target;
     const id = pane.id;
@@ -569,6 +573,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
       stopTurn: pane.type === 'chat' && pane.topicId && working && a.onStopStreaming ? () => a.onStopStreaming?.(id) : undefined,
       find,
       chatSettings: pane.type === 'chat' && a.onSettings ? () => a.onSettings?.(id) : undefined,
+      deleteChat: chat && !chat.isGlobalOrchestrator ? () => useDeleteChatAsk.getState().ask(chat) : undefined,
       reloadSession: isTerminal ? () => {
         const sid = getTerminalSessionFromPaneId(id);
         if (sid) restartTerminalSession(sid, toast, t);
@@ -623,5 +628,5 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         else a.panes.forEach((p) => { if (p.id !== id) a.onClose?.(p.id); });
       } : undefined,
     };
-  }, [target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
+  }, [chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
 }

@@ -96,6 +96,7 @@ export function ResumePicker({ topicId, filter, inputRef, isMobile, onClose, onA
           title: tr('chat.resume.activeTitle'),
           body: tr('chat.resume.activeBody'),
           confirmLabel: tr('chat.resume.activeConfirm'),
+          irreversible: true,
         });
       } finally {
         setAsking(false);

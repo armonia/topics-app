@@ -31,6 +31,10 @@ export interface RemoteChildSpawnInput {
    * no snapshot of the parent's work, and the branch comes back to be published.
    */
   isolatedBase?: string | null;
+  /** A follow-up: the temporary branch name of the snapshot, since the child's own may exist here. */
+  snapshotBranch?: string;
+  /** A follow-up: the commit the run starts from, instead of the parent's working tree. */
+  startFrom?: string;
   isGitRepo: boolean;
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
@@ -137,6 +141,7 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
   const refused = pickNodeForChild(input.nodes) ? input.refusal?.() : null;
   if (refused) return { ok: false, reason: refused, status: 429 };
 
+  const sent = input.snapshotBranch ?? branch;
   const asked = new Set<string>();
   const refusals: string[] = [];
   let unaddressed: string | null = null;
@@ -151,7 +156,7 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
       refusals.push(`${node.name} does not list a model for "${input.model}" (or its catalog cannot be read)`);
     } else {
       if (!input.isolatedBase) {
-        bytes ??= await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: branch, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
+        bytes ??= await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: sent, startFrom: input.startFrom, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
         if (!bytes) return stay("the snapshot of the parent's checkout could not be taken");
         // The bundle rides base64 inside one JSON body: an unignored build artefact would make a
         // gigabyte request. Over the cap the child stays here, where it needs no copy at all.
@@ -164,7 +169,7 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
         description: input.name,
         model,
         effort: input.effort,
-        baseBranch: input.isolatedBase || branch,
+        baseBranch: input.isolatedBase || sent,
         ...(bytes ? { branchBundle: Buffer.from(bytes).toString("base64") } : {}),
       };
       try {

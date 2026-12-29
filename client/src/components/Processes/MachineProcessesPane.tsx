@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, AppWindow, ArrowUpRight, Asterisk, Box, ChevronDown, ChevronRight, CloudOff, Cpu, Folder,
+  Activity, AppWindow, ArrowUpRight, Asterisk, Box, ChevronDown, CloudOff, Cpu, Folder,
   Monitor, Moon, Pause, Play, Plug, ScrollText, Server, Square, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -45,6 +45,7 @@ import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
 import { DataFreshness } from '../Shared/DataFreshness';
 import { useMachinesOverview } from '../../hooks/useMachinesOverview';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 
 /** The census is recomputed at most every 30 s by the hub: reading faster buys nothing. */
@@ -126,7 +127,7 @@ export function MachineProcessesPane() {
   const stale = !answering || failing;
 
   return (
-    <div className="@container h-full overflow-auto bg-app-bg" data-testid="machine-processes">
+    <div className="under-chrome under-chrome-scroll @container min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="machine-processes">
       <div className="mx-auto max-w-295 px-4.5 pb-5.5 pt-3.5 @max-3xl:px-2.5 @max-3xl:pb-7">
         <header className="mb-3 flex flex-wrap items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-3xl:hidden">{tr('processes.title')}</h1>
@@ -231,7 +232,7 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
           className={`flex h-8 w-full items-center gap-1.5 px-2.5 text-left text-mini ${FAINT} hover:bg-app-hover hover:text-app-text @max-3xl:h-11 @max-3xl:text-compact`}
           data-testid="machine-processes-toggle"
         >
-          <ChevronRight size={12} className={`flex-none ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+          <FoldArrow open={open} />
           <span className="min-w-0 flex-1 truncate tabular-nums">{tr('processes.machineProcs', { n: rows.length, mem: formatMem(totalMem) })}</span>
         </button>
       )}
@@ -480,7 +481,7 @@ function ServicesAndLog({ services, readAt }: { services: ServiceRow[]; readAt: 
           {toWatch === 0 && off > 0 && <span aria-hidden="true">·</span>}
           {off > 0 && (
             <button type="button" onClick={() => setOffOpen((v) => !v)} aria-expanded={offOpen} className="inline-flex items-center gap-1 hover:text-app-text" data-testid="machine-services-off">
-              <ChevronRight size={12} className={offOpen ? 'rotate-90' : ''} aria-hidden="true" />
+              <FoldArrow open={offOpen} />
               {tr('processes.services.off', { n: off })}
             </button>
           )}
@@ -539,7 +540,7 @@ function ServiceRowView({ s, log }: { s: ServiceRow; log: { open: boolean; toggl
       {s.port !== null && <span className={`font-mono text-mini ${FAINT} @max-3xl:text-compact`}>:{s.port}</span>}
       {log && (
         <button type="button" onClick={log.toggle} aria-label={log.open ? tr('processes.log.close') : tr('processes.log.open')} title={log.open ? tr('processes.log.close') : tr('processes.log.open')} data-testid="machine-service-log-toggle" className={`flex h-6.5 w-6.5 items-center justify-center rounded-xs ${FAINT} hover:bg-app-hover hover:text-app-text @max-3xl:h-9 @max-3xl:w-9`}>
-          {log.open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          <FoldArrow open={log.open} />
         </button>
       )}
     </div>
@@ -607,7 +608,7 @@ function LogSection({ open, onAsked }: { open: boolean; onAsked: () => void }) {
             </button>
           </div>
           {/* A line is read whole: the project and branch at its end are what it says. */}
-          <div role="log" aria-label={tr('processes.log.source')} tabIndex={0} className="max-h-51.5 overflow-auto bg-app-inset px-2.5 pb-2 pt-1.5 font-mono text-mini leading-[1.7] tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-primary/50 @max-3xl:max-h-none" data-testid="machine-log-lines">
+          <div role="log" aria-label={tr('processes.log.source')} tabIndex={0} className="max-h-51.5 overflow-auto bg-app-inset px-2.5 pb-2 pt-1.5 font-mono text-mini leading-[1.7] tabular-nums @max-3xl:max-h-none" data-testid="machine-log-lines">
             {shown.length === 0 && <div className={FAINT}>{tr('processes.log.empty')}</div>}
             {shown.map((l, i) => (
               <div key={`${l.ts}-${i}`} className="whitespace-pre-wrap break-all text-app-text-secondary" data-tone={l.tone} data-testid="machine-log-line">

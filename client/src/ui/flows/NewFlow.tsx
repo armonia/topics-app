@@ -76,7 +76,7 @@ export function NewFlowScreen({
                 role="button"
                 aria-current={s.state === 'current' ? 'step' : undefined}
                 className={clsx(
-                  'flex cursor-pointer items-start gap-3 rounded-lg border bg-surface px-3.5 py-3 transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                  'flex cursor-pointer items-start gap-3 rounded-lg border bg-surface px-3.5 py-3 transition-colors hover:bg-app-hover',
                   s.state === 'current' ? 'border-primary shadow-[0_0_0_3px_rgba(0,102,255,0.12)]' : 'border-app-border',
                 )}
               >
@@ -105,7 +105,7 @@ export function NewFlowScreen({
         <div className={clsx('min-w-0 flex-1 p-5', !phone && 'overflow-y-auto')}>
           <h2 className="text-title font-semibold text-app-text">{t.question}</h2>
           <form
-            className="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-black/[0.04] px-4 py-3 dark:bg-white/[0.06]"
+            className="focus-box mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-black/[0.04] px-4 py-3 dark:bg-white/[0.06]"
             onSubmit={(e) => {
               e.preventDefault();
               if (onDescribe) onDescribe();
@@ -117,7 +117,7 @@ export function NewFlowScreen({
               onChange={(e) => onDescribeChange(e.target.value)}
               placeholder={t.describePlaceholder}
               aria-label={t.describePlaceholder}
-              className="h-8 min-w-50 flex-1 bg-transparent text-prose text-app-text outline-none placeholder:text-app-placeholder"
+              className="h-8 min-w-50 flex-1 bg-transparent text-prose text-app-text placeholder:text-app-placeholder"
             />
             <Button variant="primary" icon={Plus} onClick={onDescribe}>{t.createDraft}</Button>
           </form>
@@ -136,7 +136,7 @@ export function NewFlowScreen({
                   key={c.id}
                   {...pressable(() => onPick(c.id))}
                   role="button"
-                  className="flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg border border-app-border bg-surface px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.05]"
+                  className="flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg border border-app-border bg-surface px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
                 >
                   <div className="flex flex-wrap gap-1.5">
                     {c.actors.map((a, i) => <ActorChip key={i} actor={a} copy={copy} />)}

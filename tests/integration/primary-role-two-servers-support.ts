@@ -294,17 +294,28 @@ export async function learnMachineId(s: ServerUnderTest): Promise<string> {
   return local[0]!.id;
 }
 
+/** The tunnel door opens a moment after the main one: asked too soon, the pairing answers 502. */
+async function opened(door: string): Promise<void> {
+  const until = Date.now() + slackMs(10_000);
+  while (!(await fetch(door).then(() => true, () => false))) {
+    if (Date.now() > until) throw new Error(`${door} never opened`);
+    await Bun.sleep(100);
+  }
+}
+
 /**
  * The real pairing: A asks through B's tunnel port, B's owner approves, A
  * collects the node session. Then B adopts A's epoch from A's heartbeat probe.
  * Returns B's row id on A.
  */
 export async function pairAndAdopt(a: ServerUnderTest, b: ServerUnderTest, machineA: string, epoch: number): Promise<string> {
-  const opened = await api<{ pairingId: string }>(a, "POST", "/api/machines/pair", { baseUrl: `http://127.0.0.1:${b.tunnelHttpPort}` });
+  const door = `http://127.0.0.1:${b.tunnelHttpPort}`;
+  await opened(door);
+  const pairing = await api<{ pairingId: string }>(a, "POST", "/api/machines/pair", { baseUrl: door });
   const { requests } = await api<{ requests: { id: string }[] }>(b, "GET", "/api/auth/pair/pending");
   expect(requests).toHaveLength(1);
   const approved = await api<{ deviceId: string }>(b, "POST", "/api/auth/pair/approve", { requestId: requests[0]!.id });
-  const paired = await api<{ state: string; machine?: { id: string } }>(a, "GET", `/api/machines/pair/${opened.pairingId}`);
+  const paired = await api<{ state: string; machine?: { id: string } }>(a, "GET", `/api/machines/pair/${pairing.pairingId}`);
   expect(paired.state).toBe("approved");
   expect(channelOf(b), "the pairing recorded A as B's channel").toEqual({ channel_device_id: approved.deviceId, channel_machine_id: machineA });
 
