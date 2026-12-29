@@ -1,3 +1,4 @@
+import { topicIdsForRef } from "../lib/topic-id-ref";
 import { blocksForGuest } from "../lib/message-route";
 import { stopChatProcesses } from "../lib/chat-processes";
 import { hasGrant } from "../lib/grants-query";
@@ -1268,7 +1269,10 @@ export function createTopicsRouter(
     {
       const params = matchRoute(pathname, "/api/topics/:id/messages");
       if (params && method === "GET") {
-        const topic = getTopicById(params.id);
+        // The 8-character short id works too, as for a card (`read_chat_messages`).
+        const ids = topicIdsForRef(db, params.id);
+        if (ids.length > 1) return json({ error: `topic id prefix ${params.id} is ambiguous: ${ids.join(", ")}`, code: "ambiguous_topic_id" }, 409);
+        const topic = getTopicById(ids[0]!);
         if (!topic) return json({ error: "Topic not found" }, 404);
 
         const urlParams = url.searchParams;
