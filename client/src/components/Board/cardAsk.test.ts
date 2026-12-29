@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { questionBlock } from '../../../../shared/board';
-import { readAsk, readRoutedQuestion, splitExplanation } from './cardAsk';
+import { readAsk, readOpenQuestions, readRoutedQuestion, splitExplanation } from './cardAsk';
 
 const block = (question: string, options: string[]) => ({ content: questionBlock(question, options) });
 
@@ -50,5 +50,19 @@ describe('what a card asks', () => {
     expect(splitExplanation('Riporta la storia (con un merge (rischioso))')).toEqual({ label: 'Riporta la storia', why: 'con un merge (rischioso)' });
     expect(splitExplanation('Opzione (A)')).toEqual({ label: 'Opzione (A)' });
     expect(splitExplanation('Sono al Mac: apri il consenso')).toEqual({ label: 'Sono al Mac: apri il consenso' });
+  });
+});
+
+test('a question asked while the agent works is read from its row, the recommended answer first', () => {
+  const [step] = readOpenQuestions([{
+    id: 'q', topicId: 't', taskId: 'c', question: 'Warm or cool?', class: 'money', images: ['/m/both.png'], createdAt: '2026-12-29T10:00:00Z',
+    options: [{ label: 'Cool grey', image: '/m/cool.png' }, { label: 'Warm grey', description: 'as the site', recommended: true }],
+  }]);
+  expect(step).toEqual({
+    question: 'Warm or cool?', consent: true, pictures: ['/m/both.png'],
+    options: [
+      { words: 'Warm grey', label: 'Warm grey', recommended: true, why: 'as the site' },
+      { words: 'Cool grey', label: 'Cool grey', recommended: false, picture: '/m/cool.png' },
+    ],
   });
 });

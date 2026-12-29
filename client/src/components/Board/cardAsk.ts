@@ -8,6 +8,7 @@
  */
 import { isPreviewablePath } from '../../../../shared/media-kind';
 import { parseQuestionBlocks } from '../../../../shared/board';
+import type { OpenQuestion } from '../../../../shared/open-questions';
 import { readRecommendation } from '../Chat/questionAnswers';
 import { isConsentClass } from '../../lib/answerKeys';
 
@@ -76,6 +77,18 @@ function readOption(words: string): AskOption {
 /** The recommended answer first, the others in the order they were asked. */
 const recommendedFirst = (options: AskOption[]): AskOption[] =>
   [...options.filter((o) => o.recommended), ...options.filter((o) => !o.recommended)];
+
+/** What an agent asks while it goes on working: the row says each part, so nothing is read out of a text. */
+export const readOpenQuestions = (open: readonly OpenQuestion[]): AskStep[] => open.map((q) => ({
+  question: q.question,
+  options: recommendedFirst(q.options.map((o) => ({
+    words: o.label, label: o.label, recommended: o.recommended === true,
+    ...(o.description ? { why: o.description } : {}),
+    ...(o.image && isPreviewablePath(o.image) ? { picture: o.image } : {}),
+  }))),
+  consent: isConsentClass(q.class),
+  pictures: (q.images ?? []).filter(isPreviewablePath),
+}));
 
 /** The questions of a comment, ready to draw. `humanAskClass`: the class of the card, for a question that declares none. */
 export function readAsk(comment: { content: string; media?: readonly string[] }, humanAskClass?: string | null): AskStep[] {

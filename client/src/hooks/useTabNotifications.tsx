@@ -20,7 +20,7 @@ import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellLayout, bellTone, questionsOfLiveChats, type BellLayout, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellLayout, bellTone, questionsOfCards, questionsOfLiveChats, type BellLayout, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
@@ -157,7 +157,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const hubPart = useBellHubPart();
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
-  const asked = useQuestionsToAnswer(useMemo(() => questionsOfLiveChats(openQuestions, topics), [openQuestions, topics]));
+  const asked = useQuestionsToAnswer(useMemo(() => [...questionsOfLiveChats(openQuestions, topics), ...questionsOfCards(boardTasks)], [openQuestions, topics, boardTasks]));
   // A string first: every attention frame rebuilds the count, and the rows wake only when a number changes.
   const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks)]);
   const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);

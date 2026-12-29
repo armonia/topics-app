@@ -7,7 +7,7 @@ import './i18n-board-words';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
 import { columnOfTask, type WorkflowColumn } from '../../../shared/workflow';
 import type { TaskStatus } from '../../../shared/board';
-import type { Placed } from './waitsOnPerson';
+import { waitsOnPerson, type Placed } from './waitsOnPerson';
 
 export type { CardReviewPlace } from '../../../shared/review-place-field';
 
@@ -35,6 +35,22 @@ export function splitReview<T extends Placed>(cards: readonly T[]): { yours: T[]
   const yours: T[] = [];
   const moving: T[] = [];
   for (const card of cards) (reviewPlaceOf(card)?.section === 'moving' ? moving : yours).push(card);
+  return { yours, moving };
+}
+
+/**
+ * What a card asks while it is NOT in review: its agent put a question on it and went on (`ask_open_question`). The
+ * card then draws the question and its answers, as one that is up to you does.
+ */
+export function askedWhileWorking(card: Placed & { openQuestions?: readonly { question: string }[] }): string | null {
+  return card.status === 'review' || card.status === 'done' || card.archived ? null : card.openQuestions?.[0]?.question ?? null;
+}
+
+/** In Progress in the same two parts. `stopped`: the cards whose turn is held on the person right now, said by the socket. */
+export function splitWorking<T extends Placed & { id: string; awaitingAnswer?: boolean }>(cards: readonly T[], stopped: ReadonlySet<string>): { yours: T[]; moving: T[] } {
+  const yours: T[] = [];
+  const moving: T[] = [];
+  for (const card of cards) (stopped.has(card.id) || card.awaitingAnswer || waitsOnPerson(card) ? yours : moving).push(card);
   return { yours, moving };
 }
 

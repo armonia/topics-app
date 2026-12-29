@@ -12,6 +12,7 @@ import { changeDecision, dropDecision, useDecision, type CardDecision } from '..
 import { Button, TextButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
+import { AgentNow } from './AgentNow';
 import { AnswerViewer, type AnswerSlide } from './AnswerViewer';
 import { useCardDecision } from './useCardDecision';
 import { fmtWaited } from './format';
@@ -129,7 +130,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   // With a pointer the menu takes the age's place while the card is under it; with a finger both are always there.
   const age = (
     <WaitAge
-      iso={task.reviewAt ?? task.updatedAt} locale={locale}
+      iso={task.openQuestions?.[0]?.createdAt ?? task.reviewAt ?? task.updatedAt} locale={locale}
       className={`shrink-0 text-app-text-secondary group-focus-within:opacity-0 group-hover:opacity-0 coarse:mr-7 coarse:opacity-100! ${menuOpen ? 'opacity-0' : ''}`}
     />
   );
@@ -174,6 +175,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </span>
         )}
       </div>
+      {!settled && <AgentNow task={task} stopped={usable.length > 0} />}
       {decision?.phase === 'changing' && !replying && (
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>
