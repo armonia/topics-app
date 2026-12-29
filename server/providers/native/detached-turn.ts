@@ -87,10 +87,27 @@ interface Follow {
   armReconnect: () => void;
   /** The host process, once known: it is the parent of the turn's commands. */
   setHostPid: (pid: number) => void;
+  /** The line the host has to get before it can write anything: the spec, or the Stop that overtook it. */
+  setOpening: (line: string) => void;
 }
 
-/** What `detachAll` has to undo besides the handlers: the reconnect hook and the turn's effects. */
-const followed = new Map<string, () => void>();
+interface Followed {
+  /** What `detachAll` has to undo besides the handlers: the reconnect hook and the turn's effects. */
+  undo: () => void;
+  resync: (now: number) => Promise<boolean>;
+}
+const followed = new Map<string, Followed>();
+
+function dropFollow(id: string): void {
+  followed.get(id)?.undo();
+  followed.delete(id);
+  getAiBridgeClient().unregister(id);
+}
+
+/** How long the host has to answer a line it was sent before the line counts as lost. */
+const OPENING_ANSWER_MS = 30_000;
+const OPENING_RESENDS = 2;
+export const NEVER_STARTED_MESSAGE = "The message never reached the process that runs the turn, so nothing was done. Send it again.";
 
 /**
  * Wires a reader to the broker's frames for `id`. Frames can arrive twice
@@ -102,6 +119,13 @@ const followed = new Map<string, () => void>();
  * the chat went silent and, at the host's exit, everything after the drop was
  * lost. So a reconnect re-attaches from the last byte folded, and an exit
  * that arrives before `end` first fetches the tail it never saw.
+ *
+ * A SPEC CAN DIE WITH THE SOCKET TOO. The write is accepted, the socket goes
+ * before the daemon reads it, and the host waits for a turn it never heard of
+ * while the session reads alive: four chats stayed mute for hours on 28/12.
+ * The host's first act on a spec is its `start` line, so an empty journal means
+ * exactly that, never a turn at work in silence. The opening line is then sent
+ * again, which is safe: a host already running the turn ignores a second spec.
  */
 function follow(
   id: string,
@@ -125,7 +149,10 @@ function follow(
   const done = new Promise<DetachedTurnResult>((r) => { settle = r; });
   let settled = false;
   let offReconnect: () => void = () => {};
-  const finish = (exitCode: number | null) => {
+  let opening: string | null = null;
+  let openingSentAt = Date.now();
+  let openingResends = 0;
+  const finish = (exitCode: number | null, reason?: string) => {
     if (settled) return;
     settled = true;
     offReconnect();
@@ -135,7 +162,7 @@ function follow(
     // A process that ended without a terminal event died: the route must
     // still hear that the turn is over, or its row stays open for ever.
     if (!reader.state.terminal && handler) {
-      const why = `the turn's process ended without finishing (exit ${exitCode ?? "signal"})`;
+      const why = reason ?? `the turn's process ended without finishing (exit ${exitCode ?? "signal"})`;
       try { handler.onError(why); } catch { /* the reader's own guard */ }
     }
     // The broker forgets the session on EVERY ending a server has read, not
@@ -143,7 +170,8 @@ function follow(
     // that ended with nobody listening, and an old one was merged into the
     // row of a later turn.
     try { client.kill(id); } catch { /* already gone */ }
-    settle({ terminal: reader.state.terminal, end: reader.state.end, lastRequestAt: reader.state.lastRequestAt, exitCode });
+    const terminal = reader.state.terminal ?? (reason ? { e: "error" as const, msg: reason } : null);
+    settle({ terminal, end: reader.state.end, lastRequestAt: reader.state.lastRequestAt, exitCode });
   };
   const fetchTailThenFinish = (exitCode: number | null) => {
     if (settled) return;
@@ -170,11 +198,41 @@ function follow(
       finish(code);
     },
   });
+  const resendOpening = (now: number): void => {
+    if (opening === null) return;
+    try { client.write(id, opening); openingSentAt = now; }
+    catch { /* the socket went again: its reconnect comes back here */ }
+  };
+  let resyncing: Promise<boolean> | null = null;
+  const resyncNow = async (now: number): Promise<boolean> => {
+    // One attempt: a probe never recycles the socket under everybody else's turns.
+    const r = await client.attach(id, consumed, 1);
+    if (settled) return false;
+    if (r.missing || !r.alive) { finish(r.exitCode); return true; }
+    // The replay came before the ack: still nothing folded means an empty journal.
+    if (consumed > 0 || now - openingSentAt < OPENING_ANSWER_MS) return true;
+    if (opening !== null && openingResends < OPENING_RESENDS) {
+      openingResends++;
+      console.warn(`[native-detached] ${id}: its host is alive and never got the turn, sending it again (${openingResends}/${OPENING_RESENDS})`);
+      resendOpening(now);
+      return true;
+    }
+    console.warn(`[native-detached] ${id}: its host is alive and never got the turn, closing it`);
+    finish(null, NEVER_STARTED_MESSAGE);
+    return true;
+  };
+  const resync = (now: number): Promise<boolean> => {
+    if (settled) return Promise.resolve(false);
+    resyncing ??= resyncNow(now).finally(() => { resyncing = null; });
+    return resyncing;
+  };
   const armReconnect = () => {
     if (settled) return;
     offReconnect();
     offReconnect = client.onReconnect(() => {
       if (settled) return;
+      // Before the attach, which can take a minute behind other replays.
+      if (consumed === 0) resendOpening(Date.now());
       client.attachWhole(id, consumed)
         .then((r) => {
           if (settled) return;
@@ -184,8 +242,12 @@ function follow(
         .catch((err: unknown) => console.warn(`[native-detached] ${id}: re-attach after a reconnect failed: ${err instanceof Error ? err.message : String(err)}`));
     });
   };
-  followed.set(id, () => { offReconnect(); effects.close(); });
-  return { reader, done, finish, armReconnect, setHostPid: (pid) => { hostPid = pid; } };
+  followed.set(id, { undo: () => { offReconnect(); effects.close(); }, resync });
+  return {
+    reader, done, finish, armReconnect,
+    setHostPid: (pid) => { hostPid = pid; },
+    setOpening: (line) => { opening = line; openingSentAt = Date.now(); },
+  };
 }
 
 /**
@@ -273,19 +335,23 @@ export async function runDetachedTurn(
     // One line per turn naming the host process: the only trace in the server
     // log of where a turn ran (the broker logs nothing about its children).
     console.log(`[native-detached] ${id}: turn host ${bin} pid ${started.pid}`);
-    client.write(id, JSON.stringify(spec) + "\n");
+    const line = JSON.stringify(spec) + "\n";
+    client.write(id, line);
+    f.setOpening(line);
     f.setHostPid(started.pid);
     f.armReconnect();
     extra.onStarted?.();
   } catch (err) {
-    followed.get(id)?.();
-    followed.delete(id);
-    client.unregister(id);
+    dropFollow(id);
     // A process that started without its spec would wait for it for ever.
     try { client.kill(id); } catch { /* never started */ }
     throw err;
   }
-  const onAbort = () => { void abortDetachedTurn(spec.sessionKey, String(extra.signal?.reason ?? "user")); };
+  const onAbort = () => {
+    // A spec still on its way must not start a turn the person stopped.
+    f.setOpening(JSON.stringify({ t: "abort", cause: String(extra.signal?.reason ?? "user") }) + "\n");
+    void abortDetachedTurn(spec.sessionKey, String(extra.signal?.reason ?? "user"));
+  };
   if (extra.signal) {
     if (extra.signal.aborted) onAbort();
     else extra.signal.addEventListener("abort", onAbort, { once: true });
@@ -378,9 +444,7 @@ export async function reattachDetachedTurn(
   try {
     attached = await client.attachWhole(id, 0);
   } catch (err) {
-    followed.get(id)?.();
-    followed.delete(id);
-    client.unregister(id);
+    dropFollow(id);
     throw err;
   }
   f.armReconnect();
@@ -407,15 +471,22 @@ export async function reattachDetachedTurn(
   return { outcome: st.openAsks.size > 0 ? "awaiting-input" : "live", done: f.done };
 }
 
+/**
+ * Hear a followed turn again from the last byte read, and find out whether its
+ * host ever got it (see `follow`). A turn the host is working on is never ended
+ * here, however long it is silent. False when no turn of this session is followed.
+ */
+export async function resyncDetachedTurn(sessionKey: string, now: number = Date.now()): Promise<boolean> {
+  return (await followed.get(brokerIdFor(sessionKey))?.resync(now)) ?? false;
+}
+
 /** Stop listening to every turn this server follows. The processes go on. */
 export function detachAll(sessionKeys: Iterable<string>): void {
   const client = getAiBridgeClient();
   for (const sk of sessionKeys) {
     const id = brokerIdFor(sk);
     try { client.detach(id); } catch { /* socket gone: nothing to detach from */ }
-    followed.get(id)?.();
-    followed.delete(id);
-    client.unregister(id);
+    dropFollow(id);
   }
 }
 

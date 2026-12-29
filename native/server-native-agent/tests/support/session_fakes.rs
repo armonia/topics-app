@@ -93,6 +93,8 @@ struct Table {
     exit_after: Option<Option<i64>>,
     refuse: Option<String>,
     no_pid: bool,
+    /// The next line dies with the socket it was written to.
+    lose_next: bool,
     unreachable: Option<String>,
 }
 
@@ -115,6 +117,9 @@ impl MemoryBroker {
         let mut t = self.0.lock().unwrap();
         t.refuse = None;
         t.no_pid = true;
+    }
+    pub fn lose_next_line(&self) {
+        self.0.lock().unwrap().lose_next = true;
     }
     pub fn unreachable(&self, why: &str) {
         self.0.lock().unwrap().unreachable = Some(why.into());
@@ -218,6 +223,9 @@ impl Broker for MemoryBroker {
         let answer = {
             let mut t = self.0.lock().unwrap();
             t.lines.push(line.into());
+            if std::mem::take(&mut t.lose_next) {
+                return Ok(());
+            }
             let spec = line.starts_with("{\"v\":1");
             spec.then(|| t.answers.pop_front()).flatten().map(|a| (a, t.exit_after.take()))
         };

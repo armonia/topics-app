@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use topics_server_native_agent::api::{AbortSignal, StopCause};
 use topics_server_native_agent::host::adapter::Contract;
 use topics_server_native_agent::ports::Broker;
-use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions};
+use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions, NEVER_STARTED_MESSAGE};
 use topics_server_native_agent::session::host_binary::{Lookup, TurnHost};
 use topics_server_native_agent::session::provider::SendOptions;
 use topics_server_native_agent::session::{NativeProvider, TurnError};
@@ -65,6 +65,68 @@ async fn a_dropped_socket_is_not_a_dead_turn_and_nothing_is_folded_twice() {
     w.broker.feed(ID, &answer("c"));
     running.await.unwrap().unwrap();
     assert_eq!(heard.texts(), ["a", "b", "c"]);
+}
+
+fn soon<T>(running: tokio::task::JoinHandle<T>) -> impl std::future::Future<Output = T> {
+    async { tokio::time::timeout(Duration::from_secs(5), running).await.expect("the turn never ended").unwrap() }
+}
+
+#[tokio::test]
+async fn a_spec_that_died_with_the_socket_is_sent_on_the_new_one() {
+    let w = World::new();
+    w.broker.answer_with(vec![answer("hi")]);
+    w.broker.lose_next_line();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.drop_socket();
+    w.broker.reconnect();
+    soon(running).await.unwrap();
+    assert_eq!(heard.names(), ["onTextDelta", "onDone"]);
+    assert_eq!(w.broker.specs().len(), 2);
+}
+
+#[tokio::test]
+async fn a_host_that_never_starts_gets_the_turn_twice_more_then_the_chat_reads_why() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    let now = topics_server_core::js::now_ms();
+    // Just sent: it has its time to answer.
+    assert!(w.detached.resync("topic:t1", now).await);
+    assert_eq!(w.broker.specs().len(), 1);
+    for minutes in 1..=2 {
+        w.detached.resync("topic:t1", now + minutes * 60_000).await;
+        assert_eq!(w.broker.specs().len(), 1 + minutes as usize);
+    }
+    assert!(heard.names().is_empty());
+    w.detached.resync("topic:t1", now + 180_000).await;
+    let r = soon(running).await.unwrap();
+    assert_eq!(r.terminal.unwrap()["msg"], NEVER_STARTED_MESSAGE);
+    assert_eq!(heard.last(), ("onError".into(), vec![NEVER_STARTED_MESSAGE.into()]));
+    assert!(w.broker.killed(ID));
+    assert!(!w.detached.resync("topic:t1", now).await);
+}
+
+#[tokio::test]
+async fn a_turn_at_work_in_silence_is_never_sent_again_nor_closed() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.feed(ID, &[json!({ "e": "start", "v": 1 })]);
+    for hours in 1..=6 {
+        assert!(w.detached.resync("topic:t1", topics_server_core::js::now_ms() + hours * 3_600_000).await);
+    }
+    assert_eq!(w.broker.specs().len(), 1);
+    assert!(!w.broker.killed(ID) && heard.names().is_empty());
+    w.broker.feed(ID, &answer("done at last"));
+    soon(running).await.unwrap();
+    assert_eq!(heard.texts(), ["done at last"]);
 }
 
 #[tokio::test]

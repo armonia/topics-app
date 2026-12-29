@@ -645,6 +645,7 @@ async function bunWake(script: Step[]): Promise<unknown[]> {
     log: (l) => log.push({ log: l }),
     debounceMs: 1,
     pollMs: 1,
+    busyRetryMs: 1,
   });
   for (const step of script) {
     Object.assign(set, step.set);

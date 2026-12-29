@@ -16,6 +16,8 @@ pub const WAKE_TAIL_LINES: usize = 20;
 const WAKE_LINE_MAX_CHARS: usize = 400;
 const WAKE_END_GRACE: Duration = Duration::from_secs(20);
 const WAKE_POLL: Duration = Duration::from_millis(500);
+/// `BUSY_RETRY_MS`: after the chat route answered it is busy.
+const BUSY_RETRY: Duration = Duration::from_secs(30);
 
 /// `ProcessExitFacts`.
 #[derive(Debug, Clone, Default)]
@@ -188,18 +190,19 @@ pub struct Delivery<W: Wake> {
     pub db: Db,
     pub ports: Arc<W>,
     pub poll: Duration,
+    pub busy_retry: Duration,
     pub end_grace: Duration,
 }
 
 impl<W: Wake> Clone for Delivery<W> {
     fn clone(&self) -> Self {
-        Self { db: self.db.clone(), ports: self.ports.clone(), poll: self.poll, end_grace: self.end_grace }
+        Self { db: self.db.clone(), ports: self.ports.clone(), poll: self.poll, busy_retry: self.busy_retry, end_grace: self.end_grace }
     }
 }
 
 impl<W: Wake> Delivery<W> {
     pub fn new(db: Db, ports: Arc<W>) -> Self {
-        Self { db, ports, poll: WAKE_POLL, end_grace: WAKE_END_GRACE }
+        Self { db, ports, poll: WAKE_POLL, busy_retry: BUSY_RETRY, end_grace: WAKE_END_GRACE }
     }
 
     /// `deliverProcessExit`: one wake, from the wait to the end of its turn.
@@ -283,7 +286,7 @@ impl<W: Wake> Delivery<W> {
             };
             if answer.status == 409 {
                 if answer.code.as_deref() == Some("stream_in_flight") {
-                    tokio::time::sleep(self.poll).await;
+                    tokio::time::sleep(self.busy_retry).await;
                     continue;
                 }
                 ports.log(&format!("{}: the chat route answered 409 {}", f.process_id, answer.code.as_deref().unwrap_or("without a code")));

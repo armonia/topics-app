@@ -11,7 +11,7 @@
  * is a fresh client that reattaches.
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
@@ -33,7 +33,7 @@ delete process.env.TOPICS_NATIVE_DETACHED;
 // written in settings.json and send the fake token to the real API.
 delete process.env.ANTHROPIC_BASE_URL;
 
-const { runDetachedTurn, reattachDetachedTurn, abortDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
+const { NEVER_STARTED_MESSAGE, resyncDetachedTurn, runDetachedTurn, reattachDetachedTurn, abortDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
 const { turnHostBinary, TurnHostStartError } = await import("./turn-host-binary");
 const { offerSteer, openSteerTarget, resetTurnSteer, setSteerSink, steerState } = await import("../../lib/turn-steer");
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
@@ -461,6 +461,90 @@ describe("detached native turn", () => {
     expect(err).toBeInstanceOf(TurnHostStartError);
     expect((err as Error).message).toContain(broken);
     expect((err as Error).message).toContain("did not run");
+  }, 30_000);
+});
+
+/**
+ * 28/12: four chats sat for hours on a turn whose journal was 0 bytes. The spec
+ * had died with the broker socket, the host waited for it, and every watchdog
+ * extended the turn because its process was alive.
+ */
+describe("a turn whose spec never reached its host", () => {
+  type Client = { socket: { destroy: () => void } | null; write: (id: string, data: string) => void };
+  /** The client takes the next write and its socket dies before the daemon reads it. */
+  const loseNextWrite = () => {
+    const client = getAiBridgeClient() as unknown as Client;
+    const write = client.write;
+    client.write = () => { client.write = write; client.socket?.destroy(); };
+  };
+  /** A host that notes the lines it gets, and says `start` only when asked to. */
+  const scriptedHost = (name: string, answer: string) => {
+    const path = join(dataDir, name);
+    const got = join(dataDir, `${name}.got`);
+    writeFileSync(got, "");
+    writeFileSync(path, `#!/bin/sh\nwhile IFS= read -r line; do echo x >> '${got}'; tag=\${line%%\t*}; ${answer}; done\n`);
+    chmodSync(path, 0o755);
+    return { env: { ...process.env, TOPICS_TURN_HOST_BIN: path } as Record<string, string>, got: () => readFileSync(got, "utf8").split("x").length - 1 };
+  };
+  const never = Symbol("still running");
+  const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<typeof never>((r) => setTimeout(() => r(never), ms))]);
+
+  test("the socket dies with the spec in it: the turn gets it on the new one and answers by itself", async () => {
+    const r = recorder();
+    await getAiBridgeClient().ensureConnected();
+    loseNextWrite();
+    const run = runDetachedTurn(spec("topic:mute0001", "short"), r.handler, {});
+    expect(await within(run, 10_000)).not.toBe(never);
+    expect(r.text()).toBe("subito");
+    expect(r.events.at(-1)).toBe("done");
+  }, 30_000);
+
+  test("a Stop while the spec is lost: the turn does not start when the socket comes back", async () => {
+    const r = recorder();
+    const stop = new AbortController();
+    const before = fake.requests.filter((q) => q.scen === "short").length;
+    await getAiBridgeClient().ensureConnected();
+    loseNextWrite();
+    const run = runDetachedTurn(spec("topic:mute0002", "short"), r.handler, { signal: stop.signal, onStarted: () => stop.abort("user") });
+    expect(await within(run, 10_000)).not.toBe(never);
+    expect(r.events).toEqual(["aborted"]);
+    expect(fake.requests.filter((q) => q.scen === "short")).toHaveLength(before);
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("a host that never says it started gets the turn twice more, then the chat reads why it closed", async () => {
+    const sk = "topic:mute0003";
+    const host = scriptedHost("turn-host-deaf", ":");
+    const r = recorder();
+    const run = runDetachedTurn(spec(sk, "short"), r.handler, { env: host.env });
+    await until(() => host.got() === 1);
+    // Just sent: it has its time to answer.
+    expect(await resyncDetachedTurn(sk)).toBe(true);
+    expect(host.got()).toBe(1);
+    const later = Date.now() + 60_000;
+    await resyncDetachedTurn(sk, later);
+    await until(() => host.got() === 2);
+    await resyncDetachedTurn(sk, later + 60_000);
+    await until(() => host.got() === 3);
+    expect(r.events).toEqual([]);
+    await resyncDetachedTurn(sk, later + 120_000);
+    expect((await run).terminal).toEqual({ e: "error", msg: NEVER_STARTED_MESSAGE });
+    expect(r.events).toEqual([`error:${NEVER_STARTED_MESSAGE}`]);
+    expect((await liveDetachedSessions()).has(sk)).toBe(false);
+    expect(await resyncDetachedTurn(sk)).toBe(false);
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("a turn at work in silence is never sent again nor closed, however long it says nothing", async () => {
+    const sk = "topic:mute0004";
+    const host = scriptedHost("turn-host-silent", `printf '%s\\t{"e":"start","v":1}\\n' "$tag"`);
+    const r = recorder();
+    const run = runDetachedTurn(spec(sk, "short"), r.handler, { env: host.env });
+    await until(async () => (await getAiBridgeClient().list()).some((s) => s.id === brokerIdFor(sk) && s.endOffset > 0));
+    for (let hour = 1; hour <= 6; hour++) expect(await resyncDetachedTurn(sk, Date.now() + hour * 3_600_000)).toBe(true);
+    expect(host.got()).toBe(1);
+    expect(r.events).toEqual([]);
+    expect((await liveDetachedSessions()).has(sk)).toBe(true);
+    getAiBridgeClient().kill(brokerIdFor(sk));
+    void run;
   }, 30_000);
 });
 
