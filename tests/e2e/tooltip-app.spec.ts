@@ -16,7 +16,7 @@
 import { test, expect } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { openProfileMenu } from './helpers/open-perf-panel';
-import { goToApp, openTestChat } from './helpers';
+import { goToApp } from './helpers';
 
 hermetic(test);
 
