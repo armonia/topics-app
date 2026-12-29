@@ -141,19 +141,19 @@ for (const lit of [true, false]) {
         const name = el.querySelector<HTMLElement>('[data-testid="board-view-grid"] span')!;
         const conductor = el.querySelector<HTMLElement>('[data-testid="board-open-orchestrator"] span');
         return {
-          row: !el.querySelector('[data-testid="board-filters-open"]'),
+          row: !!el.querySelector('[data-testid="filter-project-chip"]'),
           cut: drawn.filter((n) => n.scrollWidth - n.clientWidth > 1).map((n) => n.textContent),
           views: name.offsetWidth > 0, conductor: !!conductor && conductor.offsetWidth > 0,
         };
       });
       seen.push({ width, ...m, ...words });
     }
-    console.log(`bar-sweep ${lit ? "lit" : "rest"} ${JSON.stringify(seen.map((s) => `${s.width}:${s.row ? "row" : "tablet"} f${s.filters} ${s.hint === LONG ? "long" : "short"}${s.views ? " views" : ""}${s.conductor ? " orch" : ""}${s.over ? ` over${s.over}` : ""}`))}`);
+    console.log(`bar-sweep ${lit ? "lit" : "rest"} ${JSON.stringify(seen.map((s) => `${s.width}:${s.row ? "row" : "folded"} f${s.filters} ${s.hint === LONG ? "long" : "short"}${s.views ? " views" : ""}${s.conductor ? " orch" : ""}${s.over ? ` over${s.over}` : ""}`))}`);
     const badge = page.getByTestId("delivery-badge");
     if (lit) await expect(page.getByTestId("delivery-unlanded-count")).toHaveText("2");
     else await expect(badge).toHaveText("Consegna");
-    expect(seen.filter((s) => s.row).length, "most of these widths draw the full row").toBeGreaterThan(40);
-    expect(seen.filter((s) => s.row && !s.filters).map((s) => s.width), "widths with no project filter in the row").toEqual([]);
+    expect(seen.filter((s) => s.row).length, "most of these widths have the projects on the bar").toBeGreaterThan(30);
+    expect(seen.filter((s) => s.row && !s.filters).map((s) => s.width), "widths with the projects on the bar and no filter of theirs").toEqual([]);
     expect(seen.filter((s) => (s.cut as string[]).length).map((s) => [s.width, s.cut]), "words cut").toEqual([]);
     expect(seen.filter((s) => (s.over as number) > 1).map((s) => s.width), "widths where the bar runs past the edge").toEqual([]);
     expect((await frames(page)).cut, "no frame showed a cut hint").toBe(0);

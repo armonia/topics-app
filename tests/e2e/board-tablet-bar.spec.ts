@@ -2,7 +2,7 @@
  * board-tablet-bar.spec.ts - the board's bar between a phone and a desktop, with eight projects and the sidebar open.
  *
  * Its controls need about 1050px and a tablet leaves it 578 to 944: they ran past the edge (310px at 834) and the search
- * was cut to a few letters. Each case prints what it measured and takes its picture BEFORE it judges, so the same file run on the old
+ * was cut to a few letters. They stand on the title's bar, which folds what has no room (CHROME-UNDER-04). Each case prints what it measured and takes its picture BEFORE it judges, so the same file run on the old
  * bar gives the «before».
  *
  * @covers KANBAN-TABLET-BAR-01, KANBAN-SEARCH-ROOM-01
@@ -79,11 +79,12 @@ for (const pointer of ["finger", "mouse"] as const) {
         await openBoardSheet(page);
         const sheet = page.getByTestId("board-filters-sheet");
         await page.screenshot({ path: `${SHOTS}/${pointer}-${size.width}-sheet.png`, animations: "disabled" });
-        for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
+        for (const id of ["board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
           await expect(sheet.getByTestId(id), id).toBeVisible();
         }
         const cut = await sheet.getByTestId("board-group-by").evaluate((el) => Math.max(...[el, ...el.querySelectorAll("span")].filter((n) => getComputedStyle(n).display !== "inline").map((n) => n.scrollWidth - n.clientWidth)));
         expect(cut, "«Raggruppa per» is whole").toBeLessThanOrEqual(1);
+        await expect(bar(page).getByTestId("board-preset-mine"), "«For you» stays on the bar").toBeVisible();
         // Each of the two has one place, in the bar or in the sheet.
         await expect(page.getByTestId("board-view-selector")).toHaveCount(1);
         await expect(page.getByTestId("filter-project-chip")).toHaveCount(1);
@@ -107,20 +108,21 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
   await page.setViewportSize(SIZES[0]!);
   await openSceneBoard(page, "forYou");
-  await expect(page.getByTestId("board-filters-count"), "«For you» is a filter, and nothing else says it is on").toHaveText("1");
+  await expect(bar(page).getByTestId("board-preset-mine"), "the bar itself says that «For you» is on").toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
+  await bar(page).getByTestId("board-preset-all").click();
   await openBoardSheet(page);
   const sheet = page.getByTestId("board-filters-sheet");
-  await sheet.getByTestId("board-preset-all").click();
   await sheet.getByTestId("filter-project-chip").click();
   await page.getByRole("option", { name: /^agenda/ }).click();
   await page.keyboard.press("Escape");
   await expect(sheet, "Escape closed the list, not the sheet that holds it").toBeVisible();
-  await sheet.getByTitle("Impostazioni auto-dispatch").click();
+  await closeBoardSheet(page);
+  await page.getByTitle("Impostazioni auto-dispatch").click();
   const settings = page.getByTestId("board-settings-menu");
   await expect(settings).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
-  await closeBoardSheet(page);
   await expect(page.getByTestId("board-filters-count")).toHaveText("1");
 
   const input = page.getByTestId("filter-token-input");
@@ -132,8 +134,6 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   await expect(page.getByTestId("filter-token-field").getByRole("button")).toHaveCount(3);
   await page.screenshot({ path: `${SHOTS}/tokens-834.png`, animations: "disabled" });
   expect((await room(page)).over, "three tokens do not push the bar").toBeLessThanOrEqual(0);
-  await openBoardSheet(page);
-  await sheet.getByTestId("filter-reset").click();
-  await closeBoardSheet(page);
+  await page.getByTestId("filter-reset").click();
   await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
 });
