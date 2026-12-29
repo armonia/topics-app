@@ -87,6 +87,8 @@ function makeCtx(db: Database, topics: Map<string, Topic>, broadcasts: any[], de
     broadcastToAll: (m: any) => { broadcasts.push(m); },
     getTopicById: (id: string) => topics.get(id) ?? null,
     saveSingleTopic: (t: Topic) => { topics.set(t.id, t); },
+    loadUnread: () => ({}),
+    saveUnreadEntries: () => {},
     // La sessione del tentativo 1 è l'unica che può risolvere la board del task:
     // i tentativi 2..N non sono legati a niente, ed è il punto del cancello.
     getTopicBySessionKey: (sk: string) => (sk === "sk1" ? topics.get("topic-1") ?? null : null),

@@ -7,7 +7,7 @@ import { owedChangesOf, refreshAndSay } from "../lib/background-notice";
 import type { BrowserService } from "../browser-service";
 import { isEligibleGlobalOrchestratorSession, isGlobalOrchestratorTopic, presentGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
-import { dropTurnCheckpoints } from "../services/turn-checkpoints";
+import { dropTurnCheckpointsInBackground } from "../services/turn-checkpoints";
 import { recordRetirement } from "../services/retirement";
 import { announceChatArchived } from "../services/card-close";
 import { parkTopicSession } from "../lib/session-parking";
@@ -398,22 +398,12 @@ export function createTopicUpdateRoutes(
             cancelPendingAsk: (sk, reason) => closeAskedTurn({ ctx, abortRoute }, sk, reason),
             announceArchived: (id) => announceChatArchived(ctx.db, id),
             stopProcesses: stopTopicProcesses,
+            dropCheckpoints: dropTurnCheckpointsInBackground,
           }, params.id);
           // Bug #12: if the purge fails we return 500 — topic is archived but
           // ui_state is stale, so client-side reload will see a phantom id.
           if (res.purgeError) {
             return json({ error: "topic archived but ui_state purge failed", details: res.purgeError, topic: res.topic }, 500);
-          }
-          // Archiving IS the end of the session, so the automatic checkpoints
-          // go with it: they are a net for "undo the last turn", and once the
-          // chat is closed there is no last turn left to undo. Leaving them
-          // would be leaving git objects in somebody's repository forever, one
-          // namespace per chat they ever opened. Non-fatal and not awaited: a
-          // ref that refuses to die must not turn an archive into a 500.
-          if (topic.projectPath) {
-            void dropTurnCheckpoints(topic.projectPath, topic.sessionKey).catch((err) =>
-              console.warn(`[topics] checkpoint sweep failed for ${topic.sessionKey}:`, err),
-            );
           }
           return json(res.topic);
         }

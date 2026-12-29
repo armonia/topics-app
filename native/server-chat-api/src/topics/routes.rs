@@ -419,15 +419,13 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         let id = js::to_string(&topic["id"]);
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }));
         if archived {
-            ports.stop_topic_processes(&id);
-            ports.stop_session_processes(js::text(topic, "sessionKey").unwrap_or_default());
-            ports.park_topic_session(js::text(topic, "sessionKey").unwrap_or_default());
-            if let Err(error) = ui_state::purge_topic_from_ui_state(ports, &id) {
+            // The first retirement row wins (RETIRE-01): this road's reason goes in before the steps.
+            ports.record_retirement(&id, &now, "bulk-archive");
+            // The same steps as a single archive. The flag and the unread are already written
+            // above, so it repeats neither write nor frame.
+            if let Some(error) = update::archive_with_checkpoints(ports, topic).purge_error.filter(|e| !e.is_empty()) {
                 failures.push(json!({ "topicId": id, "error": error }));
             }
-            ports.record_retirement(&id, &now, "bulk-archive");
-            ports.drop_evidence(&id);
-            ports.set_topic_closed(&id, true);
         } else {
             ui_state::restore_topic_in_ui_state(ports, &id);
             ports.clear_retirement(&id);
