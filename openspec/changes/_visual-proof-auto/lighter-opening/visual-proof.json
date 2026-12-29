@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Board/BoardCommandHint.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/DraftCard.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/GroupedBoard.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/LandingNotice.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/OrchestratorDrawer.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/PlanSurface.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/SystemNoteFold.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/useTaskBrowserGroupLayout.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "One import line per file, no markup, class or text touched: the Italian words these files say moved from the opening's catalogue to the one that travels with the board. No pixel changes at any width, which the screens job of the pull request compares; the move is drawn in proof.svg."
+  }
+]

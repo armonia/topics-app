@@ -47,6 +47,8 @@ case "windows":
     print(w[kCGWindowOwnerName as String] as? String ?? "?", w[kCGWindowNumber as String]!, "layer", w[kCGWindowLayer as String]!,
           "alpha", w[kCGWindowAlpha as String]!, Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!))
   }
+case "motion":
+  print(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "reduced" : "full")
 case "watch":
   // Our panels sit on layer 101 (window_flight.rs).
   var first = 0, last = 0

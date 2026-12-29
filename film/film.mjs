@@ -20,7 +20,8 @@ const quiet = (cmd, args) => { try { return execFileSync(cmd, args, { timeout: 2
 // The pages of the app, with the driver in them.
 copyFileSync('film/driver.js', join(PAGES, 'film-driver.js'));
 const index = join(PAGES, 'index.html');
-writeFileSync(index, readFileSync(index, 'utf8').replace('</body>', '<script src="/film-driver.js" defer></script></body>'));
+const early = join(PAGES, 'film-motion.js');
+writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head><script src="/film-motion.js"></script>').replace('</body>', '<script src="/film-driver.js" defer></script></body>'));
 
 const waiting = { main: [], torn: [] };
 const jobs = { main: [], torn: [] };
@@ -120,6 +121,18 @@ async function layout() {
   await api('PUT', '/api/ui-state/pane-store-v2', { panes, groups: { 'group:default': { id: 'group:default', paneIds, splitRatio: 1, splitAxis: 'horizontal' } }, projects: {}, groupOrder: ['group:default'], closedStack: [], lastSeq: (cur?.value?.lastSeq ?? cur?.lastSeq ?? 0) + 1000 });
 }
 
+// These machines start with less motion asked. The real setting first; if the system
+// does not let it be written, the page alone is told, and the log says so.
+function askMotion(reduced) {
+  const v = String(reduced);
+  const wrote = [quiet('defaults', ['write', 'com.apple.universalaccess', 'reduceMotion', '-bool', v]), quiet('defaults', ['write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-int', reduced ? '1' : '0'])];
+  quiet('killall', ['cfprefsd']);
+  const system = tool('motion') === 'reduced';
+  say('less motion wanted', reduced, '| the system says', system, '|', wrote.join(' / '));
+  writeFileSync(early, system === reduced ? '' : `{ const was = window.matchMedia.bind(window); window.matchMedia = (q) => { const m = was(q); if (q.includes('prefers-reduced-motion')) Object.defineProperty(m, 'matches', { get: () => ${reduced} }); return m; }; }`);
+  if (system !== reduced) say('TOLD TO THE PAGE ONLY');
+}
+
 // The app.
 const [W, H, SCALE, HZ] = tool('screen').split(' ').map(Number);
 say('screen', W, H, 'scale', SCALE, 'hz', HZ, '|', tool('access'));
@@ -163,6 +176,7 @@ const ours = () => tool('windows').split('\n').filter((l) => /^(topics|app) /i.t
 
 async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   say('──', name);
+  askMotion(!flight);
   await layout();
   await api('PUT', '/api/ui-state/theme', theme);
   await openApp();
@@ -176,7 +190,7 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   await open(BEHIND);
   await sleep(2500);
   if (tabs > 1) {
-    await run('torn', `document.querySelector('[data-pane-id="${ids[FLYING]}"]')?.click()`);
+    await run('torn', `window.dispatchEvent(new CustomEvent('topics:show-pane', { detail: { paneId: '${ids[FLYING]}', adopt: false } }))`);
     await sleep(1500);
   }
   shot(`${name}-ready`);
@@ -238,8 +252,6 @@ try {
   if (want('three-dark')) await attempt('three-dark', () => scene('three-dark', { tabs: 3, theme: 'dark' }));
   if (want('quicklook')) await attempt('quicklook', quickLook);
   if (want('reduced-light')) {
-    say('reduce motion:', quiet('defaults', ['write', 'com.apple.universalaccess', 'reduceMotion', '-bool', 'true']), '|', quiet('sudo', ['-n', 'defaults', 'write', 'com.apple.universalaccess', 'reduceMotion', '-bool', 'true']));
-    quiet('killall', ['cfprefsd']);
     await attempt('reduced-light', () => scene('reduced-light', { flight: false }));
   }
 } catch (e) {
