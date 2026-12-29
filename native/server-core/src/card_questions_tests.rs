@@ -19,9 +19,43 @@ fn board() -> Connection {
 }
 
 #[test]
+fn an_answer_changed_meanwhile_is_not_delivered_by_the_old_one() {
+    let db = board();
+    let given = |answer: &str, change| vec![GivenAnswer { id: "aaaaaaaa-1".into(), answer: answer.into(), change }];
+    record_answers(&db, &given("Cool", false), "first-comment").expect("written");
+    let old = owed_answers_message(&db, "card").expect("owed");
+    let line = card_answer_line(&old.answers[0]);
+    assert_eq!(line, "  (first-co) «Warm or cool?»: \"Cool\"");
+    let cut = line[..line.len() - 1].to_string();
+    assert_eq!(answers_read_in(&old.answers, &[format!("card\n{line}\ncomments:")]), old.answers);
+    assert!(answers_read_in(&old.answers, &[cut, format!("{}{line}", "è".repeat(20_000))]).is_empty(), "cut, or where a long result is cut");
+
+    assert!(questions_answered(&db, "card", &given("Blue", false)).is_none(), "only a change replaces an answer");
+    assert_eq!(questions_answered(&db, "card", &given("Blue", true)).expect("a change")[0]["before"], "Cool");
+    record_answers(&db, &given("Blue", true), "second-comment").expect("changed");
+    set_delivered(&db, &old.answers).expect("the old one");
+    assert!(!mark_answers_delivered(&db, "chat", &old.text).expect("the old message"));
+    let owed = owed_answers_message(&db, "card").expect("the new one is owed");
+    assert_eq!(owed.answers[0]["answer"], "Blue");
+    assert!(answers_read_in(&owed.answers, &[line]).is_empty());
+    set_delivered(&db, &owed.answers).expect("delivered");
+    assert!(owed_answers_message(&db, "card").is_none());
+    record_answers(&db, &given("Cool", true), "third-comment").expect("changed again");
+    assert!(owed_answers_message(&db, "card").is_some(), "a change to an answer already delivered is owed again");
+}
+
+#[test]
+fn only_a_get_task_that_went_well_or_a_refused_delivery_is_a_reading() {
+    let call = |name: &str, status: &str, result: &str| json!({ "kind": "tool", "toolCall": { "name": name, "status": status, "detail": { "type": "mcp", "result": result } } });
+    let said = json!([call("get_task", "success", "one"), call("mcp__topics__get_task", "success", "two"), call("get_task", "error", "no"), call("update_task", "error", "refused"), call("update_task", "success", "no"), call("get_global_task", "success", "no"), call("bash", "success", "no")]);
+    let chat = [json!({ "role": "user", "blocks": said }), json!({ "role": "assistant", "blocks": said }), json!({ "role": "assistant" })];
+    assert_eq!(task_reads_of(&chat), ["one", "two", "refused"]);
+}
+
+#[test]
 fn an_answer_is_owed_until_the_message_that_carries_it_is_stored() {
     let db = board();
-    let given = vec![("aaaaaaaa-1".to_string(), "Warm".to_string())];
+    let given = vec![GivenAnswer { id: "aaaaaaaa-1".into(), answer: "Warm".into(), change: false }];
     assert!(questions_answered(&db, "card", &given).is_some());
     record_answers(&db, &given, "comment").expect("written");
     let owed = owed_answers_message(&db, "card").expect("owed");

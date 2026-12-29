@@ -1428,8 +1428,9 @@ export const boardApi = {
    *  for a message nobody read. */
   comment: (projectId: string, taskId: string, content: string, opts?: { mentions?: string[]; media?: string[]; quiet?: boolean; answerTo?: string }) =>
     req<import('../../../shared/task-comment-ack').TaskCommentAcknowledgement>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/comments`, { method: 'POST', body: JSON.stringify({ content, mentions: opts?.mentions, media: opts?.media, quiet: opts?.quiet, answerTo: opts?.answerTo }) }),
-  /** The answers to what a card asks while its agent works, all in one call. 409 `question_closed` when one is gone. */
-  answer: (projectId: string, taskId: string, answers: readonly { id: string; answer: string }[]) =>
+  /** The answers to what a card asks while its agent works, all in one call. `change`: it replaces the answer already given.
+   *  409 `question_closed` when one is gone. */
+  answer: (projectId: string, taskId: string, answers: readonly { id: string; answer: string; change?: boolean }[]) =>
     req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/answers`, { method: 'POST', body: JSON.stringify({ answers }) }),
   /** `force` scavalca il gate sui checks rossi: è una scelta esplicita dell'umano,
    *  mai il default (il server risponde 409 `checks_failed` senza). */

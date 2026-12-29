@@ -4,6 +4,7 @@
  * The resume and continue-nudge prompts, the held-resume gate, the resume turn
  * itself and the reattach of a turn that survived a restart.
  */
+import { answersKey } from "../../shared/open-questions";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
@@ -187,7 +188,7 @@ export function createResume(ctx: DispatcherCtx) {
   function withOwedAnswers(taskId: string, message: string, opts?: ResumeOpts): { message: string; opts?: ResumeOpts } {
     const owed = deps.svc.owedAnswers(taskId);
     if (!owed) { carriedAnswers.delete(taskId); return { message, opts }; }
-    carriedAnswers.set(taskId, owed.ids.join());
+    carriedAnswers.set(taskId, answersKey(owed.answers));
     if (message.includes(owed.text)) return { message, opts };
     return {
       message: [message.trim(), owed.text].filter(Boolean).join("\n\n"),
